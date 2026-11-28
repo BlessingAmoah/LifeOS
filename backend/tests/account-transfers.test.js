@@ -54,6 +54,53 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     headers: { Authorization: `Bearer ${generateToken({ userId: owner })}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
   });
+  const previewPath = `http://127.0.0.1:${server.address().port}/api/transactions-import/account-preview`;
+  const preview = (accountId, csv, mapping, owner = user) => {
+    const form = new FormData();
+    form.set('account_id', accountId);
+    if (mapping) form.set('mapping', JSON.stringify(mapping));
+    form.set('file', new Blob([csv], { type: 'text/csv' }), 'statement.csv');
+    return fetch(previewPath, {
+      method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: owner })}` }, body: form,
+    });
+  };
+  const statement = '\uFEFFDate,Memo,Debit,Credit,Group\r\n' +
+    '05/11/2026,"Shop, ""North""\r\nsecond line","GH₵ 1,200.25",,Food\r\n' +
+    '06/11/2026,Salary,,50.10,\r\n' +
+    '11/25/2026,Wrong date layout,,2,\r\n' +
+    '07/11/2026,Both,2,3,\r\n' +
+    '08/11/2026,Wrong currency,$2,,\r\n' +
+    '09/11/2026,Short,2\r\n\r\n' +
+    '10/11/2026,Invalid"quote,2,,\r\n';
+  const columns = await (await preview(cedi, statement)).json();
+  assert.deepEqual(columns, {
+    account: { id: cedi, name: 'Cedi', currency: 'GHS' }, columns: ['Date', 'Memo', 'Debit', 'Credit', 'Group'],
+  });
+  const split = { date: 0, description: 1, debit: 2, credit: 3, category: 4, mode: 'split', dateFormat: 'DD/MM/YYYY' };
+  const reportResponse = await preview(cedi, statement, split);
+  const report = await reportResponse.json();
+  assert.equal(reportResponse.status, 200, JSON.stringify(report));
+  assert.deepEqual([report.total, report.valid, report.rejected], [8, 2, 6]);
+  assert.deepEqual(report.rows.slice(0, 2), [
+    { line: 2, issues: [], transaction: { date: '2026-11-05', description: 'Shop, "North"\nsecond line', category: 'Food', type: 'expense', amount: '1200.25' } },
+    { line: 4, issues: [], transaction: { date: '2026-11-06', description: 'Salary', category: null, type: 'income', amount: '50.10' } },
+  ]);
+  assert.deepEqual(report.rows.slice(2).map(row => row.line), [5, 6, 7, 8, 9, 10]);
+  assert.match(report.rows[2].issues.join(' '), /Date/);
+  assert.match(report.rows[7].issues.join(' '), /Malformed CSV quoting/);
+  const signedResult = await preview(checking,
+    'Date,Memo,Amount\n11/05/2026,Deposit,($1.20)\n11/06/2026,Purchase,+2.25\n11/07/2026,"Bad quote',
+    { mode: 'signed', date: 0, description: 1, amount: 2, dateFormat: 'MM/DD/YYYY', negative: 'income' });
+  const signed = await signedResult.json();
+  assert.equal(signedResult.status, 200, JSON.stringify(signed));
+  assert.deepEqual(signed.rows.map(row => row.transaction?.type ?? row.issues[0]), ['income', 'expense', 'Unclosed quoted field.']);
+  assert.equal((await preview(cedi, statement, { ...split, credit: 2 })).status, 400);
+  assert.equal((await preview(cedi, statement, split, other)).status, 404);
+  assert.equal((await preview(otherAccount, statement)).status, 404);
+  assert.equal((await preview(cedi, 'X'.repeat(1024 * 1024 + 1))).status, 413);
+  assert.equal((await preview(cedi, 'Date,Memo,Amount\n' + '2026-11-05,Item,2\n'.repeat(2001))).status, 400);
+  assert.equal((await pg.query('SELECT count(*)::int AS count FROM transactions')).rows[0].count, 1);
+  assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, 2);
   const create = async (data, status = 201) => {
     const response = await call('/transactions', 'POST', { transaction_date: '2026-11-05', ...data });
     const body = await response.json();
@@ -102,11 +149,11 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
 
   const form = new FormData();
   form.append('file', new Blob(['date,description,amount,category,type,currency\n2026-11-05,Food,20,Food,expense,GHS']), 'transactions.csv');
-  const preview = await fetch(`http://127.0.0.1:${server.address().port}/api/transactions-import/preview`, {
+  const legacyPreview = await fetch(`http://127.0.0.1:${server.address().port}/api/transactions-import/preview`, {
     method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: user })}` }, body: form,
   });
-  assert.equal(preview.status, 400);
-  assert.match((await preview.json()).error, /only supports unlinked USD/);
+  assert.equal(legacyPreview.status, 400);
+  assert.match((await legacyPreview.json()).error, /only supports unlinked USD/);
 
   const { rows } = await pg.query('SELECT balance FROM financial_account_balances ORDER BY id');
   assert.deepEqual(rows.map(row => row.balance), ['1000.00', '0.00']);

@@ -1,13 +1,60 @@
-import express from 'express';
+import express, { type RequestHandler } from 'express';
 import multer from 'multer';
 import csv from 'csv-parser';
 import { Readable } from 'stream';
 import { body, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import {
+  normalizeStatement, readStatement, readStatementMapping, statementFileLimit, StatementPreviewError,
+} from '../utils/statementPreview';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
+const statementUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: statementFileLimit, files: 1, fields: 2, fieldSize: 2048 },
+}).single('file');
+
+const uploadStatement: RequestHandler = (req, res, next) => {
+  statementUpload(req, res, error => {
+    if (error instanceof multer.MulterError) {
+      res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
+        error: error.code === 'LIMIT_FILE_SIZE' ? 'CSV files must be 1 MiB or smaller.' : 'Upload one CSV with valid preview options.',
+      });
+    } else if (error) {
+      next(error);
+    } else {
+      next();
+    }
+  });
+};
+
+router.post('/account-preview', authenticate, uploadStatement,
+  body('account_id').isString().bail().isUUID(), async (req: AuthRequest, res) => {
+  const { account_id: accountId, mapping } = req.body ?? {};
+  if (!validationResult(req).isEmpty() || !req.file ||
+      (mapping !== undefined && typeof mapping !== 'string')) {
+    return res.status(400).json({ error: 'Select a destination account and upload one CSV.' });
+  }
+  try {
+    const { rows } = await pool.query<{ id: string; name: string; currency: string }>(
+      `SELECT id, name, currency FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived`,
+      [accountId, req.userId],
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Active destination account not found.' });
+    const account = rows[0];
+    const statement = readStatement(req.file.buffer);
+    if (!statement.records.length) throw new StatementPreviewError('The CSV has headers but no data rows.');
+    if (mapping === undefined) return res.json({ account, columns: statement.columns });
+    const result = normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length), account.currency);
+    res.json({ account, ...result });
+  } catch (error) {
+    if (error instanceof StatementPreviewError) return res.status(400).json({ error: error.message });
+    console.error('Statement preview failed:', error instanceof Error ? error.name : 'Unknown error');
+    res.status(500).json({ error: 'Could not preview the statement.' });
+  }
+});
 
 interface CSVTransaction {
   date: string;

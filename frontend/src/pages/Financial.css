@@ -213,6 +213,39 @@
   list-style: none;
 }
 
+.statement-fields {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.statement-mapping {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+}
+
+.statement-table {
+  overflow: auto;
+  margin-bottom: 0.75rem;
+}
+
+.statement-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.statement-table :is(caption, th, td) {
+  padding: 0.5rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.statement-table :is(th, td) {
+  border-bottom: 1px solid #e2e8f0;
+}
+
 .finance-source-row {
   padding-bottom: 0.75rem;
 }

@@ -11,6 +11,7 @@ import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
 import { InvestmentHoldings, InvestmentSummary, type Investment, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
+import StatementPreview from '../components/StatementPreview';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
@@ -215,6 +216,7 @@ const Financial = () => {
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
+  const [showStatementPreview, setShowStatementPreview] = useState(false);
   const [showUsd, setShowUsd] = useState(false);
   const supportsUsd = ['dashboard', 'budgets', 'summary', 'cashflow', 'transactions', 'accounts'].includes(viewMode);
   const reportingMonth = reportingDate.slice(0, 7);
@@ -949,52 +951,8 @@ const Financial = () => {
                 + New Transaction
               </button>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <label className="btn-secondary" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
-                  📥 Import CSV
-                  <input
-                    type="file"
-                    accept=".csv"
-                    style={{ display: 'none' }}
-                    onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-
-                    const formData = new FormData();
-                    formData.append('file', file);
-
-                    try {
-                      // Preview first
-                      const previewRes = await api.post('/transactions-import/preview', formData, {
-                        headers: { 'Content-Type': 'multipart/form-data' },
-                      });
-
-                      if (previewRes.data.total === 0) {
-                        alert('No valid transactions found in CSV');
-                        return;
-                      }
-
-                      const confirmImport = confirm(
-                        `Found ${previewRes.data.total} transactions. Preview shows first ${previewRes.data.preview.length}. Import all?`
-                      );
-
-                      if (confirmImport) {
-                        const importRes = await api.post('/transactions-import/import', formData, {
-                          headers: { 'Content-Type': 'multipart/form-data' },
-                          params: { skip_duplicates: true },
-                        });
-
-                        alert(`Imported ${importRes.data.imported} transactions. ${importRes.data.skipped} skipped.`);
-                        invalidateTransactionReports();
-                      }
-                    } catch (err: any) {
-                      alert(err?.response?.data?.error || 'Failed to import CSV');
-                    }
-
-                    // Reset file input
-                    e.target.value = '';
-                  }}
-                />
-                </label>
+                <button type="button" className="btn-secondary" aria-expanded={showStatementPreview}
+                onClick={() => setShowStatementPreview(open => !open)}>Preview CSV</button>
                 {transactions && transactions.length > 0 && (
                   <>
                     <button 
@@ -1411,6 +1369,8 @@ const Financial = () => {
           {accountQuery.isError && (
             <ErrorMessage message="Could not load linked accounts." onRetry={() => { void accountQuery.refetch(); }} />
           )}
+          {showStatementPreview && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
+            onClose={() => setShowStatementPreview(false)} />}
           {showTransactionForm && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>

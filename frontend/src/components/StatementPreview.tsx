@@ -1,0 +1,177 @@
+import { useState, type FormEvent } from 'react';
+import api from '../services/api';
+import { financeMoney, financeErrorMessage } from '../utils/finance';
+import ErrorMessage from './ErrorMessage';
+
+type Account = { id: string; name: string; currency: string; is_archived: boolean };
+type Header = { account: Pick<Account, 'id' | 'name' | 'currency'>; columns: string[] };
+type Row = {
+  line: number;
+  issues: string[];
+  transaction?: { date: string; amount: string; type: 'income' | 'expense'; description: string; category: string | null };
+};
+type Result = Omit<Header, 'columns'> & { rows: Row[]; total: number; valid: number; rejected: number };
+const emptyMapping = {
+  date: '', description: '', category: '', dateFormat: '', mode: '', amount: '', negative: '', debit: '', credit: '',
+};
+const pageSize = 25;
+
+export default function StatementPreview({ accounts, loading, onClose }: {
+  accounts: Account[]; loading: boolean; onClose: () => void;
+}) {
+  const [accountId, setAccountId] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [header, setHeader] = useState<Header | null>(null);
+  const [mapping, setMapping] = useState(emptyMapping);
+  const [result, setResult] = useState<Result | null>(null);
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const eligible = accounts.filter(account => !account.is_archived);
+  const selected = eligible.some(account => account.id === accountId);
+
+  const reset = () => {
+    setHeader(null);
+    setMapping(emptyMapping);
+    setResult(null);
+    setPage(0);
+    setError('');
+  };
+  const choose = (key: keyof typeof mapping, value: string) => {
+    setMapping(previous => ({ ...previous, [key]: value }));
+    setResult(null);
+    setError('');
+  };
+  const column = (key: 'date' | 'description' | 'category' | 'amount' | 'debit' | 'credit', label: string) => (
+    <div className="form-group">
+      <label htmlFor={`statement-${key}`}>{label}</label>
+      <select id={`statement-${key}`} value={mapping[key]} required={key !== 'category'}
+        onChange={event => choose(key, event.target.value)}>
+        <option value="">{key === 'category' ? 'Not mapped' : 'Select a column'}</option>
+        {header?.columns.map((name, index) => <option key={index} value={index}>{index + 1}. {name || 'Unnamed column'}</option>)}
+      </select>
+    </div>
+  );
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selected || !file || busy) return;
+    setBusy(true);
+    setError('');
+    setResult(null);
+    setPage(0);
+    const data = new FormData();
+    data.append('account_id', accountId);
+    data.append('file', file);
+    if (header) {
+      data.append('mapping', JSON.stringify({
+        date: Number(mapping.date), description: Number(mapping.description), dateFormat: mapping.dateFormat,
+        category: mapping.category === '' ? undefined : Number(mapping.category), mode: mapping.mode,
+        ...(mapping.mode === 'signed'
+          ? { amount: Number(mapping.amount), negative: mapping.negative }
+          : { debit: Number(mapping.debit), credit: Number(mapping.credit) }),
+      }));
+    }
+    try {
+      const options = { headers: { 'Content-Type': 'multipart/form-data' } };
+      if (header) {
+        const response = await api.post<Result>('/transactions-import/account-preview', data, options);
+        setResult(response.data);
+      } else {
+        const response = await api.post<Header>('/transactions-import/account-preview', data, options);
+        setHeader(response.data);
+      }
+    } catch (requestError) {
+      setError(financeErrorMessage(requestError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <section className="finance-panel" aria-label="CSV statement preview">
+    <div className="finance-panel-heading">
+      <h2>Preview bank statement</h2>
+      <button type="button" className="btn-secondary" onClick={onClose}>Close preview</button>
+    </div>
+    <p>Preview only. No transactions or account balances will change.</p>
+    {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
+    <form className="financial-form" onSubmit={submit}>
+      <fieldset className="statement-fields" disabled={busy || loading || !eligible.length}>
+        <div className="form-group">
+          <label htmlFor="statement-account">Destination account</label>
+          <select id="statement-account" required value={accountId} onChange={event => {
+            setAccountId(event.target.value); setFile(null); reset();
+          }}>
+            <option value="">{loading ? 'Loading accounts…' : 'Select an account'}</option>
+            {eligible.map(account => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
+          </select>
+        </div>
+        <div className="form-group">
+          <label htmlFor="statement-file">Bank statement CSV</label>
+          <input key={accountId} id="statement-file" type="file" accept=".csv,text/csv" required disabled={!selected}
+            onChange={event => { setFile(event.target.files?.[0] ?? null); reset(); }} />
+          <p>Use a UTF-8, comma-separated CSV with headers, up to 1 MiB and 2,000 data rows.</p>
+        </div>
+        {header && <>
+          <h3>Map statement columns</h3>
+          <p>Amounts are in {header.account.currency}, with a decimal point and optional comma thousands separators. Nothing is converted.</p>
+          <div className="statement-mapping">
+            {column('date', 'Date column')}
+            {column('description', 'Description column')}
+            {column('category', 'Category column (optional)')}
+            <div className="form-group">
+              <label htmlFor="statement-date-format">Date format</label>
+              <select id="statement-date-format" required value={mapping.dateFormat} onChange={event => choose('dateFormat', event.target.value)}>
+                <option value="">Select a date format</option>
+                <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                <option value="MM/DD/YYYY">MM/DD/YYYY (month first)</option>
+                <option value="DD/MM/YYYY">DD/MM/YYYY (day first)</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="statement-amount-mode">Amount format</label>
+              <select id="statement-amount-mode" required value={mapping.mode} onChange={event => choose('mode', event.target.value)}>
+                <option value="">Select an amount format</option>
+                <option value="signed">One signed amount column</option>
+                <option value="split">Separate debit and credit columns</option>
+              </select>
+            </div>
+            {mapping.mode === 'signed' && <>
+              {column('amount', 'Amount column')}
+              <div className="form-group">
+                <label htmlFor="statement-sign">Negative amounts mean</label>
+                <select id="statement-sign" required value={mapping.negative} onChange={event => choose('negative', event.target.value)}>
+                  <option value="">Select a sign convention</option>
+                  <option value="expense">Expenses (positive amounts are income)</option>
+                  <option value="income">Income (positive amounts are expenses)</option>
+                </select>
+              </div>
+            </>}
+            {mapping.mode === 'split' && <>{column('debit', 'Debit (expense) column')}{column('credit', 'Credit (income) column')}</>}
+          </div>
+        </>}
+        <button className="btn-primary" disabled={!selected || !file}>{busy ? 'Reading CSV…' : header ? 'Preview rows' : 'Read columns'}</button>
+      </fieldset>
+    </form>
+    {error && <ErrorMessage message={error} />}
+    {result && <section aria-label="CSV row results">
+      <h3>{result.account.name} ({result.account.currency})</h3>
+      <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. Nothing was imported.</p>
+      <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable statement rows">
+        <table>
+          <caption>Rows {page * pageSize + 1}–{Math.min((page + 1) * pageSize, result.total)} of {result.total} (line numbers refer to the CSV)</caption>
+          <thead><tr><th scope="col">CSV line</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
+          <tbody>{result.rows.slice(page * pageSize, (page + 1) * pageSize).map(({ line, transaction, issues }) => <tr key={line}>
+            <th scope="row">{line}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
+            <td>{transaction?.category ?? '—'}</td><td>{transaction?.type ?? '—'}</td>
+            <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : '—'}</td>
+            <td>{transaction ? 'Valid' : `Rejected: ${issues.join(' ')}`}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {result.total > pageSize && <div className="finance-actions">
+        <button type="button" className="btn-secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous rows</button>
+        <button type="button" className="btn-secondary" disabled={(page + 1) * pageSize >= result.total} onClick={() => setPage(page + 1)}>Next rows</button>
+      </div>}
+    </section>}
+  </section>;
+}

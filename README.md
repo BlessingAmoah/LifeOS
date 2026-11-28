@@ -173,12 +173,26 @@ USD. Linked transactions use their account currency; the dashboard, cash flow,
 summary and budgets only aggregate USD income and expenses. Non-USD activity
 is visible in the transaction list and exports without conversion. Existing
 transactions cannot be relabeled in another currency by changing their linked
-account. The existing CSV importer remains limited to unlinked USD income and
-expenses.
+account.
 
 Apply `034_link_transactions_to_accounts.sql` before deploying this feature.
 It requires the manual account tables from migration 032 and preserves all
 existing transaction rows. Deployment workflows do not run the migration.
+
+### Account-aware CSV preview
+
+In Finance -> Transactions, choose **Preview CSV**, select an active account,
+and upload a UTF-8, comma-separated CSV with headers. The limit is 1 MiB,
+2,000 data rows, and 64 columns. Map the date, description, optional category,
+and either a signed amount or separate debit and credit columns. Choose the
+date format and, for signed amounts, what a negative value means. Amounts
+use a decimal point and optional comma thousands separators, in the account's
+currency; no conversion is performed.
+
+The preview reports valid and rejected records with their starting line numbers.
+It does not retain the upload, write transactions, change balances, or infer
+transfers. The legacy unlinked USD import API is unchanged; the on-screen
+account-aware flow is preview-only until confirmed import and undo are added.
 
 ### Budget spending periods
 
