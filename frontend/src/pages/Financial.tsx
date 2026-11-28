@@ -8,7 +8,7 @@ import EmptyState from '../components/EmptyState';
 import FinancialAccounts from '../components/FinancialAccounts';
 import InsurancePolicies from '../components/InsurancePolicies';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
-import { getReportingMonth, subscribeToReportingMonth } from '../utils/reportingPeriod';
+import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { financeErrorMessage } from '../utils/finance';
 import './Financial.css';
@@ -114,6 +114,21 @@ interface Budget {
   updated_at: string;
 }
 
+interface BudgetSpending extends Budget {
+  spending_start_date: string;
+  spending_end_date: string;
+  spent: number;
+  remaining: number;
+  percentage_used: number;
+}
+
+const budgetRemaining = (remaining: number) =>
+  remaining < 0 ? `$${Math.abs(remaining).toFixed(2)} over budget` : `$${remaining.toFixed(2)} remaining`;
+const budgetSpendingDates = (budget: BudgetSpending) =>
+  budget.spending_start_date && budget.spending_end_date
+    ? `${budget.spending_start_date} through ${budget.spending_end_date}`
+    : 'Spending dates unavailable';
+
 interface SavingsGoal {
   id: string;
   name: string;
@@ -189,9 +204,10 @@ const Financial = () => {
   const [filterCategory, setFilterCategory] = useState('');
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
-  const [reportingMonth, setReportingMonth] = useState(getReportingMonth);
+  const [reportingDate, setReportingDate] = useState(getReportingDate);
+  const reportingMonth = reportingDate.slice(0, 7);
 
-  useEffect(() => subscribeToReportingMonth(setReportingMonth), []);
+  useEffect(() => subscribeToReportingDate(setReportingDate), []);
 
   const invalidateTransactionReports = () => {
     for (const key of ['transactions', 'transaction-summary', 'financial-dashboard', 'cash-flow', 'budget-summary']) {
@@ -229,7 +245,7 @@ const Financial = () => {
 
   // Financial dashboard query
   const { data: dashboardData, isLoading: dashboardLoading, error: dashboardError } = useQuery({
-    queryKey: ['financial-dashboard', reportingMonth],
+    queryKey: ['financial-dashboard', reportingDate],
     queryFn: () => api.get('/financial-dashboard', {
       params: { year: Number(reportingMonth.slice(0, 4)), month: Number(reportingMonth.slice(5)) },
     }).then(res => res.data),
@@ -250,8 +266,8 @@ const Financial = () => {
   });
 
   // Budget summary query (with spending)
-  const { data: budgetSummary, isLoading: budgetSummaryLoading, error: budgetSummaryError } = useQuery({
-    queryKey: ['budget-summary'],
+  const { data: budgetSummary, isLoading: budgetSummaryLoading, error: budgetSummaryError } = useQuery<BudgetSpending[]>({
+    queryKey: ['budget-summary', reportingDate],
     queryFn: () => api.get('/budgets/summary').then(res => res.data),
     enabled: viewMode === 'budgets',
   });
@@ -418,7 +434,7 @@ const Financial = () => {
 
   // Budget mutations
   const createBudgetMutation = useMutation({
-    mutationFn: (data: BudgetForm) => api.post('/budgets', data),
+    mutationFn: (data: BudgetForm) => api.post('/budgets', { ...data, end_date: data.end_date || null }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       queryClient.invalidateQueries({ queryKey: ['budget-summary'] });
@@ -433,8 +449,8 @@ const Financial = () => {
   });
 
   const updateBudgetMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<BudgetForm> }) =>
-      api.put(`/budgets/${id}`, data),
+    mutationFn: ({ id, data }: { id: string; data: BudgetForm }) =>
+      api.put(`/budgets/${id}`, { ...data, end_date: data.end_date || null }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       queryClient.invalidateQueries({ queryKey: ['budget-summary'] });
@@ -1132,7 +1148,7 @@ const Financial = () => {
                 <div className="dashboard-section">
                   <h2>📊 Budget Overview</h2>
                   <div className="budgets-list">
-                    {dashboardData.budgets.map((budget: any) => {
+                    {dashboardData.budgets.map((budget: BudgetSpending) => {
                       const percentage = budget.percentage_used || 0;
                       const isOverBudget = percentage > 100;
                       return (
@@ -1141,7 +1157,7 @@ const Financial = () => {
                             <div>
                               <h3>{budget.category}</h3>
                               <span style={{ fontSize: '0.875rem', color: '#666' }}>
-                                {budget.period} • {new Date(budget.start_date).toLocaleDateString()}
+                                {budget.period} • {budgetSpendingDates(budget)}
                               </span>
                             </div>
                             <div style={{ textAlign: 'right' }}>
@@ -1149,7 +1165,7 @@ const Financial = () => {
                                 ${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}
                               </p>
                               <span style={{ fontSize: '0.875rem', color: isOverBudget ? '#ef4444' : '#666' }}>
-                                {percentage.toFixed(1)}% used
+                                {percentage.toFixed(1)}% used · {budgetRemaining(budget.remaining)}
                               </span>
                             </div>
                           </div>
@@ -1670,7 +1686,7 @@ const Financial = () => {
       {/* Budgets View */}
       {viewMode === 'budgets' && (
         <>
-          <p>Budget spending includes USD expenses only. Transfers are excluded.</p>
+          <p>Budgets reset on Mondays, the first of each month, or January 1 (UTC), depending on the period. Only USD expenses count; transfers are excluded.</p>
           {showBudgetForm && (
             <form onSubmit={handleBudgetSubmit(onBudgetSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Budget' : 'New Budget'}</h3>
@@ -1755,7 +1771,7 @@ const Financial = () => {
             />
           ) : budgetSummary && budgetSummary.length > 0 ? (
             <div className="budgets-list">
-              {budgetSummary.map((budget: any) => {
+              {budgetSummary.map(budget => {
                 const percentage = budget.percentage_used || 0;
                 const isOverBudget = percentage > 100;
                 return (
@@ -1764,8 +1780,7 @@ const Financial = () => {
                       <div>
                         <h3>{budget.category}</h3>
                         <span style={{ fontSize: '0.875rem', color: '#666' }}>
-                          {budget.period} • {new Date(budget.start_date).toLocaleDateString()}
-                          {budget.end_date && ` - ${new Date(budget.end_date).toLocaleDateString()}`}
+                          {budget.period} • {budgetSpendingDates(budget)}
                         </span>
                       </div>
                       <div style={{ textAlign: 'right' }}>
@@ -1773,7 +1788,7 @@ const Financial = () => {
                           ${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}
                         </p>
                         <span style={{ fontSize: '0.875rem', color: isOverBudget ? '#ef4444' : '#666' }}>
-                          {percentage.toFixed(1)}% used
+                          {percentage.toFixed(1)}% used · {budgetRemaining(budget.remaining)}
                         </span>
                       </div>
                     </div>
@@ -1826,7 +1841,7 @@ const Financial = () => {
             <EmptyState
               icon="📊"
               title="No budget summary data"
-              message="No spending summary was returned for your budgets."
+              message="None of your budgets are active today."
             />
           )}
         </>

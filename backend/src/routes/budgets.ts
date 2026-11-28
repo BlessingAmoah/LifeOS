@@ -2,8 +2,14 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { getBudgetSpending } from '../utils/budgetSpending';
+import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
+const budgetDate = (field: 'start_date' | 'end_date') => body(field)
+  .isString().isISO8601({ strict: true }).bail()
+  .custom((value: string) => isCalendarDate(value.slice(0, 10))).bail()
+  .customSanitizer((value: string) => value.slice(0, 10));
 
 // Get all budgets
 router.get(
@@ -52,7 +58,7 @@ router.get(
 
 // Get budget summary with spending
 router.get('/summary', authenticate, [
-  query('period').optional().isIn(['weekly', 'monthly', 'yearly']),
+  query('period').optional().isString().isIn(['weekly', 'monthly', 'yearly']),
 ], async (req: AuthRequest, res) => {
   try {
     const errors = validationResult(req);
@@ -60,45 +66,9 @@ router.get('/summary', authenticate, [
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { period } = req.query;
     const today = new Date().toISOString().split('T')[0];
-
-    let query = `
-      SELECT 
-        b.*,
-        COALESCE(SUM(t.amount), 0) as spent
-      FROM budgets b
-      LEFT JOIN transactions t ON t.user_id = b.user_id 
-        AND t.type = 'expense'
-        AND t.currency = 'USD'
-        AND t.category = b.category
-        AND t.transaction_date >= b.start_date
-        AND (b.end_date IS NULL OR t.transaction_date <= b.end_date)
-      WHERE b.user_id = $1
-        AND (b.end_date IS NULL OR b.end_date >= $2)
-        AND b.start_date <= $2
-    `;
-    const params: any[] = [req.userId, today];
-    let paramIndex = 3;
-
-    if (period) {
-      query += ` AND b.period = $${paramIndex}`;
-      params.push(period);
-      paramIndex++;
-    }
-
-    query += ' GROUP BY b.id ORDER BY b.start_date DESC';
-
-    const result = await pool.query(query, params);
-    
-    const budgets = result.rows.map((row: any) => ({
-      ...row,
-      spent: parseFloat(row.spent),
-      remaining: parseFloat(row.budget_amount) - parseFloat(row.spent),
-      percentage_used: (parseFloat(row.spent) / parseFloat(row.budget_amount)) * 100,
-    }));
-
-    res.json(budgets);
+    const period = typeof req.query.period === 'string' ? req.query.period : null;
+    res.json(await getBudgetSpending(req.userId, today, period));
   } catch (error: any) {
     console.error('Get budget summary error:', error);
     res.status(500).json({ error: 'Failed to fetch budget summary' });
@@ -131,8 +101,8 @@ router.post(
     body('category').notEmpty().isString().trim(),
     body('budget_amount').isFloat({ min: 0.01 }),
     body('period').isIn(['weekly', 'monthly', 'yearly']),
-    body('start_date').isISO8601().toDate(),
-    body('end_date').optional().isISO8601().toDate(),
+    budgetDate('start_date'),
+    budgetDate('end_date').optional({ values: 'null' }),
     body('description').optional().isString(),
   ],
   async (req: AuthRequest, res) => {
@@ -143,6 +113,9 @@ router.post(
       }
 
       const { category, budget_amount, period, start_date, end_date, description } = req.body;
+      if (end_date && end_date < start_date) {
+        return res.status(400).json({ error: 'Budget end date cannot be before its start date' });
+      }
 
       const result = await pool.query(
         `INSERT INTO budgets (user_id, category, budget_amount, period, start_date, end_date, description)
@@ -175,8 +148,8 @@ router.put(
     body('category').optional().isString().trim(),
     body('budget_amount').optional().isFloat({ min: 0.01 }),
     body('period').optional().isIn(['weekly', 'monthly', 'yearly']),
-    body('start_date').optional().isISO8601().toDate(),
-    body('end_date').optional().isISO8601().toDate(),
+    budgetDate('start_date').optional(),
+    budgetDate('end_date').optional({ values: 'null' }),
     body('description').optional().isString(),
   ],
   async (req: AuthRequest, res) => {
@@ -190,12 +163,20 @@ router.put(
       const { category, budget_amount, period, start_date, end_date, description } = req.body;
 
       // Check if budget exists and belongs to user
-      const checkResult = await pool.query(
-        'SELECT * FROM budgets WHERE id = $1 AND user_id = $2',
+      const checkResult = await pool.query<{ start_date: string; end_date: string | null }>(
+        `SELECT TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date, TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date
+         FROM budgets WHERE id = $1 AND user_id = $2`,
         [id, req.userId]
       );
       if (checkResult.rows.length === 0) {
         return res.status(404).json({ error: 'Budget not found' });
+      }
+      if (start_date !== undefined || end_date !== undefined) {
+        const existing = checkResult.rows[0];
+        const nextEndDate = end_date === undefined ? existing.end_date : end_date;
+        if (nextEndDate && nextEndDate < (start_date ?? existing.start_date)) {
+          return res.status(400).json({ error: 'Budget end date cannot be before its start date' });
+        }
       }
 
       // Build update query dynamically

@@ -9,8 +9,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
-  const { getReportingMonth } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
-  const dashboardKey = ['financial-dashboard', getReportingMonth()];
+  const { getReportingDate } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
+  const dashboardKey = ['financial-dashboard', getReportingDate()];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   t.after(() => client.clear());
   const dashboard = {
@@ -40,6 +40,10 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     ...dashboard,
     overview: { income: 200, expenses: 200, savings: 0, net_cash_flow: 0, income_count: 1, expense_count: 1 },
     health_indicators: { savings_rate: 0, expense_to_income_ratio: 100, budget_adherence: 100 },
+    budgets: [{
+      id: 'grocery', category: 'Groceries', period: 'weekly', start_date: '2024-01-01', budget_amount: '100.00',
+      spending_start_date: '2024-02-05', spending_end_date: '2024-02-11', spent: 40, remaining: 60, percentage_used: 40,
+    }],
     recent_transactions: [
       { id: 'one', type: 'transfer', currency: 'GHS', amount: '200.25', category: 'Transfer', transaction_date: '2024-02-01' },
       { id: 'two', type: 'expense', currency: 'USD', amount: '50.00', category: 'Food', transaction_date: '2024-02-02' },
@@ -52,6 +56,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(zero, /\$0\.00/);
   assert.match(zero, />GHS 200\.25<\/p>/);
   assert.match(zero, />-\$50\.00<\/p>/);
+  assert.match(zero, /weekly • 2024-02-05 through 2024-02-11/);
+  assert.match(zero, /\$60\.00 remaining/);
 
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const originalAdapter = api.defaults.adapter;
@@ -73,9 +79,9 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.equal(client.getQueryState(['latest-net-worth']).status, 'success');
 });
 
-test('Reporting month handles long waits, year rollover, sleeping tabs and cleanup', async (t) => {
+test('Reporting date refreshes within the month, across a year boundary, and after sleep', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
-  const { getReportingMonth, subscribeToReportingMonth } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
+  const { getReportingDate, subscribeToReportingDate } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   let unsubscribe;
@@ -101,37 +107,37 @@ test('Reporting month handles long waits, year rollover, sleeping tabs and clean
   Object.defineProperty(globalThis, 'window', { configurable: true, value: browser });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: document });
   const day = 24 * 60 * 60 * 1000;
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2026, 10, 1) });
-  assert.equal(getReportingMonth(new Date('2026-12-01T00:30:00+01:00')), '2026-11');
-  const months = [];
-  unsubscribe = subscribeToReportingMonth(month => months.push(month));
-  t.mock.timers.tick(29 * day);
-  assert.deepEqual(months, ['2026-11']);
-  t.mock.timers.tick(day);
-  assert.deepEqual(months, ['2026-11', '2026-12']);
-  t.mock.timers.tick(31 * day);
-  assert.deepEqual(months, ['2026-11', '2026-12', '2027-01']);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2026, 11, 27, 23, 59, 59, 999) });
+  assert.equal(getReportingDate(new Date('2026-12-01T00:30:00+01:00')), '2026-11-30');
+  const dates = [];
+  unsubscribe = subscribeToReportingDate(date => dates.push(date));
+  t.mock.timers.tick(1);
+  assert.deepEqual(dates, ['2026-12-27', '2026-12-28']);
+  t.mock.timers.setTime(Date.UTC(2026, 11, 31, 23, 59, 59, 999));
+  browser.dispatchEvent(new Event('focus'));
+  t.mock.timers.tick(1);
+  assert.deepEqual(dates, ['2026-12-27', '2026-12-28', '2026-12-31', '2027-01-01']);
   assert.ok(delays.every(delay => delay > 0 && delay <= day));
 
   t.mock.timers.setTime(Date.UTC(2027, 1, 1));
   document.hidden = true;
   document.dispatchEvent(new Event('visibilitychange'));
-  assert.equal(months.at(-1), '2027-01');
+  assert.equal(dates.at(-1), '2027-01-01');
   document.hidden = false;
   document.dispatchEvent(new Event('visibilitychange'));
-  assert.equal(months.at(-1), '2027-02');
+  assert.equal(dates.at(-1), '2027-02-01');
   browser.dispatchEvent(new Event('focus'));
-  assert.equal(months.length, 4);
+  assert.equal(dates.length, 5);
 
   t.mock.timers.setTime(Date.UTC(2027, 2, 1));
   browser.dispatchEvent(new Event('focus'));
-  assert.equal(months.at(-1), '2027-03');
+  assert.equal(dates.at(-1), '2027-03-01');
   unsubscribe();
   t.mock.timers.setTime(Date.UTC(2027, 3, 1));
   browser.dispatchEvent(new Event('focus'));
   document.dispatchEvent(new Event('visibilitychange'));
   t.mock.timers.tick(day);
-  assert.equal(months.at(-1), '2027-03');
+  assert.equal(dates.at(-1), '2027-03-01');
 });
 
 test('Net worth distinguishes unavailable values from genuine zero snapshots', async (t) => {

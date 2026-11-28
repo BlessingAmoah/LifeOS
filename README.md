@@ -114,6 +114,19 @@ Apply `034_link_transactions_to_accounts.sql` before deploying this feature.
 It requires the manual account tables from migration 032 and preserves all
 existing transaction rows. Deployment workflows do not run the migration.
 
+### Budget spending periods
+
+The Finance dashboard and Budgets tab use the same UTC calendar periods:
+Monday through Sunday, the calendar month, or January through December. Only
+budgets active on the reference date are included, and the budget's own start
+and end dates can shorten the spending window. Both views show the inclusive
+dates used, and only matching USD expenses count (not transfers).
+
+The reference date is today in the Budgets tab and current-month dashboard.
+For a dashboard API request for another month, it is the closest day within
+that month to today. The dashboard's separate income and expenses report still
+covers the selected month. No database migration is needed for budget periods.
+
 ### Manual insurance policies
 
 Finance -> Insurance supports life, health, auto, home, renters, disability,

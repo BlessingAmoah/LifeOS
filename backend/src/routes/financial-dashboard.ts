@@ -2,6 +2,7 @@ import express from 'express';
 import { query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { getBudgetSpending } from '../utils/budgetSpending';
 
 const router = express.Router();
 
@@ -22,8 +23,8 @@ router.get(
 
       const { month, year } = req.query;
       const now = new Date();
-      const targetMonth = month ? parseInt(month as string, 10) : now.getMonth() + 1;
-      const targetYear = year ? parseInt(year as string, 10) : now.getFullYear();
+      const targetMonth = month ? parseInt(month as string, 10) : now.getUTCMonth() + 1;
+      const targetYear = year ? parseInt(year as string, 10) : now.getUTCFullYear();
 
       // Calculate date range for the month
       const startDate = `${targetYear}-${String(targetMonth).padStart(2, '0')}-01`;
@@ -49,32 +50,9 @@ router.get(
       const netCashFlow = parseFloat(income.total) - parseFloat(expense.total);
       const cashFlowSurplus = Math.max(netCashFlow, 0);
 
-      // Get active budgets with spending
-      const budgetsResult = await pool.query(
-        `SELECT 
-          b.*,
-          COALESCE(SUM(t.amount), 0) as spent
-        FROM budgets b
-        LEFT JOIN transactions t ON t.user_id = b.user_id 
-          AND t.type = 'expense'
-          AND t.currency = 'USD'
-          AND t.category = b.category
-          AND t.transaction_date >= $2
-          AND t.transaction_date <= $3
-        WHERE b.user_id = $1
-          AND (b.end_date IS NULL OR b.end_date >= $2)
-          AND b.start_date <= $3
-        GROUP BY b.id
-        ORDER BY b.start_date DESC`,
-        [req.userId, startDate, endDate]
-      );
-
-      const budgets = budgetsResult.rows.map((row: any) => ({
-        ...row,
-        spent: parseFloat(row.spent),
-        remaining: parseFloat(row.budget_amount) - parseFloat(row.spent),
-        percentage_used: (parseFloat(row.spent) / parseFloat(row.budget_amount)) * 100,
-      }));
+      const today = now.toISOString().slice(0, 10);
+      const budgetDate = today < startDate ? startDate : today > endDate ? endDate : today;
+      const budgets = await getBudgetSpending(req.userId, budgetDate);
 
       // Get savings goals (including emergency fund)
       const goalsResult = await pool.query(
@@ -106,7 +84,7 @@ router.get(
       const expenseToIncomeRatio = incomeAmount > 0 ? (expenseAmount / incomeAmount) * 100 : 0;
 
       // Budget adherence (percentage of budgets not exceeded)
-      const budgetsNotExceeded = budgets.filter((b: any) => b.percentage_used <= 100).length;
+      const budgetsNotExceeded = budgets.filter(b => b.percentage_used <= 100).length;
       const budgetAdherence = budgets.length > 0 ? (budgetsNotExceeded / budgets.length) * 100 : 100;
 
       res.json({

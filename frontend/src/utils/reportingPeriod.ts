@@ -1,20 +1,19 @@
-export const getReportingMonth = (date = new Date()): string => date.toISOString().slice(0, 7);
+export const getReportingDate = (date = new Date()): string => date.toISOString().slice(0, 10);
 
-export const subscribeToReportingMonth = (onChange: (month: string) => void): (() => void) => {
+export const subscribeToReportingDate = (onChange: (date: string) => void): (() => void) => {
   let timer: number | undefined;
-  let previousMonth: string | undefined;
+  let previousDate: string | undefined;
 
   const refresh = () => {
     window.clearTimeout(timer);
     const now = new Date();
-    const month = getReportingMonth(now);
-    if (month !== previousMonth) {
-      previousMonth = month;
-      onChange(month);
+    const date = getReportingDate(now);
+    if (date !== previousDate) {
+      previousDate = date;
+      onChange(date);
     }
-    const nextMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-    // Daily checks keep long months below the browser's maximum timer delay.
-    timer = window.setTimeout(refresh, Math.min(nextMonth - now.getTime(), 24 * 60 * 60 * 1000));
+    const nextDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    timer = window.setTimeout(refresh, nextDay - now.getTime());
   };
   const onVisible = () => {
     if (!document.hidden) refresh();

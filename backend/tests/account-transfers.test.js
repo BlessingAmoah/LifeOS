@@ -6,8 +6,9 @@ const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
-test('account-linked transactions and transfers preserve legacy data and report spending once', { skip: !socket }, async (t) => {
+test('account-linked transactions and reports count only spending within each budget period', { skip: !socket }, async (t) => {
   assert.ok(socket.startsWith('/'), 'Use a disposable local PostgreSQL socket');
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-05T12:00:00Z') });
   process.env.JWT_SECRET = 'test-only-secret';
   process.env.AZURE_STORAGE_CONNECTION_STRING =
     'DefaultEndpointsProtocol=https;AccountName=teststorage;AccountKey=dGVzdA==;EndpointSuffix=core.windows.net';
@@ -107,4 +108,40 @@ test('account-linked transactions and transfers preserve legacy data and report 
 
   const { rows } = await pg.query('SELECT balance FROM financial_account_balances ORDER BY id');
   assert.deepEqual(rows.map(row => row.balance), ['1000.00', '0.00']);
+
+  const { rows: [{ id: monthlyId }] } = await pg.query(`INSERT INTO budgets
+    (user_id, category, budget_amount, period, start_date, end_date) VALUES
+    ($1, 'Utilities', 100, 'monthly', '2026-11-04', '2026-11-06') RETURNING id`, [user]);
+  await pg.query(`INSERT INTO budgets (user_id, category, budget_amount, period, start_date) VALUES
+    ($1, 'Groceries', 100, 'weekly', '2026-10-25'),
+    ($1, 'Annual', 100, 'yearly', '2025-01-01'),
+    ($1, 'Future', 100, 'weekly', '2026-11-06')`, [user]);
+  await pg.query(`INSERT INTO transactions (user_id, type, category, amount, transaction_date) VALUES
+    ($1, 'expense', 'Groceries', 25, '2026-10-31'),
+    ($1, 'expense', 'Groceries', 40, '2026-11-02'),
+    ($1, 'expense', 'Groceries', 30, '2026-11-09'),
+    ($1, 'expense', 'Utilities', 10, '2026-11-03'),
+    ($1, 'expense', 'Utilities', 50, '2026-11-06'),
+    ($1, 'expense', 'Utilities', 70, '2026-11-07'),
+    ($1, 'expense', 'Annual', 70, '2025-12-31'),
+    ($1, 'expense', 'Annual', 60, '2026-01-01')`, [user]);
+  await create({ type: 'expense', amount: '99', category: 'Groceries', financial_account_id: cedi });
+  const budgetsNow = await (await call('/budgets/summary')).json();
+  const currentDashboard = await (await call('/financial-dashboard')).json();
+  assert.deepEqual(currentDashboard.budgets, budgetsNow);
+  const windowFor = (budgets, category) => {
+    const { spending_start_date, spending_end_date, spent, remaining } = budgets.find(budget => budget.category === category);
+    return [spending_start_date, spending_end_date, spent, remaining];
+  };
+  assert.deepEqual(windowFor(budgetsNow, 'Groceries'), ['2026-11-02', '2026-11-08', 40, 60]);
+  assert.deepEqual(windowFor(budgetsNow, 'Utilities'), ['2026-11-04', '2026-11-06', 50, 50]);
+  assert.deepEqual(windowFor(budgetsNow, 'Annual'), ['2026-01-01', '2026-12-31', 60, 40]);
+  assert.ok(!budgetsNow.some(budget => budget.category === 'Future'));
+  const historical = await (await call('/financial-dashboard?month=10&year=2026')).json();
+  assert.deepEqual(windowFor(historical.budgets, 'Groceries'), ['2026-10-26', '2026-11-01', 25, 75]);
+  assert.equal((await call(`/budgets/${monthlyId}`, 'PUT', { end_date: '2026-11-03' })).status, 400);
+  assert.equal((await call(`/budgets/${monthlyId}`, 'PUT', { end_date: null })).status, 200);
+  const monthly = await (await call('/budgets/summary?period=monthly')).json();
+  assert.deepEqual(monthly.map(budget => budget.category).sort(), ['Food', 'Utilities']);
+  assert.deepEqual(windowFor(monthly, 'Utilities'), ['2026-11-04', '2026-11-30', 120, -20]);
 });
