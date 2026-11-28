@@ -11,11 +11,11 @@ export function financeMoney(currency: string, value: string | null, unavailable
 }
 
 const dependentFinanceQueries = {
-  transactions: [['transactions'], ['transaction-summary'], ['financial-dashboard'], ['cash-flow'], ['budget-summary'], ['usd-report']],
+  transactions: [['transactions'], ['transaction-summary'], ['financial-dashboard'], ['cash-flow'], ['budget-summary'], ['usd-report'], ['statement-reconciliation'], ['live-net-worth']],
   budgets: [['budgets'], ['budget-summary'], ['financial-dashboard'], ['usd-report', 'budgets']],
   goals: [['savings-goals'], ['financial-dashboard'], ['goal-allocations']],
   allocations: [['goal-allocations']],
-  accounts: [['financial-accounts'], ['financial-account'], ['goal-allocations'], ['investments'], ['live-net-worth']],
+  accounts: [['financial-accounts'], ['financial-account'], ['goal-allocations'], ['investments'], ['live-net-worth'], ['statement-reconciliation']],
   holdings: [['investments'], ['investment-summary'], ['live-net-worth']],
   insurance: [['insurance-policies'], ['live-net-worth']],
   liveNetWorth: [['live-net-worth']],

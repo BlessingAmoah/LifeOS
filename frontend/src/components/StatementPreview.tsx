@@ -34,6 +34,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const [mapping, setMapping] = useState(emptyMapping);
   const [result, setResult] = useState<Result | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [categoryEdits, setCategoryEdits] = useState<Record<number, string>>({});
   const [confirming, setConfirming] = useState(false);
   const [report, setReport] = useState<StatementReport | null>(null);
   const [page, setPage] = useState(0);
@@ -51,6 +52,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     setResult(null);
     setReport(null);
     setPicked(new Set());
+    setCategoryEdits({});
     setConfirming(false);
     setPage(0);
     setError('');
@@ -128,6 +130,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     try {
       const data = formData(file);
       data.append('selected_lines', JSON.stringify([...picked]));
+      data.append('category_overrides', JSON.stringify([...picked]
+        .filter(line => categoryEdits[line] !== undefined).map(line => [line, categoryEdits[line]])));
       const response = await api.post<StatementReport>('/transactions-import/account-import', data, options);
       setReport(response.data);
       setConfirming(false);
@@ -255,7 +259,13 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
           <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
           <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, issues, similar, similarDescription, warning }) => <tr key={line}>
             <th scope="row">{sourceLabel({ line, page })}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
-            <td>{transaction ? transaction.category ?? 'Uncategorized' : '—'}</td><td>{transaction?.type ?? '—'}</td>
+            <td>{transaction ? <input type="text" maxLength={100} placeholder="Uncategorized"
+              aria-label={`Category for ${sourceLabel({ line, page })}`}
+              value={categoryEdits[line] ?? transaction.category ?? ''} disabled={busy || confirming || Boolean(result.existingBatchId)}
+              onChange={event => {
+                const value = event.target.value;
+                setCategoryEdits(previous => ({ ...previous, [line]: value }));
+              }} /> : '—'}</td><td>{transaction?.type ?? '—'}</td>
             <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : '—'}</td>
             <td>{transaction ? <>
               {!result.existingBatchId && <label>

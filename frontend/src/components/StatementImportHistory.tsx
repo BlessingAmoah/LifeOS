@@ -4,6 +4,7 @@ import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import StatementImportReport, { type StatementBatchSummary, type StatementReport } from './StatementImportReport';
+import StatementReconciliation from './StatementReconciliation';
 
 type Batch = StatementBatchSummary & { format: 'CSV' | 'PDF' };
 type HistoryPage = { batches: Batch[]; hasMore: boolean };
@@ -47,6 +48,8 @@ function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void
           <button type="button" className="btn-secondary" disabled={undo.isPending} onClick={() => { undo.reset(); setConfirming(false); }}>Cancel</button>
         </div>
       </section> : <button type="button" className="btn-secondary" disabled={detail.isError} onClick={() => setConfirming(true)}>Undo import</button>)}
+      {report.reconciliation_supported ? <StatementReconciliation report={report} />
+        : <p>Balance checks are available for checking, savings, and cash accounts only.</p>}
     </>}
   </>;
 }

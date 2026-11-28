@@ -13,6 +13,7 @@ router.get(
   [
     query('month').optional().isInt({ min: 1, max: 12 }),
     query('year').optional().isInt({ min: 2000, max: 2100 }),
+    query('latest_if_empty').optional().isIn(['true']),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -23,34 +24,57 @@ router.get(
 
       const { month, year } = req.query;
       const now = new Date();
-      const targetMonth = month ? parseInt(month as string, 10) : now.getUTCMonth() + 1;
-      const targetYear = year ? parseInt(year as string, 10) : now.getUTCFullYear();
+      let targetMonth = month ? Number(month) : now.getUTCMonth() + 1;
+      let targetYear = year ? Number(year) : now.getUTCFullYear();
+      const today = now.toISOString().slice(0, 10);
+      if (req.query.latest_if_empty === 'true' && month === undefined && year === undefined) {
+        const monthEnd = new Date(Date.UTC(targetYear, targetMonth, 0)).toISOString().slice(0, 10);
+        const { rows: [latest] } = await pool.query<{ month: number | null; year: number | null }>(`
+          SELECT EXTRACT(MONTH FROM MAX(transaction_date))::int AS month,
+            EXTRACT(YEAR FROM MAX(transaction_date))::int AS year
+          FROM transactions
+          WHERE user_id = $1 AND type IN ('income', 'expense') AND transaction_date <= $2::date`,
+        [req.userId, monthEnd]);
+        if (latest?.month && latest.year) {
+          targetMonth = latest.month;
+          targetYear = latest.year;
+        }
+      }
 
       // Calculate date range for the month
       const startDate = `${targetYear}-${String(targetMonth).padStart(2, '0')}-01`;
       const endDate = new Date(Date.UTC(targetYear, targetMonth, 0)).toISOString().split('T')[0];
 
       // Get income and expenses for the month
-      const transactionsResult = await pool.query(
-        `SELECT 
-          type,
-          COALESCE(SUM(amount), 0) as total,
-          COUNT(*) as count
+      const transactionsResult = await pool.query<{
+        currency: string; income: string; expenses: string; net: string; income_count: number; expense_count: number;
+      }>(
+        `SELECT currency,
+          COALESCE(SUM(amount) FILTER (WHERE type = 'income'), 0) AS income,
+          COALESCE(SUM(amount) FILTER (WHERE type = 'expense'), 0) AS expenses,
+          SUM(CASE WHEN type = 'income' THEN amount ELSE -amount END) AS net,
+          COUNT(*) FILTER (WHERE type = 'income')::int AS income_count,
+          COUNT(*) FILTER (WHERE type = 'expense')::int AS expense_count
         FROM transactions
         WHERE user_id = $1
-          AND type IN ('income', 'expense') AND currency = 'USD'
+          AND type IN ('income', 'expense')
           AND transaction_date >= $2
           AND transaction_date <= $3
-        GROUP BY type`,
+        GROUP BY currency ORDER BY currency`,
         [req.userId, startDate, endDate]
       );
 
-      const income = transactionsResult.rows.find((r: any) => r.type === 'income') || { total: '0', count: '0' };
-      const expense = transactionsResult.rows.find((r: any) => r.type === 'expense') || { total: '0', count: '0' };
-      const netCashFlow = parseFloat(income.total) - parseFloat(expense.total);
-      const cashFlowSurplus = Math.max(netCashFlow, 0);
+      const byCurrency = transactionsResult.rows.map(row => ({
+        currency: row.currency, income: Number(row.income), expenses: Number(row.expenses),
+        net_cash_flow: Number(row.net), savings: Math.max(Number(row.net), 0),
+        income_count: row.income_count, expense_count: row.expense_count,
+      }));
+      const usd = byCurrency.find(row => row.currency === 'USD');
+      const overview = {
+        income: usd?.income ?? 0, expenses: usd?.expenses ?? 0, savings: usd?.savings ?? 0,
+        net_cash_flow: usd?.net_cash_flow ?? 0, income_count: usd?.income_count ?? 0, expense_count: usd?.expense_count ?? 0,
+      };
 
-      const today = now.toISOString().slice(0, 10);
       const budgetDate = today < startDate ? startDate : today > endDate ? endDate : today;
       const budgets = await getBudgetSpending(req.userId, budgetDate);
 
@@ -78,10 +102,8 @@ router.get(
       // For now, we'll return null and can add this later if reviews table has financial category
 
       // Calculate financial health indicators
-      const incomeAmount = parseFloat(income.total);
-      const expenseAmount = parseFloat(expense.total);
-      const surplusRate = incomeAmount > 0 ? (cashFlowSurplus / incomeAmount) * 100 : 0;
-      const expenseToIncomeRatio = incomeAmount > 0 ? (expenseAmount / incomeAmount) * 100 : 0;
+      const surplusRate = overview.income > 0 ? (overview.savings / overview.income) * 100 : 0;
+      const expenseToIncomeRatio = overview.income > 0 ? (overview.expenses / overview.income) * 100 : 0;
 
       // Budget adherence (percentage of budgets not exceeded)
       const budgetsNotExceeded = budgets.filter(b => b.percentage_used <= 100).length;
@@ -94,15 +116,8 @@ router.get(
           start_date: startDate,
           end_date: endDate,
         },
-        overview: {
-          income: incomeAmount,
-          expenses: expenseAmount,
-          // Legacy API name: this is positive cash flow, not a savings balance.
-          savings: cashFlowSurplus,
-          net_cash_flow: netCashFlow,
-          income_count: parseInt(income.count, 10),
-          expense_count: parseInt(expense.count, 10),
-        },
+        overview,
+        by_currency: byCurrency,
         budgets: budgets,
         savings_goals: goals,
         recent_transactions: recentTransactionsResult.rows,

@@ -12,12 +12,14 @@ import {
 } from '../utils/statementPreview';
 import { readPdfStatement } from '../utils/pdfStatement';
 import { candidateLimit, fuzzyStatementRows, maxDescriptionLength } from '../utils/statementSimilarity';
+import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
+import { suggestStatementCategory } from '../utils/statementCategories';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
 const statementUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: statementFileLimit, files: 1, fields: 4, fieldSize: 20 * 1024 },
+  limits: { fileSize: statementFileLimit, files: 1, fields: 5, fieldSize: statementFileLimit },
 }).single('file');
 
 const uploadStatement: RequestHandler = (req, res, next) => {
@@ -35,11 +37,13 @@ const uploadStatement: RequestHandler = (req, res, next) => {
 };
 
 type StatementAccount = { id: string; name: string; currency: string };
-const statementAccountSql = `SELECT id, name, currency FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived`;
+type StoredStatementAccount = StatementAccount & { account_type: string };
+const statementAccountSql = `SELECT id, name, currency, account_type FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived`;
 const batchAccountSql = `jsonb_build_object('id', a.id, 'name', a.name, 'currency', b.currency) AS account`;
 const batchAccountJoin = `FROM statement_import_batches b JOIN financial_accounts a ON a.id=b.account_id AND a.user_id=b.user_id`;
 const historyPageSize = 20;
 const fuzzyOption = () => body('fuzzy').optional().isString().bail().isIn(['true']);
+const supportsReconciliation = (type: string) => ['checking', 'savings', 'cash'].includes(type);
 const fileHash = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
 const isPdf = (file: Express.Multer.File) =>
   /\.pdf$/i.test(file.originalname) || file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
@@ -52,8 +56,39 @@ const parseMappedStatement = (statement: StatementDocument, mapping: string, cur
   if (mapping.length > 2048) throw new StatementPreviewError('Choose valid statement preview options.');
   validateStatementCurrency(statement, currency);
   const dateFormat = !statement.pdfLayout ? undefined : statement.pdfLayout === 'activity-with-balance' ? 'MM/DD/YYYY' : 'YYYY-MM-DD';
-  return normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length, pdf, dateFormat), currency);
+  const result = normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length, pdf, dateFormat), currency);
+  if (pdf) {
+    for (const row of result.rows) {
+      const transaction = row.transaction;
+      if (!transaction) continue;
+      const { description, type } = transaction;
+      if (/\btransfer (?:from|to)\b|^ach deposit from one finance\b|^ach withdrawal .*\b(?:payment|moneyline|affirm\.com)\b/i.test(description)) {
+        row.warning ??= 'Possible transfer or repayment. Leave it unselected if you plan to record it separately.';
+      }
+      if (row.warning || transaction.category) continue;
+      transaction.category = suggestStatementCategory(description, type);
+    }
+  }
+  return result;
 };
+
+function categoryOverrides(input: unknown, selected: Set<number>) {
+  const overrides = new Map<number, string>();
+  if (input === undefined) return overrides;
+  const error = () => new StatementPreviewError('Category edits must be for selected rows and contain at most 100 characters.');
+  let entries: unknown;
+  try { entries = typeof input === 'string' ? JSON.parse(input) : null; }
+  catch { throw error(); }
+  if (!Array.isArray(entries) || entries.length > selected.size) throw error();
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length !== 2) throw error();
+    const [line, value] = entry;
+    if (!Number.isSafeInteger(line) || !selected.has(line) || overrides.has(line) ||
+        typeof value !== 'string' || value.length > 100 || value.includes('\0')) throw error();
+    overrides.set(line, value.trim());
+  }
+  return overrides;
+}
 const approvedRows = (input: unknown) => {
   let lines: unknown;
   try { lines = typeof input === 'string' ? JSON.parse(input) : null; }
@@ -101,9 +136,10 @@ router.post('/account-preview', authenticate, uploadStatement,
     return res.status(400).json({ error: 'Select a destination account and upload one CSV or PDF.' });
   }
   try {
-    const { rows } = await pool.query<StatementAccount>(statementAccountSql, [accountId, req.userId]);
+    const { rows } = await pool.query<StoredStatementAccount>(statementAccountSql, [accountId, req.userId]);
     if (!rows.length) return res.status(404).json({ error: 'Active destination account not found.' });
-    const account = rows[0];
+    const { id, name, currency } = rows[0];
+    const account = { id, name, currency };
     const pdf = isPdf(req.file);
     const statement = pdf ? await readPdfStatement(req.file.buffer, fuzzy === 'true') : readStatement(req.file.buffer);
     if (!statement.records.length) throw new StatementPreviewError('The CSV has headers but no data rows.');
@@ -133,12 +169,13 @@ router.post('/account-preview', authenticate, uploadStatement,
 
 router.post('/account-import', authenticate, uploadStatement,
   body('account_id').isString().bail().isUUID(), fuzzyOption(), async (req: AuthRequest, res) => {
-  const { account_id: accountId, mapping, selected_lines: selectedLines, fuzzy } = req.body ?? {};
+  const { account_id: accountId, mapping, selected_lines: selectedLines, category_overrides, fuzzy } = req.body ?? {};
   if (!validationResult(req).isEmpty() || !req.file || typeof mapping !== 'string') {
     return res.status(400).json({ error: 'Select an account and preview the statement before importing.' });
   }
   try {
     const selected = approvedRows(selectedLines);
+    const categories = categoryOverrides(category_overrides, selected);
     const pdf = isPdf(req.file);
     if (pdf && !(await pool.query(statementAccountSql, [accountId, req.userId])).rows.length) {
       return res.status(404).json({ error: 'Active destination account not found.' });
@@ -149,14 +186,18 @@ router.post('/account-import', authenticate, uploadStatement,
     let discardConnection = false;
     try {
       await client.query('BEGIN');
-      const { rows: [account] } = await client.query<StatementAccount>(`${statementAccountSql} FOR SHARE`, [accountId, req.userId]);
-      if (!account) {
+      const { rows: [storedAccount] } = await client.query<StoredStatementAccount>(`${statementAccountSql} FOR SHARE`, [accountId, req.userId]);
+      if (!storedAccount) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Active destination account not found.' });
       }
+      const { account_type, ...account } = storedAccount;
       const result = parseMappedStatement(document, mapping, account.currency, pdf);
       const toSave = result.rows.flatMap(({ line, transaction }) =>
-        transaction && selected.has(line) ? [{ id: randomUUID(), line, ...transaction }] : []);
+        transaction && selected.has(line) ? [{
+          id: randomUUID(), line, ...transaction,
+          category: categories.has(line) ? categories.get(line) || null : transaction.category,
+        }] : []);
       if (toSave.length !== selected.size) throw new StatementPreviewError('Only valid rows from this statement may be selected.');
       const rows = result.rows.map(({ line, page, issues }) => {
         const source = page === undefined ? { line } : { line, page };
@@ -183,7 +224,7 @@ router.post('/account-import', authenticate, uploadStatement,
         FROM jsonb_to_recordset($5::jsonb) AS r(id uuid, line integer, type text, amount numeric,
           category text, description text, date date)`, [req.userId, account.currency, account.id, id, JSON.stringify(toSave)]);
       await client.query('COMMIT');
-      res.status(201).json({ id, created_at, undone_at: null, account, ...report });
+      res.status(201).json({ id, created_at, undone_at: null, account, reconciliation_supported: supportsReconciliation(account_type), ...report });
     } catch (error) {
       try { await client.query('ROLLBACK'); }
       catch (rollbackError) {
@@ -225,17 +266,87 @@ router.get('/batches/:id', authenticate, param('id').isUUID(), async (req: AuthR
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid import report ID.' });
   try {
     const { rows: [batch] } = await pool.query(`
-      SELECT b.id, b.created_at, b.undone_at, b.report, ${batchAccountSql}
+      SELECT b.id, b.created_at, b.undone_at, b.report, a.account_type, ${batchAccountSql}
       ${batchAccountJoin}
       WHERE b.id=$1 AND b.user_id=$2`, [req.params.id, req.userId]);
     if (!batch) return res.status(404).json({ error: 'Import report not found.' });
-    const { report, ...metadata } = batch;
-    res.json({ ...metadata, ...report });
+    const { report, account_type, ...metadata } = batch;
+    res.json({ ...metadata, reconciliation_supported: supportsReconciliation(account_type), ...report });
   } catch (error) {
     console.error('Statement report failed:', error instanceof Error ? error.name : 'Unknown error');
     res.status(500).json({ error: 'Could not load the import report.' });
   }
 });
+
+type ReconciliationTotals = {
+  account_type: string;
+  currency: string;
+  opening_as_of: string;
+  opening_balance: string | null;
+  closing_balance: string | null;
+  money_in: string;
+  money_out: string;
+  transaction_count: number;
+  expected_closing: string | null;
+  difference: string | null;
+};
+
+router.post('/batches/:id/reconciliation', authenticate, param('id').isUUID(),
+  body('start_date').custom(isCalendarDate),
+  body('end_date').custom(isCalendarDate),
+  body('opening_balance').optional().custom(isDecimalAmount),
+  body('closing_balance').optional().custom(isDecimalAmount),
+  async (req: AuthRequest, res) => {
+    const { start_date: start, end_date: end, opening_balance: opening, closing_balance: closing } = req.body ?? {};
+    if (!validationResult(req).isEmpty() || start <= '0001-01-01' || start > end) {
+      return res.status(400).json({ error: 'Choose a valid statement date range and enter balances as decimal amounts with at most two decimal places.' });
+    }
+    try {
+      const { rows: [totals] } = await pool.query<ReconciliationTotals>(`
+        WITH context AS (
+          SELECT b.user_id, b.account_id, b.currency, a.account_type
+          ${batchAccountJoin}
+          WHERE b.user_id=$1 AND b.id=$2
+        ), totals AS (
+          SELECT c.account_type, c.currency,
+            COALESCE($5::numeric(18,2), (
+              SELECT balance FROM financial_account_balances
+              WHERE account_id=c.account_id AND balance_as_of=$3::date-1 ORDER BY id DESC LIMIT 1
+            )) AS opening_balance,
+            COALESCE($6::numeric(18,2), (
+              SELECT balance FROM financial_account_balances
+              WHERE account_id=c.account_id AND balance_as_of=$4::date ORDER BY id DESC LIMIT 1
+            )) AS closing_balance,
+            activity.*
+          FROM context c CROSS JOIN LATERAL (
+            SELECT COUNT(*)::int AS transaction_count,
+              COALESCE(SUM(t.amount) FILTER (WHERE t.type='income' OR t.destination_account_id=c.account_id), 0.00) AS money_in,
+              COALESCE(SUM(t.amount) FILTER (WHERE t.type IN ('expense', 'transfer') AND t.financial_account_id=c.account_id), 0.00) AS money_out
+            FROM transactions t
+            WHERE t.user_id=c.user_id AND t.currency=c.currency AND t.transaction_date BETWEEN $3::date AND $4::date
+              AND (t.financial_account_id=c.account_id OR t.destination_account_id=c.account_id)
+          ) activity
+        ), closing AS (
+          SELECT *, opening_balance+money_in-money_out AS expected_closing FROM totals
+        )
+        SELECT *, TO_CHAR($3::date-1, 'YYYY-MM-DD') AS opening_as_of, closing_balance-expected_closing AS difference
+        FROM closing`,
+      [req.userId, req.params.id, start, end, opening ?? null, closing ?? null]);
+      if (!totals) return res.status(404).json({ error: 'Import report not found.' });
+      if (!supportsReconciliation(totals.account_type)) {
+        return res.status(422).json({ error: 'Balance checks are available for checking, savings, and cash accounts only.' });
+      }
+      const { account_type, ...result } = totals;
+      res.json({
+        ...result, start_date: start, end_date: end,
+        opening_source: result.opening_balance === null ? null : opening === undefined ? 'recorded' : 'entered',
+        closing_source: result.closing_balance === null ? null : closing === undefined ? 'recorded' : 'entered',
+      });
+    } catch (error) {
+      console.error('Statement balance check failed:', error instanceof Error ? error.name : 'Unknown error');
+      res.status(500).json({ error: 'Could not check the statement balances.' });
+    }
+  });
 
 router.post('/batches/:id/undo', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid import report ID.' });

@@ -107,11 +107,13 @@ test('Live net worth distinguishes counted investments from possible overlap and
     as_of: date,
     currencies: [
       { currency: 'USD', assets: '5200.00', liabilities: '300.00', net: '4900.00', missing: 0, review: 1, stale: 0 },
-      { currency: 'GHS', assets: '500.00', liabilities: '0.00', net: '500.00', missing: 0, review: 0, stale: 0 },
+      { currency: 'GHS', assets: '500.00', liabilities: '0.00', net: '500.00', missing: 0, review: 0, stale: 0, estimated: 1 },
     ],
     lines: [
       { ...holding, id: 'msft', name: 'Microsoft', status: 'included' },
       { ...holding, id: 'voo', name: 'Vanguard', status: 'review' },
+      { id: 'cash', name: 'Cash', currency: 'GHS', kind: 'account', source: 'estimated_balance',
+        status: 'included', value: '500.00', value_date: '2026-11-25', stale: false },
     ],
   });
   client.setQueryData(['live-net-worth-snapshots'], []);
@@ -121,6 +123,8 @@ test('Live net worth distinguishes counted investments from possible overlap and
   assert.match(html, /Net worth<\/dt><dd>GHS 500\.00/);
   assert.match(html, /Microsoft[\s\S]*U\.S\. market close[\s\S]*Counted/);
   assert.match(html, /Vanguard[\s\S]*Check whether this holding is already in a brokerage balance/);
+  assert.match(html, /Includes estimated cash balances/);
+  assert.match(html, /Estimated from activity after recorded balance dated[\s\S]*2026-11-25/);
   assert.doesNotMatch(html, /Save as snapshot/);
   await refreshFinance(client, 'holdings');
   assert.equal(client.getQueryState(key).isInvalidated, true);
@@ -157,7 +161,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   t.after(() => server.close());
   const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
   const { getReportingDate } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
-  const dashboardKey = ['financial-dashboard', getReportingDate()];
+  const dashboardKey = ['financial-dashboard', getReportingDate(), ''];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   t.after(() => client.clear());
   const dashboard = {
@@ -177,11 +181,20 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(empty, /not a savings account balance/);
   assert.match(empty, /2024-02-01/);
   assert.match(empty, /2024-02-29/);
-  assert.match(empty, /Current month \(UTC\)/);
-  assert.match(empty, /USD income and expenses only; transfers are excluded/);
+  assert.match(empty, /Reporting period: .* \(UTC\)/);
+  assert.match(empty, /Currencies are not combined. Transfers are excluded/);
   assert.match(empty, /No income or expense transactions recorded for this period/);
   assert.match(empty, /title="No recorded income for this period"[^>]*>N\/A/);
   assert.match(empty, /No active budgets/);
+
+  client.setQueryData(dashboardKey, {
+    ...dashboard, period: { start_date: '2023-10-01', end_date: '2023-10-31' },
+    by_currency: [{ ...dashboard.overview, currency: 'GHS', income: 250, net_cash_flow: 250, savings: 250, income_count: 1 }],
+  });
+  const fallback = render();
+  assert.match(fallback, /Latest month with income or expenses \(UTC\)/);
+  assert.match(fallback, /GHS 250\.00/);
+  assert.doesNotMatch(fallback, /No income or expense transactions recorded/);
 
   client.setQueryData(dashboardKey, {
     ...dashboard,

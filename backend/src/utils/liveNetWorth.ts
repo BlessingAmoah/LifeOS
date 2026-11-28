@@ -11,7 +11,8 @@ interface LiveNetWorth {
 export async function getLiveNetWorth(userId: string | undefined, now = new Date()): Promise<LiveNetWorth> {
   const { rows } = await pool.query<{ report: LiveNetWorth }>(`
     WITH accounts AS (
-      SELECT a.id, a.name, a.currency, a.account_type, a.net_worth_source, a.is_stale, b.balance, b.balance_as_of,
+      SELECT a.id, a.name, a.currency, a.account_type, a.net_worth_source, a.is_stale,
+        b.balance + COALESCE(activity.change, 0) AS balance, b.balance_as_of, activity.change IS NOT NULL AS estimated,
         CASE WHEN a.account_type = 'investment' THEN
           COALESCE(a.net_worth_source, CASE WHEN b.balance IS NULL THEN 'holdings' ELSE 'balance' END) END AS mode
       FROM financial_accounts a
@@ -20,6 +21,13 @@ export async function getLiveNetWorth(userId: string | undefined, now = new Date
         WHERE account_id = a.id AND balance_as_of <= $3::date
         ORDER BY balance_as_of DESC, id DESC LIMIT 1
       ) b ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT SUM(CASE WHEN t.destination_account_id = a.id OR t.type = 'income' THEN t.amount ELSE -t.amount END) AS change
+        FROM transactions t
+        WHERE a.account_type IN ('checking', 'savings', 'cash') AND t.user_id = a.user_id AND t.currency = a.currency
+          AND t.transaction_date > b.balance_as_of AND t.transaction_date <= $3::date
+          AND (t.financial_account_id = a.id OR t.destination_account_id = a.id)
+      ) activity ON TRUE
       WHERE a.user_id = $1 AND NOT a.is_archived
     ), holdings AS (
       SELECT i.id, i.name, i.currency, i.financial_account_id, i.net_worth_standalone,
@@ -46,7 +54,8 @@ export async function getLiveNetWorth(userId: string | undefined, now = new Date
         CASE WHEN a.account_type IN ('credit_card', 'loan') THEN -a.balance ELSE a.balance END AS value,
         a.balance_as_of AS value_date, (a.is_stale OR a.balance_as_of < $3::date - 30) IS TRUE AS stale,
         CASE WHEN a.mode = 'cash_and_holdings' THEN 'brokerage_cash' WHEN a.mode = 'holdings' THEN 'holdings'
-          WHEN a.account_type IN ('credit_card', 'loan') THEN 'amount_owed' ELSE 'balance' END AS source,
+          WHEN a.account_type IN ('credit_card', 'loan') THEN 'amount_owed'
+          WHEN a.estimated THEN 'estimated_balance' ELSE 'balance' END AS source,
         CASE WHEN a.mode = 'holdings' THEN
           CASE WHEN EXISTS (SELECT 1 FROM holdings h WHERE h.financial_account_id = a.id) THEN 'covered' ELSE 'review' END
           ELSE 'included' END AS status,
@@ -71,7 +80,8 @@ export async function getLiveNetWorth(userId: string | undefined, now = new Date
         sum(value) FILTER (WHERE status = 'included')::numeric(24,2)::text AS net,
         count(*) FILTER (WHERE status = 'included' AND value IS NULL)::int AS missing,
         count(*) FILTER (WHERE status = 'review')::int AS review,
-        count(*) FILTER (WHERE status = 'included' AND value IS NOT NULL AND stale)::int AS stale
+        count(*) FILTER (WHERE status = 'included' AND value IS NOT NULL AND stale)::int AS stale,
+        count(*) FILTER (WHERE status = 'included' AND source = 'estimated_balance')::int AS estimated
       FROM lines GROUP BY currency
     )
     SELECT jsonb_build_object(

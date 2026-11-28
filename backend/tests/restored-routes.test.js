@@ -70,8 +70,7 @@ test('financial reporting preserves calendar periods across time zones and surpl
   });
   const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';
   let totals = [
-    { type: 'income', total: '1000', count: '1' },
-    { type: 'expense', total: '300', count: '1' },
+    { currency: 'USD', income: '1000', expenses: '300', net: '700', income_count: 1, expense_count: 1 },
   ];
   const calls = [];
   t.mock.method(db, 'query', async (sql, params) => {
@@ -80,7 +79,7 @@ test('financial reporting preserves calendar periods across time zones and surpl
       assert.match(sql, /TO_CHAR\(DATE_TRUNC/);
       return { rows: [{ month: '2024-02', type: 'income', total: '1000' }] };
     }
-    return { rows: sql.includes('GROUP BY type') ? totals : [] };
+    return { rows: sql.includes('GROUP BY currency') ? totals : [] };
   });
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -99,8 +98,7 @@ test('financial reporting preserves calendar periods across time zones and surpl
   assert.equal(data.overview.net_cash_flow, 700);
 
   totals = [
-    { type: 'income', total: '100', count: '1' },
-    { type: 'expense', total: '300', count: '1' },
+    { currency: 'USD', income: '100', expenses: '300', net: '-200', income_count: 1, expense_count: 1 },
   ];
   const deficit = await (await fetch(`${base}?month=2&year=2024`, { headers })).json();
   assert.equal(deficit.overview.savings, 0);

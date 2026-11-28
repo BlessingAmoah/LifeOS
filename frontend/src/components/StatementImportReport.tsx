@@ -12,6 +12,7 @@ export type StatementBatchSummary = {
 };
 export type StatementReport = StatementBatchSummary & {
   total: number;
+  reconciliation_supported: boolean;
   rows: (StatementSource & { status: 'imported' | 'skipped' | 'rejected'; reasons: string[] })[];
 };
 

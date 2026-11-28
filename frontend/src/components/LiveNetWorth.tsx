@@ -17,6 +17,7 @@ const choices = [
 ] as const;
 const labels: Record<NetWorthLine['source'], string> = {
   balance: 'Recorded balance', amount_owed: 'Recorded amount owed', holdings: 'Tracked through holdings',
+  estimated_balance: 'Estimated from activity after recorded balance dated',
   brokerage_cash: 'Recorded brokerage cash', market_close: 'U.S. market close', manual_price: 'Manual valuation',
   missing_price: 'No dated price', insurance_cash_value: 'Insurance cash surrender value',
 };
@@ -32,6 +33,7 @@ function Totals({ totals }: { totals: CurrencyTotal[] }) {
       <div><dt>Assets counted</dt><dd>{money(total.currency, total.assets, '—')}</dd></div>
       <div><dt>Debts counted</dt><dd>{money(total.currency, total.liabilities, '—')}</dd></div>
     </dl>
+    {!!total.estimated && <p className="finance-muted">Includes estimated cash balances. Amounts owed and investment balances are not adjusted by transactions.</p>}
     {(total.missing > 0 || total.review > 0 || total.stale > 0) && <p className="finance-muted">
       {[
         total.missing > 0 && `${total.missing} missing ${total.missing === 1 ? 'value' : 'values'}`,

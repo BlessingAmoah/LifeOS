@@ -80,9 +80,9 @@ const Dashboard = () => {
   if (liveNetWorth.isError) {
     netWorthFocus = 'Live net worth: Unavailable';
   } else if (liveTotals?.length) {
-    const amounts = liveTotals.map(({ currency, net, missing, review, stale }) => {
+    const amounts = liveTotals.map(({ currency, net, missing, review, stale, estimated }) => {
       const amount = financeMoney(currency, net, `${currency} awaiting values`);
-      return `${amount}${net !== null && (missing || review) ? ' (partial)' : net !== null && stale ? ' (outdated)' : ''}`;
+      return `${amount}${net !== null && (missing || review) ? ' (partial)' : net !== null && stale ? ' (outdated)' : ''}${estimated ? ' (includes estimates)' : ''}`;
     });
     netWorthFocus = `Live net worth: ${amounts.join(' · ')}`;
   } else if (liveTotals && !manualPending) {

@@ -153,8 +153,13 @@ cover it. In that case, decide whether to count it separately or exclude it.
 The main Dashboard's Finance tile shows the same live net worth by currency.
 Only when there are no live entries does it fall back to a labeled manual snapshot.
 
-Changes to holdings, balances, and insurance policies refresh Live Net Worth. Transaction changes
-refresh spending, budgets, and cash flow, but don't rewrite recorded balances.
+For checking, savings, and cash, Live Net Worth estimates the current balance
+from the latest dated balance plus linked activity strictly after that date
+through today (UTC). Activity on the balance date is assumed to be included.
+Both transfer directions count; amounts owed and investment balances still
+come from their own sources. An account without a dated balance stays
+unvalued. Importing, editing, or undoing transactions refreshes the estimates
+without rewriting any recorded balances.
 Savings allocations aren't counted as separate assets. Once there are no
 missing values or unresolved overlaps, save a live snapshot once per UTC day.
 Saved live snapshots and original manual snapshots remain unchanged by later edits.
@@ -169,9 +174,11 @@ manually recorded account balances, or count as income or spending. Archiving
 an account keeps its existing links but prevents new ones.
 
 Existing transactions keep their categories and legacy account types and remain
-USD. Linked transactions use their account currency; the dashboard, cash flow,
-summary and budgets only aggregate USD income and expenses. Non-USD activity
-is visible in the transaction list and exports without conversion. Existing
+USD. Linked transactions use their account currency. Finance Overview shows
+each currency separately and defaults to the current UTC month, or the latest
+month with recorded income or expenses if the current month is empty. Choose
+another month to review it explicitly. The Cash Flow, Summary, and Budgets
+views still aggregate USD income and expenses. Existing
 transactions cannot be relabeled in another currency by changing their linked
 account.
 
@@ -221,7 +228,14 @@ reports need a single-account activity export; portfolio totals, gains, and
 holdings are not transactions.
 Select the rows you want to save; possible duplicates are never selected in
 bulk, but can be included individually. Unmapped categories are recorded as
-`Uncategorized`. Confirm the selection to save all selected rows together.
+`Uncategorized`. PDF previews suggest categories from recognizable merchant
+names or descriptions, including groceries, dining out, shopping, entertainment,
+gas and fuel, and other common expenses, as well as salary and interest.
+Ambiguous merchants are left uncategorized. Edit any valid row's category before confirming; leave it
+blank to keep it uncategorized. Possible transfers and repayments are flagged
+for review and excluded from bulk selection. If you select one manually, it
+will still be imported as income or an expense, not as a linked transfer.
+Confirm the selection to save all selected rows together.
 Import does not infer transfers, change balances, or store the raw upload.
 
 An exact file cannot be imported again into the same account while its prior
@@ -233,8 +247,18 @@ Open a report and confirm **Undo import** to remove only that batch's
 transactions. If any are edited, linked, or already removed, the entire undo
 is blocked. Recorded balances and other transactions do not change. A successful
 undo keeps the report marked **Undone** and lets you import the same file again.
-Statement reconciliation is not yet available. The legacy unlinked USD import
-API is unchanged. Apply `043_add_statement_import_batches.sql` and
+Open an import report to **Check statement balances** for a checking, savings,
+or cash account. Enter the inclusive statement dates. The check uses exact dated
+balance records (the day before the start and the last day of the statement), or
+you can enter either balance for this check only. Expected closing balance is
+opening balance plus all recorded money in minus money out, including transfers
+in both directions. The difference is statement closing minus expected closing.
+Skipped and rejected rows do not count unless recorded separately. A zero
+difference means the totals match, not that every transaction is verified. Undo
+recalculates the check using the remaining activity. This check does not change
+transactions, recorded balances, or Net Worth.
+
+The legacy unlinked USD import API is unchanged. Apply `043_add_statement_import_batches.sql` and
 `044_add_statement_import_undo.sql` before deploying these features.
 
 ### Budget spending periods

@@ -657,12 +657,13 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await pg.query(`SELECT count(*)::int AS count FROM transactions WHERE description='Rollback proof'`)).rows[0].count, 0);
   assert.equal((await (await preview(cedi, failedFile, split)).json()).existingBatchId, null);
 
-  const pdfRequest = (file, mapping, selectedLines, accountId = cedi, fuzzy = false) => {
+  const pdfRequest = (file, mapping, selectedLines, accountId = cedi, fuzzy = false, overrides) => {
     const form = new FormData();
     form.set('account_id', accountId);
     form.set('file', new Blob([file], { type: 'application/pdf' }), 'statement.pdf');
     if (mapping) form.set('mapping', JSON.stringify(mapping));
     if (selectedLines) form.set('selected_lines', JSON.stringify(selectedLines));
+    if (overrides) form.set('category_overrides', JSON.stringify(overrides));
     if (fuzzy) form.set('fuzzy', 'true');
     return fetch(selectedLines ? previewPath.replace('account-preview', 'account-import') : previewPath, {
       method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: user })}` }, body: form,
@@ -729,7 +730,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     [[[48, 'Statement Period: Dec 30, 2025 - Jan 31, 2026']],
       [[48, 'Beginning Balance ...... $700.00']], [[48, 'ACCOUNT ACTIVITY']], [[48, 'Deposits and Credits']],
       [[48, 'Eff. Date'], [126, 'Syst. Date'], [214, 'Description'], [490, 'Amount']],
-      sectionEntry('Dec 31', 'Jan 01', 'Example pay', '$ 100.25'), [[48, 'TOTAL DEPOSITS AND CREDITS'], [490, '$ 100.25']],
+      sectionEntry('Dec 31', 'Jan 01', 'Early Pay EDIPAYMENT ACH from Example Employer', '$ 100.25'), [[48, 'TOTAL DEPOSITS AND CREDITS'], [490, '$ 100.25']],
       [[48, 'Electronic Withdrawals']], sectionEntry('Jan 01', 'Jan 02', 'Transfer To Savings', '15.00'),
       [[48, 'Continued on Page 2']]],
     [[[48, 'ACCOUNT ACTIVITY (continued)']], sectionEntry('Jan 02', 'Jan 02', 'Utility bill', '80.01'),
@@ -747,6 +748,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     [2, '2026-01-02', 'expense', '80.01'], [2, undefined, undefined, undefined],
   ]);
   assert.match(sectionedRows.rows[1].warning, /Possible transfer/);
+  assert.deepEqual(sectionedRows.rows.slice(0, 3).map(row => row.transaction.category), ['Salary', null, 'Utilities']);
   assert.match(sectionedRows.rows[3].issues[0], /posted date/);
   const missingPeriod = textPdf([[[[48, 'Deposits and Credits']],
     [[48, 'Eff. Date'], [126, 'Syst. Date'], [214, 'Description'], [490, 'Amount']], sectionEntry('Jan 01', 'Jan 01', 'Missing year', '2.00')]]);
@@ -763,7 +765,19 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const cardRows = await cardLayout.json();
   assert.equal(cardLayout.status, 200, JSON.stringify(cardRows));
   assert.deepEqual(cardRows.rows.map(row => row.transaction?.type), [undefined, 'expense']);
+  assert.equal(cardRows.rows[1].transaction.category, 'Groceries');
   assert.match(cardRows.rows[0].issues[0], /not income/);
+  const merchantStatement = textPdf([[[[48, 'Jan 01, 2026 - Jan 31, 2026']], [[48, 'Transactions']],
+    [[48, 'Trans Date'], [126, 'Post Date'], [214, 'Description'], [490, 'Amount']],
+    ...["POS PURCHASE TRADER JOE'S #123", 'DD: Unknown processor', 'TST* CHIPOTLE', 'AMZN MKTP US',
+      'NETFLIX.COM', 'KROGER FUEL #42', 'COSTCO WHOLESALE', 'TRANSFER TO SAVINGS', 'ACH Withdrawal AFFIRM.COM PAYME']
+      .map(merchant => sectionEntry('Jan 05', 'Jan 06', merchant, '$ 20.25'))]]);
+  const merchantPreview = await pdfRequest(merchantStatement, {}, undefined, card);
+  const merchantRows = await merchantPreview.json();
+  assert.equal(merchantPreview.status, 200, JSON.stringify(merchantRows));
+  assert.deepEqual(merchantRows.rows.map(row => row.transaction?.category),
+    ['Groceries', null, 'Dining Out', 'Shopping', 'Entertainment', 'Gas & Fuel', null, null, null]);
+  assert.ok(merchantRows.rows.slice(-2).every(row => /Possible transfer or repayment/.test(row.warning)));
   const alternateCard = cardFixture([[48, 'Trans Date'], [126, 'Posted Date'], [214, 'Transaction Details'], [490, 'Amount']]);
   const alternateResponse = await pdfRequest(alternateCard, {}, undefined, card, true);
   assert.equal(alternateResponse.status, 200);
@@ -778,6 +792,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const balanceRows = await balancePreview.json();
   assert.equal(balancePreview.status, 200, JSON.stringify(balanceRows));
   assert.deepEqual(balanceRows.rows.map(row => [row.transaction?.type, row.transaction?.amount]), [['income', '2.00'], ['expense', '25.00']]);
+  assert.equal(balanceRows.rows[0].transaction.category, 'Interest');
 
   const fuzzyHeaderPdf = textPdf([[[[48, 'Date'], [145, 'Descripton'], [335, 'Debit'], [410, 'Credit']],
     [[48, '2026-01-08'], [145, 'Fuzzy header test'], [335, '8.00']]]]);
@@ -808,6 +823,43 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(`${historyPath}?page=1&page=2`)).status, 400);
   assert.equal((await undo(pdfReport.id, other)).status, 404);
   assert.equal((await batchRows(pdfReport.id)).length, 1);
+  const period = { start_date: '2026-11-05', end_date: '2026-11-06' };
+  const reconcile = (data = {}, owner = user, id = pdfReport.id) =>
+    call(`${historyPath}/${id}/reconciliation`, 'POST', { ...period, ...data }, owner);
+  assert.equal((await reconcile({}, other)).status, 404);
+  for (const invalid of [{ start_date: '2026-11-07' }, { end_date: '2026-11-31' }, { opening_balance: '1.001' }]) {
+    assert.equal((await reconcile(invalid)).status, 400);
+  }
+  const missing = await (await reconcile()).json();
+  assert.deepEqual([missing.opening_balance, missing.closing_balance, missing.difference], [null, null, null]);
+  const cediTransfer = randomUUID();
+  await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency)
+    VALUES ($1, $2, 'Transfer counterpart', 'savings', 'GHS')`, [cediTransfer, user]);
+  await pg.query(`INSERT INTO transactions (user_id, type, amount, category, transaction_date, financial_account_id, destination_account_id, currency)
+    VALUES ($1, 'transfer', 0.10, 'Transfer', '2026-11-05', $3, $2, 'GHS'),
+           ($1, 'transfer', 0.20, 'Transfer', '2026-11-06', $2, $3, 'GHS')`, [user, cedi, cediTransfer]);
+  await pg.query(`INSERT INTO transactions (user_id, type, amount, category, transaction_date, financial_account_id, currency)
+    VALUES ($1, 'expense', 99, 'Food', '2026-11-07', $2, 'GHS'),
+           ($1, 'expense', 99, 'Food', '2026-11-05', $3, 'GHS'),
+           ($1, 'expense', 99, 'Food', '2026-11-05', NULL, 'USD')`, [user, cedi, cediTransfer]);
+  await pg.query(`INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
+    VALUES ($1, 999, '2026-11-04'), ($1, 0, '2026-11-04'), ($1, 752.16, '2026-11-06'), ($1, 777, '2026-11-07')`, [cedi]);
+  const recordedResponse = await reconcile();
+  const recorded = await recordedResponse.json();
+  assert.equal(recordedResponse.status, 200, JSON.stringify(recorded));
+  assert.deepEqual(recorded, {
+    currency: 'GHS', ...period, opening_as_of: '2026-11-04',
+    opening_balance: '0.00', closing_balance: '752.16', opening_source: 'recorded', closing_source: 'recorded',
+    money_in: '1200.35', money_out: '448.20', transaction_count: 8, expected_closing: '752.15', difference: '0.01',
+  });
+  const overrides = await (await reconcile({ opening_balance: '-0.15', closing_balance: '752.00' })).json();
+  assert.deepEqual([overrides.opening_source, overrides.closing_source, overrides.expected_closing, overrides.difference],
+    ['entered', 'entered', '752.00', '0.00']);
+  const cardImport = await pdfRequest(cardStatement, {}, [cardRows.rows[1].line], card);
+  const cardReport = await cardImport.json();
+  assert.equal(cardImport.status, 201, JSON.stringify(cardReport));
+  assert.equal(cardReport.reconciliation_supported, false);
+  assert.equal((await reconcile({}, user, cardReport.id)).status, 422);
   const otherBatchRows = await batchRows(batch.id);
   const beforeUndo = await pg.query('SELECT id FROM transactions ORDER BY id');
   const originalPdfRows = await batchRows(pdfReport.id);
@@ -819,7 +871,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual((await pg.query('SELECT id FROM transactions ORDER BY id')).rows,
     beforeUndo.rows.filter(row => row.id !== originalPdfRows[0].id));
   assert.deepEqual(await batchRows(batch.id), otherBatchRows);
-  assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, balanceBeforeImport);
+  const afterUndoCheck = await (await reconcile()).json();
+  assert.deepEqual([afterUndoCheck.money_in, afterUndoCheck.money_out, afterUndoCheck.expected_closing, afterUndoCheck.difference],
+    ['0.10', '448.20', '-448.10', '1200.26']);
+  assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, balanceBeforeImport + 4);
   assert.deepEqual(await (await call(`${historyPath}/${pdfReport.id}`)).json(), { ...pdfReport, undone_at: result.undone_at });
   assert.equal((await readHistory()).find(entry => entry.id === pdfReport.id).undone_at, result.undone_at);
   assert.equal((await (await pdfRequest(pdf, dateOptions)).json()).existingBatchId, null);
@@ -851,9 +906,43 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await undo(retryBatch.id)).status, 500);
   assert.equal((await batchRows(retryBatch.id)).length, 1);
   assert.equal((await (await pdfRequest(pdf, dateOptions)).json()).existingBatchId, retryBatch.id);
-  const sectionedImport = await pdfRequest(sectioned, {}, [4], checking);
+  assert.equal((await pdfRequest(sectioned, {}, [4], checking, false, [[2, 'Not selected']])).status, 400);
+  const sectionedImport = await pdfRequest(sectioned, {}, [4], checking, true, [[4, 'Household Bills']]);
   assert.equal(sectionedImport.status, 201);
-  assert.equal((await sectionedImport.json()).imported, 1);
+  const categorized = await sectionedImport.json();
+  assert.equal(categorized.imported, 1);
+  assert.equal((await pg.query('SELECT category FROM transactions WHERE statement_import_batch_id=$1', [categorized.id])).rows[0].category, 'Household Bills');
+  assert.equal((await pg.query('SELECT category FROM transactions WHERE statement_import_batch_id=$1', [retryBatch.id])).rows[0].category, 'Salary');
   const fuzzyImport = await pdfRequest(fuzzyHeaderPdf, { dateFormat: 'YYYY-MM-DD' }, [2], cedi, true);
   assert.equal(fuzzyImport.status, 201);
+
+  const [otherSavings, otherCash] = [randomUUID(), randomUUID()];
+  await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency) VALUES
+    ($2, $1, 'Other savings', 'savings', 'USD'), ($3, $1, 'Other cash', 'cash', 'GHS')`, [other, otherSavings, otherCash]);
+  await pg.query(`INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
+    VALUES ($1, 100, '2026-10-01'), ($2, 200, '2026-10-01'), ($3, 999, '2026-12-01')`, [otherAccount, otherSavings, otherAccount]);
+  await pg.query(`INSERT INTO transactions (user_id, type, amount, category, transaction_date, financial_account_id, destination_account_id, currency)
+    VALUES ($1, 'expense', 20, 'Food', '2026-10-01', $2, NULL, 'USD'),
+           ($1, 'expense', 35, 'Food', '2026-10-02', $2, NULL, 'USD'),
+           ($1, 'transfer', 10, 'Transfer', '2026-11-15', $2, $3, 'USD'),
+           ($1, 'expense', 50, 'Food', '2026-12-01', $2, NULL, 'USD'),
+           ($1, 'income', 75, 'Salary', '2026-10-02', $4, NULL, 'GHS')`, [other, otherAccount, otherSavings, otherCash]);
+  const fallbackDashboard = await (await call('/financial-dashboard?latest_if_empty=true', 'GET', null, other)).json();
+  assert.equal(fallbackDashboard.period.start_date, '2026-10-01');
+  assert.deepEqual(fallbackDashboard.by_currency.map(row => [row.currency, row.net_cash_flow]), [['GHS', 75], ['USD', -55]]);
+  const explicitDashboard = await (await call('/financial-dashboard?month=11&year=2026', 'GET', null, other)).json();
+  assert.equal(explicitDashboard.period.start_date, '2026-11-01');
+  assert.deepEqual(explicitDashboard.by_currency, []);
+  await pg.query(`INSERT INTO transactions (user_id, type, amount, category, transaction_date, financial_account_id, currency)
+    VALUES ($1, 'income', 5, 'Interest', '2026-11-28', $2, 'USD')`, [other, otherSavings]);
+  const activeDashboard = await (await call('/financial-dashboard?latest_if_empty=true', 'GET', null, other)).json();
+  assert.equal(activeDashboard.period.start_date, '2026-11-01');
+  const estimated = await readLive(other);
+  assert.deepEqual([otherAccount, otherSavings, otherCash].map(id => {
+    const line = estimated.lines.find(item => item.id === id);
+    return [line.value, line.source];
+  }), [['55.00', 'estimated_balance'], ['215.00', 'estimated_balance'], [null, 'balance']]);
+  assert.deepEqual([usd(estimated).net, usd(estimated).estimated], ['270.00', 2]);
+  assert.equal((await pg.query(`SELECT balance FROM financial_account_balances
+    WHERE account_id=$1 AND balance_as_of='2026-10-01'`, [otherAccount])).rows[0].balance, '100.00');
 });

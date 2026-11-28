@@ -12,6 +12,7 @@ export interface CurrencyTotal {
   missing: number;
   review: number;
   stale: number;
+  estimated?: number;
 }
 
 export interface NetWorthLine {
@@ -22,7 +23,7 @@ export interface NetWorthLine {
   value: string | null;
   value_date: string | null;
   status: 'included' | 'covered' | 'archived' | 'review';
-  source: 'balance' | 'amount_owed' | 'holdings' | 'brokerage_cash' | 'market_close' | 'manual_price' |
+  source: 'balance' | 'estimated_balance' | 'amount_owed' | 'holdings' | 'brokerage_cash' | 'market_close' | 'manual_price' |
     'missing_price' | 'insurance_cash_value';
   stale: boolean;
   account_mode: NetWorthSource | null;

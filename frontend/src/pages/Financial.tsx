@@ -16,7 +16,7 @@ import StatementImportHistory, { statementImportsKey } from '../components/State
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
-import { financeErrorMessage, financialCurrencies, refreshFinance } from '../utils/finance';
+import { financeErrorMessage, financeMoney, financialCurrencies, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import './Financial.css';
 
@@ -221,6 +221,8 @@ const Financial = () => {
   const [showUsd, setShowUsd] = useState(false);
   const supportsUsd = ['dashboard', 'budgets', 'summary', 'cashflow', 'transactions', 'accounts'].includes(viewMode);
   const reportingMonth = reportingDate.slice(0, 7);
+  const [overviewMonth, setOverviewMonth] = useState('');
+  const [overviewCurrency, setOverviewCurrency] = useState('USD');
 
   useEffect(() => subscribeToReportingDate(setReportingDate), []);
 
@@ -260,12 +262,20 @@ const Financial = () => {
 
   // Financial dashboard query
   const { data: dashboardData, isLoading: dashboardLoading, error: dashboardError } = useQuery({
-    queryKey: ['financial-dashboard', reportingDate],
+    queryKey: ['financial-dashboard', reportingDate, overviewMonth],
     queryFn: () => api.get('/financial-dashboard', {
-      params: { year: Number(reportingMonth.slice(0, 4)), month: Number(reportingMonth.slice(5)) },
+      params: overviewMonth ? { year: Number(overviewMonth.slice(0, 4)), month: Number(overviewMonth.slice(5)) }
+        : { latest_if_empty: 'true' },
     }).then(res => res.data),
     enabled: viewMode === 'dashboard',
   });
+  type Overview = { income: number; expenses: number; savings: number; net_cash_flow: number; income_count: number; expense_count: number };
+  const currencyOverviews: (Overview & { currency: string })[] = dashboardData?.by_currency ?? [];
+  const currencyOverview = currencyOverviews.find(row => row.currency === overviewCurrency) ?? currencyOverviews[0];
+  const overview: Overview | undefined = currencyOverview ?? dashboardData?.overview;
+  const overviewMoney = (value: number) => financeMoney(currencyOverview?.currency ?? 'USD', value.toFixed(2));
+  const effectiveMonth: string = dashboardData?.period.start_date.slice(0, 7) ?? reportingMonth;
+  const overviewDate = effectiveMonth === reportingMonth ? reportingDate : dashboardData?.period.end_date ?? reportingDate;
   const usdTransactions: Transaction[] = viewMode === 'transactions' ? transactions ?? [] :
     viewMode === 'dashboard' ? dashboardData?.recent_transactions ?? [] : [];
   const transactionRates = useUsdRates(
@@ -1018,9 +1028,9 @@ const Financial = () => {
       {supportsUsd && (
         <p><label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label></p>
       )}
-      {showUsd && viewMode === 'dashboard' && <>
-        <UsdReport scope="month" reportingDate={reportingDate} />
-        <UsdReport scope="budgets" reportingDate={reportingDate} />
+      {showUsd && viewMode === 'dashboard' && dashboardData && <>
+        <UsdReport scope="month" reportingDate={overviewDate} />
+        <UsdReport scope="budgets" reportingDate={overviewDate} />
       </>}
       {showUsd && viewMode === 'budgets' && <UsdReport scope="budgets" reportingDate={reportingDate} />}
       {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} />}
@@ -1036,6 +1046,15 @@ const Financial = () => {
       {/* Financial Dashboard View */}
       {viewMode === 'dashboard' && (
         <>
+          <div className="finance-actions">
+            <label>Overview month <input type="month" min="2000-01" max="2100-12"
+              value={overviewMonth || effectiveMonth} onChange={event => {
+                if (!event.target.value || event.target.validity.valid) setOverviewMonth(event.target.value);
+              }} /></label>
+            <button type="button" className="btn-secondary" disabled={!overviewMonth} onClick={() => setOverviewMonth('')}>
+              Use current or latest active month
+            </button>
+          </div>
           {dashboardLoading ? (
             <LoadingSpinner message="Loading financial dashboard..." size="large" />
           ) : dashboardError ? (
@@ -1043,45 +1062,49 @@ const Financial = () => {
               message={dashboardError instanceof Error ? dashboardError.message : 'Failed to load financial dashboard'}
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] })}
             />
-          ) : dashboardData ? (
+          ) : dashboardData && overview ? (
             <div className="financial-dashboard">
               {/* Overview Section */}
               <div className="dashboard-section">
                 <h2>💰 Financial Overview</h2>
                 <p>
-                  Reporting period: Current month (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
+                  Reporting period: {overviewMonth ? 'Selected month' : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses'} (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
                   {' through '}<time dateTime={dashboardData.period.end_date}>{dashboardData.period.end_date}</time>.
-                  {' Based on recorded transactions, not connected bank balances. USD income and expenses only; transfers are excluded.'}
+                  {' Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.'}
                 </p>
-                {dashboardData.overview.income_count + dashboardData.overview.expense_count === 0 && (
+                {currencyOverviews.length > 0 && <label>Overview currency <select value={currencyOverview?.currency}
+                  onChange={event => setOverviewCurrency(event.target.value)}>
+                  {currencyOverviews.map(row => <option key={row.currency}>{row.currency}</option>)}
+                </select></label>}
+                {overview.income_count + overview.expense_count === 0 && (
                   <p role="status">No income or expense transactions recorded for this period. Zero totals reflect no recorded activity.</p>
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
                   <div style={{ background: '#e0f2fe', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Income</h3>
                     <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
-                      ${dashboardData.overview.income.toFixed(2)}
+                      {overviewMoney(overview.income)}
                     </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>{dashboardData.overview.income_count} transactions</p>
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>{overview.income_count} transactions</p>
                   </div>
                   <div style={{ background: '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Expenses</h3>
                     <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#ef4444' }}>
-                      ${dashboardData.overview.expenses.toFixed(2)}
+                      {overviewMoney(overview.expenses)}
                     </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>{dashboardData.overview.expense_count} transactions</p>
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>{overview.expense_count} transactions</p>
                   </div>
                   <div style={{ background: '#d1fae5', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Cash-flow Surplus</h3>
                     <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
-                      ${dashboardData.overview.savings.toFixed(2)}
+                      {overviewMoney(overview.savings)}
                     </p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>Income minus expenses, floored at zero; not a savings account balance.</p>
                   </div>
-                  <div style={{ background: dashboardData.overview.net_cash_flow >= 0 ? '#d1fae5' : '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
+                  <div style={{ background: overview.net_cash_flow >= 0 ? '#d1fae5' : '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Net Cash Flow</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: dashboardData.overview.net_cash_flow >= 0 ? '#10b981' : '#ef4444' }}>
-                      {dashboardData.overview.net_cash_flow >= 0 ? '+' : ''}${dashboardData.overview.net_cash_flow.toFixed(2)}
+                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: overview.net_cash_flow >= 0 ? '#10b981' : '#ef4444' }}>
+                      {overview.net_cash_flow >= 0 ? '+' : ''}{overviewMoney(overview.net_cash_flow)}
                     </p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>Income minus expenses, including deficits.</p>
                   </div>
@@ -1095,14 +1118,14 @@ const Financial = () => {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
                     <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '8px' }}>
                       <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Cash-flow Surplus Rate</h3>
-                      <p title={dashboardData.overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#667eea' }}>
-                        {dashboardData.overview.income > 0 ? `${dashboardData.health_indicators.savings_rate.toFixed(1)}%` : 'N/A'}
+                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#667eea' }}>
+                        {overview.income > 0 ? `${(100 * overview.savings / overview.income).toFixed(1)}%` : 'N/A'}
                       </p>
                     </div>
                     <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '8px' }}>
                       <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Expense-to-Income</h3>
-                      <p title={dashboardData.overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#667eea' }}>
-                        {dashboardData.overview.income > 0 ? `${dashboardData.health_indicators.expense_to_income_ratio.toFixed(1)}%` : 'N/A'}
+                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#667eea' }}>
+                        {overview.income > 0 ? `${(100 * overview.expenses / overview.income).toFixed(1)}%` : 'N/A'}
                       </p>
                     </div>
                     <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '8px' }}>
