@@ -10,11 +10,14 @@ import InsurancePolicies from '../components/InsurancePolicies';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingMonth, subscribeToReportingMonth } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
+import { financeErrorMessage } from '../utils/finance';
 import './Financial.css';
 
+type TransactionType = 'income' | 'expense' | 'transfer';
+
 interface TransactionForm {
-  type: 'income' | 'expense';
-  amount: number;
+  type: TransactionType;
+  amount: string;
   category: string;
   description: string;
   transaction_date: string;
@@ -23,7 +26,23 @@ interface TransactionForm {
   is_recurring: boolean;
   frequency: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly' | '';
   account: 'checking' | 'savings' | 'credit_card' | 'cash' | 'other' | '';
+  financial_account_id: string;
+  destination_account_id: string;
 }
+
+const transactionPayload = (data: TransactionForm) => {
+  const transfer = data.type === 'transfer';
+  return {
+    ...data,
+    category: transfer ? 'Transfer' : data.category,
+    tags: data.tags ? data.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
+    is_recurring: !transfer && data.is_recurring,
+    frequency: !transfer && data.is_recurring ? data.frequency || null : null,
+    account: transfer ? null : data.account || null,
+    financial_account_id: data.financial_account_id || null,
+    destination_account_id: transfer ? data.destination_account_id || null : null,
+  };
+};
 
 interface BudgetForm {
   category: string;
@@ -46,7 +65,7 @@ interface SavingsGoalForm {
 
 interface Transaction {
   id: string;
-  type: 'income' | 'expense';
+  type: TransactionType;
   amount: string;
   category: string;
   description: string | null;
@@ -56,9 +75,32 @@ interface Transaction {
   is_recurring: boolean;
   frequency: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly' | null;
   account: 'checking' | 'savings' | 'credit_card' | 'cash' | 'other' | null;
+  financial_account_id: string | null;
+  destination_account_id: string | null;
+  currency: string;
   created_at: string;
   updated_at: string;
 }
+
+interface TransactionAccount {
+  id: string;
+  name: string;
+  currency: string;
+  institution_name: string | null;
+  is_archived: boolean;
+}
+
+const transactionColor = (type: TransactionType) =>
+  type === 'transfer' ? '#475569' : type === 'income' ? '#10b981' : '#ef4444';
+
+const transactionAmount = (transaction: Transaction) => {
+  const sign = transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : '';
+  const currency = transaction.currency || 'USD';
+  return `${sign}${currency === 'USD' ? '$' : `${currency} `}${Number(transaction.amount).toFixed(2)}`;
+};
+
+const accountLabel = (account: TransactionAccount) =>
+  `${account.name} (${[account.institution_name, account.currency, account.is_archived && 'archived'].filter(Boolean).join(', ')})`;
 
 interface Budget {
   id: string;
@@ -143,7 +185,7 @@ const Financial = () => {
   const [selectedNetWorth, setSelectedNetWorth] = useState<NetWorthSnapshot | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<any | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
+  const [filterType, setFilterType] = useState<'all' | TransactionType>('all');
   const [filterCategory, setFilterCategory] = useState('');
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
@@ -167,6 +209,17 @@ const Financial = () => {
       return api.get(`/transactions?${params.toString()}`).then(res => res.data);
     },
   });
+  const transactionAccounts = useQuery<TransactionAccount[]>({
+    queryKey: ['financial-accounts', true],
+    queryFn: () => api.get('/financial-accounts?include_archived=true').then(res => res.data),
+    enabled: viewMode === 'transactions',
+  });
+  const accounts = transactionAccounts.data ?? [];
+  const findAccount = (id: string | null) => accounts.find(account => account.id === id);
+  const linkedAccountLabel = (id: string | null) => {
+    const account = findAccount(id);
+    return account ? accountLabel(account) : 'Linked account';
+  };
 
   // Transaction summary query
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useQuery({
@@ -253,7 +306,7 @@ const Financial = () => {
   const { register: registerTransaction, handleSubmit: handleTransactionSubmit, reset: resetTransaction, setValue: setTransactionValue, watch: watchTransaction } = useForm<TransactionForm>({
     defaultValues: {
       type: 'expense',
-      amount: 0,
+      amount: '',
       category: '',
       description: '',
       transaction_date: new Date().toISOString().split('T')[0],
@@ -262,6 +315,8 @@ const Financial = () => {
       is_recurring: false,
       frequency: '',
       account: '',
+      financial_account_id: '',
+      destination_account_id: '',
     },
   });
 
@@ -291,6 +346,12 @@ const Financial = () => {
   });
 
   const watchTransactionIsRecurring = watchTransaction('is_recurring');
+  const isTransfer = watchTransaction('type') === 'transfer';
+  const sourceAccount = findAccount(watchTransaction('financial_account_id'));
+  const accountOptions = (currentId: string | null | undefined) => accounts.filter(account =>
+    (!account.is_archived || account.id === currentId) &&
+    (!selectedTransaction || account.currency === (selectedTransaction.currency || 'USD'))
+  );
 
   // Investment form
   const { register: registerInvestment, handleSubmit: handleInvestmentSubmit, reset: resetInvestment, setValue: setInvestmentValue } = useForm<InvestmentForm>({
@@ -318,46 +379,18 @@ const Financial = () => {
 
   // Transaction mutations
   const createTransactionMutation = useMutation({
-    mutationFn: (data: TransactionForm) => {
-      const tagsArray = data.tags ? data.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [];
-      const payload: any = { ...data, tags: tagsArray };
-      if (!data.is_recurring) {
-        payload.frequency = null;
-      }
-      if (!data.account) {
-        payload.account = null;
-      }
-      if (!data.frequency) {
-        payload.frequency = null;
-      }
-      return api.post('/transactions', payload);
-    },
+    mutationFn: (data: TransactionForm) => api.post('/transactions', transactionPayload(data)),
     onSuccess: () => {
       invalidateTransactionReports();
       resetTransaction();
       setShowTransactionForm(false);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to create transaction';
-      alert(errorMessage);
-    },
+    onError: (err) => alert(financeErrorMessage(err)),
   });
 
   const updateTransactionMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<TransactionForm> }) => {
-      const tagsArray = data.tags ? data.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [];
-      const payload: any = { ...data, tags: tagsArray };
-      if (payload.is_recurring === false || !payload.is_recurring) {
-        payload.frequency = null;
-      }
-      if (!payload.account) {
-        payload.account = null;
-      }
-      if (!payload.frequency) {
-        payload.frequency = null;
-      }
-      return api.put(`/transactions/${id}`, payload);
-    },
+    mutationFn: ({ id, data }: { id: string; data: TransactionForm }) =>
+      api.put(`/transactions/${id}`, transactionPayload(data)),
     onSuccess: () => {
       invalidateTransactionReports();
       resetTransaction();
@@ -365,10 +398,7 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedTransaction(null);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to update transaction';
-      alert(errorMessage);
-    },
+    onError: (err) => alert(financeErrorMessage(err)),
   });
 
   const deleteTransactionMutation = useMutation({
@@ -623,7 +653,7 @@ const Financial = () => {
     setSelectedTransaction(null);
     resetTransaction({
       type: 'expense',
-      amount: 0,
+      amount: '',
       category: '',
       description: '',
       transaction_date: new Date().toISOString().split('T')[0],
@@ -632,6 +662,8 @@ const Financial = () => {
       is_recurring: false,
       frequency: '',
       account: '',
+      financial_account_id: '',
+      destination_account_id: '',
     });
   };
 
@@ -640,15 +672,17 @@ const Financial = () => {
     setIsEditing(true);
     setShowTransactionForm(true);
     setTransactionValue('type', transaction.type);
-    setTransactionValue('amount', parseFloat(transaction.amount));
-    setTransactionValue('category', transaction.category);
+    setTransactionValue('amount', transaction.amount);
+    setTransactionValue('category', transaction.type === 'transfer' ? '' : transaction.category);
     setTransactionValue('description', transaction.description || '');
-    setTransactionValue('transaction_date', transaction.transaction_date);
+    setTransactionValue('transaction_date', transaction.transaction_date.slice(0, 10));
     setTransactionValue('payment_method', transaction.payment_method || '');
     setTransactionValue('tags', transaction.tags?.join(', ') || '');
     setTransactionValue('is_recurring', transaction.is_recurring || false);
     setTransactionValue('frequency', transaction.frequency || '');
     setTransactionValue('account', transaction.account || '');
+    setTransactionValue('financial_account_id', transaction.financial_account_id || '');
+    setTransactionValue('destination_account_id', transaction.destination_account_id || '');
   };
 
   const handleCreateBudget = () => {
@@ -973,6 +1007,7 @@ const Financial = () => {
                           { key: 'transaction_date', label: 'Date' },
                           { key: 'type', label: 'Type' },
                           { key: 'amount', label: 'Amount' },
+                          { key: 'currency', label: 'Currency' },
                           { key: 'category', label: 'Category' },
                         ],
                         'transactions-export'
@@ -1028,7 +1063,7 @@ const Financial = () => {
                 <p>
                   Reporting period: Current month (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
                   {' through '}<time dateTime={dashboardData.period.end_date}>{dashboardData.period.end_date}</time>.
-                  {' Based on recorded transactions, not connected bank balances.'}
+                  {' Based on recorded transactions, not connected bank balances. USD income and expenses only; transfers are excluded.'}
                 </p>
                 {dashboardData.overview.income_count + dashboardData.overview.expense_count === 0 && (
                   <p role="status">No income or expense transactions recorded for this period. Zero totals reflect no recorded activity.</p>
@@ -1188,7 +1223,7 @@ const Financial = () => {
                         key={transaction.id}
                         className="transaction-card"
                         style={{
-                          borderLeft: `4px solid ${transaction.type === 'income' ? '#10b981' : '#ef4444'}`,
+                          borderLeft: `4px solid ${transactionColor(transaction.type)}`,
                         }}
                       >
                         <div className="transaction-header">
@@ -1204,10 +1239,10 @@ const Financial = () => {
                               style={{
                                 fontSize: '1.25rem',
                                 fontWeight: 'bold',
-                                color: transaction.type === 'income' ? '#10b981' : '#ef4444',
+                                color: transactionColor(transaction.type),
                               }}
                             >
-                              {transaction.type === 'income' ? '+' : '-'}${parseFloat(transaction.amount).toFixed(2)}
+                              {transactionAmount(transaction)}
                             </p>
                           </div>
                         </div>
@@ -1248,7 +1283,7 @@ const Financial = () => {
           ) : cashFlow && cashFlow.length > 0 ? (
             <div className="cashflow-view">
               <h2>Cash Flow Overview</h2>
-              <p>Reporting period: All recorded transaction dates, grouped by calendar month.</p>
+              <p>Reporting period: All recorded transaction dates, grouped by calendar month. USD income and expenses only; transfers are excluded.</p>
               <div className="cashflow-list">
                 {cashFlow.map((month: any, index: number) => (
                   <div key={index} className="cashflow-card">
@@ -1295,7 +1330,7 @@ const Financial = () => {
       {viewMode === 'summary' && (
         <div className="financial-summary">
           <h2>All-time Financial Summary</h2>
-          <p>Reporting period: All time. Includes all recorded transaction dates and categories.</p>
+          <p>Reporting period: All time. Includes all recorded transaction dates and categories. USD income and expenses only; transfers are excluded.</p>
           {summaryLoading ? (
             <LoadingSpinner message="Loading financial summary..." size="large" />
           ) : summaryError ? (
@@ -1343,6 +1378,9 @@ const Financial = () => {
       {/* Transactions View */}
       {viewMode === 'transactions' && (
         <>
+          {transactionAccounts.isError && (
+            <ErrorMessage message="Could not load linked accounts." onRetry={() => { void transactionAccounts.refetch(); }} />
+          )}
           {showTransactionForm && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>
@@ -1351,25 +1389,29 @@ const Financial = () => {
                 <select {...registerTransaction('type', { required: true })}>
                   <option value="income">Income</option>
                   <option value="expense">Expense</option>
+                  <option value="transfer">Transfer</option>
                 </select>
               </div>
               <div className="form-group">
-                <label>Amount *</label>
+                <label>Amount ({sourceAccount?.currency || selectedTransaction?.currency || 'USD'}) *</label>
                 <input
                   type="number"
                   step="0.01"
                   min="0.01"
+                  max="9999999999.99"
+                  required
                   {...registerTransaction('amount', { required: true, min: 0.01 })}
                 />
               </div>
-              <div className="form-group">
+              {!isTransfer && <div className="form-group">
                 <label>Category *</label>
                 <input
                   type="text"
                   placeholder="e.g., Food, Salary, Rent"
-                  {...registerTransaction('category', { required: true })}
+                  required
+                  {...registerTransaction('category', { required: !isTransfer })}
                 />
-              </div>
+              </div>}
               <div className="form-group">
                 <label>Description</label>
                 <textarea
@@ -1386,6 +1428,42 @@ const Financial = () => {
                 />
               </div>
               <div className="form-group">
+                <label htmlFor="transaction-source-account">{isTransfer ? 'From account *' : 'Linked account'}</label>
+                <select
+                  id="transaction-source-account"
+                  required={isTransfer}
+                  disabled={transactionAccounts.isPending || transactionAccounts.isError}
+                  {...registerTransaction('financial_account_id', {
+                    required: isTransfer,
+                    onChange: () => setTransactionValue('destination_account_id', ''),
+                  })}
+                >
+                  <option value="" disabled={isTransfer || Boolean(selectedTransaction?.currency && selectedTransaction.currency !== 'USD')}>
+                    {isTransfer ? 'Choose an account' : 'No linked account'}
+                  </option>
+                  {accountOptions(selectedTransaction?.financial_account_id).map(account => (
+                    <option key={account.id} value={account.id}>{accountLabel(account)}</option>
+                  ))}
+                </select>
+              </div>
+              {isTransfer ? (
+                <div className="form-group">
+                  <label htmlFor="transaction-destination-account">To account *</label>
+                  <select
+                    id="transaction-destination-account"
+                    required
+                    disabled={!sourceAccount}
+                    {...registerTransaction('destination_account_id', { required: isTransfer })}
+                  >
+                    <option value="" disabled>Choose an account</option>
+                    {accountOptions(selectedTransaction?.destination_account_id)
+                      .filter(account => account.id !== sourceAccount?.id && account.currency === sourceAccount?.currency)
+                      .map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+                  </select>
+                  <p>Only accounts in the same currency can be used. Transfers do not change recorded balances or count as income or spending.</p>
+                </div>
+              ) : <>
+              <div className="form-group">
                 <label>Payment Method</label>
                 <input
                   type="text"
@@ -1394,7 +1472,7 @@ const Financial = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Account</label>
+                <label>Account type (legacy)</label>
                 <select {...registerTransaction('account')}>
                   <option value="">Select account</option>
                   <option value="checking">Checking</option>
@@ -1424,6 +1502,7 @@ const Financial = () => {
                   </select>
                 </div>
               )}
+              </>}
               <div className="form-group">
                 <label>Tags (comma-separated)</label>
                 <input
@@ -1433,7 +1512,8 @@ const Financial = () => {
                 />
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createTransactionMutation.isPending || updateTransactionMutation.isPending}>
+                <button type="submit" className="btn-primary" disabled={createTransactionMutation.isPending || updateTransactionMutation.isPending
+                  || ((isTransfer || Boolean(selectedTransaction?.financial_account_id)) && !transactionAccounts.isSuccess)}>
                   {isEditing ? 'Update' : 'Create'} Transaction
                 </button>
                 <button
@@ -1456,12 +1536,16 @@ const Financial = () => {
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
             <select
               value={filterType}
-              onChange={(e) => setFilterType(e.target.value as 'all' | 'income' | 'expense')}
+              onChange={(e) => {
+                setFilterType(e.target.value as 'all' | TransactionType);
+                setFilterCategory('');
+              }}
               style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}
             >
               <option value="all">All Types</option>
               <option value="income">Income</option>
               <option value="expense">Expense</option>
+              <option value="transfer">Transfer</option>
             </select>
             <select
               value={filterCategory}
@@ -1500,7 +1584,7 @@ const Financial = () => {
                   key={transaction.id}
                   className="transaction-card"
                   style={{
-                    borderLeft: `4px solid ${transaction.type === 'income' ? '#10b981' : '#ef4444'}`,
+                    borderLeft: `4px solid ${transactionColor(transaction.type)}`,
                   }}
                 >
                   <div className="transaction-header">
@@ -1515,10 +1599,10 @@ const Financial = () => {
                         style={{
                           fontSize: '1.5rem',
                           fontWeight: 'bold',
-                          color: transaction.type === 'income' ? '#10b981' : '#ef4444',
+                          color: transactionColor(transaction.type),
                         }}
                       >
-                        {transaction.type === 'income' ? '+' : '-'}${parseFloat(transaction.amount).toFixed(2)}
+                        {transactionAmount(transaction)}
                       </p>
                       <span style={{ fontSize: '0.75rem', color: '#666', textTransform: 'uppercase' }}>
                         {transaction.type}
@@ -1528,11 +1612,17 @@ const Financial = () => {
                   {transaction.description && (
                     <p style={{ marginTop: '0.5rem', color: '#666' }}>{transaction.description}</p>
                   )}
-                  <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
                     {transaction.payment_method && (
                       <span>💳 {transaction.payment_method}</span>
                     )}
-                    {transaction.account && (
+                    {transaction.financial_account_id ? (
+                      <span>
+                        {transaction.type === 'transfer'
+                          ? `From ${linkedAccountLabel(transaction.financial_account_id)} to ${linkedAccountLabel(transaction.destination_account_id)}`
+                          : linkedAccountLabel(transaction.financial_account_id)}
+                      </span>
+                    ) : transaction.account && (
                       <span>🏦 {transaction.account.replace('_', ' ')}</span>
                     )}
                     {transaction.is_recurring && transaction.frequency && (
@@ -1580,6 +1670,7 @@ const Financial = () => {
       {/* Budgets View */}
       {viewMode === 'budgets' && (
         <>
+          <p>Budget spending includes USD expenses only. Transfers are excluded.</p>
           {showBudgetForm && (
             <form onSubmit={handleBudgetSubmit(onBudgetSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Budget' : 'New Budget'}</h3>

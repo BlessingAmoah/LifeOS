@@ -192,10 +192,13 @@ export const exportTransactionsToCSV = (transactions: any[]) => {
     'Date': t.transaction_date || '',
     'Type': t.type || '',
     'Amount': t.amount || '',
+    'Currency': t.currency || 'USD',
     'Category': t.category || '',
     'Description': t.description || '',
     'Payment Method': t.payment_method || '',
     'Account': t.account || '',
+    'Linked Account ID': t.financial_account_id || '',
+    'Destination Account ID': t.destination_account_id || '',
     'Tags': t.tags?.join('; ') || '',
   }));
   exportToCSV(data, 'transactions-export');

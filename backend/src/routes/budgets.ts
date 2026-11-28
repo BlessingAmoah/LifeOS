@@ -70,6 +70,7 @@ router.get('/summary', authenticate, [
       FROM budgets b
       LEFT JOIN transactions t ON t.user_id = b.user_id 
         AND t.type = 'expense'
+        AND t.currency = 'USD'
         AND t.category = b.category
         AND t.transaction_date >= b.start_date
         AND (b.end_date IS NULL OR t.transaction_date <= b.end_date)

@@ -1,16 +1,19 @@
 import express from 'express';
-import { body, query, validationResult } from 'express-validator';
+import { body, param, query, validationResult } from 'express-validator';
+import type { PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
+const transactionTypes = ['income', 'expense', 'transfer'];
 
 // Get all transactions
 router.get(
   '/',
   authenticate,
   [
-    query('type').optional().isIn(['income', 'expense']),
+    query('type').optional().isIn(transactionTypes),
     query('category').optional().isString(),
     query('account').optional().isIn(['checking', 'savings', 'credit_card', 'cash', 'other']),
     query('is_recurring').optional().isBoolean(),
@@ -99,7 +102,7 @@ router.get('/summary', authenticate, [
         COALESCE(SUM(amount), 0) as total,
         COUNT(*) as count
       FROM transactions
-      WHERE user_id = $1
+      WHERE user_id = $1 AND type IN ('income', 'expense') AND currency = 'USD'
     `;
     const params: any[] = [req.userId];
     let paramIndex = 2;
@@ -155,152 +158,139 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   }
 });
 
-// Create transaction
-router.post(
-  '/',
-  authenticate,
-  [
-    body('type').isIn(['income', 'expense']),
-    body('amount').isFloat({ min: 0.01 }),
-    body('category').notEmpty().isString().trim(),
-    body('description').optional().isString(),
-    body('transaction_date').optional().isISO8601().toDate(),
-    body('payment_method').optional().isString(),
-    body('tags').optional().isArray(),
-  ],
-  async (req: AuthRequest, res) => {
-    try {
-      const errors = validationResult(req);
-      if (!errors.isEmpty()) {
-        return res.status(400).json({ errors: errors.array() });
-      }
+const transactionFields = [
+  'type', 'amount', 'category', 'description', 'transaction_date', 'payment_method', 'tags',
+  'is_recurring', 'frequency', 'account', 'financial_account_id', 'destination_account_id', 'currency',
+] as const;
+type TransactionField = typeof transactionFields[number];
+type TransactionData = Partial<Record<TransactionField, string | number | boolean | string[] | null>>;
 
-      const { type, amount, category, description, transaction_date, payment_method, tags, is_recurring, frequency, account } = req.body;
+const transactionValidators = [
+  body('category').optional().isString().trim().isLength({ max: 100 }),
+  body('description').optional().isString(),
+  body('transaction_date').optional().isString().isISO8601({ strict: true }).bail()
+    .custom((value: string) => isCalendarDate(value.slice(0, 10)))
+    .bail().customSanitizer((value: string) => value.slice(0, 10)),
+  body('payment_method').optional().isString().isLength({ max: 50 }),
+  body('tags').optional().isArray(),
+  body('tags.*').isString(),
+  body('is_recurring').optional().custom(value => typeof value === 'boolean' || typeof value === 'string').bail().isBoolean().toBoolean(),
+  body('frequency').optional({ values: 'null' }).isString().isIn(['', 'daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']),
+  body('account').optional({ values: 'null' }).isString().isIn(['', 'checking', 'savings', 'credit_card', 'cash', 'other']),
+  body(['financial_account_id', 'destination_account_id']).optional({ values: 'null' }).isString().bail().isUUID().toLowerCase(),
+];
+const transactionAmount = () => body('amount')
+  .custom(value => typeof value === 'string' || typeof value === 'number').bail()
+  .isFloat({ min: 0.01, max: 9999999999.99 });
 
-      const result = await pool.query(
-        `INSERT INTO transactions (user_id, type, amount, category, description, transaction_date, payment_method, tags, is_recurring, frequency, account)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         RETURNING *`,
-        [
-          req.userId,
-          type,
-          amount,
-          category,
-          description || null,
-          transaction_date || new Date().toISOString().split('T')[0],
-          payment_method || null,
-          tags || [],
-          is_recurring || false,
-          frequency || null,
-          account || null,
-        ]
-      );
-
-      res.status(201).json(result.rows[0]);
-    } catch (error: any) {
-      console.error('Create transaction error:', error);
-      res.status(500).json({ error: 'Failed to create transaction' });
-    }
+const saveTransaction = async (req: AuthRequest, res: express.Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: 'Check the transaction fields and try again', errors: errors.array() });
+  const input: TransactionData = {};
+  for (const field of transactionFields) {
+    if (field !== 'currency' && req.body[field] !== undefined) input[field] = req.body[field];
   }
-);
+  if (Object.keys(input).length === 0) return res.status(400).json({ error: 'No fields to update' });
 
-// Update transaction
-router.put(
-  '/:id',
-  authenticate,
-  [
-    body('type').optional().isIn(['income', 'expense']),
-    body('amount').optional().isFloat({ min: 0.01 }),
-    body('category').optional().isString().trim(),
-    body('description').optional().isString(),
-    body('transaction_date').optional().isISO8601().toDate(),
-    body('payment_method').optional().isString(),
-    body('tags').optional().isArray(),
-  ],
-  async (req: AuthRequest, res) => {
-    try {
-      const errors = validationResult(req);
-      if (!errors.isEmpty()) {
-        return res.status(400).json({ errors: errors.array() });
-      }
+  const id = req.params.id;
+  const userId = req.userId;
+  let client: PoolClient | undefined;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const reject = async (status: number, error: string) => {
+      await client?.query('ROLLBACK');
+      return res.status(status).json({ error });
+    };
 
-      const { id } = req.params;
-      const { type, amount, category, description, transaction_date, payment_method, tags, is_recurring, frequency, account } = req.body;
-
-      // Check if transaction exists and belongs to user
-      const checkResult = await pool.query(
-        'SELECT * FROM transactions WHERE id = $1 AND user_id = $2',
-        [id, req.userId]
+    let existing: TransactionData | undefined;
+    if (id) {
+      const { rows } = await client.query<TransactionData>(
+        `SELECT transactions.*, TO_CHAR(transaction_date, 'YYYY-MM-DD') AS transaction_date
+         FROM transactions WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+        [id, userId]
       );
-      if (checkResult.rows.length === 0) {
-        return res.status(404).json({ error: 'Transaction not found' });
-      }
-
-      // Build update query dynamically
-      const updates: string[] = [];
-      const values: any[] = [];
-      let paramIndex = 1;
-
-      if (type !== undefined) {
-        updates.push(`type = $${paramIndex++}`);
-        values.push(type);
-      }
-      if (amount !== undefined) {
-        updates.push(`amount = $${paramIndex++}`);
-        values.push(amount);
-      }
-      if (category !== undefined) {
-        updates.push(`category = $${paramIndex++}`);
-        values.push(category);
-      }
-      if (description !== undefined) {
-        updates.push(`description = $${paramIndex++}`);
-        values.push(description);
-      }
-      if (transaction_date !== undefined) {
-        updates.push(`transaction_date = $${paramIndex++}`);
-        values.push(transaction_date);
-      }
-      if (payment_method !== undefined) {
-        updates.push(`payment_method = $${paramIndex++}`);
-        values.push(payment_method);
-      }
-      if (tags !== undefined) {
-        updates.push(`tags = $${paramIndex++}`);
-        values.push(tags);
-      }
-      if (is_recurring !== undefined) {
-        updates.push(`is_recurring = $${paramIndex++}`);
-        values.push(is_recurring);
-      }
-      if (frequency !== undefined) {
-        updates.push(`frequency = $${paramIndex++}`);
-        values.push(frequency);
-      }
-      if (account !== undefined) {
-        updates.push(`account = $${paramIndex++}`);
-        values.push(account);
-      }
-
-      if (updates.length === 0) {
-        return res.status(400).json({ error: 'No fields to update' });
-      }
-
-      values.push(id, req.userId);
-      const result = await pool.query(
-        `UPDATE transactions SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
-         WHERE id = $${paramIndex++} AND user_id = $${paramIndex++}
-         RETURNING *`,
-        values
-      );
-
-      res.json(result.rows[0]);
-    } catch (error: any) {
-      console.error('Update transaction error:', error);
-      res.status(500).json({ error: 'Failed to update transaction' });
+      existing = rows[0];
+      if (!existing) return await reject(404, 'Transaction not found');
     }
+
+    const data = { ...existing, ...input };
+    const transfer = data.type === 'transfer';
+    const source = data.financial_account_id;
+    const destination = transfer ? data.destination_account_id : input.destination_account_id;
+    if (transfer && (!source || !destination || source === destination)) {
+      return await reject(400, 'Choose two different accounts for the transfer');
+    }
+    if (!transfer && (destination || !data.category || (existing?.type === 'transfer' && !input.category))) {
+      return await reject(400, destination ? 'Only transfers can have a destination account' : 'Enter a category');
+    }
+    if (source && !/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/.test(String(data.amount))) {
+      return await reject(400, 'Enter an amount with at most 10 whole digits and 2 decimal places');
+    }
+
+    let currency = 'USD';
+    if (source) {
+      const { rows } = await client.query<{ id: string; currency: string; is_archived: boolean }>(
+        `SELECT id, currency, is_archived FROM financial_accounts
+         WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE`,
+        [userId, destination ? [source, destination] : [source]]
+      );
+      const from = rows.find(account => account.id === source);
+      const to = destination ? rows.find(account => account.id === destination) : undefined;
+      if (!from || (from.is_archived && existing?.financial_account_id !== source)
+        || (destination && (!to || (to.is_archived && existing?.destination_account_id !== destination)))) {
+        return await reject(400, 'Choose accounts you own that are not archived');
+      }
+      if (to && from.currency !== to.currency) return await reject(400, 'Transfer accounts must use the same currency');
+      currency = from.currency;
+    }
+    if (existing && existing.currency !== currency) {
+      return await reject(400, 'An existing transaction cannot be switched to another currency');
+    }
+
+    const values = [
+      data.type, data.amount, transfer ? 'Transfer' : data.category, data.description || null,
+      data.transaction_date ?? new Date().toISOString().slice(0, 10), transfer ? null : data.payment_method || null,
+      data.tags ?? [], transfer ? false : data.is_recurring ?? false,
+      transfer ? null : data.frequency || null, transfer ? null : data.account || null,
+      source ?? null, destination ?? null, currency,
+    ];
+    const placeholders = transactionFields.map((_, index) => `$${index + 1}`);
+    const result = id
+      ? await client.query(
+        `UPDATE transactions SET ${transactionFields.map((column, i) => `${column} = ${placeholders[i]}`).join(', ')},
+         updated_at = CURRENT_TIMESTAMP WHERE id = $14 AND user_id = $15 RETURNING *`,
+        [...values, id, userId]
+      )
+      : await client.query(
+        `INSERT INTO transactions (${transactionFields.join(', ')}, user_id) VALUES (${placeholders.join(', ')}, $14) RETURNING *`,
+        [...values, userId]
+      );
+    await client.query('COMMIT');
+    return res.status(id ? 200 : 201).json(result.rows[0]);
+  } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (rollbackError) { console.error('Transaction rollback failed:', rollbackError); }
+    }
+    console.error('Save transaction error:', error);
+    return res.status(500).json({ error: 'Failed to save transaction' });
+  } finally {
+    client?.release();
   }
-);
+};
+
+router.post('/', authenticate, [
+  body('type').isString().isIn(transactionTypes),
+  transactionAmount(),
+  ...transactionValidators,
+], saveTransaction);
+
+router.put('/:id', authenticate, [
+  param('id').isUUID(),
+  body('type').optional().isString().isIn(transactionTypes),
+  transactionAmount().optional(),
+  ...transactionValidators,
+], saveTransaction);
 
 // Delete transaction
 router.delete('/:id', authenticate, async (req: AuthRequest, res) => {

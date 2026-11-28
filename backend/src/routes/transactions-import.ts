@@ -21,9 +21,10 @@ interface CSVTransaction {
 }
 
 // Parse CSV file
-const parseCSV = (buffer: Buffer): Promise<CSVTransaction[]> => {
+const parseCSV = (buffer: Buffer): Promise<{ transactions: CSVTransaction[]; unsupported: boolean }> => {
   return new Promise((resolve, reject) => {
     const results: CSVTransaction[] = [];
+    let unsupported = false;
     const stream = Readable.from(buffer.toString());
 
     stream
@@ -35,6 +36,14 @@ const parseCSV = (buffer: Buffer): Promise<CSVTransaction[]> => {
           const normalizedKey = key.toLowerCase().trim();
           normalizedRow[normalizedKey] = row[key];
         });
+
+        const type = normalizedRow.type?.toLowerCase().trim();
+        const currency = normalizedRow.currency?.toUpperCase().trim();
+        if (type === 'transfer' || (currency && currency !== 'USD')
+          || normalizedRow['linked account id']?.trim() || normalizedRow['destination account id']?.trim()) {
+          unsupported = true;
+          return;
+        }
 
         // Validate required fields
         if (!normalizedRow.date || !normalizedRow.description || !normalizedRow.amount || !normalizedRow.category || !normalizedRow.type) {
@@ -48,7 +57,6 @@ const parseCSV = (buffer: Buffer): Promise<CSVTransaction[]> => {
         }
 
         // Validate type
-        const type = normalizedRow.type.toLowerCase().trim();
         if (type !== 'income' && type !== 'expense') {
           return; // Skip invalid types
         }
@@ -64,10 +72,11 @@ const parseCSV = (buffer: Buffer): Promise<CSVTransaction[]> => {
           notes: normalizedRow.notes?.trim() || undefined,
         });
       })
-      .on('end', () => resolve(results))
+      .on('end', () => resolve({ transactions: results, unsupported }))
       .on('error', reject);
   });
 };
+const unsupportedCsvMessage = 'CSV import only supports unlinked USD income and expenses, not transfers or linked account records.';
 
 // Preview CSV import (validate and return preview)
 router.post(
@@ -80,7 +89,8 @@ router.post(
         return res.status(400).json({ error: 'No file uploaded' });
       }
 
-      const transactions = await parseCSV(req.file.buffer);
+      const { transactions, unsupported } = await parseCSV(req.file.buffer);
+      if (unsupported) return res.status(400).json({ error: unsupportedCsvMessage });
 
       if (transactions.length === 0) {
         return res.status(400).json({ error: 'No valid transactions found in CSV' });
@@ -120,7 +130,8 @@ router.post(
       }
 
       const { skip_duplicates } = req.body;
-      const transactions = await parseCSV(req.file.buffer);
+      const { transactions, unsupported } = await parseCSV(req.file.buffer);
+      if (unsupported) return res.status(400).json({ error: unsupportedCsvMessage });
 
       if (transactions.length === 0) {
         return res.status(400).json({ error: 'No valid transactions found in CSV' });
@@ -144,6 +155,7 @@ router.post(
             const existing = await pool.query(
               `SELECT id FROM transactions 
                WHERE user_id = $1 
+                 AND currency = 'USD'
                  AND transaction_date = $2 
                  AND amount = $3 
                  AND description = $4 

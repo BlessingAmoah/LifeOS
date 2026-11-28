@@ -37,6 +37,7 @@ router.get(
           COUNT(*) as count
         FROM transactions
         WHERE user_id = $1
+          AND type IN ('income', 'expense') AND currency = 'USD'
           AND transaction_date >= $2
           AND transaction_date <= $3
         GROUP BY type`,
@@ -56,6 +57,7 @@ router.get(
         FROM budgets b
         LEFT JOIN transactions t ON t.user_id = b.user_id 
           AND t.type = 'expense'
+          AND t.currency = 'USD'
           AND t.category = b.category
           AND t.transaction_date >= $2
           AND t.transaction_date <= $3
@@ -162,7 +164,7 @@ router.get(
           type,
           COALESCE(SUM(amount), 0) as total
         FROM transactions
-        WHERE user_id = $1
+        WHERE user_id = $1 AND type IN ('income', 'expense') AND currency = 'USD'
       `;
       const params: any[] = [req.userId];
       let paramIndex = 2;

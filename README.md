@@ -93,6 +93,27 @@ Apple Savings is listed as an Apple Card savings
 product, with form guidance to distinguish its balance from the Apple Card amount
 owed. Apple Pay is excluded because it is a payment wallet, not a separate account.
 
+### Account-linked transactions and transfers
+
+Finance -> Transactions can link income and expenses to a manual account, or
+record a transfer between two different accounts you own in the same currency.
+Record a credit-card purchase as an expense and the repayment as a transfer to
+that card. Transfers are records only: they do not move funds, change the
+manually recorded account balances, or count as income or spending. Archiving
+an account keeps its existing links but prevents new ones.
+
+Existing transactions keep their categories and legacy account types and remain
+USD. Linked transactions use their account currency; the dashboard, cash flow,
+summary and budgets only aggregate USD income and expenses. Non-USD activity
+is visible in the transaction list and exports without conversion. Existing
+transactions cannot be relabeled in another currency by changing their linked
+account. The existing CSV importer remains limited to unlinked USD income and
+expenses.
+
+Apply `034_link_transactions_to_accounts.sql` before deploying this feature.
+It requires the manual account tables from migration 032 and preserves all
+existing transaction rows. Deployment workflows do not run the migration.
+
 ### Manual insurance policies
 
 Finance -> Insurance supports life, health, auto, home, renters, disability,

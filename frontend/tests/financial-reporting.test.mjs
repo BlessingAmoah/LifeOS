@@ -31,6 +31,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(empty, /2024-02-01/);
   assert.match(empty, /2024-02-29/);
   assert.match(empty, /Current month \(UTC\)/);
+  assert.match(empty, /USD income and expenses only; transfers are excluded/);
   assert.match(empty, /No income or expense transactions recorded for this period/);
   assert.match(empty, /title="No recorded income for this period"[^>]*>N\/A/);
   assert.match(empty, /No active budgets/);
@@ -39,12 +40,18 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     ...dashboard,
     overview: { income: 200, expenses: 200, savings: 0, net_cash_flow: 0, income_count: 1, expense_count: 1 },
     health_indicators: { savings_rate: 0, expense_to_income_ratio: 100, budget_adherence: 100 },
+    recent_transactions: [
+      { id: 'one', type: 'transfer', currency: 'GHS', amount: '200.25', category: 'Transfer', transaction_date: '2024-02-01' },
+      { id: 'two', type: 'expense', currency: 'USD', amount: '50.00', category: 'Food', transaction_date: '2024-02-02' },
+    ],
   });
   const zero = render();
   assert.doesNotMatch(zero, /No income or expense transactions recorded/);
   assert.doesNotMatch(zero, /Not applicable \(no income\)/);
   assert.match(zero, /0\.0%/);
   assert.match(zero, /\$0\.00/);
+  assert.match(zero, />GHS 200\.25<\/p>/);
+  assert.match(zero, />-\$50\.00<\/p>/);
 
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const originalAdapter = api.defaults.adapter;
