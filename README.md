@@ -179,18 +179,28 @@ Apply `034_link_transactions_to_accounts.sql` before deploying this feature.
 It requires the manual account tables from migration 032 and preserves all
 existing transaction rows. Deployment workflows do not run the migration.
 
-### Account-aware CSV preview and import
+### Account-aware statement preview and import
 
-In Finance -> Transactions, choose **Preview CSV**, select an active account,
-and upload a UTF-8, comma-separated CSV with headers. The limit is 1 MiB,
-2,000 data rows, and 64 columns. Map the date, description, optional category,
+In Finance -> Transactions, choose **Import statement**, select an active account,
+and upload a CSV or PDF. The limit is 1 MiB and 2,000 rows.
+
+For CSV, use a UTF-8, comma-separated file with headers and up to 64 columns.
+Map the date, description, optional category,
 and either a signed amount or separate debit and credit columns. Choose the
 date format and, for signed amounts, what a negative value means. Amounts
 use a decimal point and optional comma thousands separators, in the account's
 currency; no conversion is performed.
 
+For PDF, use a bank-downloaded file with selectable text and up to 25 pages.
+Each page must have a supported table with Date, Description (or Details),
+Debit, and Credit columns, optionally followed by Balance. Choose the date
+format; debit is money out and credit is money in. Use CSV for scans, locked
+PDFs, unsupported layouts, or transactions whose rows cannot be read reliably.
+LifeOS processes the file without sending it to an external document service.
+
 Use statements of posted transactions. The preview reports valid and rejected
-records by CSV line number and flags similar rows in the file or account.
+records by CSV line or PDF page and extracted row. It flags similar rows in
+the file or account, including matches from a previous import in another format.
 Select the rows you want to save; possible duplicates are never selected in
 bulk, but can be included individually. Unmapped categories are recorded as
 `Uncategorized`. Confirm the selection to save all selected rows together.

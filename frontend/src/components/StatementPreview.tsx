@@ -4,22 +4,23 @@ import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 
 type Account = { id: string; name: string; currency: string; is_archived: boolean };
-type Header = { account: Pick<Account, 'id' | 'name' | 'currency'>; columns: string[] };
-type Row = {
-  line: number;
+type Header = { account: Pick<Account, 'id' | 'name' | 'currency'>; columns: string[]; format?: 'pdf' };
+type Source = { line: number; page?: number };
+type Row = Source & {
   issues: string[];
   similar: boolean;
   transaction?: { date: string; amount: string; type: 'income' | 'expense'; description: string; category: string | null };
 };
-type Result = Omit<Header, 'columns'> & { rows: Row[]; total: number; valid: number; rejected: number; existingBatchId: string | null };
-type ImportReport = Omit<Header, 'columns'> & {
+type Result = Pick<Header, 'account'> & { rows: Row[]; total: number; valid: number; rejected: number; existingBatchId: string | null };
+type ImportReport = Pick<Header, 'account'> & {
   id: string; created_at: string; total: number; imported: number; skipped: number; rejected: number;
-  rows: { line: number; status: 'imported' | 'skipped' | 'rejected'; reasons: string[] }[];
+  rows: (Source & { status: 'imported' | 'skipped' | 'rejected'; reasons: string[] })[];
 };
 const emptyMapping = {
   date: '', description: '', category: '', dateFormat: '', mode: '', amount: '', negative: '', debit: '', credit: '',
 };
 const pageSize = 25;
+const sourceLabel = ({ line, page }: Source) => page === undefined ? line : `Page ${page}, row ${line - 1}`;
 
 export default function StatementPreview({ accounts, loading, onClose, onImported }: {
   accounts: Account[]; loading: boolean; onClose: () => void; onImported: () => void;
@@ -40,6 +41,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const options = { headers: { 'Content-Type': 'multipart/form-data' } };
   const rowCount = report?.total ?? result?.total ?? 0;
   const start = page * pageSize;
+  const isPdf = header?.format === 'pdf';
+  const sourceHeading = isPdf ? 'PDF source' : 'CSV line';
 
   const resetResult = () => {
     setResult(null);
@@ -69,12 +72,21 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       </select>
     </div>
   );
+  const dateFormatField = <div className="form-group">
+    <label htmlFor="statement-date-format">Date format</label>
+    <select id="statement-date-format" required value={mapping.dateFormat} onChange={event => choose('dateFormat', event.target.value)}>
+      <option value="">Select a date format</option>
+      <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+      <option value="MM/DD/YYYY">MM/DD/YYYY (month first)</option>
+      <option value="DD/MM/YYYY">DD/MM/YYYY (day first)</option>
+    </select>
+  </div>;
   const formData = (statement: File) => {
     const data = new FormData();
     data.append('account_id', accountId);
     data.append('file', statement);
     if (header) {
-      data.append('mapping', JSON.stringify({
+      data.append('mapping', JSON.stringify(isPdf ? { dateFormat: mapping.dateFormat } : {
         date: Number(mapping.date), description: Number(mapping.description), dateFormat: mapping.dateFormat,
         category: mapping.category === '' ? undefined : Number(mapping.category), mode: mapping.mode,
         ...(mapping.mode === 'signed'
@@ -134,7 +146,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     } finally { setBusy(false); }
   };
 
-  return <section className="finance-panel" aria-label="CSV statement preview">
+  return <section className="finance-panel" aria-label="Bank statement import">
     <div className="finance-panel-heading">
       <h2>Preview bank statement</h2>
       <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close preview</button>
@@ -153,27 +165,23 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
           </select>
         </div>
         <div className="form-group">
-          <label htmlFor="statement-file">Bank statement CSV</label>
-          <input key={accountId} id="statement-file" type="file" accept=".csv,text/csv" required disabled={!selected}
+          <label htmlFor="statement-file">Bank statement file</label>
+          <input key={accountId} id="statement-file" type="file" accept=".csv,text/csv,.pdf,application/pdf" required disabled={!selected}
             onChange={event => { setFile(event.target.files?.[0] ?? null); reset(); }} />
-          <p>Use a UTF-8, comma-separated CSV with headers, up to 1 MiB and 2,000 data rows.</p>
+          <p>Upload a CSV with headers or a bank-downloaded PDF with selectable text and separate Debit and Credit columns. Up to 1 MiB, 2,000 rows, and 25 pages for PDFs.</p>
         </div>
-        {header && <>
+        {header && (isPdf ? <>
+          <h3>Check PDF statement format</h3>
+          <p>Debit is treated as money out and Credit as money in. Amounts must already be in {header.account.currency}; nothing is converted.</p>
+          {dateFormatField}
+        </> : <>
           <h3>Map statement columns</h3>
           <p>Amounts are in {header.account.currency}, with a decimal point and optional comma thousands separators. Nothing is converted.</p>
           <div className="statement-mapping">
             {column('date', 'Date column')}
             {column('description', 'Description column')}
             {column('category', 'Category column (optional)')}
-            <div className="form-group">
-              <label htmlFor="statement-date-format">Date format</label>
-              <select id="statement-date-format" required value={mapping.dateFormat} onChange={event => choose('dateFormat', event.target.value)}>
-                <option value="">Select a date format</option>
-                <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-                <option value="MM/DD/YYYY">MM/DD/YYYY (month first)</option>
-                <option value="DD/MM/YYYY">DD/MM/YYYY (day first)</option>
-              </select>
-            </div>
+            {dateFormatField}
             <div className="form-group">
               <label htmlFor="statement-amount-mode">Amount format</label>
               <select id="statement-amount-mode" required value={mapping.mode} onChange={event => choose('mode', event.target.value)}>
@@ -195,12 +203,12 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             </>}
             {mapping.mode === 'split' && <>{column('debit', 'Debit (expense) column')}{column('credit', 'Credit (income) column')}</>}
           </div>
-        </>}
-        <button className="btn-primary" disabled={!selected || !file}>{busy ? 'Reading CSV…' : header ? 'Preview rows' : 'Read columns'}</button>
+        </>)}
+        <button className="btn-primary" disabled={!selected || !file}>{busy ? 'Reading statement…' : header ? 'Preview rows' : 'Read statement'}</button>
       </fieldset>
     </form>
     {error && <ErrorMessage message={error} />}
-    {result && <section aria-label="CSV row results">
+    {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>
       {report ? <div role="status">
         <p>{report.total} rows: {report.imported} imported, {report.skipped} skipped, {report.rejected} rejected.</p>
@@ -228,15 +236,15 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable statement rows">
         {report ? <table>
           <caption>Saved outcomes: rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount}</caption>
-          <thead><tr><th scope="col">CSV line</th><th scope="col">Result</th><th scope="col">Reason</th></tr></thead>
+          <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Result</th><th scope="col">Reason</th></tr></thead>
           <tbody>{report.rows.slice(start, start + pageSize).map(row => <tr key={row.line}>
-            <th scope="row">{row.line}</th><td>{row.status}</td><td>{row.reasons.join(' ') || '—'}</td>
+            <th scope="row">{sourceLabel(row)}</th><td>{row.status}</td><td>{row.reasons.join(' ') || '—'}</td>
           </tr>)}</tbody>
         </table> : <table>
-          <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} (line numbers refer to the CSV)</caption>
-          <thead><tr><th scope="col">CSV line</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, transaction, issues, similar }) => <tr key={line}>
-            <th scope="row">{line}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
+          <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
+          <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
+          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, issues, similar }) => <tr key={line}>
+            <th scope="row">{sourceLabel({ line, page })}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
             <td>{transaction ? transaction.category ?? 'Uncategorized' : '—'}</td><td>{transaction?.type ?? '—'}</td>
             <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : '—'}</td>
             <td>{transaction ? <>
@@ -249,7 +257,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
                       if (checked) next.add(line); else next.delete(line);
                       return next;
                     });
-                  }} /> Include line {line}
+                  }} /> {page === undefined ? `Include line ${line}` : `Include ${sourceLabel({ line, page })}`}
               </label>}
               <div>{similar ? 'Possible duplicate — review before selecting.' : 'Valid'}</div>
             </> : `Rejected: ${issues.join(' ')}`}</td>

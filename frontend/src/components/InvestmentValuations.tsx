@@ -38,6 +38,14 @@ export interface InvestmentTotals {
   manual_fallbacks: number;
 }
 
+function GainLossAmount({ currency, value, fallback }: { currency: string; value: string | null; fallback?: string }) {
+  const formatted = money(currency, value, fallback);
+  const change = Number(value);
+  if (change > 0) return <span className="investment-gain">+{formatted}</span>;
+  if (change < 0) return <span className="investment-loss">{formatted}</span>;
+  return formatted;
+}
+
 export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
   if (!totals.length) return null;
   return <section className="finance-panel">
@@ -49,7 +57,7 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
           <dd>{money(total.currency, total.market_value, 'Awaiting prices')}</dd></div>
         <div><dt>{total.missing_cost_basis && total.cost_basis !== null ? 'Known amount invested' : 'Amount invested'}</dt>
           <dd>{money(total.currency, total.cost_basis, 'Not recorded')}</dd></div>
-        <div><dt>Gain / loss</dt><dd>{money(total.currency, total.gain_loss, '—')}</dd></div>
+        <div><dt>Gain / loss</dt><dd><GainLossAmount currency={total.currency} value={total.gain_loss} fallback="—" /></dd></div>
       </dl>
       {total.missing_valuations > 0 && <p className="finance-muted">
         {total.missing_valuations === 1 ? '1 holding is' : `${total.missing_valuations} holdings are`} waiting for a price.
@@ -97,7 +105,7 @@ export function InvestmentHoldings({ investments, onEdit, onDelete }: {
         <details>
           <summary>Holding details</summary>
           <p>Amount invested: {money(holding.currency, holding.cost_basis, 'Not recorded')}</p>
-          <p>Gain / loss: {money(holding.currency, holding.gain_loss)}</p>
+          <p>Gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} /></p>
           {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
           <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
           {holding.notes && <p>{holding.notes}</p>}

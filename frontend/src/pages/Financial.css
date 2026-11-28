@@ -140,6 +140,16 @@
   font-size: 0.9rem;
 }
 
+.investment-gain {
+  color: #166534;
+  font-weight: 600;
+}
+
+.investment-loss {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
 .finance-currency + .finance-currency {
   margin-top: 1rem;
   border-top: 1px solid #e2e8f0;

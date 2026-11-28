@@ -1,18 +1,28 @@
 import { isCalendarDate } from './financeValidation';
 
-export class StatementPreviewError extends Error {}
+export class StatementPreviewError extends Error {
+  constructor(message: string, readonly status = 400) {
+    super(message);
+  }
+}
 
 export const statementFileLimit = 1024 * 1024;
-const rowLimit = 2000;
+export const statementRowLimit = 2000;
 const columnLimit = 64;
 
-interface CsvRecord {
+interface StatementRecord {
   line: number;
+  page?: number;
   cells: string[];
   error?: string;
 }
 
-export function readStatement(buffer: Buffer) {
+export interface StatementDocument {
+  columns: string[];
+  records: StatementRecord[];
+}
+
+export function readStatement(buffer: Buffer): StatementDocument {
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/\r\n?/g, '\n');
@@ -21,7 +31,7 @@ export function readStatement(buffer: Buffer) {
   }
   if (text.includes('\0')) throw new StatementPreviewError('The file is not a plain-text CSV.');
 
-  const records: CsvRecord[] = [];
+  const records: StatementRecord[] = [];
   let line = 1;
   let recordLine = 1;
   let cells: string[] = [];
@@ -37,7 +47,7 @@ export function readStatement(buffer: Buffer) {
   const endRecord = () => {
     endCell();
     records.push({ line: recordLine, cells, error });
-    if (records.length > rowLimit + 1) throw new StatementPreviewError(`CSV files may contain at most ${rowLimit} data rows.`);
+    if (records.length > statementRowLimit + 1) throw new StatementPreviewError(`CSV files may contain at most ${statementRowLimit} data rows.`);
     cells = [];
     error = undefined;
   };
@@ -82,12 +92,12 @@ type Mapping = {
 } & ({ mode: 'signed'; amount: number; negative: 'expense' | 'income' } |
   { mode: 'split'; debit: number; credit: number });
 
-export function readStatementMapping(json: string, count: number): Mapping {
+export function readStatementMapping(json: string, count: number, pdf: boolean): Mapping {
   let data: unknown;
   try { data = JSON.parse(json); }
-  catch { throw new StatementPreviewError('Choose valid CSV column mappings.'); }
+  catch { throw new StatementPreviewError('Choose valid statement preview options.'); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new StatementPreviewError('Choose valid CSV column mappings.');
+    throw new StatementPreviewError('Choose valid statement preview options.');
   }
   const fields: Record<string, unknown> = { ...data };
   const column = (key: string) => {
@@ -99,6 +109,7 @@ export function readStatementMapping(json: string, count: number): Mapping {
   };
   const dateFormat = dateFormats.find(format => format === fields.dateFormat);
   if (!dateFormat) throw new StatementPreviewError('Choose the date format used in the statement.');
+  if (pdf) return { date: 0, description: 1, dateFormat, mode: 'split', debit: 2, credit: 3 };
   const common = { date: column('date'), description: column('description'), dateFormat,
     category: fields.category === undefined ? undefined : column('category') };
   const positions = [common.date, common.description, common.category].filter(value => value !== undefined);
@@ -153,13 +164,21 @@ function statementAmount(input: string, currency: string) {
   return { amount: `${digits}.${fraction.padEnd(2, '0')}`, negative };
 }
 
-export function normalizeStatement({ records, columns }: ReturnType<typeof readStatement>, mapping: Mapping, currency: string) {
-  const rows = records.map(({ cells, line, error }) => {
+interface NormalizedStatementRow {
+  line: number;
+  page?: number;
+  issues: string[];
+  transaction?: { date: string; description: string; category: string | null; amount: string; type: 'income' | 'expense' };
+}
+
+export function normalizeStatement({ records, columns }: StatementDocument, mapping: Mapping, currency: string) {
+  const rows = records.map<NormalizedStatementRow>(({ cells, line, page, error }) => {
+    const source = page === undefined ? { line } : { line, page };
     const issues: string[] = [];
     if (error) issues.push(error);
     if (!cells.some(cell => cell.trim())) issues.push('Blank row.');
     else if (cells.length !== columns.length) issues.push('Column count does not match the header.');
-    if (issues.length) return { line, issues };
+    if (issues.length) return { ...source, issues };
 
     const date = statementDate(cells[mapping.date], mapping.dateFormat);
     const description = cells[mapping.description].trim();
@@ -187,8 +206,8 @@ export function normalizeStatement({ records, columns }: ReturnType<typeof readS
         amount = type === 'income' ? credit.amount : debit.amount;
       }
     }
-    if (issues.length || !date || !amount || !type) return { line, issues };
-    return { line, transaction: { date, description, category, amount, type }, issues };
+    if (issues.length || !date || !amount || !type) return { ...source, issues };
+    return { ...source, transaction: { date, description, category, amount, type }, issues };
   });
   const valid = rows.filter(row => row.transaction).length;
   return { rows, total: rows.length, valid, rejected: rows.length - valid };

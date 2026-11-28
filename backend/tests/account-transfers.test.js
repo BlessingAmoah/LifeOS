@@ -5,6 +5,27 @@ const { join } = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 
+function textPdf(pages) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  pages.forEach((lines, index) => {
+    const stream = lines.flatMap((line, row) => line.map(([x, text]) =>
+      `BT /F1 10 Tf 1 0 0 1 ${x} ${720 - row * 18} Tm (${text}) Tj ET`)).join('\n');
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
+      `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
+  });
+  let document = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = Buffer.byteLength(document);
+    document += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  return Buffer.from(`${document}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${Buffer.byteLength(document)}\n%%EOF\n`);
+}
+
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
 test('finance preserves transaction, budget, allocation, credit card, and investment rules', { skip: !socket }, async (t) => {
   assert.ok(socket.startsWith('/'), 'Use a disposable local PostgreSQL socket');
@@ -633,4 +654,56 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await confirmImport(failedFile, [2, 3])).status, 500);
   assert.equal((await pg.query(`SELECT count(*)::int AS count FROM transactions WHERE description='Rollback proof'`)).rows[0].count, 0);
   assert.equal((await (await preview(cedi, failedFile, split)).json()).existingBatchId, null);
+
+  const pdfRequest = (file, mapping, selectedLines) => {
+    const form = new FormData();
+    form.set('account_id', cedi);
+    form.set('file', new Blob([file], { type: 'application/pdf' }), 'statement.pdf');
+    if (mapping) form.set('mapping', JSON.stringify(mapping));
+    if (selectedLines) form.set('selected_lines', JSON.stringify(selectedLines));
+    return fetch(selectedLines ? previewPath.replace('account-preview', 'account-import') : previewPath, {
+      method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: user })}` }, body: form,
+    });
+  };
+  const header = [[48, 'Date'], [145, 'Description'], [335, 'Debit'], [410, 'Credit'], [510, 'Balance']];
+  const pdf = textPdf([
+    [[[48, 'Bank statement']], header, [[145, 'Opening balance'], [510, '100.00']],
+      [[48, '05/11/2026'], [145, 'Book'], [335, '5.00'], [510, '95.00']], [[48, 'Page 1 of 2']]],
+    [header, [[48, '06/11/2026'], [145, 'PDF payroll'], [403, '1,200.25'], [510, '1,295.25']],
+      [[48, '07/11/2026'], [145, 'Unexpected column'], [465, '9.00']],
+      [[48, '08/11/2026'], [145, 'Wrapped'], [335, '9.00']], [[145, 'continued details']],
+      [[145, 'Closing balance'], [510, '1,295.25']]],
+  ]);
+  const dateOptions = { dateFormat: 'DD/MM/YYYY' };
+  const pdfHeader = await pdfRequest(pdf);
+  assert.equal(pdfHeader.status, 200);
+  assert.equal((await pdfHeader.json()).format, 'pdf');
+  const pdfPreview = await pdfRequest(pdf, dateOptions);
+  const pdfRows = await pdfPreview.json();
+  assert.equal(pdfPreview.status, 200, JSON.stringify(pdfRows));
+  assert.deepEqual([pdfRows.total, pdfRows.valid, pdfRows.rejected], [5, 2, 3]);
+  assert.deepEqual(pdfRows.rows.slice(0, 2).map(row => [row.page, row.transaction.type, row.transaction.amount, row.similar]),
+    [[1, 'expense', '5.00', true], [2, 'income', '1200.25', false]]);
+  assert.match(pdfRows.rows[2].issues.join(' '), /match all values/);
+  assert.match(pdfRows.rows[3].issues.join(' '), /continue on another line/);
+  assert.equal((await pg.query("SELECT count(*)::int AS count FROM transactions WHERE description='PDF payroll'")).rows[0].count, 0);
+  assert.equal((await pdfRequest(pdf, dateOptions, [3, 4])).status, 400);
+  const pdfImport = await pdfRequest(pdf, dateOptions, [3]);
+  const pdfReport = await pdfImport.json();
+  assert.equal(pdfImport.status, 201, JSON.stringify(pdfReport));
+  assert.deepEqual(pdfReport.rows.slice(0, 3).map(row => [row.page, row.status]), [[1, 'skipped'], [2, 'imported'], [2, 'rejected']]);
+  assert.deepEqual(await (await call(`/transactions-import/batches/${pdfReport.id}`)).json(), pdfReport);
+  assert.equal((await pdfRequest(pdf, dateOptions, [3])).status, 409);
+  assert.equal((await (await pdfRequest(pdf, dateOptions)).json()).existingBatchId, pdfReport.id);
+  assert.equal((await (await preview(cedi, 'Date,Memo,Debit,Credit,Group\n06/11/2026,PDF payroll,,"1,200.25",', split)).json()).rows[0].similar, true);
+  assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, balanceBeforeImport);
+  for (const [file, message] of [
+    [textPdf([[]]), /selectable text/],
+    [textPdf([[[[48, 'Unsupported layout']]]]), /supported .* table/],
+    [Buffer.from('not a PDF'), /not a PDF/],
+  ]) {
+    const response = await pdfRequest(file);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, message);
+  }
 });

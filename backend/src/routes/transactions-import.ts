@@ -7,8 +7,10 @@ import { body, param, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import {
-  normalizeStatement, readStatement, readStatementMapping, statementFileLimit, StatementPreviewError,
+  normalizeStatement, readStatement, readStatementMapping, statementFileLimit, statementRowLimit,
+  type StatementDocument, StatementPreviewError,
 } from '../utils/statementPreview';
+import { readPdfStatement } from '../utils/pdfStatement';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -21,7 +23,7 @@ const uploadStatement: RequestHandler = (req, res, next) => {
   statementUpload(req, res, error => {
     if (error instanceof multer.MulterError) {
       res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
-        error: error.code === 'LIMIT_FILE_SIZE' ? 'CSV files must be 1 MiB or smaller.' : 'Upload one CSV with valid preview options.',
+        error: error.code === 'LIMIT_FILE_SIZE' ? 'Statement files must be 1 MiB or smaller.' : 'Upload one CSV or PDF with valid preview options.',
       });
     } else if (error) {
       next(error);
@@ -34,15 +36,17 @@ const uploadStatement: RequestHandler = (req, res, next) => {
 type StatementAccount = { id: string; name: string; currency: string };
 const statementAccountSql = `SELECT id, name, currency FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived`;
 const fileHash = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
-const parseMappedStatement = (statement: ReturnType<typeof readStatement>, mapping: string, currency: string) => {
-  if (mapping.length > 2048) throw new StatementPreviewError('Choose valid CSV column mappings.');
-  return normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length), currency);
+const isPdf = (file: Express.Multer.File) =>
+  /\.pdf$/i.test(file.originalname) || file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+const parseMappedStatement = (statement: StatementDocument, mapping: string, currency: string, pdf: boolean) => {
+  if (mapping.length > 2048) throw new StatementPreviewError('Choose valid statement preview options.');
+  return normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length, pdf), currency);
 };
 const approvedRows = (input: unknown) => {
   let lines: unknown;
   try { lines = typeof input === 'string' ? JSON.parse(input) : null; }
   catch { throw new StatementPreviewError('Choose valid rows to import.'); }
-  if (!Array.isArray(lines) || !lines.length || lines.length > 2000 ||
+  if (!Array.isArray(lines) || !lines.length || lines.length > statementRowLimit ||
       lines.some(line => !Number.isSafeInteger(line) || line < 2) ||
       new Set(lines).size !== lines.length) throw new StatementPreviewError('Choose one or more valid rows to import.');
   return new Set<number>(lines);
@@ -68,16 +72,19 @@ router.post('/account-preview', authenticate, uploadStatement,
   const { account_id: accountId, mapping } = req.body ?? {};
   if (!validationResult(req).isEmpty() || !req.file ||
       (mapping !== undefined && typeof mapping !== 'string')) {
-    return res.status(400).json({ error: 'Select a destination account and upload one CSV.' });
+    return res.status(400).json({ error: 'Select a destination account and upload one CSV or PDF.' });
   }
   try {
     const { rows } = await pool.query<StatementAccount>(statementAccountSql, [accountId, req.userId]);
     if (!rows.length) return res.status(404).json({ error: 'Active destination account not found.' });
     const account = rows[0];
-    const statement = readStatement(req.file.buffer);
+    const pdf = isPdf(req.file);
+    const statement = pdf ? await readPdfStatement(req.file.buffer) : readStatement(req.file.buffer);
     if (!statement.records.length) throw new StatementPreviewError('The CSV has headers but no data rows.');
-    if (mapping === undefined) return res.json({ account, columns: statement.columns });
-    const result = parseMappedStatement(statement, mapping, account.currency);
+    if (mapping === undefined) {
+      return res.json(pdf ? { account, columns: statement.columns, format: 'pdf' } : { account, columns: statement.columns });
+    }
+    const result = parseMappedStatement(statement, mapping, account.currency, pdf);
     const [similar, existing] = await Promise.all([
       findSimilarRows(result, account, req.userId),
       pool.query<{ id: string }>(`SELECT id FROM statement_import_batches
@@ -86,7 +93,7 @@ router.post('/account-preview', authenticate, uploadStatement,
     res.json({ account, ...result, existingBatchId: existing.rows[0]?.id ?? null,
       rows: result.rows.map(row => ({ ...row, similar: similar.has(row.line) })) });
   } catch (error) {
-    if (error instanceof StatementPreviewError) return res.status(400).json({ error: error.message });
+    if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });
     console.error('Statement preview failed:', error instanceof Error ? error.name : 'Unknown error');
     res.status(500).json({ error: 'Could not preview the statement.' });
   }
@@ -96,11 +103,15 @@ router.post('/account-import', authenticate, uploadStatement,
   body('account_id').isString().bail().isUUID(), async (req: AuthRequest, res) => {
   const { account_id: accountId, mapping, selected_lines: selectedLines } = req.body ?? {};
   if (!validationResult(req).isEmpty() || !req.file || typeof mapping !== 'string') {
-    return res.status(400).json({ error: 'Select an account, upload a CSV, and map its columns before importing.' });
+    return res.status(400).json({ error: 'Select an account and preview the statement before importing.' });
   }
   try {
     const selected = approvedRows(selectedLines);
-    const document = readStatement(req.file.buffer);
+    const pdf = isPdf(req.file);
+    if (pdf && !(await pool.query(statementAccountSql, [accountId, req.userId])).rows.length) {
+      return res.status(404).json({ error: 'Active destination account not found.' });
+    }
+    const document = pdf ? await readPdfStatement(req.file.buffer) : readStatement(req.file.buffer);
     const digest = fileHash(req.file.buffer);
     const client = await pool.connect();
     let discardConnection = false;
@@ -111,14 +122,16 @@ router.post('/account-import', authenticate, uploadStatement,
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Active destination account not found.' });
       }
-      const result = parseMappedStatement(document, mapping, account.currency);
+      const result = parseMappedStatement(document, mapping, account.currency, pdf);
       const toSave = result.rows.flatMap(({ line, transaction }) =>
         transaction && selected.has(line) ? [{ id: randomUUID(), line, ...transaction }] : []);
-      if (toSave.length !== selected.size) throw new StatementPreviewError('Only valid rows from this CSV may be selected.');
-      const rows = result.rows.map(({ line, issues }) => selected.has(line)
-        ? { line, status: 'imported', reasons: [] }
-        : issues.length ? { line, status: 'rejected', reasons: issues }
-          : { line, status: 'skipped', reasons: ['Not selected.'] });
+      if (toSave.length !== selected.size) throw new StatementPreviewError('Only valid rows from this statement may be selected.');
+      const rows = result.rows.map(({ line, page, issues }) => {
+        const source = page === undefined ? { line } : { line, page };
+        return selected.has(line) ? { ...source, status: 'imported', reasons: [] }
+          : issues.length ? { ...source, status: 'rejected', reasons: issues }
+            : { ...source, status: 'skipped', reasons: ['Not selected.'] };
+      });
       const report = { total: result.total, imported: toSave.length, rejected: result.rejected,
         skipped: result.valid - toSave.length, rows };
       const batch = await client.query<{ id: string; created_at: string }>(`
@@ -151,7 +164,7 @@ router.post('/account-import', authenticate, uploadStatement,
       client.release(discardConnection);
     }
   } catch (error) {
-    if (error instanceof StatementPreviewError) return res.status(400).json({ error: error.message });
+    if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });
     console.error('Statement import failed:', error instanceof Error ? error.name : 'Unknown error');
     res.status(500).json({ error: 'Could not import the statement. Check the preview before retrying.' });
   }

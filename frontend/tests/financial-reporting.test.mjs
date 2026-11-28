@@ -66,6 +66,19 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
   }], onEdit() {}, onDelete() {} })).replace(/<!--.*?-->/g, '');
   assert.match(quotes, /Older close<\/span> \$500\.00 · <time datetime="2026-11-27">2026-11-27<\/time> · Massive/i);
   assert.match(quotes, /Used until a daily close is available/);
+
+  const valuations = [
+    { ...holding, id: 'gain', currency: 'USD', gain_loss: '25.00' },
+    { ...holding, id: 'loss', currency: 'USD', gain_loss: '-10.50' },
+    { ...holding, id: 'even', currency: 'USD', gain_loss: '0.00' },
+  ];
+  const changes = renderToString(React.createElement(React.Fragment, null,
+    React.createElement(InvestmentHoldings, { investments: valuations, onEdit() {}, onDelete() {} }),
+    React.createElement(InvestmentSummary, { totals: [{ ...valuations[0], total_investments: 3 }] }),
+  )).replace(/<!--.*?-->/g, '');
+  assert.equal((changes.match(/class="investment-gain">\+\$25\.00/g) ?? []).length, 2);
+  assert.match(changes, /class="investment-loss">-\$10\.50/);
+  assert.match(changes, /Gain \/ loss: \$0\.00<\/p>/);
 });
 
 test('Live net worth distinguishes counted investments from possible overlap and preserves currencies', async (t) => {

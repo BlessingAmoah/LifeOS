@@ -952,7 +952,7 @@ const Financial = () => {
               </button>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button type="button" className="btn-secondary" aria-expanded={showStatementPreview}
-                onClick={() => setShowStatementPreview(open => !open)}>Preview CSV</button>
+                onClick={() => setShowStatementPreview(open => !open)}>Import statement</button>
                 {transactions && transactions.length > 0 && (
                   <>
                     <button 
