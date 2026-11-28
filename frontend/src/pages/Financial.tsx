@@ -199,7 +199,6 @@ interface NetWorthSnapshot {
 
 const Financial = () => {
   const [viewMode, setViewMode] = useState<'transactions' | 'budgets' | 'goals' | 'summary' | 'investments' | 'networth' | 'dashboard' | 'cashflow' | 'planning' | 'accounts' | 'insurance'>('dashboard');
-  const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [showBudgetForm, setShowBudgetForm] = useState(false);
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [showInvestmentForm, setShowInvestmentForm] = useState(false);
@@ -217,9 +216,10 @@ const Financial = () => {
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [statementPanel, setStatementPanel] = useState<'import' | 'history' | null>(null);
+  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | null>(null);
   const [showUsd, setShowUsd] = useState(false);
-  const supportsUsd = ['dashboard', 'budgets', 'summary', 'cashflow', 'transactions', 'accounts'].includes(viewMode);
+  const supportsUsd = viewMode === 'transactions' ? transactionPanel === null
+    : ['dashboard', 'budgets', 'summary', 'cashflow', 'accounts'].includes(viewMode);
   const reportingMonth = reportingDate.slice(0, 7);
   const [overviewMonth, setOverviewMonth] = useState('');
   const [overviewCurrency, setOverviewCurrency] = useState('USD');
@@ -280,7 +280,7 @@ const Financial = () => {
     viewMode === 'dashboard' ? dashboardData?.recent_transactions ?? [] : [];
   const transactionRates = useUsdRates(
     usdTransactions.filter(t => t.currency && t.currency !== 'USD').map(t => t.transaction_date),
-    showUsd && (viewMode === 'transactions' || viewMode === 'dashboard'), reportingDate
+    showUsd && supportsUsd && (viewMode === 'transactions' || viewMode === 'dashboard'), reportingDate
   );
 
   // Cash flow query
@@ -430,7 +430,7 @@ const Financial = () => {
     onSuccess: () => {
       invalidateTransactionReports();
       resetTransaction();
-      setShowTransactionForm(false);
+      setTransactionPanel(current => current === 'editor' ? null : current);
     },
     onError: (err) => alert(financeErrorMessage(err)),
   });
@@ -441,7 +441,7 @@ const Financial = () => {
     onSuccess: () => {
       invalidateTransactionReports();
       resetTransaction();
-      setShowTransactionForm(false);
+      setTransactionPanel(current => current === 'editor' ? null : current);
       setIsEditing(false);
       setSelectedTransaction(null);
     },
@@ -679,7 +679,7 @@ const Financial = () => {
   });
 
   const handleCreateTransaction = () => {
-    setShowTransactionForm(true);
+    setTransactionPanel('editor');
     setIsEditing(false);
     setSelectedTransaction(null);
     resetTransaction({
@@ -701,7 +701,7 @@ const Financial = () => {
   const handleEditTransaction = (transaction: Transaction) => {
     setSelectedTransaction(transaction);
     setIsEditing(true);
-    setShowTransactionForm(true);
+    setTransactionPanel('editor');
     setTransactionValue('type', transaction.type);
     setTransactionValue('amount', transaction.amount);
     setTransactionValue('category', transaction.type === 'transfer' ? '' : transaction.category);
@@ -962,15 +962,15 @@ const Financial = () => {
           </div>
           {viewMode === 'transactions' && (
             <div className="finance-actions">
-              <button onClick={handleCreateTransaction} className="btn-primary">
+              <button onClick={handleCreateTransaction} className="btn-primary" aria-expanded={transactionPanel === 'editor'}>
                 + New Transaction
               </button>
               <div className="finance-actions">
-                <button type="button" className="btn-secondary" aria-expanded={statementPanel === 'import'}
-                  onClick={() => setStatementPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
-                <button type="button" className="btn-secondary" aria-expanded={statementPanel === 'history'}
-                  onClick={() => setStatementPanel(current => current === 'history' ? null : 'history')}>Import history</button>
-                {transactions && transactions.length > 0 && (
+                <button type="button" className="btn-secondary" aria-expanded={transactionPanel === 'import'}
+                  onClick={() => setTransactionPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
+                <button type="button" className="btn-secondary" aria-expanded={transactionPanel === 'history'}
+                  onClick={() => setTransactionPanel(current => current === 'history' ? null : 'history')}>Import history</button>
+                {!transactionPanel && transactions && transactions.length > 0 && (
                   <>
                     <button 
                       onClick={() => exportTransactionsToCSV(transactions)} 
@@ -1035,9 +1035,9 @@ const Financial = () => {
       {showUsd && viewMode === 'budgets' && <UsdReport scope="budgets" reportingDate={reportingDate} />}
       {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} />}
       {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} />}
-      {showUsd && transactionRates.isError && <ErrorMessage message={financeErrorMessage(transactionRates.error)}
+      {showUsd && supportsUsd && transactionRates.isError && <ErrorMessage message={financeErrorMessage(transactionRates.error)}
         onRetry={() => { void transactionRates.refetch(); }} />}
-      {showUsd && transactionRates.data && usdTransactions.length > 0 && (
+      {showUsd && supportsUsd && transactionRates.data && usdTransactions.length > 0 && (
         transactionRates.data.providerConfigured
           ? <button type="button" className="btn-secondary" disabled={transactionRates.isFetching} onClick={() => { void transactionRates.refetch(); }}>Refresh transaction rates</button>
           : <p role="status">Exchange-rate provider is not configured. Only previously cached rates are available.</p>
@@ -1392,17 +1392,13 @@ const Financial = () => {
       {/* Transactions View */}
       {viewMode === 'transactions' && (
         <>
-          <div className="finance-panel">
-            <h2>Transactions</h2>
-            <p className="finance-muted">Income and expenses update your reports and budgets. Transfers move money between accounts without counting as spending. Recorded account balances are separate.</p>
-          </div>
-          {accountQuery.isError && (
+          {transactionPanel !== 'history' && accountQuery.isError && (
             <ErrorMessage message="Could not load linked accounts." onRetry={() => { void accountQuery.refetch(); }} />
           )}
-          {statementPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
-            onClose={() => setStatementPanel(null)} onImported={onStatementChanged} />}
-          {statementPanel === 'history' && <StatementImportHistory onClose={() => setStatementPanel(null)} onUndone={onStatementChanged} />}
-          {showTransactionForm && (
+          {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
+            onClose={() => setTransactionPanel(null)} onImported={onStatementChanged} />}
+          {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
+          {transactionPanel === 'editor' && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>
               <div className="form-group">
@@ -1540,7 +1536,7 @@ const Financial = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setShowTransactionForm(false);
+                    setTransactionPanel(null);
                     setIsEditing(false);
                     setSelectedTransaction(null);
                     resetTransaction();
@@ -1553,6 +1549,11 @@ const Financial = () => {
             </form>
           )}
 
+          {!transactionPanel && <div>
+          <div className="finance-panel">
+            <h2>Transactions</h2>
+            <p className="finance-muted">Income and expenses update your reports and budgets. Transfers move money between accounts without counting as spending. Recorded account balances are separate.</p>
+          </div>
           {/* Filters */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
             <select
@@ -1682,6 +1683,7 @@ const Financial = () => {
               onAction={handleCreateTransaction}
             />
           )}
+          </div>}
         </>
       )}
 

@@ -30,7 +30,6 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
 }) {
   const [accountId, setAccountId] = useState('');
   const [file, setFile] = useState<File | null>(null);
-  const [fuzzy, setFuzzy] = useState(true);
   const [header, setHeader] = useState<Header | null>(null);
   const [mapping, setMapping] = useState(emptyMapping);
   const [result, setResult] = useState<Result | null>(null);
@@ -91,7 +90,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     const data = new FormData();
     data.append('account_id', accountId);
     data.append('file', statement);
-    if (fuzzy) data.append('fuzzy', 'true');
+    data.append('fuzzy', 'true');
     if (header) {
       data.append('mapping', JSON.stringify(isPdf ? (header.pdfLayout ? {} : { dateFormat: mapping.dateFormat }) : {
         date: Number(mapping.date), description: Number(mapping.description), dateFormat: mapping.dateFormat,
@@ -155,9 +154,10 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
 
   return <section className="finance-panel" aria-label="Bank statement import">
     <div className="finance-panel-heading">
-      <h2>Preview bank statement</h2>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close preview</button>
+      <h2>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Set up statement import'}</h2>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close statement import</button>
     </div>
+    <div hidden={result !== null}>
     <p>Use a statement of posted transactions. Previewing changes nothing. Importing adds only the rows you approve and does not change account balances.</p>
     {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
     <form className="financial-form" onSubmit={submit}>
@@ -177,15 +177,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             onChange={event => { setFile(event.target.files?.[0] ?? null); reset(); }} />
           <p>Upload a CSV with headers or a supported bank-downloaded PDF with selectable text. Up to 1 MiB, 2,000 rows, and 25 pages for PDFs.</p>
         </div>
-        <div>
-          <label>
-            <input type="checkbox" checked={fuzzy} aria-describedby="statement-fuzzy-help" onChange={event => {
-              setFuzzy(event.target.checked);
-              reset();
-            }} /> Use fuzzy matching
-          </label>
-          <p id="statement-fuzzy-help">Recognize small changes to supported PDF headers and flag similar descriptions on CSV or PDF rows. Nothing is imported automatically.</p>
-        </div>
+        <p>LifeOS automatically recognizes small changes to supported PDF headers and flags similar transaction descriptions. Nothing is imported automatically.</p>
         {header && (isPdf ? <>
           <h3>Check PDF statement format</h3>
           {header.pdfLayout ? <>
@@ -229,14 +221,18 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <button className="btn-primary" disabled={!selected || !file}>{busy ? 'Reading statement…' : header ? 'Preview rows' : 'Read statement'}</button>
       </fieldset>
     </form>
+    </div>
     {error && <ErrorMessage message={error} />}
     {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>
-      {report ? <StatementImportReport report={report} /> : <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>}
-      {!report && result.existingBatchId && <p>This file was already imported into this account.{' '}
+      {report && <StatementImportReport report={report} />}
+      {!report && !confirming && <>
+      <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={resetResult}>Back to import setup</button>
+      {result.existingBatchId && <p>This file was already imported into this account.{' '}
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => { if (result.existingBatchId) void openReport(result.existingBatchId); }}>View saved report</button>
       </p>}
-      {!report && !result.existingBatchId && result.valid > 0 && <div className="finance-actions">
+      {!result.existingBatchId && result.valid > 0 && <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
           setPicked(new Set(result.rows.filter(row => row.transaction && !row.similar && !row.warning).map(row => row.line)))}>
           Select all without warnings
@@ -244,6 +240,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <button type="button" className="btn-secondary" disabled={busy || confirming || !picked.size} onClick={() => setPicked(new Set())}>Clear selection</button>
         <button type="button" className="btn-primary" disabled={busy || confirming || !picked.size} onClick={() => setConfirming(true)}>Review import</button>
       </div>}
+      </>}
       {confirming && <div className="finance-panel" aria-label="Confirm statement import">
         <p>Import {picked.size} selected {picked.size === 1 ? 'row' : 'rows'} into {result.account.name}? Unselected rows will be skipped. To import the same file again, first undo this batch in Import history.</p>
         {result.rows.some(row => row.similar && picked.has(row.line)) && <p>Your selection includes possible duplicates.</p>}
@@ -253,7 +250,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirming(false)}>Back to selection</button>
         </div>
       </div>}
-      {!report && <>
+      {!report && !confirming && <>
       <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable statement rows">
         <table>
           <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>

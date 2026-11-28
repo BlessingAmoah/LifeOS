@@ -190,6 +190,8 @@ existing transaction rows. Deployment workflows do not run the migration.
 
 In Finance -> Transactions, choose **Import statement**, select an active account,
 and upload a CSV or PDF. The limit is 1 MiB and 2,000 rows.
+Setup, row review, confirmation, and the saved report appear one at a time.
+Close the importer to return to the transaction list.
 
 For CSV, use a UTF-8, comma-separated file with headers and up to 64 columns.
 Map the date, description, optional category,
@@ -220,10 +222,10 @@ document service.
 Use statements of posted transactions. The preview reports valid and rejected
 records by CSV line or PDF page and extracted row. It flags similar rows in
 the file or account, including matches from a previous import in another format.
-**Use fuzzy matching** is on by default. It recognizes small variations in
+Fuzzy matching runs automatically in the statement importer. It recognizes small variations in
 supported PDF headings and flags near-matching descriptions at the same
-account, date, amount, and transaction type. Uncheck it to use exact matching
-only. It does not infer signs, dates, or unsupported layouts. Combined investment
+account, date, amount, and transaction type. It does not infer signs, dates, or
+unsupported layouts. Combined investment
 reports need a single-account activity export; portfolio totals, gains, and
 holdings are not transactions.
 Select the rows you want to save; possible duplicates are never selected in
