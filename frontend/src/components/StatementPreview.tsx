@@ -6,10 +6,18 @@ import StatementImportReport, { StatementRowPagination, statementRowPageSize as 
   type StatementReport, type StatementSource } from './StatementImportReport';
 
 type Account = { id: string; name: string; currency: string; is_archived: boolean };
+type CsvTemplate = {
+  id: string;
+  name: string;
+  header_signature: string;
+  mapping: Partial<Record<keyof typeof emptyMapping, string | number>>;
+};
 type Header = {
   account: Pick<Account, 'id' | 'name' | 'currency'>;
   columns: string[];
   format?: 'pdf';
+  header_signature?: string;
+  templates?: CsvTemplate[];
   pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance';
 };
 type Row = StatementSource & {
@@ -24,6 +32,13 @@ type Result = Pick<Header, 'account'> & { rows: Row[]; total: number; valid: num
 const emptyMapping = {
   date: '', description: '', category: '', dateFormat: '', mode: '', amount: '', negative: '', debit: '', credit: '',
 };
+function templateMapping(template: CsvTemplate) {
+  const mapping = { ...emptyMapping };
+  for (const key of Object.keys(mapping) as (keyof typeof mapping)[]) {
+    mapping[key] = String(template.mapping[key] ?? '');
+  }
+  return mapping;
+}
 
 export default function StatementPreview({ accounts, loading, onClose, onImported }: {
   accounts: Account[]; loading: boolean; onClose: () => void; onImported: () => void;
@@ -32,6 +47,10 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const [file, setFile] = useState<File | null>(null);
   const [header, setHeader] = useState<Header | null>(null);
   const [mapping, setMapping] = useState(emptyMapping);
+  const [appliedTemplate, setAppliedTemplate] = useState('');
+  const [replacingTemplate, setReplacingTemplate] = useState('');
+  const [templateName, setTemplateName] = useState('');
+  const [templateNotice, setTemplateNotice] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [categoryEdits, setCategoryEdits] = useState<Record<number, string>>({});
@@ -47,6 +66,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const start = page * pageSize;
   const isPdf = header?.format === 'pdf';
   const sourceHeading = isPdf ? 'PDF source' : 'CSV line';
+  const templates = header?.templates ?? [];
+  const matchingTemplates = templates.filter(template => template.header_signature === header?.header_signature);
+  const templatePath = `/transactions-import/accounts/${accountId}/csv-templates`;
 
   const resetResult = () => {
     setResult(null);
@@ -56,15 +78,26 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     setConfirming(false);
     setPage(0);
     setError('');
+    setTemplateNotice('');
+    setReplacingTemplate('');
+    setTemplateName('');
   };
 
   const reset = () => {
     setHeader(null);
     setMapping(emptyMapping);
+    setAppliedTemplate('');
     resetResult();
   };
   const choose = (key: keyof typeof mapping, value: string) => {
     setMapping(previous => ({ ...previous, [key]: value }));
+    setAppliedTemplate('');
+    resetResult();
+  };
+  const applyTemplate = (id: string) => {
+    const template = matchingTemplates.find(item => item.id === id);
+    setAppliedTemplate(template?.id ?? '');
+    setMapping(template ? templateMapping(template) : emptyMapping);
     resetResult();
   };
   const column = (key: 'date' | 'description' | 'category' | 'amount' | 'debit' | 'credit', label: string) => (
@@ -115,12 +148,58 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       } else {
         const response = await api.post<Header>('/transactions-import/account-preview', data, options);
         setHeader(response.data);
+        const matching = response.data.templates?.filter(template => template.header_signature === response.data.header_signature);
+        if (matching?.length === 1) {
+          setAppliedTemplate(matching[0].id);
+          setMapping(templateMapping(matching[0]));
+        }
       }
     } catch (requestError) {
       setError(financeErrorMessage(requestError));
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveTemplate = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!file || !header?.header_signature || !result?.valid || busy || !templateName.trim()) return;
+    setBusy(true);
+    setError('');
+    setTemplateNotice('');
+    try {
+      const data = formData(file);
+      data.append('name', templateName.trim());
+      const { data: saved } = replacingTemplate
+        ? await api.put<CsvTemplate>(`${templatePath}/${replacingTemplate}`, data, options)
+        : await api.post<CsvTemplate>(templatePath, data, options);
+      setHeader(previous => previous && {
+        ...previous, templates: [...(previous.templates ?? []).filter(template => template.id !== saved.id), saved],
+      });
+      setAppliedTemplate(saved.id);
+      setTemplateNotice(`CSV template "${saved.name}" ${replacingTemplate ? 'updated' : 'saved'}.`);
+      setReplacingTemplate('');
+      setTemplateName('');
+    } catch (requestError) {
+      setError(financeErrorMessage(requestError));
+    } finally { setBusy(false); }
+  };
+
+  const deleteTemplate = async (template: CsvTemplate) => {
+    if (busy || !confirm(`Delete the CSV template "${template.name}"? Previous imports will not change.`)) return;
+    setBusy(true);
+    setError('');
+    setTemplateNotice('');
+    try {
+      await api.delete(`${templatePath}/${template.id}`);
+      setHeader(previous => previous && {
+        ...previous, templates: (previous.templates ?? []).filter(item => item.id !== template.id),
+      });
+      if (appliedTemplate === template.id) setAppliedTemplate('');
+      setTemplateNotice(`CSV template "${template.name}" deleted.`);
+    } catch (requestError) {
+      setError(financeErrorMessage(requestError));
+    } finally { setBusy(false); }
   };
 
   const importRows = async () => {
@@ -190,6 +269,16 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
           </>}
         </> : <>
           <h3>Map statement columns</h3>
+          {matchingTemplates.length > 0 && <div className="form-group">
+            <label htmlFor="statement-csv-template">Matching CSV template</label>
+            <select id="statement-csv-template" value={appliedTemplate} onChange={event => applyTemplate(event.target.value)}>
+              <option value="">Map columns manually</option>
+              {matchingTemplates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+            </select>
+            <p>Review the selected columns, dates, and amount format before previewing.</p>
+          </div>}
+          {templates.length > 0 && matchingTemplates.length === 0 &&
+            <p>No saved template matches these CSV headers. Map the columns before previewing.</p>}
           <p>Amounts are in {header.account.currency}, with a decimal point and optional comma thousands separators. Nothing is converted.</p>
           <div className="statement-mapping">
             {column('date', 'Date column')}
@@ -221,14 +310,49 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <button className="btn-primary" disabled={!selected || !file}>{busy ? 'Reading statement…' : header ? 'Preview rows' : 'Read statement'}</button>
       </fieldset>
     </form>
+    {!isPdf && templates.length > 0 && <details>
+      <summary>Manage saved CSV templates</summary>
+      <ul>{templates.map(template => <li key={template.id}>
+        {template.name}{' '}
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void deleteTemplate(template); }}>
+          Delete <span>{template.name}</span>
+        </button>
+      </li>)}</ul>
+    </details>}
     </div>
     {error && <ErrorMessage message={error} />}
+    {templateNotice && <p role="status">{templateNotice}</p>}
     {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>
       {report && <StatementImportReport report={report} />}
       {!report && !confirming && <>
       <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>
       <button type="button" className="btn-secondary" disabled={busy} onClick={resetResult}>Back to import setup</button>
+      {!isPdf && header?.header_signature && result.valid > 0 && <details>
+        <summary>Save or update CSV template</summary>
+        <form className="financial-form" onSubmit={saveTemplate}>
+          {templates.length > 0 && <div className="form-group">
+            <label htmlFor="statement-template-replace">Save mapping to</label>
+            <select id="statement-template-replace" value={replacingTemplate} disabled={busy} onChange={event => {
+              const template = templates.find(item => item.id === event.target.value);
+              setReplacingTemplate(template?.id ?? '');
+              setTemplateName(template?.name ?? '');
+            }}>
+              <option value="">New template</option>
+              {templates.map(template => <option value={template.id} key={template.id}>Replace {template.name}</option>)}
+            </select>
+          </div>}
+          <div className="form-group">
+            <label htmlFor="statement-template-name">Template name</label>
+            <input id="statement-template-name" value={templateName} maxLength={100} required disabled={busy}
+              onChange={event => setTemplateName(event.target.value)} />
+          </div>
+          <button type="submit" className="btn-secondary" disabled={busy || !templateName.trim()}>
+            {replacingTemplate ? 'Update template' : 'Save template'}
+          </button>
+          <p>Only the mapping is saved. No transactions are imported.</p>
+        </form>
+      </details>}
       {result.existingBatchId && <p>This file was already imported into this account.{' '}
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => { if (result.existingBatchId) void openReport(result.existingBatchId); }}>View saved report</button>
       </p>}

@@ -46,6 +46,9 @@ const historyPageSize = 20;
 const fuzzyOption = () => body('fuzzy').optional().isString().bail().isIn(['true']);
 const supportsReconciliation = (type: string) => ['checking', 'savings', 'cash'].includes(type);
 const fileHash = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
+const headerSignature = (columns: string[]) => createHash('sha256').update(JSON.stringify(columns)).digest('hex');
+const templateFields = 'id, name, header_signature, mapping';
+const templatePath = '/accounts/:accountId/csv-templates';
 const isPdf = (file: Express.Multer.File) =>
   /\.pdf$/i.test(file.originalname) || file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
 const validateStatementCurrency = (statement: StatementDocument, currency: string) => {
@@ -146,8 +149,10 @@ router.post('/account-preview', authenticate, uploadStatement,
     if (!statement.records.length) throw new StatementPreviewError('The CSV has headers but no data rows.');
     if (mapping === undefined) {
       validateStatementCurrency(statement, account.currency);
-      return res.json(pdf ? { account, columns: statement.columns, format: 'pdf', pdfLayout: statement.pdfLayout }
-        : { account, columns: statement.columns });
+      if (pdf) return res.json({ account, columns: statement.columns, format: 'pdf', pdfLayout: statement.pdfLayout });
+      const { rows: templates } = await pool.query(`SELECT ${templateFields} FROM statement_csv_templates
+        WHERE user_id = $1 AND account_id = $2 ORDER BY lower(name), id`, [req.userId, account.id]);
+      return res.json({ account, columns: statement.columns, header_signature: headerSignature(statement.columns), templates });
     }
     const result = parseMappedStatement(statement, mapping, account.currency, pdf);
     const transferCandidates = result.rows.flatMap(({ line, transaction }) =>
@@ -173,6 +178,76 @@ router.post('/account-preview', authenticate, uploadStatement,
     res.status(500).json({ error: 'Could not preview the statement.' });
   }
 });
+
+const saveCsvTemplate: RequestHandler = async (request, res) => {
+  const req: AuthRequest = request;
+  const { accountId, templateId } = req.params;
+  const { name, mapping } = req.body ?? {};
+  if (!validationResult(req).isEmpty() || !req.file || isPdf(req.file) ||
+      typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 100 || name.includes('\0') ||
+      typeof mapping !== 'string' || mapping.length > 2048) {
+    res.status(400).json({ error: 'Choose a name up to 100 characters and provide a mapped CSV statement.' });
+    return;
+  }
+  try {
+    const { rows: [account] } = await pool.query<StatementAccount>(statementAccountSql, [accountId, req.userId]);
+    if (!account) {
+      res.status(404).json({ error: 'Active destination account not found.' });
+      return;
+    }
+    const statement = readStatement(req.file.buffer);
+    if (statement.columns.some(column => !column) || new Set(statement.columns).size !== statement.columns.length) {
+      throw new StatementPreviewError('To save a template, CSV column headers must be nonempty and unique.');
+    }
+    const parsedMapping = readStatementMapping(mapping, statement.columns.length, false);
+    if (!normalizeStatement(statement, parsedMapping, account.currency).valid) {
+      throw new StatementPreviewError('Preview at least one valid CSV row before saving a template.');
+    }
+    const values = [req.userId, accountId, name.trim(), headerSignature(statement.columns), parsedMapping];
+    const { rows: [template] } = templateId
+      ? await pool.query(`UPDATE statement_csv_templates t SET name = $3, header_signature = $4, mapping = $5
+          WHERE t.user_id = $1 AND t.account_id = $2 AND t.id = $6 AND EXISTS (
+            SELECT 1 FROM financial_accounts a WHERE a.id = t.account_id AND a.user_id = t.user_id AND NOT a.is_archived
+          )
+          RETURNING ${templateFields}`, [...values, templateId])
+      : await pool.query(`INSERT INTO statement_csv_templates (user_id, account_id, currency, name, header_signature, mapping)
+          SELECT user_id, id, currency, $3, $4, $5 FROM financial_accounts WHERE user_id = $1 AND id = $2 AND NOT is_archived
+          RETURNING ${templateFields}`, values);
+    if (!template) {
+      res.status(404).json({ error: 'CSV template or active account not found.' });
+      return;
+    }
+    res.status(templateId ? 200 : 201).json(template);
+  } catch (error) {
+    if (error instanceof StatementPreviewError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    if (typeof error === 'object' && error && 'code' in error && error.code === '23505') {
+      res.status(409).json({ error: 'This account already has a CSV template with that name.' });
+      return;
+    }
+    console.error('Save statement CSV template failed:', error instanceof Error ? error.name : 'Unknown error');
+    res.status(500).json({ error: 'Could not save the CSV template.' });
+  }
+};
+
+router.post(templatePath, authenticate, uploadStatement, param('accountId').isUUID(), saveCsvTemplate);
+router.put(`${templatePath}/:templateId`, authenticate, uploadStatement,
+  param('accountId').isUUID(), param('templateId').isUUID(), saveCsvTemplate);
+router.delete(`${templatePath}/:templateId`, authenticate,
+  param('accountId').isUUID(), param('templateId').isUUID(), async (req: AuthRequest, res) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid CSV template.' });
+    try {
+      const deleted = await pool.query(`DELETE FROM statement_csv_templates WHERE user_id = $1 AND account_id = $2 AND id = $3`,
+        [req.userId, req.params.accountId, req.params.templateId]);
+      if (!deleted.rowCount) return res.status(404).json({ error: 'CSV template not found.' });
+      res.sendStatus(204);
+    } catch (error) {
+      console.error('Delete statement CSV template failed:', error instanceof Error ? error.name : 'Unknown error');
+      res.status(500).json({ error: 'Could not delete the CSV template.' });
+    }
+  });
 
 router.post('/account-import', authenticate, uploadStatement,
   body('account_id').isString().bail().isUUID(), fuzzyOption(), async (req: AuthRequest, res) => {

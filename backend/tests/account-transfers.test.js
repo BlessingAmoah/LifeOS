@@ -67,6 +67,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('034_link_transactions_to_accounts.sql');
   await migrate('043_add_statement_import_batches.sql');
   await migrate('044_add_statement_import_undo.sql');
+  await migrate('045_add_statement_csv_templates.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -97,7 +98,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     '09/11/2026,Short,2\r\n\r\n' +
     '10/11/2026,Invalid"quote,2,,\r\n';
   const columns = await (await preview(cedi, statement)).json();
-  assert.deepEqual(columns, {
+  const { header_signature: signature, templates, ...columnDetails } = columns;
+  assert.match(signature, /^[a-f0-9]{64}$/);
+  assert.deepEqual(templates, []);
+  assert.deepEqual(columnDetails, {
     account: { id: cedi, name: 'Cedi', currency: 'GHS' }, columns: ['Date', 'Memo', 'Debit', 'Credit', 'Group'],
   });
   const split = { date: 0, description: 1, debit: 2, credit: 3, category: 4, mode: 'split', dateFormat: 'DD/MM/YYYY' };
@@ -991,4 +995,44 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const ambiguous = await (await preview(otherAccount, oppositeStatement, split, other)).json();
   assert.equal(ambiguous.rows[0].transferMatch, undefined);
   assert.match(ambiguous.rows[0].warning, /Possible transfer/);
+
+  const templatePath = `/transactions-import/accounts/${cedi}/csv-templates`;
+  const saveTemplate = (csv, name, mapping, id, owner = user, account = cedi) => {
+    const form = new FormData();
+    form.set('name', name);
+    form.set('mapping', JSON.stringify(mapping));
+    form.set('file', new Blob([csv], { type: 'text/csv' }), 'statement.csv');
+    const path = `/api/transactions-import/accounts/${account}/csv-templates${id ? `/${id}` : ''}`;
+    return fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+      method: id ? 'PUT' : 'POST',
+      headers: { Authorization: `Bearer ${generateToken({ userId: owner })}` },
+      body: form,
+    });
+  };
+  const portfolioBeforeTemplates = await readLive();
+  const savedStatementBatches = await readHistory();
+  const createdTemplate = await saveTemplate(statement, 'Monthly export', split);
+  const template = await createdTemplate.json();
+  assert.equal(createdTemplate.status, 201, JSON.stringify(template));
+  assert.deepEqual(template, { id: template.id, name: 'Monthly export', header_signature: signature, mapping: split });
+  assert.deepEqual((await (await preview(cedi, statement)).json()).templates, [template]);
+  assert.deepEqual((await (await preview(checking, statement)).json()).templates, []);
+  assert.equal((await preview(cedi, statement, undefined, other)).status, 404);
+  assert.equal((await saveTemplate(statement, 'monthly export', split)).status, 409);
+  assert.equal((await saveTemplate(statement, 'Invalid mapping', { ...split, date: split.description })).status, 400);
+  assert.equal((await saveTemplate(statement.replace('Date,Memo', 'Date,Date'), 'Ambiguous headers', split)).status, 400);
+  assert.equal((await saveTemplate('Date,Memo,Debit,Credit,Group\ninvalid,Description,3,,', 'No valid rows', split)).status, 400);
+  assert.equal((await saveTemplate(statement, 'Other owner', split, template.id, other, otherCash)).status, 404);
+  const renamed = statement.replace('Date,Memo', 'Date,Details');
+  const changedHeaders = await (await preview(cedi, renamed)).json();
+  assert.notEqual(changedHeaders.header_signature, template.header_signature);
+  assert.deepEqual(changedHeaders.templates, [template]);
+  const updated = await saveTemplate(renamed, 'Current export', split, template.id);
+  assert.equal(updated.status, 200);
+  assert.deepEqual((await updated.json()), { ...template, header_signature: changedHeaders.header_signature, name: 'Current export' });
+  assert.equal((await call(`${templatePath}/${template.id}`, 'DELETE', null, other)).status, 404);
+  assert.equal((await call(`${templatePath}/${template.id}`, 'DELETE')).status, 204);
+  assert.deepEqual((await (await preview(cedi, renamed)).json()).templates, []);
+  assert.deepEqual(await readHistory(), savedStatementBatches);
+  assert.deepEqual(await readLive(), portfolioBeforeTemplates);
 });

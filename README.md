@@ -193,6 +193,15 @@ and upload a CSV or PDF. The limit is 1 MiB and 2,000 rows.
 Setup, row review, confirmation, and the saved report appear one at a time.
 Close the importer to return to the transaction list.
 
+After previewing a CSV with at least one valid row, use **Save or update CSV
+template** to keep the mapping, date format, and amount convention for that
+account. Templates do not store uploaded files or transaction rows. A single
+template with the same ordered headers prefills the mapping; if multiple match,
+choose one. Changed headers require a new mapping. Blank or duplicate headers
+cannot be saved as templates. Open **Manage saved CSV templates** after reading
+a CSV for that account to delete a template without changing previous imports.
+PDF layouts are still detected independently and do not use these templates.
+
 For CSV, use a UTF-8, comma-separated file with headers and up to 64 columns.
 Map the date, description, optional category,
 and either a signed amount or separate debit and credit columns. Choose the
@@ -267,7 +276,8 @@ recalculates the check using the remaining activity. This check does not change
 transactions, recorded balances, or Net Worth.
 
 The legacy unlinked USD import API is unchanged. Apply `043_add_statement_import_batches.sql` and
-`044_add_statement_import_undo.sql` before deploying these features.
+`044_add_statement_import_undo.sql` before deploying these features. Apply
+`045_add_statement_csv_templates.sql` before deploying saved CSV templates.
 
 ### Budget spending periods
 
