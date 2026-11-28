@@ -6,6 +6,17 @@ import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StaticRouter } from 'react-router-dom/server.js';
 
+test('Statement imports enable fuzzy matching by default', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: StatementPreview } = await server.ssrLoadModule('/src/components/StatementPreview.tsx');
+  const html = renderToString(React.createElement(StatementPreview, {
+    accounts: [{ id: 'checking', name: 'Checking', currency: 'USD', is_archived: false }],
+    loading: false, onClose() {}, onImported() {},
+  }));
+  assert.match(html, /<input\b(?=[^>]*aria-describedby="statement-fuzzy-help")(?=[^>]*\bchecked="")[^>]*>/);
+});
+
 test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());

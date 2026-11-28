@@ -12,6 +12,7 @@ import UsdReport from '../components/UsdReport';
 import { InvestmentHoldings, InvestmentSummary, type Investment, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
+import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
@@ -216,7 +217,7 @@ const Financial = () => {
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [showStatementPreview, setShowStatementPreview] = useState(false);
+  const [statementPanel, setStatementPanel] = useState<'import' | 'history' | null>(null);
   const [showUsd, setShowUsd] = useState(false);
   const supportsUsd = ['dashboard', 'budgets', 'summary', 'cashflow', 'transactions', 'accounts'].includes(viewMode);
   const reportingMonth = reportingDate.slice(0, 7);
@@ -224,6 +225,10 @@ const Financial = () => {
   useEffect(() => subscribeToReportingDate(setReportingDate), []);
 
   const invalidateTransactionReports = () => { void refreshFinance(queryClient, 'transactions'); };
+  const onStatementChanged = () => {
+    invalidateTransactionReports();
+    void queryClient.invalidateQueries({ queryKey: statementImportsKey });
+  };
 
   // Transactions query
   const { data: transactions, isLoading: transactionsLoading, error: transactionsError } = useQuery<Transaction[]>({
@@ -946,13 +951,15 @@ const Financial = () => {
             </button>
           </div>
           {viewMode === 'transactions' && (
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div className="finance-actions">
               <button onClick={handleCreateTransaction} className="btn-primary">
                 + New Transaction
               </button>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button type="button" className="btn-secondary" aria-expanded={showStatementPreview}
-                onClick={() => setShowStatementPreview(open => !open)}>Import statement</button>
+              <div className="finance-actions">
+                <button type="button" className="btn-secondary" aria-expanded={statementPanel === 'import'}
+                  onClick={() => setStatementPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
+                <button type="button" className="btn-secondary" aria-expanded={statementPanel === 'history'}
+                  onClick={() => setStatementPanel(current => current === 'history' ? null : 'history')}>Import history</button>
                 {transactions && transactions.length > 0 && (
                   <>
                     <button 
@@ -1369,8 +1376,9 @@ const Financial = () => {
           {accountQuery.isError && (
             <ErrorMessage message="Could not load linked accounts." onRetry={() => { void accountQuery.refetch(); }} />
           )}
-          {showStatementPreview && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
-            onClose={() => setShowStatementPreview(false)} onImported={invalidateTransactionReports} />}
+          {statementPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
+            onClose={() => setStatementPanel(null)} onImported={onStatementChanged} />}
+          {statementPanel === 'history' && <StatementImportHistory onClose={() => setStatementPanel(null)} onUndone={onStatementChanged} />}
           {showTransactionForm && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>

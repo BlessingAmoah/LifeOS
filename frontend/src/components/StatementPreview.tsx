@@ -2,44 +2,47 @@ import { useState, type FormEvent } from 'react';
 import api from '../services/api';
 import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
+import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
+  type StatementReport, type StatementSource } from './StatementImportReport';
 
 type Account = { id: string; name: string; currency: string; is_archived: boolean };
-type Header = { account: Pick<Account, 'id' | 'name' | 'currency'>; columns: string[]; format?: 'pdf' };
-type Source = { line: number; page?: number };
-type Row = Source & {
+type Header = {
+  account: Pick<Account, 'id' | 'name' | 'currency'>;
+  columns: string[];
+  format?: 'pdf';
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance';
+};
+type Row = StatementSource & {
   issues: string[];
   similar: boolean;
+  similarDescription?: boolean;
+  warning?: string;
   transaction?: { date: string; amount: string; type: 'income' | 'expense'; description: string; category: string | null };
 };
 type Result = Pick<Header, 'account'> & { rows: Row[]; total: number; valid: number; rejected: number; existingBatchId: string | null };
-type ImportReport = Pick<Header, 'account'> & {
-  id: string; created_at: string; total: number; imported: number; skipped: number; rejected: number;
-  rows: (Source & { status: 'imported' | 'skipped' | 'rejected'; reasons: string[] })[];
-};
 const emptyMapping = {
   date: '', description: '', category: '', dateFormat: '', mode: '', amount: '', negative: '', debit: '', credit: '',
 };
-const pageSize = 25;
-const sourceLabel = ({ line, page }: Source) => page === undefined ? line : `Page ${page}, row ${line - 1}`;
 
 export default function StatementPreview({ accounts, loading, onClose, onImported }: {
   accounts: Account[]; loading: boolean; onClose: () => void; onImported: () => void;
 }) {
   const [accountId, setAccountId] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [fuzzy, setFuzzy] = useState(true);
   const [header, setHeader] = useState<Header | null>(null);
   const [mapping, setMapping] = useState(emptyMapping);
   const [result, setResult] = useState<Result | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
-  const [report, setReport] = useState<ImportReport | null>(null);
+  const [report, setReport] = useState<StatementReport | null>(null);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const eligible = accounts.filter(account => !account.is_archived);
   const selected = eligible.some(account => account.id === accountId);
   const options = { headers: { 'Content-Type': 'multipart/form-data' } };
-  const rowCount = report?.total ?? result?.total ?? 0;
+  const rowCount = result?.total ?? 0;
   const start = page * pageSize;
   const isPdf = header?.format === 'pdf';
   const sourceHeading = isPdf ? 'PDF source' : 'CSV line';
@@ -85,8 +88,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     const data = new FormData();
     data.append('account_id', accountId);
     data.append('file', statement);
+    if (fuzzy) data.append('fuzzy', 'true');
     if (header) {
-      data.append('mapping', JSON.stringify(isPdf ? { dateFormat: mapping.dateFormat } : {
+      data.append('mapping', JSON.stringify(isPdf ? (header.pdfLayout ? {} : { dateFormat: mapping.dateFormat }) : {
         date: Number(mapping.date), description: Number(mapping.description), dateFormat: mapping.dateFormat,
         category: mapping.category === '' ? undefined : Number(mapping.category), mode: mapping.mode,
         ...(mapping.mode === 'signed'
@@ -124,10 +128,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     try {
       const data = formData(file);
       data.append('selected_lines', JSON.stringify([...picked]));
-      const response = await api.post<ImportReport>('/transactions-import/account-import', data, options);
+      const response = await api.post<StatementReport>('/transactions-import/account-import', data, options);
       setReport(response.data);
       setConfirming(false);
-      setPage(0);
       onImported();
     } catch (requestError) {
       setError(financeErrorMessage(requestError));
@@ -138,9 +141,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     setBusy(true);
     setError('');
     try {
-      const response = await api.get<ImportReport>(`/transactions-import/batches/${id}`);
+      const response = await api.get<StatementReport>(`/transactions-import/batches/${id}`);
       setReport(response.data);
-      setPage(0);
     } catch (requestError) {
       setError(financeErrorMessage(requestError));
     } finally { setBusy(false); }
@@ -168,12 +170,27 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
           <label htmlFor="statement-file">Bank statement file</label>
           <input key={accountId} id="statement-file" type="file" accept=".csv,text/csv,.pdf,application/pdf" required disabled={!selected}
             onChange={event => { setFile(event.target.files?.[0] ?? null); reset(); }} />
-          <p>Upload a CSV with headers or a bank-downloaded PDF with selectable text and separate Debit and Credit columns. Up to 1 MiB, 2,000 rows, and 25 pages for PDFs.</p>
+          <p>Upload a CSV with headers or a supported bank-downloaded PDF with selectable text. Up to 1 MiB, 2,000 rows, and 25 pages for PDFs.</p>
+        </div>
+        <div>
+          <label>
+            <input type="checkbox" checked={fuzzy} aria-describedby="statement-fuzzy-help" onChange={event => {
+              setFuzzy(event.target.checked);
+              reset();
+            }} /> Use fuzzy matching
+          </label>
+          <p id="statement-fuzzy-help">Recognize small changes to supported PDF headers and flag similar descriptions on CSV or PDF rows. Nothing is imported automatically.</p>
         </div>
         {header && (isPdf ? <>
           <h3>Check PDF statement format</h3>
-          <p>Debit is treated as money out and Credit as money in. Amounts must already be in {header.account.currency}; nothing is converted.</p>
-          {dateFormatField}
+          {header.pdfLayout ? <>
+            <p>{header.pdfLayout === 'activity-with-balance' ? 'Dates and signed amounts were detected from the activity table.'
+              : 'Posted dates and amounts were detected from the activity sections. Statement totals are not imported.'}</p>
+            {header.pdfLayout === 'sectioned-card-activity' && <p>Card payments and credits are not imported as income.</p>}
+          </> : <>
+            <p>Debit is treated as money out and Credit as money in. Amounts must already be in {header.account.currency}; nothing is converted.</p>
+            {dateFormatField}
+          </>}
         </> : <>
           <h3>Map statement columns</h3>
           <p>Amounts are in {header.account.currency}, with a decimal point and optional comma thousands separators. Nothing is converted.</p>
@@ -210,40 +227,33 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     {error && <ErrorMessage message={error} />}
     {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>
-      {report ? <div role="status">
-        <p>{report.total} rows: {report.imported} imported, {report.skipped} skipped, {report.rejected} rejected.</p>
-        <p>Batch: {report.id} · <time dateTime={report.created_at}>{new Date(report.created_at).toLocaleString()}</time></p>
-      </div> : <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>}
+      {report ? <StatementImportReport report={report} /> : <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>}
       {!report && result.existingBatchId && <p>This file was already imported into this account.{' '}
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => { if (result.existingBatchId) void openReport(result.existingBatchId); }}>View saved report</button>
       </p>}
       {!report && !result.existingBatchId && result.valid > 0 && <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
-          setPicked(new Set(result.rows.filter(row => row.transaction && !row.similar).map(row => row.line)))}>
+          setPicked(new Set(result.rows.filter(row => row.transaction && !row.similar && !row.warning).map(row => row.line)))}>
           Select all without warnings
         </button>
         <button type="button" className="btn-secondary" disabled={busy || confirming || !picked.size} onClick={() => setPicked(new Set())}>Clear selection</button>
         <button type="button" className="btn-primary" disabled={busy || confirming || !picked.size} onClick={() => setConfirming(true)}>Review import</button>
       </div>}
       {confirming && <div className="finance-panel" aria-label="Confirm statement import">
-        <p>Import {picked.size} selected {picked.size === 1 ? 'row' : 'rows'} into {result.account.name}? Unselected rows will be skipped. This file cannot be imported again into the same account.</p>
+        <p>Import {picked.size} selected {picked.size === 1 ? 'row' : 'rows'} into {result.account.name}? Unselected rows will be skipped. To import the same file again, first undo this batch in Import history.</p>
         {result.rows.some(row => row.similar && picked.has(row.line)) && <p>Your selection includes possible duplicates.</p>}
+        {result.rows.some(row => row.warning && picked.has(row.line)) && <p>Your selection includes possible transfers. Selected rows will be recorded as income or expenses, not transfers.</p>}
         <div className="finance-actions">
           <button type="button" className="btn-primary" disabled={busy} onClick={() => { void importRows(); }}>{busy ? 'Importing…' : 'Confirm import'}</button>
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirming(false)}>Back to selection</button>
         </div>
       </div>}
+      {!report && <>
       <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable statement rows">
-        {report ? <table>
-          <caption>Saved outcomes: rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount}</caption>
-          <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Result</th><th scope="col">Reason</th></tr></thead>
-          <tbody>{report.rows.slice(start, start + pageSize).map(row => <tr key={row.line}>
-            <th scope="row">{sourceLabel(row)}</th><td>{row.status}</td><td>{row.reasons.join(' ') || '—'}</td>
-          </tr>)}</tbody>
-        </table> : <table>
+        <table>
           <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
           <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, issues, similar }) => <tr key={line}>
+          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, issues, similar, similarDescription, warning }) => <tr key={line}>
             <th scope="row">{sourceLabel({ line, page })}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
             <td>{transaction ? transaction.category ?? 'Uncategorized' : '—'}</td><td>{transaction?.type ?? '—'}</td>
             <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : '—'}</td>
@@ -259,15 +269,15 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
                     });
                   }} /> {page === undefined ? `Include line ${line}` : `Include ${sourceLabel({ line, page })}`}
               </label>}
-              <div>{similar ? 'Possible duplicate — review before selecting.' : 'Valid'}</div>
+              {similar && <div>{similarDescription ? 'Possible duplicate — similar description. Review before selecting.' : 'Possible duplicate — review before selecting.'}</div>}
+              {warning && <div>{warning}</div>}
+              {!similar && !warning && <div>Valid</div>}
             </> : `Rejected: ${issues.join(' ')}`}</td>
           </tr>)}</tbody>
-        </table>}
+        </table>
       </div>
-      {rowCount > pageSize && <div className="finance-actions">
-        <button type="button" className="btn-secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous rows</button>
-        <button type="button" className="btn-secondary" disabled={start + pageSize >= rowCount} onClick={() => setPage(page + 1)}>Next rows</button>
-      </div>}
+      <StatementRowPagination page={page} rowCount={rowCount} onChange={setPage} />
+      </>}
     </section>}
   </section>;
 }

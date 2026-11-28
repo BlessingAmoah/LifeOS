@@ -192,26 +192,50 @@ use a decimal point and optional comma thousands separators, in the account's
 currency; no conversion is performed.
 
 For PDF, use a bank-downloaded file with selectable text and up to 25 pages.
-Each page must have a supported table with Date, Description (or Details),
-Debit, and Credit columns, optionally followed by Balance. Choose the date
-format; debit is money out and credit is money in. Use CSV for scans, locked
-PDFs, unsupported layouts, or transactions whose rows cannot be read reliably.
-LifeOS processes the file without sending it to an external document service.
+Supported layouts include:
+
+- Date, Description (or Details), Debit, and Credit, optionally with Balance.
+  Choose the date format; debit is money out and credit is money in.
+- U.S. deposit statements with Eff. Date, Syst. Date, Description, and Amount
+  under separate deposits and withdrawals sections. The system date is used.
+- U.S. card statements with Trans Date, Post Date, Description, and Amount
+  under recognized purchases and payment sections. The posting date is used;
+  card payments and credits are not imported as income.
+- The single-account Capital One 360 activity table with Activity, Date,
+  Amount, and Balance. Only transaction amounts are imported.
+
+The sectioned layouts need a printed statement period to resolve years.
+Possible transfers are flagged for individual review, not linked automatically.
+Use CSV for scans, locked PDFs, unsupported layouts, or transactions whose
+rows cannot be read reliably. PDFs are processed by LifeOS, not an external
+document service.
 
 Use statements of posted transactions. The preview reports valid and rejected
 records by CSV line or PDF page and extracted row. It flags similar rows in
 the file or account, including matches from a previous import in another format.
+**Use fuzzy matching** is on by default. It recognizes small variations in
+supported PDF headings and flags near-matching descriptions at the same
+account, date, amount, and transaction type. Uncheck it to use exact matching
+only. It does not infer signs, dates, or unsupported layouts. Combined investment
+reports need a single-account activity export; portfolio totals, gains, and
+holdings are not transactions.
 Select the rows you want to save; possible duplicates are never selected in
 bulk, but can be included individually. Unmapped categories are recorded as
 `Uncategorized`. Confirm the selection to save all selected rows together.
 Import does not infer transfers, change balances, or store the raw upload.
 
-An exact file can be imported only once into the same account, even if some
-valid rows were skipped. Previewing that file again opens its saved batch
-report. Each report accounts for imported, skipped, and rejected rows.
-Batch undo and statement reconciliation are not yet available. The legacy
-unlinked USD import API is unchanged. Apply `043_add_statement_import_batches.sql`
-before deploying account-aware imports.
+An exact file cannot be imported again into the same account while its prior
+import is active, even if some valid rows were skipped. Previewing that file
+again opens its saved report. **Finance -> Transactions -> Import history**
+lists saved CSV and PDF reports without needing the original file.
+
+Open a report and confirm **Undo import** to remove only that batch's
+transactions. If any are edited, linked, or already removed, the entire undo
+is blocked. Recorded balances and other transactions do not change. A successful
+undo keeps the report marked **Undone** and lets you import the same file again.
+Statement reconciliation is not yet available. The legacy unlinked USD import
+API is unchanged. Apply `043_add_statement_import_batches.sql` and
+`044_add_statement_import_undo.sql` before deploying these features.
 
 ### Budget spending periods
 

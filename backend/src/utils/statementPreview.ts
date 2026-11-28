@@ -15,11 +15,13 @@ interface StatementRecord {
   page?: number;
   cells: string[];
   error?: string;
+  warning?: string;
 }
 
 export interface StatementDocument {
   columns: string[];
   records: StatementRecord[];
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance';
 }
 
 export function readStatement(buffer: Buffer): StatementDocument {
@@ -92,7 +94,7 @@ type Mapping = {
 } & ({ mode: 'signed'; amount: number; negative: 'expense' | 'income' } |
   { mode: 'split'; debit: number; credit: number });
 
-export function readStatementMapping(json: string, count: number, pdf: boolean): Mapping {
+export function readStatementMapping(json: string, count: number, pdf: boolean, detectedDateFormat?: DateFormat): Mapping {
   let data: unknown;
   try { data = JSON.parse(json); }
   catch { throw new StatementPreviewError('Choose valid statement preview options.'); }
@@ -107,7 +109,7 @@ export function readStatementMapping(json: string, count: number, pdf: boolean):
     }
     return value;
   };
-  const dateFormat = dateFormats.find(format => format === fields.dateFormat);
+  const dateFormat = detectedDateFormat ?? dateFormats.find(format => format === fields.dateFormat);
   if (!dateFormat) throw new StatementPreviewError('Choose the date format used in the statement.');
   if (pdf) return { date: 0, description: 1, dateFormat, mode: 'split', debit: 2, credit: 3 };
   const common = { date: column('date'), description: column('description'), dateFormat,
@@ -168,12 +170,13 @@ interface NormalizedStatementRow {
   line: number;
   page?: number;
   issues: string[];
+  warning?: string;
   transaction?: { date: string; description: string; category: string | null; amount: string; type: 'income' | 'expense' };
 }
 
 export function normalizeStatement({ records, columns }: StatementDocument, mapping: Mapping, currency: string) {
-  const rows = records.map<NormalizedStatementRow>(({ cells, line, page, error }) => {
-    const source = page === undefined ? { line } : { line, page };
+  const rows = records.map<NormalizedStatementRow>(({ cells, line, page, error, warning }) => {
+    const source = { line, ...(page === undefined ? {} : { page }), ...(warning ? { warning } : {}) };
     const issues: string[] = [];
     if (error) issues.push(error);
     if (!cells.some(cell => cell.trim())) issues.push('Blank row.');

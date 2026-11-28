@@ -4,7 +4,7 @@ import { type StatementDocument, StatementPreviewError, statementRowLimit } from
 type Extraction = { document: StatementDocument } | { error: string };
 let busyWorkers = 0;
 
-export async function readPdfStatement(buffer: Buffer): Promise<StatementDocument> {
+export async function readPdfStatement(buffer: Buffer, fuzzy = false): Promise<StatementDocument> {
   if (!buffer.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
     throw new StatementPreviewError('The selected file is not a PDF.');
   }
@@ -12,7 +12,7 @@ export async function readPdfStatement(buffer: Buffer): Promise<StatementDocumen
     throw new StatementPreviewError('PDF processing is busy. Try again shortly.', 503);
   }
   const worker = new Worker(require.resolve('./pdfStatementWorker'), {
-    workerData: { data: Uint8Array.from(buffer), rowLimit: statementRowLimit },
+    workerData: { data: Uint8Array.from(buffer), rowLimit: statementRowLimit, fuzzy },
     resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32 },
   });
   busyWorkers++;

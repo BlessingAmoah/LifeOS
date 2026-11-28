@@ -66,6 +66,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     VALUES ($1, 'Food', 100, 'monthly', '2020-01-01')`, [user]);
   await migrate('034_link_transactions_to_accounts.sql');
   await migrate('043_add_statement_import_batches.sql');
+  await migrate('044_add_statement_import_undo.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -77,10 +78,11 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     body: body && JSON.stringify(body),
   });
   const previewPath = `http://127.0.0.1:${server.address().port}/api/transactions-import/account-preview`;
-  const preview = (accountId, csv, mapping, owner = user) => {
+  const preview = (accountId, csv, mapping, owner = user, fuzzy = false) => {
     const form = new FormData();
     form.set('account_id', accountId);
     if (mapping) form.set('mapping', JSON.stringify(mapping));
+    if (fuzzy) form.set('fuzzy', 'true');
     form.set('file', new Blob([csv], { type: 'text/csv' }), 'statement.csv');
     return fetch(previewPath, {
       method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: owner })}` }, body: form,
@@ -655,12 +657,13 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await pg.query(`SELECT count(*)::int AS count FROM transactions WHERE description='Rollback proof'`)).rows[0].count, 0);
   assert.equal((await (await preview(cedi, failedFile, split)).json()).existingBatchId, null);
 
-  const pdfRequest = (file, mapping, selectedLines) => {
+  const pdfRequest = (file, mapping, selectedLines, accountId = cedi, fuzzy = false) => {
     const form = new FormData();
-    form.set('account_id', cedi);
+    form.set('account_id', accountId);
     form.set('file', new Blob([file], { type: 'application/pdf' }), 'statement.pdf');
     if (mapping) form.set('mapping', JSON.stringify(mapping));
     if (selectedLines) form.set('selected_lines', JSON.stringify(selectedLines));
+    if (fuzzy) form.set('fuzzy', 'true');
     return fetch(selectedLines ? previewPath.replace('account-preview', 'account-import') : previewPath, {
       method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: user })}` }, body: form,
     });
@@ -696,6 +699,19 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await pdfRequest(pdf, dateOptions, [3])).status, 409);
   assert.equal((await (await pdfRequest(pdf, dateOptions)).json()).existingBatchId, pdfReport.id);
   assert.equal((await (await preview(cedi, 'Date,Memo,Debit,Credit,Group\n06/11/2026,PDF payroll,,"1,200.25",', split)).json()).rows[0].similar, true);
+  const nearCsv = 'Date,Memo,Debit,Credit,Group\n' +
+    '06/11/2026,pdf payroll deposit,,"1,200.25",\n06/11/2026,pdf payroll 567,,"1,200.25",\n' +
+    '06/11/2026,pdf payroll deposit,,"1,200.26",\n08/11/2026,pdf payroll deposit,,"1,200.25",\n' +
+    '06/11/2026,pdf payroll deposit,"1,200.25",,\n' +
+    '10/11/2026,Street Corner Market,3,,\n10/11/2026,Street Corner Markat,3,,';
+  const exactOnly = await (await preview(cedi, nearCsv, split)).json();
+  assert.ok(exactOnly.rows.every(row => !row.similar));
+  const fuzzyResponse = await preview(cedi, nearCsv, split, user, true);
+  const fuzzyRows = await fuzzyResponse.json();
+  assert.equal(fuzzyResponse.status, 200, JSON.stringify(fuzzyRows));
+  assert.deepEqual(fuzzyRows.rows.map(row => row.similar), [true, false, false, false, false, true, true]);
+  assert.equal(fuzzyRows.rows[0].similarDescription, true);
+  assert.equal((await (await preview(checking, nearCsv, split, user, true)).json()).rows[0].similar, false);
   assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, balanceBeforeImport);
   for (const [file, message] of [
     [textPdf([[]]), /selectable text/],
@@ -706,4 +722,138 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(response.status, 400);
     assert.match((await response.json()).error, message);
   }
+
+  const sectionEntry = (effective, posted, description, amount) =>
+    [[48, effective], [126, posted], [214, description], [490, amount]];
+  const sectioned = textPdf([
+    [[[48, 'Statement Period: Dec 30, 2025 - Jan 31, 2026']],
+      [[48, 'Beginning Balance ...... $700.00']], [[48, 'ACCOUNT ACTIVITY']], [[48, 'Deposits and Credits']],
+      [[48, 'Eff. Date'], [126, 'Syst. Date'], [214, 'Description'], [490, 'Amount']],
+      sectionEntry('Dec 31', 'Jan 01', 'Example pay', '$ 100.25'), [[48, 'TOTAL DEPOSITS AND CREDITS'], [490, '$ 100.25']],
+      [[48, 'Electronic Withdrawals']], sectionEntry('Jan 01', 'Jan 02', 'Transfer To Savings', '15.00'),
+      [[48, 'Continued on Page 2']]],
+    [[[48, 'ACCOUNT ACTIVITY (continued)']], sectionEntry('Jan 02', 'Jan 02', 'Utility bill', '80.01'),
+      sectionEntry('Jan 03', 'Feb 11', 'Outside the statement', '2.00'), [[48, 'TOTAL ELECTRONIC WITHDRAWALS'], [490, '$97.01']]],
+  ]);
+  const sectionedHeader = await pdfRequest(sectioned, undefined, undefined, checking);
+  assert.equal(sectionedHeader.status, 200);
+  assert.equal((await sectionedHeader.json()).pdfLayout, 'sectioned-bank-activity');
+  assert.equal((await pdfRequest(sectioned)).status, 400);
+  const sectionedPreview = await pdfRequest(sectioned, {}, undefined, checking);
+  const sectionedRows = await sectionedPreview.json();
+  assert.equal(sectionedPreview.status, 200, JSON.stringify(sectionedRows));
+  assert.deepEqual(sectionedRows.rows.map(row => [row.page, row.transaction?.date, row.transaction?.type, row.transaction?.amount]), [
+    [1, '2026-01-01', 'income', '100.25'], [1, '2026-01-02', 'expense', '15.00'],
+    [2, '2026-01-02', 'expense', '80.01'], [2, undefined, undefined, undefined],
+  ]);
+  assert.match(sectionedRows.rows[1].warning, /Possible transfer/);
+  assert.match(sectionedRows.rows[3].issues[0], /posted date/);
+  const missingPeriod = textPdf([[[[48, 'Deposits and Credits']],
+    [[48, 'Eff. Date'], [126, 'Syst. Date'], [214, 'Description'], [490, 'Amount']], sectionEntry('Jan 01', 'Jan 01', 'Missing year', '2.00')]]);
+  const missingPeriodResponse = await pdfRequest(missingPeriod, undefined, undefined, checking);
+  assert.equal(missingPeriodResponse.status, 400);
+  assert.match((await missingPeriodResponse.json()).error, /statement period/);
+
+  const cardFixture = cardHeading => textPdf([[[[48, 'Jan 01, 2026 - Jan 31, 2026']], [[48, 'Payments, Credits and Adjustments']],
+    cardHeading, sectionEntry('Jan 01', 'Jan 02', 'Online payment', '-$ 50.00'),
+    [[48, 'Transactions']], cardHeading, sectionEntry('Jan 05', 'Jan 06', 'Groceries', '$ 20.25'),
+    [[48, 'Total Transactions'], [490, '$ 20.25']]]]);
+  const cardStatement = cardFixture([[48, 'Trans Date'], [126, 'Post Date'], [214, 'Description'], [490, 'Amount']]);
+  const cardLayout = await pdfRequest(cardStatement, {}, undefined, card);
+  const cardRows = await cardLayout.json();
+  assert.equal(cardLayout.status, 200, JSON.stringify(cardRows));
+  assert.deepEqual(cardRows.rows.map(row => row.transaction?.type), [undefined, 'expense']);
+  assert.match(cardRows.rows[0].issues[0], /not income/);
+  const alternateCard = cardFixture([[48, 'Trans Date'], [126, 'Posted Date'], [214, 'Transaction Details'], [490, 'Amount']]);
+  const alternateResponse = await pdfRequest(alternateCard, {}, undefined, card, true);
+  assert.equal(alternateResponse.status, 200);
+  assert.deepEqual((await alternateResponse.json()).rows.map(row => row.transaction?.date), [undefined, '2026-01-06']);
+
+  const balanceStatement = textPdf([[[[54, 'Activity'], [374, 'Date'], [457, 'Amount'], [531, 'Balance']],
+    [[54, 'Opening Balance'], [361, '01/01/2026'], [521, '$1,000.00']],
+    [[54, 'Monthly Interest Paid'], [361, '01/31/2026'], [460, '$2.00'], [521, '$1,002.00']],
+    [[54, 'ATM withdrawal'], [361, '02/04/2026'], [450, '-$25.00'], [521, '$977.00']],
+    [[54, 'Closing Balance'], [361, '02/28/2026'], [521, '$977.00']]]]);
+  const balancePreview = await pdfRequest(balanceStatement, {}, undefined, checking);
+  const balanceRows = await balancePreview.json();
+  assert.equal(balancePreview.status, 200, JSON.stringify(balanceRows));
+  assert.deepEqual(balanceRows.rows.map(row => [row.transaction?.type, row.transaction?.amount]), [['income', '2.00'], ['expense', '25.00']]);
+
+  const fuzzyHeaderPdf = textPdf([[[[48, 'Date'], [145, 'Descripton'], [335, 'Debit'], [410, 'Credit']],
+    [[48, '2026-01-08'], [145, 'Fuzzy header test'], [335, '8.00']]]]);
+  assert.equal((await pdfRequest(fuzzyHeaderPdf)).status, 400);
+  const fuzzyHeaderResponse = await pdfRequest(fuzzyHeaderPdf, { dateFormat: 'YYYY-MM-DD' }, undefined, cedi, true);
+  assert.equal(fuzzyHeaderResponse.status, 200);
+  assert.equal((await fuzzyHeaderResponse.json()).rows[0].transaction.type, 'expense');
+  const unsafeHeaderPdf = textPdf([[[[48, 'Date'], [145, 'Descripton'], [335, 'Credit'], [410, 'Debit']],
+    [[48, '2026-01-08'], [145, 'Unverified column ordering'], [335, '8.00']]]]);
+  assert.equal((await pdfRequest(unsafeHeaderPdf, undefined, undefined, cedi, true)).status, 400);
+  const portfolioPdf = textPdf([[[[48, 'INVESTMENT REPORT']], [[48, 'Portfolio Summary']], header,
+    [[48, '05/11/2026'], [145, 'Not a verified cash transaction'], [335, '5.00']]]]);
+  const portfolioResponse = await pdfRequest(portfolioPdf, undefined, undefined, cedi, true);
+  assert.equal(portfolioResponse.status, 400);
+  assert.match((await portfolioResponse.json()).error, /combined investment report/);
+
+  const historyPath = '/transactions-import/batches';
+  const undo = (id, owner = user) => call(`${historyPath}/${id}/undo`, 'POST', null, owner);
+  const readHistory = async (owner = user) => (await (await call(historyPath, 'GET', null, owner)).json()).batches;
+  const batchRows = async id => (await pg.query(
+    'SELECT id, description FROM transactions WHERE statement_import_batch_id=$1 ORDER BY statement_row_line', [id],
+  )).rows;
+  const history = await readHistory();
+  assert.deepEqual(history.map(entry => [entry.id, entry.format, entry.undone_at]), [
+    [pdfReport.id, 'PDF', null], [batch.id, 'CSV', null],
+  ]);
+  assert.deepEqual(await readHistory(other), []);
+  assert.equal((await call(`${historyPath}?page=1&page=2`)).status, 400);
+  assert.equal((await undo(pdfReport.id, other)).status, 404);
+  assert.equal((await batchRows(pdfReport.id)).length, 1);
+  const otherBatchRows = await batchRows(batch.id);
+  const beforeUndo = await pg.query('SELECT id FROM transactions ORDER BY id');
+  const originalPdfRows = await batchRows(pdfReport.id);
+  const undoAttempts = await Promise.all([undo(pdfReport.id), undo(pdfReport.id)]);
+  assert.deepEqual(undoAttempts.map(response => response.status).sort(), [200, 409]);
+  const result = await undoAttempts.find(response => response.status === 200).json();
+  assert.equal(result.removed, 1);
+  assert.ok(result.undone_at);
+  assert.deepEqual((await pg.query('SELECT id FROM transactions ORDER BY id')).rows,
+    beforeUndo.rows.filter(row => row.id !== originalPdfRows[0].id));
+  assert.deepEqual(await batchRows(batch.id), otherBatchRows);
+  assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, balanceBeforeImport);
+  assert.deepEqual(await (await call(`${historyPath}/${pdfReport.id}`)).json(), { ...pdfReport, undone_at: result.undone_at });
+  assert.equal((await readHistory()).find(entry => entry.id === pdfReport.id).undone_at, result.undone_at);
+  assert.equal((await (await pdfRequest(pdf, dateOptions)).json()).existingBatchId, null);
+  const retryResponse = await pdfRequest(pdf, dateOptions, [3]);
+  assert.equal(retryResponse.status, 201);
+  const retryBatch = await retryResponse.json();
+  assert.notEqual(retryBatch.id, pdfReport.id);
+  assert.equal((await undo(pdfReport.id)).status, 409);
+  assert.equal((await batchRows(retryBatch.id)).length, 1);
+
+  const blockedResponse = await confirmImport(
+    'Date,Memo,Debit,Credit,Group\n05/11/2026,Leave intact,5,,\n05/11/2026,Will edit,6,,', [2, 3],
+  );
+  assert.equal(blockedResponse.status, 201);
+  const blockedBatch = await blockedResponse.json();
+  const [unmodified, edited] = await batchRows(blockedBatch.id);
+  assert.equal((await call(`/transactions/${edited.id}`, 'PUT', { description: 'Edited purchase' })).status, 200);
+  const blockedUndo = await undo(blockedBatch.id);
+  assert.equal(blockedUndo.status, 409);
+  assert.match((await blockedUndo.json()).error, /edited or linked/);
+  assert.deepEqual(await batchRows(blockedBatch.id), [unmodified, { ...edited, description: 'Edited purchase' }]);
+  assert.equal((await call(`/transactions/${edited.id}`, 'DELETE')).status, 200);
+  const missingUndo = await undo(blockedBatch.id);
+  assert.equal(missingUndo.status, 409);
+  assert.match((await missingUndo.json()).error, /missing/);
+  assert.deepEqual(await batchRows(blockedBatch.id), [unmodified]);
+
+  await pg.query(`ALTER TABLE statement_import_batches ADD CHECK (undone_at IS NULL) NOT VALID`);
+  assert.equal((await undo(retryBatch.id)).status, 500);
+  assert.equal((await batchRows(retryBatch.id)).length, 1);
+  assert.equal((await (await pdfRequest(pdf, dateOptions)).json()).existingBatchId, retryBatch.id);
+  const sectionedImport = await pdfRequest(sectioned, {}, [4], checking);
+  assert.equal(sectionedImport.status, 201);
+  assert.equal((await sectionedImport.json()).imported, 1);
+  const fuzzyImport = await pdfRequest(fuzzyHeaderPdf, { dateFormat: 'YYYY-MM-DD' }, [2], cedi, true);
+  assert.equal(fuzzyImport.status, 201);
 });
