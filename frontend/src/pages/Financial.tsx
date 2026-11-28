@@ -7,10 +7,11 @@ import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import FinancialAccounts from '../components/FinancialAccounts';
 import InsurancePolicies from '../components/InsurancePolicies';
+import GoalAllocations from '../components/GoalAllocations';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
-import { financeErrorMessage } from '../utils/finance';
+import { financeErrorMessage, financialCurrencies } from '../utils/finance';
 import './Financial.css';
 
 type TransactionType = 'income' | 'expense' | 'transfer';
@@ -44,10 +45,12 @@ const transactionPayload = (data: TransactionForm) => {
   };
 };
 
+type BudgetPeriod = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+
 interface BudgetForm {
   category: string;
   budget_amount: number;
-  period: 'weekly' | 'monthly' | 'yearly';
+  period: BudgetPeriod;
   start_date: string;
   end_date: string;
   description: string;
@@ -55,6 +58,7 @@ interface BudgetForm {
 
 interface SavingsGoalForm {
   name: string;
+  currency: string;
   target_amount: number;
   current_amount: number;
   target_date: string;
@@ -106,7 +110,7 @@ interface Budget {
   id: string;
   category: string;
   budget_amount: string;
-  period: 'weekly' | 'monthly' | 'yearly';
+  period: BudgetPeriod;
   start_date: string;
   end_date: string | null;
   description: string | null;
@@ -132,6 +136,7 @@ const budgetSpendingDates = (budget: BudgetSpending) =>
 interface SavingsGoal {
   id: string;
   name: string;
+  currency: string;
   target_amount: string;
   current_amount: string;
   target_date: string | null;
@@ -141,6 +146,9 @@ interface SavingsGoal {
   created_at: string;
   updated_at: string;
 }
+
+const goalMoney = (amount: string, currency: string) =>
+  `${currency === 'USD' || !currency ? '$' : `${currency} `}${Number(amount).toFixed(2)}`;
 
 interface InvestmentForm {
   name: string;
@@ -352,6 +360,7 @@ const Financial = () => {
   const { register: registerGoal, handleSubmit: handleGoalSubmit, reset: resetGoal, setValue: setGoalValue } = useForm<SavingsGoalForm>({
     defaultValues: {
       name: '',
+      currency: 'USD',
       target_amount: 0,
       current_amount: 0,
       target_date: '',
@@ -485,7 +494,7 @@ const Financial = () => {
 
   // Savings goal mutations
   const createGoalMutation = useMutation({
-    mutationFn: (data: SavingsGoalForm) => api.post('/savings-goals', data),
+    mutationFn: (data: SavingsGoalForm) => api.post('/savings-goals', { ...data, target_date: data.target_date || null }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['savings-goals'] });
       queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] });
@@ -499,8 +508,8 @@ const Financial = () => {
   });
 
   const updateGoalMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<SavingsGoalForm> }) =>
-      api.put(`/savings-goals/${id}`, data),
+    mutationFn: ({ id, data: { currency: _currency, ...data } }: { id: string; data: SavingsGoalForm }) =>
+      api.put(`/savings-goals/${id}`, { ...data, target_date: data.target_date || null }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['savings-goals'] });
       queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] });
@@ -520,6 +529,7 @@ const Financial = () => {
     onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: ['savings-goals'] });
       queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['goal-allocations'] });
       if (selectedGoal?.id === id) {
         setSelectedGoal(null);
       }
@@ -733,6 +743,7 @@ const Financial = () => {
     setSelectedGoal(null);
     resetGoal({
       name: '',
+      currency: 'USD',
       target_amount: 0,
       current_amount: 0,
       target_date: '',
@@ -747,9 +758,10 @@ const Financial = () => {
     setIsEditing(true);
     setShowGoalForm(true);
     setGoalValue('name', goal.name);
+    setGoalValue('currency', goal.currency || 'USD');
     setGoalValue('target_amount', parseFloat(goal.target_amount));
     setGoalValue('current_amount', parseFloat(goal.current_amount));
-    setGoalValue('target_date', goal.target_date || '');
+    setGoalValue('target_date', goal.target_date?.slice(0, 10) || '');
     setGoalValue('description', goal.description || '');
     setGoalValue('status', goal.status);
     setGoalValue('is_emergency_fund', goal.is_emergency_fund || false);
@@ -1206,7 +1218,7 @@ const Financial = () => {
                           <div style={{ marginTop: '1rem' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                               <span>Progress:</span>
-                              <span><strong>${parseFloat(goal.current_amount).toFixed(2)} / ${parseFloat(goal.target_amount).toFixed(2)}</strong></span>
+                              <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
                             </div>
                             <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
                               <div
@@ -1686,7 +1698,7 @@ const Financial = () => {
       {/* Budgets View */}
       {viewMode === 'budgets' && (
         <>
-          <p>Budgets reset on Mondays, the first of each month, or January 1 (UTC), depending on the period. Only USD expenses count; transfers are excluded.</p>
+          <p>Budgets reset on Mondays, the first of each month, the first of each calendar quarter, or January 1 (UTC). Only USD expenses count; transfers are excluded.</p>
           {showBudgetForm && (
             <form onSubmit={handleBudgetSubmit(onBudgetSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Budget' : 'New Budget'}</h3>
@@ -1712,6 +1724,7 @@ const Financial = () => {
                 <select {...registerBudget('period', { required: true })}>
                   <option value="weekly">Weekly</option>
                   <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
                   <option value="yearly">Yearly</option>
                 </select>
               </div>
@@ -1862,6 +1875,14 @@ const Financial = () => {
                 />
               </div>
               <div className="form-group">
+                <label htmlFor="goal-currency">Currency</label>
+                {isEditing && selectedGoal ? <p id="goal-currency">{selectedGoal.currency || 'USD'} (cannot be changed)</p> : (
+                  <select id="goal-currency" {...registerGoal('currency', { required: true })}>
+                    {financialCurrencies.map(currency => <option key={currency}>{currency}</option>)}
+                  </select>
+                )}
+              </div>
+              <div className="form-group">
                 <label>Target Amount *</label>
                 <input
                   type="number"
@@ -1871,7 +1892,7 @@ const Financial = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Current Amount</label>
+                <label>Manual Current Amount</label>
                 <input
                   type="number"
                   step="0.01"
@@ -1960,8 +1981,8 @@ const Financial = () => {
                     </div>
                     <div style={{ marginTop: '1rem' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                        <span>Progress:</span>
-                        <span><strong>${parseFloat(goal.current_amount).toFixed(2)} / ${parseFloat(goal.target_amount).toFixed(2)}</strong></span>
+                        <span>Manual progress:</span>
+                        <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
                       </div>
                       <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
                         <div
@@ -1980,6 +2001,7 @@ const Financial = () => {
                     {goal.description && (
                       <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{goal.description}</p>
                     )}
+                    <GoalAllocations goalId={goal.id} currency={goal.currency || 'USD'} reportingDate={reportingDate} />
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                       <button
                         onClick={() => handleEditGoal(goal)}

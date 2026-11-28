@@ -2,8 +2,12 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { financialCurrencies, isCalendarDate } from '../utils/financeValidation';
+import allocations from './savings-goal-allocations';
 
 const router = express.Router();
+const targetDate = () => body('target_date').optional({ values: 'null' }).custom(isCalendarDate);
+router.use('/:id/allocations', allocations);
 
 // Get all savings goals
 router.get(
@@ -75,7 +79,8 @@ router.post(
     body('name').notEmpty().isString().trim(),
     body('target_amount').isFloat({ min: 0.01 }),
     body('current_amount').optional().isFloat({ min: 0 }),
-    body('target_date').optional().isISO8601().toDate(),
+    targetDate(),
+    body('currency').optional().isString().isIn(financialCurrencies),
     body('description').optional().isString(),
     body('status').optional().isIn(['active', 'completed', 'paused']),
   ],
@@ -86,11 +91,11 @@ router.post(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { name, target_amount, current_amount = 0, target_date, description, status = 'active', is_emergency_fund = false } = req.body;
+      const { name, target_amount, current_amount = 0, target_date, description, status = 'active', is_emergency_fund = false, currency = 'USD' } = req.body;
 
       const result = await pool.query(
-        `INSERT INTO savings_goals (user_id, name, target_amount, current_amount, target_date, description, status, is_emergency_fund)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO savings_goals (user_id, name, target_amount, current_amount, target_date, description, status, is_emergency_fund, currency)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *`,
         [
           req.userId,
@@ -101,6 +106,7 @@ router.post(
           description || null,
           status,
           is_emergency_fund,
+          currency,
         ]
       );
 
@@ -120,7 +126,8 @@ router.put(
     body('name').optional().isString().trim(),
     body('target_amount').optional().isFloat({ min: 0.01 }),
     body('current_amount').optional().isFloat({ min: 0 }),
-    body('target_date').optional().isISO8601().toDate(),
+    targetDate(),
+    body('currency').not().exists().withMessage('Savings goal currency cannot be changed'),
     body('description').optional().isString(),
     body('status').optional().isIn(['active', 'completed', 'paused']),
   ],

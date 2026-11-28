@@ -16,10 +16,12 @@ export async function getBudgetSpending(userId: string | undefined, referenceDat
        totals.spent, b.budget_amount - totals.spent AS remaining
      FROM budgets b
      CROSS JOIN LATERAL (
-       SELECT DATE_TRUNC(CASE b.period WHEN 'weekly' THEN 'week' WHEN 'monthly' THEN 'month' ELSE 'year' END,
+       SELECT DATE_TRUNC(CASE b.period WHEN 'weekly' THEN 'week' WHEN 'monthly' THEN 'month'
+                                      WHEN 'quarterly' THEN 'quarter' ELSE 'year' END,
                          $2::date::timestamp) AS start_at,
               CASE b.period WHEN 'weekly' THEN INTERVAL '1 week'
-                            WHEN 'monthly' THEN INTERVAL '1 month' ELSE INTERVAL '1 year' END AS duration
+                            WHEN 'monthly' THEN INTERVAL '1 month'
+                            WHEN 'quarterly' THEN INTERVAL '3 months' ELSE INTERVAL '1 year' END AS duration
      ) period_bounds
      CROSS JOIN LATERAL (
        SELECT GREATEST(b.start_date, period_bounds.start_at::date) AS start_date,

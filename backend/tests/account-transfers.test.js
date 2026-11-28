@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
-test('account-linked transactions and reports count only spending within each budget period', { skip: !socket }, async (t) => {
+test('finance preserves transaction, budget period, and savings allocation rules', { skip: !socket }, async (t) => {
   assert.ok(socket.startsWith('/'), 'Use a disposable local PostgreSQL socket');
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-05T12:00:00Z') });
   process.env.JWT_SECRET = 'test-only-secret';
@@ -144,4 +144,74 @@ test('account-linked transactions and reports count only spending within each bu
   const monthly = await (await call('/budgets/summary?period=monthly')).json();
   assert.deepEqual(monthly.map(budget => budget.category).sort(), ['Food', 'Utilities']);
   assert.deepEqual(windowFor(monthly, 'Utilities'), ['2026-11-04', '2026-11-30', 120, -20]);
+
+  const { rows: [{ id: legacyGoal }] } = await pg.query(
+    "INSERT INTO savings_goals (user_id, name, target_amount, current_amount) VALUES ($1, 'Emergency fund', 2000, 100) RETURNING id", [user]
+  );
+  await migrate('035_add_savings_goal_allocations.sql');
+  const migratedGoal = await (await call(`/savings-goals/${legacyGoal}`)).json();
+  assert.equal(migratedGoal.currency, 'USD');
+  assert.equal(migratedGoal.current_amount, '100.00');
+  const createGoal = async (name, currency = 'USD') => {
+    const response = await call('/savings-goals', 'POST', { name, currency, target_amount: '2000.00', target_date: null });
+    assert.equal(response.status, 201);
+    return (await response.json()).id;
+  };
+  const otherGoal = await createGoal('Travel');
+  const cediGoal = await createGoal('Ghana travel', 'GHS');
+  const allocation = (goal, account, amount, owner) => call(`/savings-goals/${goal}/allocations/${account}`, 'PUT', { amount }, owner);
+  const allocationAccounts = async (goal) => {
+    const response = await call(`/savings-goals/${goal}/allocations`);
+    const accounts = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(accounts));
+    return accounts;
+  };
+
+  assert.equal((await allocation(legacyGoal, checking, '600')).status, 204);
+  const availableToOther = (await allocationAccounts(otherGoal)).find(account => account.id === checking);
+  assert.equal(availableToOther.available, '400.00');
+  assert.equal((await allocation(otherGoal, checking, '400.01')).status, 409);
+  assert.equal((await allocation(otherGoal, card, '1')).status, 409);
+  assert.equal((await allocation(otherGoal, otherAccount, '1')).status, 400);
+  assert.equal((await allocation(otherGoal, checking, '1', other)).status, 404);
+  assert.equal((await allocation(cediGoal, checking, '1')).status, 400);
+  assert.deepEqual((await allocationAccounts(cediGoal)).map(account => account.id), [cedi]);
+  assert.equal((await allocation(otherGoal, checking, '400')).status, 204);
+  const postBalance = (id, balance, balance_as_of) => call(`/financial-accounts/${id}/balances`, 'POST', { balance, balance_as_of });
+  assert.equal((await postBalance(checking, '700', '2026-11-05')).status, 201);
+  assert.equal((await postBalance(checking, '2000', '2026-11-06')).status, 201);
+  const short = (await allocationAccounts(legacyGoal)).find(account => account.id === checking);
+  assert.equal(short.allocated, '600.00');
+  assert.equal(short.shortfall, '300.00');
+  assert.equal(short.available, '0');
+  assert.equal((await allocation(otherGoal, checking, '0')).status, 204);
+  const concurrent = await Promise.all([
+    allocation(otherGoal, checking, '100'),
+    allocation(legacyGoal, checking, '700'),
+  ]);
+  assert.deepEqual(concurrent.map(response => response.status).sort(), [204, 409]);
+  assert.equal((await (await call(`/savings-goals/${legacyGoal}`)).json()).current_amount, '100.00');
+  assert.equal((await call(`/savings-goals/${legacyGoal}`, 'PUT', { currency: 'GHS' })).status, 400);
+
+  await migrate('036_add_quarterly_budgets.sql');
+  const quarterlyResponse = await call('/budgets', 'POST', {
+    category: 'Quarterly travel', budget_amount: '100.00', period: 'quarterly', start_date: '2026-01-01',
+  });
+  assert.equal(quarterlyResponse.status, 201);
+  const quarterly = await quarterlyResponse.json();
+  await pg.query(`INSERT INTO transactions (user_id, type, category, amount, transaction_date) VALUES
+    ($1, 'expense', 'Quarterly travel', 20, '2026-09-30'),
+    ($1, 'expense', 'Quarterly travel', 25, '2026-10-01'),
+    ($1, 'expense', 'Quarterly travel', 15, '2026-11-05'),
+    ($1, 'expense', 'Quarterly travel', 30, '2027-01-01')`, [user]);
+  const quarterlyList = await call('/budgets?period=quarterly&active=true');
+  assert.equal(quarterlyList.status, 200);
+  assert.deepEqual((await quarterlyList.json()).map(budget => budget.id), [quarterly.id]);
+  const qSummary = await (await call('/budgets/summary?period=quarterly')).json();
+  assert.equal(qSummary.length, 1);
+  assert.deepEqual(windowFor(qSummary, 'Quarterly travel'), ['2026-10-01', '2026-12-31', 40, 60]);
+  const qDashboard = await (await call('/financial-dashboard')).json();
+  assert.deepEqual(qDashboard.budgets.find(budget => budget.id === quarterly.id), qSummary[0]);
+  assert.equal((await call(`/budgets/${quarterly.id}`, 'PUT', { period: 'monthly' })).status, 200);
+  assert.equal((await call(`/budgets/${quarterly.id}`, 'PUT', { period: 'quarterly' })).status, 200);
 });

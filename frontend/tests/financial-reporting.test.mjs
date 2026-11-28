@@ -43,6 +43,9 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     budgets: [{
       id: 'grocery', category: 'Groceries', period: 'weekly', start_date: '2024-01-01', budget_amount: '100.00',
       spending_start_date: '2024-02-05', spending_end_date: '2024-02-11', spent: 40, remaining: 60, percentage_used: 40,
+    }, {
+      id: 'travel', category: 'Travel', period: 'quarterly', start_date: '2024-01-01', budget_amount: '100.00',
+      spending_start_date: '2024-01-01', spending_end_date: '2024-03-31', spent: 20, remaining: 80, percentage_used: 20,
     }],
     recent_transactions: [
       { id: 'one', type: 'transfer', currency: 'GHS', amount: '200.25', category: 'Transfer', transaction_date: '2024-02-01' },
@@ -58,6 +61,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(zero, />-\$50\.00<\/p>/);
   assert.match(zero, /weekly • 2024-02-05 through 2024-02-11/);
   assert.match(zero, /\$60\.00 remaining/);
+  assert.match(zero, /quarterly • 2024-01-01 through 2024-03-31/);
 
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const originalAdapter = api.defaults.adapter;

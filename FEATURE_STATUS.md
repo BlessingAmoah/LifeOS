@@ -120,7 +120,7 @@ The following features have been **permanently removed** as they create noise, g
 - Asset allocation tracking
 - Savings goals (including emergency fund)
 - Investments portfolio (stocks, bonds, crypto, real estate)
-- Budget categories (weekly/monthly/yearly)
+- Budget categories (weekly/monthly/quarterly/yearly)
 - Transactions (income/expense with recurring)
 - Financial dashboard (overview, health indicators)
 - Cash flow view (monthly income vs expenses)

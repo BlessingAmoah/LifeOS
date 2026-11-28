@@ -144,6 +144,7 @@ router.post('/:id/balances', [
       `INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
        SELECT id, $3::numeric, $4::date FROM financial_accounts
        WHERE id = $1 AND user_id = $2 AND NOT is_archived
+       FOR NO KEY UPDATE
        RETURNING id, balance, TO_CHAR(balance_as_of, 'YYYY-MM-DD') AS balance_as_of, recorded_at`,
       [req.params.id, req.userId, req.body.balance, req.body.balance_as_of]
     );

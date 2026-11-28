@@ -117,7 +117,8 @@ existing transaction rows. Deployment workflows do not run the migration.
 ### Budget spending periods
 
 The Finance dashboard and Budgets tab use the same UTC calendar periods:
-Monday through Sunday, the calendar month, or January through December. Only
+Monday through Sunday, the calendar month, a calendar quarter starting in
+January, April, July, or October, or January through December. Only
 budgets active on the reference date are included, and the budget's own start
 and end dates can shorten the spending window. Both views show the inclusive
 dates used, and only matching USD expenses count (not transfers).
@@ -125,7 +126,26 @@ dates used, and only matching USD expenses count (not transfers).
 The reference date is today in the Budgets tab and current-month dashboard.
 For a dashboard API request for another month, it is the closest day within
 that month to today. The dashboard's separate income and expenses report still
-covers the selected month. No database migration is needed for budget periods.
+covers the selected month. Apply `036_add_quarterly_budgets.sql` before deploying
+quarterly budgets; existing budget periods and rows are unchanged.
+
+### Savings goal allocations
+
+New savings goals can use any supported account currency. Existing goals remain
+USD and keep their manually entered progress. In Finance -> Goals, use Manage
+allocations to earmark recorded balances across matching checking, savings, or
+cash accounts. Existing allocations on an ineligible account can be reduced or
+released. Enter zero to release an allocation; deleting a goal also releases it.
+Allocations remain reserved across goal status changes until released and are not
+added to manual progress or deducted from account balances.
+
+The latest observation dated on or before today (UTC) is used. If a later
+observation reduces the recorded balance below total reservations, LifeOS shows
+the account-wide shortfall and does not change any existing allocation. There
+is no currency conversion, bank connection, or movement of funds.
+
+Apply `035_add_savings_goal_allocations.sql` before deployment. It depends on
+the account ownership/currency key created by migration 034.
 
 ### Manual insurance policies
 
@@ -249,7 +269,7 @@ node --test tests/*.test.mjs
     - Income and expense tracking
     - Recurring transactions
     - Account buckets (checking, savings, credit card, cash)
-    - Budget categories (weekly/monthly/yearly)
+    - Budget categories (weekly/monthly/quarterly/yearly)
     - Savings goals with emergency fund tracking
     - Investments portfolio (stocks, bonds, crypto, real estate)
     - Net worth snapshots with assets/liabilities breakdown

@@ -6,6 +6,7 @@ import { getBudgetSpending } from '../utils/budgetSpending';
 import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
+const budgetPeriods = ['weekly', 'monthly', 'quarterly', 'yearly'];
 const budgetDate = (field: 'start_date' | 'end_date') => body(field)
   .isString().isISO8601({ strict: true }).bail()
   .custom((value: string) => isCalendarDate(value.slice(0, 10))).bail()
@@ -16,7 +17,7 @@ router.get(
   '/',
   authenticate,
   [
-    query('period').optional().isIn(['weekly', 'monthly', 'yearly']),
+    query('period').optional().isString().isIn(budgetPeriods),
     query('active').optional().isBoolean(),
   ],
   async (req: AuthRequest, res) => {
@@ -41,8 +42,7 @@ router.get(
       if (active === 'true') {
         const today = new Date().toISOString().split('T')[0];
         query += ` AND (end_date IS NULL OR end_date >= $${paramIndex}) AND start_date <= $${paramIndex}`;
-        params.push(today, today);
-        paramIndex += 2;
+        params.push(today);
       }
 
       query += ' ORDER BY start_date DESC, created_at DESC';
@@ -58,7 +58,7 @@ router.get(
 
 // Get budget summary with spending
 router.get('/summary', authenticate, [
-  query('period').optional().isString().isIn(['weekly', 'monthly', 'yearly']),
+  query('period').optional().isString().isIn(budgetPeriods),
 ], async (req: AuthRequest, res) => {
   try {
     const errors = validationResult(req);
@@ -100,7 +100,7 @@ router.post(
   [
     body('category').notEmpty().isString().trim(),
     body('budget_amount').isFloat({ min: 0.01 }),
-    body('period').isIn(['weekly', 'monthly', 'yearly']),
+    body('period').isString().isIn(budgetPeriods),
     budgetDate('start_date'),
     budgetDate('end_date').optional({ values: 'null' }),
     body('description').optional().isString(),
@@ -147,7 +147,7 @@ router.put(
   [
     body('category').optional().isString().trim(),
     body('budget_amount').optional().isFloat({ min: 0.01 }),
-    body('period').optional().isIn(['weekly', 'monthly', 'yearly']),
+    body('period').optional().isString().isIn(budgetPeriods),
     budgetDate('start_date').optional(),
     budgetDate('end_date').optional({ values: 'null' }),
     body('description').optional().isString(),

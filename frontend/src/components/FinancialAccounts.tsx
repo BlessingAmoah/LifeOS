@@ -101,6 +101,7 @@ export default function FinancialAccounts() {
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['financial-accounts'] });
     void client.invalidateQueries({ queryKey: ['financial-account'] });
+    void client.invalidateQueries({ queryKey: ['goal-allocations'] });
   };
   const save = useMutation({
     mutationFn: () => {
