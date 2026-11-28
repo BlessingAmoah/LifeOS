@@ -179,7 +179,7 @@ Apply `034_link_transactions_to_accounts.sql` before deploying this feature.
 It requires the manual account tables from migration 032 and preserves all
 existing transaction rows. Deployment workflows do not run the migration.
 
-### Account-aware CSV preview
+### Account-aware CSV preview and import
 
 In Finance -> Transactions, choose **Preview CSV**, select an active account,
 and upload a UTF-8, comma-separated CSV with headers. The limit is 1 MiB,
@@ -189,10 +189,19 @@ date format and, for signed amounts, what a negative value means. Amounts
 use a decimal point and optional comma thousands separators, in the account's
 currency; no conversion is performed.
 
-The preview reports valid and rejected records with their starting line numbers.
-It does not retain the upload, write transactions, change balances, or infer
-transfers. The legacy unlinked USD import API is unchanged; the on-screen
-account-aware flow is preview-only until confirmed import and undo are added.
+Use statements of posted transactions. The preview reports valid and rejected
+records by CSV line number and flags similar rows in the file or account.
+Select the rows you want to save; possible duplicates are never selected in
+bulk, but can be included individually. Unmapped categories are recorded as
+`Uncategorized`. Confirm the selection to save all selected rows together.
+Import does not infer transfers, change balances, or store the raw upload.
+
+An exact file can be imported only once into the same account, even if some
+valid rows were skipped. Previewing that file again opens its saved batch
+report. Each report accounts for imported, skipped, and rejected rows.
+Batch undo and statement reconciliation are not yet available. The legacy
+unlinked USD import API is unchanged. Apply `043_add_statement_import_batches.sql`
+before deploying account-aware imports.
 
 ### Budget spending periods
 

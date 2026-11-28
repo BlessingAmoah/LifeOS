@@ -2,7 +2,8 @@ import express, { type RequestHandler } from 'express';
 import multer from 'multer';
 import csv from 'csv-parser';
 import { Readable } from 'stream';
-import { body, validationResult } from 'express-validator';
+import { createHash, randomUUID } from 'node:crypto';
+import { body, param, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import {
@@ -13,7 +14,7 @@ const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
 const statementUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: statementFileLimit, files: 1, fields: 2, fieldSize: 2048 },
+  limits: { fileSize: statementFileLimit, files: 1, fields: 3, fieldSize: 20 * 1024 },
 }).single('file');
 
 const uploadStatement: RequestHandler = (req, res, next) => {
@@ -30,6 +31,38 @@ const uploadStatement: RequestHandler = (req, res, next) => {
   });
 };
 
+type StatementAccount = { id: string; name: string; currency: string };
+const statementAccountSql = `SELECT id, name, currency FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived`;
+const fileHash = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
+const parseMappedStatement = (statement: ReturnType<typeof readStatement>, mapping: string, currency: string) => {
+  if (mapping.length > 2048) throw new StatementPreviewError('Choose valid CSV column mappings.');
+  return normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length), currency);
+};
+const approvedRows = (input: unknown) => {
+  let lines: unknown;
+  try { lines = typeof input === 'string' ? JSON.parse(input) : null; }
+  catch { throw new StatementPreviewError('Choose valid rows to import.'); }
+  if (!Array.isArray(lines) || !lines.length || lines.length > 2000 ||
+      lines.some(line => !Number.isSafeInteger(line) || line < 2) ||
+      new Set(lines).size !== lines.length) throw new StatementPreviewError('Choose one or more valid rows to import.');
+  return new Set<number>(lines);
+};
+
+async function findSimilarRows(result: ReturnType<typeof normalizeStatement>, account: StatementAccount, userId: string | undefined) {
+  const candidates = result.rows.flatMap(row => row.transaction ? [{ line: row.line, ...row.transaction }] : []);
+  if (!candidates.length) return new Set<number>();
+  const { rows } = await pool.query<{ line: number }>(`
+    WITH inputs AS (
+      SELECT *, count(*) OVER (PARTITION BY date, amount, description, type) AS repeats
+      FROM jsonb_to_recordset($3::jsonb) AS mapped(line integer, date date, amount numeric, description text, type text)
+    )
+    SELECT line FROM inputs i WHERE i.repeats > 1 OR EXISTS (
+      SELECT 1 FROM transactions t WHERE t.user_id=$1 AND t.financial_account_id=$2
+        AND t.transaction_date=i.date AND t.amount=i.amount AND t.description=i.description AND t.type=i.type
+    )`, [userId, account.id, JSON.stringify(candidates)]);
+  return new Set(rows.map(row => row.line));
+}
+
 router.post('/account-preview', authenticate, uploadStatement,
   body('account_id').isString().bail().isUUID(), async (req: AuthRequest, res) => {
   const { account_id: accountId, mapping } = req.body ?? {};
@@ -38,21 +71,105 @@ router.post('/account-preview', authenticate, uploadStatement,
     return res.status(400).json({ error: 'Select a destination account and upload one CSV.' });
   }
   try {
-    const { rows } = await pool.query<{ id: string; name: string; currency: string }>(
-      `SELECT id, name, currency FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived`,
-      [accountId, req.userId],
-    );
+    const { rows } = await pool.query<StatementAccount>(statementAccountSql, [accountId, req.userId]);
     if (!rows.length) return res.status(404).json({ error: 'Active destination account not found.' });
     const account = rows[0];
     const statement = readStatement(req.file.buffer);
     if (!statement.records.length) throw new StatementPreviewError('The CSV has headers but no data rows.');
     if (mapping === undefined) return res.json({ account, columns: statement.columns });
-    const result = normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length), account.currency);
-    res.json({ account, ...result });
+    const result = parseMappedStatement(statement, mapping, account.currency);
+    const [similar, existing] = await Promise.all([
+      findSimilarRows(result, account, req.userId),
+      pool.query<{ id: string }>(`SELECT id FROM statement_import_batches
+        WHERE user_id=$1 AND account_id=$2 AND file_sha256=$3`, [req.userId, account.id, fileHash(req.file.buffer)]),
+    ]);
+    res.json({ account, ...result, existingBatchId: existing.rows[0]?.id ?? null,
+      rows: result.rows.map(row => ({ ...row, similar: similar.has(row.line) })) });
   } catch (error) {
     if (error instanceof StatementPreviewError) return res.status(400).json({ error: error.message });
     console.error('Statement preview failed:', error instanceof Error ? error.name : 'Unknown error');
     res.status(500).json({ error: 'Could not preview the statement.' });
+  }
+});
+
+router.post('/account-import', authenticate, uploadStatement,
+  body('account_id').isString().bail().isUUID(), async (req: AuthRequest, res) => {
+  const { account_id: accountId, mapping, selected_lines: selectedLines } = req.body ?? {};
+  if (!validationResult(req).isEmpty() || !req.file || typeof mapping !== 'string') {
+    return res.status(400).json({ error: 'Select an account, upload a CSV, and map its columns before importing.' });
+  }
+  try {
+    const selected = approvedRows(selectedLines);
+    const document = readStatement(req.file.buffer);
+    const digest = fileHash(req.file.buffer);
+    const client = await pool.connect();
+    let discardConnection = false;
+    try {
+      await client.query('BEGIN');
+      const { rows: [account] } = await client.query<StatementAccount>(`${statementAccountSql} FOR SHARE`, [accountId, req.userId]);
+      if (!account) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Active destination account not found.' });
+      }
+      const result = parseMappedStatement(document, mapping, account.currency);
+      const toSave = result.rows.flatMap(({ line, transaction }) =>
+        transaction && selected.has(line) ? [{ id: randomUUID(), line, ...transaction }] : []);
+      if (toSave.length !== selected.size) throw new StatementPreviewError('Only valid rows from this CSV may be selected.');
+      const rows = result.rows.map(({ line, issues }) => selected.has(line)
+        ? { line, status: 'imported', reasons: [] }
+        : issues.length ? { line, status: 'rejected', reasons: issues }
+          : { line, status: 'skipped', reasons: ['Not selected.'] });
+      const report = { total: result.total, imported: toSave.length, rejected: result.rejected,
+        skipped: result.valid - toSave.length, rows };
+      const batch = await client.query<{ id: string; created_at: string }>(`
+        INSERT INTO statement_import_batches (user_id, account_id, currency, file_sha256, report)
+        VALUES ($1,$2,$3,$4,$5)
+        ON CONFLICT (user_id, account_id, file_sha256) DO NOTHING RETURNING id, created_at`,
+      [req.userId, account.id, account.currency, digest, report]);
+      if (!batch.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'This file was already imported into this account. No rows were added.' });
+      }
+      const { id, created_at } = batch.rows[0];
+      await client.query(`
+        INSERT INTO transactions (id, user_id, type, amount, category, description, transaction_date,
+          currency, financial_account_id, statement_import_batch_id, statement_row_line)
+        SELECT r.id,$1,r.type,r.amount,COALESCE(r.category,'Uncategorized'),r.description,r.date,$2,$3,$4,r.line
+        FROM jsonb_to_recordset($5::jsonb) AS r(id uuid, line integer, type text, amount numeric,
+          category text, description text, date date)`, [req.userId, account.currency, account.id, id, JSON.stringify(toSave)]);
+      await client.query('COMMIT');
+      res.status(201).json({ id, created_at, account, ...report });
+    } catch (error) {
+      try { await client.query('ROLLBACK'); }
+      catch (rollbackError) {
+        discardConnection = true;
+        console.error('Statement import rollback failed:', rollbackError instanceof Error ? rollbackError.name : 'Unknown error');
+        throw error;
+      }
+      throw error;
+    } finally {
+      client.release(discardConnection);
+    }
+  } catch (error) {
+    if (error instanceof StatementPreviewError) return res.status(400).json({ error: error.message });
+    console.error('Statement import failed:', error instanceof Error ? error.name : 'Unknown error');
+    res.status(500).json({ error: 'Could not import the statement. Check the preview before retrying.' });
+  }
+});
+
+router.get('/batches/:id', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid import report ID.' });
+  try {
+    const { rows: [batch] } = await pool.query(`
+      SELECT b.id, b.created_at, b.report, jsonb_build_object('id', a.id, 'name', a.name, 'currency', b.currency) AS account
+      FROM statement_import_batches b JOIN financial_accounts a ON a.id=b.account_id AND a.user_id=b.user_id
+      WHERE b.id=$1 AND b.user_id=$2`, [req.params.id, req.userId]);
+    if (!batch) return res.status(404).json({ error: 'Import report not found.' });
+    const { report, ...metadata } = batch;
+    res.json({ ...metadata, ...report });
+  } catch (error) {
+    console.error('Statement report failed:', error instanceof Error ? error.name : 'Unknown error');
+    res.status(500).json({ error: 'Could not load the import report.' });
   }
 });
 

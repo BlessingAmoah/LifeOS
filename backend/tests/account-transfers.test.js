@@ -44,6 +44,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await pg.query(`INSERT INTO budgets (user_id, category, budget_amount, period, start_date)
     VALUES ($1, 'Food', 100, 'monthly', '2020-01-01')`, [user]);
   await migrate('034_link_transactions_to_accounts.sql');
+  await migrate('043_add_statement_import_batches.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -82,8 +83,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(reportResponse.status, 200, JSON.stringify(report));
   assert.deepEqual([report.total, report.valid, report.rejected], [8, 2, 6]);
   assert.deepEqual(report.rows.slice(0, 2), [
-    { line: 2, issues: [], transaction: { date: '2026-11-05', description: 'Shop, "North"\nsecond line', category: 'Food', type: 'expense', amount: '1200.25' } },
-    { line: 4, issues: [], transaction: { date: '2026-11-06', description: 'Salary', category: null, type: 'income', amount: '50.10' } },
+    { line: 2, issues: [], similar: false, transaction: { date: '2026-11-05', description: 'Shop, "North"\nsecond line', category: 'Food', type: 'expense', amount: '1200.25' } },
+    { line: 4, issues: [], similar: false, transaction: { date: '2026-11-06', description: 'Salary', category: null, type: 'income', amount: '50.10' } },
   ]);
   assert.deepEqual(report.rows.slice(2).map(row => row.line), [5, 6, 7, 8, 9, 10]);
   assert.match(report.rows[2].issues.join(' '), /Date/);
@@ -591,4 +592,45 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(await (await call(`${livePath}/snapshots`)).json(), [savedReport]);
   assert.deepEqual(await (await call(`${livePath}/snapshots`, 'GET', null, other)).json(), []);
   assert.equal((await (await call('/net-worth/latest')).json()).net_worth, '723.00');
+
+  const confirmImport = (csv, selectedLines, accountId = cedi, owner = user) => {
+    const form = new FormData();
+    form.set('account_id', accountId);
+    form.set('mapping', JSON.stringify(split));
+    form.set('selected_lines', JSON.stringify(selectedLines));
+    form.set('file', new Blob([csv], { type: 'text/csv' }), 'statement.csv');
+    return fetch(previewPath.replace('account-preview', 'account-import'), {
+      method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: owner })}` }, body: form,
+    });
+  };
+  const selectionCsv = 'Date,Memo,Debit,Credit,Group\n05/11/2026,Book,5,,\n05/11/2026,Book,5,,\n05/11/2026,Leave out,,7,\nbad,Reject,,8,';
+  const candidatePreview = await (await preview(cedi, selectionCsv, split)).json();
+  assert.deepEqual(candidatePreview.rows.map(row => row.similar), [true, true, false, false]);
+  assert.equal((await confirmImport(selectionCsv, [2, 5])).status, 400);
+  assert.equal((await confirmImport(selectionCsv, [2], cedi, other)).status, 404);
+  assert.equal((await confirmImport(selectionCsv, [2], savings)).status, 404);
+  const balanceBeforeImport = (await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count;
+  const attempts = await Promise.all([confirmImport(selectionCsv, [2, 3]), confirmImport(selectionCsv, [2, 3])]);
+  assert.deepEqual(attempts.map(result => result.status).sort(), [201, 409]);
+  const batch = await attempts.find(result => result.status === 201).json();
+  assert.deepEqual([batch.imported, batch.skipped, batch.rejected, batch.total], [2, 1, 1, 4]);
+  assert.deepEqual(batch.rows.map(row => [row.line, row.status]), [[2, 'imported'], [3, 'imported'], [4, 'skipped'], [5, 'rejected']]);
+  const importedRows = await pg.query(`SELECT financial_account_id, currency, type, amount, category, statement_row_line
+    FROM transactions WHERE statement_import_batch_id=$1 ORDER BY statement_row_line`, [batch.id]);
+  assert.deepEqual(importedRows.rows.map(row => Object.values(row)), [
+    [cedi, 'GHS', 'expense', '5.00', 'Uncategorized', 2],
+    [cedi, 'GHS', 'expense', '5.00', 'Uncategorized', 3],
+  ]);
+  assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, balanceBeforeImport);
+  assert.deepEqual(await (await call(`/transactions-import/batches/${batch.id}`)).json(), batch);
+  assert.equal((await call(`/transactions-import/batches/${batch.id}`, 'GET', null, other)).status, 404);
+  assert.equal((await (await preview(cedi, selectionCsv, split)).json()).existingBatchId, batch.id);
+  const similarFile = 'Date,Memo,Debit,Credit,Group\n05/11/2026,Book,5,,';
+  assert.equal((await (await preview(cedi, similarFile, split)).json()).rows[0].similar, true);
+
+  await pg.query(`ALTER TABLE transactions ADD CHECK (description IS DISTINCT FROM 'Reject test insert')`);
+  const failedFile = 'Date,Memo,Debit,Credit,Group\n05/11/2026,Rollback proof,5,,\n05/11/2026,Reject test insert,6,,';
+  assert.equal((await confirmImport(failedFile, [2, 3])).status, 500);
+  assert.equal((await pg.query(`SELECT count(*)::int AS count FROM transactions WHERE description='Rollback proof'`)).rows[0].count, 0);
+  assert.equal((await (await preview(cedi, failedFile, split)).json()).existingBatchId, null);
 });

@@ -8,39 +8,56 @@ type Header = { account: Pick<Account, 'id' | 'name' | 'currency'>; columns: str
 type Row = {
   line: number;
   issues: string[];
+  similar: boolean;
   transaction?: { date: string; amount: string; type: 'income' | 'expense'; description: string; category: string | null };
 };
-type Result = Omit<Header, 'columns'> & { rows: Row[]; total: number; valid: number; rejected: number };
+type Result = Omit<Header, 'columns'> & { rows: Row[]; total: number; valid: number; rejected: number; existingBatchId: string | null };
+type ImportReport = Omit<Header, 'columns'> & {
+  id: string; created_at: string; total: number; imported: number; skipped: number; rejected: number;
+  rows: { line: number; status: 'imported' | 'skipped' | 'rejected'; reasons: string[] }[];
+};
 const emptyMapping = {
   date: '', description: '', category: '', dateFormat: '', mode: '', amount: '', negative: '', debit: '', credit: '',
 };
 const pageSize = 25;
 
-export default function StatementPreview({ accounts, loading, onClose }: {
-  accounts: Account[]; loading: boolean; onClose: () => void;
+export default function StatementPreview({ accounts, loading, onClose, onImported }: {
+  accounts: Account[]; loading: boolean; onClose: () => void; onImported: () => void;
 }) {
   const [accountId, setAccountId] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [header, setHeader] = useState<Header | null>(null);
   const [mapping, setMapping] = useState(emptyMapping);
   const [result, setResult] = useState<Result | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [report, setReport] = useState<ImportReport | null>(null);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const eligible = accounts.filter(account => !account.is_archived);
   const selected = eligible.some(account => account.id === accountId);
+  const options = { headers: { 'Content-Type': 'multipart/form-data' } };
+  const rowCount = report?.total ?? result?.total ?? 0;
+  const start = page * pageSize;
+
+  const resetResult = () => {
+    setResult(null);
+    setReport(null);
+    setPicked(new Set());
+    setConfirming(false);
+    setPage(0);
+    setError('');
+  };
 
   const reset = () => {
     setHeader(null);
     setMapping(emptyMapping);
-    setResult(null);
-    setPage(0);
-    setError('');
+    resetResult();
   };
   const choose = (key: keyof typeof mapping, value: string) => {
     setMapping(previous => ({ ...previous, [key]: value }));
-    setResult(null);
-    setError('');
+    resetResult();
   };
   const column = (key: 'date' | 'description' | 'category' | 'amount' | 'debit' | 'credit', label: string) => (
     <div className="form-group">
@@ -52,16 +69,10 @@ export default function StatementPreview({ accounts, loading, onClose }: {
       </select>
     </div>
   );
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selected || !file || busy) return;
-    setBusy(true);
-    setError('');
-    setResult(null);
-    setPage(0);
+  const formData = (statement: File) => {
     const data = new FormData();
     data.append('account_id', accountId);
-    data.append('file', file);
+    data.append('file', statement);
     if (header) {
       data.append('mapping', JSON.stringify({
         date: Number(mapping.date), description: Number(mapping.description), dateFormat: mapping.dateFormat,
@@ -71,8 +82,15 @@ export default function StatementPreview({ accounts, loading, onClose }: {
           : { debit: Number(mapping.debit), credit: Number(mapping.credit) }),
       }));
     }
+    return data;
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selected || !file || busy) return;
+    setBusy(true);
+    resetResult();
+    const data = formData(file);
     try {
-      const options = { headers: { 'Content-Type': 'multipart/form-data' } };
       if (header) {
         const response = await api.post<Result>('/transactions-import/account-preview', data, options);
         setResult(response.data);
@@ -87,12 +105,41 @@ export default function StatementPreview({ accounts, loading, onClose }: {
     }
   };
 
+  const importRows = async () => {
+    if (!file || !selected || !result || result.existingBatchId || !picked.size || !confirming || busy || report) return;
+    setBusy(true);
+    setError('');
+    try {
+      const data = formData(file);
+      data.append('selected_lines', JSON.stringify([...picked]));
+      const response = await api.post<ImportReport>('/transactions-import/account-import', data, options);
+      setReport(response.data);
+      setConfirming(false);
+      setPage(0);
+      onImported();
+    } catch (requestError) {
+      setError(financeErrorMessage(requestError));
+    } finally { setBusy(false); }
+  };
+
+  const openReport = async (id: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await api.get<ImportReport>(`/transactions-import/batches/${id}`);
+      setReport(response.data);
+      setPage(0);
+    } catch (requestError) {
+      setError(financeErrorMessage(requestError));
+    } finally { setBusy(false); }
+  };
+
   return <section className="finance-panel" aria-label="CSV statement preview">
     <div className="finance-panel-heading">
       <h2>Preview bank statement</h2>
-      <button type="button" className="btn-secondary" onClick={onClose}>Close preview</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close preview</button>
     </div>
-    <p>Preview only. No transactions or account balances will change.</p>
+    <p>Use a statement of posted transactions. Previewing changes nothing. Importing adds only the rows you approve and does not change account balances.</p>
     {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
     <form className="financial-form" onSubmit={submit}>
       <fieldset className="statement-fields" disabled={busy || loading || !eligible.length}>
@@ -155,22 +202,63 @@ export default function StatementPreview({ accounts, loading, onClose }: {
     {error && <ErrorMessage message={error} />}
     {result && <section aria-label="CSV row results">
       <h3>{result.account.name} ({result.account.currency})</h3>
-      <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. Nothing was imported.</p>
+      {report ? <div role="status">
+        <p>{report.total} rows: {report.imported} imported, {report.skipped} skipped, {report.rejected} rejected.</p>
+        <p>Batch: {report.id} · <time dateTime={report.created_at}>{new Date(report.created_at).toLocaleString()}</time></p>
+      </div> : <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>}
+      {!report && result.existingBatchId && <p>This file was already imported into this account.{' '}
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => { if (result.existingBatchId) void openReport(result.existingBatchId); }}>View saved report</button>
+      </p>}
+      {!report && !result.existingBatchId && result.valid > 0 && <div className="finance-actions">
+        <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
+          setPicked(new Set(result.rows.filter(row => row.transaction && !row.similar).map(row => row.line)))}>
+          Select all without warnings
+        </button>
+        <button type="button" className="btn-secondary" disabled={busy || confirming || !picked.size} onClick={() => setPicked(new Set())}>Clear selection</button>
+        <button type="button" className="btn-primary" disabled={busy || confirming || !picked.size} onClick={() => setConfirming(true)}>Review import</button>
+      </div>}
+      {confirming && <div className="finance-panel" aria-label="Confirm statement import">
+        <p>Import {picked.size} selected {picked.size === 1 ? 'row' : 'rows'} into {result.account.name}? Unselected rows will be skipped. This file cannot be imported again into the same account.</p>
+        {result.rows.some(row => row.similar && picked.has(row.line)) && <p>Your selection includes possible duplicates.</p>}
+        <div className="finance-actions">
+          <button type="button" className="btn-primary" disabled={busy} onClick={() => { void importRows(); }}>{busy ? 'Importing…' : 'Confirm import'}</button>
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirming(false)}>Back to selection</button>
+        </div>
+      </div>}
       <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable statement rows">
-        <table>
-          <caption>Rows {page * pageSize + 1}–{Math.min((page + 1) * pageSize, result.total)} of {result.total} (line numbers refer to the CSV)</caption>
-          <thead><tr><th scope="col">CSV line</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody>{result.rows.slice(page * pageSize, (page + 1) * pageSize).map(({ line, transaction, issues }) => <tr key={line}>
-            <th scope="row">{line}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
-            <td>{transaction?.category ?? '—'}</td><td>{transaction?.type ?? '—'}</td>
-            <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : '—'}</td>
-            <td>{transaction ? 'Valid' : `Rejected: ${issues.join(' ')}`}</td>
+        {report ? <table>
+          <caption>Saved outcomes: rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount}</caption>
+          <thead><tr><th scope="col">CSV line</th><th scope="col">Result</th><th scope="col">Reason</th></tr></thead>
+          <tbody>{report.rows.slice(start, start + pageSize).map(row => <tr key={row.line}>
+            <th scope="row">{row.line}</th><td>{row.status}</td><td>{row.reasons.join(' ') || '—'}</td>
           </tr>)}</tbody>
-        </table>
+        </table> : <table>
+          <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} (line numbers refer to the CSV)</caption>
+          <thead><tr><th scope="col">CSV line</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
+          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, transaction, issues, similar }) => <tr key={line}>
+            <th scope="row">{line}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
+            <td>{transaction ? transaction.category ?? 'Uncategorized' : '—'}</td><td>{transaction?.type ?? '—'}</td>
+            <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : '—'}</td>
+            <td>{transaction ? <>
+              {!result.existingBatchId && <label>
+                <input type="checkbox" checked={picked.has(line)} disabled={busy || confirming}
+                  onChange={event => {
+                    const checked = event.target.checked;
+                    setPicked(previous => {
+                      const next = new Set(previous);
+                      if (checked) next.add(line); else next.delete(line);
+                      return next;
+                    });
+                  }} /> Include line {line}
+              </label>}
+              <div>{similar ? 'Possible duplicate — review before selecting.' : 'Valid'}</div>
+            </> : `Rejected: ${issues.join(' ')}`}</td>
+          </tr>)}</tbody>
+        </table>}
       </div>
-      {result.total > pageSize && <div className="finance-actions">
+      {rowCount > pageSize && <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous rows</button>
-        <button type="button" className="btn-secondary" disabled={(page + 1) * pageSize >= result.total} onClick={() => setPage(page + 1)}>Next rows</button>
+        <button type="button" className="btn-secondary" disabled={start + pageSize >= rowCount} onClick={() => setPage(page + 1)}>Next rows</button>
       </div>}
     </section>}
   </section>;

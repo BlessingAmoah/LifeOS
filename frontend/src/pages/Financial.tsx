@@ -1370,7 +1370,7 @@ const Financial = () => {
             <ErrorMessage message="Could not load linked accounts." onRetry={() => { void accountQuery.refetch(); }} />
           )}
           {showStatementPreview && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
-            onClose={() => setShowStatementPreview(false)} />}
+            onClose={() => setShowStatementPreview(false)} onImported={invalidateTransactionReports} />}
           {showTransactionForm && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>
