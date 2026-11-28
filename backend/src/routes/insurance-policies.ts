@@ -11,6 +11,7 @@ const frequencies = ['weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual',
 const metadataFields = [
   'name', 'policy_type', 'insurer_name', 'policy_suffix', 'currency', 'premium_amount',
   'premium_frequency', 'coverage_amount', 'start_date', 'end_date', 'renewal_date', 'status', 'notes',
+  'cash_value', 'cash_value_as_of',
 ];
 const fields = (allowed: string[]) => body().custom(value =>
   value !== null && typeof value === 'object' && !Array.isArray(value) &&
@@ -30,13 +31,19 @@ const metadata = () => [
   body('insurer_name').isString().bail().trim().isLength({ min: 1, max: 100 }).withMessage('Insurer name must contain 1-100 characters'),
   body('policy_suffix').optional({ nullable: true }).isString().bail().matches(/^[A-Za-z0-9]{4}$/).withMessage('Use only the last four reference characters'),
   body('currency').isString().bail().isIn(financialCurrencies).withMessage('Choose a supported currency'),
-  ...['premium_amount', 'coverage_amount'].map(field =>
+  ...['premium_amount', 'coverage_amount', 'cash_value'].map(field =>
     body(field).optional({ nullable: true }).custom(value => isDecimalAmount(value) && !value.startsWith('-'))
       .withMessage('Amounts must be non-negative decimal strings with at most two decimal places')
   ),
   body('premium_frequency').optional({ nullable: true }).isString().bail().isIn(frequencies).withMessage('Choose a valid premium frequency'),
   body().custom(value => value && (value.premium_amount != null) === (value.premium_frequency != null))
     .withMessage('Record premium amount and frequency together, or leave both blank'),
+  body().custom(value => value && (value.cash_value == null && value.cash_value_as_of == null ||
+    value.policy_type === 'life' && value.cash_value != null && value.cash_value_as_of != null))
+    .withMessage('For a life policy, enter cash surrender value and its date together, or leave both blank'),
+  body('cash_value_as_of').optional({ nullable: true })
+    .custom(value => isCalendarDate(value) && value <= new Date().toISOString().slice(0, 10))
+    .withMessage('Cash surrender value needs a valid date no later than today (UTC)'),
   ...['start_date', 'end_date', 'renewal_date'].map(field =>
     body(field).optional({ nullable: true }).custom(isCalendarDate).withMessage('Use valid calendar dates')
   ),
@@ -47,7 +54,8 @@ const metadata = () => [
   body('notes').optional({ nullable: true }).isString().bail().trim().isLength({ max: 2000 }).withMessage('Notes must contain at most 2000 characters'),
 ];
 const dateColumns = `TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date,
-  TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date, TO_CHAR(renewal_date, 'YYYY-MM-DD') AS renewal_date`;
+  TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date, TO_CHAR(renewal_date, 'YYYY-MM-DD') AS renewal_date,
+  TO_CHAR(cash_value_as_of, 'YYYY-MM-DD') AS cash_value_as_of`;
 const values = (data: Record<string, unknown>) => metadataFields.map(field => data[field] ?? null);
 
 router.use(authenticate);
@@ -106,10 +114,17 @@ router.post('/', [fields(metadataFields), ...metadata()], validate, async (req: 
 
 router.put('/:id', [param('id').isUUID(), fields(metadataFields), ...metadata()], validate, async (req: AuthRequest, res) => {
   try {
+    const preserveCashValue = req.body.policy_type === 'life' &&
+      req.body.cash_value === undefined && req.body.cash_value_as_of === undefined;
+    const assignments = metadataFields.map((field, index) => {
+      const parameter = `$${index + 3}`;
+      if (field !== 'cash_value' && field !== 'cash_value_as_of') return `${field} = ${parameter}`;
+      return `${field} = CASE WHEN $${metadataFields.length + 3} THEN ${field} ELSE ${parameter} END`;
+    });
     const result = await pool.query(
-      `UPDATE insurance_policies SET ${metadataFields.map((field, index) => `${field} = $${index + 3}`).join(', ')},
+      `UPDATE insurance_policies SET ${assignments.join(', ')},
        updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND user_id = $2 AND NOT is_archived
-       RETURNING *, ${dateColumns}`, [req.params.id, req.userId, ...values(req.body)]
+       RETURNING *, ${dateColumns}`, [req.params.id, req.userId, ...values(req.body), preserveCashValue]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Active policy not found' });
     res.json(result.rows[0]);

@@ -4,6 +4,31 @@ import { createServer } from 'vite';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StaticRouter } from 'react-router-dom/server.js';
+
+test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Dashboard } = await server.ssrLoadModule('/src/pages/Dashboard.tsx');
+  const { getReportingDate } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  client.setQueryData(['profile'], {});
+  client.setQueryData(['current-quarter'], { quarter: 'Q4', year: 2026 });
+  client.setQueryData(['latest-net-worth'], { net_worth: '723.00' });
+  const key = ['live-net-worth', getReportingDate()];
+  const render = () => renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard))
+  )).replace(/<!--.*?-->/g, '');
+  const total = { currency: 'USD', net: '33513.70', missing: 0, review: 0, stale: 0 };
+  client.setQueryData(key, { currencies: [total, { ...total, currency: 'GHS', net: '0.00', missing: 1 }] });
+  assert.match(render(), /Live net worth: \$33,513\.70 · GHS 0\.00 \(partial\)/);
+  client.setQueryData(key, { currencies: [{ ...total, net: null, missing: 1 }] });
+  assert.match(render(), /Live net worth: USD awaiting values/);
+  assert.doesNotMatch(render(), /\$723\.00|\$0\.00/);
+  client.setQueryData(key, { currencies: [] });
+  assert.match(render(), /Manual net worth: \$723\.00/);
+});
 
 test('Holdings group by manual account and distinguish missing, stale and dated native values', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });

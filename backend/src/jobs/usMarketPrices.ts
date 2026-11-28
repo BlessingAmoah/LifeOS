@@ -49,7 +49,9 @@ function closedSessions(payload: unknown): string[] {
 }
 
 function closingPrices(payload: unknown) {
-  if (!record(payload) || payload.status !== 'OK') throw new Error('Massive returned an invalid daily summary');
+  if (!record(payload) || (payload.status !== 'OK' && payload.status !== 'DELAYED')) {
+    throw new Error('Massive returned an invalid daily summary');
+  }
   if (payload.resultsCount === 0 && payload.results === undefined) return new Map<string, number>();
   if (!Array.isArray(payload.results)) throw new Error('Massive daily summary is missing results');
   const prices = new Map<string, number>();

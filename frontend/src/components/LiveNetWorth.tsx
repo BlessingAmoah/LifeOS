@@ -1,54 +1,27 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
+import {
+  liveNetWorthPath as path, useLiveNetWorth, type CurrencyTotal, type LiveNetWorthReport,
+  type NetWorthLine, type NetWorthSource,
+} from '../hooks/useLiveNetWorth';
 import { financeErrorMessage, financeMoney as money, refreshFinance } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 
-const path = '/net-worth/live';
 const choices = [
   ['', 'Use account total if recorded'],
   ['balance', 'Use recorded account total'],
   ['holdings', 'Use linked holdings only'],
   ['cash_and_holdings', 'Use linked holdings + recorded cash'],
 ] as const;
-type Source = Exclude<typeof choices[number][0], ''>;
-const labels = {
+const labels: Record<NetWorthLine['source'], string> = {
   balance: 'Recorded balance', amount_owed: 'Recorded amount owed', holdings: 'Tracked through holdings',
   brokerage_cash: 'Recorded brokerage cash', market_close: 'U.S. market close', manual_price: 'Manual valuation',
-  missing_price: 'No dated price',
+  missing_price: 'No dated price', insurance_cash_value: 'Insurance cash surrender value',
 };
 
-interface CurrencyTotal {
-  currency: string;
-  assets: string | null;
-  liabilities: string | null;
-  net: string | null;
-  missing: number;
-  review: number;
-  stale: number;
-}
-interface Line {
-  id: string;
-  name: string;
-  currency: string;
-  kind: 'account' | 'holding';
-  value: string | null;
-  value_date: string | null;
-  status: 'included' | 'covered' | 'archived' | 'review';
-  source: keyof typeof labels;
-  stale: boolean;
-  account_mode: Source | null;
-  account_choice: Source | null;
-  unlinked: boolean;
-  standalone: boolean | null;
-}
-interface Report {
-  as_of: string;
-  currencies: CurrencyTotal[];
-  lines: Line[];
-}
-type Change = { id: string; kind: 'account'; source: Source | null } |
+type Change = { id: string; kind: 'account'; source: NetWorthSource | null } |
   { id: string; kind: 'holding'; standalone: boolean | null };
 
 function Totals({ totals }: { totals: CurrencyTotal[] }) {
@@ -70,7 +43,7 @@ function Totals({ totals }: { totals: CurrencyTotal[] }) {
 }
 
 function NetWorthLine({ line, onChange, pending }: {
-  line: Line; onChange: (change: Change) => void; pending: boolean;
+  line: NetWorthLine; onChange: (change: Change) => void; pending: boolean;
 }) {
   const status = line.status === 'review'
     ? line.kind === 'holding' ? 'Check whether this holding is already in a brokerage balance' : 'No linked holdings to count'
@@ -107,12 +80,8 @@ function NetWorthLine({ line, onChange, pending }: {
 export default function LiveNetWorth({ reportingDate }: { reportingDate: string }) {
   const client = useQueryClient();
   const [breakdownOpen, setBreakdownOpen] = useState<boolean>();
-  const live = useQuery<Report>({
-    queryKey: ['live-net-worth', reportingDate],
-    queryFn: () => api.get(path).then(response => response.data),
-    refetchInterval: 5 * 60 * 1000,
-  });
-  const snapshots = useQuery<{ snapshot_date: string; report: Report }[]>({
+  const live = useLiveNetWorth(reportingDate);
+  const snapshots = useQuery<{ snapshot_date: string; report: LiveNetWorthReport }[]>({
     queryKey: ['live-net-worth-snapshots'],
     queryFn: () => api.get(`${path}/snapshots`).then(response => response.data),
   });
@@ -133,7 +102,7 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
 
   return <section className="finance-panel">
     <div className="finance-panel-heading">
-      <div><h2>Live net worth</h2><p className="finance-muted">Account balances and investments, minus amounts owed. No re-entry needed.</p></div>
+      <div><h2>Live net worth</h2><p className="finance-muted">Account balances, investments, and insurance cash values, minus amounts owed. No re-entry needed.</p></div>
       {canSave && <button className="btn-primary" type="button" disabled={save.isPending || change.isPending || savedToday}
         onClick={() => save.mutate()}>{savedToday ? 'Saved for today' : save.isPending ? 'Saving…' : 'Save as snapshot'}</button>}
     </div>
@@ -153,7 +122,7 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
             }} />
           ))}</ul>
         </details>
-      </> : <p>Add an account balance or an investment to see your live net worth.</p>}
+      </> : <p>Add an account balance, investment, or insurance cash value to see your live net worth.</p>}
     {(change.error || save.error) && <ErrorMessage message={financeErrorMessage(change.error || save.error)} />}
     {snapshots.isError && <ErrorMessage message={financeErrorMessage(snapshots.error)} onRetry={() => { void snapshots.refetch(); }} />}
     {snapshots.data && snapshots.data.length > 0 && <details>

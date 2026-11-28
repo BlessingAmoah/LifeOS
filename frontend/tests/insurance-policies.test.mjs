@@ -9,6 +9,7 @@ test('Insurance preserves exact amounts, separates currencies and surfaces loadi
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: InsurancePolicies } = await server.ssrLoadModule('/src/components/InsurancePolicies.tsx');
+  const { refreshFinance } = await server.ssrLoadModule('/src/utils/finance.ts');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   t.after(() => client.clear());
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30) });
@@ -17,10 +18,12 @@ test('Insurance preserves exact amounts, separates currencies and surfaces loadi
     id: 'test-life', name: 'Example life policy', policy_type: 'life', insurer_name: 'Example insurer',
     policy_suffix: 'A123', currency: 'GHS', premium_amount: '0.00', premium_frequency: 'monthly',
     coverage_amount: '9007199254740993.01', start_date: null, end_date: null, renewal_date: '2026-12-30',
+    cash_value: '1250.25', cash_value_as_of: '2026-11-30',
     status: 'active', notes: null, is_archived: false,
   };
   client.setQueryData(key, [
     policy,
+    { ...policy, id: 'archived-life', name: 'Archived life policy', is_archived: true },
     { ...policy, id: 'test-health', name: 'Example health policy', currency: 'USD', policy_type: 'health', premium_amount: null, premium_frequency: null, coverage_amount: null, renewal_date: '2026-12-31' },
   ]);
   const render = () => renderToString(React.createElement(
@@ -33,7 +36,17 @@ test('Insurance preserves exact amounts, separates currencies and surfaces loadi
   assert.match(html, /GHS 0\.00 \/ Monthly/);
   assert.match(html, /N\/A \(not recorded\)/);
   assert.match(html, /Renewal due in 30 days/);
+  assert.match(html, /Cash surrender value<\/dt><dd>GHS 1,250\.25 · <time datetime="2026-11-30">2026-11-30<\/time> · Counts toward Live Net Worth/i);
+  assert.match(html, /2026-11-30<\/time> · Not counted/);
   assert.doesNotMatch(html, /Renewal due in 31 days|NaN|Invalid Date/);
+  const liveKey = ['live-net-worth', '2026-11-30'];
+  const snapshotKey = ['live-net-worth-snapshots'];
+  client.setQueryData(liveKey, {});
+  client.setQueryData(snapshotKey, []);
+  await refreshFinance(client, 'insurance');
+  assert.equal(client.getQueryState(key).isInvalidated, true);
+  assert.equal(client.getQueryState(liveKey).isInvalidated, true);
+  assert.equal(client.getQueryState(snapshotKey).isInvalidated, false);
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const adapter = api.defaults.adapter;
   t.after(() => { api.defaults.adapter = adapter; });

@@ -30,6 +30,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('017_add_investments_networth.sql');
   await migrate('018_add_financial_enhancements.sql');
   await migrate('032_add_financial_accounts.sql');
+  await migrate('033_add_insurance_policies.sql');
   const [user, other, checking, savings, card, cedi, otherAccount, legacy] = Array.from({ length: 8 }, () => randomUUID());
   await pg.query('INSERT INTO users VALUES ($1), ($2)', [user, other]);
   await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency) VALUES
@@ -272,6 +273,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('040_add_us_market_prices.sql');
   await pg.query('UPDATE investments SET symbol = $1 WHERE id = $2', [' voo ', legacyHolding]);
   await migrate('041_live_net_worth.sql');
+  await migrate('042_add_insurance_cash_value.sql');
   const legacyCard = (await (await call(`/financial-accounts/${card}`)).json()).account;
   assert.equal(legacyCard.credit_utilization, null);
   assert.equal(legacyCard.card_details_updated_at, null);
@@ -431,7 +433,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const date = url.pathname.split('/').at(-1);
     marketRequests.push(date);
     if (date === '2026-11-27' && fridayUnavailable) return Promise.resolve(new Response(null, { status: 503 }));
-    return Promise.resolve(Response.json({ status: 'OK', results: [{ T: 'VOO', c: date === '2026-11-27' ? 500 : 490 }] }));
+    return Promise.resolve(Response.json({
+      status: date === '2026-11-27' ? 'DELAYED' : 'OK',
+      results: [{ T: 'VOO', c: date === '2026-11-27' ? 500 : 490 }],
+    }));
   });
   const wednesdayRun = new Date('2026-11-26T01:10:00Z');
   await Promise.all([syncUsMarketPrices(wednesdayRun), syncUsMarketPrices(wednesdayRun)]);
@@ -451,6 +456,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     ['2026-11-27', false, '5000.00', '43.00']);
   assert.equal(marketRequests.includes('2026-11-26'), false);
   assert.equal(marketRequests.includes('2026-11-28'), false);
+  const { getLiveNetWorth } = require('../dist/utils/liveNetWorth');
+  const sunday = new Date('2026-11-29T17:00:00Z');
+  await syncUsMarketPrices(sunday);
+  assert.equal(marketRequests.includes('2026-11-29'), false);
+  const sundayLine = (await getLiveNetWorth(user, sunday)).lines.find(line => line.id === tracked.id);
+  assert.deepEqual([sundayLine.value_date, sundayLine.value, sundayLine.stale], ['2026-11-27', '5000.00', false]);
   const automatedTotals = (await (await call('/investments/summary')).json()).find(total => total.currency === 'USD');
   assert.deepEqual([automatedTotals.market_value, automatedTotals.manual_fallbacks], ['6080.00', 1]);
   assert.equal((await call(trackedPath, 'PUT', { automatic_pricing: false })).status, 200);
@@ -494,11 +505,41 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await pg.query(`INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
     VALUES ($1, 0, '2026-11-28') ON CONFLICT DO NOTHING`, [cedi]);
   assert.equal((await call(`${livePath}/holdings/${savedHolding.id}`, 'PATCH', { standalone: false })).status, 200);
+  const cediNet = async () => (await readLive()).currencies.find(total => total.currency === 'GHS').net;
+  const priorCediNet = await cediNet();
+  const priorUsdNet = usd(await readLive()).net;
+  const policyInput = { name: 'Cash value policy', insurer_name: 'Example insurer', policy_type: 'life',
+    status: 'active', currency: 'GHS', coverage_amount: '100000', premium_amount: '25', premium_frequency: 'monthly' };
+  const createPolicy = await call('/insurance-policies', 'POST', {
+    ...policyInput, cash_value: '1250.25', cash_value_as_of: '2026-10-25',
+  });
+  const policy = await createPolicy.json();
+  assert.equal(createPolicy.status, 201, JSON.stringify(policy));
+  const policyPath = `/insurance-policies/${policy.id}`;
+  assert.equal(Number(await cediNet()) - Number(priorCediNet), 1250.25);
+  assert.equal(usd(await readLive()).net, priorUsdNet);
+  const insuranceLine = async (owner = user) => (await readLive(owner)).lines.find(line => line.id === policy.id);
+  const line = await insuranceLine();
+  assert.deepEqual([line.kind, line.source, line.value, line.value_date, line.stale],
+    ['insurance', 'insurance_cash_value', '1250.25', '2026-10-25', true]);
+  assert.equal(await insuranceLine(other), undefined);
+  assert.equal((await call(policyPath, 'PUT', { ...policyInput, name: 'Renamed policy' })).status, 200);
+  assert.equal((await insuranceLine()).value, '1250.25');
+  assert.equal((await call(policyPath, 'PATCH', { is_archived: true })).status, 200);
+  assert.equal(await cediNet(), priorCediNet);
+  assert.equal((await call(policyPath, 'PATCH', { is_archived: false })).status, 200);
+  assert.equal((await call(policyPath, 'PUT', { ...policyInput, status: 'cancelled' })).status, 200);
+  assert.equal(await insuranceLine(), undefined);
+  assert.equal((await call(policyPath, 'PUT', { ...policyInput, cash_value: '500', cash_value_as_of: '2026-11-28' })).status, 200);
+  assert.equal(Number(await cediNet()) - Number(priorCediNet), 500);
   const snapshot = await call(`${livePath}/snapshots`, 'POST');
   const savedReport = await snapshot.json();
   assert.equal(snapshot.status, 201, JSON.stringify(savedReport));
   assert.equal((await call(`${livePath}/snapshots`, 'POST')).status, 409);
   assert.equal((await call(sourcePath, 'PATCH', { source: 'holdings' })).status, 200);
+  assert.equal((await call(policyPath, 'PUT', { ...policyInput, cash_value: null, cash_value_as_of: null })).status, 200);
+  assert.equal(await cediNet(), priorCediNet);
+  assert.equal(savedReport.report.lines.find(item => item.id === policy.id).value, '500.00');
   assert.notEqual(usd((await readLive())).net, usd(savedReport.report).net);
   assert.deepEqual(await (await call(`${livePath}/snapshots`)).json(), [savedReport]);
   assert.deepEqual(await (await call(`${livePath}/snapshots`, 'GET', null, other)).json(), []);

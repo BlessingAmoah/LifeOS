@@ -81,6 +81,10 @@ test('Insurance policies validate manual data, isolate users, filter and archive
     { premium_amount: null }, { premium_frequency: null }, { premium_frequency: 'daily' },
     { start_date: '0000-01-01' }, { start_date: '2026-02-30' }, { renewal_date: '2026-13-01' },
     { end_date: '2026-10-31' }, { policy_suffix: 'FULL123456' }, { policy_number: 'FULL123456' },
+    { cash_value: '10' }, { cash_value_as_of: '2026-11-01' },
+    { cash_value: '10', cash_value_as_of: '9999-12-31' },
+    { cash_value: '-0.01', cash_value_as_of: '2020-01-01' },
+    { policy_type: 'health', cash_value: '10', cash_value_as_of: '2020-01-01' },
     { user_id: userB }, { beneficiaries: [] }, { notes: 'x'.repeat(2001) },
   ]) assert.equal((await request('', 'POST', { ...payload, ...extra })).status, 400);
   assert.equal(calls, 0, 'Invalid or unauthenticated requests must not query the database');

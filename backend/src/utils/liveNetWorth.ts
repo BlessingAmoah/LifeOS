@@ -56,6 +56,12 @@ export async function getLiveNetWorth(userId: string | undefined, now = new Date
       SELECT id, name, currency, 'holding', value, value_date, stale, source, status,
         NULL, NULL, financial_account_id IS NULL, net_worth_standalone
       FROM holdings
+      UNION ALL
+      SELECT id, name, currency, 'insurance', cash_value, cash_value_as_of,
+        cash_value_as_of < $3::date - 30, 'insurance_cash_value', 'included', NULL, NULL, FALSE, NULL
+      FROM insurance_policies
+      WHERE user_id = $1 AND policy_type = 'life' AND status = 'active' AND NOT is_archived
+        AND cash_value IS NOT NULL AND cash_value_as_of <= $3::date
     ), totals AS (
       SELECT currency,
         CASE WHEN count(value) FILTER (WHERE status = 'included') > 0

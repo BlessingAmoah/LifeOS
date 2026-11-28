@@ -17,6 +17,7 @@ const dependentFinanceQueries = {
   allocations: [['goal-allocations']],
   accounts: [['financial-accounts'], ['financial-account'], ['goal-allocations'], ['investments'], ['live-net-worth']],
   holdings: [['investments'], ['investment-summary'], ['live-net-worth']],
+  insurance: [['insurance-policies'], ['live-net-worth']],
   liveNetWorth: [['live-net-worth']],
 } as const;
 

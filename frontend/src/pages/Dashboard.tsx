@@ -4,6 +4,10 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import { useCurrentQuarter} from '../hooks/useQuarterly';
+import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
+import { financeMoney } from '../utils/finance';
+import { getNetWorthDisplay } from '../utils/netWorthDisplay';
+import { getReportingDate } from '../utils/reportingPeriod';
 // import { useCurrentQuarter, useReadOnly } from '../hooks/useQuarterly';
 import { formatQuarter, getQuarterProgress, isGapAnalysisWindow, getDaysUntilQuarterEnd } from '../utils/quarterly';
 import './Dashboard.css';
@@ -30,10 +34,12 @@ const Dashboard = () => {
     enabled: !!profile,
   });
 
-  const { data: netWorth } = useQuery({
-    queryKey: ['net-worth', 'latest'],
-    queryFn: () => api.get('/net-worth/latest').then(res => res.data).catch(() => null),
-    enabled: !!profile,
+  const liveNetWorth = useLiveNetWorth(getReportingDate(), !!profile);
+  const liveTotals = liveNetWorth.data?.currencies;
+  const { data: manualSnapshot, isPending: manualPending, isError: manualError } = useQuery({
+    queryKey: ['latest-net-worth'],
+    queryFn: () => api.get('/net-worth/latest').then(res => res.data),
+    enabled: !!profile && !liveNetWorth.isError && liveTotals?.length === 0,
   });
 
   // Immigration deadlines
@@ -70,7 +76,21 @@ const Dashboard = () => {
   const isGapWindow = isGapAnalysisWindow();
 
   // Calculate financial metrics
-  const netWorthValue = netWorth ? parseFloat(netWorth.total_assets || '0') - parseFloat(netWorth.total_liabilities || '0') : 0;
+  let netWorthFocus = 'Live net worth: Loading…';
+  if (liveNetWorth.isError) {
+    netWorthFocus = 'Live net worth: Unavailable';
+  } else if (liveTotals?.length) {
+    const amounts = liveTotals.map(({ currency, net, missing, review, stale }) => {
+      const amount = financeMoney(currency, net, `${currency} awaiting values`);
+      return `${amount}${net !== null && (missing || review) ? ' (partial)' : net !== null && stale ? ' (outdated)' : ''}`;
+    });
+    netWorthFocus = `Live net worth: ${amounts.join(' · ')}`;
+  } else if (liveTotals && !manualPending) {
+    const snapshot = manualSnapshot ? getNetWorthDisplay(manualSnapshot) : null;
+    netWorthFocus = snapshot && snapshot.netWorthValue !== null
+      ? `Manual net worth: ${snapshot.netWorth}`
+      : manualError ? 'Net worth: Unavailable' : 'Live net worth: No values recorded';
+  }
   const savingsRate = financialDashboard?.health_indicators?.savings_rate || 0;
 
   // Get next immigration deadline
@@ -106,7 +126,7 @@ const Dashboard = () => {
       icon: '💰',
       path: '/dashboard/finance',
       color: '#3498db',
-      currentFocus: `Net Worth: $${netWorthValue.toLocaleString()}`,
+      currentFocus: netWorthFocus,
       status: 'active',
       insight: `${savingsRate}% savings rate`,
     },

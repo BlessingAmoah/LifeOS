@@ -21,6 +21,8 @@ export interface InsurancePolicy {
   premium_amount: string | null;
   premium_frequency: PremiumFrequency | null;
   coverage_amount: string | null;
+  cash_value: string | null;
+  cash_value_as_of: string | null;
   start_date: string | null;
   end_date: string | null;
   renewal_date: string | null;

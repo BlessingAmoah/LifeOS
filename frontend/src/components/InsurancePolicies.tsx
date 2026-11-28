@@ -4,7 +4,7 @@ import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
-import { financialCurrencies, financeErrorMessage } from '../utils/finance';
+import { financialCurrencies, financeErrorMessage, financeMoney, refreshFinance } from '../utils/finance';
 import {
   policyTypes, policyStatuses, premiumFrequencies, renewalNotice,
   type InsurancePolicy, type PolicyType, type PolicyStatus, type PremiumFrequency,
@@ -20,6 +20,8 @@ interface PolicyForm {
   premium_amount: string;
   premium_frequency: PremiumFrequency | '';
   coverage_amount: string;
+  cash_value: string;
+  cash_value_as_of: string;
   start_date: string;
   end_date: string;
   renewal_date: string;
@@ -28,7 +30,7 @@ interface PolicyForm {
 }
 const newForm = (): PolicyForm => ({
   name: '', policy_type: 'life', insurer_name: '', policy_suffix: '', currency: 'USD',
-  premium_amount: '', premium_frequency: '', coverage_amount: '', start_date: '',
+  premium_amount: '', premium_frequency: '', coverage_amount: '', cash_value: '', cash_value_as_of: '', start_date: '',
   end_date: '', renewal_date: '', status: 'active', notes: '',
 });
 
@@ -50,13 +52,15 @@ export default function InsurancePolicies() {
       return api.get(`/insurance-policies?${params}`).then(response => response.data);
     },
   });
-  const refresh = () => { void client.invalidateQueries({ queryKey: ['insurance-policies'] }); };
+  const refresh = () => { void refreshFinance(client, 'insurance'); };
   const save = useMutation({
     mutationFn: () => {
       const metadata = {
         ...form, policy_suffix: form.policy_suffix || null,
         premium_amount: form.premium_amount || null, premium_frequency: form.premium_frequency || null,
         coverage_amount: form.coverage_amount || null, start_date: form.start_date || null,
+        cash_value: form.policy_type === 'life' ? form.cash_value || null : null,
+        cash_value_as_of: form.policy_type === 'life' ? form.cash_value_as_of || null : null,
         end_date: form.end_date || null, renewal_date: form.renewal_date || null, notes: form.notes.trim() || null,
       };
       return editing ? api.put(`/insurance-policies/${editing.id}`, metadata) : api.post('/insurance-policies', metadata);
@@ -77,6 +81,7 @@ export default function InsurancePolicies() {
       policy_suffix: policy.policy_suffix ?? '', currency: policy.currency,
       premium_amount: policy.premium_amount ?? '', premium_frequency: policy.premium_frequency ?? '',
       coverage_amount: policy.coverage_amount ?? '', start_date: policy.start_date ?? '',
+      cash_value: policy.cash_value ?? '', cash_value_as_of: policy.cash_value_as_of ?? '',
       end_date: policy.end_date ?? '', renewal_date: policy.renewal_date ?? '', status: policy.status, notes: policy.notes ?? '',
     } : newForm());
     setShowForm(true);
@@ -89,7 +94,7 @@ export default function InsurancePolicies() {
         <h2>Insurance</h2>
         <button className="btn-primary" disabled={save.isPending || archive.isPending} onClick={() => openForm(null)}>Add Policy</button>
       </div>
-      <p>Manually recorded policies, not insurer connections. No automatic payments, transaction changes, or net-worth updates. Currencies are kept separate.</p>
+      <p>Manually recorded policies. Cash surrender values on active, unarchived life policies count toward Live Net Worth. Premiums and coverage amounts do not.</p>
       <p>Statuses are manually maintained. Renewal indicators use UTC calendar dates and do not confirm coverage or send notifications.</p>
       <div className="insurance-filters">
         <div className="form-group"><label htmlFor="policy-type-filter">Filter by policy type</label><select id="policy-type-filter" value={filterType} onChange={event => setFilterType(event.target.value as PolicyType | 'all')}><option value="all">All types</option>{policyTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
@@ -112,6 +117,17 @@ export default function InsurancePolicies() {
               <div className="form-group"><label htmlFor="policy-premium">Premium amount (optional)</label><input id="policy-premium" type="number" min="0" step="0.01" required={form.premium_frequency !== ''} value={form.premium_amount} onChange={event => setForm({ ...form, premium_amount: event.target.value })} /><p>Leave blank if unknown. Enter zero only for an actual zero premium.</p></div>
               <div className="form-group"><label htmlFor="policy-frequency">Premium frequency</label><select id="policy-frequency" required={form.premium_amount !== ''} value={form.premium_frequency} onChange={event => setForm({ ...form, premium_frequency: event.target.value as PremiumFrequency | '' })}><option value="">Not recorded</option>{premiumFrequencies.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
               <div className="form-group"><label htmlFor="policy-coverage">Coverage amount (optional)</label><input id="policy-coverage" type="number" min="0" step="0.01" value={form.coverage_amount} onChange={event => setForm({ ...form, coverage_amount: event.target.value })} /></div>
+              {form.policy_type === 'life' && <>
+                <div className="form-group">
+                  <label htmlFor="policy-cash-value">Cash surrender value (optional)</label>
+                  <input id="policy-cash-value" type="number" min="0" step="0.01" required={form.cash_value_as_of !== ''} value={form.cash_value} onChange={event => setForm({ ...form, cash_value: event.target.value })} />
+                  <p>Use the net amount your insurer says you could receive if you surrendered the policy today. Leave blank if you already count it in an account balance.</p>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="policy-cash-date">Cash value as of</label>
+                  <input id="policy-cash-date" type="date" max={new Date().toISOString().slice(0, 10)} required={form.cash_value !== ''} value={form.cash_value_as_of} onChange={event => setForm({ ...form, cash_value_as_of: event.target.value })} />
+                </div>
+              </>}
               <div className="form-group"><label htmlFor="policy-start">Coverage start date (optional)</label><input id="policy-start" type="date" value={form.start_date} onChange={event => setForm({ ...form, start_date: event.target.value })} /></div>
               <div className="form-group"><label htmlFor="policy-end">Coverage end date (optional)</label><input id="policy-end" type="date" min={form.start_date || undefined} value={form.end_date} onChange={event => setForm({ ...form, end_date: event.target.value })} /></div>
               <div className="form-group"><label htmlFor="policy-renewal">Renewal date (optional)</label><input id="policy-renewal" type="date" value={form.renewal_date} onChange={event => setForm({ ...form, renewal_date: event.target.value })} /></div>
@@ -139,6 +155,11 @@ export default function InsurancePolicies() {
                     <dl className="insurance-details">
                       <div><dt>Premium</dt><dd>{policy.premium_amount === null ? 'N/A (not recorded)' : `${currency} ${policy.premium_amount} / ${premiumFrequencies.find(([value]) => value === policy.premium_frequency)?.[1]}`}</dd></div>
                       <div><dt>Coverage amount</dt><dd>{policy.coverage_amount === null ? 'N/A (not recorded)' : `${currency} ${policy.coverage_amount}`}</dd></div>
+                      {policy.policy_type === 'life' && <div><dt>Cash surrender value</dt><dd>
+                        {financeMoney(currency, policy.cash_value ?? null, 'Not recorded')}
+                        {policy.cash_value_as_of && <> · <time dateTime={policy.cash_value_as_of}>{policy.cash_value_as_of}</time>
+                          {policy.is_archived || policy.status !== 'active' ? ' · Not counted' : ' · Counts toward Live Net Worth'}</>}
+                      </dd></div>}
                       <div><dt>Coverage starts</dt><dd><time dateTime={policy.start_date ?? undefined}>{policy.start_date ?? 'N/A'}</time></dd></div>
                       <div><dt>Coverage ends</dt><dd><time dateTime={policy.end_date ?? undefined}>{policy.end_date ?? 'N/A'}</time></dd></div>
                       <div><dt>Renewal date</dt><dd><time dateTime={policy.renewal_date ?? undefined}>{policy.renewal_date ?? 'N/A'}</time></dd></div>

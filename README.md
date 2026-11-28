@@ -130,7 +130,8 @@ connect to a brokerage or update shares, cost basis, or split quantities.
 The backend checks at startup and every 30 minutes. It starts requesting a
 weekday's unadjusted closing prices at 8 p.m. New York time and can catch up
 within the past seven days. It uses Massive's market calendar for exchange
-closures and retains the actual trading date on weekends. Quotes are stored
+closures and carries the most recent available trading close through weekends,
+normally Friday's. Valid daily closes from delayed plans are supported. Quotes are stored
 separately from manual valuations; stale quotes and manual fallbacks are labeled.
 On Azure App Service, enable **Always On** before expecting updates without
 traffic. No market data is fetched when there are no eligible holdings.
@@ -138,7 +139,8 @@ traffic. No market data is fetched when there are no eligible holdings.
 ### Live net worth
 
 Finance -> Net Worth combines the latest recorded balances through the current
-UTC date and the current value of holdings, with separate totals for each
+UTC date, the current value of holdings, and eligible life insurance cash
+surrender values, with separate totals for each
 currency. Card and loan amounts owed reduce net worth. Archived accounts and
 their linked holdings aren't counted. Undated prices do not contribute.
 
@@ -148,7 +150,10 @@ plus holdings if the recorded balance represents cash alone. An unlinked holding
 is counted unless a recorded brokerage total in the same currency could already
 cover it. In that case, decide whether to count it separately or exclude it.
 
-Changes to holdings and balances refresh Live Net Worth. Transaction changes
+The main Dashboard's Finance tile shows the same live net worth by currency.
+Only when there are no live entries does it fall back to a labeled manual snapshot.
+
+Changes to holdings, balances, and insurance policies refresh Live Net Worth. Transaction changes
 refresh spending, budgets, and cash flow, but don't rewrite recorded balances.
 Savings allocations aren't counted as separate assets. Once there are no
 missing values or unresolved overlaps, save a live snapshot once per UTC day.
@@ -253,12 +258,17 @@ retain their details and must be restored before editing. Statuses are manually
 maintained; UTC calendar-date indicators highlight renewals due within 30 days
 or overdue, excluding cancelled/archived policies. These indicators do not
 confirm coverage, send notifications, or automatically change policy status.
-Insurance does not link insurers, process payments, or change transactions,
-accounts, investments, savings goals, or net-worth snapshots.
+Life policies can record an optional cash surrender value and its observation
+date. Enter the net amount the insurer would pay if surrendered, not premiums
+or the death benefit. Don't enter it here if it's already counted in an account
+balance. Live Net Worth counts dated values for policies marked active and not
+archived. Values older than 30 days are flagged. Archiving or cancelling a
+policy removes its value from the live total without rewriting saved snapshots.
+Insurance does not link insurers, process payments, or change transactions.
 
-Apply only the separately approved `033_add_insurance_policies.sql` before
-deploying this feature. It creates a new owner-scoped policy table and index,
-without modifying existing financial tables or seeding policies.
+`033_add_insurance_policies.sql` creates the owner-scoped policy table.
+Apply `042_add_insurance_cash_value.sql` after `041_live_net_worth.sql` and before
+deploying insurance cash values. Existing policies start without a cash value.
 
 ### Restored profile, Career, and Budget routes
 
