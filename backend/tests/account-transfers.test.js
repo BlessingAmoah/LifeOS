@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
-test('finance preserves transaction, budget period, and savings allocation rules', { skip: !socket }, async (t) => {
+test('finance preserves transaction, budget, savings allocation, and credit card rules', { skip: !socket }, async (t) => {
   assert.ok(socket.startsWith('/'), 'Use a disposable local PostgreSQL socket');
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-05T12:00:00Z') });
   process.env.JWT_SECRET = 'test-only-secret';
@@ -262,4 +262,47 @@ test('finance preserves transaction, budget period, and savings allocation rules
   assert.equal(requestedDates.length, 1, 'Cached dates do not call the provider again');
   assert.equal((await usdReport('cashflow')).periods[0].month, '2027-01');
   assert.equal((await call('/exchange-rates/lookup', 'POST', { dates: ['2026-02-31'] })).status, 400);
+
+  await migrate('038_add_credit_card_details.sql');
+  const legacyCard = (await (await call(`/financial-accounts/${card}`)).json()).account;
+  assert.equal(legacyCard.credit_utilization, null);
+  assert.equal(legacyCard.card_details_updated_at, null);
+  const beforeRepayment = await (await call('/transactions/summary')).json();
+  await create({ ...transfer, amount: '25', destination_account_id: card });
+  assert.deepEqual(await (await call('/transactions/summary')).json(), beforeRepayment);
+  assert.equal((await (await call(`/financial-accounts/${card}`)).json()).account.balance, legacyCard.balance);
+  const cediCard = { name: 'Cedi card', account_type: 'credit_card', currency: 'GHS', balance: '1200', balance_as_of: '2026-11-05' };
+  const details = {
+    credit_limit: '4000', apr: '24.45', statement_balance: '1100.12',
+    minimum_payment: '50', payment_due_date: '2026-11-25', autopay_enabled: false,
+  };
+  for (const invalid of [
+    { credit_limit: '0' }, { apr: '999.991' }, { minimum_payment: '-1' },
+    { payment_due_date: '2026-02-30' }, { autopay_enabled: 'false' }, { cvv: '123' },
+  ]) {
+    assert.equal((await call('/financial-accounts', 'POST', { ...cediCard, credit_card_details: invalid })).status, 400);
+  }
+  assert.equal((await call('/financial-accounts', 'POST', { ...cediCard, account_type: 'cash', credit_card_details: details })).status, 400);
+  const newCard = await call('/financial-accounts', 'POST', { ...cediCard, credit_card_details: details });
+  const savedCard = await newCard.json();
+  assert.equal(newCard.status, 201, JSON.stringify(savedCard));
+  assert.deepEqual([savedCard.currency, savedCard.balance, savedCard.credit_limit, savedCard.credit_utilization,
+    savedCard.apr, savedCard.statement_balance, savedCard.minimum_payment, savedCard.payment_due_date, savedCard.autopay_enabled],
+    ['GHS', '1200.00', '4000.00', '30.00', '24.45', '1100.12', '50.00', '2026-11-25', false]);
+  assert.ok(Number.isFinite(Date.parse(savedCard.card_details_updated_at)));
+  const path = `/financial-accounts/${savedCard.id}`;
+  const metadata = { name: 'Renamed cedi card', account_type: 'credit_card' };
+  assert.equal((await call(path, 'PUT', { ...metadata, credit_card_details: {} }, other)).status, 404);
+  assert.equal((await call(path, 'PUT', metadata)).status, 200);
+  const cardDetail = async () => (await (await call(path)).json()).account;
+  assert.equal((await cardDetail()).credit_limit, '4000.00');
+  assert.equal((await cardDetail()).card_details_updated_at, savedCard.card_details_updated_at);
+  assert.equal((await call(path, 'PUT', { ...metadata, credit_card_details: { ...details, credit_limit: '3000', autopay_enabled: true } })).status, 200);
+  assert.equal((await cardDetail()).credit_utilization, '40.00');
+  assert.equal((await call(`${path}/balances`, 'POST', { balance: '-10', balance_as_of: '2026-11-06' })).status, 201);
+  assert.equal((await cardDetail()).credit_utilization, '0.00');
+  assert.equal((await call(path, 'PUT', { ...metadata, account_type: 'other' })).status, 200);
+  const changed = await (await call(path)).json();
+  assert.deepEqual([changed.account.credit_limit, changed.account.credit_utilization, changed.account.autopay_enabled,
+    changed.account.card_details_updated_at, changed.balance_history.length], [null, null, null, null, 2]);
 });

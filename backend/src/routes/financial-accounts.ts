@@ -6,7 +6,11 @@ import { financialCurrencies as currencies, isCalendarDate, isDecimalAmount } fr
 
 const router = express.Router();
 const accountTypes = ['checking', 'savings', 'cash', 'credit_card', 'investment', 'loan', 'other'];
-const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale'];
+const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'credit_card_details'];
+const cardFields = ['credit_limit', 'apr', 'statement_balance', 'minimum_payment', 'payment_due_date', 'autopay_enabled'] as const;
+const nonnegativeAmount = (value: unknown) => isDecimalAmount(value) && !value.startsWith('-');
+const cardValues = (details: Partial<Record<typeof cardFields[number], string | boolean | null>> | undefined) =>
+  cardFields.map(field => details?.[field] ?? null);
 const validate: RequestHandler = (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -25,15 +29,34 @@ const metadata = () => [
   body('institution_name').optional({ nullable: true }).isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('account_suffix').optional({ nullable: true }).isString().bail().matches(/^\d{4}$/).withMessage('Use only the last four digits'),
   body('is_stale').optional().custom(value => typeof value === 'boolean'),
+  body('credit_card_details').optional().custom((value, { req }) =>
+    req.body.account_type === 'credit_card' && value !== null && typeof value === 'object' &&
+    !Array.isArray(value) && Object.keys(value).every(key => cardFields.some(field => field === key))
+  ).withMessage('Only credit card accounts can have supported credit card details'),
+  body('credit_card_details.credit_limit').optional({ nullable: true })
+    .custom(value => nonnegativeAmount(value) && Number(value) > 0).withMessage('Credit limit must be a positive decimal amount'),
+  body('credit_card_details.apr').optional({ nullable: true })
+    .custom(value => nonnegativeAmount(value) && Number(value) <= 999.99).withMessage('APR must be between 0 and 999.99 with at most two decimal places'),
+  body('credit_card_details.statement_balance').optional({ nullable: true })
+    .custom(isDecimalAmount).withMessage('Statement balance must be a decimal amount'),
+  body('credit_card_details.minimum_payment').optional({ nullable: true })
+    .custom(nonnegativeAmount).withMessage('Minimum payment must be a nonnegative decimal amount'),
+  body('credit_card_details.payment_due_date').optional({ nullable: true })
+    .custom(isCalendarDate).withMessage('Use a valid payment due date'),
+  body('credit_card_details.autopay_enabled').optional({ nullable: true })
+    .custom(value => typeof value === 'boolean').withMessage('Autopay status must be on, off, or unknown'),
 ];
 const balanceFields = () => [
   body('balance').isString().bail().custom(isDecimalAmount)
     .withMessage('Balance must be a decimal amount with at most two decimal places'),
   body('balance_as_of').isString().bail().custom(isCalendarDate).withMessage('Use a valid calendar date'),
 ];
+const cardUtilization = `CASE WHEN a.credit_limit > 0 AND b.balance IS NOT NULL
+  THEN ROUND(100 * GREATEST(b.balance, 0) / a.credit_limit, 2)::text END AS credit_utilization`;
 const accountSelect = `
   SELECT a.*, b.balance, TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_as_of,
-    b.recorded_at AS balance_recorded_at
+    b.recorded_at AS balance_recorded_at, TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
+    ${cardUtilization}
   FROM financial_accounts a
   LEFT JOIN LATERAL (
     SELECT balance, balance_as_of, recorded_at FROM financial_account_balances
@@ -82,16 +105,20 @@ router.post('/', [
     // One statement makes the account and initial balance atomic.
     const result = await pool.query(
       `WITH new_account AS (
-         INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, account_suffix, is_stale)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *
+         INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, account_suffix, is_stale,
+           credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled, card_details_updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $15,
+           CASE WHEN num_nonnulls($10::numeric, $11::numeric, $12::numeric, $13::numeric, $14::date, $15::boolean) > 0
+             THEN CURRENT_TIMESTAMP END) RETURNING *
        ), initial_balance AS (
          INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
          SELECT id, $8::numeric, $9::date FROM new_account RETURNING *
        )
        SELECT a.*, b.balance, TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_as_of,
-         b.recorded_at AS balance_recorded_at FROM new_account a JOIN initial_balance b ON b.account_id = a.id`,
+         b.recorded_at AS balance_recorded_at, TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
+         ${cardUtilization} FROM new_account a JOIN initial_balance b ON b.account_id = a.id`,
       [req.userId, data.name, data.account_type, data.currency, data.institution_name ?? null,
-        data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of]
+        data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of, ...cardValues(data.credit_card_details)]
     );
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -107,10 +134,24 @@ router.put('/:id', [
     const data = req.body;
     const result = await pool.query(
       `UPDATE financial_accounts SET name = $3, account_type = $4, institution_name = $5,
-         account_suffix = $6, is_stale = $7, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $1 AND user_id = $2 AND NOT is_archived RETURNING *`,
+         account_suffix = $6, is_stale = $7, updated_at = CURRENT_TIMESTAMP,
+         credit_limit = CASE WHEN $8 THEN $9 ELSE credit_limit END,
+         apr = CASE WHEN $8 THEN $10 ELSE apr END,
+         statement_balance = CASE WHEN $8 THEN $11 ELSE statement_balance END,
+         minimum_payment = CASE WHEN $8 THEN $12 ELSE minimum_payment END,
+         payment_due_date = CASE WHEN $8 THEN $13 ELSE payment_due_date END,
+         autopay_enabled = CASE WHEN $8 THEN $14 ELSE autopay_enabled END,
+         card_details_updated_at = CASE
+           WHEN NOT $8 THEN card_details_updated_at
+           WHEN num_nonnulls($9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::date, $14::boolean) = 0 THEN NULL
+           WHEN (credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled)
+             IS DISTINCT FROM ($9, $10, $11, $12, $13, $14) THEN CURRENT_TIMESTAMP
+           ELSE card_details_updated_at END
+       WHERE id = $1 AND user_id = $2 AND NOT is_archived
+       RETURNING *, TO_CHAR(payment_due_date, 'YYYY-MM-DD') AS payment_due_date`,
       [req.params.id, req.userId, data.name, data.account_type, data.institution_name ?? null,
-        data.account_suffix ?? null, data.is_stale ?? false]
+        data.account_suffix ?? null, data.is_stale ?? false,
+        data.account_type !== 'credit_card' || data.credit_card_details !== undefined, ...cardValues(data.credit_card_details)]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Active account not found' });
     res.json(result.rows[0]);
@@ -125,7 +166,8 @@ router.patch('/:id', [
 ], validate, async (req: AuthRequest, res) => {
   try {
     const result = await pool.query(
-      'UPDATE financial_accounts SET is_archived = $3, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND user_id = $2 RETURNING *',
+      `UPDATE financial_accounts SET is_archived = $3, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND user_id = $2 RETURNING *, TO_CHAR(payment_due_date, 'YYYY-MM-DD') AS payment_due_date`,
       [req.params.id, req.userId, req.body.is_archived]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Account not found' });

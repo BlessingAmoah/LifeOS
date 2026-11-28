@@ -78,6 +78,15 @@ in Edit Account. Credit-card/loan values are amounts owed; a negative value mean
 a credit or overpayment. These balances do not update other financial modules.
 Insurance policies are tracked separately from these account balances.
 
+After `038_add_credit_card_details.sql`, credit card accounts can store optional
+manual limits, APR, statement balances, minimum payments, due dates, and issuer
+autopay status. Monetary details use the account currency. Utilization uses the
+latest recorded amount owed and a positive limit; a credit or overpayment counts
+as zero owed for utilization. Without a balance or limit, utilization is unavailable.
+The balance observation date and the manual card details' last edit date are shown
+separately. Changing account type clears these card details without deleting balance
+history. LifeOS does not schedule payments or send due-date reminders.
+
 Institution and account type are independent: one bank or app can have separate
 checking, savings, credit-card, and investment entries, each with its own history.
 Ghanaian bank choices are curated from the

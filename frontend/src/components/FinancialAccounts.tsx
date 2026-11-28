@@ -38,8 +38,15 @@ const institutionHints: Record<string, string> = {
 };
 const knownInstitutions = institutions.flatMap(group => group.names);
 const today = () => new Date().toISOString().slice(0, 10);
+const cardAmountFields = [
+  { field: 'credit_limit', label: 'Credit limit', min: '0.01' },
+  { field: 'apr', label: 'APR', min: '0', max: '999.99' },
+  { field: 'statement_balance', label: 'Statement balance' },
+  { field: 'minimum_payment', label: 'Minimum payment', min: '0' },
+] as const;
+type CardAmountField = typeof cardAmountFields[number]['field'];
 
-interface Account {
+interface Account extends Record<CardAmountField, string | null> {
   id: string;
   name: string;
   account_type: AccountType;
@@ -52,6 +59,10 @@ interface Account {
   balance: string | null;
   balance_as_of: string | null;
   balance_recorded_at: string | null;
+  credit_utilization: string | null;
+  payment_due_date: string | null;
+  autopay_enabled: boolean | null;
+  card_details_updated_at: string | null;
 }
 interface Balance {
   id: string;
@@ -59,7 +70,7 @@ interface Balance {
   balance_as_of: string;
   recorded_at: string;
 }
-interface AccountForm {
+interface AccountForm extends Record<CardAmountField, string> {
   name: string;
   account_type: AccountType;
   currency: string;
@@ -69,10 +80,13 @@ interface AccountForm {
   is_stale: boolean;
   balance: string;
   balance_as_of: string;
+  payment_due_date: string;
+  autopay: string;
 }
 const newForm = (): AccountForm => ({
   name: '', account_type: 'checking', currency: 'USD', institution: '', custom_institution: '',
   account_suffix: '', is_stale: false, balance: '', balance_as_of: today(),
+  credit_limit: '', apr: '', statement_balance: '', minimum_payment: '', payment_due_date: '', autopay: '',
 });
 function balanceStatus(account: Account) {
   if (!account.balance_as_of) return 'No recorded balance';
@@ -117,6 +131,14 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         name: form.name, account_type: form.account_type,
         institution_name: (form.institution === 'other' ? form.custom_institution.trim() : form.institution) || null,
         account_suffix: form.account_suffix || null, is_stale: form.is_stale,
+        ...(form.account_type === 'credit_card' && { credit_card_details: {
+          credit_limit: form.credit_limit || null,
+          apr: form.apr || null,
+          statement_balance: form.statement_balance || null,
+          minimum_payment: form.minimum_payment || null,
+          payment_due_date: form.payment_due_date || null,
+          autopay_enabled: form.autopay === '' ? null : form.autopay === 'on',
+        } }),
       };
       return editing ? api.put(`/financial-accounts/${editing.id}`, metadata) :
         api.post('/financial-accounts', { ...metadata, currency: form.currency, balance: form.balance, balance_as_of: form.balance_as_of });
@@ -140,6 +162,9 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       ...newForm(), name: account.name, account_type: account.account_type, currency: account.currency,
       institution: account.institution_name ? (knownInstitutions.includes(account.institution_name) ? account.institution_name : 'other') : '',
       custom_institution: account.institution_name ?? '', account_suffix: account.account_suffix ?? '', is_stale: account.is_stale,
+      credit_limit: account.credit_limit ?? '', apr: account.apr ?? '', statement_balance: account.statement_balance ?? '',
+      minimum_payment: account.minimum_payment ?? '', payment_due_date: account.payment_due_date ?? '',
+      autopay: account.autopay_enabled == null ? '' : account.autopay_enabled ? 'on' : 'off',
     } : newForm());
     setShowForm(true);
   };
@@ -152,7 +177,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         <button className="btn-primary" disabled={save.isPending} onClick={() => openForm(null)}>Add Account</button>
         <label><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} /> Include archived accounts</label>
       </div>
-      <p>Manual balances only. No bank connection, transaction linking, or automatic net-worth updates. Currencies are kept separate.</p>
+      <p>Balances are recorded manually. No bank connection or automatic net-worth updates. Currencies are kept separate.</p>
       <p role="status">{notice}</p>
       {status.error && <ErrorMessage message={message(status.error)} />}
       {showForm && (
@@ -172,6 +197,28 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
             </>}
           </div>
           <p>For credit cards and loans, enter the amount owed. A negative value indicates a credit or overpayment.</p>
+          {form.account_type === 'credit_card' ? <>
+            <h4>Credit card details (optional)</h4>
+            <p>Enter details from your issuer. Autopay status is for tracking only; LifeOS does not schedule or make payments.</p>
+            <div className="account-fields">
+              {cardAmountFields.map(({ field, label, ...limits }) => <div className="form-group" key={field}>
+                <label htmlFor={`card-${field}`}>{label} ({field === 'apr' ? '%' : form.currency})</label>
+                <input id={`card-${field}`} type="number" step="0.01" {...limits} value={form[field]}
+                  onChange={event => setForm({ ...form, [field]: event.target.value })} />
+              </div>)}
+              <div className="form-group">
+                <label htmlFor="card-due-date">Payment due date</label>
+                <input id="card-due-date" type="date" value={form.payment_due_date}
+                  onChange={event => setForm({ ...form, payment_due_date: event.target.value })} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="card-autopay">Autopay status</label>
+                <select id="card-autopay" value={form.autopay} onChange={event => setForm({ ...form, autopay: event.target.value })}>
+                  <option value="">Not recorded</option><option value="on">On</option><option value="off">Off</option>
+                </select>
+              </div>
+            </div>
+          </> : editing?.card_details_updated_at && <p>Changing the account type will remove the credit card details, but keep the balance history.</p>}
           <label><input type="checkbox" checked={form.is_stale} onChange={event => setForm({ ...form, is_stale: event.target.checked })} /> Mark balance outdated</label>
           {save.error && <ErrorMessage message={message(save.error)} />}
           <div className="account-actions"><button className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save Account'}</button><button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => setShowForm(false)}>Cancel</button></div>
@@ -193,6 +240,18 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   {showUsd && account.currency !== 'USD' && <p>{datedUsdEstimate(rates, account.balance, account.currency, account.balance_as_of)}</p>}
                   {account.balance_recorded_at && <p>Recorded {new Date(account.balance_recorded_at).toLocaleString()}</p>}
                   <p>{balanceStatus(account)}</p>
+                  {account.account_type === 'credit_card' && <>
+                    <p><strong>Credit utilization: {account.credit_utilization == null
+                      ? 'Not available' : `${account.credit_utilization.replace(/\.00$/, '')}%`}</strong></p>
+                    {cardAmountFields.map(({ field, label }) => account[field] != null && <p key={field}>
+                      {label}: {field === 'apr' ? `${account[field]}%` : `${account.currency} ${account[field]}`}
+                    </p>)}
+                    {account.payment_due_date && <p>Payment due: <time dateTime={account.payment_due_date}>{account.payment_due_date}</time></p>}
+                    {account.autopay_enabled != null && <p>Autopay (issuer): {account.autopay_enabled ? 'On' : 'Off'}</p>}
+                    {account.card_details_updated_at && <p>Manual card details last edited <time dateTime={account.card_details_updated_at}>
+                      {new Date(account.card_details_updated_at).toISOString().slice(0, 10)}
+                    </time> (UTC)</p>}
+                  </>}
                   <div className="account-actions">
                     <button className="btn-secondary" disabled={record.isPending} aria-label={`View ${account.name}`} onClick={() => { setSelectedId(account.id); record.reset(); setObservation({ balance: '', balance_as_of: today() }); }}>View details / update balance</button>
                     <button className="btn-secondary" disabled={account.is_archived || save.isPending} aria-label={`Edit ${account.name}`} onClick={() => openForm(account)}>Edit</button>

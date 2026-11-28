@@ -5,6 +5,31 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+test('Accounts display native-currency card terms and distinguish unavailable utilization from zero', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: FinancialAccounts } = await server.ssrLoadModule('/src/components/FinancialAccounts.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  const account = {
+    id: 'card', name: 'Cedi card', account_type: 'credit_card', currency: 'GHS', balance: '1200.00',
+    balance_as_of: '2026-11-05', credit_limit: '4000.00', credit_utilization: '30.00',
+    payment_due_date: '2026-11-25', autopay_enabled: false, card_details_updated_at: '2026-11-05T12:00:00Z',
+  };
+  client.setQueryData(['financial-accounts', false], [
+    account, { ...account, id: 'unknown', credit_limit: null, credit_utilization: null },
+    { ...account, id: 'credit', balance: '-10.00', credit_utilization: '0.00' },
+  ]);
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(FinancialAccounts))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Credit utilization: 30%/);
+  assert.match(html, /Credit utilization: Not available/);
+  assert.match(html, /Credit utilization: 0%/);
+  assert.match(html, /Credit limit: GHS 4000\.00/);
+  assert.match(html, /Autopay \(issuer\): Off/);
+  assert.match(html, /Payment due: <time datetime="2026-11-25">2026-11-25/i);
+});
+
 test('Finance identifies surplus, reporting dates, and absent activity without disguising zero balances', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
