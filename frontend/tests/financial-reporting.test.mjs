@@ -5,6 +5,43 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+test('Holdings group by manual account and distinguish missing, stale and dated native values', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { InvestmentHoldings, InvestmentSummary } = await server.ssrLoadModule('/src/components/InvestmentValuations.tsx');
+  const holding = {
+    id: 'one', name: 'Cedi ETF', type: 'etf', quantity: '10.0000', currency: 'GHS', purchase_price: null,
+    purchase_date: '2026-01-01', current_price: '50.00', valuation_date: '2026-08-03', valuation_stale: true,
+    market_value: '500.00', cost_basis: null, gain_loss: null, financial_account_id: 'broker', account_name: 'Manual brokerage',
+  };
+  const html = renderToString(React.createElement(React.Fragment, null,
+    React.createElement(InvestmentHoldings, { investments: [holding, {
+      ...holding, id: 'two', name: 'Legacy holding', currency: 'USD', financial_account_id: null,
+      valuation_date: null, current_price: '45.00', market_value: null,
+    }], onEdit() {}, onDelete() {} }),
+    React.createElement(InvestmentSummary, { totals: [{
+      ...holding, total_investments: 2, missing_valuations: 1, missing_cost_basis: 2, stale_valuations: 1,
+    }] })
+  )).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Manual brokerage \(GHS\)/);
+  assert.match(html, /Market value:<\/strong> GHS 500\.00/);
+  assert.match(html, /Unrealized gain\/loss: Not available/);
+  assert.match(html, /2026-08-03<\/time> \(older than 30 days\)/);
+  assert.match(html, /Unlinked holdings/);
+  assert.match(html, /Undated price: \$45\.00 \(not included in market value\)/);
+  assert.match(html, /Partial value: GHS 500\.00 \(1 without a dated valuation\)/);
+  const quotes = renderToString(React.createElement(InvestmentHoldings, { investments: [{
+    ...holding, id: 'automatic', name: 'VOO', currency: 'USD', financial_account_id: null,
+    automatic_pricing: true, automatic_price: '500.00', automatic_price_date: '2026-11-27',
+    automatic_price_stale: true, market_value: '5000.00',
+  }, {
+    ...holding, id: 'fallback', currency: 'USD', financial_account_id: null, automatic_pricing: true,
+    automatic_price_date: null,
+  }], onEdit() {}, onDelete() {} })).replace(/<!--.*?-->/g, '');
+  assert.match(quotes, /Automatic close: \$500\.00 on <time dateTime="2026-11-27">2026-11-27<\/time> \(Massive\) — stale/i);
+  assert.match(quotes, /Automatic close unavailable; using manual fallback/);
+});
+
 test('Accounts display native-currency card terms and distinguish unavailable utilization from zero', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());

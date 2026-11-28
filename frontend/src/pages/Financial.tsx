@@ -9,6 +9,7 @@ import FinancialAccounts from '../components/FinancialAccounts';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
+import { InvestmentHoldings, InvestmentSummary, type Investment, type InvestmentTotals } from '../components/InvestmentValuations';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
@@ -91,6 +92,7 @@ interface Transaction {
 interface TransactionAccount {
   id: string;
   name: string;
+  account_type: string;
   currency: string;
   institution_name: string | null;
   is_archived: boolean;
@@ -154,28 +156,26 @@ const goalMoney = (amount: string, currency: string) =>
 
 interface InvestmentForm {
   name: string;
-  type: 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other';
+  type: Investment['type'];
   symbol: string;
-  quantity: number;
-  purchase_price: number;
-  current_price: number;
-  purchase_date: string;
-  notes: string;
-}
-
-interface Investment {
-  id: string;
-  name: string;
-  type: 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other';
-  symbol: string | null;
   quantity: string;
   purchase_price: string;
-  current_price: string | null;
+  current_price: string;
   purchase_date: string;
-  notes: string | null;
-  created_at: string;
-  updated_at: string;
+  valuation_date: string;
+  automatic_pricing: boolean;
+  financial_account_id: string;
+  notes: string;
 }
+const newInvestment = (): InvestmentForm => ({
+  name: '', type: 'stock', symbol: '', quantity: '', purchase_price: '', current_price: '',
+  purchase_date: getReportingDate(), valuation_date: '', automatic_pricing: false, financial_account_id: '', notes: '',
+});
+const investmentPayload = (data: InvestmentForm) => ({
+  ...data, purchase_price: data.purchase_price || null, current_price: data.current_price || null,
+  valuation_date: data.current_price && data.valuation_date ? data.valuation_date : null,
+  financial_account_id: data.financial_account_id || null,
+});
 
 interface NetWorthForm {
   snapshot_date: string;
@@ -237,12 +237,12 @@ const Financial = () => {
       return api.get(`/transactions?${params.toString()}`).then(res => res.data);
     },
   });
-  const transactionAccounts = useQuery<TransactionAccount[]>({
+  const accountQuery = useQuery<TransactionAccount[]>({
     queryKey: ['financial-accounts', true],
     queryFn: () => api.get('/financial-accounts?include_archived=true').then(res => res.data),
-    enabled: viewMode === 'transactions',
+    enabled: viewMode === 'transactions' || viewMode === 'investments',
   });
-  const accounts = transactionAccounts.data ?? [];
+  const accounts = accountQuery.data ?? [];
   const findAccount = (id: string | null) => accounts.find(account => account.id === id);
   const linkedAccountLabel = (id: string | null) => {
     const account = findAccount(id);
@@ -305,20 +305,22 @@ const Financial = () => {
 
   // Investments query
   const { data: investments, isLoading: investmentsLoading, error: investmentsError } = useQuery<Investment[]>({
-    queryKey: ['investments', filterInvestmentType],
+    queryKey: ['investments', filterInvestmentType, reportingDate],
     queryFn: () => {
       const params = new URLSearchParams();
       if (filterInvestmentType !== 'all') params.append('type', filterInvestmentType);
       return api.get(`/investments?${params.toString()}`).then(res => res.data);
     },
     enabled: viewMode === 'investments',
+    refetchInterval: viewMode === 'investments' ? 5 * 60 * 1000 : false,
   });
 
   // Investment summary query
-  const { data: investmentSummary, isLoading: investmentSummaryLoading, error: investmentSummaryError } = useQuery({
-    queryKey: ['investment-summary'],
+  const { data: investmentSummary, isLoading: investmentSummaryLoading, error: investmentSummaryError } = useQuery<InvestmentTotals[]>({
+    queryKey: ['investment-summary', reportingDate],
     queryFn: () => api.get('/investments/summary').then(res => res.data),
     enabled: viewMode === 'investments',
+    refetchInterval: viewMode === 'investments' ? 5 * 60 * 1000 : false,
   });
 
   // Net worth snapshots query
@@ -389,18 +391,15 @@ const Financial = () => {
   );
 
   // Investment form
-  const { register: registerInvestment, handleSubmit: handleInvestmentSubmit, reset: resetInvestment, setValue: setInvestmentValue } = useForm<InvestmentForm>({
-    defaultValues: {
-      name: '',
-      type: 'stock',
-      symbol: '',
-      quantity: 0,
-      purchase_price: 0,
-      current_price: 0,
-      purchase_date: new Date().toISOString().split('T')[0],
-      notes: '',
-    },
+  const { register: registerInvestment, handleSubmit: handleInvestmentSubmit, reset: resetInvestment, watch: watchInvestment } = useForm<InvestmentForm>({
+    defaultValues: newInvestment(),
   });
+  const investmentCurrency = selectedInvestment?.currency ?? findAccount(watchInvestment('financial_account_id'))?.currency ?? 'USD';
+  const investmentType = watchInvestment('type');
+  const supportsAutomaticPrice = investmentCurrency === 'USD' && (investmentType === 'stock' || investmentType === 'etf');
+  const enteredInvestmentPrice = watchInvestment('current_price');
+  const requiresValuationDate = enteredInvestmentPrice !== '' && (selectedInvestment?.current_price == null ||
+    Number(enteredInvestmentPrice) !== Number(selectedInvestment.current_price) || selectedInvestment.valuation_date !== null);
 
   // Net worth form
   const { register: registerNetWorth, handleSubmit: handleNetWorthSubmit, reset: resetNetWorth, setValue: setNetWorthValue } = useForm<NetWorthForm>({
@@ -598,21 +597,19 @@ const Financial = () => {
 
   // Investment mutations
   const createInvestmentMutation = useMutation({
-    mutationFn: (data: InvestmentForm) => api.post('/investments', data),
+    mutationFn: (data: InvestmentForm) => api.post('/investments', investmentPayload(data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['investments'] });
       queryClient.invalidateQueries({ queryKey: ['investment-summary'] });
       resetInvestment();
       setShowInvestmentForm(false);
     },
-    onError: (err: any) => {
-      alert(err?.response?.data?.error || 'Failed to create investment');
-    },
+    onError: (err) => alert(financeErrorMessage(err)),
   });
 
   const updateInvestmentMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<InvestmentForm> }) =>
-      api.put(`/investments/${id}`, data),
+    mutationFn: ({ id, data }: { id: string; data: InvestmentForm }) =>
+      api.put(`/investments/${id}`, investmentPayload(data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['investments'] });
       queryClient.invalidateQueries({ queryKey: ['investment-summary'] });
@@ -621,9 +618,7 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedInvestment(null);
     },
-    onError: (err: any) => {
-      alert(err?.response?.data?.error || 'Failed to update investment');
-    },
+    onError: (err) => alert(financeErrorMessage(err)),
   });
 
   const deleteInvestmentMutation = useMutation({
@@ -808,30 +803,20 @@ const Financial = () => {
     setShowInvestmentForm(true);
     setIsEditing(false);
     setSelectedInvestment(null);
-    resetInvestment({
-      name: '',
-      type: 'stock',
-      symbol: '',
-      quantity: 0,
-      purchase_price: 0,
-      current_price: 0,
-      purchase_date: new Date().toISOString().split('T')[0],
-      notes: '',
-    });
+    resetInvestment(newInvestment());
   };
 
   const handleEditInvestment = (investment: Investment) => {
     setSelectedInvestment(investment);
     setIsEditing(true);
     setShowInvestmentForm(true);
-    setInvestmentValue('name', investment.name);
-    setInvestmentValue('type', investment.type);
-    setInvestmentValue('symbol', investment.symbol || '');
-    setInvestmentValue('quantity', parseFloat(investment.quantity));
-    setInvestmentValue('purchase_price', parseFloat(investment.purchase_price));
-    setInvestmentValue('current_price', investment.current_price ? parseFloat(investment.current_price) : 0);
-    setInvestmentValue('purchase_date', investment.purchase_date);
-    setInvestmentValue('notes', investment.notes || '');
+    resetInvestment({
+      name: investment.name, type: investment.type, symbol: investment.symbol ?? '', quantity: investment.quantity,
+      purchase_price: investment.purchase_price ?? '', current_price: investment.current_price ?? '',
+      purchase_date: investment.purchase_date, valuation_date: investment.valuation_date ?? '',
+      automatic_pricing: investment.automatic_pricing,
+      financial_account_id: investment.financial_account_id ?? '', notes: investment.notes ?? '',
+    });
   };
 
   const handleCreateNetWorth = () => {
@@ -857,10 +842,11 @@ const Financial = () => {
   };
 
   const onInvestmentSubmit = (data: InvestmentForm) => {
+    const payload = { ...data, automatic_pricing: supportsAutomaticPrice && data.automatic_pricing };
     if (isEditing && selectedInvestment) {
-      updateInvestmentMutation.mutate({ id: selectedInvestment.id, data });
+      updateInvestmentMutation.mutate({ id: selectedInvestment.id, data: payload });
     } else {
-      createInvestmentMutation.mutate(data);
+      createInvestmentMutation.mutate(payload);
     }
   };
 
@@ -1440,8 +1426,8 @@ const Financial = () => {
       {/* Transactions View */}
       {viewMode === 'transactions' && (
         <>
-          {transactionAccounts.isError && (
-            <ErrorMessage message="Could not load linked accounts." onRetry={() => { void transactionAccounts.refetch(); }} />
+          {accountQuery.isError && (
+            <ErrorMessage message="Could not load linked accounts." onRetry={() => { void accountQuery.refetch(); }} />
           )}
           {showTransactionForm && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
@@ -1494,7 +1480,7 @@ const Financial = () => {
                 <select
                   id="transaction-source-account"
                   required={isTransfer}
-                  disabled={transactionAccounts.isPending || transactionAccounts.isError}
+                  disabled={accountQuery.isPending || accountQuery.isError}
                   {...registerTransaction('financial_account_id', {
                     required: isTransfer,
                     onChange: () => setTransactionValue('destination_account_id', ''),
@@ -1575,7 +1561,7 @@ const Financial = () => {
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createTransactionMutation.isPending || updateTransactionMutation.isPending
-                  || ((isTransfer || Boolean(selectedTransaction?.financial_account_id)) && !transactionAccounts.isSuccess)}>
+                  || ((isTransfer || Boolean(selectedTransaction?.financial_account_id)) && !accountQuery.isSuccess)}>
                   {isEditing ? 'Update' : 'Create'} Transaction
                 </button>
                 <button
@@ -2098,20 +2084,49 @@ const Financial = () => {
                 </select>
               </div>
               <div className="form-group">
-                <label>Symbol/Ticker</label>
-                <input type="text" {...registerInvestment('symbol')} placeholder="e.g., AAPL, BTC" />
+                <label htmlFor="holding-ticker">Symbol/Ticker</label>
+                <input id="holding-ticker" type="text" required={supportsAutomaticPrice && watchInvestment('automatic_pricing')}
+                  {...registerInvestment('symbol')} placeholder="e.g., AAPL, VOO" />
+              </div>
+              <div className="form-group">
+                <label><input type="checkbox" disabled={!supportsAutomaticPrice} {...registerInvestment('automatic_pricing')} /> Automatic daily price</label>
+                <p>{supportsAutomaticPrice
+                  ? 'Uses the daily U.S. market close from Massive. Use the U.S. ticker; quantities and stock splits are tracked manually.'
+                  : 'Available only for U.S.-listed stocks and ETFs in USD. Saving this holding will use manual pricing.'}</p>
+              </div>
+              <div className="form-group">
+                <label htmlFor="holding-account">LifeOS investment account (optional)</label>
+                <select id="holding-account" {...registerInvestment('financial_account_id')}>
+                  <option value="">Unlinked ({selectedInvestment?.currency ?? 'USD'})</option>
+                  {selectedInvestment?.financial_account_id && <option value={selectedInvestment.financial_account_id}>
+                    {selectedInvestment.account_name} ({selectedInvestment.currency}){selectedInvestment.account_archived ? ' — archived' : ''}
+                  </option>}
+                  {accounts.filter(account => account.account_type === 'investment' && !account.is_archived &&
+                    account.id !== selectedInvestment?.financial_account_id &&
+                    (!selectedInvestment || account.currency === selectedInvestment.currency)
+                  ).map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+                </select>
+                <p>Groups this holding under a manually tracked account. It does not connect to a brokerage.</p>
+                {accountQuery.isPending && <p role="status">Loading investment accounts...</p>}
+                {accountQuery.isError && <ErrorMessage message="Could not load investment accounts."
+                  onRetry={() => { void accountQuery.refetch(); }} />}
               </div>
               <div className="form-group">
                 <label>Quantity *</label>
-                <input type="number" step="0.0001" min="0.0001" {...registerInvestment('quantity', { required: true, valueAsNumber: true })} />
+                <input type="number" required step="0.0001" min="0.0001" {...registerInvestment('quantity')} />
               </div>
               <div className="form-group">
-                <label>Purchase Price *</label>
-                <input type="number" step="0.01" min="0.01" {...registerInvestment('purchase_price', { required: true, valueAsNumber: true })} />
+                <label htmlFor="holding-purchase-price">Purchase price per unit ({investmentCurrency}, optional)</label>
+                <input id="holding-purchase-price" type="number" step="0.01" min="0.01" {...registerInvestment('purchase_price')} />
               </div>
               <div className="form-group">
-                <label>Current Price</label>
-                <input type="number" step="0.01" min="0" {...registerInvestment('current_price', { valueAsNumber: true })} />
+                <label htmlFor="holding-current-price">Manual valuation price per unit ({investmentCurrency}, optional)</label>
+                <input id="holding-current-price" type="number" step="0.01" min="0" {...registerInvestment('current_price')} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="holding-valuation-date">Valuation date (UTC)</label>
+                <input id="holding-valuation-date" type="date" max={reportingDate} required={requiresValuationDate}
+                  disabled={!enteredInvestmentPrice} {...registerInvestment('valuation_date')} />
               </div>
               <div className="form-group">
                 <label>Purchase Date *</label>
@@ -2141,37 +2156,12 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['investment-summary'] })}
             />
           ) : investmentSummary && (
-            <div style={{ background: 'white', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-              <h3 style={{ marginTop: 0 }}>Investment Summary</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                <div style={{ background: '#e0f2fe', padding: '1rem', borderRadius: '4px' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Cost</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold' }}>${investmentSummary.total_cost.toFixed(2)}</p>
-                </div>
-                <div style={{ background: '#d1fae5', padding: '1rem', borderRadius: '4px' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Value</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold' }}>${investmentSummary.total_value.toFixed(2)}</p>
-                </div>
-                <div style={{ background: investmentSummary.total_gain_loss >= 0 ? '#d1fae5' : '#fee2e2', padding: '1rem', borderRadius: '4px' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Gain/Loss</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: investmentSummary.total_gain_loss >= 0 ? '#10b981' : '#ef4444' }}>
-                    {investmentSummary.total_gain_loss >= 0 ? '+' : ''}${investmentSummary.total_gain_loss.toFixed(2)}
-                  </p>
-                  <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>
-                    {investmentSummary.return_percentage >= 0 ? '+' : ''}{investmentSummary.return_percentage.toFixed(2)}%
-                  </p>
-                </div>
-                <div style={{ background: '#f3f4f6', padding: '1rem', borderRadius: '4px' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Investments</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold' }}>{investmentSummary.total_investments}</p>
-                </div>
-              </div>
-            </div>
+            <InvestmentSummary totals={investmentSummary} />
           )}
 
           {/* Filters */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
-            <select value={filterInvestmentType} onChange={(e) => setFilterInvestmentType(e.target.value as any)} style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}>
+            <select aria-label="Filter investment type" value={filterInvestmentType} onChange={(e) => setFilterInvestmentType(e.target.value as typeof filterInvestmentType)} style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}>
               <option value="all">All Types</option>
               <option value="stock">Stock</option>
               <option value="bond">Bond</option>
@@ -2196,60 +2186,8 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['investments'] })}
             />
           ) : investments && investments.length > 0 ? (
-            <div className="investments-list">
-              {investments.map((investment) => {
-                const cost = parseFloat(investment.quantity) * parseFloat(investment.purchase_price);
-                const currentPrice = investment.current_price ? parseFloat(investment.current_price) : parseFloat(investment.purchase_price);
-                const value = parseFloat(investment.quantity) * currentPrice;
-                const gainLoss = value - cost;
-                const gainLossPercent = cost > 0 ? (gainLoss / cost) * 100 : 0;
-                return (
-                  <div key={investment.id} className="investment-card">
-                    <div className="investment-header">
-                      <div>
-                        <h3>{investment.name}</h3>
-                        <span style={{ fontSize: '0.875rem', color: '#666', textTransform: 'capitalize' }}>
-                          {investment.type.replace('_', ' ')} {investment.symbol && `• ${investment.symbol}`}
-                        </span>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <p style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>
-                          ${value.toFixed(2)}
-                        </p>
-                        <span style={{ fontSize: '0.875rem', color: gainLoss >= 0 ? '#10b981' : '#ef4444' }}>
-                          {gainLoss >= 0 ? '+' : ''}${gainLoss.toFixed(2)} ({gainLossPercent >= 0 ? '+' : ''}{gainLossPercent.toFixed(2)}%)
-                        </span>
-                      </div>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', marginTop: '0.75rem', fontSize: '0.875rem', color: '#666' }}>
-                      <div>
-                        <strong>Quantity:</strong> {parseFloat(investment.quantity).toFixed(4)}
-                      </div>
-                      <div>
-                        <strong>Purchase Price:</strong> ${parseFloat(investment.purchase_price).toFixed(2)}
-                      </div>
-                      <div>
-                        <strong>Current Price:</strong> ${currentPrice.toFixed(2)}
-                      </div>
-                      <div>
-                        <strong>Purchase Date:</strong> {new Date(investment.purchase_date).toLocaleDateString()}
-                      </div>
-                    </div>
-                    {investment.notes && (
-                      <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{investment.notes}</p>
-                    )}
-                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      <button onClick={() => handleEditInvestment(investment)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
-                        Edit
-                      </button>
-                      <button onClick={() => { if (confirm('Are you sure?')) deleteInvestmentMutation.mutate(investment.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <InvestmentHoldings investments={investments} onEdit={handleEditInvestment}
+              onDelete={id => { if (confirm('Are you sure you want to delete this holding?')) deleteInvestmentMutation.mutate(id); }} />
           ) : (
             <EmptyState
               icon="📈"

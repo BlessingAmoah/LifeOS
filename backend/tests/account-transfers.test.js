@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
-test('finance preserves transaction, budget, savings allocation, and credit card rules', { skip: !socket }, async (t) => {
+test('finance preserves transaction, budget, allocation, credit card, and investment rules', { skip: !socket }, async (t) => {
   assert.ok(socket.startsWith('/'), 'Use a disposable local PostgreSQL socket');
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-05T12:00:00Z') });
   process.env.JWT_SECRET = 'test-only-secret';
@@ -27,6 +27,7 @@ test('finance preserves transaction, budget, savings allocation, and credit card
       AS $$ BEGIN NEW.updated_at = CURRENT_TIMESTAMP; RETURN NEW; END; $$;
   `);
   await migrate('015_add_financial_module.sql');
+  await migrate('017_add_investments_networth.sql');
   await migrate('018_add_financial_enhancements.sql');
   await migrate('032_add_financial_accounts.sql');
   const [user, other, checking, savings, card, cedi, otherAccount, legacy] = Array.from({ length: 8 }, () => randomUUID());
@@ -305,4 +306,138 @@ test('finance preserves transaction, budget, savings allocation, and credit card
   const changed = await (await call(path)).json();
   assert.deepEqual([changed.account.credit_limit, changed.account.credit_utilization, changed.account.autopay_enabled,
     changed.account.card_details_updated_at, changed.balance_history.length], [null, null, null, null, 2]);
+
+  const [broker, otherBroker, legacyHolding] = Array.from({ length: 3 }, () => randomUUID());
+  await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency) VALUES
+    ($1, $2, 'Manual brokerage', 'investment', 'GHS'), ($3, $4, 'Private brokerage', 'investment', 'GHS')`,
+  [broker, user, otherBroker, other]);
+  await pg.query(`INSERT INTO investments (id, user_id, name, type, quantity, purchase_price, current_price, purchase_date)
+    VALUES ($1, $2, 'Legacy holding', 'stock', 10, 40, 45, '2026-01-01')`, [legacyHolding, user]);
+  await pg.query(`INSERT INTO net_worth_snapshots (user_id, snapshot_date, total_assets, net_worth)
+    VALUES ($1, '2026-11-01', 723, 723)`, [user]);
+  await migrate('039_link_investment_holdings.sql');
+  await migrate('040_add_us_market_prices.sql');
+  const listedLegacy = (await (await call('/investments')).json())[0];
+  assert.deepEqual([listedLegacy.currency, listedLegacy.financial_account_id, listedLegacy.current_price,
+    listedLegacy.valuation_date, listedLegacy.market_value], ['USD', null, '45.00', null, null]);
+  assert.equal((await call(`/investments/${legacyHolding}`, 'PUT', { notes: 'Keep undated historical price' })).status, 200);
+  assert.equal((await call(`/investments/${legacyHolding}`, 'PUT', { financial_account_id: broker })).status, 400);
+
+  const holdingInput = {
+    name: 'Cedi ETF', type: 'etf', quantity: '10', purchase_date: '2026-01-01', purchase_price: null,
+    current_price: '50', valuation_date: '2026-08-03', financial_account_id: broker,
+  };
+  for (const invalid of [
+    { valuation_date: null }, { valuation_date: '2026-11-06' }, { current_price: null },
+    { financial_account_id: otherBroker }, { financial_account_id: cedi }, { quantity: '1.00001' },
+  ]) {
+    assert.equal((await call('/investments', 'POST', { ...holdingInput, ...invalid })).status, 400);
+  }
+  const createHolding = await call('/investments', 'POST', holdingInput);
+  const savedHolding = await createHolding.json();
+  assert.equal(createHolding.status, 201, JSON.stringify(savedHolding));
+  const holdingPath = `/investments/${savedHolding.id}`;
+  const readHolding = async () => (await (await call(holdingPath)).json());
+  const holding = await readHolding();
+  assert.deepEqual([holding.account_name, holding.currency, holding.market_value, holding.cost_basis, holding.gain_loss,
+    holding.valuation_date, holding.valuation_stale], ['Manual brokerage', 'GHS', '500.00', null, null, '2026-08-03', true]);
+  assert.equal((await call(holdingPath, 'PUT', { current_price: 55 })).status, 400);
+  assert.equal((await call(holdingPath, 'GET', null, other)).status, 404);
+  assert.equal((await call(holdingPath, 'PUT', { financial_account_id: null }, other)).status, 404);
+  assert.equal((await call(`/financial-accounts/${broker}`, 'PUT', { name: 'Manual brokerage', account_type: 'cash' })).status, 409);
+
+  const totals = await (await call('/investments/summary')).json();
+  assert.deepEqual(totals.map(row => [row.currency, row.market_value, row.cost_basis, row.gain_loss, row.missing_valuations,
+    row.missing_cost_basis, row.stale_valuations]), [
+    ['GHS', '500.00', null, null, 0, 1, 1],
+    ['USD', null, '400.00', null, 1, 0, 0],
+  ]);
+  assert.equal((await call(`/financial-accounts/${broker}`, 'PATCH', { is_archived: true })).status, 200);
+  assert.equal((await call('/investments', 'POST', holdingInput)).status, 400);
+  assert.equal((await call(holdingPath, 'PUT', { financial_account_id: broker, purchase_price: '40', current_price: 0,
+    valuation_date: '2026-11-05' })).status, 200);
+  assert.equal((await readHolding()).market_value, '0.00');
+  assert.equal((await readHolding()).account_archived, true);
+  assert.equal((await call(holdingPath, 'PUT', { financial_account_id: null, current_price: null })).status, 200);
+  const unlinked = await readHolding();
+  assert.deepEqual([unlinked.financial_account_id, unlinked.currency, unlinked.valuation_date, unlinked.market_value], [null, 'GHS', null, null]);
+  assert.equal((await (await call('/net-worth/latest')).json()).net_worth, '723.00');
+
+  const { marketRefreshWindow, syncUsMarketPrices } = require('../dist/jobs/usMarketPrices');
+  assert.equal(marketRefreshWindow(new Date('2026-07-14T00:01:00Z')).candidates[0], '2026-07-13');
+  assert.equal(marketRefreshWindow(new Date('2026-11-28T00:50:00Z')).candidates[0], '2026-11-26');
+  assert.equal(marketRefreshWindow(new Date('2026-11-28T17:00:00Z')).candidates[0], '2026-11-27');
+
+  const previousMarketKey = process.env.MASSIVE_API_KEY;
+  const previousAppSetting = process.env.APPSETTING_MASSIVE_API_KEY;
+  delete process.env.MASSIVE_API_KEY;
+  delete process.env.APPSETTING_MASSIVE_API_KEY;
+  t.after(() => {
+    if (previousMarketKey === undefined) delete process.env.MASSIVE_API_KEY;
+    else process.env.MASSIVE_API_KEY = previousMarketKey;
+    if (previousAppSetting === undefined) delete process.env.APPSETTING_MASSIVE_API_KEY;
+    else process.env.APPSETTING_MASSIVE_API_KEY = previousAppSetting;
+  });
+  const automatic = { name: 'U.S. ETF', type: 'etf', symbol: ' voo ', quantity: '10', purchase_date: '2026-01-01',
+    current_price: '43', valuation_date: '2026-11-05', automatic_pricing: true };
+  assert.equal((await call('/investments', 'POST', automatic)).status, 503);
+  process.env.MASSIVE_API_KEY = 'test-market-key';
+  for (const invalid of [{ type: 'crypto' }, { symbol: '^SPX' }, { financial_account_id: broker }, { automatic_pricing: 'true' }]) {
+    assert.equal((await call('/investments', 'POST', { ...automatic, ...invalid })).status, 400);
+  }
+  const enable = async input => {
+    const response = await call('/investments', 'POST', input);
+    const result = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(result));
+    return result;
+  };
+  const tracked = await enable(automatic);
+  assert.equal(tracked.symbol, 'VOO');
+  await enable({ ...automatic, quantity: '2', current_price: null, valuation_date: null });
+  await enable({ ...automatic, symbol: 'MISS', quantity: '1', current_price: '80' });
+  const trackedPath = `/investments/${tracked.id}`;
+  const trackedHolding = async () => (await (await call(trackedPath)).json());
+  const beforeQuotes = await trackedHolding();
+  assert.deepEqual([beforeQuotes.automatic_price, beforeQuotes.market_value], [null, '430.00']);
+
+  const fxFetch = globalThis.fetch;
+  const marketRequests = [];
+  let fridayUnavailable = true;
+  t.mock.method(globalThis, 'fetch', (input, options) => {
+    if (typeof input !== 'string' || !input.startsWith('https://api.massive.com/')) return fxFetch(input, options);
+    const url = new URL(input);
+    assert.equal(options.headers.Authorization, 'Bearer test-market-key');
+    assert.equal(url.searchParams.has('apiKey'), false);
+    if (url.pathname === '/v1/marketstatus/upcoming') return Promise.resolve(Response.json([
+      { exchange: 'NYSE', date: '2026-11-26', status: 'closed' },
+      { exchange: 'NASDAQ', date: '2026-11-26', status: 'closed' },
+      { exchange: 'NYSE', date: '2026-11-27', status: 'early-close' },
+    ]));
+    assert.equal(url.searchParams.get('adjusted'), 'false');
+    const date = url.pathname.split('/').at(-1);
+    marketRequests.push(date);
+    if (date === '2026-11-27' && fridayUnavailable) return Promise.resolve(new Response(null, { status: 503 }));
+    return Promise.resolve(Response.json({ status: 'OK', results: [{ T: 'VOO', c: date === '2026-11-27' ? 500 : 490 }] }));
+  });
+  const wednesdayRun = new Date('2026-11-26T01:10:00Z');
+  await Promise.all([syncUsMarketPrices(wednesdayRun), syncUsMarketPrices(wednesdayRun)]);
+  assert.equal(marketRequests.filter(date => date === '2026-11-25').length, 1);
+  assert.equal((await trackedHolding()).market_value, '4900.00');
+  await syncUsMarketPrices(new Date('2026-11-28T01:10:00Z'));
+  const staleMarket = await trackedHolding();
+  assert.deepEqual([staleMarket.automatic_price_date, staleMarket.automatic_price_stale], ['2026-11-25', true]);
+  fridayUnavailable = false;
+  await syncUsMarketPrices(new Date('2026-11-28T01:41:00Z'));
+  await syncUsMarketPrices(new Date('2026-11-28T17:00:00Z'));
+  t.mock.timers.setTime(Date.parse('2026-11-28T17:00:00Z'));
+  const weekend = await trackedHolding();
+  assert.deepEqual([weekend.automatic_price_date, weekend.automatic_price_stale, weekend.market_value, weekend.current_price],
+    ['2026-11-27', false, '5000.00', '43.00']);
+  assert.equal(marketRequests.includes('2026-11-26'), false);
+  assert.equal(marketRequests.includes('2026-11-28'), false);
+  const automatedTotals = (await (await call('/investments/summary')).json()).find(total => total.currency === 'USD');
+  assert.deepEqual([automatedTotals.market_value, automatedTotals.manual_fallbacks], ['6080.00', 1]);
+  assert.equal((await call(trackedPath, 'PUT', { automatic_pricing: false })).status, 200);
+  const disabled = await trackedHolding();
+  assert.deepEqual([disabled.automatic_price, disabled.market_value, disabled.valuation_date], [null, '430.00', '2026-11-05']);
 });

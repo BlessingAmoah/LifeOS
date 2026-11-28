@@ -156,6 +156,10 @@ router.put('/:id', [
     if (!result.rows.length) return res.status(404).json({ error: 'Active account not found' });
     res.json(result.rows[0]);
   } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23503' &&
+        'constraint' in error && error.constraint === 'investments_account_fk') {
+      return res.status(409).json({ error: 'Unlink this account’s investment holdings before changing its type' });
+    }
     console.error('Update financial account error:', error);
     res.status(500).json({ error: 'Failed to update account' });
   }

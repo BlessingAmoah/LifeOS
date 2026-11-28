@@ -102,6 +102,36 @@ Apple Savings is listed as an Apple Card savings
 product, with form guidance to distinguish its balance from the Apple Card amount
 owed. Apple Pay is excluded because it is a payment wallet, not a separate account.
 
+### Manual investment holdings
+
+After `039_link_investment_holdings.sql`, Finance -> Investments can group a
+holding under an investment account already entered in Finance -> Accounts.
+This is a manual LifeOS link, not a brokerage connection, and requires no Plaid
+or live market data. A linked holding uses the account currency. New unlinked
+holdings default to USD; unlinking an existing holding retains its currency.
+Archiving preserves links, but archived accounts cannot receive new links.
+
+Enter an optional per-unit purchase price for cost basis and a manual valuation
+price with its UTC date. The summary keeps currencies separate and flags missing
+or stale valuations (older than 30 days). Legacy undated prices are retained, but
+do not count as market value until dated. Purchase price is never substituted for
+current value, and gain/loss is unavailable when either valuation or cost basis
+is missing. Account balances and historical net-worth snapshots do not change.
+
+After `040_add_us_market_prices.sql`, enable **Automatic daily price** on USD
+holdings of U.S.-listed stocks and ETFs. Set `MASSIVE_API_KEY` on the backend
+only. Verify your Massive plan allows the intended use before sharing market
+prices with other users. This is separate from Open Exchange Rates; it does not
+connect to a brokerage or update shares, cost basis, or split quantities.
+
+The backend checks at startup and every 30 minutes. It starts requesting a
+weekday's unadjusted closing prices at 8 p.m. New York time and can catch up
+within the past seven days. It uses Massive's market calendar for exchange
+closures and retains the actual trading date on weekends. Quotes are stored
+separately from manual valuations; stale quotes and manual fallbacks are labeled.
+On Azure App Service, enable **Always On** before expecting updates without
+traffic. No market data is fetched when nobody has enabled automatic pricing.
+
 ### Account-linked transactions and transfers
 
 Finance -> Transactions can link income and expenses to a manual account, or

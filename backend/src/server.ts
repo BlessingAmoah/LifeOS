@@ -3,6 +3,7 @@ import { config } from './config/env';
 import { testConnection } from './config/db';
 import { startCleanupJob } from './jobs/cleanupUnverifiedUsers';
 import { startNotificationsJob } from './jobs/notificationsScheduler';
+import { startUsMarketPricesJob } from './jobs/usMarketPrices';
 
 // Azure App Service uses process.env.PORT, fallback to config.port for local
 const PORT = Number(process.env.PORT) || Number(config.port) || 8080;
@@ -53,6 +54,7 @@ const startServer = async () => {
       
       // Start notifications job for habit streaks, deadlines, etc.
       startNotificationsJob();
+      startUsMarketPricesJob();
     } else {
       console.warn('⚠️  DATABASE_URL not configured - database operations will fail');
     }
