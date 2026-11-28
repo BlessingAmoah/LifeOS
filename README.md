@@ -235,6 +235,12 @@ Ambiguous merchants are left uncategorized. Edit any valid row's category before
 blank to keep it uncategorized. Possible transfers and repayments are flagged
 for review and excluded from bulk selection. If you select one manually, it
 will still be imported as income or an expense, not as a linked transfer.
+For explicit transfer descriptions in CSV or PDF previews, LifeOS can show a
+single possible match from another active account you own in the same currency:
+a recorded transfer or an opposite transfer-like entry with the same amount
+within three calendar days. Ambiguous matches are not suggested. If the
+transfer is already recorded, leave the statement row unselected. Previewing
+and skipping do not link, create, or change any other transactions.
 Confirm the selection to save all selected rows together.
 Import does not infer transfers, change balances, or store the raw upload.
 

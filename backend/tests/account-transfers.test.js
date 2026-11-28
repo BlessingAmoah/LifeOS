@@ -902,10 +902,11 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.match((await missingUndo.json()).error, /missing/);
   assert.deepEqual(await batchRows(blockedBatch.id), [unmodified]);
 
-  await pg.query(`ALTER TABLE statement_import_batches ADD CHECK (undone_at IS NULL) NOT VALID`);
+  await pg.query(`ALTER TABLE statement_import_batches ADD CONSTRAINT test_block_undo CHECK (undone_at IS NULL) NOT VALID`);
   assert.equal((await undo(retryBatch.id)).status, 500);
   assert.equal((await batchRows(retryBatch.id)).length, 1);
   assert.equal((await (await pdfRequest(pdf, dateOptions)).json()).existingBatchId, retryBatch.id);
+  await pg.query(`ALTER TABLE statement_import_batches DROP CONSTRAINT test_block_undo`);
   assert.equal((await pdfRequest(sectioned, {}, [4], checking, false, [[2, 'Not selected']])).status, 400);
   const sectionedImport = await pdfRequest(sectioned, {}, [4], checking, true, [[4, 'Household Bills']]);
   assert.equal(sectionedImport.status, 201);
@@ -945,4 +946,49 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual([usd(estimated).net, usd(estimated).estimated], ['270.00', 2]);
   assert.equal((await pg.query(`SELECT balance FROM financial_account_balances
     WHERE account_id=$1 AND balance_as_of='2026-10-01'`, [otherAccount])).rows[0].balance, '100.00');
+
+  const outgoingStatement = 'Date,Memo,Debit,Credit,Group\n18/11/2026,Transfer To Savings,10,,\n' +
+    '19/11/2026,Transfer To Savings,10,,\n18/11/2026,Transfer From Savings,,10,\n' +
+    '18/11/2026,ACH Withdrawal AFFIRM.COM PAYME,10,,\n20/11/2026,Groceries,2,,';
+  const outgoingPreview = await preview(otherAccount, outgoingStatement, split, other);
+  const outgoing = await outgoingPreview.json();
+  assert.equal(outgoingPreview.status, 200, JSON.stringify(outgoing));
+  assert.match(outgoing.rows[0].warning, /Possible transfer/);
+  assert.deepEqual(outgoing.rows.map(row => row.transferMatch ?? null), [
+    { account_name: 'Other savings', date: '2026-11-15', amount: '10.00', kind: 'recorded_transfer' },
+    null, null, null, null,
+  ]);
+  const incomingStatement = 'Date,Memo,Debit,Credit,Group\n12/11/2026,Transfer From Checking,,10,';
+  const incoming = await (await preview(otherSavings, incomingStatement, split, other)).json();
+  assert.deepEqual(incoming.rows[0].transferMatch,
+    { account_name: 'Other account', date: '2026-11-15', amount: '10.00', kind: 'recorded_transfer' });
+  const repeated = outgoingStatement.replace('19/11/2026', '17/11/2026');
+  const repeatedPreview = await (await preview(otherAccount, repeated, split, other)).json();
+  assert.ok(repeatedPreview.rows.every(row => !row.transferMatch));
+  const unrelated = await (await preview(checking, outgoingStatement, split)).json();
+  assert.ok(unrelated.rows.every(row => !row.transferMatch));
+
+  const skipTransfer = await confirmImport(outgoingStatement, [6], otherAccount, other);
+  const skipped = await skipTransfer.json();
+  assert.equal(skipTransfer.status, 201, JSON.stringify(skipped));
+  assert.equal(skipped.rows[0].status, 'skipped');
+  const withOtherRow = await readLive(other);
+  assert.equal(withOtherRow.lines.find(line => line.id === otherAccount).value, '53.00');
+  assert.equal((await undo(skipped.id, other)).status, 200);
+  assert.deepEqual(await readLive(other), estimated);
+  assert.equal((await (await preview(otherAccount, outgoingStatement, split, other)).json()).rows[0].transferMatch.kind, 'recorded_transfer');
+
+  await pg.query(`INSERT INTO transactions (user_id, type, amount, category, description, transaction_date, financial_account_id, currency)
+    VALUES ($1, 'income', 15, 'Uncategorized', 'Transfer From Checking', '2026-11-15', $2, 'USD'),
+           ($1, 'income', 15, 'Uncategorized', 'Transfer From Checking', '2026-11-15', $3, 'GHS'),
+           ($1, 'income', 15, 'Salary', 'Salary', '2026-11-15', $2, 'USD')`, [other, otherSavings, otherCash]);
+  const oppositeStatement = 'Date,Memo,Debit,Credit,Group\n15/11/2026,Transfer To Savings,15,,';
+  const opposite = await (await preview(otherAccount, oppositeStatement, split, other)).json();
+  assert.deepEqual(opposite.rows[0].transferMatch,
+    { account_name: 'Other savings', date: '2026-11-15', amount: '15.00', kind: 'opposite_entry' });
+  await pg.query(`INSERT INTO transactions (user_id, type, amount, category, description, transaction_date, financial_account_id, currency)
+    VALUES ($1, 'income', 15, 'Uncategorized', 'Transfer From Checking', '2026-11-16', $2, 'USD')`, [other, otherSavings]);
+  const ambiguous = await (await preview(otherAccount, oppositeStatement, split, other)).json();
+  assert.equal(ambiguous.rows[0].transferMatch, undefined);
+  assert.match(ambiguous.rows[0].warning, /Possible transfer/);
 });

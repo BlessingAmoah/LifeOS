@@ -14,6 +14,7 @@ import { readPdfStatement } from '../utils/pdfStatement';
 import { candidateLimit, fuzzyStatementRows, maxDescriptionLength } from '../utils/statementSimilarity';
 import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { suggestStatementCategory } from '../utils/statementCategories';
+import { findStatementTransferMatches, isExplicitStatementTransfer } from '../utils/statementTransfers';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -57,15 +58,15 @@ const parseMappedStatement = (statement: StatementDocument, mapping: string, cur
   validateStatementCurrency(statement, currency);
   const dateFormat = !statement.pdfLayout ? undefined : statement.pdfLayout === 'activity-with-balance' ? 'MM/DD/YYYY' : 'YYYY-MM-DD';
   const result = normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length, pdf, dateFormat), currency);
-  if (pdf) {
-    for (const row of result.rows) {
-      const transaction = row.transaction;
-      if (!transaction) continue;
-      const { description, type } = transaction;
-      if (/\btransfer (?:from|to)\b|^ach deposit from one finance\b|^ach withdrawal .*\b(?:payment|moneyline|affirm\.com)\b/i.test(description)) {
-        row.warning ??= 'Possible transfer or repayment. Leave it unselected if you plan to record it separately.';
-      }
-      if (row.warning || transaction.category) continue;
+  for (const row of result.rows) {
+    const transaction = row.transaction;
+    if (!transaction) continue;
+    const { description, type } = transaction;
+    if (isExplicitStatementTransfer(description) ||
+      /^(?:ach deposit from one finance\b|ach withdrawal .*\b(?:payment|moneyline|affirm\.com)\b)/i.test(description)) {
+      row.warning ??= 'Possible transfer or repayment. Leave it unselected if you plan to record it separately.';
+    }
+    if (pdf && !row.warning && !transaction.category) {
       transaction.category = suggestStatementCategory(description, type);
     }
   }
@@ -149,16 +150,22 @@ router.post('/account-preview', authenticate, uploadStatement,
         : { account, columns: statement.columns });
     }
     const result = parseMappedStatement(statement, mapping, account.currency, pdf);
-    const [similar, existing] = await Promise.all([
+    const transferCandidates = result.rows.flatMap(({ line, transaction }) =>
+      transaction && isExplicitStatementTransfer(transaction.description)
+        ? [{ line, date: transaction.date, type: transaction.type, amount: transaction.amount }] : []);
+    const [similar, existing, transferMatches] = await Promise.all([
       findSimilarRows(result, account, req.userId, fuzzy === 'true'),
       pool.query<{ id: string }>(`SELECT id FROM statement_import_batches
         WHERE user_id=$1 AND account_id=$2 AND file_sha256=$3`, [req.userId, account.id, fileHash(req.file.buffer)]),
+      findStatementTransferMatches(req.userId, account, transferCandidates),
     ]);
     res.json({ account, ...result, existingBatchId: existing.rows[0]?.id ?? null,
       rows: result.rows.map(row => {
         const exact = similar.exact.has(row.line);
         const near = similar.descriptions.has(row.line);
-        return { ...row, similar: exact || near, ...(!exact && near ? { similarDescription: true } : {}) };
+        const transferMatch = transferMatches.get(row.line);
+        return { ...row, similar: exact || near, ...(!exact && near ? { similarDescription: true } : {}),
+          ...(transferMatch ? { transferMatch } : {}) };
       }) });
   } catch (error) {
     if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });

@@ -17,6 +17,7 @@ type Row = StatementSource & {
   similar: boolean;
   similarDescription?: boolean;
   warning?: string;
+  transferMatch?: { account_name: string; date: string; amount: string; kind: 'recorded_transfer' | 'opposite_entry' };
   transaction?: { date: string; amount: string; type: 'income' | 'expense'; description: string; category: string | null };
 };
 type Result = Pick<Header, 'account'> & { rows: Row[]; total: number; valid: number; rejected: number; existingBatchId: string | null };
@@ -257,7 +258,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <table>
           <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
           <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, issues, similar, similarDescription, warning }) => <tr key={line}>
+          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, issues, similar, similarDescription, warning, transferMatch }) => <tr key={line}>
             <th scope="row">{sourceLabel({ line, page })}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
             <td>{transaction ? <input type="text" maxLength={100} placeholder="Uncategorized"
               aria-label={`Category for ${sourceLabel({ line, page })}`}
@@ -281,6 +282,17 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
               </label>}
               {similar && <div>{similarDescription ? 'Possible duplicate — similar description. Review before selecting.' : 'Possible duplicate — review before selecting.'}</div>}
               {warning && <div>{warning}</div>}
+              {transferMatch && <div>
+                <strong>{transferMatch.kind === 'recorded_transfer' ? 'Possible match: recorded transfer' : 'Possible match: opposite entry'}</strong>
+                <div>{transaction.type === 'expense'
+                  ? `From ${result.account.name} to ${transferMatch.account_name}`
+                  : `From ${transferMatch.account_name} to ${result.account.name}`}
+                {' · '}{financeMoney(result.account.currency, transferMatch.amount)}
+                {' · recorded '}<time dateTime={transferMatch.date}>{transferMatch.date}</time></div>
+                {transferMatch.kind === 'recorded_transfer'
+                  ? 'If this is the same transfer, leave this row unselected to skip it.'
+                  : 'Review both entries before importing. LifeOS will not link or change either entry.'}
+              </div>}
               {!similar && !warning && <div>Valid</div>}
             </> : `Rejected: ${issues.join(' ')}`}</td>
           </tr>)}</tbody>
