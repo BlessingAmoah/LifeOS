@@ -8,10 +8,12 @@ import EmptyState from '../components/EmptyState';
 import FinancialAccounts from '../components/FinancialAccounts';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
+import UsdReport from '../components/UsdReport';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { financeErrorMessage, financialCurrencies } from '../utils/finance';
+import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import './Financial.css';
 
 type TransactionType = 'income' | 'expense' | 'transfer';
@@ -213,12 +215,14 @@ const Financial = () => {
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
+  const [showUsd, setShowUsd] = useState(false);
+  const supportsUsd = ['dashboard', 'budgets', 'summary', 'cashflow', 'transactions', 'accounts'].includes(viewMode);
   const reportingMonth = reportingDate.slice(0, 7);
 
   useEffect(() => subscribeToReportingDate(setReportingDate), []);
 
   const invalidateTransactionReports = () => {
-    for (const key of ['transactions', 'transaction-summary', 'financial-dashboard', 'cash-flow', 'budget-summary']) {
+    for (const key of ['transactions', 'transaction-summary', 'financial-dashboard', 'cash-flow', 'budget-summary', 'usd-report']) {
       void queryClient.invalidateQueries({ queryKey: [key] });
     }
   };
@@ -259,6 +263,12 @@ const Financial = () => {
     }).then(res => res.data),
     enabled: viewMode === 'dashboard',
   });
+  const usdTransactions: Transaction[] = viewMode === 'transactions' ? transactions ?? [] :
+    viewMode === 'dashboard' ? dashboardData?.recent_transactions ?? [] : [];
+  const transactionRates = useUsdRates(
+    usdTransactions.filter(t => t.currency && t.currency !== 'USD').map(t => t.transaction_date),
+    showUsd && (viewMode === 'transactions' || viewMode === 'dashboard'), reportingDate
+  );
 
   // Cash flow query
   const { data: cashFlow, isLoading: cashFlowLoading, error: cashFlowError } = useQuery({
@@ -448,6 +458,7 @@ const Financial = () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       queryClient.invalidateQueries({ queryKey: ['budget-summary'] });
       queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['usd-report', 'budgets'] });
       resetBudget();
       setShowBudgetForm(false);
     },
@@ -464,6 +475,7 @@ const Financial = () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       queryClient.invalidateQueries({ queryKey: ['budget-summary'] });
       queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['usd-report', 'budgets'] });
       resetBudget();
       setShowBudgetForm(false);
       setIsEditing(false);
@@ -481,6 +493,7 @@ const Financial = () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       queryClient.invalidateQueries({ queryKey: ['budget-summary'] });
       queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['usd-report', 'budgets'] });
       if (selectedBudget?.id === id) {
         setSelectedBudget(null);
       }
@@ -1073,6 +1086,24 @@ const Financial = () => {
         </div>
       </div>
 
+      {supportsUsd && (
+        <p><label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label></p>
+      )}
+      {showUsd && viewMode === 'dashboard' && <>
+        <UsdReport scope="month" reportingDate={reportingDate} />
+        <UsdReport scope="budgets" reportingDate={reportingDate} />
+      </>}
+      {showUsd && viewMode === 'budgets' && <UsdReport scope="budgets" reportingDate={reportingDate} />}
+      {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} />}
+      {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} />}
+      {showUsd && transactionRates.isError && <ErrorMessage message={financeErrorMessage(transactionRates.error)}
+        onRetry={() => { void transactionRates.refetch(); }} />}
+      {showUsd && transactionRates.data && usdTransactions.length > 0 && (
+        transactionRates.data.providerConfigured
+          ? <button type="button" className="btn-secondary" disabled={transactionRates.isFetching} onClick={() => { void transactionRates.refetch(); }}>Refresh transaction rates</button>
+          : <p role="status">Exchange-rate provider is not configured. Only previously cached rates are available.</p>
+      )}
+
       {/* Financial Dashboard View */}
       {viewMode === 'dashboard' && (
         <>
@@ -1258,7 +1289,7 @@ const Financial = () => {
                           <div>
                             <h3>{transaction.category}</h3>
                             <span style={{ fontSize: '0.875rem', color: '#666' }}>
-                              {new Date(transaction.transaction_date).toLocaleDateString()}
+                              {new Date(transaction.transaction_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
                               {transaction.is_recurring && <span style={{ marginLeft: '0.5rem', color: '#667eea' }}>🔄</span>}
                             </span>
                           </div>
@@ -1274,6 +1305,9 @@ const Financial = () => {
                             </p>
                           </div>
                         </div>
+                        {showUsd && transaction.currency && transaction.currency !== 'USD' && (
+                          <p>{datedUsdEstimate(transactionRates, transaction.amount, transaction.currency, transaction.transaction_date)}</p>
+                        )}
                         {transaction.description && (
                           <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{transaction.description}</p>
                         )}
@@ -1295,7 +1329,7 @@ const Financial = () => {
         </>
       )}
 
-      {viewMode === 'accounts' && <FinancialAccounts />}
+      {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}
       {viewMode === 'insurance' && <InsurancePolicies />}
 
       {/* Cash Flow View */}
@@ -1619,7 +1653,7 @@ const Financial = () => {
                     <div>
                       <h3>{transaction.category}</h3>
                       <span style={{ fontSize: '0.875rem', color: '#666' }}>
-                        {new Date(transaction.transaction_date).toLocaleDateString()}
+                        {new Date(transaction.transaction_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
                       </span>
                     </div>
                     <div style={{ textAlign: 'right' }}>
@@ -1637,6 +1671,9 @@ const Financial = () => {
                       </span>
                     </div>
                   </div>
+                  {showUsd && transaction.currency && transaction.currency !== 'USD' && (
+                    <p>{datedUsdEstimate(transactionRates, transaction.amount, transaction.currency, transaction.transaction_date)}</p>
+                  )}
                   {transaction.description && (
                     <p style={{ marginTop: '0.5rem', color: '#666' }}>{transaction.description}</p>
                   )}

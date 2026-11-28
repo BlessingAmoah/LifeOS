@@ -19,6 +19,7 @@ import savingsGoalsRoutes from './routes/savings-goals';
 import investmentsRoutes from './routes/investments';
 import netWorthRoutes from './routes/net-worth';
 import financialDashboardRoutes from './routes/financial-dashboard';
+import exchangeRatesRoutes from './routes/exchange-rates';
 import transactionsImportRoutes from './routes/transactions-import';
 import spiritualGoalsRoutes from './routes/spiritual-goals';
 import prayerLogsRoutes from './routes/prayer-logs';
@@ -79,6 +80,7 @@ app.get('/', (_req, res) => {
       habits: '/api/habits',
       documents: '/api/documents',
       transactions: '/api/transactions',
+      exchangeRates: '/api/exchange-rates',
       financialAccounts: '/api/financial-accounts',
       insurancePolicies: '/api/insurance-policies',
       savingsGoals: '/api/savings-goals',
@@ -118,6 +120,7 @@ app.get('/api', (_req, res) => {
       documents: '/api/documents',
       health: '/api/health',
       transactions: '/api/transactions',
+      exchangeRates: '/api/exchange-rates',
       financialAccounts: '/api/financial-accounts',
       insurancePolicies: '/api/insurance-policies',
       savingsGoals: '/api/savings-goals',
@@ -143,6 +146,7 @@ app.use('/api/health', healthRoutes);
     app.use('/api/investments', investmentsRoutes);
     app.use('/api/net-worth', netWorthRoutes);
     app.use('/api/financial-dashboard', financialDashboardRoutes);
+    app.use('/api/exchange-rates', exchangeRatesRoutes);
     app.use('/api/transactions-import', transactionsImportRoutes);
     app.use('/api/spiritual-goals', spiritualGoalsRoutes);
     app.use('/api/prayer-logs', prayerLogsRoutes);

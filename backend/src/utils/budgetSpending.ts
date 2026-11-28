@@ -1,6 +1,10 @@
 import pool from '../config/db';
 
 interface BudgetSpendingRow {
+  id: string;
+  category: string;
+  spending_start_date: string;
+  spending_end_date: string;
   budget_amount: string;
   spent: string;
   remaining: string;

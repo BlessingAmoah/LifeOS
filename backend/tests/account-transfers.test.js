@@ -214,4 +214,52 @@ test('finance preserves transaction, budget period, and savings allocation rules
   assert.deepEqual(qDashboard.budgets.find(budget => budget.id === quarterly.id), qSummary[0]);
   assert.equal((await call(`/budgets/${quarterly.id}`, 'PUT', { period: 'monthly' })).status, 200);
   assert.equal((await call(`/budgets/${quarterly.id}`, 'PUT', { period: 'quarterly' })).status, 200);
+
+  await migrate('037_add_historical_usd_rates.sql');
+  await create({ type: 'expense', amount: '120', category: 'Quarterly travel', financial_account_id: cedi, transaction_date: '2026-10-04' });
+  await create({ type: 'expense', amount: '240', category: 'Quarterly travel', financial_account_id: cedi });
+  const usdReport = async scope => {
+    const response = await call(`/exchange-rates/reports?scope=${scope}`);
+    const json = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(json));
+    return json;
+  };
+  await pg.query(`INSERT INTO historical_usd_rates (rate_date, effective_at, units_per_usd, fetched_at)
+    VALUES ('2026-10-04', '2026-10-04T23:59:00Z', '{"USD":1,"GHS":12}', '2026-10-05T00:01:00Z')`);
+  const previousProvider = process.env.OPEN_EXCHANGE_RATES_APP_ID;
+  delete process.env.OPEN_EXCHANGE_RATES_APP_ID;
+  t.after(() => {
+    if (previousProvider === undefined) delete process.env.OPEN_EXCHANGE_RATES_APP_ID;
+    else process.env.OPEN_EXCHANGE_RATES_APP_ID = previousProvider;
+  });
+  const incomplete = (await usdReport('budgets')).budgets.find(budget => budget.id === quarterly.id);
+  assert.equal(incomplete.spent, '50.00');
+  assert.equal(incomplete.remaining, null);
+  assert.equal(incomplete.missing, 1);
+  assert.equal((await usdReport('month')).periods[0].net, null);
+
+  const realFetch = globalThis.fetch;
+  const requestedDates = [];
+  t.mock.method(globalThis, 'fetch', (input, options) => {
+    if (!(input instanceof URL) || input.hostname !== 'openexchangerates.org') return realFetch(input, options);
+    requestedDates.push(input.pathname);
+    assert.deepEqual([...input.searchParams.keys()], ['app_id']);
+    return Promise.resolve(new Response(JSON.stringify({
+      base: 'USD', timestamp: Date.parse('2026-11-05T10:00:00Z') / 1000, rates: { USD: 1, GHS: 24 },
+    })));
+  });
+  process.env.OPEN_EXCHANGE_RATES_APP_ID = 'mock-provider';
+  const lookup = await call('/exchange-rates/lookup', 'POST', { dates: ['2026-10-04', '2026-11-05', '2026-11-06'] });
+  assert.equal(lookup.status, 200);
+  const quote = await lookup.json();
+  assert.deepEqual(quote.rates.map(rate => [rate.date, rate.units_per_usd.GHS]), [['2026-11-05', '24'], ['2026-10-04', '12']]);
+  assert.deepEqual(requestedDates, ['/api/historical/2026-11-05.json']);
+  const converted = (await usdReport('budgets')).budgets.find(budget => budget.id === quarterly.id);
+  assert.deepEqual([converted.start_date, converted.end_date, converted.spent, converted.remaining, converted.missing],
+    ['2026-10-01', '2026-12-31', '60.00', '40.00', 0]);
+  assert.deepEqual([converted.first_rate_date, converted.last_rate_date], ['2026-10-04', '2026-11-05']);
+  assert.equal((await usdReport('month')).periods[0].expense, '283.25');
+  assert.equal(requestedDates.length, 1, 'Cached dates do not call the provider again');
+  assert.equal((await usdReport('cashflow')).periods[0].month, '2027-01');
+  assert.equal((await call('/exchange-rates/lookup', 'POST', { dates: ['2026-02-31'] })).status, 400);
 });

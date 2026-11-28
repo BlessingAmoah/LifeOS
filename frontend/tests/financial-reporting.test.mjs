@@ -157,6 +157,7 @@ test('Net worth distinguishes unavailable values from genuine zero snapshots', a
   const partial = getNetWorthDisplay({
     total_assets: '0.00', total_liabilities: '', net_worth: 'Infinity', snapshot_date: 'invalid',
   });
+
   assert.equal(partial.assets, '$0.00');
   assert.equal(partial.liabilities, 'N/A');
   assert.equal(partial.netWorth, 'N/A');
@@ -171,4 +172,29 @@ test('Net worth distinguishes unavailable values from genuine zero snapshots', a
   assert.equal(zero.netWorth, '$0.00');
   assert.notEqual(zero.date, 'N/A');
   assert.equal(zero.hasUnavailableValues, false);
+});
+
+test('USD estimates preserve decimal precision and withhold incomplete budget remaining amounts', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { usdAmount } = await server.ssrLoadModule('/src/utils/usdEstimates.ts');
+  const { default: UsdReport } = await server.ssrLoadModule('/src/components/UsdReport.tsx');
+  assert.equal(usdAmount('9999999999999999.99', '1'), '9999999999999999.99');
+  assert.equal(usdAmount('-0.01', '2'), '-0.01');
+  assert.equal(usdAmount('100', undefined), null);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  client.setQueryData(['usd-report', 'budgets', '2026-11-28'], {
+    source: 'Open Exchange Rates', provider_configured: true,
+    budgets: [{
+      id: 'travel', category: 'Travel', start_date: '2026-10-01', end_date: '2026-12-31',
+      spent: '60.00', remaining: null, missing: 1, first_rate_date: '2026-11-02', last_rate_date: '2026-11-02',
+    }],
+  });
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(UsdReport, { scope: 'budgets', reportingDate: '2026-11-28' })
+  )).replace(/<!--.*?-->/g, '');
+  assert.match(html, /2026-10-01 through 2026-12-31/);
+  assert.match(html, /Incomplete spending: \$60\.00 counted; remaining N\/A/);
+  assert.match(html, /Rate dates \(UTC\): 2026-11-02/);
 });

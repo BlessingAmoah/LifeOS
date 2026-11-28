@@ -31,7 +31,7 @@ router.get(
 
       const { type, category, account, is_recurring, start_date, end_date, limit = 100, offset = 0 } = req.query;
 
-      let query = 'SELECT * FROM transactions WHERE user_id = $1';
+      let query = "SELECT transactions.*, TO_CHAR(transaction_date, 'YYYY-MM-DD') AS transaction_date FROM transactions WHERE user_id = $1";
       const params: any[] = [req.userId];
       let paramIndex = 2;
 
@@ -71,7 +71,7 @@ router.get(
         paramIndex++;
       }
 
-      query += ` ORDER BY transaction_date DESC, created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      query += ` ORDER BY transactions.transaction_date DESC, created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
       params.push(limit, offset);
 
       const result = await pool.query(query, params);

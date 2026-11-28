@@ -129,6 +129,31 @@ that month to today. The dashboard's separate income and expenses report still
 covers the selected month. Apply `036_add_quarterly_budgets.sql` before deploying
 quarterly budgets; existing budget periods and rows are unchanged.
 
+### Historical USD estimates
+
+Finance has an optional **Show USD estimates** toggle. Transactions and
+account balance observations keep their original amounts and use the rate
+published for their recorded UTC date. Estimated dashboard, summary, cash
+flow and budget totals exclude transfers. Budget estimates use the same
+inclusive calendar spending windows as the USD-only budget cards. Estimates do
+not alter recorded transactions, balances, budgets, or goal allocations.
+
+The backend caches daily USD-base snapshots from
+[Open Exchange Rates](https://docs.openexchangerates.org/reference/historical-json)
+after migration `037_add_historical_usd_rates.sql`. Set the backend-only
+`OPEN_EXCHANGE_RATES_APP_ID` secret before enabling provider lookups. The provider
+receives a date and credential, never personal amounts or account information.
+Review the provider plan's historical access and request limits before release.
+No live provider key is needed for cached rates or ordinary USD-only reports.
+
+Today’s estimate can change until the UTC day closes. A missing rate shows N/A
+for an individual item; report totals are marked incomplete, and estimated net
+or remaining budget is withheld. Today's or another day's rate is never used
+to fill a historical gap. Each report request can fetch a limited batch of new
+dates; refresh to request more. The source and effective date are shown, and
+report totals are rounded once after conversion, so displayed line items can
+differ by a cent when added together.
+
 ### Savings goal allocations
 
 New savings goals can use any supported account currency. Existing goals remain

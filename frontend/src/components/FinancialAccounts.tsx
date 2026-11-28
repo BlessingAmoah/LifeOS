@@ -5,6 +5,8 @@ import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
 import { financialCurrencies as currencies, financeErrorMessage as message } from '../utils/finance';
+import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
+import { getReportingDate } from '../utils/reportingPeriod';
 import './FinancialAccounts.css';
 
 const accountTypes = [
@@ -80,7 +82,9 @@ function balanceStatus(account: Account) {
   return age > 30 ? 'Balance older than 30 days' : 'Dated manual balance';
 }
 
-export default function FinancialAccounts() {
+export default function FinancialAccounts({ showUsd = false, reportingDate = getReportingDate() }: {
+  showUsd?: boolean; reportingDate?: string;
+} = {}) {
   const client = useQueryClient();
   const [includeArchived, setIncludeArchived] = useState(false);
   const [editing, setEditing] = useState<Account | null>(null);
@@ -98,6 +102,10 @@ export default function FinancialAccounts() {
     queryFn: () => api.get(`/financial-accounts/${selectedId}`).then(response => response.data),
     enabled: selectedId !== null,
   });
+  const rates = useUsdRates([
+    ...(accounts.data ?? []).filter(account => account.currency !== 'USD').map(account => account.balance_as_of),
+    ...(detail.data && detail.data.account.currency !== 'USD' ? detail.data.balance_history.map(balance => balance.balance_as_of) : []),
+  ], showUsd, reportingDate);
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['financial-accounts'] });
     void client.invalidateQueries({ queryKey: ['financial-account'] });
@@ -182,6 +190,7 @@ export default function FinancialAccounts() {
                   <p>{accountTypes.find(([value]) => value === account.account_type)?.[1]}</p>
                   <p><strong>{account.account_type === 'credit_card' || account.account_type === 'loan' ? 'Amount owed' : 'Balance'}: {account.balance === null ? 'No recorded balance' : `${account.currency} ${account.balance}`}</strong></p>
                   <p>Manual balance as of <time dateTime={account.balance_as_of ?? undefined}>{account.balance_as_of ?? 'unknown date'}</time></p>
+                  {showUsd && account.currency !== 'USD' && <p>{datedUsdEstimate(rates, account.balance, account.currency, account.balance_as_of)}</p>}
                   {account.balance_recorded_at && <p>Recorded {new Date(account.balance_recorded_at).toLocaleString()}</p>}
                   <p>{balanceStatus(account)}</p>
                   <div className="account-actions">
@@ -210,10 +219,16 @@ export default function FinancialAccounts() {
                   <button className="btn-primary" disabled={record.isPending}>{record.isPending ? 'Recording...' : 'Record Balance'}</button>
                   </fieldset>
                 </form>}
-                <ul>{detail.data.balance_history.map(balance => <li key={balance.id}><time dateTime={balance.balance_as_of}>{balance.balance_as_of}</time>: {detail.data.account.currency} {balance.balance} (recorded {new Date(balance.recorded_at).toLocaleString()})</li>)}</ul>
+                <ul>{detail.data.balance_history.map(balance => <li key={balance.id}><time dateTime={balance.balance_as_of}>{balance.balance_as_of}</time>: {detail.data.account.currency} {balance.balance} (recorded {new Date(balance.recorded_at).toLocaleString()})
+                  {showUsd && detail.data.account.currency !== 'USD' && <p>{datedUsdEstimate(rates, balance.balance, detail.data.account.currency, balance.balance_as_of)}</p>}
+                </li>)}</ul>
               </>}
         </section>
       )}
+      {showUsd && rates.isError && <ErrorMessage message={message(rates.error)} onRetry={() => { void rates.refetch(); }} />}
+      {showUsd && rates.data && (rates.data.providerConfigured
+        ? <button type="button" className="btn-secondary" disabled={rates.isFetching} onClick={() => { void rates.refetch(); }}>Refresh balance rates</button>
+        : <p role="status">Exchange-rate provider is not configured. Only previously cached rates are available.</p>)}
     </section>
   );
 }

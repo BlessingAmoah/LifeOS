@@ -67,9 +67,9 @@ router.get(
 
       // Get recent transactions (last 10)
       const recentTransactionsResult = await pool.query(
-        `SELECT * FROM transactions 
+        `SELECT transactions.*, TO_CHAR(transaction_date, 'YYYY-MM-DD') AS transaction_date FROM transactions
          WHERE user_id = $1 
-         ORDER BY transaction_date DESC, created_at DESC 
+         ORDER BY transactions.transaction_date DESC, created_at DESC
          LIMIT 10`,
         [req.userId]
       );
