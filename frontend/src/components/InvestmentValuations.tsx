@@ -1,3 +1,5 @@
+import { financeMoney as money } from '../utils/finance';
+
 export interface Investment {
   id: string;
   name: string;
@@ -13,6 +15,7 @@ export interface Investment {
   automatic_price: string | null;
   automatic_price_date: string | null;
   automatic_price_stale: boolean;
+  automatic_price_missing: boolean;
   currency: string;
   financial_account_id: string | null;
   account_name: string | null;
@@ -35,23 +38,24 @@ export interface InvestmentTotals {
   manual_fallbacks: number;
 }
 
-const money = (currency: string, value: string | null) => value === null
-  ? 'Not available' : `${currency === 'USD' ? '$' : `${currency} `}${value}`;
-
 export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
   if (!totals.length) return null;
-  return <section className="investment-card">
-    <h3>Investment Summary</h3>
-    <p>All holdings, grouped by currency. Uses dated manual prices or automatic U.S. closes; gain/loss is not investment performance.</p>
-    {totals.map(total => <section key={total.currency}>
-      <h4>{total.currency}: {total.total_investments} holdings</h4>
-      <p>{total.missing_valuations ? 'Partial value' : 'Market value'}: {money(total.currency, total.market_value)}
-        {total.missing_valuations > 0 && ` (${total.missing_valuations} without a dated valuation)`}
-        {total.stale_valuations > 0 && ` (${total.stale_valuations} stale valuations)`}
-        {total.manual_fallbacks > 0 && ` (${total.manual_fallbacks} using manual fallback)`}</p>
-      <p>{total.missing_cost_basis ? 'Partial cost basis' : 'Cost basis'}: {money(total.currency, total.cost_basis)}
-        {total.missing_cost_basis > 0 && ` (${total.missing_cost_basis} missing cost basis)`}</p>
-      <p>Unrealized gain/loss: {money(total.currency, total.gain_loss)}</p>
+  return <section className="finance-panel">
+    <h2>Portfolio overview</h2>
+    {totals.map(total => <section key={total.currency} className="finance-currency">
+      <h3>{total.currency} <span className="finance-muted">· {total.total_investments} {total.total_investments === 1 ? 'holding' : 'holdings'}</span></h3>
+      <dl className="finance-metrics">
+        <div><dt>{total.missing_valuations && total.market_value !== null ? 'Known value' : 'Market value'}</dt>
+          <dd>{money(total.currency, total.market_value, 'Awaiting prices')}</dd></div>
+        <div><dt>{total.missing_cost_basis && total.cost_basis !== null ? 'Known amount invested' : 'Amount invested'}</dt>
+          <dd>{money(total.currency, total.cost_basis, 'Not recorded')}</dd></div>
+        <div><dt>Gain / loss</dt><dd>{money(total.currency, total.gain_loss, '—')}</dd></div>
+      </dl>
+      {total.missing_valuations > 0 && <p className="finance-muted">
+        {total.missing_valuations === 1 ? '1 holding is' : `${total.missing_valuations} holdings are`} waiting for a price.
+      </p>}
+      {total.stale_valuations > 0 && <p className="finance-muted">Older prices: {total.stale_valuations}</p>}
+      {total.manual_fallbacks > 0 && <p className="finance-muted">Using saved manual prices: {total.manual_fallbacks}</p>}
     </section>)}
   </section>;
 }
@@ -65,37 +69,43 @@ export function InvestmentHoldings({ investments, onEdit, onDelete }: {
     if (group) group.push(holding);
     else groups.set(holding.financial_account_id, [holding]);
   }
-  return <>{Array.from(groups, ([id, group]) => <section key={id ?? 'unlinked'}>
-    <h3>{id ? `${group[0].account_name} (${group[0].currency})${group[0].account_archived ? ' — archived' : ''}` : 'Unlinked holdings'}</h3>
+  return <>{Array.from(groups, ([id, group]) => <section key={id ?? 'unlinked'} className="finance-holdings">
+    <h3>{id ? `${group[0].account_name} (${group[0].currency})${group[0].account_archived ? ' — archived' : ''}` : 'Holdings without an account'}</h3>
     <div className="investments-list">{group.map(holding => <article className="investment-card" key={holding.id}>
-      <div className="investment-header">
+      <div className="finance-panel-heading">
         <div><h4>{holding.name}</h4>
-          <span>{holding.type.replace('_', ' ')}{holding.symbol ? ` • ${holding.symbol}` : ''}</span></div>
-        <div>
-          <p><strong>Market value:</strong> {money(holding.currency, holding.market_value)}</p>
-          <p>Unrealized gain/loss: {money(holding.currency, holding.gain_loss)}</p>
+          <p className="finance-muted">{[holding.symbol, holding.type.replace('_', ' '), `${holding.quantity.replace(/(?:\.0+|(\.\d*?)0+)$/, '$1')} units`].filter(Boolean).join(' · ')}</p>
+        </div>
+        <div className="finance-value">
+          <small>Market value</small>
+          <strong>{money(holding.currency, holding.market_value, 'Awaiting price')}</strong>
         </div>
       </div>
-      <p>Quantity: {holding.quantity}</p>
-      <p>Cost basis: {money(holding.currency, holding.cost_basis)}</p>
-      {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
-      <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
       {holding.automatic_pricing && holding.automatic_price_date && <p>
-        Automatic close: {money(holding.currency, holding.automatic_price)} on{' '}
-        <time dateTime={holding.automatic_price_date}>{holding.automatic_price_date}</time> (Massive)
-        {holding.automatic_price_stale && ' — stale, newer close unavailable'}
-      </p>}
-      {holding.automatic_pricing && !holding.automatic_price_date && <p>
-        {holding.valuation_date ? 'Automatic close unavailable; using manual fallback.' : 'Waiting for an automatic close.'}
+        <span className="finance-badge">{holding.automatic_price_stale ? 'Older close' : 'Daily close'}</span>{' '}
+        {money(holding.currency, holding.automatic_price)} · <time dateTime={holding.automatic_price_date}>{holding.automatic_price_date}</time> · Massive
       </p>}
       {(!holding.automatic_pricing || !holding.automatic_price_date) && (holding.valuation_date ? <p>Manual price: {money(holding.currency, holding.current_price)} as of{' '}
         <time dateTime={holding.valuation_date}>{holding.valuation_date}</time>
-        {holding.valuation_stale && ' (older than 30 days)'}</p>
-        : <p>{holding.current_price === null ? 'No manual valuation entered' : `Undated price: ${money(holding.currency, holding.current_price)} (not included in market value)`}</p>)}
-      {holding.notes && <p>{holding.notes}</p>}
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <button onClick={() => onEdit(holding)} className="btn-secondary">Edit</button>
-        <button onClick={() => onDelete(holding.id)} className="btn-secondary">Delete</button>
+        {holding.valuation_stale && ' (older than 30 days)'}
+        {holding.automatic_pricing && ' · Used until a daily close is available'}</p>
+        : <p className="finance-muted">{holding.automatic_pricing
+          ? holding.automatic_price_missing ? `No close found for ${holding.symbol}. Check the U.S. ticker.` : 'Checking for the latest U.S. close.'
+          : 'Add a dated price to calculate this holding’s value.'}
+        {holding.current_price !== null && ` Saved price: ${money(holding.currency, holding.current_price)} (add a date to use it).`}</p>)}
+      <div className="finance-card-footer">
+        <details>
+          <summary>Holding details</summary>
+          <p>Amount invested: {money(holding.currency, holding.cost_basis, 'Not recorded')}</p>
+          <p>Gain / loss: {money(holding.currency, holding.gain_loss)}</p>
+          {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
+          <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
+          {holding.notes && <p>{holding.notes}</p>}
+        </details>
+        <div className="finance-actions">
+          <button onClick={() => onEdit(holding)} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
+          <button onClick={() => onDelete(holding.id)} className="btn-secondary" aria-label={`Delete ${holding.name}`}>Delete</button>
+        </div>
       </div>
     </article>)}</div>
   </section>)}</>;

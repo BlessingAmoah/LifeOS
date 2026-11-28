@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { financeErrorMessage } from '../utils/finance';
+import { financeErrorMessage, refreshFinance } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 
@@ -33,7 +33,7 @@ export default function GoalAllocations({ goalId, currency, reportingDate }: {
   const save = useMutation({
     mutationFn: ({ accountId, amount }: { accountId: string; amount: string }) =>
       api.put(`${path}/${accountId}`, { amount }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['goal-allocations'] }),
+    onSuccess: () => refreshFinance(client, 'allocations'),
     onError: () => { void accounts.refetch(); },
   });
   return (

@@ -4,7 +4,10 @@ import type { PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
-import { marketRefreshWindow, massiveKey, usTicker } from '../jobs/usMarketPrices';
+import {
+  effectiveInvestmentPricing as effectivePricing, investmentMarketDate as marketDate,
+  investmentMarketValue as marketValue, staleInvestmentQuote as staleQuote, staleInvestmentValue as stale,
+} from '../utils/investmentPricing';
 
 const router = express.Router();
 const types = ['stock', 'bond', 'mutual_fund', 'etf', 'crypto', 'real_estate', 'other'];
@@ -42,27 +45,14 @@ const validate: RequestHandler = (req, res, next) => {
   next();
 };
 
-const marketValue = 'i.quantity * valuation.price';
 const costBasis = 'i.quantity * i.purchase_price';
 const gainLoss = `(${marketValue}) - (${costBasis})`;
 const dates = `TO_CHAR(i.purchase_date, 'YYYY-MM-DD') AS purchase_date, TO_CHAR(i.valuation_date, 'YYYY-MM-DD') AS valuation_date`;
-const staleQuote = `(q.session_date < market.latest OR q.session_date < $2::date - 7)`;
-const marketDate = () => marketRefreshWindow(new Date()).marketDate;
-const stale = `CASE WHEN q.close IS NOT NULL THEN ${staleQuote}
-  ELSE i.valuation_date < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - 30 END`;
-const effectivePricing = `
-  CROSS JOIN (SELECT MAX(session_date) AS latest FROM us_market_sessions WHERE status <> 'closed') market
-  LEFT JOIN LATERAL (
-    SELECT c.close, c.session_date FROM us_market_closes c
-    WHERE i.automatic_pricing AND c.symbol = i.symbol AND c.close IS NOT NULL
-    ORDER BY c.session_date DESC LIMIT 1
-  ) q ON TRUE
-  CROSS JOIN LATERAL (
-    SELECT COALESCE(q.close, CASE WHEN i.valuation_date IS NOT NULL THEN i.current_price END) AS price
-  ) valuation`;
 const holdings = `SELECT i.*, ${dates}, a.name AS account_name, a.is_archived AS account_archived,
   q.close::text AS automatic_price, TO_CHAR(q.session_date, 'YYYY-MM-DD') AS automatic_price_date,
   (${staleQuote}) IS TRUE AS automatic_price_stale,
+  EXISTS (SELECT 1 FROM us_market_closes WHERE symbol = i.symbol AND session_date = market.latest AND close IS NULL)
+    AS automatic_price_missing,
   ROUND(${marketValue}, 2)::text AS market_value, ROUND(${costBasis}, 2)::text AS cost_basis,
   ROUND(${gainLoss}, 2)::text AS gain_loss, (${stale}) IS TRUE AS valuation_stale
   FROM investments i LEFT JOIN financial_accounts a ON i.financial_account_id = a.id AND i.user_id = a.user_id
@@ -136,8 +126,7 @@ async function save(req: AuthRequest, res: express.Response) {
     };
     const previous = creating ? undefined : (await client.query<{
       financial_account_id: string | null; currency: string; current_price: string | null; valuation_date: string | null;
-      type: string; symbol: string | null; automatic_pricing: boolean;
-    }>(`SELECT financial_account_id, currency, current_price, type, symbol, automatic_pricing, TO_CHAR(valuation_date, 'YYYY-MM-DD') AS valuation_date
+    }>(`SELECT financial_account_id, currency, current_price, TO_CHAR(valuation_date, 'YYYY-MM-DD') AS valuation_date
         FROM investments WHERE id = $1 AND user_id = $2 FOR UPDATE`, [id, req.userId])).rows[0];
     if (!creating && !previous) return await reject(404, 'Investment not found');
 
@@ -150,17 +139,6 @@ async function save(req: AuthRequest, res: express.Response) {
       if (!rows.length) return await reject(400, 'Choose an active investment account you own');
       if (previous && rows[0].currency !== currency) return await reject(400, 'The investment account must use the holding’s existing currency');
       currency = rows[0].currency;
-    }
-
-    if (changes.automatic_pricing ?? previous?.automatic_pricing) {
-      const type = changes.type ?? previous?.type;
-      const enteredSymbol = changes.symbol === undefined ? previous?.symbol : changes.symbol;
-      const symbol = typeof enteredSymbol === 'string' ? enteredSymbol.trim().toUpperCase() : '';
-      if (currency !== 'USD' || (type !== 'stock' && type !== 'etf') || !usTicker.test(symbol)) {
-        return await reject(400, 'Automatic prices require a U.S.-listed stock or ETF ticker and a USD holding');
-      }
-      if (!previous?.automatic_pricing && !massiveKey()) return await reject(503, 'Automatic price provider is not configured');
-      changes.symbol = symbol;
     }
 
     const currentPrice = changes.current_price === undefined ? previous?.current_price ?? null : changes.current_price;

@@ -4,7 +4,7 @@ import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
-import { financialCurrencies as currencies, financeErrorMessage as message } from '../utils/finance';
+import { financialCurrencies as currencies, financeErrorMessage as message, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { getReportingDate } from '../utils/reportingPeriod';
 import './FinancialAccounts.css';
@@ -120,11 +120,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     ...(accounts.data ?? []).filter(account => account.currency !== 'USD').map(account => account.balance_as_of),
     ...(detail.data && detail.data.account.currency !== 'USD' ? detail.data.balance_history.map(balance => balance.balance_as_of) : []),
   ], showUsd, reportingDate);
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: ['financial-accounts'] });
-    void client.invalidateQueries({ queryKey: ['financial-account'] });
-    void client.invalidateQueries({ queryKey: ['goal-allocations'] });
-  };
+  const refresh = () => { void refreshFinance(client, 'accounts'); };
   const save = useMutation({
     mutationFn: () => {
       const metadata = {
@@ -177,7 +173,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         <button className="btn-primary" disabled={save.isPending} onClick={() => openForm(null)}>Add Account</button>
         <label><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} /> Include archived accounts</label>
       </div>
-      <p>Balances are recorded manually. No bank connection or automatic net-worth updates. Currencies are kept separate.</p>
+      <p>Recorded balances feed Live Net Worth. Transactions don’t change these balances; record a new observation when your bank balance changes.</p>
       <p role="status">{notice}</p>
       {status.error && <ErrorMessage message={message(status.error)} />}
       {showForm && (

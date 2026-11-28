@@ -116,11 +116,14 @@ price with its UTC date. The summary keeps currencies separate and flags missing
 or stale valuations (older than 30 days). Legacy undated prices are retained, but
 do not count as market value until dated. Purchase price is never substituted for
 current value, and gain/loss is unavailable when either valuation or cost basis
-is missing. Account balances and historical net-worth snapshots do not change.
+is missing. Editing a holding updates Live Net Worth, not historical snapshots
+or recorded account balances.
 
-After `040_add_us_market_prices.sql`, enable **Automatic daily price** on USD
-holdings of U.S.-listed stocks and ETFs. Set `MASSIVE_API_KEY` on the backend
-only. Verify your Massive plan allows the intended use before sharing market
+Apply `040_add_us_market_prices.sql` and `041_live_net_worth.sql` in order.
+Daily U.S. closing prices are automatic for new and existing USD stocks and
+ETFs with a valid U.S. ticker; no opt-in is needed. A saved dated manual price
+is used until a close is available. Set `MASSIVE_API_KEY` on the backend only.
+Verify your Massive plan allows the intended use before sharing market
 prices with other users. This is separate from Open Exchange Rates; it does not
 connect to a brokerage or update shares, cost basis, or split quantities.
 
@@ -130,7 +133,26 @@ within the past seven days. It uses Massive's market calendar for exchange
 closures and retains the actual trading date on weekends. Quotes are stored
 separately from manual valuations; stale quotes and manual fallbacks are labeled.
 On Azure App Service, enable **Always On** before expecting updates without
-traffic. No market data is fetched when nobody has enabled automatic pricing.
+traffic. No market data is fetched when there are no eligible holdings.
+
+### Live net worth
+
+Finance -> Net Worth combines the latest recorded balances through the current
+UTC date and the current value of holdings, with separate totals for each
+currency. Card and loan amounts owed reduce net worth. Archived accounts and
+their linked holdings aren't counted. Undated prices do not contribute.
+
+An investment account defaults to its recorded total when one exists, or its
+linked holdings otherwise. In **What's counted**, choose holdings only or cash
+plus holdings if the recorded balance represents cash alone. An unlinked holding
+is counted unless a recorded brokerage total in the same currency could already
+cover it. In that case, decide whether to count it separately or exclude it.
+
+Changes to holdings and balances refresh Live Net Worth. Transaction changes
+refresh spending, budgets, and cash flow, but don't rewrite recorded balances.
+Savings allocations aren't counted as separate assets. Once there are no
+missing values or unresolved overlaps, save a live snapshot once per UTC day.
+Saved live snapshots and original manual snapshots remain unchanged by later edits.
 
 ### Account-linked transactions and transfers
 

@@ -135,6 +135,7 @@ router.put('/:id', [
     const result = await pool.query(
       `UPDATE financial_accounts SET name = $3, account_type = $4, institution_name = $5,
          account_suffix = $6, is_stale = $7, updated_at = CURRENT_TIMESTAMP,
+         net_worth_source = CASE WHEN $4::varchar = 'investment' THEN net_worth_source END,
          credit_limit = CASE WHEN $8 THEN $9 ELSE credit_limit END,
          apr = CASE WHEN $8 THEN $10 ELSE apr END,
          statement_balance = CASE WHEN $8 THEN $11 ELSE statement_balance END,

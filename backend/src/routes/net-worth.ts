@@ -2,8 +2,10 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import liveNetWorth from './live-net-worth';
 
 const router = express.Router();
+router.use('/live', liveNetWorth);
 
 // Get all net worth snapshots
 router.get(

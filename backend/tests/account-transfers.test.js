@@ -265,6 +265,13 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call('/exchange-rates/lookup', 'POST', { dates: ['2026-02-31'] })).status, 400);
 
   await migrate('038_add_credit_card_details.sql');
+  const legacyHolding = randomUUID();
+  await pg.query(`INSERT INTO investments (id, user_id, name, type, quantity, purchase_price, current_price, purchase_date)
+    VALUES ($1, $2, 'Legacy holding', 'stock', 10, 40, 45, '2026-01-01')`, [legacyHolding, user]);
+  await migrate('039_link_investment_holdings.sql');
+  await migrate('040_add_us_market_prices.sql');
+  await pg.query('UPDATE investments SET symbol = $1 WHERE id = $2', [' voo ', legacyHolding]);
+  await migrate('041_live_net_worth.sql');
   const legacyCard = (await (await call(`/financial-accounts/${card}`)).json()).account;
   assert.equal(legacyCard.credit_utilization, null);
   assert.equal(legacyCard.card_details_updated_at, null);
@@ -307,19 +314,17 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual([changed.account.credit_limit, changed.account.credit_utilization, changed.account.autopay_enabled,
     changed.account.card_details_updated_at, changed.balance_history.length], [null, null, null, null, 2]);
 
-  const [broker, otherBroker, legacyHolding] = Array.from({ length: 3 }, () => randomUUID());
+  const [broker, otherBroker] = [randomUUID(), randomUUID()];
   await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency) VALUES
     ($1, $2, 'Manual brokerage', 'investment', 'GHS'), ($3, $4, 'Private brokerage', 'investment', 'GHS')`,
   [broker, user, otherBroker, other]);
-  await pg.query(`INSERT INTO investments (id, user_id, name, type, quantity, purchase_price, current_price, purchase_date)
-    VALUES ($1, $2, 'Legacy holding', 'stock', 10, 40, 45, '2026-01-01')`, [legacyHolding, user]);
   await pg.query(`INSERT INTO net_worth_snapshots (user_id, snapshot_date, total_assets, net_worth)
     VALUES ($1, '2026-11-01', 723, 723)`, [user]);
-  await migrate('039_link_investment_holdings.sql');
-  await migrate('040_add_us_market_prices.sql');
   const listedLegacy = (await (await call('/investments')).json())[0];
   assert.deepEqual([listedLegacy.currency, listedLegacy.financial_account_id, listedLegacy.current_price,
     listedLegacy.valuation_date, listedLegacy.market_value], ['USD', null, '45.00', null, null]);
+  assert.deepEqual([listedLegacy.symbol, listedLegacy.automatic_pricing], ['VOO', true]);
+  assert.equal((await call(`/investments/${legacyHolding}`, 'PUT', { symbol: null })).status, 200);
   assert.equal((await call(`/investments/${legacyHolding}`, 'PUT', { notes: 'Keep undated historical price' })).status, 200);
   assert.equal((await call(`/investments/${legacyHolding}`, 'PUT', { financial_account_id: broker })).status, 400);
 
@@ -379,12 +384,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     else process.env.APPSETTING_MASSIVE_API_KEY = previousAppSetting;
   });
   const automatic = { name: 'U.S. ETF', type: 'etf', symbol: ' voo ', quantity: '10', purchase_date: '2026-01-01',
-    current_price: '43', valuation_date: '2026-11-05', automatic_pricing: true };
-  assert.equal((await call('/investments', 'POST', automatic)).status, 503);
-  process.env.MASSIVE_API_KEY = 'test-market-key';
-  for (const invalid of [{ type: 'crypto' }, { symbol: '^SPX' }, { financial_account_id: broker }, { automatic_pricing: 'true' }]) {
-    assert.equal((await call('/investments', 'POST', { ...automatic, ...invalid })).status, 400);
-  }
+    current_price: '43', valuation_date: '2026-11-05' };
+  assert.equal((await call('/investments', 'POST', { ...automatic, automatic_pricing: 'true' })).status, 400);
   const enable = async input => {
     const response = await call('/investments', 'POST', input);
     const result = await response.json();
@@ -392,13 +393,26 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     return result;
   };
   const tracked = await enable(automatic);
-  assert.equal(tracked.symbol, 'VOO');
+  assert.deepEqual([tracked.symbol, tracked.automatic_pricing], ['VOO', true]);
+  const ineligible = await enable({ ...automatic, type: 'crypto', automatic_pricing: true });
+  assert.equal(ineligible.automatic_pricing, false);
+  assert.equal((await call(`/investments/${ineligible.id}`, 'DELETE')).status, 200);
+  process.env.MASSIVE_API_KEY = 'test-market-key';
   await enable({ ...automatic, quantity: '2', current_price: null, valuation_date: null });
   await enable({ ...automatic, symbol: 'MISS', quantity: '1', current_price: '80' });
   const trackedPath = `/investments/${tracked.id}`;
   const trackedHolding = async () => (await (await call(trackedPath)).json());
   const beforeQuotes = await trackedHolding();
   assert.deepEqual([beforeQuotes.automatic_price, beforeQuotes.market_value], [null, '430.00']);
+  const livePath = '/net-worth/live';
+  const readLive = async (owner = user) => {
+    const response = await call(livePath, 'GET', null, owner);
+    const report = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(report));
+    return report;
+  };
+  const usd = report => report.currencies.find(total => total.currency === 'USD');
+  assert.equal((await readLive()).lines.find(line => line.id === tracked.id).value, '430.00');
 
   const fxFetch = globalThis.fetch;
   const marketRequests = [];
@@ -421,9 +435,11 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   });
   const wednesdayRun = new Date('2026-11-26T01:10:00Z');
   await Promise.all([syncUsMarketPrices(wednesdayRun), syncUsMarketPrices(wednesdayRun)]);
+  t.mock.timers.setTime(wednesdayRun.getTime());
   assert.equal(marketRequests.filter(date => date === '2026-11-25').length, 1);
   assert.equal((await trackedHolding()).market_value, '4900.00');
   await syncUsMarketPrices(new Date('2026-11-28T01:10:00Z'));
+  t.mock.timers.setTime(Date.parse('2026-11-28T01:10:00Z'));
   const staleMarket = await trackedHolding();
   assert.deepEqual([staleMarket.automatic_price_date, staleMarket.automatic_price_stale], ['2026-11-25', true]);
   fridayUnavailable = false;
@@ -438,6 +454,53 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const automatedTotals = (await (await call('/investments/summary')).json()).find(total => total.currency === 'USD');
   assert.deepEqual([automatedTotals.market_value, automatedTotals.manual_fallbacks], ['6080.00', 1]);
   assert.equal((await call(trackedPath, 'PUT', { automatic_pricing: false })).status, 200);
-  const disabled = await trackedHolding();
-  assert.deepEqual([disabled.automatic_price, disabled.market_value, disabled.valuation_date], [null, '430.00', '2026-11-05']);
+  const stillAutomatic = await trackedHolding();
+  assert.deepEqual([stillAutomatic.automatic_price, stillAutomatic.market_value, stillAutomatic.valuation_date],
+    [weekend.automatic_price, '5000.00', '2026-11-05']);
+  let live = await readLive();
+  assert.equal(live.as_of, '2026-11-28');
+  assert.deepEqual(live.currencies.map(total => total.currency), ['GHS', 'USD']);
+  assert.equal(live.lines.find(line => line.id === tracked.id).value, '5000.00');
+  assert.equal(live.lines.find(line => line.id === legacyHolding).value, null);
+  assert.equal((await call(`${livePath}/snapshots`, 'POST')).status, 422);
+
+  const usdBroker = randomUUID();
+  await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency) VALUES
+    ($1, $2, 'U.S. brokerage', 'investment', 'USD')`, [usdBroker, user]);
+  await pg.query(`INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
+    VALUES ($1, 5200, '2026-11-28'), ($1, 99999, '2026-12-01'), ($2, 300, '2026-11-28')`, [usdBroker, card]);
+  assert.equal((await call(trackedPath, 'PUT', { financial_account_id: usdBroker })).status, 200);
+  live = await readLive();
+  const brokerage = report => report.lines.find(line => line.id === usdBroker);
+  const trackedLine = report => report.lines.find(line => line.id === tracked.id);
+  assert.deepEqual([brokerage(live).value, trackedLine(live).status, usd(live).liabilities], ['5200.00', 'covered', '300.00']);
+  assert.equal(live.lines.find(line => line.id === legacyHolding).status, 'review');
+  assert.ok(!(await readLive(other)).lines.some(line => line.id === tracked.id || line.id === usdBroker));
+  const sourcePath = `${livePath}/accounts/${usdBroker}`;
+  assert.equal((await call(sourcePath, 'PATCH', { source: 'holdings' }, other)).status, 404);
+  assert.equal((await call(sourcePath, 'PATCH', { source: 'holdings' })).status, 200);
+  assert.equal((await call(`${livePath}/holdings/${legacyHolding}`, 'PATCH', { standalone: false })).status, 200);
+  live = await readLive();
+  assert.deepEqual([brokerage(live).status, trackedLine(live).status], ['covered', 'included']);
+  const holdingsOnly = usd(live).net;
+  assert.equal((await call(sourcePath, 'PATCH', { source: 'cash_and_holdings' })).status, 200);
+  live = await readLive();
+  assert.equal(brokerage(live).source, 'brokerage_cash');
+  assert.equal(Number(usd(live).net) - Number(holdingsOnly), 5200);
+  assert.equal((await call(`/financial-accounts/${usdBroker}`, 'PATCH', { is_archived: true })).status, 200);
+  assert.equal(trackedLine(await readLive()).status, 'archived');
+  assert.equal((await call(`/financial-accounts/${usdBroker}`, 'PATCH', { is_archived: false })).status, 200);
+
+  await pg.query(`INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
+    VALUES ($1, 0, '2026-11-28') ON CONFLICT DO NOTHING`, [cedi]);
+  assert.equal((await call(`${livePath}/holdings/${savedHolding.id}`, 'PATCH', { standalone: false })).status, 200);
+  const snapshot = await call(`${livePath}/snapshots`, 'POST');
+  const savedReport = await snapshot.json();
+  assert.equal(snapshot.status, 201, JSON.stringify(savedReport));
+  assert.equal((await call(`${livePath}/snapshots`, 'POST')).status, 409);
+  assert.equal((await call(sourcePath, 'PATCH', { source: 'holdings' })).status, 200);
+  assert.notEqual(usd((await readLive())).net, usd(savedReport.report).net);
+  assert.deepEqual(await (await call(`${livePath}/snapshots`)).json(), [savedReport]);
+  assert.deepEqual(await (await call(`${livePath}/snapshots`, 'GET', null, other)).json(), []);
+  assert.equal((await (await call('/net-worth/latest')).json()).net_worth, '723.00');
 });

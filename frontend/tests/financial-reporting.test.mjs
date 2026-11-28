@@ -24,12 +24,13 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     }] })
   )).replace(/<!--.*?-->/g, '');
   assert.match(html, /Manual brokerage \(GHS\)/);
-  assert.match(html, /Market value:<\/strong> GHS 500\.00/);
-  assert.match(html, /Unrealized gain\/loss: Not available/);
+  assert.match(html, /Market value<\/small><strong>GHS 500\.00/);
+  assert.match(html, /Gain \/ loss: Not available/);
   assert.match(html, /2026-08-03<\/time> \(older than 30 days\)/);
-  assert.match(html, /Unlinked holdings/);
-  assert.match(html, /Undated price: \$45\.00 \(not included in market value\)/);
-  assert.match(html, /Partial value: GHS 500\.00 \(1 without a dated valuation\)/);
+  assert.match(html, /Holdings without an account/);
+  assert.match(html, /Saved price: \$45\.00 \(add a date to use it\)/);
+  assert.match(html, /Known value<\/dt><dd>GHS 500\.00/);
+  assert.match(html, /1 holding is waiting for a price/);
   const quotes = renderToString(React.createElement(InvestmentHoldings, { investments: [{
     ...holding, id: 'automatic', name: 'VOO', currency: 'USD', financial_account_id: null,
     automatic_pricing: true, automatic_price: '500.00', automatic_price_date: '2026-11-27',
@@ -38,8 +39,43 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     ...holding, id: 'fallback', currency: 'USD', financial_account_id: null, automatic_pricing: true,
     automatic_price_date: null,
   }], onEdit() {}, onDelete() {} })).replace(/<!--.*?-->/g, '');
-  assert.match(quotes, /Automatic close: \$500\.00 on <time dateTime="2026-11-27">2026-11-27<\/time> \(Massive\) — stale/i);
-  assert.match(quotes, /Automatic close unavailable; using manual fallback/);
+  assert.match(quotes, /Older close<\/span> \$500\.00 · <time datetime="2026-11-27">2026-11-27<\/time> · Massive/i);
+  assert.match(quotes, /Used until a daily close is available/);
+});
+
+test('Live net worth distinguishes counted investments from possible overlap and preserves currencies', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: LiveNetWorth } = await server.ssrLoadModule('/src/components/LiveNetWorth.tsx');
+  const { refreshFinance } = await server.ssrLoadModule('/src/utils/finance.ts');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  const date = '2026-11-30';
+  const key = ['live-net-worth', date];
+  const holding = { kind: 'holding', source: 'market_close', currency: 'USD', value: '5200.00',
+    value_date: '2026-11-27', stale: false, unlinked: true, standalone: null };
+  client.setQueryData(key, {
+    as_of: date,
+    currencies: [
+      { currency: 'USD', assets: '5200.00', liabilities: '300.00', net: '4900.00', missing: 0, review: 1, stale: 0 },
+      { currency: 'GHS', assets: '500.00', liabilities: '0.00', net: '500.00', missing: 0, review: 0, stale: 0 },
+    ],
+    lines: [
+      { ...holding, id: 'msft', name: 'Microsoft', status: 'included' },
+      { ...holding, id: 'voo', name: 'Vanguard', status: 'review' },
+    ],
+  });
+  client.setQueryData(['live-net-worth-snapshots'], []);
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(LiveNetWorth, { reportingDate: date }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Known net worth<\/dt><dd>\$4,900\.00/);
+  assert.match(html, /Net worth<\/dt><dd>GHS 500\.00/);
+  assert.match(html, /Microsoft[\s\S]*U\.S\. market close[\s\S]*Counted/);
+  assert.match(html, /Vanguard[\s\S]*Check whether this holding is already in a brokerage balance/);
+  assert.doesNotMatch(html, /Save as snapshot/);
+  await refreshFinance(client, 'holdings');
+  assert.equal(client.getQueryState(key).isInvalidated, true);
+  assert.equal(client.getQueryState(['live-net-worth-snapshots']).isInvalidated, false);
 });
 
 test('Accounts display native-currency card terms and distinguish unavailable utilization from zero', async (t) => {
