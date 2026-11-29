@@ -21,7 +21,7 @@ interface StatementRecord {
 export interface StatementDocument {
   columns: string[];
   records: StatementRecord[];
-  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance';
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'fidelity-cash-activity';
 }
 
 export function readStatement(buffer: Buffer): StatementDocument {

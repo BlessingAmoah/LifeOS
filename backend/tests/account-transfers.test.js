@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 
-function textPdf(pages) {
+function textPdf(pages, width = 612) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
@@ -13,8 +13,8 @@ function textPdf(pages) {
   ];
   pages.forEach((lines, index) => {
     const stream = lines.flatMap((line, row) => line.map(([x, text]) =>
-      `BT /F1 10 Tf 1 0 0 1 ${x} ${720 - row * 18} Tm (${text}) Tj ET`)).join('\n');
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
+      `BT /F1 10 Tf 1 0 0 1 ${x} ${720 - row * 18} Tm (${text.replace(/[\\()]/g, '\\$&')}) Tj ET`)).join('\n');
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,
       `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
   });
   let document = '%PDF-1.4\n';
@@ -812,6 +812,48 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const portfolioResponse = await pdfRequest(portfolioPdf, undefined, undefined, cedi, true);
   assert.equal(portfolioResponse.status, 400);
   assert.match((await portfolioResponse.json()).error, /combined investment report/);
+
+  const fidelityLane = [[32, 'Date'], [68, 'Reference'], [140, 'Transaction Description'], [303, 'Transaction Total']];
+  const fidelityHeader = [...fidelityLane, ...fidelityLane.map(([x, label]) => [x + 360, label])];
+  const fidelityPage = [
+    [[600, 'INVESTMENT REPORT']], [[600, 'July 1 - July 31, 2026']],
+    [[32, 'Activity (continued)'], [600, 'Account AAA-123456']],
+    [[32, 'Other Activity']], fidelityHeader,
+    [[32, '7/1'], [140, 'Trade settlement'], [350, '30.00']],
+    [[32, 'Deposits']], fidelityHeader,
+    [[32, '7/2'], [140, 'Deposit received'], [350, '$15.00'], [392, '7/18'], [500, 'Wire transfer from bank'], [705, '300.00']],
+    [[32, '7/16'], [140, 'Deposit received'], [338, '1,500.00'], [392, 'Total Deposits & EFT In'], [700, '$1,815.00']],
+    [[32, 'Withdrawals']], fidelityHeader,
+    [[32, '7/3'], [140, 'Cash withdrawal'], [345, '-$25.00'], [392, '7/29'], [500, 'Debit American Express'], [700, '-210.00']],
+    [[32, '8/1'], [140, 'Out of period'], [345, '-$25.00'], [392, '7/30'], [500, 'Wrong sign'], [705, '50.00']],
+    [[32, '7/xx'], [140, 'Malformed date'], [345, '-$25.00']],
+    [[32, 'Total Withdrawals & EFT Out'], [345, '-$235.00']],
+    [[32, 'Securities Bought & Sold']], fidelityHeader,
+    [[32, '7/30'], [140, 'Trade settlement'], [350, '30.00']],
+  ];
+  const fidelityPdf = textPdf([fidelityPage], 792);
+  const fidelitySetup = await pdfRequest(fidelityPdf, undefined, undefined, checking);
+  const fidelityMetadata = await fidelitySetup.json();
+  assert.equal(fidelitySetup.status, 200, JSON.stringify(fidelityMetadata));
+  assert.equal(fidelityMetadata.pdfLayout, 'fidelity-cash-activity');
+  assert.equal((await pdfRequest(fidelityPdf)).status, 400);
+  const fidelityPreview = await pdfRequest(fidelityPdf, {}, undefined, checking, true);
+  const fidelityRows = await fidelityPreview.json();
+  assert.equal(fidelityPreview.status, 200, JSON.stringify(fidelityRows));
+  assert.deepEqual([fidelityRows.total, fidelityRows.valid, fidelityRows.rejected], [8, 5, 3], JSON.stringify(fidelityRows.rows));
+  assert.deepEqual(fidelityRows.rows.slice(0, 5).map(({ transaction }) =>
+    [transaction.date, transaction.type, transaction.amount]), [
+    ['2026-07-02', 'income', '15.00'], ['2026-07-18', 'income', '300.00'],
+    ['2026-07-16', 'income', '1500.00'], ['2026-07-03', 'expense', '25.00'],
+    ['2026-07-29', 'expense', '210.00'],
+  ]);
+  for (const i of [1, 4]) assert.match(fidelityRows.rows[i].warning, /transfer or repayment/);
+  assert.equal((await pdfRequest(fidelityPdf, {}, [fidelityRows.rows[5].line], checking, true)).status, 400);
+  const anotherAccount = [...fidelityPage];
+  anotherAccount[2] = [[32, 'Activity (continued)'], [600, 'Account BBB-987654']];
+  const ambiguousFidelity = await pdfRequest(textPdf([fidelityPage, anotherAccount], 792), {}, undefined, checking);
+  assert.equal(ambiguousFidelity.status, 400);
+  assert.match((await ambiguousFidelity.json()).error, /multiple accounts/);
 
   const historyPath = '/transactions-import/batches';
   const undo = (id, owner = user) => call(`${historyPath}/${id}/undo`, 'POST', null, owner);

@@ -221,6 +221,12 @@ Supported layouts include:
   card payments and credits are not imported as income.
 - The single-account Capital One 360 activity table with Activity, Date,
   Amount, and Balance. Only transaction amounts are imported.
+- Fidelity U.S. investment reports with an identifiable account and supported
+  Deposits and Withdrawals tables. Only posted cash rows from those tables
+  are previewed; trades, dividends, holdings, and totals are not included.
+  Verify that the statement account matches your destination. Use a
+  single-account activity CSV if the report exceeds 25 pages or contains
+  supported cash activity for more than one account.
 
 The sectioned layouts need a printed statement period to resolve years.
 Possible transfers are flagged for individual review, not linked automatically.

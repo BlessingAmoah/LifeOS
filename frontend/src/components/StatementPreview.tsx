@@ -18,7 +18,7 @@ type Header = {
   format?: 'pdf';
   header_signature?: string;
   templates?: CsvTemplate[];
-  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance';
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'fidelity-cash-activity';
 };
 type Row = StatementSource & {
   issues: string[];
@@ -263,6 +263,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             <p>{header.pdfLayout === 'activity-with-balance' ? 'Dates and signed amounts were detected from the activity table.'
               : 'Posted dates and amounts were detected from the activity sections. Statement totals are not imported.'}</p>
             {header.pdfLayout === 'sectioned-card-activity' && <p>Card payments and credits are not imported as income.</p>}
+            {header.pdfLayout === 'fidelity-cash-activity' &&
+              <p>Only Fidelity Deposits and Withdrawals are included. Verify that the statement account matches {header.account.name}; trades, dividends, and other activity are not included.</p>}
           </> : <>
             <p>Debit is treated as money out and Credit as money in. Amounts must already be in {header.account.currency}; nothing is converted.</p>
             {dateFormatField}

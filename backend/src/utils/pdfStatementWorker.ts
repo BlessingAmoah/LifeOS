@@ -77,6 +77,10 @@ const datedActivity = new RegExp(`^(${monthDay}) (${monthDay}) (.+)$`);
 const startsWithActivityDate = new RegExp(`^${monthDay}\\b`);
 const startsWithTwoActivityDates = new RegExp(`^${monthDay} ${monthDay}\\b`);
 const statementRange = new RegExp(`(${monthDay}),?\\s+(\\d{4})\\s*[-–—]\\s*(${monthDay}),?\\s+(\\d{4})`, 'g');
+const fidelityRange = new RegExp(`^(${monthDay})(?:,?\\s+(\\d{4}))?\\s*[-–—]\\s*(${monthDay}),?\\s+(\\d{4})$`, 'g');
+const fidelityHeading = /^(Deposits|Withdrawals)(?: \(continued\))?$/i;
+const fidelityReport = /^Investment Report$/i;
+const fidelityActivity = /^Activity(?: \(continued\))?$/i;
 const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const summaryLine = /^(?:total\b|page \d+\b|continued on page \d+\b|account activity(?: \(continued\))?$|\*\s*\d+\s*\*$)/i;
 const transferWarning = 'Possible transfer or repayment. Leave it unselected if you plan to record it as a transfer.';
@@ -107,12 +111,14 @@ function monthDate(input: string, year: number) {
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date ? date : null;
 }
 
-function resolveCycle(pages: PageLines[]) {
+function resolveCycle(pages: PageLines[], allowSharedYear = false) {
   const ranges = new Map<string, { first: string; last: string; firstYear: number; lastYear: number }>();
   for (const page of pages) for (const line of page) {
-    for (const [, start, startYear, end, endYear] of textOf(line).matchAll(statementRange)) {
-      const firstYear = Number(startYear);
+    const text = textOf(line);
+    const rangesOnLine = text.matchAll(allowSharedYear ? fidelityRange : statementRange);
+    for (const [, start, startYear, end, endYear] of rangesOnLine) {
       const lastYear = Number(endYear);
+      const firstYear = startYear ? Number(startYear) : lastYear;
       const first = monthDate(start, firstYear);
       const last = monthDate(end, lastYear);
       if (first && last && first <= last && lastYear - firstYear <= 1) {
@@ -129,6 +135,84 @@ function resolveCycle(pages: PageLines[]) {
       .filter(date => date && date >= first && date <= last);
     return matches.length === 1 ? matches[0] : null;
   };
+}
+
+function readFidelityCashActivity(pages: PageLines[], rowLimit: number): StatementDocument {
+  const error = 'Could not verify Fidelity account cash activity. Use a single-account activity CSV export.';
+  const dateInCycle = resolveCycle(pages, true);
+  const accounts = new Set<string>();
+  const records: Records = [];
+  const header = ['date', 'reference', 'transaction description', 'transaction total'];
+  const shortDate = /^(\d{1,2})\/(\d{1,2})$/;
+  for (const [pageIndex, lines] of pages.entries()) {
+    if (!hasFidelityCashActivity(lines)) continue;
+    for (const [index, title] of lines.entries()) {
+      const section = fidelityHeading.exec(textOf(title));
+      if (!section) continue;
+      const table = lines[index + 1] ?? [];
+      if (![4, 8].includes(table.length) || !table.every((group, i) => normalizedLabel(group.text) === header[i % 4])) {
+        throw new PdfInputError(error);
+      }
+      if (!lines.slice(0, index).some(groups => groups.some(group => fidelityActivity.test(group.text)))) {
+        throw new PdfInputError(error);
+      }
+      const identifiers = lines.slice(0, index).flatMap(groups =>
+        [...textOf(groups).matchAll(/\bAccount\s+([A-Z0-9]{3}-[A-Z0-9]{6})\b/gi)].map(match => match[1].toUpperCase()));
+      if (!identifiers.length) throw new PdfInputError(error);
+      for (const identifier of identifiers) accounts.add(identifier);
+      if (accounts.size > 1) throw new PdfInputError('This Fidelity PDF contains cash activity for multiple accounts. Use a single-account activity CSV export.');
+      const income = section[1].toLowerCase() === 'deposits';
+      const lanes = [table.slice(0, 4), ...(table.length === 8 ? [table.slice(4)] : [])];
+      const done = lanes.map(() => false);
+      for (const line of lines.slice(index + 2)) {
+        if (fidelityHeading.test(textOf(line)) || done.every(Boolean)) break;
+        const groupsByLane = lanes.map((lane, i) => line.filter(group =>
+          group.x >= lane[0].x - 5 && (i === lanes.length - 1 || group.x < lanes[i + 1][0].x - 5)));
+        const rowLike = groupsByLane.some((groups, i) => {
+          const first = groups[0];
+          const last = groups.at(-1);
+          return !done[i] && first && last && aligned(first.x, lanes[i][0].x) &&
+            (/^\d{1,2}\//.test(first.text) || /^total\b/i.test(first.text) ||
+              (groups.length >= 3 && aligned(last.right, lanes[i][3].right)));
+        });
+        if (!rowLike) {
+          if (groupsByLane.some((groups, i) => !done[i] && groups.some(group => aligned(group.x, lanes[i][2].x)))) {
+            throw new PdfInputError(error);
+          }
+          break;
+        }
+        for (const [i, groups] of groupsByLane.entries()) {
+          if (done[i] || !groups.length) continue;
+          if (aligned(groups[0].x, lanes[i][0].x) && /^total\b/i.test(groups[0].text)) {
+            done[i] = true;
+            continue;
+          }
+          const dateMatch = shortDate.exec(groups[0].text);
+          const month = dateMatch && months[Number(dateMatch[1]) - 1];
+          const date = month && dateInCycle(`${month} ${dateMatch[2]}`);
+          const lane = lanes[i];
+          const description = textOf(groups.slice(1, -1).filter(group => group.x >= lane[2].x - 5 && group.right < lane[3].x - 5));
+          const amountGroup = groups.at(-1);
+          const amount = amountGroup && amountGroup.x >= lane[3].x - 5 &&
+            aligned(amountGroup.right, lane[3].right) && signedDollars(amountGroup.text.replace(/−/g, '-'));
+          const valid = date && aligned(groups[0].x, lane[0].x) && description && amount &&
+            (income ? amount.sign !== '-' : amount.sign === '-');
+          const warning = /transfer|debit american express|electronic remit/i.test(textOf(groups)) ? transferWarning : undefined;
+          addActivityRow(records, rowLimit, pageIndex + 1, valid
+            ? [date, description, income ? '' : amount.amount, income ? amount.amount : '']
+            : ['', '', '', ''], valid ? undefined : 'Could not verify the date, description, or amount of this Fidelity cash entry.', warning);
+        }
+      }
+    }
+  }
+  if (!records.length) throw new PdfInputError(error);
+  return { columns, records, pdfLayout: 'fidelity-cash-activity' };
+}
+
+function hasFidelityCashActivity(page: PageLines) {
+  return page.some(groups => groups.some(group => fidelityReport.test(group.text))) &&
+    page.some(groups => groups.some(group => fidelityActivity.test(group.text))) &&
+    page.some(groups => fidelityHeading.test(textOf(groups)));
 }
 
 function signedDollars(raw: string) {
@@ -300,6 +384,7 @@ async function extract({ data, rowLimit, fuzzy }: { data: Uint8Array; rowLimit: 
       pages.push(groupLines(positioned));
     }
     if (pages.every(page => !page.length)) throw new PdfInputError(scanError);
+    if (pages.some(hasFidelityCashActivity)) return readFidelityCashActivity(pages, rowLimit);
     if (pages.some(page => {
       const headings = page.map(headerText);
       return headings.includes('investment report') && headings.some(text => /^portfolio summary(?: \(continued\))?$/.test(text));
