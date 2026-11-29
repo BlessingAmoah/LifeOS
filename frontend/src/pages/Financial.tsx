@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
@@ -21,6 +21,7 @@ import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import './Financial.css';
 
 type TransactionType = 'income' | 'expense' | 'transfer';
+const transactionPageSize = 25;
 
 interface TransactionForm {
   type: TransactionType;
@@ -213,6 +214,12 @@ const Financial = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [filterType, setFilterType] = useState<'all' | TransactionType>('all');
   const [filterCategory, setFilterCategory] = useState('');
+  const [filterAccount, setFilterAccount] = useState('');
+  const [filterStartDate, setFilterStartDate] = useState('');
+  const [filterEndDate, setFilterEndDate] = useState('');
+  const [descriptionInput, setDescriptionInput] = useState('');
+  const [filterDescription, setFilterDescription] = useState('');
+  const [transactionPage, setTransactionPage] = useState(0);
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
@@ -232,16 +239,62 @@ const Financial = () => {
     void queryClient.invalidateQueries({ queryKey: statementImportsKey });
   };
 
-  // Transactions query
-  const { data: transactions, isLoading: transactionsLoading, error: transactionsError } = useQuery<Transaction[]>({
-    queryKey: ['transactions', filterType, filterCategory],
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (filterType !== 'all') params.append('type', filterType);
-      if (filterCategory) params.append('category', filterCategory);
-      return api.get(`/transactions?${params.toString()}`).then(res => res.data);
+  const transactionFilters = {
+    type: filterType === 'all' ? undefined : filterType,
+    category: filterCategory || undefined,
+    account_id: filterAccount || undefined,
+    start_date: filterStartDate || undefined,
+    end_date: filterEndDate || undefined,
+    search: filterDescription || undefined,
+  };
+  const hasTransactionFilters = Object.values(transactionFilters).some(Boolean);
+  const invalidDateRange = Boolean(filterStartDate && filterEndDate && filterStartDate > filterEndDate);
+  const transactionOffset = transactionPage * transactionPageSize;
+  const transactionQuery = useQuery({
+    queryKey: ['transactions', transactionFilters, transactionPage],
+    queryFn: ({ signal }) => api.get<{ rows: Transaction[]; total: number; categories: string[] }>('/transactions', {
+      params: { ...transactionFilters, view: 'page', limit: transactionPageSize, offset: transactionOffset },
+      signal,
+    }).then(res => res.data),
+    enabled: viewMode === 'transactions' && !transactionPanel && !invalidDateRange,
+  });
+  const { data: transactionData } = transactionQuery;
+  const transactions = transactionData?.rows ?? [];
+  const transactionTotal = transactionData?.total;
+  const lastTransactionPage = Math.max(0, Math.ceil((transactionTotal ?? 0) / transactionPageSize) - 1);
+  const transactionPageOutOfRange = transactionTotal !== undefined && transactionPage > lastTransactionPage;
+  useEffect(() => {
+    if (transactionPageOutOfRange) setTransactionPage(lastTransactionPage);
+  }, [transactionPageOutOfRange, lastTransactionPage]);
+
+  const transactionExport = useMutation({
+    mutationFn: async ({ format, filters }: { format: 'csv' | 'pdf'; filters: typeof transactionFilters }) => {
+      const { data } = await api.get<Transaction[]>('/transactions', { params: { ...filters, view: 'export' } });
+      if (!data.length) throw new Error('No matching transactions remain to export.');
+      if (format === 'csv') exportTransactionsToCSV(data);
+      else await exportToPDF('Transactions', data, [
+        { key: 'transaction_date', label: 'Date' },
+        { key: 'type', label: 'Type' },
+        { key: 'amount', label: 'Amount' },
+        { key: 'currency', label: 'Currency' },
+        { key: 'category', label: 'Category' },
+      ], 'transactions-export');
     },
   });
+  const resetTransactionPage = () => {
+    setTransactionPage(0);
+    if (transactionExport.isError) transactionExport.reset();
+  };
+  const clearTransactionFilters = () => {
+    setFilterType('all');
+    setFilterCategory('');
+    setFilterAccount('');
+    setFilterStartDate('');
+    setFilterEndDate('');
+    setDescriptionInput('');
+    setFilterDescription('');
+    resetTransactionPage();
+  };
   const accountQuery = useQuery<TransactionAccount[]>({
     queryKey: ['financial-accounts', true],
     queryFn: () => api.get('/financial-accounts?include_archived=true').then(res => res.data),
@@ -853,12 +906,7 @@ const Financial = () => {
     }
   };
 
-  // Get unique categories from transactions
-  const categories = useMemo(() => {
-    if (!transactions) return [];
-    const cats = new Set(transactions.map(t => t.category));
-    return Array.from(cats).sort();
-  }, [transactions]);
+  const categories = transactionData?.categories ?? [];
 
   return (
     <div className="financial">
@@ -970,30 +1018,21 @@ const Financial = () => {
                   onClick={() => setTransactionPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
                 <button type="button" className="btn-secondary" aria-expanded={transactionPanel === 'history'}
                   onClick={() => setTransactionPanel(current => current === 'history' ? null : 'history')}>Import history</button>
-                {!transactionPanel && transactions && transactions.length > 0 && (
+                {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal && (
                   <>
-                    <button 
-                      onClick={() => exportTransactionsToCSV(transactions)} 
+                    <button
+                      onClick={() => transactionExport.mutate({ format: 'csv', filters: transactionFilters })}
+                      disabled={transactionExport.isPending}
                       className="btn-secondary"
-                      title="Export to CSV"
+                      title="Export all matching transactions to CSV"
                     >
                       📤 Export CSV
                     </button>
-                    <button 
-                      onClick={() => exportToPDF(
-                        'Transactions',
-                        transactions,
-                        [
-                          { key: 'transaction_date', label: 'Date' },
-                          { key: 'type', label: 'Type' },
-                          { key: 'amount', label: 'Amount' },
-                          { key: 'currency', label: 'Currency' },
-                          { key: 'category', label: 'Category' },
-                        ],
-                        'transactions-export'
-                      )} 
+                    <button
+                      onClick={() => transactionExport.mutate({ format: 'pdf', filters: transactionFilters })}
+                      disabled={transactionExport.isPending}
                       className="btn-secondary"
-                      title="Export to PDF"
+                      title="Export all matching transactions to PDF"
                     >
                       📄 Export PDF
                     </button>
@@ -1562,6 +1601,7 @@ const Financial = () => {
               onChange={(e) => {
                 setFilterType(e.target.value as 'all' | TransactionType);
                 setFilterCategory('');
+                resetTransactionPage();
               }}
               style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}
             >
@@ -1573,36 +1613,61 @@ const Financial = () => {
             <select
               aria-label="Filter by transaction category"
               value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
+              onChange={(e) => { setFilterCategory(e.target.value); resetTransactionPage(); }}
               style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}
             >
               <option value="">All Categories</option>
+              {filterCategory && !categories.includes(filterCategory) && <option value={filterCategory}>{filterCategory}</option>}
               {categories.map((cat: string) => (
                 <option key={cat} value={cat}>{cat}</option>
               ))}
             </select>
-            {(filterType !== 'all' || filterCategory) && (
-              <button
-                onClick={() => {
-                  setFilterType('all');
-                  setFilterCategory('');
-                }}
-                className="btn-secondary"
-              >
-                Clear Filters
-              </button>
+            <label>
+              Account{' '}
+              <select value={filterAccount} onChange={event => { setFilterAccount(event.target.value); resetTransactionPage(); }}>
+                <option value="">All accounts</option>
+                {accounts.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+              </select>
+            </label>
+            <label>
+              From{' '}
+              <input type="date" value={filterStartDate} onChange={event => { setFilterStartDate(event.target.value); resetTransactionPage(); }} />
+            </label>
+            <label>
+              To{' '}
+              <input type="date" value={filterEndDate} onChange={event => { setFilterEndDate(event.target.value); resetTransactionPage(); }} />
+            </label>
+            <form className="finance-actions" role="search" aria-label="Transaction descriptions" onSubmit={event => {
+              event.preventDefault();
+              setFilterDescription(descriptionInput.trim());
+              resetTransactionPage();
+            }}>
+              <input type="search" aria-label="Search transaction descriptions" placeholder="Search descriptions"
+                maxLength={200} value={descriptionInput} onChange={event => setDescriptionInput(event.target.value)} />
+              <button type="submit" className="btn-secondary">Search</button>
+            </form>
+            {(hasTransactionFilters || descriptionInput) && (
+              <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Clear Filters</button>
             )}
           </div>
-
-          {transactionsLoading ? (
+          {accountQuery.isError && <ErrorMessage message={`Could not load accounts: ${financeErrorMessage(accountQuery.error)}`}
+            onRetry={() => void accountQuery.refetch()} />}
+          {transactionExport.isPending && <p role="status">Exporting matching transactions...</p>}
+          {transactionExport.isError && <ErrorMessage message={`Export failed: ${financeErrorMessage(transactionExport.error)}`} />}
+          {invalidDateRange ? (
+            <p role="alert">Start date must be on or before end date.</p>
+          ) : transactionQuery.isLoading || transactionPageOutOfRange ? (
             <LoadingSpinner message="Loading transactions..." size="large" />
-          ) : transactionsError ? (
+          ) : transactionQuery.isError ? (
             <ErrorMessage
-              message={transactionsError instanceof Error ? transactionsError.message : 'Failed to load transactions'}
-              onRetry={() => queryClient.invalidateQueries({ queryKey: ['transactions'] })}
+              message={`Could not load transactions: ${financeErrorMessage(transactionQuery.error)}`}
+              onRetry={() => void transactionQuery.refetch()}
             />
-          ) : transactions && transactions.length > 0 ? (
+          ) : transactions.length > 0 ? (
             <div className="transactions-list">
+              <p role="status">
+                Showing {transactionOffset + 1}-{transactionOffset + transactions.length} of {transactionTotal} matching transactions
+              </p>
               {transactions.map((transaction) => (
                 <div
                   key={transaction.id}
@@ -1673,7 +1738,17 @@ const Financial = () => {
                   </div>
                 </div>
               ))}
+              {lastTransactionPage > 0 && <nav className="finance-actions" aria-label="Transaction pages">
+                <button type="button" className="btn-secondary" disabled={transactionPage === 0}
+                  onClick={() => setTransactionPage(page => page - 1)}>Previous</button>
+                <span>Page {transactionPage + 1} of {lastTransactionPage + 1}</span>
+                <button type="button" className="btn-secondary" disabled={transactionPage === lastTransactionPage}
+                  onClick={() => setTransactionPage(page => page + 1)}>Next</button>
+              </nav>}
             </div>
+          ) : hasTransactionFilters ? (
+            <EmptyState title="No matching transactions" message="Try a different search or clear the filters."
+              actionLabel="Clear Filters" onAction={clearTransactionFilters} />
           ) : (
             <EmptyState
               icon="💰"

@@ -55,13 +55,18 @@ budget and savings-goal edits refresh their dashboard sections.
 
 ### Manual financial accounts
 
-Finance -> Accounts supports checking, savings, cash, credit-card, investment,
-loan, and other accounts, with a curated US/Ghana institution dropdown and a custom
+Finance -> Accounts groups checking, savings, cash, credit-card, investment,
+retirement, loan, and other accounts, with a curated US/Ghana institution dropdown and a custom
 institution option. Discover is labeled as part of Capital One following its
 [completed acquisition](https://www.capitalone.com/about/newsroom/capital-one-completes-acquisition-of-discover/). This is a manual
 directory, not bank linking or a comprehensive/current provider registry.
 Only an optional four-digit suffix is stored; full account/card numbers and CVVs
 are not accepted fields.
+
+Apply `046_add_retirement_account_group.sql` before deploying retirement
+grouping. Edit an existing investment account and choose Retirement to move
+it to that group without changing its holdings, balance history, or net-worth
+treatment. Existing accounts are not moved automatically.
 
 Apply `032_add_financial_accounts.sql` before release. It creates new account and
 balance-history tables without changing existing transactions, goals, investments,
@@ -83,6 +88,9 @@ manual limits, APR, statement balances, minimum payments, due dates, and issuer
 autopay status. Monetary details use the account currency. Utilization uses the
 latest recorded amount owed and a positive limit; a credit or overpayment counts
 as zero owed for utilization. Without a balance or limit, utilization is unavailable.
+Active cards above 25% utilization show a red warning suggesting a temporary
+issuer-side card lock or a pause on new purchases. The threshold uses the
+unrounded ratio; LifeOS never locks the card itself.
 The balance observation date and the manual card details' last edit date are shown
 separately. Changing account type clears these card details without deleting balance
 history. LifeOS does not schedule payments or send due-date reminders.
@@ -181,6 +189,12 @@ another month to review it explicitly. The Cash Flow, Summary, and Budgets
 views still aggregate USD income and expenses. Existing
 transactions cannot be relabeled in another currency by changing their linked
 account.
+
+In Finance -> Transactions, combine account, inclusive date range, type,
+category, and case-insensitive description search. The account filter includes
+transfers both into and out of the selected account. Results show the full
+matching count, 25 transactions per page. CSV and PDF export all matching
+transactions, not just the current page.
 
 Apply `034_link_transactions_to_accounts.sql` before deploying this feature.
 It requires the manual account tables from migration 032 and preserves all

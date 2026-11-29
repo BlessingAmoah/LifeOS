@@ -6,7 +6,7 @@ import { financialCurrencies as currencies, isCalendarDate, isDecimalAmount } fr
 
 const router = express.Router();
 const accountTypes = ['checking', 'savings', 'cash', 'credit_card', 'investment', 'loan', 'other'];
-const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'credit_card_details'];
+const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'is_retirement', 'credit_card_details'];
 const cardFields = ['credit_limit', 'apr', 'statement_balance', 'minimum_payment', 'payment_due_date', 'autopay_enabled'] as const;
 const nonnegativeAmount = (value: unknown) => isDecimalAmount(value) && !value.startsWith('-');
 const cardValues = (details: Partial<Record<typeof cardFields[number], string | boolean | null>> | undefined) =>
@@ -29,6 +29,9 @@ const metadata = () => [
   body('institution_name').optional({ nullable: true }).isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('account_suffix').optional({ nullable: true }).isString().bail().matches(/^\d{4}$/).withMessage('Use only the last four digits'),
   body('is_stale').optional().custom(value => typeof value === 'boolean'),
+  body('is_retirement').optional().custom((value, { req }) =>
+    typeof value === 'boolean' && (value === false || req.body.account_type === 'investment')
+  ).withMessage('Only investment accounts can be marked as retirement accounts'),
   body('credit_card_details').optional().custom((value, { req }) =>
     req.body.account_type === 'credit_card' && value !== null && typeof value === 'object' &&
     !Array.isArray(value) && Object.keys(value).every(key => cardFields.some(field => field === key))
@@ -52,7 +55,9 @@ const balanceFields = () => [
   body('balance_as_of').isString().bail().custom(isCalendarDate).withMessage('Use a valid calendar date'),
 ];
 const cardUtilization = `CASE WHEN a.credit_limit > 0 AND b.balance IS NOT NULL
-  THEN ROUND(100 * GREATEST(b.balance, 0) / a.credit_limit, 2)::text END AS credit_utilization`;
+  THEN ROUND(100 * GREATEST(b.balance, 0) / a.credit_limit, 2)::text END AS credit_utilization,
+  COALESCE(a.account_type = 'credit_card' AND a.credit_limit > 0 AND b.balance * 4 > a.credit_limit, false)
+    AS credit_utilization_over_target`;
 const accountSelect = `
   SELECT a.*, b.balance, TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_as_of,
     b.recorded_at AS balance_recorded_at, TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
@@ -106,10 +111,10 @@ router.post('/', [
     const result = await pool.query(
       `WITH new_account AS (
          INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, account_suffix, is_stale,
-           credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled, card_details_updated_at)
+           credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled, card_details_updated_at, is_retirement)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $15,
            CASE WHEN num_nonnulls($10::numeric, $11::numeric, $12::numeric, $13::numeric, $14::date, $15::boolean) > 0
-             THEN CURRENT_TIMESTAMP END) RETURNING *
+             THEN CURRENT_TIMESTAMP END, $16) RETURNING *
        ), initial_balance AS (
          INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
          SELECT id, $8::numeric, $9::date FROM new_account RETURNING *
@@ -118,7 +123,8 @@ router.post('/', [
          b.recorded_at AS balance_recorded_at, TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
          ${cardUtilization} FROM new_account a JOIN initial_balance b ON b.account_id = a.id`,
       [req.userId, data.name, data.account_type, data.currency, data.institution_name ?? null,
-        data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of, ...cardValues(data.credit_card_details)]
+        data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of, ...cardValues(data.credit_card_details),
+        data.is_retirement ?? false]
     );
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -136,6 +142,7 @@ router.put('/:id', [
       `UPDATE financial_accounts SET name = $3, account_type = $4, institution_name = $5,
          account_suffix = $6, is_stale = $7, updated_at = CURRENT_TIMESTAMP,
          net_worth_source = CASE WHEN $4::varchar = 'investment' THEN net_worth_source END,
+         is_retirement = CASE WHEN $4::varchar = 'investment' THEN COALESCE($15, is_retirement) ELSE false END,
          credit_limit = CASE WHEN $8 THEN $9 ELSE credit_limit END,
          apr = CASE WHEN $8 THEN $10 ELSE apr END,
          statement_balance = CASE WHEN $8 THEN $11 ELSE statement_balance END,
@@ -152,7 +159,8 @@ router.put('/:id', [
        RETURNING *, TO_CHAR(payment_due_date, 'YYYY-MM-DD') AS payment_due_date`,
       [req.params.id, req.userId, data.name, data.account_type, data.institution_name ?? null,
         data.account_suffix ?? null, data.is_stale ?? false,
-        data.account_type !== 'credit_card' || data.credit_card_details !== undefined, ...cardValues(data.credit_card_details)]
+        data.account_type !== 'credit_card' || data.credit_card_details !== undefined, ...cardValues(data.credit_card_details),
+        data.is_retirement ?? null]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Active account not found' });
     res.json(result.rows[0]);

@@ -132,7 +132,7 @@ test('Live net worth distinguishes counted investments from possible overlap and
   assert.equal(client.getQueryState(['live-net-worth-snapshots']).isInvalidated, false);
 });
 
-test('Accounts display native-currency card terms and distinguish unavailable utilization from zero', async (t) => {
+test('Accounts group by type and flag only active cards over the utilization target', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: FinancialAccounts } = await server.ssrLoadModule('/src/components/FinancialAccounts.tsx');
@@ -140,12 +140,16 @@ test('Accounts display native-currency card terms and distinguish unavailable ut
   t.after(() => client.clear());
   const account = {
     id: 'card', name: 'Cedi card', account_type: 'credit_card', currency: 'GHS', balance: '1200.00',
-    balance_as_of: '2026-11-05', credit_limit: '4000.00', credit_utilization: '30.00',
+    balance_as_of: '2026-11-05', credit_limit: '4000.00', credit_utilization: '30.00', credit_utilization_over_target: true,
     payment_due_date: '2026-11-25', autopay_enabled: false, card_details_updated_at: '2026-11-05T12:00:00Z',
   };
   client.setQueryData(['financial-accounts', false], [
-    account, { ...account, id: 'unknown', credit_limit: null, credit_utilization: null },
-    { ...account, id: 'credit', balance: '-10.00', credit_utilization: '0.00' },
+    account, { ...account, id: 'unknown', credit_limit: null, credit_utilization: null, credit_utilization_over_target: false },
+    { ...account, id: 'credit', balance: '-10.00', credit_utilization: '0.00', credit_utilization_over_target: false },
+    { ...account, id: 'archived', is_archived: true },
+    { ...account, id: 'exact', credit_utilization: '25.00', credit_utilization_over_target: false },
+    ...['checking', 'savings', 'investment', 'loan'].map(type => ({ ...account, id: type, name: type, account_type: type })),
+    { ...account, id: 'retirement', name: '401(k)', account_type: 'investment', is_retirement: true, currency: 'USD' },
   ]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(FinancialAccounts))).replace(/<!--.*?-->/g, '');
@@ -155,6 +159,12 @@ test('Accounts display native-currency card terms and distinguish unavailable ut
   assert.match(html, /Credit limit: GHS 4000\.00/);
   assert.match(html, /Autopay \(issuer\): Off/);
   assert.match(html, /Payment due: <time datetime="2026-11-25">2026-11-25/i);
+  for (const heading of ['Savings accounts', 'Checking accounts', 'Investment accounts', 'Retirement accounts', 'Credit cards', 'Loans']) {
+    assert.match(html, new RegExp(`<h3>${heading}</h3>`));
+  }
+  assert.match(html, /<h3>Retirement accounts<\/h3>(?:(?!<\/section>).)*<h4>401\(k\)<\/h4>/s);
+  assert.equal((html.match(/class="account-utilization-warning"/g) ?? []).length, 1);
+  assert.match(html, /above 25%.*temporarily locking this card with your issuer/);
 });
 
 test('Finance identifies surplus, reporting dates, and absent activity without disguising zero balances', async (t) => {

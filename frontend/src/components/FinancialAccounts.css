@@ -23,6 +23,14 @@
   margin-bottom: 1rem;
 }
 
+.financial-accounts .account-utilization-warning {
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-radius: 4px;
+  padding: 0.75rem;
+}
+
 .financial-accounts input,
 .financial-accounts select {
   box-sizing: border-box;

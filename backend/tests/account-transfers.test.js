@@ -68,6 +68,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('043_add_statement_import_batches.sql');
   await migrate('044_add_statement_import_undo.sql');
   await migrate('045_add_statement_csv_templates.sql');
+  await migrate('046_add_retirement_account_group.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -164,6 +165,34 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(edit.status, 200);
   assert.equal((await edit.json()).destination_account_id, savings);
   assert.equal((await (await call('/transactions?type=transfer')).json()).length, 3);
+
+  const savingsTransfers = `account_id=${savings}&type=transfer&category=Transfer`;
+  const readTransactionView = async params => {
+    const response = await call(`/transactions?${params}`);
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    return body;
+  };
+  const firstPage = await readTransactionView(`view=page&${savingsTransfers}&limit=1`);
+  const secondPage = await readTransactionView(`view=page&${savingsTransfers}&limit=1&offset=1`);
+  const beyondLast = await readTransactionView(`view=page&${savingsTransfers}&limit=1&offset=2`);
+  assert.deepEqual([firstPage.total, secondPage.total, beyondLast.total], [2, 2, 2]);
+  assert.deepEqual(beyondLast.rows, []);
+  assert.equal(firstPage.rows[0].destination_account_id, savings);
+  assert.equal(secondPage.rows[0].financial_account_id, savings);
+  assert.deepEqual(firstPage.categories, ['Food', 'Salary', 'Transfer']);
+  const exported = await readTransactionView(`view=export&${savingsTransfers}&limit=1`);
+  assert.deepEqual(exported, [...firstPage.rows, ...secondPage.rows]);
+  const onDate = '&start_date=2026-11-05&end_date=2026-11-05';
+  const searched = await readTransactionView(`view=page&${savingsTransfers}${onDate}&search=MoVeD`);
+  assert.deepEqual(searched.rows.map(row => [row.id, row.amount, row.transaction_date]), [[saved.id, '200.25', '2026-11-05']]);
+  const exportedSearch = await readTransactionView(`view=export&${savingsTransfers}${onDate}&search=MoVeD`);
+  assert.deepEqual(exportedSearch, searched.rows);
+  assert.equal((await readTransactionView('view=page&search=%25')).total, 0);
+  assert.equal((await call('/transactions?view=page&start_date=2026-11-31')).status, 400);
+  assert.equal((await call('/transactions?view=export&start_date=2026-11-06&end_date=2026-11-05')).status, 400);
+  const otherPage = await call(`/transactions?view=page&${savingsTransfers}`, 'GET', null, other);
+  assert.deepEqual(await otherPage.json(), { rows: [], total: 0, categories: [] });
 
   const summary = await (await call('/transactions/summary')).json();
   assert.deepEqual(summary, { income: 500, expense: 50, net: 450, income_count: 1, expense_count: 1 });
@@ -351,6 +380,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('042_add_insurance_cash_value.sql');
   const legacyCard = (await (await call(`/financial-accounts/${card}`)).json()).account;
   assert.equal(legacyCard.credit_utilization, null);
+  assert.equal(legacyCard.credit_utilization_over_target, false);
   assert.equal(legacyCard.card_details_updated_at, null);
   const beforeRepayment = await (await call('/transactions/summary')).json();
   await create({ ...transfer, amount: '25', destination_account_id: card });
@@ -368,6 +398,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call('/financial-accounts', 'POST', { ...cediCard, credit_card_details: invalid })).status, 400);
   }
   assert.equal((await call('/financial-accounts', 'POST', { ...cediCard, account_type: 'cash', credit_card_details: details })).status, 400);
+  assert.equal((await call('/financial-accounts', 'POST', { ...cediCard, is_retirement: true })).status, 400);
   const newCard = await call('/financial-accounts', 'POST', { ...cediCard, credit_card_details: details });
   const savedCard = await newCard.json();
   assert.equal(newCard.status, 201, JSON.stringify(savedCard));
@@ -375,6 +406,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     savedCard.apr, savedCard.statement_balance, savedCard.minimum_payment, savedCard.payment_due_date, savedCard.autopay_enabled],
     ['GHS', '1200.00', '4000.00', '30.00', '24.45', '1100.12', '50.00', '2026-11-25', false]);
   assert.ok(Number.isFinite(Date.parse(savedCard.card_details_updated_at)));
+  assert.equal(savedCard.credit_utilization_over_target, true);
   const path = `/financial-accounts/${savedCard.id}`;
   const metadata = { name: 'Renamed cedi card', account_type: 'credit_card' };
   assert.equal((await call(path, 'PUT', { ...metadata, credit_card_details: {} }, other)).status, 404);
@@ -382,10 +414,17 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const cardDetail = async () => (await (await call(path)).json()).account;
   assert.equal((await cardDetail()).credit_limit, '4000.00');
   assert.equal((await cardDetail()).card_details_updated_at, savedCard.card_details_updated_at);
+  assert.equal((await call(path, 'PUT', { ...metadata, credit_card_details: { ...details, credit_limit: '4800' } })).status, 200);
+  let thresholdCard = await cardDetail();
+  assert.deepEqual([thresholdCard.credit_utilization, thresholdCard.credit_utilization_over_target], ['25.00', false]);
+  assert.equal((await call(path, 'PUT', { ...metadata, credit_card_details: { ...details, credit_limit: '4799.99' } })).status, 200);
+  thresholdCard = await cardDetail();
+  assert.deepEqual([thresholdCard.credit_utilization, thresholdCard.credit_utilization_over_target], ['25.00', true]);
   assert.equal((await call(path, 'PUT', { ...metadata, credit_card_details: { ...details, credit_limit: '3000', autopay_enabled: true } })).status, 200);
   assert.equal((await cardDetail()).credit_utilization, '40.00');
   assert.equal((await call(`${path}/balances`, 'POST', { balance: '-10', balance_as_of: '2026-11-06' })).status, 201);
   assert.equal((await cardDetail()).credit_utilization, '0.00');
+  assert.equal((await cardDetail()).credit_utilization_over_target, false);
   assert.equal((await call(path, 'PUT', { ...metadata, account_type: 'other' })).status, 200);
   const changed = await (await call(path)).json();
   assert.deepEqual([changed.account.credit_limit, changed.account.credit_utilization, changed.account.autopay_enabled,
@@ -427,6 +466,15 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(holdingPath, 'GET', null, other)).status, 404);
   assert.equal((await call(holdingPath, 'PUT', { financial_account_id: null }, other)).status, 404);
   assert.equal((await call(`/financial-accounts/${broker}`, 'PUT', { name: 'Manual brokerage', account_type: 'cash' })).status, 409);
+  const brokerPath = `/financial-accounts/${broker}`;
+  const investmentMetadata = { name: 'Manual brokerage', account_type: 'investment' };
+  const retirementUpdate = await call(brokerPath, 'PUT', { ...investmentMetadata, is_retirement: true });
+  assert.equal(retirementUpdate.status, 200);
+  assert.equal((await retirementUpdate.json()).is_retirement, true);
+  assert.equal((await (await call(brokerPath, 'PUT', investmentMetadata)).json()).is_retirement, true);
+  assert.equal((await (await call(brokerPath)).json()).account.account_type, 'investment');
+  assert.deepEqual(await readHolding(), holding);
+  assert.equal((await (await call(brokerPath, 'PUT', { ...investmentMetadata, is_retirement: false })).json()).is_retirement, false);
 
   const totals = await (await call('/investments/summary')).json();
   assert.deepEqual(totals.map(row => [row.currency, row.market_value, row.cost_basis, row.gain_loss, row.missing_valuations,

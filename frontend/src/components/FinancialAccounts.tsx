@@ -10,10 +10,16 @@ import { getReportingDate } from '../utils/reportingPeriod';
 import './FinancialAccounts.css';
 
 const accountTypes = [
-  ['checking', 'Checking'], ['savings', 'Savings'], ['cash', 'Cash'],
-  ['credit_card', 'Credit card'], ['investment', 'Investment'], ['loan', 'Loan'], ['other', 'Other'],
+  ['savings', 'Savings', 'Savings accounts'],
+  ['checking', 'Checking', 'Checking accounts'],
+  ['investment', 'Investment', 'Investment accounts'],
+  ['retirement', 'Retirement', 'Retirement accounts'],
+  ['credit_card', 'Credit card', 'Credit cards'],
+  ['loan', 'Loan', 'Loans'],
+  ['cash', 'Cash', 'Cash accounts'],
+  ['other', 'Other', 'Other accounts'],
 ] as const;
-type AccountType = typeof accountTypes[number][0];
+type AccountGroup = typeof accountTypes[number][0];
 const institutions = [
   { group: 'US banks and credit-card issuers', names: ['Ally Bank', 'American Express', 'Bank of America', 'Barclays US', 'Capital One', 'Chase', 'Citi', 'Discover (Capital One)', 'PNC Bank', 'SoFi Bank', 'Synchrony', 'Truist', 'U.S. Bank', 'Wells Fargo'] },
   { group: 'Ghanaian banks', names: [
@@ -49,7 +55,8 @@ type CardAmountField = typeof cardAmountFields[number]['field'];
 interface Account extends Record<CardAmountField, string | null> {
   id: string;
   name: string;
-  account_type: AccountType;
+  account_type: Exclude<AccountGroup, 'retirement'>;
+  is_retirement: boolean;
   currency: string;
   institution_name: string | null;
   account_suffix: string | null;
@@ -60,6 +67,7 @@ interface Account extends Record<CardAmountField, string | null> {
   balance_as_of: string | null;
   balance_recorded_at: string | null;
   credit_utilization: string | null;
+  credit_utilization_over_target: boolean;
   payment_due_date: string | null;
   autopay_enabled: boolean | null;
   card_details_updated_at: string | null;
@@ -72,7 +80,7 @@ interface Balance {
 }
 interface AccountForm extends Record<CardAmountField, string> {
   name: string;
-  account_type: AccountType;
+  account_type: AccountGroup;
   currency: string;
   institution: string;
   custom_institution: string;
@@ -111,6 +119,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     queryKey: ['financial-accounts', includeArchived],
     queryFn: () => api.get(`/financial-accounts?include_archived=${includeArchived}`).then(response => response.data),
   });
+  const groupedAccounts = accountTypes.map(([group, , heading]) => ({
+    group, heading,
+    entries: (accounts.data ?? []).filter(account => (account.is_retirement ? 'retirement' : account.account_type) === group),
+  })).filter(({ entries }) => entries.length > 0);
   const detail = useQuery<{ account: Account; balance_history: Balance[] }>({
     queryKey: ['financial-account', selectedId],
     queryFn: () => api.get(`/financial-accounts/${selectedId}`).then(response => response.data),
@@ -123,8 +135,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   const refresh = () => { void refreshFinance(client, 'accounts'); };
   const save = useMutation({
     mutationFn: () => {
+      const retirement = form.account_type === 'retirement';
       const metadata = {
-        name: form.name, account_type: form.account_type,
+        name: form.name, account_type: form.account_type === 'retirement' ? 'investment' : form.account_type,
+        ...((retirement || editing?.is_retirement) && { is_retirement: retirement }),
         institution_name: (form.institution === 'other' ? form.custom_institution.trim() : form.institution) || null,
         account_suffix: form.account_suffix || null, is_stale: form.is_stale,
         ...(form.account_type === 'credit_card' && { credit_card_details: {
@@ -155,7 +169,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     setNotice('');
     setEditing(account);
     setForm(account ? {
-      ...newForm(), name: account.name, account_type: account.account_type, currency: account.currency,
+      ...newForm(), name: account.name, account_type: account.is_retirement ? 'retirement' : account.account_type, currency: account.currency,
       institution: account.institution_name ? (knownInstitutions.includes(account.institution_name) ? account.institution_name : 'other') : '',
       custom_institution: account.institution_name ?? '', account_suffix: account.account_suffix ?? '', is_stale: account.is_stale,
       credit_limit: account.credit_limit ?? '', apr: account.apr ?? '', statement_balance: account.statement_balance ?? '',
@@ -182,7 +196,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
           <h3>{editing ? 'Edit Account' : 'New Account'}</h3>
           <div className="account-fields">
             <div className="form-group"><label htmlFor="account-name">Account name</label><input id="account-name" required maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></div>
-            <div className="form-group"><label htmlFor="account-type">Account type</label><select id="account-type" value={form.account_type} onChange={event => setForm({ ...form, account_type: event.target.value as AccountType })}>{accountTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><p>Create a separate entry for each checking, savings, credit-card, or investment account, even at the same institution.</p></div>
+            <div className="form-group"><label htmlFor="account-type">Account type</label><select id="account-type" value={form.account_type} onChange={event => setForm({ ...form, account_type: event.target.value as AccountGroup })}>{accountTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><p>Create a separate entry for each account, even at the same institution.</p></div>
             <div className="form-group"><label htmlFor="account-currency">Currency</label><select id="account-currency" disabled={editing !== null} value={form.currency} onChange={event => setForm({ ...form, currency: event.target.value })}>{currencies.map(currency => <option key={currency} value={currency}>{currency === 'GHS' ? 'GHS - Ghanaian cedi' : currency}</option>)}</select>{editing && <p>Currency cannot change once balance history exists.</p>}</div>
             <div className="form-group"><label htmlFor="account-institution">Institution (optional)</label><select id="account-institution" value={form.institution} onChange={event => setForm({ ...form, institution: event.target.value })}><option value="">None / cash account</option>{institutions.map(group => <optgroup key={group.group} label={group.group}>{group.names.map(name => <option key={name}>{name}</option>)}</optgroup>)}<option value="other">Other / enter manually</option></select><p>Curated US and Ghanaian institutions, financial apps, and mobile-money providers; not a complete directory.</p>{institutionHints[form.institution] && <p>{institutionHints[form.institution]}</p>}</div>
             {form.institution === 'other' && <div className="form-group"><label htmlFor="account-custom-institution">Other institution name</label><input id="account-custom-institution" required maxLength={100} value={form.custom_institution} onChange={event => setForm({ ...form, custom_institution: event.target.value })} /></div>}
@@ -223,14 +237,13 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       )}
       {accounts.isLoading ? <LoadingSpinner message="Loading accounts..." /> :
         accounts.error ? <ErrorMessage message={message(accounts.error)} onRetry={() => { void accounts.refetch(); }} /> :
-          accounts.data?.length ? [...new Set(accounts.data.map(account => account.currency))].map(currency => (
-            <section key={currency} aria-label={`${currency} accounts`}>
-              <h3>{currency} accounts</h3>
-              <div className="account-list">{accounts.data?.filter(account => account.currency === currency).map(account => (
+          groupedAccounts.length ? groupedAccounts.map(({ group, heading, entries }) => (
+            <section key={group} aria-label={heading}>
+              <h3>{heading}</h3>
+              <div className="account-list">{entries.map(account => (
                 <article className="account-card" key={account.id}>
                   <h4>{account.name}{account.is_archived ? ' (Archived)' : ''}</h4>
                   <p>{account.institution_name ?? 'No institution'}{account.account_suffix ? ` - ending ${account.account_suffix}` : ''}</p>
-                  <p>{accountTypes.find(([value]) => value === account.account_type)?.[1]}</p>
                   <p><strong>{account.account_type === 'credit_card' || account.account_type === 'loan' ? 'Amount owed' : 'Balance'}: {account.balance === null ? 'No recorded balance' : `${account.currency} ${account.balance}`}</strong></p>
                   <p>Manual balance as of <time dateTime={account.balance_as_of ?? undefined}>{account.balance_as_of ?? 'unknown date'}</time></p>
                   {showUsd && account.currency !== 'USD' && <p>{datedUsdEstimate(rates, account.balance, account.currency, account.balance_as_of)}</p>}
@@ -239,6 +252,11 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   {account.account_type === 'credit_card' && <>
                     <p><strong>Credit utilization: {account.credit_utilization == null
                       ? 'Not available' : `${account.credit_utilization.replace(/\.00$/, '')}%`}</strong></p>
+                    {!account.is_archived && account.credit_utilization_over_target && (
+                      <p className="account-utilization-warning">
+                        <strong>Credit utilization is above 25%.</strong> To prevent overspending, consider temporarily locking this card with your issuer or pausing new purchases. LifeOS does not lock the card.
+                      </p>
+                    )}
                     {cardAmountFields.map(({ field, label }) => account[field] != null && <p key={field}>
                       {label}: {field === 'apr' ? `${account[field]}%` : `${account.currency} ${account[field]}`}
                     </p>)}

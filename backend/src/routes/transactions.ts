@@ -16,9 +16,12 @@ router.get(
     query('type').optional().isIn(transactionTypes),
     query('category').optional().isString(),
     query('account').optional().isIn(['checking', 'savings', 'credit_card', 'cash', 'other']),
+    query('account_id').optional().isString().bail().isUUID(),
+    query('search').optional().isString().bail().trim().isLength({ max: 200 }),
+    query('view').optional().isString().bail().isIn(['page', 'export']),
     query('is_recurring').optional().isBoolean(),
-    query('start_date').optional().isISO8601().toDate(),
-    query('end_date').optional().isISO8601().toDate(),
+    ...['start_date', 'end_date'].map(field => query(field).optional().isString().bail()
+      .custom((value, { req }) => !req.query?.view || isCalendarDate(value)).bail().isISO8601()),
     query('limit').optional().isInt({ min: 1, max: 1000 }),
     query('offset').optional().isInt({ min: 0 }),
   ],
@@ -29,53 +32,55 @@ router.get(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { type, category, account, is_recurring, start_date, end_date, limit = 100, offset = 0 } = req.query;
-
-      let query = "SELECT transactions.*, TO_CHAR(transaction_date, 'YYYY-MM-DD') AS transaction_date FROM transactions WHERE user_id = $1";
-      const params: any[] = [req.userId];
-      let paramIndex = 2;
-
-      if (type) {
-        query += ` AND type = $${paramIndex}`;
-        params.push(type);
-        paramIndex++;
+      const { type, category, account, account_id, search, view, is_recurring, start_date, end_date, limit = 100, offset = 0 } = req.query;
+      if (view && typeof start_date === 'string' && typeof end_date === 'string' && start_date > end_date) {
+        return res.status(400).json({ error: 'Start date must be on or before end date.' });
       }
 
-      if (category) {
-        query += ` AND category = $${paramIndex}`;
-        params.push(category);
-        paramIndex++;
+      const params: unknown[] = [req.userId];
+      const bind = (value: unknown) => `$${params.push(value)}`;
+      const filters = ['user_id = $1'];
+      if (type) filters.push(`type = ${bind(type)}`);
+      if (category) filters.push(`category = ${bind(category)}`);
+      if (account) filters.push(`account = ${bind(account)}`);
+      if (account_id) {
+        const id = bind(account_id);
+        filters.push(`(financial_account_id = ${id} OR destination_account_id = ${id})`);
       }
-
-      if (account) {
-        query += ` AND account = $${paramIndex}`;
-        params.push(account);
-        paramIndex++;
-      }
+      if (search) filters.push(`strpos(lower(description), lower(${bind(search)})) > 0`);
 
       if (is_recurring === 'true') {
-        query += ` AND is_recurring = true`;
+        filters.push('is_recurring = true');
       } else if (is_recurring === 'false') {
-        query += ` AND is_recurring = false`;
+        filters.push('is_recurring = false');
       }
 
-      if (start_date) {
-        query += ` AND transaction_date >= $${paramIndex}`;
-        params.push(start_date);
-        paramIndex++;
+      if (typeof start_date === 'string') filters.push(`transaction_date >= ${bind(view ? start_date : new Date(start_date))}`);
+      if (typeof end_date === 'string') filters.push(`transaction_date <= ${bind(view ? end_date : new Date(end_date))}`);
+
+      const where = filters.join(' AND ');
+      const order = 'transaction_date DESC, created_at DESC, id DESC';
+      const pagination = view === 'export' ? '' : `LIMIT ${bind(limit)} OFFSET ${bind(offset)}`;
+      const dateSelect = "TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date";
+      if (view === 'page') {
+        const result = await pool.query(`
+          SELECT t.*, ${dateSelect}, metadata.matching_total, metadata.categories
+          FROM (
+            SELECT (SELECT count(*) FROM transactions WHERE ${where}) AS matching_total,
+              ARRAY(SELECT DISTINCT category FROM transactions WHERE user_id = $1 ORDER BY category) AS categories
+          ) metadata
+          LEFT JOIN LATERAL (
+            SELECT * FROM transactions WHERE ${where} ORDER BY ${order} ${pagination}
+          ) t ON true
+          ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC`, params);
+        const { matching_total, categories } = result.rows[0];
+        const rows = result.rows.filter(row => row.id !== null).map(({ matching_total, categories, ...row }) => row);
+        return res.json({ rows, total: Number(matching_total), categories });
       }
-
-      if (end_date) {
-        query += ` AND transaction_date <= $${paramIndex}`;
-        params.push(end_date);
-        paramIndex++;
-      }
-
-      query += ` ORDER BY transactions.transaction_date DESC, created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-      params.push(limit, offset);
-
-      const result = await pool.query(query, params);
-      res.json(result.rows);
+      const result = await pool.query(`
+        SELECT t.*, ${dateSelect} FROM transactions t WHERE ${where}
+        ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC ${pagination}`, params);
+      return res.json(result.rows);
     } catch (error: any) {
       console.error('Get transactions error:', error);
       res.status(500).json({ error: 'Failed to fetch transactions' });
