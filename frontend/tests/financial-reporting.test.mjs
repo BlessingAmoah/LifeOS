@@ -18,6 +18,25 @@ test('Statement imports show automatic matching without a toggle', async (t) => 
   assert.doesNotMatch(html, /type="checkbox"|Use fuzzy matching/);
 });
 
+test('Payment reminders distinguish passed dates, today, and the seven-day threshold', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: UpcomingPayments } = await server.ssrLoadModule('/src/components/UpcomingPayments.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  client.setQueryData(['payment-reminders'], ['2026-11-29', '2026-11-30', '2026-12-07', '2026-12-08'].map((date, index) => ({
+    id: date, name: `Card ${index}`, currency: 'GHS', minimum_payment: index === 0 ? '45.00' : null, payment_due_date: date,
+  })));
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(UpcomingPayments, { reportingDate: '2026-11-30' }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Due date passed — verify payment/);
+  assert.match(html, /Due today/);
+  assert.match(html, /Due in 7 days/);
+  assert.doesNotMatch(html, /Due in 8 days/);
+  assert.match(html, /Minimum payment: GHS 45\.00/);
+  assert.match(html, /Dismiss Card 2 reminder for 2026-12-07/);
+});
+
 test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
@@ -40,6 +59,51 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
   assert.doesNotMatch(render(), /\$723\.00|\$0\.00/);
   client.setQueryData(key, { currencies: [] });
   assert.match(render(), /Manual net worth: \$723\.00/);
+});
+
+test('Main Dashboard merges reminder sources and keeps available reminders when one fails', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Dashboard } = await server.ssrLoadModule('/src/pages/Dashboard.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  client.setQueryData(['profile'], {});
+  client.setQueryData(['current-quarter'], { quarter: 'Q4', year: 2026 });
+  const deadlineKey = ['deadlines-reminders', 'incomplete'];
+  const paymentKey = ['payment-reminders'];
+  client.setQueryData(deadlineKey, [
+    { id: 'one', title: 'Earlier deadline', deadline_calendar_date: '2026-11-25', completed: false, notes: 'Private case notes' },
+    { id: 'two', title: 'Completed deadline', deadline_calendar_date: '2026-11-26', completed: true },
+    { id: 'three', title: 'Later deadline', deadline_calendar_date: '2026-12-05', completed: false },
+  ]);
+  const cards = [{ id: 'one', name: 'Test card', payment_due_date: '2026-11-30', minimum_payment: '145.00', currency: 'GHS' }];
+  client.setQueryData(paymentKey, cards);
+  const renderReminders = () => {
+    const html = renderToString(React.createElement(QueryClientProvider, { client },
+      React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard))));
+    return html.match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
+  };
+  const combined = renderReminders();
+  assert.match(combined, /Earlier deadline[\s\S]*Test card[\s\S]*Later deadline/);
+  assert.match(combined, /href="\/dashboard\/finance">Test card<\/a><span>Credit card payment<\/span><time datetime="2026-11-30"/i);
+  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines">Earlier deadline<\/a><span>Immigration deadline<\/span>/);
+  assert.doesNotMatch(combined, /Completed deadline|Private case notes|145\.00/);
+  for (const [key, remaining, message] of [
+    [paymentKey, 'Earlier deadline', 'Could not load credit card reminders.'],
+    [deadlineKey, 'Test card', 'Could not load immigration deadlines.'],
+  ]) {
+    const previous = client.getQueryData(key);
+    client.removeQueries({ queryKey: key });
+    await assert.rejects(client.fetchQuery({ queryKey: key, queryFn: async () => { throw new Error('Unavailable'); } }));
+    const partial = renderReminders();
+    assert.ok(partial.includes(remaining));
+    assert.ok(partial.includes(message));
+    assert.doesNotMatch(partial, /No reminders to show/);
+    client.setQueryData(key, previous);
+  }
+  client.setQueryData(paymentKey, []);
+  client.setQueryData(deadlineKey, []);
+  assert.match(renderReminders(), /No reminders to show/);
 });
 
 test('Holdings group by manual account and distinguish missing, stale and dated native values', async (t) => {

@@ -6,7 +6,7 @@ import { financialCurrencies as currencies, isCalendarDate, isDecimalAmount } fr
 
 const router = express.Router();
 const accountTypes = ['checking', 'savings', 'cash', 'credit_card', 'investment', 'loan', 'other'];
-const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'is_retirement', 'credit_card_details'];
+const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'is_retirement', 'credit_card_details', 'payment_reminders_enabled'];
 const cardFields = ['credit_limit', 'apr', 'statement_balance', 'minimum_payment', 'payment_due_date', 'autopay_enabled'] as const;
 const nonnegativeAmount = (value: unknown) => isDecimalAmount(value) && !value.startsWith('-');
 const cardValues = (details: Partial<Record<typeof cardFields[number], string | boolean | null>> | undefined) =>
@@ -32,6 +32,9 @@ const metadata = () => [
   body('is_retirement').optional().custom((value, { req }) =>
     typeof value === 'boolean' && (value === false || req.body.account_type === 'investment')
   ).withMessage('Only investment accounts can be marked as retirement accounts'),
+  body('payment_reminders_enabled').optional().custom((value, { req }) =>
+    typeof value === 'boolean' && (!value || req.body.account_type === 'credit_card')
+  ).withMessage('Only credit cards can have payment reminders'),
   body('credit_card_details').optional().custom((value, { req }) =>
     req.body.account_type === 'credit_card' && value !== null && typeof value === 'object' &&
     !Array.isArray(value) && Object.keys(value).every(key => cardFields.some(field => field === key))
@@ -84,6 +87,39 @@ router.get('/', [query('include_archived').optional().isString().bail().isIn(['t
   }
 });
 
+router.get('/payment-reminders', async (req: AuthRequest, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT id, name, currency, minimum_payment, TO_CHAR(payment_due_date, 'YYYY-MM-DD') AS payment_due_date
+      FROM financial_accounts WHERE user_id = $1 AND account_type = 'credit_card' AND NOT is_archived
+        AND payment_reminders_enabled AND payment_due_date IS NOT NULL
+        AND payment_reminder_dismissed_on IS DISTINCT FROM payment_due_date
+      ORDER BY payment_due_date, name, id`, [req.userId]);
+    res.json(rows);
+  } catch (error) {
+    console.error('Get payment reminders error:', error);
+    res.status(500).json({ error: 'Could not load upcoming payments.' });
+  }
+});
+
+router.post('/:id/payment-reminders/dismiss', [
+  param('id').isUUID(), fields(['payment_due_date']),
+  body('payment_due_date').custom(isCalendarDate).withMessage('Use a valid payment due date'),
+], validate, async (req: AuthRequest, res) => {
+  try {
+    const { rowCount } = await pool.query(`
+      UPDATE financial_accounts SET payment_reminder_dismissed_on = payment_due_date
+      WHERE user_id = $1 AND id = $2 AND account_type = 'credit_card' AND NOT is_archived
+        AND payment_reminders_enabled AND payment_due_date = $3::date`,
+    [req.userId, req.params.id, req.body.payment_due_date]);
+    if (!rowCount) return res.status(409).json({ error: 'This payment reminder is no longer available. Refresh the list and try again.' });
+    return res.sendStatus(204);
+  } catch (error) {
+    console.error('Dismiss payment reminder error:', error);
+    return res.status(500).json({ error: 'Could not dismiss this payment reminder.' });
+  }
+});
+
 router.get('/:id', [param('id').isUUID()], validate, async (req: AuthRequest, res) => {
   try {
     const result = await pool.query(`${accountSelect} WHERE a.id = $1 AND a.user_id = $2`, [req.params.id, req.userId]);
@@ -111,10 +147,11 @@ router.post('/', [
     const result = await pool.query(
       `WITH new_account AS (
          INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, account_suffix, is_stale,
-           credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled, card_details_updated_at, is_retirement)
+           credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled, card_details_updated_at,
+           is_retirement, payment_reminders_enabled)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $15,
            CASE WHEN num_nonnulls($10::numeric, $11::numeric, $12::numeric, $13::numeric, $14::date, $15::boolean) > 0
-             THEN CURRENT_TIMESTAMP END, $16) RETURNING *
+             THEN CURRENT_TIMESTAMP END, $16, $17) RETURNING *
        ), initial_balance AS (
          INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
          SELECT id, $8::numeric, $9::date FROM new_account RETURNING *
@@ -124,7 +161,7 @@ router.post('/', [
          ${cardUtilization} FROM new_account a JOIN initial_balance b ON b.account_id = a.id`,
       [req.userId, data.name, data.account_type, data.currency, data.institution_name ?? null,
         data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of, ...cardValues(data.credit_card_details),
-        data.is_retirement ?? false]
+        data.is_retirement ?? false, data.payment_reminders_enabled ?? false]
     );
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -143,6 +180,10 @@ router.put('/:id', [
          account_suffix = $6, is_stale = $7, updated_at = CURRENT_TIMESTAMP,
          net_worth_source = CASE WHEN $4::varchar = 'investment' THEN net_worth_source END,
          is_retirement = CASE WHEN $4::varchar = 'investment' THEN COALESCE($15, is_retirement) ELSE false END,
+         payment_reminders_enabled = CASE WHEN $4::varchar = 'credit_card'
+           THEN COALESCE($16, payment_reminders_enabled) ELSE false END,
+         payment_reminder_dismissed_on = CASE WHEN $4::varchar = 'credit_card'
+           AND (NOT $8 OR payment_due_date IS NOT DISTINCT FROM $13::date) THEN payment_reminder_dismissed_on END,
          credit_limit = CASE WHEN $8 THEN $9 ELSE credit_limit END,
          apr = CASE WHEN $8 THEN $10 ELSE apr END,
          statement_balance = CASE WHEN $8 THEN $11 ELSE statement_balance END,
@@ -160,7 +201,7 @@ router.put('/:id', [
       [req.params.id, req.userId, data.name, data.account_type, data.institution_name ?? null,
         data.account_suffix ?? null, data.is_stale ?? false,
         data.account_type !== 'credit_card' || data.credit_card_details !== undefined, ...cardValues(data.credit_card_details),
-        data.is_retirement ?? null]
+        data.is_retirement ?? null, data.payment_reminders_enabled ?? null]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Active account not found' });
     res.json(result.rows[0]);

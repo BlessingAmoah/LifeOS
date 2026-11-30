@@ -252,7 +252,7 @@
   background: #229954;
 }
 
-/* Recent Evidence of Grace */
+.dashboard-reminders,
 .recent-evidence {
   margin-top: 2rem;
   padding: 1.5rem;
@@ -261,11 +261,39 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
+.dashboard-reminders h2,
 .recent-evidence h3 {
   margin: 0 0 1rem 0;
   font-size: 1.1rem;
   font-weight: 600;
   color: #2c3e50;
+}
+
+.dashboard-reminders ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.dashboard-reminders li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid #e2e8f0;
+  color: #475569;
+}
+
+.dashboard-reminders li a {
+  flex: 1 1 12rem;
+  color: #3730a3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-reminders time {
+  white-space: nowrap;
 }
 
 .evidence-list {

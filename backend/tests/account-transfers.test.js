@@ -50,6 +50,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('015_add_financial_module.sql');
   await migrate('017_add_investments_networth.sql');
   await migrate('018_add_financial_enhancements.sql');
+  await migrate('024_add_immigration_module.sql');
   await migrate('032_add_financial_accounts.sql');
   await migrate('033_add_insurance_policies.sql');
   const [user, other, checking, savings, card, cedi, otherAccount, legacy] = Array.from({ length: 8 }, () => randomUUID());
@@ -379,6 +380,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await pg.query('UPDATE investments SET symbol = $1 WHERE id = $2', [' voo ', legacyHolding]);
   await migrate('041_live_net_worth.sql');
   await migrate('042_add_insurance_cash_value.sql');
+  await migrate('048_add_credit_card_reminders.sql');
   const legacyCard = (await (await call(`/financial-accounts/${card}`)).json()).account;
   assert.equal(legacyCard.credit_utilization, null);
   assert.equal(legacyCard.credit_utilization_over_target, false);
@@ -1178,4 +1180,55 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(`/transactions/${refund.id}`, 'DELETE')).status, 200);
   assert.equal((await call(`/transactions/${additionalRefund.id}`, 'DELETE')).status, 200);
   assert.equal((await undo(purchaseBatch.id)).status, 200);
+
+  const remindersPath = '/financial-accounts/payment-reminders';
+  const readReminders = async (owner = user) => {
+    const response = await call(remindersPath, 'GET', null, owner);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(await readReminders(), []);
+  await pg.query(`INSERT INTO deadlines_reminders (user_id, deadline_type, deadline_date, title, completed) VALUES
+    ($1, 'Renewal', '2026-11-04', 'My incomplete deadline', false),
+    ($1, 'Renewal', '2026-11-05', 'My completed deadline', true),
+    ($2, 'Renewal', '2026-11-06', 'Another user deadline', false)`, [user, other]);
+  const deadlineResponse = await call('/deadlines-reminders?completed=false');
+  assert.equal(deadlineResponse.status, 200);
+  assert.deepEqual((await deadlineResponse.json()).map(deadline => [deadline.title, deadline.deadline_calendar_date]),
+    [['My incomplete deadline', '2026-11-04']]);
+  const addRemindedCard = async (name, dueDate) => {
+    const response = await call('/financial-accounts', 'POST', {
+      ...cediCard, name, payment_reminders_enabled: true,
+      credit_card_details: { ...details, payment_due_date: dueDate },
+    });
+    const body = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(body));
+    return body.id;
+  };
+  const laterCard = await addRemindedCard('Later due date', '2026-11-20');
+  const earlierCard = await addRemindedCard('Earlier due date', '2026-11-04');
+  await addRemindedCard('No due date', null);
+  const earlierPath = `/financial-accounts/${earlierCard}`;
+  const dismiss = (date, owner = user) =>
+    call(`${earlierPath}/payment-reminders/dismiss`, 'POST', { payment_due_date: date }, owner);
+  assert.deepEqual((await readReminders()).map(reminder => [reminder.id, reminder.minimum_payment]),
+    [[earlierCard, '50.00'], [laterCard, '50.00']]);
+  assert.deepEqual(await readReminders(other), []);
+  assert.equal((await dismiss('2026-11-04', other)).status, 409);
+  assert.equal((await dismiss('2026-11-04')).status, 204);
+  const reminderMetadata = { name: 'Earlier due date', account_type: 'credit_card' };
+  const updateDue = date => call(earlierPath, 'PUT', {
+    ...reminderMetadata, credit_card_details: { ...details, payment_due_date: date },
+  });
+  assert.equal((await updateDue('2026-11-04')).status, 200);
+  assert.deepEqual((await readReminders()).map(reminder => reminder.id), [laterCard]);
+  assert.equal((await updateDue('2026-11-06')).status, 200);
+  assert.equal((await dismiss('2026-11-04')).status, 409);
+  assert.deepEqual((await readReminders()).map(reminder => reminder.id), [earlierCard, laterCard]);
+  assert.equal((await call(earlierPath, 'PATCH', { is_archived: true })).status, 200);
+  assert.deepEqual((await readReminders()).map(reminder => reminder.id), [laterCard]);
+  assert.equal((await call(`/financial-accounts/${laterCard}`, 'PUT', {
+    ...reminderMetadata, payment_reminders_enabled: false,
+  })).status, 200);
+  assert.deepEqual(await readReminders(), []);
 });

@@ -23,7 +23,8 @@ router.get(
 
       const { is_critical, completed, upcoming } = req.query;
 
-      let query = 'SELECT * FROM deadlines_reminders WHERE user_id = $1';
+      let query = `SELECT *, TO_CHAR(deadline_date, 'YYYY-MM-DD') AS deadline_calendar_date
+        FROM deadlines_reminders WHERE user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
 

@@ -7,6 +7,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import FinancialAccounts from '../components/FinancialAccounts';
 import FinanceRecordCard from '../components/FinanceRecordCard';
+import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
@@ -1122,6 +1123,7 @@ const Financial = () => {
           : <p role="status">Exchange-rate provider is not configured. Only previously cached rates are available.</p>
       )}
 
+      {viewMode === 'dashboard' && <UpcomingPayments reportingDate={reportingDate} />}
       {/* Financial Dashboard View */}
       {viewMode === 'dashboard' && (
         <>

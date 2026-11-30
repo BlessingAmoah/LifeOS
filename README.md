@@ -99,7 +99,17 @@ temporary issuer-side card lock or a pause on new purchases. The threshold uses
 the unrounded ratio; LifeOS never locks the card itself.
 The balance observation date and the manual card details' last edit date are shown
 separately. Changing account type clears these card details without deleting balance
-history. LifeOS does not schedule payments or send due-date reminders.
+history. After applying `048_add_credit_card_reminders.sql`, enable in-app
+reminders in a card's account editor. Finance Overview lists active, opted-in
+cards with a recorded due date, sorted by date. Dismissal applies to the
+displayed date only. Dates are compared using UTC; a passed date doesn't
+mean a payment was missed. LifeOS does not email reminders, schedule payments,
+or change issuer autopay.
+
+The main Dashboard also lists these card reminders alongside incomplete
+immigration deadlines in **Upcoming reminders**, ordered by due date. It
+shows each title, source, and date without payment amounts or case details.
+Follow an item to Finance or Immigration to manage it.
 
 Institution and account type are independent: one bank or app can have separate
 checking, savings, credit-card, and investment entries, each with its own history.

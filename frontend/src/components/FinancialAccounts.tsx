@@ -70,6 +70,7 @@ interface Account extends Record<CardAmountField, string | null> {
   credit_utilization_over_target: boolean;
   payment_due_date: string | null;
   autopay_enabled: boolean | null;
+  payment_reminders_enabled: boolean;
   card_details_updated_at: string | null;
 }
 interface Balance {
@@ -90,11 +91,13 @@ interface AccountForm extends Record<CardAmountField, string> {
   balance_as_of: string;
   payment_due_date: string;
   autopay: string;
+  payment_reminders_enabled: boolean;
 }
 const newForm = (): AccountForm => ({
   name: '', account_type: 'checking', currency: 'USD', institution: '', custom_institution: '',
   account_suffix: '', is_stale: false, balance: '', balance_as_of: today(),
   credit_limit: '', apr: '', statement_balance: '', minimum_payment: '', payment_due_date: '', autopay: '',
+  payment_reminders_enabled: false,
 });
 function balanceStatus(account: Account) {
   if (!account.balance_as_of) return 'No recorded balance';
@@ -153,6 +156,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         ...((retirement || editing?.is_retirement) && { is_retirement: retirement }),
         institution_name: (form.institution === 'other' ? form.custom_institution.trim() : form.institution) || null,
         account_suffix: form.account_suffix || null, is_stale: form.is_stale,
+        ...(form.account_type === 'credit_card' && { payment_reminders_enabled: form.payment_reminders_enabled }),
         ...(form.account_type === 'credit_card' && { credit_card_details: {
           credit_limit: form.credit_limit || null,
           apr: form.apr || null,
@@ -187,6 +191,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       credit_limit: account.credit_limit ?? '', apr: account.apr ?? '', statement_balance: account.statement_balance ?? '',
       minimum_payment: account.minimum_payment ?? '', payment_due_date: account.payment_due_date ?? '',
       autopay: account.autopay_enabled == null ? '' : account.autopay_enabled ? 'on' : 'off',
+      payment_reminders_enabled: account.payment_reminders_enabled ?? false,
     } : newForm());
     setShowForm(true);
   };
@@ -231,6 +236,9 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                 <label htmlFor="card-due-date">Payment due date</label>
                 <input id="card-due-date" type="date" value={form.payment_due_date}
                   onChange={event => setForm({ ...form, payment_due_date: event.target.value })} />
+                <label><input type="checkbox" checked={form.payment_reminders_enabled}
+                  onChange={event => setForm({ ...form, payment_reminders_enabled: event.target.checked })} />
+                  {' '}Show payment reminders in Finance Overview</label>
               </div>
               <div className="form-group">
                 <label htmlFor="card-autopay">Autopay status</label>
@@ -314,6 +322,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                     <p>Payment due: {selectedAccount.payment_due_date
                       ? <time dateTime={selectedAccount.payment_due_date}>{selectedAccount.payment_due_date}</time> : 'Not recorded'}</p>
                     <p>Autopay (issuer): {selectedAccount.autopay_enabled == null ? 'Not recorded' : selectedAccount.autopay_enabled ? 'On' : 'Off'}</p>
+                    <p>In-app payment reminders: {selectedAccount.payment_reminders_enabled ? 'On' : 'Off'}</p>
                   </section>
                 </>}
                 <section className="account-detail-group" aria-labelledby="account-history-title">

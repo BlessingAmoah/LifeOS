@@ -1,16 +1,27 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import { useCurrentQuarter} from '../hooks/useQuarterly';
 import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
+import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { getReportingDate } from '../utils/reportingPeriod';
 // import { useCurrentQuarter, useReadOnly } from '../hooks/useQuarterly';
 import { formatQuarter, getQuarterProgress, isGapAnalysisWindow, getDaysUntilQuarterEnd } from '../utils/quarterly';
 import './Dashboard.css';
+
+type DashboardDeadline = {
+  id: string;
+  title: string;
+  deadline_calendar_date: string;
+  completed: boolean;
+};
+
+const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
+const financePath = '/dashboard/finance';
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -34,7 +45,8 @@ const Dashboard = () => {
     enabled: !!profile,
   });
 
-  const liveNetWorth = useLiveNetWorth(getReportingDate(), !!profile);
+  const reportingDate = getReportingDate();
+  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile);
   const liveTotals = liveNetWorth.data?.currencies;
   const { data: manualSnapshot, isPending: manualPending, isError: manualError } = useQuery({
     queryKey: ['latest-net-worth'],
@@ -42,12 +54,12 @@ const Dashboard = () => {
     enabled: !!profile && !liveNetWorth.isError && liveTotals?.length === 0,
   });
 
-  // Immigration deadlines
-  const { data: deadlines } = useQuery({
-    queryKey: ['deadlines-reminders', 'upcoming'],
-    queryFn: () => api.get('/deadlines-reminders?upcoming=true').then(res => res.data),
+  const deadlines = useQuery({
+    queryKey: ['deadlines-reminders', 'incomplete'],
+    queryFn: ({ signal }) => api.get<DashboardDeadline[]>('/deadlines-reminders?completed=false', { signal }).then(res => res.data),
     enabled: !!profile,
   });
+  const payments = usePaymentReminders(!!profile);
 
   // Evidence of Grace (recent)
   const { data: evidenceOfGrace } = useQuery({
@@ -93,10 +105,20 @@ const Dashboard = () => {
   }
   const savingsRate = financialDashboard?.health_indicators?.savings_rate || 0;
 
-  // Get next immigration deadline
-  const today = new Date().toISOString().split('T')[0];
-  const nextDeadline = deadlines?.find((d: any) => !d.completed && d.deadline_date >= today) || null;
-  const daysUntilDeadline = nextDeadline ? Math.ceil((new Date(nextDeadline.deadline_date).getTime() - new Date(today).getTime()) / (1000 * 60 * 60 * 24)) : null;
+  const incompleteDeadlines = deadlines.data?.filter(deadline => !deadline.completed) ?? [];
+  const nextDeadline = incompleteDeadlines.find(deadline => deadline.deadline_calendar_date >= reportingDate);
+  const daysUntilDeadline = nextDeadline
+    ? (Date.parse(nextDeadline.deadline_calendar_date) - Date.parse(reportingDate)) / 86_400_000 : null;
+  const reminders = [
+    ...(payments.data ?? []).map(card => ({
+      id: `finance-${card.id}`, title: card.name, date: card.payment_due_date,
+      source: 'Credit card payment', path: financePath,
+    })),
+    ...incompleteDeadlines.map(deadline => ({
+      id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
+      source: 'Immigration deadline', path: immigrationDeadlinesPath,
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 
   // Pillar definitions
   const pillars = [
@@ -124,7 +146,7 @@ const Dashboard = () => {
       id: 'finance',
       name: 'Finance',
       icon: '💰',
-      path: '/dashboard/finance',
+      path: financePath,
       color: '#3498db',
       currentFocus: netWorthFocus,
       status: 'active',
@@ -136,9 +158,11 @@ const Dashboard = () => {
       icon: '🛂',
       path: '/dashboard/immigration',
       color: '#e74c3c',
-      currentFocus: nextDeadline ? nextDeadline.title : 'No upcoming deadlines',
-      status: nextDeadline && daysUntilDeadline && daysUntilDeadline <= 30 ? 'warning' : 'active',
-      insight: nextDeadline && daysUntilDeadline ? `${daysUntilDeadline} days until deadline` : 'All clear',
+      currentFocus: nextDeadline?.title ?? (deadlines.isError ? 'Deadlines unavailable' :
+        deadlines.isPending ? 'Loading deadlines…' : 'No upcoming deadlines'),
+      status: daysUntilDeadline !== null && daysUntilDeadline <= 30 ? 'warning' : 'active',
+      insight: daysUntilDeadline === 0 ? 'Due today' : daysUntilDeadline !== null ? `${daysUntilDeadline} days until deadline` :
+        deadlines.isSuccess ? 'All clear' : '',
     },
     {
       id: 'health',
@@ -236,6 +260,20 @@ const Dashboard = () => {
           </div>
         ))}
       </div>
+
+      {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
+        <h2 id="dashboard-reminders-title">Upcoming reminders</h2>
+        {(deadlines.isPending || payments.isPending) && <LoadingSpinner message="Loading reminders..." size="small" />}
+        {deadlines.isError && <ErrorMessage message="Could not load immigration deadlines." onRetry={() => void deadlines.refetch()} />}
+        {payments.isError && <ErrorMessage message="Could not load credit card reminders." onRetry={() => void payments.refetch()} />}
+        {reminders.length > 0 ? <ul>
+          {reminders.map(reminder => <li key={reminder.id}>
+            <Link to={reminder.path}>{reminder.title}</Link>
+            <span>{reminder.source}</span>
+            <time dateTime={reminder.date}>{reminder.date}</time>
+          </li>)}
+        </ul> : deadlines.isSuccess && payments.isSuccess && <p>No reminders to show.</p>}
+      </section>}
 
       {/* Footer */}
       <div className="dashboard-footer">

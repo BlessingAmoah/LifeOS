@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
@@ -124,7 +125,10 @@ interface VisaMilestone {
 }
 
 const Immigration = () => {
-  const [viewMode, setViewMode] = useState<'dashboard' | 'status' | 'documents' | 'deadlines' | 'notes' | 'uploads' | 'milestones'>('dashboard');
+  const [searchParams] = useSearchParams();
+  const [viewMode, setViewMode] = useState<'dashboard' | 'status' | 'documents' | 'deadlines' | 'notes' | 'uploads' | 'milestones'>(
+    () => searchParams.get('view') === 'deadlines' ? 'deadlines' : 'dashboard',
+  );
   const [showStatusForm, setShowStatusForm] = useState(false);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
