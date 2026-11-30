@@ -72,6 +72,7 @@ interface Account extends Record<CardAmountField, string | null> {
   credit_utilization: string | null;
   credit_utilization_over_target: boolean;
   payment_due_date: string | null;
+  payment_repeat_day?: number | null;
   autopay_enabled: boolean | null;
   payment_reminder_paid_for?: string | null;
   card_details_updated_at: string | null;
@@ -96,6 +97,7 @@ interface AccountForm extends Record<CardAmountField, string> {
   balance: string;
   balance_as_of: string;
   payment_due_date: string;
+  payment_repeats_monthly: boolean;
   autopay: string;
   contribution_enabled: boolean;
   contribution_amount: string;
@@ -106,6 +108,7 @@ const newForm = (): AccountForm => ({
   name: '', account_type: 'checking', currency: 'USD', institution: '', custom_institution: '',
   account_suffix: '', is_stale: false, balance: '', balance_as_of: today(),
   credit_limit: '', apr: '', statement_balance: '', minimum_payment: '', payment_due_date: '', autopay: '',
+  payment_repeats_monthly: false,
   contribution_enabled: false, contribution_amount: '', contribution_frequency: 'monthly', contribution_due_date: '',
 });
 const supportsContributions = (type: AccountGroup) => type === 'savings' || type === 'investment' || type === 'retirement';
@@ -176,6 +179,9 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         institution_name: (form.institution === 'other' ? form.custom_institution.trim() : form.institution) || null,
         account_suffix: form.account_suffix || null, is_stale: form.is_stale,
         ...(form.account_type === 'loan' && { payment_due_date: form.payment_due_date || null }),
+        ...((form.account_type === 'loan' || form.account_type === 'credit_card') && {
+          payment_repeats_monthly: form.payment_repeats_monthly,
+        }),
         ...(supportsContributions(form.account_type) && { recurring_contribution: form.contribution_enabled ? {
           amount: form.contribution_amount, frequency: form.contribution_frequency, due_date: form.contribution_due_date,
         } : null }),
@@ -227,6 +233,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       custom_institution: account.institution_name ?? '', account_suffix: account.account_suffix ?? '', is_stale: account.is_stale,
       credit_limit: account.credit_limit ?? '', apr: account.apr ?? '', statement_balance: account.statement_balance ?? '',
       minimum_payment: account.minimum_payment ?? '', payment_due_date: account.payment_due_date ?? '',
+      payment_repeats_monthly: account.payment_repeat_day != null,
       autopay: account.autopay_enabled == null ? '' : account.autopay_enabled ? 'on' : 'off',
       contribution_enabled: account.contribution_due_date != null,
       contribution_amount: account.contribution_amount ?? '',
@@ -274,7 +281,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               </div>)}
               <div className="form-group">
                 <label htmlFor="card-due-date">Payment due date</label>
-                <input id="card-due-date" type="date" value={form.payment_due_date} aria-describedby="card-due-date-help"
+                <input id="card-due-date" type="date" required={form.payment_repeats_monthly} value={form.payment_due_date} aria-describedby="card-due-date-help"
                   onChange={event => setForm({ ...form, payment_due_date: event.target.value })} />
                 <p id="card-due-date-help">A recorded due date automatically creates an in-app reminder.</p>
               </div>
@@ -288,9 +295,14 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
           </> : editing?.card_details_updated_at && <p>Changing the account type will remove the credit card details, but keep the balance history.</p>}
           {form.account_type === 'loan' && <div className="form-group">
             <label htmlFor="loan-due-date">Payment due date (optional)</label>
-            <input id="loan-due-date" type="date" value={form.payment_due_date} aria-describedby="loan-due-date-help"
+            <input id="loan-due-date" type="date" required={form.payment_repeats_monthly} value={form.payment_due_date} aria-describedby="loan-due-date-help"
               onChange={event => setForm({ ...form, payment_due_date: event.target.value })} />
             <p id="loan-due-date-help">A recorded due date automatically creates an in-app reminder.</p>
+          </div>}
+          {(form.account_type === 'credit_card' || form.account_type === 'loan') && <div className="form-group">
+            <label><input type="checkbox" checked={form.payment_repeats_monthly} aria-describedby="payment-repeat-help"
+              onChange={event => setForm({ ...form, payment_repeats_monthly: event.target.checked })} /> Repeat monthly</label>
+            <p id="payment-repeat-help">Enter the next unpaid due date. Marking it paid schedules the next reminder.</p>
           </div>}
           {supportsContributions(form.account_type) && <div className="form-group">
             <label><input type="checkbox" checked={form.contribution_enabled}
@@ -400,6 +412,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                     {selectedAccount.account_type === 'credit_card' && <p>Minimum payment: {selectedAccount.minimum_payment == null ? 'Not recorded' : `${selectedAccount.currency} ${selectedAccount.minimum_payment}`}</p>}
                     <p>Payment due: {selectedAccount.payment_due_date
                       ? <time dateTime={selectedAccount.payment_due_date}>{selectedAccount.payment_due_date}</time> : 'Not recorded'}</p>
+                    {selectedAccount.payment_repeat_day != null && <p>Repeats monthly on day {selectedAccount.payment_repeat_day}, or the last day of shorter months.</p>}
                     {selectedAccount.payment_reminder_paid_for && <p>Marked as paid for this due date.</p>}
                     {selectedAccount.account_type === 'credit_card' && <p>Autopay (issuer): {selectedAccount.autopay_enabled == null ? 'Not recorded' : selectedAccount.autopay_enabled ? 'On' : 'Off'}</p>}
                   </section>}

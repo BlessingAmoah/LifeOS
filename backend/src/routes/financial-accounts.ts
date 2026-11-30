@@ -7,7 +7,7 @@ import { financialCurrencies as currencies, isCalendarDate, isDecimalAmount } fr
 const router = express.Router();
 const accountTypes = ['checking', 'savings', 'cash', 'credit_card', 'investment', 'loan', 'other'];
 // Keep accepting the legacy preference during rollout; reminder eligibility no longer uses it.
-const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'is_retirement', 'credit_card_details', 'payment_reminders_enabled', 'payment_due_date', 'recurring_contribution'];
+const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'is_retirement', 'credit_card_details', 'payment_reminders_enabled', 'payment_due_date', 'recurring_contribution', 'payment_repeats_monthly'];
 const cardFields = ['credit_limit', 'apr', 'statement_balance', 'minimum_payment', 'payment_due_date', 'autopay_enabled'] as const;
 const nonnegativeAmount = (value: unknown) => isDecimalAmount(value) && !value.startsWith('-');
 const contributionFrequencies = ['weekly', 'biweekly', 'monthly'];
@@ -18,6 +18,9 @@ const nextPaymentDueDate = `CASE
   WHEN $4::varchar = 'loan' AND account_type = 'loan' AND NOT $17::boolean THEN payment_due_date
   WHEN $8 THEN $13::date
   WHEN account_type = 'credit_card' THEN payment_due_date END`;
+const monthlyOccurrence = (date: string, day: string) => `LEAST(
+  (date_trunc('month', ${date}::timestamp) + INTERVAL '1 month')::date + (${day} - 1),
+  (date_trunc('month', ${date}::timestamp) + INTERVAL '2 months - 1 day')::date)`;
 const validate: RequestHandler = (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -49,6 +52,12 @@ const metadata = () => [
   body('payment_due_date').optional().custom((value, { req }) =>
     req.body.account_type === 'loan' && (value === null || isCalendarDate(value))
   ).withMessage('Use a valid loan payment due date'),
+  body('payment_repeats_monthly').optional().custom((value, { req }) => {
+    if (typeof value !== 'boolean') return false;
+    if (!value) return true;
+    return req.body.account_type === 'loan' && isCalendarDate(req.body.payment_due_date) ||
+      req.body.account_type === 'credit_card' && isCalendarDate(req.body.credit_card_details?.payment_due_date);
+  }).withMessage('Set a payment due date on a credit card or loan to repeat it monthly'),
   body('recurring_contribution').optional().custom((value, { req }) => {
     if (!['savings', 'investment'].includes(req.body.account_type)) return false;
     return value === null || (typeof value === 'object' && !Array.isArray(value) &&
@@ -109,6 +118,7 @@ router.get('/payment-reminders', async (req: AuthRequest, res) => {
   try {
     const { rows } = await pool.query(`
       SELECT id, name, currency, account_type, minimum_payment, contribution_amount, contribution_frequency,
+        payment_repeat_day IS NOT NULL AS payment_repeats_monthly,
         TO_CHAR(COALESCE(payment_due_date, contribution_due_date), 'YYYY-MM-DD') AS payment_due_date
       FROM financial_accounts WHERE user_id = $1 AND NOT is_archived AND (
         contribution_due_date IS NOT NULL OR (account_type IN ('credit_card', 'loan') AND payment_due_date IS NOT NULL
@@ -132,19 +142,23 @@ router.post('/:id/payment-reminders/:action', [
       UPDATE financial_accounts SET contribution_due_date = CASE contribution_frequency
         WHEN 'weekly' THEN contribution_due_date + 7
         WHEN 'biweekly' THEN contribution_due_date + 14
-        WHEN 'monthly' THEN LEAST(
-          (date_trunc('month', contribution_due_date::timestamp) + INTERVAL '1 month')::date + (contribution_anchor_day - 1),
-          (date_trunc('month', contribution_due_date::timestamp) + INTERVAL '2 months - 1 day')::date)
+        WHEN 'monthly' THEN ${monthlyOccurrence('contribution_due_date', 'contribution_anchor_day')}
         END
       WHERE user_id = $1 AND id = $2 AND NOT is_archived AND contribution_due_date = $3::date
         AND contribution_due_date <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date`,
     [req.userId, req.params.id, req.body.payment_due_date]) : await pool.query(`
       UPDATE financial_accounts SET
-        payment_reminder_dismissed_on = CASE WHEN NOT $4 THEN payment_due_date ELSE payment_reminder_dismissed_on END,
-        payment_reminder_paid_for = CASE WHEN $4 THEN payment_due_date ELSE payment_reminder_paid_for END
+        payment_due_date = CASE WHEN $4 AND payment_repeat_day IS NOT NULL
+          THEN ${monthlyOccurrence('payment_due_date', 'payment_repeat_day')} ELSE payment_due_date END,
+        payment_reminder_dismissed_on = CASE WHEN NOT $4 THEN payment_due_date
+          WHEN payment_repeat_day IS NULL THEN payment_reminder_dismissed_on END,
+        payment_reminder_paid_for = CASE WHEN NOT $4 THEN payment_reminder_paid_for
+          WHEN payment_repeat_day IS NULL THEN payment_due_date END
       WHERE user_id = $1 AND id = $2 AND account_type IN ('credit_card', 'loan') AND NOT is_archived
         AND payment_due_date = $3::date
-        AND (NOT $4 OR payment_due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date)`,
+        AND ($4 OR payment_repeat_day IS NULL)
+        AND (NOT $4 OR payment_due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date
+          OR (payment_repeat_day IS NOT NULL AND payment_due_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date))`,
     [req.userId, req.params.id, req.body.payment_due_date, markPaid]);
     if (!rowCount) return res.status(409).json({ error: 'This payment reminder is no longer available. Refresh the list and try again.' });
     return res.sendStatus(204);
@@ -182,10 +196,12 @@ router.post('/', [
       `WITH new_account AS (
          INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, account_suffix, is_stale,
            credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled, card_details_updated_at,
-           is_retirement, payment_reminders_enabled, contribution_amount, contribution_frequency, contribution_due_date, contribution_anchor_day)
+           is_retirement, payment_reminders_enabled, contribution_amount, contribution_frequency, contribution_due_date, contribution_anchor_day,
+           payment_repeat_day)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $15,
            CASE WHEN $3::varchar = 'credit_card' AND num_nonnulls($10::numeric, $11::numeric, $12::numeric, $13::numeric, $14::date, $15::boolean) > 0
-             THEN CURRENT_TIMESTAMP END, $16, $17, $18, $19, $20::date, EXTRACT(DAY FROM $20::date)) RETURNING *
+             THEN CURRENT_TIMESTAMP END, $16, $17, $18, $19, $20::date, EXTRACT(DAY FROM $20::date),
+           CASE WHEN $21::boolean THEN EXTRACT(DAY FROM $14::date) END) RETURNING *
        ), initial_balance AS (
          INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
          SELECT id, $8::numeric, $9::date FROM new_account RETURNING *
@@ -197,7 +213,8 @@ router.post('/', [
         data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of,
         ...paymentValues(data.credit_card_details, data.payment_due_date),
         data.is_retirement ?? false, data.payment_reminders_enabled ?? false,
-        data.recurring_contribution?.amount ?? null, data.recurring_contribution?.frequency ?? null, data.recurring_contribution?.due_date ?? null]
+        data.recurring_contribution?.amount ?? null, data.recurring_contribution?.frequency ?? null, data.recurring_contribution?.due_date ?? null,
+        data.payment_repeats_monthly ?? false]
     );
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -219,7 +236,8 @@ router.put('/:id', [
          payment_reminders_enabled = CASE WHEN $4::varchar = 'credit_card'
            THEN COALESCE($16, payment_reminders_enabled) ELSE false END,
          payment_reminder_dismissed_on = CASE WHEN account_type = $4::varchar
-           AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate}) THEN payment_reminder_dismissed_on END,
+           AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate})
+           AND NOT (COALESCE($22::boolean, false) AND payment_repeat_day IS NULL) THEN payment_reminder_dismissed_on END,
          payment_reminder_paid_for = CASE WHEN account_type = $4::varchar
            AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate}) THEN payment_reminder_paid_for END,
          credit_limit = CASE WHEN $8 THEN $9 ELSE credit_limit END,
@@ -227,6 +245,12 @@ router.put('/:id', [
          statement_balance = CASE WHEN $8 THEN $11 ELSE statement_balance END,
          minimum_payment = CASE WHEN $8 THEN $12 ELSE minimum_payment END,
          payment_due_date = ${nextPaymentDueDate},
+         payment_repeat_day = CASE
+           WHEN $4::varchar IN ('credit_card', 'loan')
+             AND COALESCE($22::boolean, account_type = $4::varchar AND payment_repeat_day IS NOT NULL)
+           THEN CASE WHEN account_type = $4::varchar AND payment_repeat_day IS NOT NULL
+             AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate}) THEN payment_repeat_day
+             ELSE EXTRACT(DAY FROM (${nextPaymentDueDate})) END END,
          contribution_amount = CASE WHEN $4::varchar IN ('savings', 'investment')
            THEN CASE WHEN $18 THEN $19 ELSE contribution_amount END END,
          contribution_frequency = CASE WHEN $4::varchar IN ('savings', 'investment')
@@ -252,7 +276,8 @@ router.put('/:id', [
         ...paymentValues(data.credit_card_details, data.payment_due_date),
         data.is_retirement ?? null, data.payment_reminders_enabled ?? null, data.payment_due_date !== undefined,
         data.recurring_contribution !== undefined, data.recurring_contribution?.amount ?? null,
-        data.recurring_contribution?.frequency ?? null, data.recurring_contribution?.due_date ?? null]
+        data.recurring_contribution?.frequency ?? null, data.recurring_contribution?.due_date ?? null,
+        data.payment_repeats_monthly ?? null]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Active account not found' });
     res.json(result.rows[0]);

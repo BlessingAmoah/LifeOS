@@ -112,6 +112,13 @@ changing the balance.
 After `050_add_loan_payment_reminders.sql`, loan accounts also accept an optional
 due date and follow the same reminder, dismissal, and **Mark as paid** rules.
 
+After `052_add_monthly_payment_reminders.sql`, credit cards and loans can use
+**Repeat monthly**. Set the next unpaid due date. From that date onward,
+**Mark as paid** advances one month without making a payment, posting a
+transaction, or changing the balance. Shorter months use their last day;
+the original day returns when available. Edit the account to reschedule or turn
+off repetition.
+
 After `051_add_recurring_contributions.sql`, savings and investment accounts
 (including retirement accounts) can set a recurring contribution amount in the
 account currency, a next date, and a weekly, bi-weekly (every two weeks), or

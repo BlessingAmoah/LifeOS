@@ -396,6 +396,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('049_add_credit_card_reminder_paid_date.sql');
   await migrate('050_add_loan_payment_reminders.sql');
   await migrate('051_add_recurring_contributions.sql');
+  await migrate('052_add_monthly_payment_reminders.sql');
   const legacyCard = (await (await call(`/financial-accounts/${card}`)).json()).account;
   assert.equal(legacyCard.credit_utilization, null);
   assert.equal(legacyCard.credit_utilization_over_target, false);
@@ -1285,6 +1286,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual((await readReminders()).find(reminder => reminder.id === savedLoan.id), {
     id: savedLoan.id, name: loan.name, currency: 'GHS', account_type: 'loan',
     minimum_payment: null, payment_due_date: '2000-01-02', contribution_amount: null, contribution_frequency: null,
+    payment_repeats_monthly: false,
   });
   assert.equal((await markPaid(savedLoan.id, '2000-01-02')).status, 204);
   assert.equal((await call(loanPath, 'PUT', loanMetadata)).status, 200);
@@ -1297,6 +1299,34 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(`${loanPath}/payment-reminders/dismiss`, 'POST', { payment_due_date: '2099-01-03' })).status, 204);
   assert.equal((await call(loanPath, 'PUT', { ...loanMetadata, account_type: 'checking' })).status, 200);
   assert.equal((await readLoan()).payment_due_date, null);
+  assert.equal((await call('/financial-accounts', 'POST', { ...loan, payment_repeats_monthly: true })).status, 400);
+  for (const [type, input, dueDateInput] of [
+    ['loan', loan, date => ({ payment_due_date: date })],
+    ['credit_card', cediCard, date => ({ credit_card_details: { ...details, payment_due_date: date } })],
+  ]) {
+    const response = await call('/financial-accounts', 'POST', {
+      ...input, ...dueDateInput('2000-01-31'), payment_repeats_monthly: true,
+    });
+    const account = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(account));
+    const accountPath = `/financial-accounts/${account.id}`;
+    const findReminder = async () => (await readReminders()).find(reminder => reminder.id === account.id);
+    assert.equal((await findReminder()).payment_repeats_monthly, true);
+    assert.equal((await markPaid(account.id, '2000-01-31', other)).status, 409);
+    assert.equal((await markPaid(account.id, '2000-01-31')).status, 204);
+    assert.equal((await markPaid(account.id, '2000-01-31')).status, 409);
+    assert.equal((await findReminder()).payment_due_date, '2000-02-29');
+    const body = { name: input.name, account_type: type };
+    assert.equal((await call(accountPath, 'PUT', {
+      ...body, ...dueDateInput('2000-02-29'), payment_repeats_monthly: true,
+    })).status, 200);
+    assert.equal((await markPaid(account.id, '2000-02-29')).status, 204);
+    assert.equal((await findReminder()).payment_due_date, '2000-03-31');
+    assert.equal((await call(accountPath, 'PUT', { ...body, payment_repeats_monthly: false })).status, 200);
+    assert.equal((await findReminder()).payment_repeats_monthly, false);
+    assert.equal((await markPaid(account.id, '2000-03-31')).status, 204);
+    assert.equal(await findReminder(), undefined);
+  }
 
   const contribution = { amount: '25.50', frequency: 'monthly', due_date: '2000-01-31' };
   assert.equal((await call('/financial-accounts', 'POST', { ...loan, account_type: 'savings',

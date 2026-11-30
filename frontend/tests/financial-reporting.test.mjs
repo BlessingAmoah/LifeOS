@@ -28,6 +28,7 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   client.setQueryData(['payment-reminders'], [...['2026-11-29', '2026-11-30', '2026-12-07', '2026-12-08'].map((date, index) => ({
     id: date, name: index === 0 ? 'Car loan' : `Card ${index}`, currency: 'GHS',
     account_type: index === 0 ? 'loan' : 'credit_card', minimum_payment: index === 1 ? '45.00' : null, payment_due_date: date,
+    payment_repeats_monthly: index === 1,
   })), {
     id: 'savings', name: 'Emergency fund', account_type: 'savings', currency: 'USD', minimum_payment: null,
     payment_due_date: '2026-11-30', contribution_amount: '75.00', contribution_frequency: 'biweekly',
@@ -41,7 +42,8 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   assert.match(html, /Minimum payment: GHS 45\.00/);
   assert.match(html, /Dismiss Card 2 reminder for 2026-12-07/);
   assert.match(html, /Mark as paid: Car loan, due 2026-11-29/);
-  assert.equal((html.match(/>Mark as paid<\/button>/g) ?? []).length, 1);
+  assert.match(html, /Mark as paid: Card 1, due 2026-11-30/);
+  assert.equal((html.match(/>Mark as paid<\/button>/g) ?? []).length, 2);
   assert.match(html, /Contribution: \$75\.00 · Bi-weekly \(every two weeks\)/);
   assert.match(html, /Mark as contributed: Emergency fund, due 2026-11-30/);
 });

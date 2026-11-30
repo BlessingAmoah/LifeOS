@@ -17,7 +17,7 @@ export default function UpcomingPayments({ reportingDate }: { reportingDate: str
       await Promise.all([
         client.invalidateQueries({ queryKey: paymentRemindersKey }),
         ...(action !== 'dismiss' ? [client.invalidateQueries({ queryKey: ['financial-account', reminder.id] })] : []),
-        ...(action === 'mark-contributed' ? [client.invalidateQueries({ queryKey: ['financial-accounts'] })] : []),
+        ...(action !== 'dismiss' ? [client.invalidateQueries({ queryKey: ['financial-accounts'] })] : []),
       ]);
     },
   });
@@ -40,16 +40,17 @@ export default function UpcomingPayments({ reportingDate }: { reportingDate: str
                 {contribution && reminder.contribution_frequency && <p>
                   Contribution: {financeMoney(reminder.currency, reminder.contribution_amount)} · {contributionFrequencyLabels[reminder.contribution_frequency]}
                 </p>}
+                {reminder.payment_repeats_monthly && <p>Repeats monthly</p>}
                 {status && <span className="finance-badge">{status}</span>}
               </div>
               <div className="finance-actions">
                 {contribution && days <= 0 && <button type="button" className="btn-primary" disabled={updateReminder.isPending}
                   aria-label={`Mark as contributed: ${reminder.name}, due ${reminder.payment_due_date}`}
                   onClick={() => updateReminder.mutate({ reminder, action: 'mark-contributed' })}>Mark as contributed</button>}
-                {!contribution && days < 0 && <button type="button" className="btn-primary" disabled={updateReminder.isPending}
+                {!contribution && (days < 0 || (days === 0 && reminder.payment_repeats_monthly)) && <button type="button" className="btn-primary" disabled={updateReminder.isPending}
                   aria-label={`Mark as paid: ${reminder.name}, due ${reminder.payment_due_date}`}
                   onClick={() => updateReminder.mutate({ reminder, action: 'mark-paid' })}>Mark as paid</button>}
-                {!contribution && <button type="button" className="btn-secondary" disabled={updateReminder.isPending}
+                {!contribution && !reminder.payment_repeats_monthly && <button type="button" className="btn-secondary" disabled={updateReminder.isPending}
                   aria-label={`Dismiss ${reminder.name} reminder for ${reminder.payment_due_date}`}
                   onClick={() => updateReminder.mutate({ reminder, action: 'dismiss' })}>Dismiss</button>}
               </div>
@@ -60,7 +61,9 @@ export default function UpcomingPayments({ reportingDate }: { reportingDate: str
       void reminders.refetch();
     }} />}
     {updateReminder.isSuccess && <p role="status">{updateReminder.variables.action === 'mark-paid'
-      ? 'Marked as paid for this due date. No transaction or balance was changed.'
+      ? updateReminder.variables.reminder.payment_repeats_monthly
+        ? 'Marked as paid. The next monthly reminder was scheduled; no transaction or balance was changed.'
+        : 'Marked as paid for this due date. No transaction or balance was changed.'
       : updateReminder.variables.action === 'mark-contributed' ? 'Contribution confirmed. The next reminder was scheduled; no transaction or balance was changed.'
         : 'Reminder dismissed for this due date.'}</p>}
   </section>;
