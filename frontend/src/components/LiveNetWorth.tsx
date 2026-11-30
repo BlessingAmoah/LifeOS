@@ -8,6 +8,7 @@ import {
 import { financeErrorMessage, financeMoney as money, refreshFinance } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
+import FinanceRecordCard from './FinanceRecordCard';
 
 const choices = [
   ['', 'Use account total if recorded'],
@@ -129,10 +130,15 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
     {snapshots.isError && <ErrorMessage message={financeErrorMessage(snapshots.error)} onRetry={() => { void snapshots.refetch(); }} />}
     {snapshots.data && snapshots.data.length > 0 && <details>
       <summary>Saved live snapshots ({snapshots.data.length})</summary>
-      {snapshots.data.map(item => <section key={item.snapshot_date} className="finance-currency">
-        <h3><time dateTime={item.snapshot_date}>{item.snapshot_date}</time></h3>
-        <Totals totals={item.report.currencies} />
-      </section>)}
+      <div className="networth-list">
+        {snapshots.data.map(item => <FinanceRecordCard key={item.snapshot_date}
+          title={`Live snapshot · ${item.snapshot_date}`}
+          summary={<span>{item.report.currencies.map(total =>
+            `${money(total.currency, total.net, `${total.currency} awaiting values`)}${total.missing || total.review ? ' (partial)' : ''}`
+          ).join(' · ')}</span>}>
+          {() => <Totals totals={item.report.currencies} />}
+        </FinanceRecordCard>)}
+      </div>
     </details>}
   </section>;
 }

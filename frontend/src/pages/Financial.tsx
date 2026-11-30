@@ -6,6 +6,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import FinancialAccounts from '../components/FinancialAccounts';
+import FinanceRecordCard from '../components/FinanceRecordCard';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
@@ -91,6 +92,14 @@ interface Transaction {
   currency: string;
   created_at: string;
   updated_at: string;
+  refund_of_id: string | null;
+  has_refunds?: boolean;
+}
+
+interface ExpenseRefunds {
+  purchase: Transaction;
+  refunds: Transaction[];
+  remaining_refundable: string;
 }
 
 interface TransactionAccount {
@@ -102,12 +111,13 @@ interface TransactionAccount {
   is_archived: boolean;
 }
 
-const transactionColor = (type: TransactionType) =>
-  type === 'transfer' ? '#475569' : type === 'income' ? '#10b981' : '#ef4444';
+const transactionColor = (transaction: Transaction) =>
+  transaction.type === 'transfer' ? '#475569' : transaction.type === 'income' || transaction.refund_of_id ? '#10b981' : '#ef4444';
 
 const transactionAmount = (transaction: Transaction) => {
-  const sign = transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : '';
   const currency = transaction.currency || 'USD';
+  if (transaction.refund_of_id) return `+${financeMoney(currency, transaction.amount.replace(/^-/, ''))}`;
+  const sign = transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : '';
   return `${sign}${currency === 'USD' ? '$' : `${currency} `}${Number(transaction.amount).toFixed(2)}`;
 };
 
@@ -223,7 +233,10 @@ const Financial = () => {
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | null>(null);
+  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | null>(null);
+  const [refundPurchaseId, setRefundPurchaseId] = useState('');
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundDate, setRefundDate] = useState('');
   const [showUsd, setShowUsd] = useState(false);
   const supportsUsd = viewMode === 'transactions' ? transactionPanel === null
     : ['dashboard', 'budgets', 'summary', 'cashflow', 'accounts'].includes(viewMode);
@@ -233,7 +246,7 @@ const Financial = () => {
 
   useEffect(() => subscribeToReportingDate(setReportingDate), []);
 
-  const invalidateTransactionReports = () => { void refreshFinance(queryClient, 'transactions'); };
+  const invalidateTransactionReports = () => refreshFinance(queryClient, 'transactions');
   const onStatementChanged = () => {
     invalidateTransactionReports();
     void queryClient.invalidateQueries({ queryKey: statementImportsKey });
@@ -272,7 +285,7 @@ const Financial = () => {
       const { data } = await api.get<Transaction[]>('/transactions', { params: { ...filters, view: 'export' } });
       if (!data.length) throw new Error('No matching transactions remain to export.');
       if (format === 'csv') exportTransactionsToCSV(data);
-      else await exportToPDF('Transactions', data, [
+      else await exportToPDF('Transactions', data.map(row => ({ ...row, type: row.refund_of_id ? 'refund' : row.type })), [
         { key: 'transaction_date', label: 'Date' },
         { key: 'type', label: 'Type' },
         { key: 'amount', label: 'Amount' },
@@ -294,6 +307,33 @@ const Financial = () => {
     setDescriptionInput('');
     setFilterDescription('');
     resetTransactionPage();
+  };
+  const refundQuery = useQuery({
+    queryKey: ['transactions', 'refunds', refundPurchaseId],
+    queryFn: ({ signal }) => api.get<ExpenseRefunds>(`/transactions/${refundPurchaseId}/refunds`, { signal }).then(res => res.data),
+    enabled: viewMode === 'transactions' && transactionPanel === 'refunds' && !!refundPurchaseId,
+  });
+  const saveRefund = useMutation({
+    mutationFn: () => api.post(`/transactions/${refundPurchaseId}/refunds`, {
+      amount: refundAmount, transaction_date: refundDate,
+    }),
+    onSuccess: () => {
+      setRefundAmount('');
+      return invalidateTransactionReports();
+    },
+  });
+  const removeRefund = useMutation({
+    mutationFn: (id: string) => api.delete(`/transactions/${id}`),
+    onSuccess: invalidateTransactionReports,
+  });
+  const refundBusy = saveRefund.isPending || removeRefund.isPending;
+  const openRefunds = (id: string) => {
+    saveRefund.reset();
+    removeRefund.reset();
+    setRefundPurchaseId(id);
+    setRefundAmount('');
+    setRefundDate(new Date().toISOString().slice(0, 10));
+    setTransactionPanel('refunds');
   };
   const accountQuery = useQuery<TransactionAccount[]>({
     queryKey: ['financial-accounts', true],
@@ -1010,13 +1050,13 @@ const Financial = () => {
           </div>
           {viewMode === 'transactions' && (
             <div className="finance-actions">
-              <button onClick={handleCreateTransaction} className="btn-primary" aria-expanded={transactionPanel === 'editor'}>
+              <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy} aria-expanded={transactionPanel === 'editor'}>
                 + New Transaction
               </button>
               <div className="finance-actions">
-                <button type="button" className="btn-secondary" aria-expanded={transactionPanel === 'import'}
+                <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'import'}
                   onClick={() => setTransactionPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
-                <button type="button" className="btn-secondary" aria-expanded={transactionPanel === 'history'}
+                <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
                   onClick={() => setTransactionPanel(current => current === 'history' ? null : 'history')}>Import history</button>
                 {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal && (
                   <>
@@ -1207,7 +1247,7 @@ const Financial = () => {
                             <div
                               style={{
                                 height: '100%',
-                                width: `${Math.min(percentage, 100)}%`,
+                                width: `${Math.max(0, Math.min(percentage, 100))}%`,
                                 background: isOverBudget ? '#ef4444' : percentage > 80 ? '#f59e0b' : '#10b981',
                                 transition: 'width 0.3s'
                               }}
@@ -1269,16 +1309,19 @@ const Financial = () => {
                   <h2>🧾 Recent Transactions</h2>
                   <div className="transactions-list">
                     {dashboardData.recent_transactions.slice(0, 10).map((transaction: Transaction) => (
+                      <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category} summary={<>
+                        <span>{transactionAmount(transaction)}</span>
+                        <small>{transaction.refund_of_id ? 'Refund' : transaction.type} · {transaction.transaction_date}</small>
+                      </>}>{() => (
                       <div
-                        key={transaction.id}
                         className="transaction-card"
                         style={{
-                          borderLeft: `4px solid ${transactionColor(transaction.type)}`,
+                          borderLeft: `4px solid ${transactionColor(transaction)}`,
                         }}
                       >
                         <div className="transaction-header">
                           <div>
-                            <h3>{transaction.category}</h3>
+                            <h3>{transaction.refund_of_id ? `Refund: ${transaction.category}` : transaction.category}</h3>
                             <span style={{ fontSize: '0.875rem', color: '#666' }}>
                               {new Date(transaction.transaction_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
                               {transaction.is_recurring && <span style={{ marginLeft: '0.5rem', color: '#667eea' }}>🔄</span>}
@@ -1289,7 +1332,7 @@ const Financial = () => {
                               style={{
                                 fontSize: '1.25rem',
                                 fontWeight: 'bold',
-                                color: transactionColor(transaction.type),
+                                color: transactionColor(transaction),
                               }}
                             >
                               {transactionAmount(transaction)}
@@ -1297,12 +1340,13 @@ const Financial = () => {
                           </div>
                         </div>
                         {showUsd && transaction.currency && transaction.currency !== 'USD' && (
-                          <p>{datedUsdEstimate(transactionRates, transaction.amount, transaction.currency, transaction.transaction_date)}</p>
+                          <p>{datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), transaction.currency, transaction.transaction_date)}</p>
                         )}
                         {transaction.description && (
                           <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{transaction.description}</p>
                         )}
                       </div>
+                      )}</FinanceRecordCard>
                     ))}
                   </div>
                 </div>
@@ -1437,6 +1481,61 @@ const Financial = () => {
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
             onClose={() => setTransactionPanel(null)} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
+          {transactionPanel === 'refunds' && <section className="finance-panel">
+            <div className="finance-panel-heading">
+              <h2>Expense refunds</h2>
+              <button type="button" className="btn-secondary" disabled={refundBusy}
+                onClick={() => setTransactionPanel(null)}>Back to transactions</button>
+            </div>
+            {refundQuery.isLoading ? <LoadingSpinner message="Loading purchase and refunds..." /> :
+              refundQuery.isError ? <ErrorMessage message={financeErrorMessage(refundQuery.error)}
+                onRetry={() => void refundQuery.refetch()} /> :
+              refundQuery.data && (() => {
+                const { purchase, refunds, remaining_refundable: remaining } = refundQuery.data;
+                return <>
+                  <h3>Original purchase</h3>
+                  <p>{purchase.description || purchase.category} · <time dateTime={purchase.transaction_date}>{purchase.transaction_date}</time>
+                    {' · '}{financeMoney(purchase.currency, purchase.amount)}</p>
+                  <p>Category: {purchase.category}. Remaining refundable: <strong>{financeMoney(purchase.currency, remaining)}</strong>.</p>
+                  {refunds.length > 0 && <>
+                    <h3>Linked refunds</h3>
+                    <ul>{refunds.map(refund => <li key={refund.id}>
+                      <time dateTime={refund.transaction_date}>{refund.transaction_date}</time>{' · '}{transactionAmount(refund)}{' '}
+                      <button type="button" className="btn-secondary" disabled={refundBusy}
+                        onClick={() => {
+                          if (confirm('Remove this refund? The original purchase will remain.')) {
+                            saveRefund.reset();
+                            removeRefund.mutate(refund.id);
+                          }
+                        }}>Remove refund</button>
+                    </li>)}</ul>
+                    <p>Remove linked refunds before editing or deleting the original purchase.</p>
+                  </>}
+                  {removeRefund.isError && <ErrorMessage message={financeErrorMessage(removeRefund.error)} />}
+                  {saveRefund.isError && <ErrorMessage message={financeErrorMessage(saveRefund.error)} />}
+                  {removeRefund.isSuccess && <p role="status">Refund removed.</p>}
+                  {saveRefund.isSuccess && <p role="status">Refund recorded.</p>}
+                  {Number(remaining) > 0 && <form className="financial-form" onSubmit={event => {
+                    event.preventDefault();
+                    removeRefund.reset();
+                    saveRefund.mutate();
+                  }}>
+                    <p>A refund reduces spending in {purchase.category} on the posting date. It does not count as income.</p>
+                    <div className="form-group">
+                      <label htmlFor="refund-amount">Refund amount ({purchase.currency})</label>
+                      <input id="refund-amount" type="number" step="0.01" min="0.01" max={remaining} required
+                        disabled={refundBusy} value={refundAmount} onChange={event => setRefundAmount(event.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="refund-date">Posting date</label>
+                      <input id="refund-date" type="date" min={purchase.transaction_date} max={new Date().toISOString().slice(0, 10)} required
+                        disabled={refundBusy} value={refundDate} onChange={event => setRefundDate(event.target.value)} />
+                    </div>
+                    <button className="btn-primary" disabled={refundBusy}>{saveRefund.isPending ? 'Recording...' : 'Record refund'}</button>
+                  </form>}
+                </>;
+              })()}
+          </section>}
           {transactionPanel === 'editor' && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>
@@ -1669,11 +1768,14 @@ const Financial = () => {
                 Showing {transactionOffset + 1}-{transactionOffset + transactions.length} of {transactionTotal} matching transactions
               </p>
               {transactions.map((transaction) => (
+                <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category} summary={<>
+                  <span>{transactionAmount(transaction)}</span>
+                  <small>{transaction.refund_of_id ? 'Refund' : transaction.type} · {transaction.transaction_date}</small>
+                </>}>{close => (
                 <div
-                  key={transaction.id}
                   className="transaction-card"
                   style={{
-                    borderLeft: `4px solid ${transactionColor(transaction.type)}`,
+                    borderLeft: `4px solid ${transactionColor(transaction)}`,
                   }}
                 >
                   <div className="finance-panel-heading">
@@ -1684,14 +1786,14 @@ const Financial = () => {
                       </time>
                     </div>
                     <div className="finance-value">
-                      <small className="finance-badge">{transaction.type}</small>
-                      <strong style={{ color: transactionColor(transaction.type) }}>
+                      <small className="finance-badge">{transaction.refund_of_id ? 'refund' : transaction.type}</small>
+                      <strong style={{ color: transactionColor(transaction) }}>
                         {transactionAmount(transaction)}
                       </strong>
                     </div>
                   </div>
                   {showUsd && transaction.currency && transaction.currency !== 'USD' && (
-                    <p>{datedUsdEstimate(transactionRates, transaction.amount, transaction.currency, transaction.transaction_date)}</p>
+                    <p>{datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), transaction.currency, transaction.transaction_date)}</p>
                   )}
                   {transaction.description && (
                     <p style={{ marginTop: '0.5rem', color: '#666' }}>{transaction.description}</p>
@@ -1716,15 +1818,20 @@ const Financial = () => {
                       <span>🏷️ {transaction.tags.join(', ')}</span>
                     )}
                   </div>
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button
-                      onClick={() => handleEditTransaction(transaction)}
+                  <h4>Actions</h4>
+                  <div className="finance-actions">
+                    {transaction.type === 'expense' && <button type="button" className="btn-secondary"
+                      onClick={() => { close(); openRefunds(transaction.refund_of_id ?? transaction.id); }}>
+                      {transaction.refund_of_id ? 'View original purchase' : transaction.has_refunds ? 'View refunds' : 'Record refund'}
+                    </button>}
+                    {!transaction.refund_of_id && !transaction.has_refunds && <button
+                      onClick={() => { close(); handleEditTransaction(transaction); }}
                       className="btn-secondary"
                       style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}
                     >
                       Edit
-                    </button>
-                    <button
+                    </button>}
+                    {!transaction.has_refunds && <button
                       onClick={() => {
                         if (confirm('Are you sure you want to delete this transaction?')) {
                           deleteTransactionMutation.mutate(transaction.id);
@@ -1733,10 +1840,11 @@ const Financial = () => {
                       className="btn-secondary"
                       style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}
                     >
-                      Delete
-                    </button>
+                      {transaction.refund_of_id ? 'Remove refund' : 'Delete'}
+                    </button>}
                   </div>
-                </div>
+                  </div>
+                  )}</FinanceRecordCard>
               ))}
               {lastTransactionPage > 0 && <nav className="finance-actions" aria-label="Transaction pages">
                 <button type="button" className="btn-secondary" disabled={transactionPage === 0}
@@ -1855,7 +1963,10 @@ const Financial = () => {
                 const percentage = budget.percentage_used || 0;
                 const isOverBudget = percentage > 100;
                 return (
-                  <div key={budget.id} className="budget-card">
+                  <FinanceRecordCard key={budget.id} title={budget.category} summary={<>
+                    <span>${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}</span>
+                    <small>{budget.period} · {budgetRemaining(budget.remaining)}</small>
+                  </>}>{close => <div className="budget-card">
                     <div className="budget-header">
                       <div>
                         <h3>{budget.category}</h3>
@@ -1876,7 +1987,7 @@ const Financial = () => {
                       <div
                         style={{
                           height: '100%',
-                          width: `${Math.min(percentage, 100)}%`,
+                          width: `${Math.max(0, Math.min(percentage, 100))}%`,
                           background: isOverBudget ? '#ef4444' : percentage > 80 ? '#f59e0b' : '#10b981',
                           transition: 'width 0.3s'
                         }}
@@ -1887,7 +1998,7 @@ const Financial = () => {
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                       <button
-                        onClick={() => handleEditBudget(budget)}
+                        onClick={() => { close(); handleEditBudget(budget); }}
                         className="btn-secondary"
                         style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}
                       >
@@ -1905,7 +2016,7 @@ const Financial = () => {
                         Delete
                       </button>
                     </div>
-                  </div>
+                  </div>}</FinanceRecordCard>
                 );
               })}
             </div>
@@ -2023,7 +2134,10 @@ const Financial = () => {
                 const progress = (parseFloat(goal.current_amount) / parseFloat(goal.target_amount)) * 100;
                 const isCompleted = goal.status === 'completed' || progress >= 100;
                 return (
-                  <div key={goal.id} className="goal-card">
+                  <FinanceRecordCard key={goal.id} title={goal.name} summary={<>
+                    <span>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</span>
+                    <small>{goal.status} · {progress.toFixed(1)}% complete</small>
+                  </>}>{close => <div className="goal-card">
                     <div className="goal-header">
                       <div>
                         <h3>{goal.name}</h3>
@@ -2071,7 +2185,7 @@ const Financial = () => {
                     <GoalAllocations goalId={goal.id} currency={goal.currency || 'USD'} reportingDate={reportingDate} />
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                       <button
-                        onClick={() => handleEditGoal(goal)}
+                        onClick={() => { close(); handleEditGoal(goal); }}
                         className="btn-secondary"
                         style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}
                       >
@@ -2089,7 +2203,7 @@ const Financial = () => {
                         Delete
                       </button>
                     </div>
-                  </div>
+                  </div>}</FinanceRecordCard>
                 );
               })}
             </div>
@@ -2333,7 +2447,8 @@ const Financial = () => {
                 const display = getNetWorthDisplay(snapshot);
                 const netWorth = display.netWorthValue;
                 return (
-                  <div key={snapshot.id} className="networth-card">
+                  <FinanceRecordCard key={snapshot.id} title={`Net Worth Snapshot · ${display.date}`}
+                    summary={<span>{display.netWorth}</span>}>{close => <div className="networth-card">
                     <div className="networth-header">
                       <div>
                         <h3>Net Worth Snapshot</h3>
@@ -2371,14 +2486,14 @@ const Financial = () => {
                       <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{snapshot.notes}</p>
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      <button onClick={() => handleEditNetWorth(snapshot)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
+                      <button onClick={() => { close(); handleEditNetWorth(snapshot); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
                         Edit
                       </button>
                       <button onClick={() => { if (confirm('Are you sure?')) deleteNetWorthMutation.mutate(snapshot.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>
                         Delete
                       </button>
                     </div>
-                  </div>
+                  </div>}</FinanceRecordCard>
                 );
               })}
             </div>
@@ -2517,7 +2632,10 @@ const Financial = () => {
               {financialPlans.map((plan: any) => {
                 const progress = plan.target_amount > 0 ? (plan.current_amount / plan.target_amount) * 100 : 0;
                 return (
-                  <div key={plan.id} style={{ background: 'white', padding: '1.5rem', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                  <FinanceRecordCard key={plan.id} title={plan.title} summary={<>
+                    <span>${parseFloat(plan.current_amount).toFixed(2)} / ${parseFloat(plan.target_amount).toFixed(2)}</span>
+                    <small>{progress.toFixed(1)}% complete</small>
+                  </>}>{close => <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '1rem' }}>
                       <div>
                         <h3>{plan.title}</h3>
@@ -2559,14 +2677,14 @@ const Financial = () => {
                       </p>
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-                      <button onClick={() => { setSelectedPlan(plan); setIsEditing(true); setShowPlanForm(true); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
+                      <button onClick={() => { close(); setSelectedPlan(plan); setIsEditing(true); setShowPlanForm(true); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
                         Edit
                       </button>
                       <button onClick={() => { if (confirm('Are you sure?')) deletePlanMutation.mutate(plan.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>
                         Delete
                       </button>
                     </div>
-                  </div>
+                  </div>}</FinanceRecordCard>
                 );
               })}
             </div>

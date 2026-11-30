@@ -55,6 +55,11 @@ budget and savings-goal edits refresh their dashboard sections.
 
 ### Manual financial accounts
 
+Finance record cards show a short summary. Select a transaction, insurance
+policy, budget, savings goal, holding, net-worth snapshot, or financial plan
+to see more details and any available actions. Overview and Summary totals
+remain visible.
+
 Finance -> Accounts groups checking, savings, cash, credit-card, investment,
 retirement, loan, and other accounts, with a curated US/Ghana institution dropdown and a custom
 institution option. Discover is labeled as part of Capital One following its
@@ -88,9 +93,10 @@ manual limits, APR, statement balances, minimum payments, due dates, and issuer
 autopay status. Monetary details use the account currency. Utilization uses the
 latest recorded amount owed and a positive limit; a credit or overpayment counts
 as zero owed for utilization. Without a balance or limit, utilization is unavailable.
-Active cards above 25% utilization show a red warning suggesting a temporary
-issuer-side card lock or a pause on new purchases. The threshold uses the
-unrounded ratio; LifeOS never locks the card itself.
+Select an account card to open its details, including balance history and actions.
+Active credit cards above 25% utilization are red; their details suggest a
+temporary issuer-side card lock or a pause on new purchases. The threshold uses
+the unrounded ratio; LifeOS never locks the card itself.
 The balance observation date and the manual card details' last edit date are shown
 separately. Changing account type clears these card details without deleting balance
 history. LifeOS does not schedule payments or send due-date reminders.
@@ -195,6 +201,14 @@ category, and case-insensitive description search. The account filter includes
 transfers both into and out of the selected account. Results show the full
 matching count, 25 transactions per page. CSV and PDF export all matching
 transactions, not just the current page.
+
+Choose **Record refund** on an expense to enter a full or partial refund.
+Refunds inherit the purchase category, account, and currency. They reduce
+spending on their posting date rather than counting as income or changing the
+purchase month. To correct a refund, remove it and record it again. Remove
+linked refunds before editing or deleting the purchase or undoing its import.
+Statement imports do not infer refunds. Apply `047_add_expense_refunds.sql`
+before deploying refund support.
 
 Apply `034_link_transactions_to_accounts.sql` before deploying this feature.
 It requires the manual account tables from migration 032 and preserves all

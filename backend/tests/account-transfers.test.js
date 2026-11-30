@@ -69,6 +69,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('044_add_statement_import_undo.sql');
   await migrate('045_add_statement_csv_templates.sql');
   await migrate('046_add_retirement_account_group.sql');
+  await migrate('047_add_expense_refunds.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -182,12 +183,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(secondPage.rows[0].financial_account_id, savings);
   assert.deepEqual(firstPage.categories, ['Food', 'Salary', 'Transfer']);
   const exported = await readTransactionView(`view=export&${savingsTransfers}&limit=1`);
-  assert.deepEqual(exported, [...firstPage.rows, ...secondPage.rows]);
+  assert.deepEqual(exported, [...firstPage.rows, ...secondPage.rows].map(({ has_refunds, ...row }) => row));
   const onDate = '&start_date=2026-11-05&end_date=2026-11-05';
   const searched = await readTransactionView(`view=page&${savingsTransfers}${onDate}&search=MoVeD`);
   assert.deepEqual(searched.rows.map(row => [row.id, row.amount, row.transaction_date]), [[saved.id, '200.25', '2026-11-05']]);
   const exportedSearch = await readTransactionView(`view=export&${savingsTransfers}${onDate}&search=MoVeD`);
-  assert.deepEqual(exportedSearch, searched.rows);
+  assert.deepEqual(exportedSearch, searched.rows.map(({ has_refunds, ...row }) => row));
   assert.equal((await readTransactionView('view=page&search=%25')).total, 0);
   assert.equal((await call('/transactions?view=page&start_date=2026-11-31')).status, 400);
   assert.equal((await call('/transactions?view=export&start_date=2026-11-06&end_date=2026-11-05')).status, 400);
@@ -1125,4 +1126,56 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual((await (await preview(cedi, renamed)).json()).templates, []);
   assert.deepEqual(await readHistory(), savedStatementBatches);
   assert.deepEqual(await readLive(), portfolioBeforeTemplates);
+
+  t.mock.timers.setTime(Date.parse('2026-11-05T12:00:00Z'));
+  const purchaseImport = await confirmImport('Date,Memo,Debit,Credit,Group\n21/10/2026,Refundable purchase,100,,Food', [2], checking);
+  const purchaseBatch = await purchaseImport.json();
+  assert.equal(purchaseImport.status, 201, JSON.stringify(purchaseBatch));
+  const [purchase] = await batchRows(purchaseBatch.id);
+  const purchasePath = `/transactions/${purchase.id}`;
+  const refundPath = `${purchasePath}/refunds`;
+  const postRefund = (amount, transaction_date = '2026-11-02', owner = user) =>
+    call(refundPath, 'POST', { amount, transaction_date }, owner);
+  const dashboardForMonth = async month => (await (await call(`/financial-dashboard?month=${month}&year=2026`)).json());
+  const beforePurchaseMonth = (await dashboardForMonth(10)).overview;
+  const beforeRefundMonth = await dashboardForMonth(11);
+  const reconciliationPeriod = { start_date: '2026-11-02', end_date: '2026-11-02', opening_balance: '100' };
+  const reconciledRefundDate = async () => {
+    const response = await reconcile(reconciliationPeriod, user, purchaseBatch.id);
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    return body;
+  };
+  const beforeRefundReconciliation = await reconciledRefundDate();
+  assert.equal((await postRefund('30', '2026-10-20')).status, 400);
+  assert.equal((await postRefund('30', '2026-11-06')).status, 400);
+  assert.equal((await postRefund('0.009')).status, 400);
+  assert.equal((await postRefund('30', '2026-11-02', other)).status, 404);
+  assert.equal((await call(refundPath, 'GET', null, other)).status, 404);
+  const refundResponse = await postRefund('30');
+  const refund = await refundResponse.json();
+  assert.equal(refundResponse.status, 201, JSON.stringify(refund));
+  const afterRefundMonth = await dashboardForMonth(11);
+  assert.deepEqual((await dashboardForMonth(10)).overview, beforePurchaseMonth);
+  assert.equal(afterRefundMonth.overview.income, beforeRefundMonth.overview.income);
+  assert.equal(afterRefundMonth.overview.expenses, beforeRefundMonth.overview.expenses - 30);
+  assert.equal(afterRefundMonth.budgets.find(budget => budget.category === 'Food').spent,
+    beforeRefundMonth.budgets.find(budget => budget.category === 'Food').spent - 30);
+  const afterRefundReconciliation = await reconciledRefundDate();
+  assert.equal(Number(afterRefundReconciliation.money_in), Number(beforeRefundReconciliation.money_in) + 30);
+  assert.equal(afterRefundReconciliation.money_out, beforeRefundReconciliation.money_out);
+  const linked = await (await call(refundPath)).json();
+  assert.deepEqual([linked.purchase.id, linked.remaining_refundable], [purchase.id, '70.00']);
+  assert.deepEqual(linked.refunds.map(row => [row.refund_of_id, row.amount, row.transaction_date, row.category, row.financial_account_id]),
+    [[purchase.id, '-30.00', '2026-11-02', 'Food', checking]]);
+  assert.equal((await call(purchasePath, 'PUT', { amount: '20' })).status, 409);
+  assert.equal((await call(purchasePath, 'DELETE')).status, 409);
+  assert.equal((await undo(purchaseBatch.id)).status, 409);
+  const competingRefunds = await Promise.all([postRefund('50'), postRefund('50')]);
+  assert.deepEqual(competingRefunds.map(response => response.status).sort(), [201, 409]);
+  const additionalRefund = await competingRefunds.find(response => response.status === 201).json();
+  assert.equal((await call(`/transactions/${refund.id}`, 'PUT', { amount: '1' })).status, 409);
+  assert.equal((await call(`/transactions/${refund.id}`, 'DELETE')).status, 200);
+  assert.equal((await call(`/transactions/${additionalRefund.id}`, 'DELETE')).status, 200);
+  assert.equal((await undo(purchaseBatch.id)).status, 200);
 });

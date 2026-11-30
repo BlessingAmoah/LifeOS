@@ -61,11 +61,10 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     }] })
   )).replace(/<!--.*?-->/g, '');
   assert.match(html, /Manual brokerage \(GHS\)/);
-  assert.match(html, /Market value<\/small><strong>GHS 500\.00/);
-  assert.match(html, /Gain \/ loss: Not available/);
-  assert.match(html, /2026-08-03<\/time> \(older than 30 days\)/);
+  assert.match(html, /<strong>Cedi ETF<\/strong><span>GHS 500\.00<\/span><small>Stale manual price/);
   assert.match(html, /Holdings without an account/);
-  assert.match(html, /Saved price: \$45\.00 \(add a date to use it\)/);
+  assert.match(html, /<strong>Legacy holding<\/strong><span>Awaiting price/);
+  assert.doesNotMatch(html, /Gain \/ loss:|Purchase date:|Saved price:/);
   assert.match(html, /Known value<\/dt><dd>GHS 500\.00/);
   assert.match(html, /1 holding is waiting for a price/);
   const quotes = renderToString(React.createElement(InvestmentHoldings, { investments: [{
@@ -76,8 +75,9 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     ...holding, id: 'fallback', currency: 'USD', financial_account_id: null, automatic_pricing: true,
     automatic_price_date: null,
   }], onEdit() {}, onDelete() {} })).replace(/<!--.*?-->/g, '');
-  assert.match(quotes, /Older close<\/span> \$500\.00 · <time datetime="2026-11-27">2026-11-27<\/time> · Massive/i);
-  assert.match(quotes, /Used until a daily close is available/);
+  assert.match(quotes, /<strong>VOO<\/strong><span>\$5,000\.00<\/span><small>Older close/);
+  assert.match(quotes, /Stale manual price/);
+  assert.doesNotMatch(quotes, /2026-11-27|Used until a daily close is available/);
 
   const valuations = [
     { ...holding, id: 'gain', currency: 'USD', gain_loss: '25.00' },
@@ -88,9 +88,8 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     React.createElement(InvestmentHoldings, { investments: valuations, onEdit() {}, onDelete() {} }),
     React.createElement(InvestmentSummary, { totals: [{ ...valuations[0], total_investments: 3 }] }),
   )).replace(/<!--.*?-->/g, '');
-  assert.equal((changes.match(/class="investment-gain">\+\$25\.00/g) ?? []).length, 2);
-  assert.match(changes, /class="investment-loss">-\$10\.50/);
-  assert.match(changes, /Gain \/ loss: \$0\.00<\/p>/);
+  assert.equal((changes.match(/class="investment-gain">\+\$25\.00/g) ?? []).length, 1);
+  assert.doesNotMatch(changes, /class="investment-loss"|Gain \/ loss:/);
 });
 
 test('Live net worth distinguishes counted investments from possible overlap and preserves currencies', async (t) => {
@@ -153,18 +152,16 @@ test('Accounts group by type and flag only active cards over the utilization tar
   ]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(FinancialAccounts))).replace(/<!--.*?-->/g, '');
-  assert.match(html, /Credit utilization: 30%/);
-  assert.match(html, /Credit utilization: Not available/);
-  assert.match(html, /Credit utilization: 0%/);
-  assert.match(html, /Credit limit: GHS 4000\.00/);
-  assert.match(html, /Autopay \(issuer\): Off/);
-  assert.match(html, /Payment due: <time datetime="2026-11-25">2026-11-25/i);
+  assert.match(html, /Above 25% utilization/);
+  assert.match(html, /Utilization: Not available/);
+  assert.match(html, /Utilization: 0%/);
+  assert.doesNotMatch(html, /Credit limit:|Autopay \(issuer\):|Payment due:|temporarily locking/);
   for (const heading of ['Savings accounts', 'Checking accounts', 'Investment accounts', 'Retirement accounts', 'Credit cards', 'Loans']) {
     assert.match(html, new RegExp(`<h3>${heading}</h3>`));
   }
-  assert.match(html, /<h3>Retirement accounts<\/h3>(?:(?!<\/section>).)*<h4>401\(k\)<\/h4>/s);
-  assert.equal((html.match(/class="account-utilization-warning"/g) ?? []).length, 1);
-  assert.match(html, /above 25%.*temporarily locking this card with your issuer/);
+  assert.match(html, /<h3>Retirement accounts<\/h3>(?:(?!<\/section>).)*<strong>401\(k\)<\/strong>/s);
+  assert.equal((html.match(/class="account-card account-card-over-target"/g) ?? []).length, 1);
+  assert.match(html, /aria-haspopup="dialog"/);
 });
 
 test('Finance identifies surplus, reporting dates, and absent activity without disguising zero balances', async (t) => {
@@ -228,8 +225,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.doesNotMatch(zero, /Not applicable \(no income\)/);
   assert.match(zero, /0\.0%/);
   assert.match(zero, /\$0\.00/);
-  assert.match(zero, />GHS 200\.25<\/p>/);
-  assert.match(zero, />-\$50\.00<\/p>/);
+  assert.match(zero, /<strong>Transfer<\/strong><span>GHS 200\.25<\/span>/);
+  assert.match(zero, /<strong>Food<\/strong><span>-\$50\.00<\/span>/);
   assert.match(zero, /weekly • 2024-02-05 through 2024-02-11/);
   assert.match(zero, /\$60\.00 remaining/);
   assert.match(zero, /quarterly • 2024-01-01 through 2024-03-31/);

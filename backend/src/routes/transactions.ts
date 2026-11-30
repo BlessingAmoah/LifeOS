@@ -3,7 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import type { PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
-import { isCalendarDate } from '../utils/financeValidation';
+import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 
 const router = express.Router();
 const transactionTypes = ['income', 'expense', 'transfer'];
@@ -64,7 +64,8 @@ router.get(
       const dateSelect = "TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date";
       if (view === 'page') {
         const result = await pool.query(`
-          SELECT t.*, ${dateSelect}, metadata.matching_total, metadata.categories
+          SELECT t.*, ${dateSelect}, metadata.matching_total, metadata.categories,
+            EXISTS (SELECT 1 FROM transactions r WHERE r.user_id = t.user_id AND r.refund_of_id = t.id) AS has_refunds
           FROM (
             SELECT (SELECT count(*) FROM transactions WHERE ${where}) AS matching_total,
               ARRAY(SELECT DISTINCT category FROM transactions WHERE user_id = $1 ORDER BY category) AS categories
@@ -169,6 +170,7 @@ const transactionFields = [
 ] as const;
 type TransactionField = typeof transactionFields[number];
 type TransactionData = Partial<Record<TransactionField, string | number | boolean | string[] | null>>;
+type StoredTransaction = TransactionData & { refund_of_id: string | null };
 
 const transactionValidators = [
   body('category').optional().isString().trim().isLength({ max: 100 }),
@@ -208,15 +210,18 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
       return res.status(status).json({ error });
     };
 
-    let existing: TransactionData | undefined;
+    let existing: StoredTransaction | undefined;
     if (id) {
-      const { rows } = await client.query<TransactionData>(
+      const { rows } = await client.query<StoredTransaction>(
         `SELECT transactions.*, TO_CHAR(transaction_date, 'YYYY-MM-DD') AS transaction_date
          FROM transactions WHERE id = $1 AND user_id = $2 FOR UPDATE`,
         [id, userId]
       );
       existing = rows[0];
       if (!existing) return await reject(404, 'Transaction not found');
+      if (existing.refund_of_id) return await reject(409, 'Remove and re-record this refund to correct it.');
+      const linked = await client.query('SELECT 1 FROM transactions WHERE user_id = $1 AND refund_of_id = $2 LIMIT 1', [userId, id]);
+      if (linked.rowCount) return await reject(409, 'Remove linked refunds before editing the original purchase.');
     }
 
     const data = { ...existing, ...input };
@@ -297,6 +302,76 @@ router.put('/:id', authenticate, [
   ...transactionValidators,
 ], saveTransaction);
 
+router.get('/:id/refunds', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid purchase ID.' });
+  try {
+    const { rows } = await pool.query(`
+      SELECT t.*, TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date,
+        CASE WHEN t.id = $2 THEN (t.amount + COALESCE((
+          SELECT SUM(r.amount) FROM transactions r WHERE r.user_id = $1 AND r.refund_of_id = $2
+        ), 0))::text END AS remaining_refundable
+      FROM transactions t WHERE t.user_id = $1 AND t.type = 'expense'
+        AND ((t.id = $2 AND t.refund_of_id IS NULL) OR t.refund_of_id = $2)
+      ORDER BY t.transaction_date DESC, t.id DESC`,
+    [req.userId, req.params.id]);
+    const purchase = rows.find(row => row.refund_of_id === null);
+    if (!purchase) return res.status(404).json({ error: 'Expense not found.' });
+    const { remaining_refundable, ...original } = purchase;
+    const refunds = rows.filter(row => row.refund_of_id !== null).map(({ remaining_refundable, ...row }) => row);
+    return res.json({ purchase: original, refunds, remaining_refundable });
+  } catch (error) {
+    console.error('Get expense refunds failed:', error);
+    return res.status(500).json({ error: 'Could not load expense refunds.' });
+  }
+});
+
+router.post('/:id/refunds', authenticate, [
+  param('id').isUUID(),
+  body('amount').custom(value => isDecimalAmount(value) && Number(value) > 0 && value.split('.')[0].length <= 10)
+    .withMessage('Enter a positive refund amount with at most two decimal places.'),
+  body('transaction_date').custom(value => isCalendarDate(value) && value <= new Date().toISOString().slice(0, 10))
+    .withMessage('Enter a valid posting date that is not in the future.'),
+], async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  let client: PoolClient | undefined;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const keys = [req.userId, req.params.id];
+    const { rows: [purchase] } = await client.query<{ date: string }>(`
+      SELECT TO_CHAR(transaction_date, 'YYYY-MM-DD') AS date FROM transactions
+      WHERE user_id = $1 AND id = $2 AND type = 'expense' AND refund_of_id IS NULL FOR UPDATE`, keys);
+    if (!purchase || req.body.transaction_date < purchase.date) {
+      await client.query('ROLLBACK');
+      return purchase ? res.status(400).json({ error: 'The refund date cannot be before the purchase date.' })
+        : res.status(404).json({ error: 'Expense not found.' });
+    }
+    const result = await client.query(`
+      INSERT INTO transactions (user_id, type, amount, category, description, transaction_date,
+        account, financial_account_id, currency, refund_of_id)
+      SELECT p.user_id, 'expense', -$3::numeric, p.category, p.description, $4::date,
+        p.account, p.financial_account_id, p.currency, p.id
+      FROM transactions p WHERE p.user_id = $1 AND p.id = $2 AND $3::numeric <= p.amount + COALESCE((
+        SELECT SUM(r.amount) FROM transactions r WHERE r.user_id = $1 AND r.refund_of_id = $2
+      ), 0) RETURNING id`, [...keys, req.body.amount, req.body.transaction_date]);
+    if (!result.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'The refund exceeds the remaining refundable amount.' });
+    }
+    await client.query('COMMIT');
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (rollbackError) { console.error('Refund rollback failed:', rollbackError); }
+    }
+    console.error('Record expense refund failed:', error);
+    return res.status(500).json({ error: 'Could not record the refund.' });
+  } finally {
+    client?.release();
+  }
+});
+
 // Delete transaction
 router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
@@ -310,6 +385,9 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
     }
     res.json({ message: 'Transaction deleted successfully' });
   } catch (error: any) {
+    if (error?.code === '23503' && error.constraint === 'transactions_refund_purchase_fk') {
+      return res.status(409).json({ error: 'Remove linked refunds before deleting the original purchase.' });
+    }
     console.error('Delete transaction error:', error);
     res.status(500).json({ error: 'Failed to delete transaction' });
   }

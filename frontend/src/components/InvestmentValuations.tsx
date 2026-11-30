@@ -1,4 +1,5 @@
 import { financeMoney as money } from '../utils/finance';
+import FinanceRecordCard from './FinanceRecordCard';
 
 export interface Investment {
   id: string;
@@ -79,7 +80,14 @@ export function InvestmentHoldings({ investments, onEdit, onDelete }: {
   }
   return <>{Array.from(groups, ([id, group]) => <section key={id ?? 'unlinked'} className="finance-holdings">
     <h3>{id ? `${group[0].account_name} (${group[0].currency})${group[0].account_archived ? ' — archived' : ''}` : 'Holdings without an account'}</h3>
-    <div className="investments-list">{group.map(holding => <article className="investment-card" key={holding.id}>
+    <div className="investments-list">{group.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
+      summary={<>
+        <span>{money(holding.currency, holding.market_value, 'Awaiting price')}</span>
+        <small>{[holding.symbol, holding.automatic_price_date
+          ? holding.automatic_price_stale ? 'Older close' : 'Daily close'
+          : holding.valuation_stale && holding.valuation_date ? 'Stale manual price' : holding.valuation_date ? 'Manual price' : null]
+          .filter(Boolean).join(' · ') || holding.type.replace('_', ' ')}</small>
+      </>}>{close => <article className="investment-card">
       <div className="finance-panel-heading">
         <div><h4>{holding.name}</h4>
           <p className="finance-muted">{[holding.symbol, holding.type.replace('_', ' '), `${holding.quantity.replace(/(?:\.0+|(\.\d*?)0+)$/, '$1')} units`].filter(Boolean).join(' · ')}</p>
@@ -102,19 +110,19 @@ export function InvestmentHoldings({ investments, onEdit, onDelete }: {
           : 'Add a dated price to calculate this holding’s value.'}
         {holding.current_price !== null && ` Saved price: ${money(holding.currency, holding.current_price)} (add a date to use it).`}</p>)}
       <div className="finance-card-footer">
-        <details>
-          <summary>Holding details</summary>
+        <div>
+          <h4>Holding details</h4>
           <p>Amount invested: {money(holding.currency, holding.cost_basis, 'Not recorded')}</p>
           <p>Gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} /></p>
           {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
           <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
           {holding.notes && <p>{holding.notes}</p>}
-        </details>
+        </div>
         <div className="finance-actions">
-          <button onClick={() => onEdit(holding)} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
+          <button onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
           <button onClick={() => onDelete(holding.id)} className="btn-secondary" aria-label={`Delete ${holding.name}`}>Delete</button>
         </div>
       </div>
-    </article>)}</div>
+    </article>}</FinanceRecordCard>)}</div>
   </section>)}</>;
 }

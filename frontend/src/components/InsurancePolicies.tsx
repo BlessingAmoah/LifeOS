@@ -4,6 +4,7 @@ import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
+import FinanceRecordCard from './FinanceRecordCard';
 import { financialCurrencies, financeErrorMessage, financeMoney, refreshFinance } from '../utils/finance';
 import {
   policyTypes, policyStatuses, premiumFrequencies, renewalNotice,
@@ -146,8 +147,11 @@ export default function InsurancePolicies() {
               <div className="insurance-list">{policies.data?.filter(policy => policy.currency === currency).map(policy => {
                 const renewal = renewalNotice(policy);
                 return (
-                  <article className="insurance-card" key={policy.id} aria-labelledby={`policy-${policy.id}`}>
-                    <h4 id={`policy-${policy.id}`}>{policy.name}{policy.is_archived ? ' (Archived)' : ''}</h4>
+                  <FinanceRecordCard key={policy.id} title={`${policy.name}${policy.is_archived ? ' (Archived)' : ''}`}
+                    summary={<>
+                      <span>{policyTypes.find(([value]) => value === policy.policy_type)?.[1]} · {policyStatuses.find(([value]) => value === policy.status)?.[1]}</span>
+                      {renewal && <small>{renewal}</small>}
+                    </>}>{close => <article className="insurance-card">
                     <p>{policyTypes.find(([value]) => value === policy.policy_type)?.[1]} - {policy.insurer_name}{policy.policy_suffix ? ` - ending ${policy.policy_suffix}` : ''}</p>
                     <p>Recorded status: <strong>{policyStatuses.find(([value]) => value === policy.status)?.[1]}</strong></p>
                     {renewal && <p className="insurance-renewal">{renewal}</p>}
@@ -166,10 +170,10 @@ export default function InsurancePolicies() {
                     </dl>
                     {policy.notes && <p className="insurance-notes">{policy.notes}</p>}
                     <div className="insurance-actions">
-                      <button className="btn-secondary" aria-label={`Edit ${policy.name}`} disabled={policy.is_archived || save.isPending || archive.isPending} onClick={() => openForm(policy)}>Edit</button>
-                      <button className="btn-secondary" aria-label={`${policy.is_archived ? 'Restore' : 'Archive'} ${policy.name}`} disabled={save.isPending || archive.isPending} onClick={() => archive.mutate({ id: policy.id, archived: !policy.is_archived })}>{policy.is_archived ? 'Restore' : 'Archive'}</button>
+                      <button className="btn-secondary" aria-label={`Edit ${policy.name}`} disabled={policy.is_archived || save.isPending || archive.isPending} onClick={() => { close(); openForm(policy); }}>Edit</button>
+                      <button className="btn-secondary" aria-label={`${policy.is_archived ? 'Restore' : 'Archive'} ${policy.name}`} disabled={save.isPending || archive.isPending} onClick={() => { close(); archive.mutate({ id: policy.id, archived: !policy.is_archived }); }}>{policy.is_archived ? 'Restore' : 'Archive'}</button>
                     </div>
-                  </article>
+                  </article>}</FinanceRecordCard>
                 );
               })}</div>
             </section>

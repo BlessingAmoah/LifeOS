@@ -402,8 +402,10 @@ router.post('/batches/:id/reconciliation', authenticate, param('id').isUUID(),
             activity.*
           FROM context c CROSS JOIN LATERAL (
             SELECT COUNT(*)::int AS transaction_count,
-              COALESCE(SUM(t.amount) FILTER (WHERE t.type='income' OR t.destination_account_id=c.account_id), 0.00) AS money_in,
-              COALESCE(SUM(t.amount) FILTER (WHERE t.type IN ('expense', 'transfer') AND t.financial_account_id=c.account_id), 0.00) AS money_out
+              COALESCE(SUM(CASE WHEN t.refund_of_id IS NOT NULL THEN -t.amount ELSE t.amount END)
+                FILTER (WHERE t.type='income' OR t.refund_of_id IS NOT NULL OR t.destination_account_id=c.account_id), 0.00) AS money_in,
+              COALESCE(SUM(t.amount) FILTER (WHERE t.type IN ('expense', 'transfer') AND t.refund_of_id IS NULL
+                AND t.financial_account_id=c.account_id), 0.00) AS money_out
             FROM transactions t
             WHERE t.user_id=c.user_id AND t.currency=c.currency AND t.transaction_date BETWEEN $3::date AND $4::date
               AND (t.financial_account_id=c.account_id OR t.destination_account_id=c.account_id)
@@ -458,6 +460,11 @@ router.post('/batches/:id/undo', authenticate, param('id').isUUID(), async (req:
       if (rows.some(row => row.changed)) {
         throw new StatementPreviewError('Some transactions from this import were edited or linked. Nothing was removed.', 409);
       }
+
+      const { rowCount: linkedRefunds } = await client.query(`
+        SELECT 1 FROM transactions p JOIN transactions r ON r.user_id=p.user_id AND r.refund_of_id=p.id
+        WHERE p.user_id=$1 AND p.statement_import_batch_id=$2 LIMIT 1`, keys);
+      if (linkedRefunds) throw new StatementPreviewError('Remove linked refunds before undoing this import. Nothing was removed.', 409);
 
       const deleted = await client.query(`DELETE FROM transactions WHERE user_id=$1 AND statement_import_batch_id=$2`, keys);
       if (deleted.rowCount !== batch.imported) throw new Error('Statement undo removal count did not match the batch.');

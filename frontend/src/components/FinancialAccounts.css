@@ -23,6 +23,61 @@
   margin-bottom: 1rem;
 }
 
+.financial-accounts .account-card {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+  font: inherit;
+  margin-bottom: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.financial-accounts .account-card:hover {
+  border-color: #475569;
+}
+
+.financial-accounts .account-card:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 3px;
+}
+
+.financial-accounts .account-card-over-target,
+.financial-accounts .account-card-over-target:hover {
+  background: #fee2e2;
+  border-color: #b91c1c;
+  color: #7f1d1d;
+}
+
+.financial-accounts .account-detail {
+  width: min(42rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  border: 1px solid #cbd5e1;
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+.financial-accounts .account-detail::backdrop {
+  background: rgb(15 23 42 / 65%);
+}
+
+.financial-accounts .account-detail-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.financial-accounts .account-detail-group {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 0.75rem;
+  margin-top: 1rem;
+}
+
 .financial-accounts .account-utilization-warning {
   color: #991b1b;
   background: #fef2f2;
