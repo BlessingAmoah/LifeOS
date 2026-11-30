@@ -1653,8 +1653,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await action(secondary.id, 'disable-discovery')).status, 204);
   await runScheduledGmailReceiptSync();
   assert.equal(googleExchanges, afterDiscovery);
-  assert.equal((await action(secondary.id, 'enable-history', other)).status, 404);
-  assert.equal((await action(secondary.id, 'enable-history')).status, 204);
+  googleMailbox = secondary.mailbox;
+  assert.equal((await finish((await connectGmail(other)).searchParams.get('state'), other, true)).status, 409);
+  assert.equal((await finish((await connectGmail()).searchParams.get('state'), user, true)).status, 204);
+  const updatedConnections = (await listGmail()).connections;
+  assert.equal(updatedConnections.length, 2);
+  assert.ok(updatedConnections.some(item => item.id === secondary.id && item.autoDiscovery && item.fullHistory));
   assert.deepEqual(await (await action(secondary.id, 'sync')).json(), { created: 0, skipped: 1, more: true });
   assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, true);
   await pg.query('UPDATE gmail_receipt_connections SET next_sync_at = clock_timestamp() WHERE id = $1', [secondary.id]);

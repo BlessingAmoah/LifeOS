@@ -41,9 +41,10 @@ it again refreshes its authorization without creating a duplicate connection.
 **Manage Gmail** shows the mailbox addresses and individual controls; the main
 receipt queue doesn't display them. One **Sync now** checks all unpaused
 mailboxes with discovery or a receipt label. For new connections, confirming
-the Gmail disclosure enables scheduled discovery by default. Existing
-connections can choose **Include older receipts** in Manage Gmail to expand
-their scan. Discovery checks all available Gmail history in resumable batches,
+the Gmail disclosure enables scheduled discovery by default. For older
+connections, choose **Add Gmail account** in Manage Gmail and select the same
+address to authorize the broader scan without creating a duplicate connection.
+Discovery checks all available Gmail history in resumable batches,
 then checks for new matches about every 15 minutes while the backend is running. It
 searches subjects such as “receipt”, “invoice”, and “payment confirmation”
 across Inbox, archived mail, and other labels, excluding Spam, Trash, Sent,

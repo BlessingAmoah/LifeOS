@@ -424,14 +424,6 @@ router.post('/:id/:action', async (req: AuthRequest, res) => {
         res.sendStatus(result.rowCount ? 204 : 404);
         return;
       }
-      case 'enable-history': {
-        const result = await pool.query(`UPDATE gmail_receipt_connections SET full_history = TRUE,
-          discovery_enabled_at = COALESCE(discovery_enabled_at, clock_timestamp()),
-          sync_version = gen_random_uuid(), next_sync_at = clock_timestamp()
-          WHERE user_id = $1 AND id = $2`, [userId, id]);
-        res.sendStatus(result.rowCount ? 204 : 404);
-        return;
-      }
       case 'disconnect': {
         const { rows } = await pool.query<{ refresh_credential: string }>(`DELETE FROM gmail_receipt_connections
           WHERE user_id = $1 AND id = $2 RETURNING refresh_credential`, [userId, id]);

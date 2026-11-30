@@ -11,7 +11,7 @@ type Status = { available: boolean; connections?: Mailbox[] };
 type SyncResult = { created: number; skipped: number; more: boolean; capped?: boolean };
 type Operation =
   | { action: 'connect' | 'delete-drafts' }
-  | { action: 'pause' | 'resume' | 'disconnect' | 'enable-history'; mailbox: Mailbox }
+  | { action: 'pause' | 'resume' | 'disconnect'; mailbox: Mailbox }
   | { action: 'sync'; ids: string[] };
 const path = '/integrations/gmail';
 
@@ -98,18 +98,17 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
       <ul className="finance-sources">{mailboxes.map(mailbox => (
       <li key={mailbox.id} className="finance-source-row">
         <div><strong>{mailbox.mailbox}</strong>
-          <p>{mailbox.paused ? 'Paused' : mailbox.backfilling ? 'Checking older receipts' : mailbox.fullHistory ? 'Connected' : 'Older mail not yet included'}</p>
+          <p>{mailbox.paused ? 'Paused' : mailbox.backfilling ? 'Checking older receipts' : mailbox.fullHistory ? 'Connected' : 'Reconnect to scan full history'}</p>
         </div>
         <div className="finance-actions">
           <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => operation.mutate({ action: mailbox.paused ? 'resume' : 'pause', mailbox })}>{mailbox.paused ? 'Resume' : 'Pause'}</button>
-          {!mailbox.fullHistory && <button type="button" className="btn-secondary" disabled={busy}
-            onClick={() => setConfirm({ action: 'enable-history', mailbox })}>Include older receipts</button>}
           <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => setConfirm({ action: 'disconnect', mailbox })}>Disconnect</button>
         </div>
       </li>
       ))}</ul>
+      {mailboxes.some(mailbox => !mailbox.fullHistory) && <p>To update an existing connection, select Add Gmail account and choose the same address. This won’t create another connection.</p>}
       <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'connect' })}>Add Gmail account</button>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'delete-drafts' })}>Delete Gmail drafts</button>
@@ -126,7 +125,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
     {!!operation.data?.failed && <p role="alert">{operation.data.failed} Gmail accounts could not sync. Try again or reconnect in Manage Gmail.</p>}
     {operation.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(operation.error)} /></div>}
     {confirm && <div className="finance-actions">
-      <p>{confirm.action === 'connect' || confirm.action === 'enable-history'
+      <p>{confirm.action === 'connect'
         ? 'LifeOS will automatically look for likely plain-text receipts across your Gmail history, including inbox and archived mail. It skips Spam and Trash, saves drafts for review, and never posts transactions.'
         : confirm.action === 'disconnect' ? `Disconnect ${confirm.mailbox.mailbox}? Existing drafts will stay.` : 'Delete all Gmail drafts? Manual drafts and transactions will stay.'}</p>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => operation.mutate(confirm)}>Confirm</button>
