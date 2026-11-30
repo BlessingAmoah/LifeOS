@@ -945,6 +945,73 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(ambiguousFidelity.status, 400);
   assert.match((await ambiguousFidelity.json()).error, /multiple accounts/);
 
+  await t.test('Combined routing preserves source rows and payroll stays out of the transaction ledger', async () => {
+    const [first, second, shared, foreign] = Array.from({ length: 4 }, () => randomUUID());
+    await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency, account_suffix)
+      VALUES ($1,$5,'Combined first','checking','USD','3456'), ($2,$5,'Combined second','savings','USD','7654'),
+      ($3,$5,'Shared suffix','checking','USD','9999'), ($4,$6,'Different owner','checking','USD','3456'),
+      (gen_random_uuid(),$5,'Other shared suffix','checking','USD','9999')`, [first, second, shared, foreign, user, other]);
+    const csv = Buffer.from('Account Number,Date,Description,Amount\nXXXX3456,2026-03-16,March sample,15.00\n7654,2026-04-04,April sample,-5.00\n9999,2026-04-07,Not routable,2.00\n');
+    const map = { date: 1, description: 2, amount: 3, mode: 'signed', negative: 'expense', dateFormat: 'YYYY-MM-DD' };
+    const upload = (path, file, name, fields = {}, owner = user) => {
+      const body = new FormData();
+      body.append('file', new Blob([file]), name);
+      for (const [key, value] of Object.entries(fields)) body.append(key, value);
+      return fetch(`http://127.0.0.1:${server.address().port}/api/transactions-import/${path}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: owner })}` }, body,
+      });
+    };
+    const discover = await upload('account-preview', csv, 'combined.csv', { combined: 'true' });
+    assert.equal(discover.status, 200);
+    const matched = await discover.json();
+    assert.deepEqual(new Set(matched.matches.map(match => match.id)), new Set([first, second]));
+    assert.deepEqual(matched.unmatched.map(row => [row.line, row.reason]), [[4, 'More than one active account has this ending.']]);
+    const fields = { account_id: second, combined: 'true', mapping: JSON.stringify(map) };
+    const accountPreview = await upload('account-preview', csv, 'combined.csv', fields);
+    assert.equal(accountPreview.status, 200);
+    assert.deepEqual((await accountPreview.json()).rows.map(row => [row.line, row.transaction.date]), [[3, '2026-04-04']]);
+    assert.equal((await upload('account-import', csv, 'combined.csv', { ...fields, selected_lines: '[2]' })).status, 400);
+    const imported = await upload('account-import', csv, 'combined.csv', { ...fields, selected_lines: '[3]' });
+    assert.equal(imported.status, 201);
+    const batch = await imported.json();
+    assert.equal(batch.account.id, second);
+    assert.equal((await call(`/transactions-import/batches/${batch.id}/undo`, 'POST')).status, 200);
+    await pg.query('DELETE FROM statement_import_batches WHERE id=$1', [batch.id]);
+
+    const longPdf = textPdf([...Array.from({ length: 24 }, () => [[[48, 'Portfolio Summary']]]), fidelityPage, anotherAccount], 792);
+    const combinedPdf = await upload('account-preview', longPdf, 'combined.pdf', { combined: 'true' });
+    assert.equal(combinedPdf.status, 200);
+    assert.deepEqual(new Set((await combinedPdf.json()).matches.map(match => match.id)), new Set([first, second]));
+    const pdfPreview = await upload('account-preview', longPdf, 'combined.pdf', { ...fields, mapping: '{}' });
+    assert.equal(pdfPreview.status, 200);
+    assert.ok((await pdfPreview.json()).rows.every(row => row.page === 26));
+
+    await migrate('067_add_paystub_imports.sql');
+    const payroll = textPdf([[
+      [[350, 'Advice Date:'], [460, '04/04/2026']],
+      [[40, 'Total Earnings'], [190, '100.00'], [250, '800.00'], [350, 'Net Pay'], [435, '75.00'], [500, '600.00']],
+      [[40, 'Total Taxes'], [190, '25.00-'], [250, '200.00-'], [350, 'Net Pay Distribution']],
+      [[350, 'XXXX3456'], [435, '50.00'], [500, 'Checking']],
+      [[350, 'XXXX7654'], [435, '25.00'], [500, 'Savings']],
+    ]]);
+    const payPreview = await upload('paystubs/preview', payroll, 'sample.pdf');
+    assert.equal(payPreview.status, 200);
+    assert.deepEqual(await payPreview.json(), {
+      pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00', deductions: [],
+      deposits: [{ suffix: '3456', amount: '50.00' }, { suffix: '7654', amount: '25.00' }],
+    });
+    const ledgerSize = async () => (await pg.query('SELECT count(*) FROM transactions WHERE user_id=$1', [user])).rows[0].count;
+    const before = await ledgerSize();
+    assert.equal((await upload('paystubs/import', payroll, 'sample.pdf')).status, 201);
+    assert.equal((await upload('paystubs/import', payroll, 'renamed.pdf')).status, 409);
+    assert.equal(await ledgerSize(), before);
+    const historyPath = '/transactions-import/paystubs';
+    assert.equal((await (await call(historyPath)).json()).length, 1);
+    assert.deepEqual(await (await call(historyPath, 'GET', null, other)).json(), []);
+    await pg.query(`DELETE FROM financial_accounts WHERE id=ANY($1::uuid[]) OR (user_id=$2 AND name='Other shared suffix')`,
+      [[first, second, shared, foreign], user]);
+  });
+
   const historyPath = '/transactions-import/batches';
   const undo = (id, owner = user) => call(`${historyPath}/${id}/undo`, 'POST', null, owner);
   const readHistory = async (owner = user) => (await (await call(historyPath, 'GET', null, owner)).json()).batches;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import api from '../services/api';
 import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
+import PaystubImport from './PaystubImport';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
   type StatementReport, type StatementSource } from './StatementImportReport';
 
@@ -18,7 +19,11 @@ type Header = {
   format?: 'pdf';
   header_signature?: string;
   templates?: CsvTemplate[];
-  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'fidelity-cash-activity';
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'fidelity-cash-activity' | 'combined-activity';
+};
+type CombinedHeader = Pick<Header, 'columns' | 'format' | 'pdfLayout'> & {
+  matches: (Header['account'] & { suffix: string; count: number })[];
+  unmatched: (StatementSource & { suffix?: string; reason: string })[];
 };
 type Row = StatementSource & {
   issues: string[];
@@ -47,7 +52,12 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   accounts: Account[]; loading: boolean; onClose: () => void; onImported: () => void;
 }) {
   const [accountId, setAccountId] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [paystubMode, setPaystubMode] = useState(false);
+  const [combined, setCombined] = useState(false);
+  const [combinedHeader, setCombinedHeader] = useState<CombinedHeader | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileIndex, setFileIndex] = useState(0);
+  const file = files[fileIndex];
   const [header, setHeader] = useState<Header | null>(null);
   const [mapping, setMapping] = useState(emptyMapping);
   const [appliedTemplate, setAppliedTemplate] = useState('');
@@ -98,6 +108,20 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     setAppliedTemplate('');
     resetResult();
   };
+  const selectFile = (index: number) => {
+    setFileIndex(index);
+    setCombinedHeader(null);
+    if (combined) setAccountId('');
+    reset();
+  };
+  const selectMatch = (id: string) => {
+    const account = combinedHeader?.matches.find(item => item.id === id);
+    setAccountId(id);
+    setHeader(account && combinedHeader ? {
+      account, columns: combinedHeader.columns, format: combinedHeader.format, pdfLayout: combinedHeader.pdfLayout,
+    } : null);
+    resetResult();
+  };
   const choose = (key: keyof typeof mapping, value: string) => {
     setMapping(previous => ({ ...previous, [key]: value }));
     setAppliedTemplate('');
@@ -130,7 +154,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   </div>;
   const formData = (statement: File) => {
     const data = new FormData();
-    data.append('account_id', accountId);
+    if (accountId) data.append('account_id', accountId);
+    if (combined) data.append('combined', 'true');
     data.append('file', statement);
     data.append('fuzzy', 'true');
     if (header) {
@@ -146,12 +171,15 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || !file || busy) return;
+    if ((!selected && (!combined || combinedHeader)) || !file || busy) return;
     setBusy(true);
     resetResult();
     const data = formData(file);
     try {
-      if (header) {
+      if (combined && !combinedHeader) {
+        const response = await api.post<CombinedHeader>('/transactions-import/account-preview', data, options);
+        setCombinedHeader(response.data);
+      } else if (header) {
         const response = await api.post<Result>('/transactions-import/account-preview', data, options);
         setResult(response.data);
       } else {
@@ -243,33 +271,59 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     } finally { setBusy(false); }
   };
 
+  if (paystubMode) return <PaystubImport onBack={() => setPaystubMode(false)} onClose={onClose} />;
   return <section className="finance-panel" aria-label="Bank statement import">
     <div className="finance-panel-heading">
       <h2 ref={stepHeadingRef} tabIndex={-1}>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Set up statement import'}</h2>
       <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close statement import</button>
     </div>
+    {file && files.length > 1 && <div className="form-group">
+      <label htmlFor="statement-queue">Statement to review ({fileIndex + 1} of {files.length})</label>
+      <select id="statement-queue" value={fileIndex} disabled={busy} onChange={event => selectFile(Number(event.target.value))}>
+        {files.map((item, index) => <option key={index} value={index}>{item.name}</option>)}
+      </select>
+      <p>Each file needs its own review and confirmation.</p>
+    </div>}
     <div hidden={result !== null}>
     <p>Use a statement of posted transactions. Previewing changes nothing. Importing adds only the rows you approve and does not change account balances.</p>
+    {!header && !combinedHeader && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setPaystubMode(true)}>Import paystub</button>}
     {!header && <p><a href={`${import.meta.env.BASE_URL}lifeos-sample-statement.csv`} download>Download sample CSV</a>
       {' to try the preview with fictional transactions. Cancel without importing to keep these examples out of your records.'}</p>}
     {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
     <form className="financial-form" onSubmit={submit}>
       <fieldset className="statement-fields" disabled={busy || loading || !eligible.length}>
-        <div className="form-group">
+        <label><input type="checkbox" checked={combined} onChange={event => {
+          setCombined(event.target.checked); setCombinedHeader(null); setAccountId(''); reset();
+        }} /> Combined statement (match accounts by last four digits)</label>
+        {combined && <p>Use a CSV with an account number or suffix column, or a supported text PDF with account markers. Transaction dates determine the month. Missing or shared endings are not routed.</p>}
+        {!combined && <div className="form-group">
           <label htmlFor="statement-account">Destination account</label>
           <select id="statement-account" required value={accountId} onChange={event => {
-            setAccountId(event.target.value); setFile(null); reset();
+            setAccountId(event.target.value); reset();
           }}>
             <option value="">{loading ? 'Loading accounts…' : 'Select an account'}</option>
             {eligible.map(account => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
           </select>
-        </div>
+        </div>}
         <div className="form-group">
-          <label htmlFor="statement-file">Bank statement file</label>
-          <input key={accountId} id="statement-file" type="file" accept=".csv,text/csv,.pdf,application/pdf" required disabled={!selected}
-            onChange={event => { setFile(event.target.files?.[0] ?? null); reset(); }} />
-          <p>Upload a CSV with headers or a supported bank-downloaded PDF with selectable text. Up to 1 MiB, 2,000 rows, and 25 pages for PDFs.</p>
+          <label htmlFor="statement-file">Bank statement files</label>
+          <input id="statement-file" type="file" accept=".csv,text/csv,.pdf,application/pdf" multiple required={!file} disabled={!selected && !combined}
+            onChange={event => { setFiles(Array.from(event.target.files ?? [])); selectFile(0); }} />
+          <p>Up to 1 MiB and 2,000 rows per file. PDFs need selectable text and can have up to {combined ? 160 : 25} pages.</p>
         </div>
+        {combinedHeader && <>
+          <label htmlFor="statement-match">Matched account to review</label>
+          <select id="statement-match" required value={accountId} onChange={event => selectMatch(event.target.value)}>
+            <option value="">{combinedHeader.matches.length ? 'Select a matched account' : 'No unique account matches'}</option>
+            {combinedHeader.matches.map(match => <option key={match.id} value={match.id}>
+              {match.name} (ending {match.suffix}, {match.count} rows)
+            </option>)}
+          </select>
+          {combinedHeader.unmatched.length > 0 && <details>
+            <summary>{combinedHeader.unmatched.length} unmatched entries (will not import)</summary>
+            <ul>{combinedHeader.unmatched.map(item => <li key={item.line}>{sourceLabel(item)}{item.suffix && `, ending ${item.suffix}`}: {item.reason}</li>)}</ul>
+          </details>}
+        </>}
         <p>LifeOS automatically recognizes small changes to supported PDF headers and flags similar transaction descriptions. Nothing is imported automatically.</p>
         {header && (isPdf ? <>
           <h3 ref={mappingHeadingRef} tabIndex={-1}>Check PDF statement format</h3>
@@ -323,7 +377,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             {mapping.mode === 'split' && <>{column('debit', 'Debit (expense) column')}{column('credit', 'Credit (income) column')}</>}
           </div>
         </>)}
-        <button className="btn-primary" disabled={!selected || !file}>{busy ? 'Reading statement…' : header ? 'Preview rows' : 'Read statement'}</button>
+        <button className="btn-primary" disabled={(!selected && (!combined || Boolean(combinedHeader))) || !file}>
+          {busy ? 'Reading statement…' : header ? 'Preview rows' : combined ? 'Find matching accounts' : 'Read statement'}
+        </button>
       </fieldset>
     </form>
     {!isPdf && templates.length > 0 && <details>
@@ -340,7 +396,11 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     {templateNotice && <p role="status">{templateNotice}</p>}
     {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>
-      {report && <StatementImportReport report={report} />}
+      {report && <>
+        <StatementImportReport report={report} />
+        {combined && <button type="button" className="btn-secondary" onClick={() => selectMatch('')}>Review another matched account</button>}
+        {fileIndex + 1 < files.length && <button type="button" className="btn-secondary" onClick={() => selectFile(fileIndex + 1)}>Review next file</button>}
+      </>}
       {!report && !confirming && <>
       <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>
       <button type="button" className="btn-secondary" disabled={busy} onClick={resetResult}>Back to import setup</button>

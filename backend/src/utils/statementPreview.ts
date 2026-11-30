@@ -16,12 +16,43 @@ interface StatementRecord {
   cells: string[];
   error?: string;
   warning?: string;
+  accountSuffix?: string;
 }
 
 export interface StatementDocument {
   columns: string[];
   records: StatementRecord[];
-  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'fidelity-cash-activity';
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'fidelity-cash-activity' | 'combined-activity';
+}
+
+export function statementAccountSuffix(value: string) {
+  const identifier = value.trim().replace(/[\s-]/g, '');
+  return /^(?:(?:[xX*•#]+|[A-Z])?\d{4,}|[A-Z\d]{3}\d{6})$/i.test(identifier) ? identifier.slice(-4) : undefined;
+}
+
+export function combinedAccountColumn(names: string[]) {
+  const columns = names.flatMap((column, i) =>
+    /^(?:account(?: (?:number|no|last 4|last four|suffix))?|card (?:number|ending)|last (?:4|four))$/i.test(column.replace(/[_-]/g, ' ').trim()) ? [i] : []);
+  if (columns.length !== 1) throw new StatementPreviewError('Combined CSVs need exactly one account number or account suffix column.');
+  return columns[0];
+}
+
+export function combinedStatementSuffixes(statement: StatementDocument) {
+  if (statement.pdfLayout === 'combined-activity') return statement.records.map(row => row.accountSuffix);
+  const column = combinedAccountColumn(statement.columns);
+  const ids = statement.records.map(row => row.error ? '' : (row.cells[column] ?? '').trim().replace(/[\s-]/g, ''));
+  const distinct = new Map<string, Set<string>>();
+  for (const id of ids) {
+    const suffix = statementAccountSuffix(id);
+    if (!suffix || !/^(?:\d{5,}|[A-Z]\d{5,}|[A-Z\d]{3}\d{6})$/i.test(id)) continue;
+    const matches = distinct.get(suffix) ?? new Set<string>();
+    matches.add(id);
+    distinct.set(suffix, matches);
+  }
+  return ids.map(id => {
+    const suffix = statementAccountSuffix(id);
+    return suffix && (distinct.get(suffix)?.size ?? 0) <= 1 ? suffix : undefined;
+  });
 }
 
 export function readStatement(buffer: Buffer): StatementDocument {

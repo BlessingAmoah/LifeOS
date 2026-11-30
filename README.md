@@ -446,9 +446,20 @@ existing transaction rows. Deployment workflows do not run the migration.
 ### Account-aware statement preview and import
 
 In Finance -> Transactions, choose **Import statement**, select an active account,
-and upload a CSV or PDF. The limit is 1 MiB and 2,000 rows.
+and upload one or more CSV or PDF files. The limit is 1 MiB and 2,000 rows per file.
+Review and confirm each file separately.
 Setup, row review, confirmation, and the saved report appear one at a time.
 Close the importer to return to the transaction list.
+
+Choose **Combined statement** when a file contains multiple accounts or statement
+periods. Save the last four digits on each destination under **Finance → Accounts**.
+A CSV must have a single account number or suffix column as well as a full date
+on each transaction. For supported text PDFs, LifeOS reads account endings and
+statement periods from the activity pages. Review each matched account separately.
+Unmatched or ambiguous sources are shown but never imported, and original
+transaction dates determine the month. Combined mode supports up to 160 pages
+within the same byte, row, and processing limits. Use original statements or
+CSV if a combined file still exceeds a limit or uses unsupported tables.
 
 If you don't have an account yet, choose **Add your first account** in Finance ->
 Accounts and record its balance manually. Use **Download sample CSV** in the
@@ -492,8 +503,8 @@ Supported layouts include:
   Deposits and Withdrawals tables. Only posted cash rows from those tables
   are previewed; trades, dividends, holdings, and totals are not included.
   Verify that the statement account matches your destination. Use a
-  single-account activity CSV if the report exceeds 25 pages or contains
-  supported cash activity for more than one account.
+  combined mode for supported cash activity across accounts or beyond the
+  single-account 25-page limit; otherwise export activity as CSV.
 
 The sectioned layouts need a printed statement period to resolve years.
 Possible transfers are flagged for individual review, not linked automatically.
@@ -551,6 +562,14 @@ transactions, recorded balances, or Net Worth.
 The legacy unlinked USD import API is unchanged. Apply `043_add_statement_import_batches.sql` and
 `044_add_statement_import_undo.sql` before deploying these features. Apply
 `045_add_statement_csv_templates.sql` before deploying saved CSV templates.
+
+Choose **Import paystub** from the statement setup to review and save a supported
+text-based USD payroll advice. It stores current-period earnings, withholding,
+deduction totals, and the net deposit split; it does not store the original PDF,
+full account numbers, or year-to-date amounts. Record or import the actual net
+deposits from your bank statement for cash flow. Saving a paystub does not add
+a second income transaction or deduct payroll taxes again. Apply migration
+`067_add_paystub_imports.sql` before deploying payroll history.
 
 ### Budget spending periods
 

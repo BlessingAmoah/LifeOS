@@ -1,4 +1,6 @@
 import type { StatementDocument } from './statementPreview';
+import { statementAccountSuffix } from './statementPreview';
+import { extractPayroll, type Paystub } from './paystub';
 
 const { dirname, join, sep }: typeof import('node:path') = require('node:path');
 const { parentPort, workerData }: typeof import('node:worker_threads') = require('node:worker_threads');
@@ -149,25 +151,44 @@ function readFidelityCashActivity(pages: PageLines[], rowLimit: number): Stateme
     for (const [index, title] of lines.entries()) {
       const section = fidelityHeading.exec(textOf(title));
       if (!section) continue;
-      const table = lines[index + 1] ?? [];
-      if (![4, 8].includes(table.length) || !table.every((group, i) => normalizedLabel(group.text) === header[i % 4])) {
-        throw new PdfInputError(error);
+      const verifiedTable = (table: TextGroup[]) => [4, 8].includes(table.length) && table.every((group, i) => {
+        const label = normalizedLabel(group.text);
+        return label === header[i % 4] || (i % 4 === 2 && label === 'description') || (i % 4 === 3 && label === 'amount');
+      });
+      const offset = verifiedTable(lines[index + 1] ?? []) ? 1 :
+        lines[index + 1]?.length === 1 && !fidelityHeading.test(textOf(lines[index + 1])) &&
+        verifiedTable(lines[index + 2] ?? []) ? 2 : 0;
+      if (!offset) {
+        throw new PdfInputError('Could not verify the Fidelity cash table column headings.');
       }
+      const table = lines[index + offset];
       if (!lines.slice(0, index).some(groups => groups.some(group => fidelityActivity.test(group.text)))) {
-        throw new PdfInputError(error);
+        throw new PdfInputError('Could not verify a Fidelity Activity heading before the cash table.');
       }
       const identifiers = lines.slice(0, index).flatMap(groups =>
-        [...textOf(groups).matchAll(/\bAccount\s+([A-Z0-9]{3}-[A-Z0-9]{6})\b/gi)].map(match => match[1].toUpperCase()));
-      if (!identifiers.length) throw new PdfInputError(error);
+        [...textOf(groups).matchAll(/\bAccount\s+#?\s*([A-Z0-9]{3}-[A-Z0-9]{6})\b/gi)].map(match => match[1].toUpperCase()));
+      if (!identifiers.length) throw new PdfInputError('Could not verify an account heading before the Fidelity cash table.');
       for (const identifier of identifiers) accounts.add(identifier);
       if (accounts.size > 1) throw new PdfInputError('This Fidelity PDF contains cash activity for multiple accounts. Use a single-account activity CSV export.');
       const income = section[1].toLowerCase() === 'deposits';
       const lanes = [table.slice(0, 4), ...(table.length === 8 ? [table.slice(4)] : [])];
       const done = lanes.map(() => false);
-      for (const line of lines.slice(index + 2)) {
+      const previous: (Records[number] | undefined)[] = lanes.map(() => undefined);
+      for (const line of lines.slice(index + offset + 1)) {
         if (fidelityHeading.test(textOf(line)) || done.every(Boolean)) break;
         const groupsByLane = lanes.map((lane, i) => line.filter(group =>
           group.x >= lane[0].x - 5 && (i === lanes.length - 1 || group.x < lanes[i + 1][0].x - 5)));
+        let continued = false;
+        groupsByLane.forEach((groups, i) => {
+          const row = previous[i];
+          const fragment = groups[0];
+          if (!row || row.error || done[i] || groups.length !== 1 || !aligned(fragment.x, lanes[i][2].x) ||
+            fragment.right >= lanes[i][3].x - 5 || row.cells[1].length + fragment.text.length > 255) return;
+          row.cells[1] += ` ${fragment.text}`;
+          if (/transfer|debit american express|electronic remit/i.test(fragment.text)) row.warning = transferWarning;
+          groupsByLane[i] = [];
+          continued = true;
+        });
         const rowLike = groupsByLane.some((groups, i) => {
           const first = groups[0];
           const last = groups.at(-1);
@@ -176,9 +197,13 @@ function readFidelityCashActivity(pages: PageLines[], rowLimit: number): Stateme
               (groups.length >= 3 && aligned(last.right, lanes[i][3].right)));
         });
         if (!rowLike) {
-          if (groupsByLane.some((groups, i) => !done[i] && groups.some(group => aligned(group.x, lanes[i][2].x)))) {
-            throw new PdfInputError(error);
-          }
+          if (continued) continue;
+          groupsByLane.forEach((groups, i) => {
+            const row = previous[i];
+            if (row && !done[i] && groups.some(group => aligned(group.x, lanes[i][2].x))) {
+              row.error = 'Could not verify a continuation row in the Fidelity cash table.';
+            }
+          });
           break;
         }
         for (const [i, groups] of groupsByLane.entries()) {
@@ -201,6 +226,7 @@ function readFidelityCashActivity(pages: PageLines[], rowLimit: number): Stateme
           addActivityRow(records, rowLimit, pageIndex + 1, valid
             ? [date, description, income ? '' : amount.amount, income ? amount.amount : '']
             : ['', '', '', ''], valid ? undefined : 'Could not verify the date, description, or amount of this Fidelity cash entry.', warning);
+          previous[i] = records[records.length - 1];
         }
       }
     }
@@ -349,7 +375,114 @@ function detectLayout(pages: PageLines[], fuzzy: boolean): Layout | undefined {
   return detected[0];
 }
 
-async function extract({ data, rowLimit, fuzzy }: { data: Uint8Array; rowLimit: number; fuzzy: boolean }): Promise<StatementDocument> {
+const isRunningLedger = (groups: TextGroup[]) => groups.length === 4 && headerText(groups) === 'date description amount balance';
+
+function readRunningLedger(pages: PageLines[], rowLimit: number): Records {
+  const records: Records = [];
+  let previousBalance: bigint | undefined;
+  const minor = (value: NonNullable<ReturnType<typeof signedDollars>>) =>
+    BigInt(value.amount.replace(/[,.]/g, '')) * (value.sign === '-' ? -1n : 1n);
+  for (const [index, lines] of pages.entries()) {
+    const header = lines.findIndex(isRunningLedger);
+    if (header < 0) continue;
+    const [, , amountColumn, balanceColumn] = lines[header];
+    for (const groups of lines.slice(header + 1)) {
+      const text = textOf(groups);
+      if (/\b(?:closing|ending) balance\b/i.test(text)) break;
+      if (/\b(?:opening|beginning) balance\b/i.test(text)) {
+        const opening = signedDollars(groups.at(-1)?.text ?? '');
+        if (opening) previousBalance = minor(opening);
+        continue;
+      }
+      const [date, description, amountGroup, balanceGroup] = groups;
+      const dateMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date.text);
+      if (!dateMatch) continue;
+      const amount = amountGroup && signedDollars(amountGroup.text.replace(/−/g, '-'));
+      const balance = balanceGroup && signedDollars(balanceGroup.text.replace(/−/g, '-'));
+      const delta = balance && previousBalance !== undefined ? minor(balance) - previousBalance : undefined;
+      const amountMinor = amount && minor(amount);
+      previousBalance = balance ? minor(balance) : undefined;
+      if (groups.length !== 4 || !aligned(amountGroup.right, amountColumn.right) && !aligned(amountGroup.x, amountColumn.x) ||
+        !aligned(balanceGroup.right, balanceColumn.right) && !aligned(balanceGroup.x, balanceColumn.x) ||
+        !amountMinor || (delta === undefined ? !amount.sign : delta !== amountMinor && (amount.sign || delta !== -amountMinor))) {
+        addActivityRow(records, rowLimit, index + 1, [], 'Could not verify the amount and running balance on this PDF row.');
+        continue;
+      }
+      const dateOnly = `${dateMatch[3]}-${dateMatch[1].padStart(2, '0')}-${dateMatch[2].padStart(2, '0')}`;
+      const expense = (delta ?? amountMinor) < 0n;
+      addActivityRow(records, rowLimit, index + 1, [dateOnly, description.text, expense ? amount.amount : '', expense ? '' : amount.amount]);
+    }
+  }
+  return records;
+}
+
+function readCombinedPdf(pages: PageLines[], rowLimit: number, fuzzy: boolean): StatementDocument {
+  const groups = new Map<string, { pages: PageLines[]; numbers: number[]; suffix?: string }>();
+  const fullAccounts = new Map<string, Set<string>>();
+  const records: Records = [];
+  const accountMarker = /\b(?:account(?:\s+(?:number|no\.?|ending in))?|card ending in)\s*[:#]?\s*([xX*•#-]*\s*(?:[A-Z\d]{3}-[A-Z\d]{6}|\d{4,}))(?![\w-])/gi;
+  for (const [index, page] of pages.entries()) {
+    const fidelity = hasFidelityCashActivity(page);
+    if (!fidelity && !page.some(line => isRunningLedger(line) || (['sectioned-bank-activity', 'sectioned-card-activity', 'activity-with-balance'] as const)
+      .some(layout => matchesLayout(line, layout, fuzzy)))) continue;
+    const labels = page.map(textOf);
+    const identifiers = new Set(labels.flatMap(line => [...line.matchAll(accountMarker)].map(match => match[1].replace(/[\s-]/g, '').toUpperCase())));
+    const cycles = new Set(labels.flatMap(line => [...line.matchAll(fidelity ? fidelityRange : statementRange)].map(match => match[0].toLowerCase())));
+    const identifier = identifiers.size === 1 ? [...identifiers][0] : undefined;
+    const suffix = identifier && statementAccountSuffix(identifier);
+    if (!suffix || cycles.size !== 1) {
+      addActivityRow(records, rowLimit, index + 1, ['', '', '', ''], 'Could not verify the account ending or statement period on this PDF page.');
+      continue;
+    }
+    if (identifier && /^(?:\d{5,}|[A-Z]\d{5,}|[A-Z\d]{3}\d{6})$/.test(identifier)) {
+      const matches = fullAccounts.get(suffix) ?? new Set<string>();
+      matches.add(identifier);
+      fullAccounts.set(suffix, matches);
+    }
+    const key = `${fidelity}:${identifier}:${[...cycles][0]}`;
+    const group = groups.get(key) ?? { pages: [], numbers: [], suffix };
+    group.pages.push(page);
+    group.numbers.push(index + 1);
+    groups.set(key, group);
+  }
+  for (const { pages: partition, numbers, suffix } of groups.values()) {
+    if (suffix && (fullAccounts.get(suffix)?.size ?? 0) > 1) {
+      addActivityRow(records, rowLimit, numbers[0], [], 'Different accounts in this PDF share the same ending.');
+      continue;
+    }
+    let rows: Records;
+    try {
+      if (partition.some(hasFidelityCashActivity)) rows = readFidelityCashActivity(partition, rowLimit).records;
+      else if (partition.some(page => page.some(isRunningLedger))) rows = readRunningLedger(partition, rowLimit);
+      else {
+        const layout = detectLayout(partition, fuzzy);
+        rows = layout === 'activity-with-balance' ? readActivityWithBalance(partition, rowLimit, fuzzy)
+          : readSectionedActivity(partition, rowLimit, layout === 'sectioned-card-activity', fuzzy);
+        if (layout === 'activity-with-balance') for (const row of rows) {
+          const parts = row.cells[0]?.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+          if (parts) row.cells[0] = `${parts[3]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof PdfInputError)) throw error;
+      addActivityRow(records, rowLimit, numbers[0], ['', '', '', ''], error.message);
+      continue;
+    }
+    for (const row of rows) {
+      const page = numbers[(row.page ?? 1) - 1];
+      addActivityRow(records, rowLimit, page, row.cells, row.error, row.warning);
+      records[records.length - 1].accountSuffix = suffix;
+    }
+  }
+  if (!records.length) throw new PdfInputError('No supported cash transaction tables were found. Use CSV for holdings, trades, or unsupported PDF layouts.');
+  records.sort((a, b) => (a.page ?? 0) - (b.page ?? 0) || a.line - b.line)
+    .forEach((row, i) => { row.line = i + 2; });
+  return { columns, records, pdfLayout: 'combined-activity' };
+}
+
+async function extract({ data, rowLimit, fuzzy, combined, payroll }: {
+  data: Uint8Array; rowLimit: number; fuzzy: boolean; combined: boolean; payroll?: boolean;
+}): Promise<StatementDocument | Paystub> {
   const task = pdfjs.getDocument({
     data, stopAtErrors: true, useWorkerFetch: false, useSystemFonts: false, disableFontFace: true,
     standardFontDataUrl: join(pdfAssets, 'standard_fonts') + sep,
@@ -358,10 +491,11 @@ async function extract({ data, rowLimit, fuzzy }: { data: Uint8Array; rowLimit: 
   });
   try {
     const pdf = await task.promise;
-    if (pdf.numPages > 25) throw new PdfInputError('PDF statements may contain at most 25 pages.');
+    const pageLimit = payroll ? 4 : combined ? 160 : 25;
+    if (pdf.numPages > pageLimit) throw new PdfInputError(`This mode supports up to ${pageLimit} PDF pages. Upload the original statements separately or use CSV.`);
     const pages: PageLines[] = [];
-    let remainingItems = 25000;
-    let remainingText = 250000;
+    let remainingItems = combined ? 100000 : 25000;
+    let remainingText = combined ? 1000000 : 250000;
 
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
@@ -384,6 +518,12 @@ async function extract({ data, rowLimit, fuzzy }: { data: Uint8Array; rowLimit: 
       pages.push(groupLines(positioned));
     }
     if (pages.every(page => !page.length)) throw new PdfInputError(scanError);
+    if (payroll) {
+      const result = extractPayroll(pages);
+      if (!result) throw new PdfInputError('Could not verify the current-period pay totals and deposit split. Use a supported text paystub, not a year-to-date summary.');
+      return result;
+    }
+    if (combined) return readCombinedPdf(pages, rowLimit, fuzzy);
     if (pages.some(hasFidelityCashActivity)) return readFidelityCashActivity(pages, rowLimit);
     if (pages.some(page => {
       const headings = page.map(headerText);

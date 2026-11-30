@@ -96,7 +96,10 @@ test('Statement imports show automatic matching without a toggle', async (t) => 
   }));
   assert.match(html, /automatically recognizes small changes to supported PDF headers and flags similar transaction descriptions/);
   assert.match(html, /href="\/lifeos-sample-statement\.csv" download="">Download sample CSV<\/a>/);
-  assert.doesNotMatch(html, /type="checkbox"|Use fuzzy matching/);
+  assert.match(html, /type="checkbox"[^>]*\/> Combined statement \(match accounts by last four digits\)/);
+  assert.match(html, /id="statement-file" type="file"[^>]*multiple=""/);
+  assert.match(html, />Import paystub<\/button>/);
+  assert.doesNotMatch(html, /Use fuzzy matching/);
 });
 
 test('Payment reminders distinguish passed dates, today, and the seven-day threshold', async (t) => {

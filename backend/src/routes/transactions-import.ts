@@ -7,20 +7,21 @@ import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import {
-  normalizeStatement, readStatement, readStatementMapping, statementFileLimit, statementRowLimit,
+  combinedAccountColumn, combinedStatementSuffixes, normalizeStatement, readStatement, readStatementMapping, statementFileLimit, statementRowLimit,
   type StatementDocument, StatementPreviewError,
 } from '../utils/statementPreview';
-import { readPdfStatement } from '../utils/pdfStatement';
+import { readPdfPaystub, readPdfStatement } from '../utils/pdfStatement';
 import { candidateLimit, fuzzyStatementRows, maxDescriptionLength } from '../utils/statementSimilarity';
 import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { suggestStatementCategory } from '../utils/statementCategories';
 import { findStatementTransferMatches, isExplicitStatementTransfer } from '../utils/statementTransfers';
+import type { Paystub } from '../utils/paystub';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
 const statementUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: statementFileLimit, files: 1, fields: 5, fieldSize: statementFileLimit },
+  limits: { fileSize: statementFileLimit, files: 1, fields: 6, fieldSize: statementFileLimit },
 }).single('file');
 
 const uploadStatement: RequestHandler = (req, res, next) => {
@@ -38,12 +39,15 @@ const uploadStatement: RequestHandler = (req, res, next) => {
 };
 
 type StatementAccount = { id: string; name: string; currency: string };
-type StoredStatementAccount = StatementAccount & { account_type: string };
+type StoredStatementAccount = StatementAccount & { account_type: string; account_suffix?: string };
 const statementAccountSql = `SELECT id, name, currency, account_type FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived`;
+const suffixAccountsSql = `SELECT id, name, currency, account_type, account_suffix FROM financial_accounts
+  WHERE user_id = $1 AND NOT is_archived AND account_suffix IS NOT NULL ORDER BY id`;
 const batchAccountSql = `jsonb_build_object('id', a.id, 'name', a.name, 'currency', b.currency) AS account`;
 const batchAccountJoin = `FROM statement_import_batches b JOIN financial_accounts a ON a.id=b.account_id AND a.user_id=b.user_id`;
 const historyPageSize = 20;
 const fuzzyOption = () => body('fuzzy').optional().isString().bail().isIn(['true']);
+const combinedOption = () => body('combined').optional().isIn(['true']);
 const supportsReconciliation = (type: string) => ['checking', 'savings', 'cash'].includes(type);
 const fileHash = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
 const headerSignature = (columns: string[]) => createHash('sha256').update(JSON.stringify(columns)).digest('hex');
@@ -56,11 +60,39 @@ const validateStatementCurrency = (statement: StatementDocument, currency: strin
     throw new StatementPreviewError('This PDF layout uses USD. Choose a USD destination account; amounts are not converted.');
   }
 };
-const parseMappedStatement = (statement: StatementDocument, mapping: string, currency: string, pdf: boolean) => {
+function routeCombinedStatement(statement: StatementDocument, accounts: StoredStatementAccount[]) {
+  const suffixes = combinedStatementSuffixes(statement);
+  const destinations = new Map<string, StoredStatementAccount | null>();
+  for (const account of accounts) {
+    if (!account.account_suffix) continue;
+    destinations.set(account.account_suffix, destinations.has(account.account_suffix) ? null : account);
+  }
+  const assigned = new Map<string, StatementDocument['records']>();
+  const unmatched: { line: number; page?: number; suffix?: string; reason: string }[] = [];
+  for (const [index, record] of statement.records.entries()) {
+    const suffix = suffixes[index];
+    const account = suffix && destinations.get(suffix);
+    if (!account || (statement.pdfLayout && account.currency !== 'USD')) {
+      unmatched.push({ line: record.line, page: record.page, suffix, reason: record.error ??
+        (account ? 'PDF amounts require a USD destination account.' : !suffix ? 'No verified account ending.' :
+          destinations.has(suffix) ? 'More than one active account has this ending.' : 'No active account has this ending.') });
+      continue;
+    }
+    const records = assigned.get(account.id) ?? [];
+    records.push(record);
+    assigned.set(account.id, records);
+  }
+  return { assigned, unmatched };
+}
+const parseMappedStatement = (statement: StatementDocument, mapping: string, currency: string, pdf: boolean, combined = false) => {
   if (mapping.length > 2048) throw new StatementPreviewError('Choose valid statement preview options.');
   validateStatementCurrency(statement, currency);
   const dateFormat = !statement.pdfLayout ? undefined : statement.pdfLayout === 'activity-with-balance' ? 'MM/DD/YYYY' : 'YYYY-MM-DD';
-  const result = normalizeStatement(statement, readStatementMapping(mapping, statement.columns.length, pdf, dateFormat), currency);
+  const fields = readStatementMapping(mapping, statement.columns.length, pdf, dateFormat);
+  if (combined && !pdf && Object.values(fields).includes(combinedAccountColumn(statement.columns))) {
+    throw new StatementPreviewError('The account number column can only be used to route combined transactions.');
+  }
+  const result = normalizeStatement(statement, fields, currency);
   for (const row of result.rows) {
     const transaction = row.transaction;
     if (!transaction) continue;
@@ -133,20 +165,39 @@ async function findSimilarRows(result: ReturnType<typeof normalizeStatement>, ac
 }
 
 router.post('/account-preview', authenticate, uploadStatement,
-  body('account_id').isString().bail().isUUID(), fuzzyOption(), async (req: AuthRequest, res) => {
-  const { account_id: accountId, mapping, fuzzy } = req.body ?? {};
+  body('account_id').optional().isString().bail().isUUID(), fuzzyOption(), combinedOption(), async (req: AuthRequest, res) => {
+  const { account_id: accountId, mapping, fuzzy, combined } = req.body ?? {};
   if (!validationResult(req).isEmpty() || !req.file ||
+      (!accountId && (combined !== 'true' || mapping !== undefined)) ||
       (mapping !== undefined && typeof mapping !== 'string')) {
     return res.status(400).json({ error: 'Select a destination account and upload one CSV or PDF.' });
   }
   try {
-    const { rows } = await pool.query<StoredStatementAccount>(statementAccountSql, [accountId, req.userId]);
-    if (!rows.length) return res.status(404).json({ error: 'Active destination account not found.' });
-    const { id, name, currency } = rows[0];
-    const account = { id, name, currency };
+    const { rows } = combined === 'true'
+      ? await pool.query<StoredStatementAccount>(suffixAccountsSql, [req.userId])
+      : await pool.query<StoredStatementAccount>(statementAccountSql, [accountId, req.userId]);
+    const destination = rows.find(row => row.id === accountId);
+    if (combined !== 'true' && !destination) return res.status(404).json({ error: 'Active destination account not found.' });
     const pdf = isPdf(req.file);
-    const statement = pdf ? await readPdfStatement(req.file.buffer, fuzzy === 'true') : readStatement(req.file.buffer);
+    let statement = pdf ? await readPdfStatement(req.file.buffer, fuzzy === 'true', combined === 'true') : readStatement(req.file.buffer);
     if (!statement.records.length) throw new StatementPreviewError('The CSV has headers but no data rows.');
+    if (combined === 'true') {
+      const { assigned, unmatched } = routeCombinedStatement(statement, rows);
+      if (!accountId) return res.json({
+        columns: statement.columns, ...(pdf ? { format: 'pdf', pdfLayout: statement.pdfLayout } : {}),
+        matches: rows.flatMap(({ id, name, currency, account_suffix }) => {
+          const records = assigned.get(id);
+          return records ? [{ id, name, currency, suffix: account_suffix, count: records.length }] : [];
+        }),
+        unmatched,
+      });
+      const records = assigned.get(accountId);
+      if (!records?.length) throw new StatementPreviewError('No rows uniquely match this destination account.');
+      statement = { ...statement, records };
+    }
+    if (!destination) return res.status(404).json({ error: 'Active destination account not found.' });
+    const { id, name, currency } = destination;
+    const account = { id, name, currency };
     if (mapping === undefined) {
       validateStatementCurrency(statement, account.currency);
       if (pdf) return res.json({ account, columns: statement.columns, format: 'pdf', pdfLayout: statement.pdfLayout });
@@ -154,7 +205,7 @@ router.post('/account-preview', authenticate, uploadStatement,
         WHERE user_id = $1 AND account_id = $2 ORDER BY lower(name), id`, [req.userId, account.id]);
       return res.json({ account, columns: statement.columns, header_signature: headerSignature(statement.columns), templates });
     }
-    const result = parseMappedStatement(statement, mapping, account.currency, pdf);
+    const result = parseMappedStatement(statement, mapping, account.currency, pdf, combined === 'true');
     const transferCandidates = result.rows.flatMap(({ line, transaction }) =>
       transaction && isExplicitStatementTransfer(transaction.description)
         ? [{ line, date: transaction.date, type: transaction.type, amount: transaction.amount }] : []);
@@ -250,8 +301,8 @@ router.delete(`${templatePath}/:templateId`, authenticate,
   });
 
 router.post('/account-import', authenticate, uploadStatement,
-  body('account_id').isString().bail().isUUID(), fuzzyOption(), async (req: AuthRequest, res) => {
-  const { account_id: accountId, mapping, selected_lines: selectedLines, category_overrides, fuzzy } = req.body ?? {};
+  body('account_id').isString().bail().isUUID(), fuzzyOption(), combinedOption(), async (req: AuthRequest, res) => {
+  const { account_id: accountId, mapping, selected_lines: selectedLines, category_overrides, fuzzy, combined } = req.body ?? {};
   if (!validationResult(req).isEmpty() || !req.file || typeof mapping !== 'string') {
     return res.status(400).json({ error: 'Select an account and preview the statement before importing.' });
   }
@@ -262,19 +313,25 @@ router.post('/account-import', authenticate, uploadStatement,
     if (pdf && !(await pool.query(statementAccountSql, [accountId, req.userId])).rows.length) {
       return res.status(404).json({ error: 'Active destination account not found.' });
     }
-    const document = pdf ? await readPdfStatement(req.file.buffer, fuzzy === 'true') : readStatement(req.file.buffer);
+    const document = pdf ? await readPdfStatement(req.file.buffer, fuzzy === 'true', combined === 'true') : readStatement(req.file.buffer);
     const digest = fileHash(req.file.buffer);
     const client = await pool.connect();
     let discardConnection = false;
     try {
       await client.query('BEGIN');
-      const { rows: [storedAccount] } = await client.query<StoredStatementAccount>(`${statementAccountSql} FOR SHARE`, [accountId, req.userId]);
+      const { rows: accounts } = combined === 'true'
+        ? await client.query<StoredStatementAccount>(`${suffixAccountsSql} FOR SHARE`, [req.userId])
+        : await client.query<StoredStatementAccount>(`${statementAccountSql} FOR SHARE`, [accountId, req.userId]);
+      const storedAccount = accounts.find(row => row.id === accountId);
       if (!storedAccount) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Active destination account not found.' });
       }
-      const { account_type, ...account } = storedAccount;
-      const result = parseMappedStatement(document, mapping, account.currency, pdf);
+      const { account_type, id: destinationId, name, currency } = storedAccount;
+      const account = { id: destinationId, name, currency };
+      const routed = combined === 'true' ? routeCombinedStatement(document, accounts).assigned.get(accountId) : document.records;
+      if (!routed?.length) throw new StatementPreviewError('No rows uniquely match this destination account.');
+      const result = parseMappedStatement({ ...document, records: routed }, mapping, account.currency, pdf, combined === 'true');
       const toSave = result.rows.flatMap(({ line, transaction }) =>
         transaction && selected.has(line) ? [{
           id: randomUUID(), line, ...transaction,
@@ -324,6 +381,38 @@ router.post('/account-import', authenticate, uploadStatement,
     res.status(500).json({ error: 'Could not import the statement. Check the preview before retrying.' });
   }
 });
+
+const paystubLimit = 50;
+router.get('/paystubs', authenticate, async (req: AuthRequest, res) => {
+  try {
+    const { rows } = await pool.query<{ id: string; summary: Paystub }>(
+      'SELECT id, summary FROM paystub_imports WHERE user_id=$1 ORDER BY pay_date DESC, id LIMIT $2', [req.userId, paystubLimit]);
+    res.json(rows.map(({ id, summary }) => ({ id, ...summary })));
+  } catch (error) {
+    console.error('Paystub history failed:', error instanceof Error ? error.name : 'Unknown error');
+    res.status(500).json({ error: 'Could not load saved paystubs.' });
+  }
+});
+
+for (const stage of ['preview', 'import'] as const) {
+  router.post(`/paystubs/${stage}`, authenticate, uploadStatement, async (req: AuthRequest, res) => {
+    if (!req.file || !isPdf(req.file)) return res.status(400).json({ error: 'Choose one text-based PDF paystub.' });
+    try {
+      const summary = await readPdfPaystub(req.file.buffer);
+      if (stage === 'preview') return res.json(summary);
+      const { rows: [saved] } = await pool.query<{ id: string }>(`
+        INSERT INTO paystub_imports (user_id, file_sha256, pay_date, summary) VALUES ($1,$2,$3,$4)
+        ON CONFLICT (user_id, file_sha256) DO NOTHING RETURNING id`,
+      [req.userId, fileHash(req.file.buffer), summary.pay_date, summary]);
+      if (!saved) return res.status(409).json({ error: 'This paystub is already saved.' });
+      return res.status(201).json({ id: saved.id, ...summary });
+    } catch (error) {
+      if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });
+      console.error('Paystub processing failed:', error instanceof Error ? error.name : 'Unknown error');
+      return res.status(500).json({ error: 'Could not process the paystub.' });
+    }
+  });
+}
 
 router.get('/batches', authenticate, query('page').optional().isString().bail().isInt({ min: 1, max: 1000000 }), async (req: AuthRequest, res) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid import history page.' });
