@@ -1235,6 +1235,48 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(deadlineResponse.status, 200);
   assert.deepEqual((await deadlineResponse.json()).map(deadline => [deadline.title, deadline.deadline_calendar_date]),
     [['My incomplete deadline', '2026-11-04']]);
+
+  await t.test('Immigration preserves calendar dates and isolates appointments by owner', async () => {
+    await migrate('066_add_immigration_appointments.sql');
+    const statusPath = '/status-timeline';
+    const status = { case_type: 'Work permit', current_status: 'Active', start_date: '2026-10-01', end_date: '2026-12-01' };
+    const created = await call(statusPath, 'POST', status);
+    assert.equal(created.status, 201);
+    const record = await created.json();
+    assert.equal(record.start_date, status.start_date);
+    assert.equal(record.end_date, status.end_date);
+    const statusEntry = `${statusPath}/${record.id}`;
+    assert.equal((await call(statusEntry, 'PUT', { end_date: '2026-11-31' })).status, 400);
+    const notesOnly = await call(statusEntry, 'PUT', { notes: 'Updated' });
+    assert.equal((await notesOnly.json()).end_date, status.end_date);
+    const cleared = await call(statusEntry, 'PUT', { end_date: '' });
+    assert.equal(cleared.status, 200);
+    assert.equal((await cleared.json()).end_date, null);
+    assert.equal((await (await call(statusEntry)).json()).end_date, null);
+
+    const path = '/immigration-appointments';
+    assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${path}`)).status, 401);
+    const appointment = { title: 'Interview', appointment_date: '2026-12-14', appointment_time: '10:30', time_zone: 'Eastern Time', status: 'scheduled' };
+    for (const invalid of [{ appointment_time: '24:00' }, { appointment_time: null }, { appointment_date: '2026-11-31' }, { status: 'pending' }]) {
+      assert.equal((await call(path, 'POST', { ...appointment, ...invalid })).status, 400);
+    }
+    const response = await call(path, 'POST', appointment);
+    assert.equal(response.status, 201);
+    const saved = await response.json();
+    for (const [key, value] of Object.entries(appointment)) assert.equal(saved[key], value);
+    assert.equal((await call(path, 'POST', { ...appointment, title: 'Biometrics', appointment_time: '08:30' })).status, 201);
+    assert.equal((await call(path, 'POST', { ...appointment, title: 'Other user' }, other)).status, 201);
+    assert.deepEqual((await (await call(path)).json()).map(row => row.title), ['Biometrics', 'Interview']);
+    const entry = `${path}/${saved.id}`;
+    assert.equal((await call(entry, 'PUT', appointment, other)).status, 404);
+    assert.equal((await call(entry, 'DELETE', undefined, other)).status, 404);
+    const completed = await call(entry, 'PUT', { ...appointment, status: 'completed', appointment_time: null, time_zone: null });
+    assert.equal(completed.status, 200);
+    assert.equal((await completed.json()).appointment_time, null);
+    assert.equal((await (await call(path)).json().then(rows => rows.find(row => row.id === saved.id))).status, 'completed');
+    assert.equal((await call(entry, 'DELETE')).status, 204);
+    assert.deepEqual((await (await call(path)).json()).map(row => row.title), ['Biometrics']);
+  });
   const addCardWithDueDate = async (name, dueDate) => {
     const response = await call('/financial-accounts', 'POST', {
       ...cediCard, name, payment_repeats_monthly: false,

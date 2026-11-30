@@ -164,6 +164,28 @@
   gap: 0 1rem;
 }
 
+.appointment-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.immigration-status-summary {
+  list-style: none;
+  padding: 0;
+}
+
+.immigration-status-summary li + li {
+  margin-top: 0.75rem;
+}
+
+.immigration-status-summary span {
+  display: block;
+  color: var(--text-light);
+  font-size: 0.875rem;
+}
+
 .immigration-view-hint {
   margin-bottom: 1rem;
 }

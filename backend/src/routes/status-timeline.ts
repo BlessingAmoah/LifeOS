@@ -1,15 +1,21 @@
 import express from 'express';
-import { body, query, validationResult } from 'express-validator';
+import { body, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
+const statusColumns = `id, user_id, case_type, current_status, TO_CHAR(start_date, 'YYYY-MM-DD') AS start_date,
+  TO_CHAR(end_date, 'YYYY-MM-DD') AS end_date, notes, created_at, updated_at`;
+const optionalEndDate = () => body('end_date').optional({ values: 'null' })
+  .customSanitizer(value => value === '' ? null : value)
+  .custom(value => value === null || isCalendarDate(value));
 
 // Get all status timeline entries
 router.get('/', authenticate, async (req: AuthRequest, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM status_timeline WHERE user_id = $1 ORDER BY start_date DESC',
+      `SELECT ${statusColumns} FROM status_timeline WHERE user_id = $1 ORDER BY start_date DESC, created_at DESC`,
       [req.userId]
     );
     res.json(result.rows);
@@ -23,7 +29,7 @@ router.get('/', authenticate, async (req: AuthRequest, res) => {
 router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
-    const result = await pool.query('SELECT * FROM status_timeline WHERE id = $1 AND user_id = $2', [id, req.userId]);
+    const result = await pool.query(`SELECT ${statusColumns} FROM status_timeline WHERE id = $1 AND user_id = $2`, [id, req.userId]);
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Status timeline entry not found' });
@@ -43,8 +49,8 @@ router.post(
   [
     body('case_type').notEmpty().trim(),
     body('current_status').notEmpty().trim(),
-    body('start_date').notEmpty().isISO8601().toDate(),
-    body('end_date').optional().isISO8601().toDate(),
+    body('start_date').custom(isCalendarDate),
+    optionalEndDate(),
     body('notes').optional().trim(),
   ],
   async (req: AuthRequest, res) => {
@@ -55,10 +61,10 @@ router.post(
       }
 
       const { case_type, current_status, start_date, end_date, notes } = req.body;
-
       const result = await pool.query(
-        'INSERT INTO status_timeline (user_id, case_type, current_status, start_date, end_date, notes) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-        [req.userId, case_type, current_status, start_date, end_date || null, notes || null]
+        `INSERT INTO status_timeline (user_id, case_type, current_status, start_date, end_date, notes)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${statusColumns}`,
+        [req.userId, case_type, current_status, start_date, end_date ?? null, notes || null]
       );
 
       res.status(201).json(result.rows[0]);
@@ -76,8 +82,8 @@ router.put(
   [
     body('case_type').optional().trim(),
     body('current_status').optional().trim(),
-    body('start_date').optional().isISO8601().toDate(),
-    body('end_date').optional().isISO8601().toDate(),
+    body('start_date').optional().custom(isCalendarDate),
+    optionalEndDate(),
     body('notes').optional().trim(),
   ],
   async (req: AuthRequest, res) => {
@@ -89,7 +95,6 @@ router.put(
 
       const { id } = req.params;
       const { case_type, current_status, start_date, end_date, notes } = req.body;
-
       const updates: string[] = [];
       const values: any[] = [];
       let paramIndex = 1;
@@ -121,7 +126,7 @@ router.put(
 
       values.push(id, req.userId);
       const query = `UPDATE status_timeline SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP 
-                     WHERE id = $${paramIndex++} AND user_id = $${paramIndex++} RETURNING *`;
+                     WHERE id = $${paramIndex++} AND user_id = $${paramIndex++} RETURNING ${statusColumns}`;
 
       const result = await pool.query(query, values);
 

@@ -1110,7 +1110,7 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 - `POST /api/folders` - Create folder
 - `DELETE /api/folders/:id` - Delete folder
 
-**Immigration** opens on **Deadlines**, with overdue items flagged separately, upcoming dates ordered soonest first, and completed items collapsed. Use **Document Checklist** to track requirements and **Uploaded Files** to manage attachments.
+**Immigration** opens on **Deadlines**, with overdue items flagged separately, upcoming dates ordered soonest first, and completed items collapsed. In **Status Timeline**, mark the status you currently hold as `Active` and enter its effective start and end dates. While it is active, its end date appears automatically in **Deadlines** from 60 calendar days before expiration through the expiration date itself. Filing dates and other reminders still need to be added manually. **Overview** separates current statuses from pending cases, and **Appointments** tracks interviews, biometrics, and other visits separately without creating reminders. Use **Document Checklist** to track requirements and **Uploaded Files** to manage attachments.
 
 **Quarterly Audit** opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving, **Mark pillar complete** to record completion, and **Saved next steps** to review commitments across pillars. A pillar-specific audit links back to that pillar.
 

@@ -6,6 +6,46 @@ import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
+test('Immigration separates pending cases and shows active expirations through day 60', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Immigration } = await server.ssrLoadModule('/src/pages/Immigration.tsx');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const now = Date.now();
+  const date = offset => new Date(now + offset * 86_400_000).toISOString().slice(0, 10);
+  const entry = (title, state, start, end) => ({
+    id: title, case_type: title, current_status: state, start_date: date(start), end_date: end === null ? null : date(end),
+  });
+  client.setQueryData(['status-timeline'], [
+    entry('Pending Renewal', 'pEnDiNg review', 0, 10),
+    entry('Future Status', 'Active', 1, 2),
+    entry('Expired Permit', 'Active', -3, -1),
+    entry('Over Sixty', 'Active', -3, 61),
+    entry('Ongoing Permit', 'Active', -3, null),
+    entry('Due in Sixty', 'Active', -3, 60),
+    entry('Work Permit', ' active ', -3, 0),
+  ]);
+  client.setQueryData(['deadlines-reminders'], []);
+  client.setQueryData(['immigration-appointments'], [
+    { id: 'one', title: 'Upcoming interview', appointment_date: date(0), status: 'scheduled' },
+    { id: 'two', title: 'Past biometrics', appointment_date: date(-1), status: 'scheduled' },
+  ]);
+  const render = view => renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(MemoryRouter, { initialEntries: [`/dashboard/immigration?view=${view}`] },
+      React.createElement(Immigration))
+  )).replace(/<!--.*?-->/g, '');
+  const overview = render('dashboard');
+  assert.match(overview, /Current Status.*Work Permit.*Pending Cases.*Pending Renewal/);
+  assert.match(overview, /Current Status.*Ongoing Permit.*No end date recorded/);
+  assert.doesNotMatch(overview, /Future Status|Expired Permit/);
+  const deadlines = render('deadlines');
+  assert.match(deadlines, /Upcoming deadlines.*Work Permit status expires.*Today<\/time>.*Due in Sixty status expires/);
+  assert.doesNotMatch(deadlines, /Over Sixty|Ongoing Permit|Pending Renewal|Future Status|Expired Permit/);
+  const appointments = render('appointments');
+  assert.match(appointments, /Upcoming appointments.*Upcoming interview.*Past, completed or cancelled.*Past biometrics/);
+});
+
 test('the navbar profile destination renders the profile without ending the session', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());

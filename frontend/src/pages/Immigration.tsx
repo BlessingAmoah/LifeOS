@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
@@ -7,6 +7,9 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import ErrorMessage from '../components/ErrorMessage';
+import ImmigrationAppointments from '../components/ImmigrationAppointments';
+import { getImmigrationStatus, statusDate, statusExpirationWindow } from '../utils/immigrationStatus';
+import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import './Immigration.css';
 import './DailyCheckIn.css';
 
@@ -129,13 +132,14 @@ interface VisaMilestone {
 }
 
 const immigrationViews = [
-  { id: 'deadlines', label: 'Deadlines' }, { id: 'dashboard', label: 'Overview' },
+  { id: 'deadlines', label: 'Deadlines' }, { id: 'appointments', label: 'Appointments' }, { id: 'dashboard', label: 'Overview' },
   { id: 'status', label: 'Status Timeline' }, { id: 'documents', label: 'Document Checklist' },
   { id: 'uploads', label: 'Uploaded Files' }, { id: 'notes', label: 'Case Notes' },
   { id: 'milestones', label: 'Milestones' },
 ] as const;
 const deadlineDate = (deadline: Deadline) => deadline.deadline_calendar_date ?? deadline.deadline_date.slice(0, 10);
-const deadlineLabel = (deadline: Deadline) => format(parseISO(deadlineDate(deadline)), 'MMM d, yyyy');
+const calendarLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
+const deadlineLabel = (deadline: Deadline) => calendarLabel(deadlineDate(deadline));
 
 const Immigration = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -159,12 +163,14 @@ const Immigration = () => {
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
   const uploadFormRef = useRef<HTMLFormElement>(null);
+  const [today, setToday] = useState(getReportingDate);
+  useEffect(() => subscribeToReportingDate(setToday), []);
 
   // Queries
-  const { data: statusTimeline, isLoading: statusLoading } = useQuery<StatusTimeline[]>({
+  const { data: statusTimeline, isLoading: statusLoading, error: statusError, refetch: refetchStatus } = useQuery<StatusTimeline[]>({
     queryKey: ['status-timeline'],
     queryFn: () => api.get('/status-timeline').then(res => res.data),
-    enabled: viewMode === 'status' || viewMode === 'dashboard',
+    enabled: viewMode === 'status' || viewMode === 'dashboard' || viewMode === 'deadlines',
   });
 
   const { data: documents, isLoading: documentsLoading } = useQuery<DocumentChecklist[]>({
@@ -459,8 +465,8 @@ const Immigration = () => {
     setShowStatusForm(true);
     setStatusValue('case_type', status.case_type);
     setStatusValue('current_status', status.current_status);
-    setStatusValue('start_date', status.start_date);
-    setStatusValue('end_date', status.end_date || '');
+    setStatusValue('start_date', statusDate(status.start_date));
+    setStatusValue('end_date', status.end_date ? statusDate(status.end_date) : '');
     setStatusValue('notes', status.notes || '');
   };
 
@@ -512,7 +518,7 @@ const Immigration = () => {
   };
 
   const onStatusSubmit = (data: StatusTimelineForm) => {
-    if (isEditing && selectedStatus) {
+    if (selectedStatus) {
       updateStatusMutation.mutate({ id: selectedStatus.id, data });
     } else {
       createStatusMutation.mutate(data);
@@ -528,7 +534,7 @@ const Immigration = () => {
   };
 
   const onDeadlineSubmit = (data: DeadlineForm) => {
-    if (isEditing && selectedDeadline) {
+    if (selectedDeadline) {
       updateDeadlineMutation.mutate({ id: selectedDeadline.id, data });
     } else {
       createDeadlineMutation.mutate(data);
@@ -580,13 +586,7 @@ const Immigration = () => {
     }
   };
 
-  // Dashboard calculations
-  const currentStatus = useMemo(() => {
-    if (!statusTimeline || statusTimeline.length === 0) return null;
-    return statusTimeline.find(s => s.current_status !== 'Expired') || statusTimeline[0];
-  }, [statusTimeline]);
-
-  const today = new Date().toISOString().slice(0, 10);
+  const { active, pending, expirations } = getImmigrationStatus(statusTimeline ?? [], today);
   const deadlineGroups = useMemo(() => {
     const ordered = [...(allDeadlines ?? [])].sort((a, b) => deadlineDate(a).localeCompare(deadlineDate(b)));
     return {
@@ -595,8 +595,29 @@ const Immigration = () => {
       completed: ordered.filter(deadline => deadline.completed).reverse(),
     };
   }, [allDeadlines, today]);
-  const nextCriticalDeadline = deadlineGroups.upcoming.find(deadline => deadline.is_critical);
+  const upcoming = [
+    ...deadlineGroups.upcoming.map(deadline => ({
+      source: 'manual' as const, id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
+      critical: deadline.is_critical, deadline,
+    })),
+    ...expirations.map(expiration => ({ ...expiration, source: 'status' as const, critical: true })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  const nextCriticalDeadline = upcoming.find(deadline => deadline.critical);
   const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); };
+
+  const renderExpiration = ({ id, date, title, status }: typeof expirations[number]) => (
+    <article key={id} className="deadline-card critical">
+      <header className="deadline-header">
+        <div><h3>{title}</h3>
+          <p className="deadline-meta">From Status Timeline · <time dateTime={date}>{date === today ? 'Today' : calendarLabel(date)}</time></p>
+        </div>
+        <span className="deadline-critical-label">Status expiration</span>
+      </header>
+      <div className="daily-actions deadline-actions">
+        <button type="button" className="btn-secondary" onClick={() => { handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>
+      </div>
+    </article>
+  );
 
   const renderDeadline = (deadline: Deadline) => (
     <article key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : ''}`}>
@@ -648,47 +669,47 @@ const Immigration = () => {
           {viewMode === 'milestones' && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
+      {viewMode === 'appointments' && <ImmigrationAppointments today={today} />}
+
       {/* Dashboard View */}
       {viewMode === 'dashboard' && (
         <div className="immigration-dashboard">
           {/* Current Status */}
           <div className="dashboard-section">
             <h2>Current Status</h2>
-            {statusLoading ? (
-              <LoadingSpinner size="small" />
-            ) : currentStatus ? (
-              <div>
-                <p style={{ fontSize: '1rem', fontWeight: 500, color: '#1f2937' }}>
-                  {currentStatus.current_status} → {currentStatus.case_type}
-                </p>
-                {currentStatus.end_date && (
-                  <p style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
-                    Valid until: {new Date(currentStatus.end_date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p style={{ color: '#999', fontStyle: 'italic' }}>No status timeline entries yet</p>
-            )}
+            {statusLoading ? <LoadingSpinner size="small" /> : statusError ?
+              <ErrorMessage message="Could not load active statuses." onRetry={() => void refetchStatus()} /> :
+              active.length ? <ul className="immigration-status-summary">{active.map(status => <li key={status.id}>
+                <strong>{status.case_type}</strong>
+                <span>{status.end_date ? `Valid through ${calendarLabel(statusDate(status.end_date))}` : 'No end date recorded'}</span>
+              </li>)}</ul> : <p>No active status recorded. Mark the appropriate entry Active in Status Timeline.</p>}
+          </div>
+          <div className="dashboard-section">
+            <h2>Pending Cases</h2>
+            {statusLoading ? <LoadingSpinner size="small" /> : statusError ?
+              <ErrorMessage message="Could not load pending cases." onRetry={() => void refetchStatus()} /> :
+              pending.length ? <ul className="immigration-status-summary">{pending.map(status => <li key={status.id}>
+                <strong>{status.case_type}</strong><span>{status.current_status}</span>
+              </li>)}</ul> : <p>No pending cases recorded.</p>}
           </div>
 
           {/* Next Critical Deadline */}
           <div className="dashboard-section">
             <h2>Next Critical Deadline</h2>
-            {deadlinesLoading ? (
+            {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
+            {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
+            {(deadlinesLoading || statusLoading) && !nextCriticalDeadline ? (
               <LoadingSpinner size="small" />
-            ) : deadlinesError ? (
-              <ErrorMessage message="Could not load deadlines." onRetry={() => void refetchDeadlines()} />
             ) : nextCriticalDeadline ? (
               <div style={{ padding: '0.75rem', background: '#fef3c7', borderRadius: '4px' }}>
                 <p style={{ fontSize: '0.875rem', fontWeight: 500, color: '#92400e' }}>
                   ⚠ {nextCriticalDeadline.title}
                 </p>
                 <p style={{ fontSize: '0.75rem', color: '#78350f', marginTop: '0.25rem' }}>
-                  {deadlineLabel(nextCriticalDeadline)}
+                  {calendarLabel(nextCriticalDeadline.date)}
                 </p>
               </div>
-            ) : (
+            ) : !deadlinesError && !statusError && (
               <p style={{ color: '#999', fontStyle: 'italic' }}>No critical deadlines upcoming</p>
             )}
           </div>
@@ -744,7 +765,7 @@ const Immigration = () => {
         <>
           {showStatusForm && (
             <form onSubmit={handleStatusSubmit(onStatusSubmit)} className="immigration-form">
-              <h3>{isEditing ? 'Edit Status Timeline' : 'Add Status Timeline Entry'}</h3>
+              <h3>{selectedStatus ? 'Edit Status Timeline' : 'Add Status Timeline Entry'}</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
                   <label>Case Type *</label>
@@ -752,7 +773,9 @@ const Immigration = () => {
                 </div>
                 <div className="form-group">
                   <label>Current Status *</label>
-                  <input type="text" {...registerStatus('current_status', { required: true })} placeholder="e.g., Active, Pending, Approved" />
+                  <input type="text" list="immigration-status-options" {...registerStatus('current_status', { required: true })} placeholder="e.g., Active, Pending, Approved" />
+                  <datalist id="immigration-status-options"><option value="Active" /><option value="Pending" />
+                    <option value="Approved" /><option value="Expired" /></datalist>
                 </div>
                 <div className="form-group">
                   <label>Start Date *</label>
@@ -769,7 +792,7 @@ const Immigration = () => {
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createStatusMutation.isPending || updateStatusMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Entry
+                  {selectedStatus ? 'Update' : 'Add'} Entry
                 </button>
                 <button type="button" onClick={() => { setShowStatusForm(false); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-secondary">Cancel</button>
               </div>
@@ -778,6 +801,8 @@ const Immigration = () => {
 
           {statusLoading ? (
             <LoadingSpinner message="Loading status timeline..." size="large" />
+          ) : statusError ? (
+            <ErrorMessage message="Could not load status history." onRetry={() => void refetchStatus()} />
           ) : statusTimeline && statusTimeline.length > 0 ? (
             <div className="status-timeline-list">
               {statusTimeline.map((status) => (
@@ -787,8 +812,8 @@ const Immigration = () => {
                       <h3>{status.case_type}</h3>
                       <p style={{ fontSize: '0.875rem', color: '#666' }}>Status: {status.current_status}</p>
                       <span style={{ fontSize: '0.75rem', color: '#999' }}>
-                        {new Date(status.start_date).toLocaleDateString()}
-                        {status.end_date && ` - ${new Date(status.end_date).toLocaleDateString()}`}
+                        {calendarLabel(statusDate(status.start_date))}
+                        {status.end_date && ` – ${calendarLabel(statusDate(status.end_date))}`}
                       </span>
                     </div>
                   </div>
@@ -887,7 +912,7 @@ const Immigration = () => {
         <>
           {showDeadlineForm && (
             <form onSubmit={handleDeadlineSubmit(onDeadlineSubmit)} className="immigration-form">
-              <h3>{isEditing ? 'Edit Deadline' : 'Add Deadline'}</h3>
+              <h3>{selectedDeadline ? 'Edit Deadline' : 'Add Deadline'}</h3>
               <div className="deadline-form-grid">
                 <div className="form-group">
                   <label htmlFor="deadline-type">Deadline type *</label>
@@ -916,19 +941,18 @@ const Immigration = () => {
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createDeadlineMutation.isPending || updateDeadlineMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Deadline
+                  {selectedDeadline ? 'Update' : 'Add'} Deadline
                 </button>
                 <button type="button" onClick={() => { setShowDeadlineForm(false); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); }} className="btn-secondary">Cancel</button>
               </div>
             </form>
           )}
 
-          {deadlinesLoading ? (
-            <LoadingSpinner message="Loading deadlines..." size="large" />
-          ) : deadlinesError ? (
-            <ErrorMessage message="Could not load deadlines." onRetry={() => void refetchDeadlines()} />
-          ) : allDeadlines?.length ? (
-            <>
+          <p className="immigration-view-hint">End dates from active statuses appear automatically when due in the next {statusExpirationWindow} calendar days, including today. Add other deadlines manually.</p>
+          {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
+          {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
+          {(deadlinesLoading || statusLoading) && <LoadingSpinner message="Loading deadlines..." size="small" />}
+          <>
               {deadlineGroups.overdue.length > 0 && (
                 <section className="deadline-group" aria-labelledby="overdue-deadlines">
                   <h2 id="overdue-deadlines">Overdue ({deadlineGroups.overdue.length})</h2>
@@ -937,9 +961,10 @@ const Immigration = () => {
               )}
               <section className="deadline-group" aria-labelledby="upcoming-deadlines">
                 <h2 id="upcoming-deadlines">Upcoming deadlines</h2>
-                {deadlineGroups.upcoming.length > 0
-                  ? <div className="deadlines-list">{deadlineGroups.upcoming.map(renderDeadline)}</div>
-                  : <p>No upcoming deadlines.</p>}
+                {upcoming.length > 0
+                  ? <div className="deadlines-list">{upcoming.map(item =>
+                    item.source === 'manual' ? renderDeadline(item.deadline) : renderExpiration(item))}</div>
+                  : !deadlinesLoading && !statusLoading && !deadlinesError && !statusError && <p>No upcoming deadlines.</p>}
               </section>
               {deadlineGroups.completed.length > 0 && (
                 <details className="deadline-group completed-deadlines">
@@ -947,10 +972,7 @@ const Immigration = () => {
                   <div className="deadlines-list">{deadlineGroups.completed.map(renderDeadline)}</div>
                 </details>
               )}
-            </>
-          ) : (
-            <EmptyState icon="📅" title="No deadlines yet" message="Add important deadlines and reminders." />
-          )}
+          </>
         </>
       )}
 
