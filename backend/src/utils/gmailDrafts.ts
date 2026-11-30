@@ -88,11 +88,14 @@ export function inspectGmailDraft(subject: string, text: string, sender = '') {
   const name = kind === 'credit' ? /\bcredit from\s+([a-z][a-z &'./-]{1,60})/i.exec(subject)?.[1]
     : kind === 'transfer' ? /\bto\s+(.{2,80}?)\s+was sent\b/i.exec(subject)?.[1]
     : kind === 'purchase' ? /\b(?:your )?receipt from\s+([a-z][a-z &'./-]{1,60})/i.exec(subject)?.[1]
+      ?? /^your\s+([a-z][a-z0-9 &'./-]{1,60})\s+subscription receipt[.!]?$/i.exec(subject.trim())?.[1]
     : kind === 'bill' ? /^your\s+(.{2,80}?)\s+monthly statement\b/i.exec(subject)?.[1] : undefined;
   const senderName = /^(.{2,90}?)\s*<[^<>]+>$/.exec(sender.trim())?.[1].replace(/^"|"$/g, '').trim();
   const senderMerchant = senderName && !/@|^(?:no[._ -]?reply|do[._ -]?not[._ -]?reply|support|notifications?|receipts?|billing|customer service|payments?|orders?|refunds?)$/i.test(senderName)
     ? senderName : null;
   return { kind, amount, currency, merchant: name?.trim().replace(/[.,:;!?]+$/, '') || (scheduled ? senderMerchant : null),
     senderMerchant: kind ? senderMerchant : null,
+    recognizableSubject: kind === 'purchase' && /^(?:thanks|thank you) for your delivery order(?:[.!,:]|$)/i.test(subject.trim())
+      || kind === 'transfer' && /^your transfer (?:was successful|has started)[.!]?$/i.test(subject.trim()),
     date: scheduled ? dateFromNotice(`${subject}\n${text}`) : null };
 }

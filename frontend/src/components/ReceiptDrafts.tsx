@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
+import { paymentRemindersKey } from '../hooks/usePaymentReminders';
 import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import GmailReceiptConnections from './GmailReceiptConnections';
@@ -9,7 +10,12 @@ import GmailReceiptConnections from './GmailReceiptConnections';
 type Fields = { merchant: string | null; amount: string | null; currency: string | null; receipt_date: string | null };
 type GmailKind = 'purchase' | 'credit' | 'transfer' | 'scheduled_transfer' | 'scheduled_payment' | 'bill' | 'payment';
 type Draft = Fields & { id: string; transaction_id: string | null; gmail_source: boolean; gmail_kind?: GmailKind | null };
-type ReminderMatch = { status: 'unconfirmed' | 'no_reminder' | 'match' | 'different_date'; account?: string; reminderDate?: string };
+type ReminderMatch =
+  | { status: 'unconfirmed'; accounts?: { id: string; name: string; institution: string | null }[] }
+  | { status: 'no_reminder'; account: string; accountId: string }
+  | { status: 'match'; account: string; reminderDate: string;
+      amountDifference?: { scheduledAmount: string; savedMinimum: string; currency: string } }
+  | { status: 'different_date'; account: string; reminderDate: string };
 const noticeLabels: Record<GmailKind, string> = {
   purchase: 'Receipt', credit: 'Credit or refund', transfer: 'Transfer',
   scheduled_transfer: 'Scheduled transfer', scheduled_payment: 'Scheduled payment',
@@ -40,6 +46,8 @@ function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
   const key = useDraftsKey();
   const [form, setForm] = useState(() => draftFields(draft));
   const [selected, setSelected] = useState('');
+  const [reminderAccount, setReminderAccount] = useState('');
+  const [repeatMonthly, setRepeatMonthly] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dirty = form.merchant !== draft.merchant || form.amount !== draft.amount ||
     form.currency !== draft.currency || form.receipt_date !== draft.receipt_date;
@@ -54,7 +62,21 @@ function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
   const reminder = useQuery({
     queryKey: [...key, draft.id, 'reminder-match', draft.merchant, draft.receipt_date],
     queryFn: ({ signal }) => api.get<ReminderMatch>(`${path}/${draft.id}/reminder-match`, { signal }).then(res => res.data),
-    enabled: scheduledPayment && !dirty && !!(draft.merchant && draft.receipt_date),
+    enabled: scheduledPayment && !draft.transaction_id && !dirty && !!draft.receipt_date,
+  });
+  const createReminder = useMutation({
+    mutationFn: ({ accountId, date, repeat }: { accountId: string; date: string; repeat: boolean }) =>
+      api.post<{ account: string }>(`${path}/${draft.id}/payment-reminder`,
+        { account_id: accountId, payment_due_date: date, repeat_monthly: repeat })
+        .then(response => response.data),
+    onSuccess: async (_, { accountId }) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: paymentRemindersKey }),
+        client.invalidateQueries({ queryKey: ['financial-account', accountId] }),
+        client.invalidateQueries({ queryKey: ['financial-accounts'] }),
+        client.invalidateQueries({ queryKey: [...key, draft.id, 'reminder-match'] }),
+      ]);
+    },
   });
   const action = useMutation({
     mutationFn: async (operation: 'save' | 'link' | 'discard') => {
@@ -74,15 +96,22 @@ function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
   });
   const change = (field: keyof Fields, value: string) => {
     setSelected('');
+    setReminderAccount('');
     setForm(previous => ({ ...previous, [field]: value || null }));
   };
+  const comparison = reminder.data;
+  const amountDifference = comparison?.status === 'match' ? comparison.amountDifference : undefined;
+  const eligibleAccounts = comparison?.status === 'unconfirmed' ? comparison.accounts ?? [] : [];
+  const chosenAccount = comparison?.status === 'no_reminder' ? comparison.accountId
+    : eligibleAccounts.find(account => account.id === reminderAccount)?.id;
+  const pending = action.isPending || createReminder.isPending;
   return <>
-    <button type="button" className="btn-secondary" disabled={action.isPending} onClick={onBack}>Back to receipt drafts</button>
+    <button type="button" className="btn-secondary" disabled={pending} onClick={onBack}>Back to receipt drafts</button>
     <h3>{draft.transaction_id ? 'Linked receipt' : draft.gmail_kind ? `Review: ${noticeLabels[draft.gmail_kind]}` : 'Review receipt draft'}</h3>
     {draft.transaction_id ? <p>{draft.merchant || 'Receipt'} · {draft.currency && financeMoney(draft.currency, draft.amount)} · {draft.receipt_date}.
       Removing this draft won’t remove the linked transaction.</p> :
       <form onSubmit={event => { event.preventDefault(); action.mutate('save'); }}>
-        <fieldset disabled={action.isPending}>
+        <fieldset disabled={pending}>
           <legend>Receipt details</legend>
           <label htmlFor="receipt-merchant">{scheduledPayment ? 'Account or institution name' : 'Merchant or payee'}</label>
           <input id="receipt-merchant" maxLength={200} value={form.merchant ?? ''} onChange={event => change('merchant', event.target.value)} />
@@ -98,15 +127,45 @@ function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
           <button type="submit" className="btn-primary" disabled={!dirty}>Save corrections</button>
         </fieldset>
       </form>}
-    {scheduledPayment && <section aria-label="Saved reminder comparison">
-      {dirty || !draft.merchant || !draft.receipt_date ? <p>Save the account or institution name and scheduled date to compare with a saved reminder.</p>
+    {scheduledPayment && !draft.transaction_id && <section aria-label="Saved reminder comparison">
+      {createReminder.isSuccess ? <p role="status">{createReminder.variables.repeat ? 'Monthly' : 'One-time'} payment reminder created for {createReminder.data.account}, {createReminder.variables.repeat ? 'starting' : 'due on'} {createReminder.variables.date}.</p>
+        : dirty || !draft.receipt_date ? <p>Save the scheduled date before checking or creating a payment reminder.</p>
         : reminder.isPending ? <p role="status">Checking saved reminders...</p>
         : reminder.isError ? <ErrorMessage message={financeErrorMessage(reminder.error)} onRetry={() => void reminder.refetch()} />
-        : reminder.data.status === 'match' ? <p>Possible match: {reminder.data.account} has a reminder on {reminder.data.reminderDate}.</p>
+        : reminder.data.status === 'match' ? <>
+          <p>Possible match: {reminder.data.account} has a reminder on {reminder.data.reminderDate}.</p>
+          {amountDifference && <p>The scheduled amount is {financeMoney(amountDifference.currency, amountDifference.scheduledAmount)}.
+            The saved card minimum is {financeMoney(amountDifference.currency, amountDifference.savedMinimum)}.
+            A scheduled payment can differ from the minimum. Verify both amounts with your card issuer before making changes.</p>}
+        </>
         : reminder.data.status === 'different_date' ? <p>Dates differ: {reminder.data.account} has a reminder on {reminder.data.reminderDate}.</p>
-        : reminder.data.status === 'no_reminder' ? <p>No due date is saved for {reminder.data.account}.</p>
-        : <p>No single saved credit card or loan matches this account or institution name.</p>}
-      <p>This notice does not mark a payment as paid or change your reminder.</p>
+        : <>
+          {reminder.data.status === 'no_reminder' ? <p>No due date is saved for {reminder.data.account}.</p>
+            : eligibleAccounts.length ? <>
+              <p>No single card or loan matched. Choose the account this payment is for.</p>
+              <label htmlFor="receipt-reminder-account">Saved card or loan</label>
+              <select id="receipt-reminder-account" value={chosenAccount ?? ''} disabled={pending}
+                onChange={event => { createReminder.reset(); setReminderAccount(event.target.value); }}>
+                <option value="">Choose an account</option>
+                {eligibleAccounts.map(account => <option key={account.id} value={account.id}>
+                  {account.name}{account.institution && account.institution !== account.name ? ` · ${account.institution}` : ''}
+                </option>)}
+              </select>
+            </> : <p>No matching card or loan and no saved account without a due date. Manage accounts in Finance → Accounts.</p>}
+          {(reminder.data.status === 'no_reminder' || !!eligibleAccounts.length) && <div>
+            <p>Reminder due date: {draft.receipt_date}.</p>
+            <label>
+              <input type="checkbox" checked={repeatMonthly} disabled={pending}
+                onChange={event => setRepeatMonthly(event.target.checked)} /> Repeat monthly
+            </label>
+            <button type="button" className="btn-primary" disabled={!chosenAccount || pending || confirmDiscard}
+              onClick={() => { if (chosenAccount && draft.receipt_date) createReminder.mutate({ accountId: chosenAccount, date: draft.receipt_date, repeat: repeatMonthly }); }}>
+              {createReminder.isPending ? 'Creating reminder...' : 'Create payment reminder'}
+            </button>
+            {createReminder.isError && <ErrorMessage message={financeErrorMessage(createReminder.error)} />}
+          </div>}
+        </>}
+      <p>Creating a reminder does not mark the payment as paid or post a transaction.</p>
     </section>}
     {!draft.transaction_id && canLinkExpense && (
       dirty ? <p>Save your corrections before looking for matching transactions.</p> :
@@ -132,7 +191,7 @@ function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
       <p>Discard this draft? No transaction will be deleted.</p>
       <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => action.mutate('discard')}>Confirm discard</button>
       <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => setConfirmDiscard(false)}>Cancel</button>
-    </div> : <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => setConfirmDiscard(true)}>Discard draft</button>}
+    </div> : <button type="button" className="btn-secondary" disabled={pending} onClick={() => setConfirmDiscard(true)}>Discard draft</button>}
   </>;
 }
 

@@ -79,23 +79,64 @@ router.get('/:id/matches', async (req: AuthRequest, res, next) => {
 
 router.get('/:id/reminder-match', async (req: AuthRequest, res, next) => {
   try {
-    const { rows: [draft] } = await pool.query<{ merchant: string | null; receipt_date: string | null }>(`
-      SELECT merchant, receipt_date::text FROM finance_receipt_drafts
+    const { rows: [draft] } = await pool.query<{
+      merchant: string | null; receipt_date: string | null; amount: string | null; currency: string | null;
+    }>(`
+      SELECT merchant, receipt_date::text, amount::text, currency FROM finance_receipt_drafts
       WHERE user_id = $1 AND id = $2 AND gmail_kind = 'scheduled_payment'`, [req.userId, req.params.id]);
     if (!draft) { res.status(404).json({ error: 'Scheduled payment draft not found.' }); return; }
+    if (!draft.receipt_date) { res.json({ status: 'unconfirmed' }); return; }
     const name = accountName(draft.merchant);
-    if (!name || !draft.receipt_date) { res.json({ status: 'unconfirmed' }); return; }
-    const { rows } = await pool.query<{ name: string; institution_name: string | null; due: string | null }>(`
-      SELECT name, institution_name, payment_due_date::text AS due FROM financial_accounts
-      WHERE user_id = $1 AND NOT is_archived AND account_type IN ('credit_card', 'loan')`, [req.userId]);
-    const matches = rows.filter(account => [account.name, account.institution_name].some(value => accountName(value) === name));
-    if (matches.length !== 1) { res.json({ status: 'unconfirmed' }); return; }
+    const { rows } = await pool.query<{
+      id: string; name: string; institution_name: string | null; due: string | null; minimum: string | null; currency: string;
+    }>(`
+      SELECT id, name, institution_name, payment_due_date::text AS due, currency,
+        CASE WHEN account_type = 'credit_card' THEN minimum_payment::text END AS minimum
+      FROM financial_accounts
+      WHERE user_id = $1 AND NOT is_archived AND account_type IN ('credit_card', 'loan') ORDER BY name, id`, [req.userId]);
+    const matches = name ? rows.filter(account => [account.name, account.institution_name].some(value => accountName(value) === name)) : [];
+    if (matches.length !== 1) {
+      res.json({ status: 'unconfirmed', accounts: rows.filter(account => !account.due).map(({ id, name, institution_name }) =>
+        ({ id, name, institution: institution_name })) });
+      return;
+    }
     const [account] = matches;
+    const sameDate = account.due === draft.receipt_date;
+    const amountDifference = sameDate && draft.currency === account.currency && draft.amount !== null &&
+      account.minimum !== null && draft.amount !== account.minimum
+      ? { scheduledAmount: draft.amount, savedMinimum: account.minimum, currency: account.currency }
+      : undefined;
     res.json({
-      status: !account.due ? 'no_reminder' : account.due === draft.receipt_date ? 'match' : 'different_date',
-      account: account.name, reminderDate: account.due,
+      status: !account.due ? 'no_reminder' : sameDate ? 'match' : 'different_date',
+      account: account.name, reminderDate: account.due, ...(!account.due && { accountId: account.id }),
+      ...(amountDifference && { amountDifference }),
     });
   } catch { next(new Error('Could not compare the scheduled payment with your reminders')); }
+});
+
+router.post('/:id/payment-reminder', [
+  body('account_id').isUUID(),
+  body('payment_due_date').custom(isCalendarDate),
+  body('repeat_monthly').custom(value => typeof value === 'boolean'),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) {
+    res.status(400).json({ error: 'Choose a saved card or loan, a valid draft payment date, and whether to repeat monthly.' });
+    return;
+  }
+  try {
+    const { rows: [account] } = await pool.query<{ name: string }>(`
+      UPDATE financial_accounts a SET payment_due_date = d.receipt_date,
+        payment_repeat_day = CASE WHEN $5::boolean THEN EXTRACT(DAY FROM d.receipt_date)::integer END,
+        payment_reminder_dismissed_on = NULL, payment_reminder_paid_for = NULL
+      FROM (SELECT receipt_date FROM finance_receipt_drafts
+        WHERE user_id = $1 AND id = $2 AND gmail_kind = 'scheduled_payment'
+          AND transaction_id IS NULL AND receipt_date = $4::date FOR SHARE) d
+      WHERE a.user_id = $1 AND a.id = $3 AND NOT a.is_archived
+        AND a.account_type IN ('credit_card', 'loan') AND a.payment_due_date IS NULL
+      RETURNING a.name`, [req.userId, req.params.id, req.body.account_id, req.body.payment_due_date, req.body.repeat_monthly]);
+    if (!account) res.status(409).json({ error: 'The draft or account changed, or a reminder already exists. Refresh and try again.' });
+    else res.status(201).json({ account: account.name });
+  } catch { next(new Error('Could not create the payment reminder')); }
 });
 
 router.post('/:id/link', body('transaction_id').isUUID(), async (req: AuthRequest, res, next) => {

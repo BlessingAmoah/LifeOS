@@ -65,11 +65,19 @@ HTML messages without loading images, following links, or reading attachments.
 Refund notices such as “You're getting a $9.92 refund” can use the amount
 in the subject when the body is unreadable. When no merchant or payee is
 found in the message, a non-generic sender display name can fill the name
-on the draft for review. Other ambiguous fields stay blank.
-Scheduled payment drafts compare the date with a
-saved reminder only if a single active credit card or loan matches the account
-or institution name. This does not mark a payment as paid, change a reminder,
-or post transactions. Each check processes up to ten candidate
+on the draft for review. Named subscription receipts, delivery-order
+confirmations, and explicit transfer-started or transfer-successful notices
+can also become drafts without a readable body. Unknown amounts and dates
+stay blank.
+Scheduled payment drafts compare the date when a single active credit card or
+loan matches the account or institution name. If it has no saved date, you
+can explicitly create a one-time reminder from the draft's scheduled date
+or choose to repeat it monthly.
+If there is no unique match, choose an active card or loan without a saved
+date. When a card's due date matches, a different scheduled amount in the
+same currency is shown alongside the saved minimum for verification.
+This never replaces an existing due date, marks a payment as paid,
+or posts a transaction. Each check processes up to ten candidate
 discovery messages. If the optional `LifeOS Receipts` label exists at connection,
 a separate bounded search still checks new labeled messages. **Pause** blocks
 both scheduled and manual sync until resumed.

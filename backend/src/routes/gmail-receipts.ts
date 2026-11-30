@@ -264,12 +264,12 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
         }
       }
       const discovered = eligible && !!notice?.kind;
-      const subjectHasDetails = discovered && (notice?.kind === 'scheduled_transfer' || !!notice?.date
-        || notice?.kind === 'transfer' && !!notice.amount
+      const subjectEvidence = discovered && (notice?.kind === 'scheduled_transfer' || !!notice?.date
+        || notice?.recognizableSubject || notice?.kind === 'transfer' && !!notice.amount
         || (notice?.kind === 'purchase' || notice?.kind === 'credit') && !!(notice.merchant || notice.amount));
-      const values = text || subjectHasDetails
+      const values = text || subjectEvidence
         ? receiptDraftValues(userId, text ?? '', current.mailbox, notice, subject, messageId || source.hash) : null;
-      const hasEvidence = !!values?.[3] || subjectHasDetails;
+      const hasEvidence = !!values?.[3] || subjectEvidence;
       const rejected = blocked || (!labeled && (!discovered || !hasEvidence));
       const result = await client.query(`INSERT INTO gmail_receipt_processed AS processed (user_id, source_hash, discovery_only, history_checked, expanded_checked)
         VALUES ($1, $2, $3, $4, $4) ON CONFLICT (user_id, source_hash) DO UPDATE

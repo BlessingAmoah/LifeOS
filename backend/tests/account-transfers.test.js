@@ -1487,7 +1487,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     'delivery-order': ['Thanks for your delivery order', '<table><tr><td>Order total</td><td>CAD&nbsp;91.25</td></tr></table><img src="https://example.test/track">'],
     'sent-transfer': ['Notification - Your $45.00 to Sample Payee was sent', ''],
     'scheduled-transfer': ['Your Funds Transfer Has Been Scheduled', ''],
-    'scheduled-payment': ['Your AutoPay is set for Dec 2, 2026', ''],
+    'scheduled-payment': ['Your AutoPay is set for Dec 2, 2026', '<p>Payment amount: USD 40.86</p>'],
     'store-credit': ['You have a credit from SAMPLEMART20001576389745', ''],
     'subject-refund': ["You're getting a $9.92 refund: Sample case", ''],
   };
@@ -1496,6 +1496,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     'named-receipt': ['Your receipt from Sample Store.', ''],
     'payment-received': ['Your payment has been received', '<p>Amount received: USD 11.00</p>'],
     'generic-bill': ['Bill', '<p>Balance due: USD 19.25</p>'],
+    'subscription-receipt': ['Your Sample Fiber subscription receipt', ''],
+    'delivery-subject-only': ['Thanks for your delivery order, Sample Customer', ''],
+    'transfer-successful': ['Your transfer was successful', ''],
+    'transfer-started': ['Your transfer has started', ''],
   };
   const discoveryCutover = Date.now() - 3_000;
   const received = {
@@ -1552,7 +1556,9 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       return Response.json({
         internalDate: String(Date.parse('2013-01-03T11:00:00Z')), labelIds: ['Other'],
         payload: { mimeType: 'text/html', headers: [{ name: 'Subject', value: subject }, {
-          name: 'From', value: id === 'subject-refund' ? '"Sample Retailer" <orders@example.test>' : 'Demo Credit <demo@example.test>',
+          name: 'From', value: id === 'subject-refund' ? '"Sample Retailer" <orders@example.test>'
+            : id === 'transfer-successful' || id === 'transfer-started' ? 'Sample Remittance <transfers@example.test>'
+            : id === 'delivery-subject-only' ? 'Orders <orders@example.test>' : 'Demo Credit <demo@example.test>',
         }],
           body: { data: Buffer.from(html).toString('base64url') } },
       });
@@ -1703,7 +1709,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, true);
   await pg.query('UPDATE gmail_receipt_connections SET next_sync_at = clock_timestamp() WHERE id = $1', [secondary.id]);
   await runScheduledGmailReceiptSync();
-  await checkSync(syncReceipts(secondary.id), { created: 4, skipped: 0, more: false });
+  await checkSync(syncReceipts(secondary.id), { created: 8, skipped: 0, more: false });
   assert.deepEqual(historyRequests.map(({ page }) => page), [null, 'older-page', 'bill-page']);
   assert.ok(historyRequests.every(({ query }) => query === historyRequests[0].query));
   assert.doesNotMatch(historyRequests[0].query, /\bafter:/);
@@ -1715,6 +1721,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'bill' && draft.merchant === 'Sample Mobile' && draft.receipt_date === '2026-12-02'));
   assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'bill' && draft.amount === '19.25'));
   assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'purchase' && draft.merchant === 'Sample Store' && draft.amount === null));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'purchase' && draft.merchant === 'Sample Fiber'
+    && draft.amount === null && draft.receipt_date === null));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'purchase' && draft.merchant === null
+    && draft.amount === null && draft.receipt_date === null));
+  assert.equal(historyDrafts.filter(draft => draft.gmail_kind === 'transfer' && draft.merchant === 'Sample Remittance'
+    && draft.amount === null && draft.receipt_date === null).length, 2);
   assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'payment' && draft.amount === '11.00'));
   assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'purchase' && draft.amount === '91.25' && draft.currency === 'CAD'));
   assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'transfer' && draft.merchant === 'Sample Payee'
@@ -1724,15 +1736,44 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const autoPay = historyDrafts.find(draft => draft.gmail_kind === 'scheduled_payment');
   assert.equal(autoPay.receipt_date, '2026-12-02');
   const reminderPath = `${receipts}/${autoPay.id}/reminder-match`;
+  const createReminder = `${receipts}/${autoPay.id}/payment-reminder`;
   assert.equal((await call(reminderPath, 'GET', null, other)).status, 404);
-  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'unconfirmed' });
-  const { rows: [{ id: demoCard }] } = await pg.query(`INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, payment_due_date)
-    VALUES ($1, 'Demo Card', 'credit_card', 'USD', 'Demo Credit', '2026-12-02') RETURNING id`, [user]);
+  const { rows: [{ id: demoLoan }, { id: foreignLoan }] } = await pg.query(`INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name)
+    VALUES ($1, 'Demo Loan', 'loan', 'USD', 'Test Bank'), ($2, 'Private Loan', 'loan', 'USD', 'Test Bank') RETURNING id`, [user, other]);
+  const unmatched = await (await call(reminderPath)).json();
+  assert.equal(unmatched.status, 'unconfirmed');
+  assert.ok(unmatched.accounts.some(account => account.id === demoLoan && account.institution === 'Test Bank'));
+  assert.ok(unmatched.accounts.every(account => account.id !== foreignLoan));
+  const loanRequest = { account_id: demoLoan, payment_due_date: autoPay.receipt_date, repeat_monthly: false };
+  assert.equal((await call(createReminder, 'POST', { ...loanRequest, account_id: foreignLoan })).status, 409);
+  assert.equal((await call(createReminder, 'POST', loanRequest, other)).status, 409);
+  assert.equal((await call(createReminder, 'POST', { ...loanRequest, payment_due_date: '2026-12-03' })).status, 409);
+  assert.equal((await call(createReminder, 'POST', loanRequest)).status, 201);
+  assert.ok((await (await call('/financial-accounts/payment-reminders')).json()).some(reminder =>
+    reminder.id === demoLoan && reminder.payment_due_date === autoPay.receipt_date && !reminder.payment_repeats_monthly));
+  const { rows: [{ id: demoCard }] } = await pg.query(`INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name)
+    VALUES ($1, 'Demo Card', 'credit_card', 'USD', 'Demo Credit') RETURNING id`, [user]);
+  assert.deepEqual(await (await call(reminderPath)).json(),
+    { status: 'no_reminder', account: 'Demo Card', reminderDate: null, accountId: demoCard });
+  const cardRequest = { ...loanRequest, account_id: demoCard, repeat_monthly: true };
+  assert.equal((await call(createReminder, 'POST', cardRequest)).status, 201);
+  assert.ok((await (await call('/financial-accounts/payment-reminders')).json()).some(reminder =>
+    reminder.id === demoCard && reminder.payment_due_date === autoPay.receipt_date && reminder.payment_repeats_monthly));
   assert.deepEqual(await (await call(reminderPath)).json(), { status: 'match', account: 'Demo Card', reminderDate: '2026-12-02' });
+  await pg.query('UPDATE financial_accounts SET minimum_payment = 25.00 WHERE id = $1', [demoCard]);
+  assert.deepEqual(await (await call(reminderPath)).json(), {
+    status: 'match', account: 'Demo Card', reminderDate: '2026-12-02',
+    amountDifference: { scheduledAmount: '40.86', savedMinimum: '25.00', currency: 'USD' },
+  });
+  await pg.query("UPDATE finance_receipt_drafts SET currency = 'CAD' WHERE id = $1", [autoPay.id]);
+  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'match', account: 'Demo Card', reminderDate: '2026-12-02' });
+  await pg.query("UPDATE finance_receipt_drafts SET currency = 'USD' WHERE id = $1", [autoPay.id]);
   assert.deepEqual(await (await call(`${receipts}/${autoPay.id}/matches`)).json(), []);
   await pg.query(`UPDATE financial_accounts SET payment_due_date = '2026-12-03' WHERE id = $1`, [demoCard]);
   assert.deepEqual(await (await call(reminderPath)).json(), { status: 'different_date', account: 'Demo Card', reminderDate: '2026-12-03' });
-  assert.equal((await pg.query('SELECT payment_due_date::text AS due FROM financial_accounts WHERE id = $1', [demoCard])).rows[0].due, '2026-12-03');
+  assert.equal((await call(createReminder, 'POST', cardRequest)).status, 409);
+  assert.deepEqual((await pg.query('SELECT payment_due_date::text AS due, minimum_payment FROM financial_accounts WHERE id = $1', [demoCard])).rows[0],
+    { due: '2026-12-03', minimum_payment: '25.00' });
   t.mock.timers.tick(60_000);
   assert.deepEqual(await syncReceipts(secondary.id), { created: 0, skipped: 0, more: false,
     search: { olderHistory: false, candidates: 1, alreadyChecked: 1 } });
