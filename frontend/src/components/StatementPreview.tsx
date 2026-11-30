@@ -108,6 +108,12 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     setAppliedTemplate('');
     resetResult();
   };
+  const changeMode = (useCombined: boolean) => {
+    setCombined(useCombined);
+    setCombinedHeader(null);
+    setAccountId('');
+    reset();
+  };
   const selectFile = (index: number) => {
     setFileIndex(index);
     setCombinedHeader(null);
@@ -292,9 +298,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
     <form className="financial-form" onSubmit={submit}>
       <fieldset className="statement-fields" disabled={busy || loading || !eligible.length}>
-        <label><input type="checkbox" checked={combined} onChange={event => {
-          setCombined(event.target.checked); setCombinedHeader(null); setAccountId(''); reset();
-        }} /> Combined statement (match accounts by last four digits)</label>
+        <label><input type="checkbox" checked={combined} onChange={event => changeMode(event.target.checked)} /> Combined statement (match accounts by last four digits)</label>
         {combined && <p>Use a CSV with an account number or suffix column, or a supported text PDF with account markers. Transaction dates determine the month. Missing or shared endings are not routed.</p>}
         {!combined && <div className="form-group">
           <label htmlFor="statement-account">Destination account</label>
@@ -393,6 +397,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     </details>}
     </div>
     <div role="alert">{error && <ErrorMessage message={error} />}</div>
+    {!combined && file && /\bup to 25 PDF pages\b/i.test(error) && <button type="button" className="btn-secondary"
+      disabled={busy} onClick={() => changeMode(true)}>Switch to Combined statement</button>}
     {templateNotice && <p role="status">{templateNotice}</p>}
     {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>

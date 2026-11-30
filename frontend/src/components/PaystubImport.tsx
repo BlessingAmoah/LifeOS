@@ -38,7 +38,9 @@ export default function PaystubImport({ onBack, onClose }: { onBack: () => void;
   const upload = <T,>(stage: 'preview' | 'import', source: File) => {
     const body = new FormData();
     body.append('file', source);
-    return api.post<T>(`${path}/${stage}`, body).then(result => result.data);
+    return api.post<T>(`${path}/${stage}`, body, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(result => result.data);
   };
   const preview = useMutation({ mutationFn: (source: File) => upload<Summary>('preview', source) });
   const save = useMutation({

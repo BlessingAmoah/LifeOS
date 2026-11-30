@@ -458,8 +458,10 @@ on each transaction. For supported text PDFs, LifeOS reads account endings and
 statement periods from the activity pages. Review each matched account separately.
 Unmatched or ambiguous sources are shown but never imported, and original
 transaction dates determine the month. Combined mode supports up to 160 pages
-within the same byte, row, and processing limits. Use original statements or
-CSV if a combined file still exceeds a limit or uses unsupported tables.
+within the same byte, row, and processing limits. If a PDF hits the single-account
+25-page limit, **Switch to Combined statement** keeps the selected file. Use
+original statements or CSV if a combined file still exceeds a limit or uses
+unsupported tables.
 
 If you don't have an account yet, choose **Add your first account** in Finance ->
 Accounts and record its balance manually. Use **Download sample CSV** in the

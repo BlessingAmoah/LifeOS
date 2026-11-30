@@ -979,12 +979,24 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     await pg.query('DELETE FROM statement_import_batches WHERE id=$1', [batch.id]);
 
     const longPdf = textPdf([...Array.from({ length: 24 }, () => [[[48, 'Portfolio Summary']]]), fidelityPage, anotherAccount], 792);
+    const singlePdf = await upload('account-preview', longPdf, 'combined.pdf', { account_id: second });
+    assert.equal(singlePdf.status, 400);
+    assert.match((await singlePdf.json()).error, /25 PDF pages.*Combined statement/);
     const combinedPdf = await upload('account-preview', longPdf, 'combined.pdf', { combined: 'true' });
     assert.equal(combinedPdf.status, 200);
     assert.deepEqual(new Set((await combinedPdf.json()).matches.map(match => match.id)), new Set([first, second]));
     const pdfPreview = await upload('account-preview', longPdf, 'combined.pdf', { ...fields, mapping: '{}' });
     assert.equal(pdfPreview.status, 200);
-    assert.ok((await pdfPreview.json()).rows.every(row => row.page === 26));
+    const pdfRows = (await pdfPreview.json()).rows;
+    assert.ok(pdfRows.every(row => row.page === 26));
+    const pdfImport = await upload('account-import', longPdf, 'combined.pdf', {
+      ...fields, mapping: '{}', selected_lines: JSON.stringify([pdfRows.find(row => row.transaction).line]),
+    });
+    assert.equal(pdfImport.status, 201);
+    const pdfBatch = await pdfImport.json();
+    assert.equal(pdfBatch.account.id, second);
+    assert.equal((await call(`/transactions-import/batches/${pdfBatch.id}/undo`, 'POST')).status, 200);
+    await pg.query('DELETE FROM statement_import_batches WHERE id=$1', [pdfBatch.id]);
 
     await migrate('067_add_paystub_imports.sql');
     const payroll = textPdf([[

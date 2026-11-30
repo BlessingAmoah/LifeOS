@@ -492,7 +492,12 @@ async function extract({ data, rowLimit, fuzzy, combined, payroll }: {
   try {
     const pdf = await task.promise;
     const pageLimit = payroll ? 4 : combined ? 160 : 25;
-    if (pdf.numPages > pageLimit) throw new PdfInputError(`This mode supports up to ${pageLimit} PDF pages. Upload the original statements separately or use CSV.`);
+    if (pdf.numPages > pageLimit) {
+      if (!combined && !payroll) {
+        throw new PdfInputError('Single-account import supports up to 25 PDF pages. For a longer supported PDF, select Combined statement to match account endings, or upload the original statements separately.');
+      }
+      throw new PdfInputError(`This mode supports up to ${pageLimit} PDF pages. Upload the original statements separately or use CSV.`);
+    }
     const pages: PageLines[] = [];
     let remainingItems = combined ? 100000 : 25000;
     let remainingText = combined ? 1000000 : 250000;
