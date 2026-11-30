@@ -3,9 +3,12 @@ import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { getBudgetSpending } from '../utils/budgetSpending';
-import { isCalendarDate } from '../utils/financeValidation';
+import { budgetPeriodBounds, getBudgetBalances } from '../utils/budgetBalances';
+import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
+import budgetReports from './budgetReports';
 
 const router = express.Router();
+router.use('/report', budgetReports);
 const budgetPeriods = ['weekly', 'monthly', 'quarterly', 'yearly'];
 const budgetDate = (field: 'start_date' | 'end_date') => body(field)
   .isString().isISO8601({ strict: true }).bail()
@@ -72,6 +75,104 @@ router.get('/summary', authenticate, [
   } catch (error: any) {
     console.error('Get budget summary error:', error);
     res.status(500).json({ error: 'Failed to fetch budget summary' });
+  }
+});
+
+const plannerPeriod = (periods: string[]) => [
+  query('date').custom(isCalendarDate).withMessage('Select a valid budget date.'),
+  query('period').isString().isIn(periods),
+  query('currency').isString().isIn(financialCurrencies),
+];
+
+router.get('/planner', authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+  try {
+    const { rows } = await pool.query(
+      `WITH bounds AS (${budgetPeriodBounds}), plan AS (
+         SELECT period_start, entry_type, category, category_key, planned
+         FROM budget_plans CROSS JOIN bounds
+         WHERE user_id = $1 AND currency = $3
+           AND period = CASE WHEN $4 = 'weekly' THEN 'weekly' ELSE 'monthly' END
+           AND period_start >= start_date AND period_start < start_date + duration
+       ), actual AS (
+         SELECT CASE WHEN $4 = 'weekly' THEN start_date
+           ELSE DATE_TRUNC('month', transaction_date::timestamp)::date END AS period_start,
+           type AS entry_type, MIN(BTRIM(category)) AS category,
+           LOWER(BTRIM(category)) AS category_key, SUM(amount) AS actual
+         FROM transactions CROSS JOIN bounds
+         WHERE user_id = $1 AND currency = $3 AND type IN ('income', 'expense')
+           AND transaction_date >= start_date AND transaction_date < start_date + duration
+         GROUP BY 1, type, LOWER(BTRIM(category))
+       )
+       SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start,
+         entry_type, category_key, COALESCE(plan.category, actual.category) AS category,
+         planned::text, actual.actual::text
+       FROM plan FULL JOIN actual USING (period_start, entry_type, category_key)
+       ORDER BY period_start, entry_type, category_key`,
+      [req.userId, req.query.date, req.query.currency, req.query.period],
+    );
+    res.json(rows);
+  } catch (error) {
+    console.error('Get budget planner error:', error);
+    res.status(500).json({ error: 'Could not load the budget plan.' });
+  }
+});
+
+const accountId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+router.get('/planner/balances', authenticate, [
+  ...plannerPeriod(budgetPeriods),
+  query('accounts').isString().bail().custom(value => value.split(',').every((id: string) => accountId.test(id)))
+    .withMessage('Select one or more valid cash accounts.'),
+], async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  const { date, currency, period, accounts } = req.query;
+  if (typeof date !== 'string' || typeof currency !== 'string' || typeof period !== 'string' || typeof accounts !== 'string') {
+    return res.status(400).json({ error: 'Select a valid budget period, currency, and accounts.' });
+  }
+  try {
+    const ids = [...new Set(accounts.toLowerCase().split(','))];
+    const result = await getBudgetBalances(req.userId, date, currency, period, ids, new Date().toISOString().slice(0, 10));
+    if (!result) return res.status(404).json({ error: 'One or more selected cash accounts are unavailable in this currency.' });
+    return res.json(result);
+  } catch (error) {
+    console.error('Get budget balances error:', error);
+    return res.status(500).json({ error: 'Could not load the budget balances.' });
+  }
+});
+
+router.put('/planner', authenticate, [
+  ...plannerPeriod(['weekly', 'monthly']),
+  body('entry_type').isString().isIn(['income', 'expense']),
+  body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
+  body('planned').custom(value => value === null || (isDecimalAmount(value) && !value.startsWith('-'))),
+], async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+
+  const { entry_type, category, planned } = req.body;
+  const key = [req.userId, req.query.date, req.query.currency, entry_type, category, req.query.period];
+  const start = "DATE_TRUNC(CASE $6 WHEN 'weekly' THEN 'week' ELSE 'month' END, $2::date::timestamp)::date";
+  try {
+    if (planned === null) {
+      await pool.query(
+        `DELETE FROM budget_plans WHERE user_id = $1 AND period_start = ${start} AND currency = $3
+         AND entry_type = $4 AND category_key = LOWER(BTRIM($5)) AND period = $6`, key,
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO budget_plans (user_id, period_start, currency, entry_type, category, period, planned)
+         VALUES ($1, ${start}, $3, $4, $5, $6, $7)
+         ON CONFLICT (user_id, period, currency, period_start, entry_type, category_key)
+         DO UPDATE SET planned = EXCLUDED.planned`, [...key, planned],
+      );
+    }
+    return res.sendStatus(204);
+  } catch (error) {
+    console.error('Save budget plan error:', error);
+    return res.status(500).json({ error: 'Could not save the planned amount.' });
   }
 });
 

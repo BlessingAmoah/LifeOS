@@ -6,6 +6,85 @@ import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StaticRouter } from 'react-router-dom/server.js';
 
+test('Monthly budget renders exact subtotals, refunds, and signed income and spending differences', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Planner } = await server.ssrLoadModule('/src/components/BudgetPlanner.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  t.after(() => client.clear());
+  client.setQueryData(['budget-planner', { period: 'monthly', date: '2026-11-01', currency: 'USD' }], [
+    { entry_type: 'income', category_key: 'salary', category: 'Salary', planned: '100.00', actual: '80.01' },
+    { entry_type: 'expense', category_key: 'tithe', category: 'Tithe', planned: '20.00', actual: '25.03' },
+    { entry_type: 'expense', category_key: 'offering', category: 'Offering', planned: '0.00', actual: '-1.02' },
+  ]);
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(Planner, { initialDate: '2026-11-05' }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Total income<\/th><td>\$100\.00<\/td><td>\$80\.01<\/td><td><span[^>]*>-\$19\.99/);
+  assert.match(html, /Total expenses<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>-\$4\.01/);
+  assert.match(html, /Net cash flow<\/th><td>\$80\.00<\/td><td>\$56\.00<\/td><td><span[^>]*>-\$24\.00/);
+  assert.match(html, /<th scope="row">Offering<\/th>.*?-\$1\.02.*?\$1\.02/);
+  assert.match(html, /<th scope="row">Tax Payments<\/th>.*?aria-label="Tax Payments planned expense".*?placeholder="Not planned"/);
+});
+
+test('Budget rollups skip blanks, count recorded zeros, and round signed averages to cents', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { RollupPlan } = await server.ssrLoadModule('/src/components/BudgetPlanner.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  t.after(() => client.clear());
+  const selection = { period: 'quarterly', date: '2026-10-01', currency: 'GHS' };
+  client.setQueryData(['budget-planner', selection], ['-1.01', '0.00'].map((actual, i) => ({
+    period_start: `2026-${10 + i}-01`, entry_type: 'expense', category_key: 'offering', category: 'Offering', planned: null, actual,
+  })));
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(RollupPlan, { selection }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /<th scope="col">Oct<\/th><th scope="col">Nov<\/th><th scope="col">Dec<\/th>/);
+  assert.match(html, />Offering<\/th><td>-GHS 1\.01<\/td><td>GHS 0\.00<\/td><td>—<\/td><td>-GHS 1\.01<\/td><td>-GHS 0\.51<small[^>]*> · 2 mo\./);
+});
+
+test('Budget balance view shows a recorded zero separately from missing balances', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: BudgetBalances } = await server.ssrLoadModule('/src/components/BudgetBalances.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  t.after(() => client.clear());
+  const selection = { period: 'weekly', date: '2026-11-02', currency: 'GHS' };
+  const today = '2026-11-05';
+  client.setQueryData(['financial-accounts', true], [
+    { id: 'checking', name: 'Checking', account_type: 'checking', currency: 'GHS', is_archived: false },
+    { id: 'card', name: 'Credit card', account_type: 'credit_card', currency: 'GHS', is_archived: false },
+  ]);
+  client.setQueryData(['budget-balances', selection, today, ['checking']], {
+    start_date: '2026-11-02', opening_date: '2026-11-01', end_date: today, period_end: '2026-11-08',
+    beginning_balance: '0.00', money_in: '20.00', money_out: '25.00', net_change: '-5.00',
+    ending_balance: '-5.00', recorded_ending: null, difference: null, missing_opening: 0, missing_closing: 1,
+  });
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(BudgetBalances, { selection, today }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Beginning balance<\/dt><dd>GHS 0\.00/);
+  assert.match(html, /Calculated ending balance<\/dt><dd>-GHS 5\.00/);
+  assert.match(html, /Recorded closing balance<\/dt><dd>Not available/);
+  assert.match(html, /Day before period \(2026-11-01\)/);
+  assert.match(html, /To date \(period ends 2026-11-08\)/);
+  assert.doesNotMatch(html, /Credit card/);
+});
+
+test('Budget cash flow totals monthly activity and averages only the observed columns', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { CashFlow } = await server.ssrLoadModule('/src/components/BudgetWorkspace.tsx');
+  const activity = [
+    { month: '2026-09', type: 'income', amount: '30.10' },
+    { month: '2026-10', type: 'expense', amount: '40.00' },
+    { month: '2026-10', type: 'expense', amount: '-0.15' },
+    { month: '2026-11', type: 'expense', amount: '0.00' },
+  ];
+  const html = renderToString(React.createElement(CashFlow, { activity, currency: 'USD' })).replace(/<!--.*?-->/g, '');
+  assert.match(html, /2026-10<\/th><td>—<\/td><td>\$39\.85<\/td><td>-\$39\.85/);
+  assert.match(html, /Total<\/th><td>\$30\.10<\/td><td>\$39\.85<\/td><td>-\$9\.75/);
+  assert.match(html, /Monthly average<\/th><td>\$30\.10<small> · 1 mo\.<\/small><\/td><td>\$19\.93<small> · 2 mo\.<\/small><\/td><td>-\$3\.25<small> · 3 mo\./);
+});
+
 test('Statement imports show automatic matching without a toggle', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());

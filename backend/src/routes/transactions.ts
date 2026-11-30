@@ -3,7 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import type { PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
-import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
+import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 
 const router = express.Router();
 const transactionTypes = ['income', 'expense', 'transfer'];
@@ -15,6 +15,8 @@ router.get(
   [
     query('type').optional().isIn(transactionTypes),
     query('category').optional().isString(),
+    query('category_key').optional().isString().bail().isLength({ max: 100 }),
+    query('currency').optional().isString().isIn(financialCurrencies),
     query('account').optional().isIn(['checking', 'savings', 'credit_card', 'cash', 'other']),
     query('account_id').optional().isString().bail().isUUID(),
     query('search').optional().isString().bail().trim().isLength({ max: 200 }),
@@ -32,7 +34,7 @@ router.get(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { type, category, account, account_id, search, view, is_recurring, start_date, end_date, limit = 100, offset = 0 } = req.query;
+      const { type, category, category_key, currency, account, account_id, search, view, is_recurring, start_date, end_date, limit = 100, offset = 0 } = req.query;
       if (view && typeof start_date === 'string' && typeof end_date === 'string' && start_date > end_date) {
         return res.status(400).json({ error: 'Start date must be on or before end date.' });
       }
@@ -42,6 +44,8 @@ router.get(
       const filters = ['user_id = $1'];
       if (type) filters.push(`type = ${bind(type)}`);
       if (category) filters.push(`category = ${bind(category)}`);
+      if (typeof category_key === 'string') filters.push(`LOWER(BTRIM(category)) = LOWER(BTRIM(${bind(category_key)}))`);
+      if (currency) filters.push(`currency = ${bind(currency)}`);
       if (account) filters.push(`account = ${bind(account)}`);
       if (account_id) {
         const id = bind(account_id);

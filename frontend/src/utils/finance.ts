@@ -10,12 +10,27 @@ export function financeMoney(currency: string, value: string | null, unavailable
   return `${value.startsWith('-') ? '-' : ''}${currency === 'USD' ? '$' : `${currency} `}${grouped}.${fraction.padEnd(2, '0')}`;
 }
 
+export function financeCents(value: string) {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0')) * (value.startsWith('-') ? -1n : 1n);
+}
+
+export function financeMoneyFromCents(currency: string, amount: bigint) {
+  const absolute = amount < 0n ? -amount : amount;
+  return financeMoney(currency, `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`);
+}
+
+export function financeAverageCents(total: bigint, entries: number) {
+  const count = BigInt(entries);
+  return count === 0n ? undefined : (total + (total < 0n ? -(count / 2n) : count / 2n)) / count;
+}
+
 const dependentFinanceQueries = {
-  transactions: [['transactions'], ['transaction-summary'], ['financial-dashboard'], ['cash-flow'], ['budget-summary'], ['usd-report'], ['statement-reconciliation'], ['live-net-worth']],
+  transactions: [['transactions'], ['transaction-summary'], ['financial-dashboard'], ['cash-flow'], ['budget-summary'], ['budget-planner'], ['budget-balances'], ['budget-activity'], ['usd-report'], ['statement-reconciliation'], ['live-net-worth']],
   budgets: [['budgets'], ['budget-summary'], ['financial-dashboard'], ['usd-report', 'budgets']],
   goals: [['savings-goals'], ['financial-dashboard'], ['goal-allocations']],
   allocations: [['goal-allocations']],
-  accounts: [['financial-accounts'], ['financial-account'], ['goal-allocations'], ['investments'], ['live-net-worth'], ['statement-reconciliation'], ['payment-reminders']],
+  accounts: [['financial-accounts'], ['financial-account'], ['goal-allocations'], ['investments'], ['live-net-worth'], ['statement-reconciliation'], ['budget-balances'], ['payment-reminders']],
   holdings: [['investments'], ['investment-summary'], ['live-net-worth']],
   insurance: [['insurance-policies'], ['live-net-worth']],
   liveNetWorth: [['live-net-worth']],

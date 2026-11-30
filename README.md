@@ -130,10 +130,61 @@ and completed the required security assessment. Migration 059 restarts the
 history search for mailboxes that already approved it and preserves existing
 drafts and deduplication records. SMTP settings are unchanged.
 
+### Budget planner
+
+Open **Finance → Planning → Budgets** to plan income and expenses for a
+specific week or month and currency. Enter a planned amount and save its row.
+Enter `0` to plan zero, or clear a saved amount and save again to remove
+that plan. To add a custom category, use the same category name as the
+transactions it should match.
+
+**Tax Payments** is a built-in expense row and has a report under
+**Bills & obligations**. Categorize separately paid taxes as **Tax Payments**
+to match the planner row. If you record net salary, do not enter its payroll
+withholding again as a separate expense.
+
+Weeks run Monday through Sunday. Weekly plans are independent of monthly plans.
+Quarterly and yearly views show monthly columns and roll up monthly plans or
+actuals. Averages skip blanks, include recorded zeros, and show how many
+months contributed.
+
+Actuals use recorded income and expense transactions for the selected period
+and currency, including categorized refunds. Transfers are excluded. Income
+variance is actual minus planned; expense variance is planned minus actual.
+Net cash flow is income minus expenses, not the ending balance in your accounts.
+Existing repeating budget limits remain under **Planning → Recurring limits**.
+Apply migrations 064 and 065 before releasing the workspace and its Finance
+export datasets.
+
+Every planner period also shows statement-style balances for your selected
+checking, savings, and cash accounts in one currency. The beginning balance
+uses the latest recorded end-of-day balance before the period plus subsequent
+linked activity up to its start. Money added minus money used gives the net
+change; adding it to the beginning balance gives the calculated ending balance.
+Transfers between selected accounts cancel out, and transactions without an
+account link do not count. The current period is shown through today (UTC).
+
+Select one account to record an opening or closing balance from a statement.
+Recorded observations are preserved. A closing comparison requires a recorded
+balance for each selected account on the same closing date; missing opening
+information is never treated as zero.
+
+Use **Reports → Spending & cash flow** for monthly income, expenses, and net cash
+flow over a custom date range. **Needs & wants** saves your expense category
+assignments across currencies and dates; unclassified spending still counts.
+Open a category to see the transactions behind its total.
+
+The **Bills & obligations**, **Giving & support**, and **Savings & investments**
+groups reuse recorded transactions and link to Accounts, Goals, and Investments.
+Tracker subtotals use the displayed categories and exclude transfers; bank
+movements stay in the linked account ledgers. **Ghana investments** shows
+holdings denominated in GHS; **Personal portfolio** shows holdings across
+currencies. Neither treats holdings as income. No workbook data is imported.
+
 ### Download Finance data
 
 In **Profile → Privacy & data**, download a ZIP containing JSON files for your
-accounts (including archived ones), balance history, transactions, budgets,
+accounts (including archived ones), balance history, transactions, budgets, weekly and monthly plans,
 savings goals and allocations, and investment holdings. This is a partial
 Finance export, not a full LifeOS backup. It excludes other records, credentials
 and original uploads. LifeOS does not store a server copy of the archive.

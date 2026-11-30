@@ -13,6 +13,7 @@ import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
+import BudgetWorkspace from '../components/BudgetWorkspace';
 import { InvestmentHoldings, InvestmentSummary, type Investment, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
@@ -1082,11 +1083,6 @@ const Financial = () => {
               </div>
             </div>
           )}
-          {viewMode === 'budgets' && (
-            <button onClick={handleCreateBudget} className="btn-primary">
-              + New Budget
-            </button>
-          )}
           {viewMode === 'goals' && (
             <button onClick={handleCreateGoal} className="btn-primary">
               + New Goal
@@ -1882,8 +1878,10 @@ const Financial = () => {
 
       {/* Budgets View */}
       {viewMode === 'budgets' && (
-        <>
+        <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView}>
+          <h3>Existing budget limits</h3>
           <p>Budgets reset on Mondays, the first of each month, the first of each calendar quarter, or January 1 (UTC). Only USD expenses count; transfers are excluded.</p>
+          <button onClick={handleCreateBudget} className="btn-primary" type="button">New recurring limit</button>
           {showBudgetForm && (
             <form onSubmit={handleBudgetSubmit(onBudgetSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Budget' : 'New Budget'}</h3>
@@ -2045,7 +2043,7 @@ const Financial = () => {
               message="None of your budgets are active today."
             />
           )}
-        </>
+        </BudgetWorkspace>
       )}
 
       {/* Savings Goals View */}

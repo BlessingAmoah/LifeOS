@@ -1390,6 +1390,46 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   }
   assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, countBeforeContributions);
 
+  await migrate('064_add_budget_plans.sql');
+  await migrate('065_add_budget_category_groups.sql');
+  const planner = (date, period = 'monthly', currency = 'USD') => `/budgets/planner?date=${date}&period=${period}&currency=${currency}`;
+  const planPath = planner('2026-11-05');
+  const salaryPlan = { category: 'Salary', entry_type: 'income', planned: '600.10' };
+  assert.equal((await call(planner('2026-13-01'))).status, 400);
+  assert.equal((await call(planPath, 'PUT', { ...salaryPlan, planned: '1.001' })).status, 400);
+  assert.equal((await call(planPath, 'PUT', salaryPlan)).status, 204);
+  assert.equal((await call(planPath, 'PUT', { ...salaryPlan, category: ' salary ', planned: '600.20' })).status, 204);
+  assert.equal((await call(planPath, 'PUT', { ...salaryPlan, planned: '950.00' }, other)).status, 204);
+  assert.equal((await call(planPath, 'PUT', { entry_type: 'expense', category: 'Offering', planned: '0' })).status, 204);
+  const novemberPlan = await (await call(planPath)).json();
+  assert.deepEqual(novemberPlan.filter(row => row.category_key === 'salary' && row.entry_type === 'income'), [
+    { period_start: '2026-11-01', entry_type: 'income', category_key: 'salary', category: 'Salary', planned: '600.20', actual: '500.00' },
+  ]);
+  assert.equal(novemberPlan.find(row => row.category_key === 'offering').planned, '0.00');
+  const ghsPlan = await (await call(planner('2026-11-01', 'monthly', 'GHS'))).json();
+  assert.ok(ghsPlan.every(row => row.planned === null));
+  assert.ok(novemberPlan.every(row => ['income', 'expense'].includes(row.entry_type)));
+  const decemberPlan = await (await call(planner('2026-12-01'))).json();
+  assert.ok(decemberPlan.every(row => row.planned === null));
+  assert.equal((await call(planPath, 'PUT', { entry_type: 'expense', category: 'Offering', planned: null })).status, 204);
+  assert.ok((await (await call(planPath)).json()).every(row => row.category_key !== 'offering' || row.planned === null));
+  const weeklyPath = planner('2026-11-01', 'weekly');
+  assert.equal((await call(weeklyPath, 'PUT', { ...salaryPlan, planned: '777.00' })).status, 204);
+  const week = await (await call(planner('2026-10-26', 'weekly'))).json();
+  assert.deepEqual(week.find(row => row.category_key === 'salary' && row.entry_type === 'income'), {
+    period_start: '2026-10-26', entry_type: 'income', category_key: 'salary', category: 'Salary',
+    planned: '777.00', actual: '500.00',
+  });
+  const weekAfter = await (await call(planner('2026-11-02', 'weekly'))).json();
+  assert.ok(weekAfter.every(row => row.planned === null));
+  for (const period of ['quarterly', 'yearly']) {
+    const path = planner('2026-11-30', period);
+    assert.equal((await call(path, 'PUT', salaryPlan)).status, 400);
+    const rollup = await (await call(path)).json();
+    assert.deepEqual(rollup.filter(row => row.planned !== null),
+      novemberPlan.filter(row => row.category_key === 'salary' && row.entry_type === 'income'));
+  }
+
   const exportPath = '/finance-export';
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${exportPath}`)).status, 401);
   const exportResponse = await call(`${exportPath}?user_id=${other}`);
@@ -1398,7 +1438,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const { version, datasets } = await exportResponse.json();
   assert.equal(version, 1);
   assert.deepEqual(Object.keys(datasets).sort(), [
-    'accounts', 'balance_history', 'budgets', 'goal_allocations', 'holdings', 'savings_goals', 'transactions',
+    'accounts', 'balance_history', 'budget_category_groups', 'budget_plans', 'budgets', 'goal_allocations', 'holdings', 'savings_goals', 'transactions',
   ]);
   for (const [name, table] of Object.entries({
     accounts: 'financial_accounts', transactions: 'transactions', budgets: 'budgets',
@@ -1412,6 +1452,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(datasets.balance_history.map(row => row.id).sort(), allowedBalances.rows.map(row => row.id).sort());
   const allocations = await pg.query('SELECT goal_id, account_id, currency, amount FROM savings_goal_allocations WHERE user_id = $1 ORDER BY goal_id, account_id', [user]);
   assert.deepEqual(datasets.goal_allocations, allocations.rows);
+  assert.deepEqual(datasets.budget_plans, [
+    { period: 'weekly', period_start: '2026-10-26', currency: 'USD', entry_type: 'income', category: 'Salary', planned: '777.00' },
+    { period: 'monthly', period_start: '2026-11-01', currency: 'USD', entry_type: 'income', category: 'Salary', planned: '600.20' },
+  ]);
   assert.equal(datasets.accounts.find(row => row.id === savings).is_archived, true);
   const salary = datasets.transactions.find(row => row.id === legacy);
   assert.equal(salary.amount, '500.00');
@@ -1877,4 +1921,74 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     return [updated.currency, updated.amount];
   }), [['USD', null], ['CAD', canadianDraft.amount], [null, manualDraft.amount]]);
   assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, String(Number(countBeforeContributions) + 3));
+
+  const [cashA, cashB, outside, balancePurchase] = Array.from({ length: 4 }, () => randomUUID());
+  await pg.query(`INSERT INTO financial_accounts (id, user_id, account_type, currency, name) VALUES
+    ($1, $4, 'checking', 'USD', 'Checking'), ($2, $4, 'savings', 'USD', 'Savings'),
+    ($3, $4, 'credit_card', 'USD', 'Card')`, [cashA, cashB, outside, emptyOwner]);
+  await pg.query(`INSERT INTO financial_account_balances (account_id, balance_as_of, balance) VALUES
+    ($1, '2026-10-28', 100), ($2, '2026-10-31', 0), ($2, '2026-11-05', 30)`, [cashA, cashB]);
+  await pg.query(`INSERT INTO transactions (user_id, type, financial_account_id, destination_account_id, transaction_date, category, amount) VALUES
+    ($1, 'income', $2, NULL, '2026-10-30', 'Salary', 20),
+    ($1, 'income', $2, NULL, '2026-11-01', 'Salary', 40),
+    ($1, 'income', $2, NULL, '2026-11-06', 'Salary', 999),
+    ($1, 'income', NULL, NULL, '2026-11-01', 'Salary', 999),
+    ($1, 'transfer', $2, $3, '2026-11-02', 'Transfer', 30),
+    ($1, 'transfer', $2, $4, '2026-11-03', 'Transfer', 10)`, [emptyOwner, cashA, cashB, outside]);
+  await pg.query(`INSERT INTO transactions (id, user_id, type, financial_account_id, transaction_date, category, amount)
+    VALUES ($1, $2, 'expense', $3, '2026-11-02', 'Groceries', 15)`, [balancePurchase, emptyOwner, cashA]);
+  await pg.query(`INSERT INTO transactions (user_id, type, financial_account_id, transaction_date, category, amount, refund_of_id)
+    VALUES ($1, 'expense', $2, '2026-11-03', 'Groceries', -5, $3)`, [emptyOwner, cashA, balancePurchase]);
+  const balances = (ids, date = '2026-11-05', period = 'monthly') =>
+    `/budgets/planner/balances?date=${date}&period=${period}&currency=USD&accounts=${ids.join(',')}`;
+  const readBalances = async (...args) => {
+    const response = await call(balances(...args), 'GET', null, emptyOwner);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.equal((await call(balances([cashA]))).status, 404); // Owner scope
+  assert.equal((await call(balances([outside]), 'GET', null, emptyOwner)).status, 404);
+  assert.equal((await call(balances(['not-a-uuid']), 'GET', null, emptyOwner)).status, 400);
+  const single = await readBalances([cashA]);
+  assert.deepEqual([single.beginning_balance, single.money_in, single.money_out, single.ending_balance, single.recorded_ending],
+    ['120.00', '45.00', '55.00', '110.00', null]);
+  assert.equal((await call(`/financial-accounts/${cashA}/balances`, 'POST', {
+    balance: '111.00', balance_as_of: '2026-11-05',
+  }, emptyOwner)).status, 201);
+  const combined = await readBalances([cashA, cashB]);
+  assert.deepEqual([combined.beginning_balance, combined.money_in, combined.money_out, combined.net_change,
+    combined.ending_balance, combined.recorded_ending, combined.difference, combined.end_date, combined.period_end],
+  ['120.00', '45.00', '25.00', '20.00', '140.00', '141.00', '1.00', '2026-11-05', '2026-11-30']);
+  const weeklyBalances = await readBalances([cashA, cashB], '2026-11-03', 'weekly');
+  assert.deepEqual([weeklyBalances.start_date, weeklyBalances.beginning_balance, weeklyBalances.ending_balance], ['2026-11-02', '160.00', '140.00']);
+  for (const [period, start] of [['quarterly', '2026-10-01'], ['yearly', '2026-01-01']]) {
+    const result = await readBalances([cashA, cashB], '2026-11-05', period);
+    assert.equal(result.start_date, start);
+    assert.equal(result.beginning_balance, null);
+    assert.equal(result.ending_balance, null);
+    assert.equal(result.missing_opening, 2);
+  }
+  assert.equal((await readBalances([cashA], '2026-12-01')).end_date, null);
+  t.mock.timers.setTime(new Date('2026-12-05T12:00:00Z').getTime());
+  assert.equal((await readBalances([cashA, cashB], '2026-12-01')).beginning_balance, '1140.00');
+
+  const reportPath = '/budgets/report?start_date=2026-10-30&end_date=2026-11-05&currency=USD';
+  const classifyPath = '/budgets/report/classification';
+  assert.equal((await call(classifyPath, 'PUT', { category: 'Groceries', spending_group: 'invalid' }, emptyOwner)).status, 400);
+  assert.equal((await call(classifyPath, 'PUT', { category: ' GRoceries ', spending_group: 'needs' }, emptyOwner)).status, 204);
+  assert.equal((await call(classifyPath, 'PUT', { category: 'Groceries', spending_group: 'wants' }, other)).status, 204);
+  const activity = await (await call(reportPath, 'GET', null, emptyOwner)).json();
+  assert.deepEqual(activity, [
+    { month: '2026-10', type: 'income', category_key: 'salary', category: 'Salary', amount: '20.00', spending_group: null },
+    { month: '2026-11', type: 'expense', category_key: 'groceries', category: 'Groceries', amount: '10.00', spending_group: 'needs' },
+    { month: '2026-11', type: 'income', category_key: 'salary', category: 'Salary', amount: '1039.00', spending_group: null },
+  ]);
+  const expensePath = '/transactions?view=page&category_key=GROCERIES&type=expense&currency=USD&start_date=2026-10-30&end_date=2026-11-05';
+  const detail = await (await call(expensePath, 'GET', null, emptyOwner)).json();
+  assert.equal(detail.total, 2);
+  assert.deepEqual(detail.rows.map(row => row.amount), ['-5.00', '15.00']);
+  const classificationExport = await (await call(exportPath, 'GET', null, emptyOwner)).json();
+  assert.deepEqual(classificationExport.datasets.budget_category_groups, [{ category_key: 'groceries', spending_group: 'needs' }]);
+  assert.equal((await call(classifyPath, 'PUT', { category: 'groceries', spending_group: null }, emptyOwner)).status, 204);
+  assert.equal((await (await call(reportPath, 'GET', null, emptyOwner)).json())[1].spending_group, null);
 });
