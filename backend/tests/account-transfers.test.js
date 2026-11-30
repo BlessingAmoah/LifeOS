@@ -1586,9 +1586,16 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const storedGrant = (await pg.query('SELECT refresh_credential FROM gmail_receipt_connections WHERE user_id = $1', [user])).rows[0];
   assert.notEqual(storedGrant.refresh_credential, 'test-refresh');
   await pg.query('UPDATE gmail_receipt_connections SET connected_at = $1 WHERE user_id = $2', [new Date(cutover), user]);
-  const syncReceipts = () => action(primaryId, 'sync').then(response => response.json());
-  assert.deepEqual(await syncReceipts(), { created: 1, skipped: 3, more: false });
-  assert.deepEqual(await syncReceipts(), { created: 0, skipped: 1, more: false });
+  const syncReceipts = (id = primaryId, owner = user) => action(id, 'sync', owner).then(response => response.json());
+  const { skipReasons, ...firstSync } = await syncReceipts();
+  assert.deepEqual(firstSync, { created: 1, skipped: 3, more: false });
+  assert.deepEqual(skipReasons, { duplicate: 0, unreadable: 1, missingAmount: 0, outsideSearch: 2 });
+  const checkSync = async (result, expected) => {
+    const { skipReasons: reasons, ...summary } = await result;
+    assert.deepEqual(summary, expected);
+    if (expected.skipped) assert.equal(Object.values(reasons).reduce((total, count) => total + count, 0), expected.skipped);
+  };
+  await checkSync(syncReceipts(), { created: 0, skipped: 1, more: false });
   assert.equal(messageReads, 5);
   const [gmailDraft] = await (await call(receipts)).json();
   assert.deepEqual([gmailDraft.merchant, gmailDraft.amount, gmailDraft.currency, gmailDraft.receipt_date],
@@ -1602,7 +1609,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await action(primaryId, 'resume')).status, 204);
   assert.equal((await call(receipts, 'POST', { text: 'Merchant: Manual fallback' })).status, 201);
   assert.equal((await call(`${gmailPath}/delete-drafts`, 'POST')).status, 204);
-  assert.deepEqual(await syncReceipts(), { created: 0, skipped: 1, more: false });
+  await checkSync(syncReceipts(), { created: 0, skipped: 1, more: false });
   assert.deepEqual((await (await call(receipts)).json()).map(draft => draft.merchant), ['Manual fallback']);
   hasLabel = false;
   googleMailbox = 'secondary@example.test';
@@ -1633,7 +1640,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await finish((await connectGmail()).searchParams.get('state'))).status, 204);
   const third = (await listGmail()).connections.find(item => item.mailbox === googleMailbox);
   await prepareDiscovery(third.id);
-  assert.deepEqual(await (await action(third.id, 'sync')).json(), { created: 0, skipped: 6, more: false });
+  await checkSync(syncReceipts(third.id), { created: 0, skipped: 6, more: false });
   assert.equal((await action(primaryId, 'disconnect')).status, 204);
   assert.equal(revocations, 1);
   assert.equal((await action(primaryId, 'sync')).status, 404);
@@ -1642,7 +1649,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await finish((await connectGmail(other)).searchParams.get('state'), other)).status, 204);
   const [{ id: otherMailboxId }] = (await listGmail(other)).connections;
   await prepareDiscovery(otherMailboxId);
-  assert.deepEqual(await (await action(otherMailboxId, 'sync', other)).json(), { created: 2, skipped: 4, more: false });
+  await checkSync(syncReceipts(otherMailboxId, other), { created: 2, skipped: 4, more: false });
   assert.ok((await (await call(receipts, 'GET', null, other)).json()).every(draft => draft.gmail_mailbox === 'other@example.test'));
   assert.equal((await action(third.id, 'disable-discovery')).status, 204);
   assert.equal((await action(otherMailboxId, 'disable-discovery', other)).status, 204);
@@ -1659,7 +1666,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const updatedConnections = (await listGmail()).connections;
   assert.equal(updatedConnections.length, 2);
   assert.ok(updatedConnections.some(item => item.id === secondary.id && item.autoDiscovery && item.fullHistory));
-  assert.deepEqual(await (await action(secondary.id, 'sync')).json(), { created: 0, skipped: 1, more: true });
+  await checkSync(syncReceipts(secondary.id), { created: 0, skipped: 1, more: true });
   assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, true);
   await pg.query('UPDATE gmail_receipt_connections SET next_sync_at = clock_timestamp() WHERE id = $1', [secondary.id]);
   await runScheduledGmailReceiptSync();

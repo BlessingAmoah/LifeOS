@@ -217,21 +217,21 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
     if (!active.rowCount) throw new SyncConflict('The Gmail connection changed while syncing. No drafts were saved.');
 
     let created = 0;
-    let skipped = 0;
+    const skipReasons = { duplicate: 0, unreadable: 0, missingAmount: 0, outsideSearch: 0 };
     for (const { source, message } of batch) {
-      if (!message) { skipped++; continue; }
+      if (!message) { skipReasons.outsideSearch++; continue; }
       const labels = message.labelIds ?? [];
       const labeled = current.label_id !== null && labels.includes(current.label_id);
       const received = Number(message.internalDate);
       const subject = message.payload?.headers?.find(header => header.name.toLowerCase() === 'subject')?.value ?? '';
       const inHistory = historicalIds.has(source.id) && received < scanBefore * 1000
         && (scanAfter === null || received >= scanAfter * 1000);
-      if (!source.explicit && historicalIds.has(source.id) && !inHistory) { skipped++; continue; }
+      if (!source.explicit && historicalIds.has(source.id) && !inHistory) { skipReasons.outsideSearch++; continue; }
       const discovered = (inHistory || (discoveryCutoff !== null && received > discoveryCutoff))
         && !labels.some(label => excludedLabels.has(label)) && receiptSubject.test(subject);
       const blocked = labels.includes('SPAM') || labels.includes('TRASH');
       if (source.explicit && (blocked || (!labeled && !discovered))) {
-        skipped++;
+        skipReasons.outsideSearch++;
         continue;
       }
       const text = discovered || received > current.connected_at.getTime() ? plainText(message.payload) : null;
@@ -243,13 +243,19 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
         SET discovery_only = EXCLUDED.discovery_only, history_checked = processed.history_checked OR EXCLUDED.history_checked
         WHERE (processed.discovery_only AND NOT EXCLUDED.discovery_only)
           OR (NOT processed.history_checked AND EXCLUDED.history_checked)`, [userId, source.hash, rejected, inHistory]);
-      if (!result.rowCount || !values || rejected) { skipped++; continue; }
+      if (blocked || (!labeled && !discovered) || (!discovered && !(received > current.connected_at.getTime()))) {
+        skipReasons.outsideSearch++;
+        continue;
+      }
+      if (!values) { skipReasons.unreadable++; continue; }
+      if (rejected) { skipReasons.missingAmount++; continue; }
+      if (!result.rowCount) { skipReasons.duplicate++; continue; }
       const fingerprint = await client.query(`INSERT INTO gmail_receipt_fingerprints (user_id, fingerprint)
         VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, values[1]]);
-      if (!fingerprint.rowCount) { skipped++; continue; }
+      if (!fingerprint.rowCount) { skipReasons.duplicate++; continue; }
       const draft = await client.query(insertReceiptDraft, values);
       if (draft.rowCount) created++;
-      else skipped++;
+      else skipReasons.duplicate++;
     }
     if (history) {
       await client.query(`UPDATE gmail_receipt_connections SET
@@ -260,7 +266,9 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
         WHERE user_id = $1 AND id = $2`, [userId, connectionId, history.nextPageToken ?? null, scanBefore]);
     }
     await client.query('COMMIT');
-    return { created, skipped, more: !!history?.nextPageToken || pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
+    const skipped = Object.values(skipReasons).reduce((total, count) => total + count, 0);
+    return { created, skipped, ...(skipped ? { skipReasons } : {}),
+      more: !!history?.nextPageToken || pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

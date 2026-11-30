@@ -113,6 +113,15 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     onSuccess: async () => { setText(''); await client.invalidateQueries({ queryKey: key }); },
   });
   const active = drafts.data?.find(draft => draft.id === id);
+  const needsReview = drafts.data?.filter(draft => !draft.transaction_id) ?? [];
+  const linked = drafts.data?.filter(draft => draft.transaction_id) ?? [];
+  const rows = (items: Draft[]) => <ul className="finance-sources">{items.map(draft => <li key={draft.id} className="finance-source-row">
+    <div><strong>{draft.merchant || 'Unknown merchant'}</strong>
+      <p>{draft.currency && draft.amount ? financeMoney(draft.currency, draft.amount) : 'Amount not confirmed'}
+        {' · '}{draft.receipt_date || 'Unknown date'}{draft.gmail_source && ' · Gmail'}</p></div>
+    <button type="button" className="btn-secondary" aria-label={`${draft.transaction_id ? 'View' : 'Review'} receipt: ${draft.merchant || 'Unknown merchant'}`}
+      onClick={() => setId(draft.id)}>{draft.transaction_id ? 'View' : 'Review'}</button>
+  </li>)}</ul>;
   return <section className="finance-panel" aria-labelledby="receipt-drafts-title">
     <div className="finance-panel-heading">
       <h2 id="receipt-drafts-title">Receipt drafts</h2>
@@ -120,6 +129,14 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     </div>
     {active ? <DraftReview key={active.id} draft={active} onBack={() => setId(null)} /> : <>
       <GmailReceiptConnections connectionResult={connectionResult} connectionError={connectionError} />
+      <section className="finance-receipt-queue" aria-labelledby="receipt-review-queue">
+        <h3 id="receipt-review-queue">Needs review{drafts.data && ` (${needsReview.length})`}</h3>
+        {drafts.isPending ? <p role="status">Loading receipt drafts...</p> :
+         drafts.isError && !drafts.data ? <ErrorMessage message={financeErrorMessage(drafts.error)} onRetry={() => void drafts.refetch()} /> :
+         needsReview.length ? rows(needsReview) : <p>No receipts need review yet.</p>}
+        {drafts.isError && drafts.data && <ErrorMessage message="Could not refresh drafts. Showing the last loaded results." onRetry={() => void drafts.refetch()} />}
+        {!!linked.length && <details><summary>Linked receipts ({linked.length})</summary>{rows(linked)}</details>}
+      </section>
       <details>
       <summary>Paste manually</summary>
       <form onSubmit={event => { event.preventDefault(); create.mutate(); }}>
@@ -133,15 +150,6 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       {create.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(create.error)} /></div>}
       {create.isSuccess && <p role="status">Receipt draft saved for review.</p>}
       </details>
-      {drafts.isPending ? <p role="status">Loading receipt drafts...</p> :
-       drafts.isError ? <ErrorMessage message={financeErrorMessage(drafts.error)} onRetry={() => void drafts.refetch()} /> :
-       drafts.data.length ? <ul className="finance-sources">{drafts.data.map(draft => <li key={draft.id} className="finance-source-row">
-         <div><strong>{draft.merchant || 'Unknown merchant'}</strong>
-           <p>{draft.currency && draft.amount ? `${financeMoney(draft.currency, draft.amount)} · ` : ''}
-             {draft.receipt_date || 'Unknown date'} · {draft.transaction_id ? 'Linked' : 'Needs review'}
-             {draft.gmail_source && ' · Gmail'}</p></div>
-         <button type="button" className="btn-secondary" onClick={() => setId(draft.id)}>Review draft</button>
-       </li>)}</ul> : <p>No receipt drafts yet.</p>}
     </>}
   </section>;
 }

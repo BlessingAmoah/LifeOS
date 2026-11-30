@@ -310,6 +310,12 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.doesNotMatch(discoveryEnabled, /first@example\.test|second@example\.test|Enable automatic discovery/);
   assert.match(discoveryEnabled, /Checking older Gmail receipts in the background/);
   assert.equal((discoveryEnabled.match(/>Sync now<\/button>/g) ?? []).length, 1);
+  client.setQueryData(['finance-receipt-drafts', undefined], [
+    { id: 'linked', merchant: 'Already linked', amount: '12.00', currency: 'USD', receipt_date: '2024-02-01', transaction_id: 'transaction' },
+    { id: 'review', merchant: 'New receipt', amount: '20.00', currency: 'USD', receipt_date: '2024-02-02', gmail_source: true, transaction_id: null },
+  ]);
+  const queue = render('/dashboard/finance?gmail=error');
+  assert.match(queue, /Needs review \(1\)[\s\S]*aria-label="Review receipt: New receipt"[\s\S]*<details><summary>Linked receipts \(1\)<\/summary>[\s\S]*Already linked/);
 
   client.setQueryData(dashboardKey, {
     ...dashboard, period: { start_date: '2023-10-01', end_date: '2023-10-31' },

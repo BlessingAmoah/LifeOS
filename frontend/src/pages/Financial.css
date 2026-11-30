@@ -223,6 +223,19 @@
   list-style: none;
 }
 
+.finance-receipt-queue {
+  margin-block: 1.25rem;
+}
+
+.finance-receipt-queue .finance-source-row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.finance-receipt-queue .finance-source-row p {
+  margin: 0.25rem 0 0;
+}
+
 .statement-fields {
   border: 0;
   margin: 0;

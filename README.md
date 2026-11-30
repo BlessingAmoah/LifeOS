@@ -40,7 +40,10 @@ account. A mailbox can be linked to one LifeOS account at a time; choosing
 it again refreshes its authorization without creating a duplicate connection.
 **Manage Gmail** shows the mailbox addresses and individual controls; the main
 receipt queue doesn't display them. One **Sync now** checks all unpaused
-mailboxes with discovery or a receipt label. For new connections, confirming
+mailboxes with discovery or a receipt label and explains skipped messages by
+category. Drafts that need review appear first and update automatically while
+the panel is visible; linked receipts are grouped separately.
+For new connections, confirming
 the Gmail disclosure enables scheduled discovery by default. For older
 connections, choose **Add Gmail account** in Manage Gmail and select the same
 address to authorize the broader scan without creating a duplicate connection.

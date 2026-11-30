@@ -8,7 +8,15 @@ import ErrorMessage from './ErrorMessage';
 type Mailbox = { id: string; mailbox: string; paused: boolean; autoDiscovery: boolean; hasReceiptLabel: boolean;
   fullHistory: boolean; backfilling: boolean };
 type Status = { available: boolean; connections?: Mailbox[] };
-type SyncResult = { created: number; skipped: number; more: boolean; capped?: boolean };
+const skipLabels = {
+  duplicate: 'Already seen',
+  unreadable: 'No supported plain-text body',
+  missingAmount: 'No recognizable amount',
+  outsideSearch: 'Unavailable or outside the search criteria',
+};
+type SkipReason = keyof typeof skipLabels;
+const skipReasonKeys = ['duplicate', 'unreadable', 'missingAmount', 'outsideSearch'] as const satisfies readonly SkipReason[];
+type SyncResult = { created: number; skipped: number; more: boolean; capped?: boolean; skipReasons?: Record<SkipReason, number> };
 type Operation =
   | { action: 'connect' | 'delete-drafts' }
   | { action: 'pause' | 'resume' | 'disconnect'; mailbox: Mailbox }
@@ -39,7 +47,8 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
         sessionStorage.setItem('lifeos-gmail-state', state);
         window.location.assign(url.toString());
       } else if (action === 'sync') {
-        const summary = { created: 0, skipped: 0, failed: 0, more: false, capped: false };
+        const summary = { created: 0, skipped: 0, failed: 0, more: false, capped: false,
+          skipReasons: { duplicate: 0, unreadable: 0, missingAmount: 0, outsideSearch: 0 } };
         for (const id of request.ids) {
           try {
             const { data } = await api.post<SyncResult>(`${path}/${id}/sync`);
@@ -47,6 +56,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
             summary.skipped += data.skipped;
             summary.more ||= data.more;
             summary.capped ||= !!data.capped;
+            for (const reason of skipReasonKeys) summary.skipReasons[reason] += data.skipReasons?.[reason] ?? 0;
           } catch (error) {
             if (request.ids.length === 1) throw error;
             summary.failed++;
@@ -69,8 +79,10 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   useEffect(() => {
     if (!backgroundActive) return;
     const timer = window.setInterval(() => {
-      void client.invalidateQueries({ queryKey: ['finance-receipt-drafts', userId] });
-    }, 60_000);
+      if (document.visibilityState === 'visible') {
+        void client.invalidateQueries({ queryKey: ['finance-receipt-drafts', userId], exact: true });
+      }
+    }, 20_000);
     return () => window.clearInterval(timer);
   }, [backgroundActive, client, userId]);
   if (status.isError) return <ErrorMessage message="Could not load Gmail connection status." onRetry={() => void status.refetch()} />;
@@ -78,6 +90,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   const mailboxes = status.data.connections ?? [];
   const ready = mailboxes.filter(mailbox => !mailbox.paused && (mailbox.autoDiscovery || mailbox.hasReceiptLabel));
   const busy = operation.isPending || connectionResult === 'finish';
+  const syncSummary = operation.data;
   return <section aria-label="Gmail receipt connections">
     {connectionResult === 'error' && <p role="alert">{connectionError || 'Gmail was not connected. Start a new connection to try again.'}</p>}
     {connectionResult === 'finish' && <p role="status">Connecting Gmail...</p>}
@@ -93,7 +106,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
         </button>
       </> : <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'connect' })}>Connect Gmail</button>}
     </div>
-    {mailboxes.some(mailbox => mailbox.backfilling && !mailbox.paused) && <p role="status">Checking older Gmail receipts in the background.</p>}
+    {mailboxes.some(mailbox => mailbox.backfilling && !mailbox.paused) && <p role="status">Checking older Gmail receipts in the background. New drafts appear here automatically.</p>}
     {managing && <>
       <ul className="finance-sources">{mailboxes.map(mailbox => (
       <li key={mailbox.id} className="finance-source-row">
@@ -119,9 +132,16 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
       <button type="button" className="btn-secondary" disabled={busy}
         onClick={() => setConfirm({ action: 'delete-drafts' })}>Delete Gmail drafts</button>
     </details>}
-    {operation.data && <p role="status">{operation.data.created} drafts created; {operation.data.skipped} skipped.
-      {operation.data.more && ' More receipts are queued for a later sync.'}
-      {operation.data.capped && ' The optional receipt label search reached its limit.'}</p>}
+    {syncSummary && <div>
+      <p role="status">{syncSummary.created ? `Drafts added: ${syncSummary.created}.` : 'No new drafts in this check.'}
+        {syncSummary.more && ' More email candidates are waiting to be checked.'}
+        {syncSummary.capped && ' The optional receipt label search reached its limit.'}</p>
+      {syncSummary.skipped > 0 && <details>
+        <summary>Why emails were skipped ({syncSummary.skipped})</summary>
+        <ul>{skipReasonKeys.filter(reason => syncSummary.skipReasons[reason] > 0).map(reason =>
+          <li key={reason}>{skipLabels[reason]}: {syncSummary.skipReasons[reason]}</li>)}</ul>
+      </details>}
+    </div>}
     {!!operation.data?.failed && <p role="alert">{operation.data.failed} Gmail accounts could not sync. Try again or reconnect in Manage Gmail.</p>}
     {operation.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(operation.error)} /></div>}
     {confirm && <div className="finance-actions">
