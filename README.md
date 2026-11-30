@@ -23,7 +23,7 @@ A private, cloud-hosted personal dashboard designed to help individuals intentio
 
 ### Manual receipt drafts (pilot)
 
-In **Finance → Transactions → Receipt drafts**, paste one receipt or bill as
+In **Finance → Activity → Receipt drafts**, paste one receipt or bill as
 plain text and review the draft. The pilot recognizes one line each for
 `Merchant:`, `Amount:` (decimal), `Currency:` (supported code), and `Date:`
 (`YYYY-MM-DD`). Unrecognized or conflicting fields stay blank. Correct the
@@ -151,6 +151,8 @@ pages based on the stewardship design: Rule of Life, scripture anchors,
 intercession, work reflections, learning themes, book archive, relational
 reflections, and character notes. They link to the relevant quarterly audit and
 grace log without daily tracking, streaks, or reading progress bars.
+Choose a section to open its editor. Switching sections keeps unsaved edits
+on the page, and **Save reflections** saves the edits for that pillar together.
 
 Reflections are saved per user and pillar through
 `/api/stewardship/growth/:pillar`. Apply migration
@@ -158,6 +160,11 @@ Reflections are saved per user and pillar through
 an empty table and does not alter existing user records or seed data.
 
 ### Finance reporting
+
+Finance groups its views under **Overview**, **Activity**, and **Planning**.
+Open **Activity** for transactions, receipt drafts, cash flow, and the summary.
+Switching between transaction views and receipt drafts keeps transaction filters
+for the current visit.
 
 The Finance dashboard explicitly requests and labels the current UTC calendar
 month. An open page switches months at the boundary, and checks again when a
@@ -254,12 +261,12 @@ original day when available and the last day in shorter months. Change the
 next date or turn off the reminder in the account editor. No money moves,
 transactions are posted, or balances are updated by the schedule.
 
-The main Dashboard lists payment reminders and incomplete immigration deadlines
-due today through seven days from today (UTC), ordered by due date. Finance
-Overview uses the same window and also keeps past payment and contribution dates
-available for verification. The Dashboard shows each title, source, and date
-without payment amounts or case details.
-Follow an item to Finance or Immigration to manage it.
+The main Dashboard puts quick actions and **Due soon** above the pillar cards.
+Due soon shows the next three payment reminders and incomplete immigration
+deadlines due within seven days (UTC), with a title and a short due-date label.
+Expand **more** to see additional items, or follow an item to manage it.
+Finance Overview also keeps past payment and contribution dates available for
+verification.
 
 Institution and account type are independent: one bank or app can have separate
 checking, savings, credit-card, and investment entries, each with its own history.
@@ -1003,6 +1010,8 @@ npm run migrate
 - `DELETE /api/journals/:id` - Delete journal entry
 
 ### Habits
+The **Today** view shows daily habits ready to check in, with completed and other habits in separate groups. Use **All habits** or **Calendar** to review or correct a check-in.
+
 - `GET /api/habits` - List habits (with identity filter)
 - `GET /api/habits/:id` - Get habit with logs
 - `POST /api/habits` - Create habit
@@ -1026,9 +1035,11 @@ npm run migrate
 - `DELETE /api/reviews/:id` - Delete review
 
 ### Health
+Use **Today** to log or edit your check-in for your local date. Nutrition, vitals, and mood are optional. **History** lets you add or edit a past log; trends, goals, and weekly summaries remain available.
+
 - `GET /api/health` - List health logs
 - `GET /api/health/:id` - Get health log
-- `POST /api/health` - Create health log
+- `POST /api/health` - Create or replace a health log by date; pass `create_only: true` to return `409` rather than replace an existing log
 - `PUT /api/health/:id` - Update health log
 - `DELETE /api/health/:id` - Delete health log
 - `GET /api/health/goals` - List health goals
@@ -1037,13 +1048,24 @@ npm run migrate
 - `DELETE /api/health/goals/:id` - Delete health goal
 
 ### Documents
+Use **Search this folder** to find files, text documents, or subfolders by name. **Document type** filters uploaded files and text documents while leaving folders navigable. Open an uploaded file for a temporary preview or download link; PDF, text, and common images can preview in a separate tab. Upload progress and errors appear on the page.
+
 - `GET /api/documents` - List documents (with folder filter)
 - `GET /api/documents/:id` - Get document
+- `GET /api/documents/:id/access` - Get a temporary read-only link for an uploaded file you own
 - `POST /api/documents` - Upload document (multipart/form-data)
 - `DELETE /api/documents/:id` - Delete document
 - `GET /api/folders` - List folders
 - `POST /api/folders` - Create folder
 - `DELETE /api/folders/:id` - Delete folder
+
+**Immigration** opens on **Deadlines**, with overdue items flagged separately, upcoming dates ordered soonest first, and completed items collapsed. Use **Document Checklist** to track requirements and **Uploaded Files** to manage attachments.
+
+**Quarterly Audit** opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving, **Mark pillar complete** to record completion, and **Saved next steps** to review commitments across pillars. A pillar-specific audit links back to that pillar.
+
+**Grace Log** starts a short reflection from **New entry**, with testimony optional. Filter by pillar, search the entries, or expand a recent entry to read it. Links from Christian Life and Personal Growth preselect the pillar.
+
+**Core Identity** shows your statement and values first, with individual save controls for each section. **Profile** groups settings under Personal details, Security, and Privacy & data. **Health Trends** and **Weekly Summary** cover the last seven calendar days; blanks are not counted as zero.
 
 ### Financial
 - `GET /api/transactions` - List transactions

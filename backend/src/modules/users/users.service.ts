@@ -220,10 +220,10 @@ export class UsersService {
         timezone,
         phone_numbers,
         identity_statement,
-        life_pillars,
-        personal_rules,
-        strengths,
-        growth_areas,
+        life_pillars == null ? null : JSON.stringify(life_pillars),
+        personal_rules == null ? null : JSON.stringify(personal_rules),
+        strengths == null ? null : JSON.stringify(strengths),
+        growth_areas == null ? null : JSON.stringify(growth_areas),
         vision_short_term,
         vision_current_focus_theme,
         vision_top_priorities,
@@ -233,7 +233,7 @@ export class UsersService {
         vision_lifestyle,
         vision_financial,
         vision_spiritual,
-        core_values,
+        core_values == null ? null : JSON.stringify(core_values),
         userId,
       ]
     );

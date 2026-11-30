@@ -1,197 +1,193 @@
-import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useRef, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
-import { useCurrentQuarter } from '../hooks/useQuarterly';
 import './EvidenceOfGrace.css';
 
-const PILLARS = [
-  { value: 'identity', label: 'Identity', icon: '🧭' },
-  { value: 'employment', label: 'Employment', icon: '💼' },
-  { value: 'finance', label: 'Finance', icon: '💰' },
-  { value: 'immigration', label: 'Immigration', icon: '🛂' },
-  { value: 'health', label: 'Health', icon: '🧠' },
-  { value: 'christian_life', label: 'Christian Life', icon: '✝️' },
-  { value: 'personal_growth', label: 'Personal Growth', icon: '📚' },
-];
+const pillars = [
+  { value: 'christian_life', label: 'Christian Life' },
+  { value: 'personal_growth', label: 'Personal Growth' },
+  { value: 'identity', label: 'Identity' },
+  { value: 'employment', label: 'Employment' },
+  { value: 'finance', label: 'Finance' },
+  { value: 'immigration', label: 'Immigration' },
+  { value: 'health', label: 'Health' },
+] as const;
+type Pillar = typeof pillars[number]['value'];
+type EntryDraft = { pillar: string; title: string; description: string; testimony: string };
+type Entry = Omit<EntryDraft, 'pillar' | 'testimony'> & {
+  id: string;
+  pillar: Pillar;
+  testimony: string | null;
+  quarter: string;
+  year: number;
+  created_at: string;
+};
 
-const EvidenceOfGrace = () => {
-  const [searchParams] = useSearchParams();
-  const selectedPillar = PILLARS.find(pillar => pillar.value === searchParams.get('pillar'))?.value || '';
+const endpoint = '/stewardship/evidence-of-grace';
+const entryKey = (pillar: string) => ['evidence-of-grace', pillar];
+const emptyDraft = (pillar: string): EntryDraft => ({ pillar, title: '', description: '', testimony: '' });
+const pillarOptions = pillars.map(({ value, label }) => <option key={value} value={value}>{label}</option>);
+const entryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+function EvidenceOfGrace() {
+  const [params, setParams] = useSearchParams();
+  const selectedPillar = pillars.find(pillar => pillar.value === params.get('pillar'))?.value ?? '';
   const queryClient = useQueryClient();
-  const { data: quarterInfo } = useCurrentQuarter();
-  const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({
-    pillar: selectedPillar,
-    title: '',
-    description: '',
-    testimony: '',
-  });
+  const newEntry = useRef<HTMLButtonElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<EntryDraft | null>(null);
+  const [search, setSearch] = useState('');
+  const [validation, setValidation] = useState('');
+  const [notice, setNotice] = useState('');
 
-  const { data: evidence, isLoading, error } = useQuery({
-    queryKey: ['evidence-of-grace', selectedPillar],
-    queryFn: () => api.get('/stewardship/evidence-of-grace', {
-      params: selectedPillar ? { pillar: selectedPillar } : {},
-    }).then(res => res.data),
+  const selectPillar = (pillar: string) => {
+    const next = new URLSearchParams(params);
+    if (pillar) next.set('pillar', pillar);
+    else next.delete('pillar');
+    setParams(next);
+  };
+  const { data: entries, isLoading, error, refetch } = useQuery({
+    queryKey: entryKey(selectedPillar),
+    queryFn: () => api.get<Entry[]>(endpoint, { params: selectedPillar ? { pillar: selectedPillar } : {} })
+      .then(response => response.data),
   });
-
-  const createMutation = useMutation({
-    mutationFn: (data: any) => api.post('/stewardship/evidence-of-grace', data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['evidence-of-grace'] });
-      setShowForm(false);
-      setFormData({ pillar: selectedPillar, title: '', description: '', testimony: '' });
+  const create = useMutation({
+    mutationFn: (entry: EntryDraft) => api.post<Entry>(endpoint, entry).then(response => response.data),
+    onSuccess: saved => {
+      for (const pillar of ['', saved.pillar]) {
+        queryClient.setQueryData<Entry[]>(entryKey(pillar), previous =>
+          previous ? [saved, ...previous.filter(entry => entry.id !== saved.id)] : previous);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['evidence-of-grace'] });
+      if (selectedPillar && selectedPillar !== saved.pillar) selectPillar(saved.pillar);
+      setSearch('');
+      setNotice('Entry saved.');
+      closeEditor();
     },
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.pillar || !formData.title || !formData.description) {
-      alert('Please fill in all required fields');
+  function closeEditor() {
+    setDraft(null);
+    newEntry.current?.focus();
+  }
+  const openEditor = () => {
+    setNotice('');
+    setValidation('');
+    create.reset();
+    setDraft(emptyDraft(selectedPillar));
+  };
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!draft || create.isPending) return;
+    const title = draft.title.trim();
+    const description = draft.description.trim();
+    if (!title || !description) {
+      setValidation('Enter a title and a short reflection.');
       return;
     }
-
-    createMutation.mutate({
-      ...formData,
-      quarter: quarterInfo?.quarter,
-      year: quarterInfo?.year,
-    });
+    setValidation('');
+    create.mutate({ pillar: draft.pillar, title, description, testimony: draft.testimony.trim() });
   };
-
-  if (isLoading) {
-    return <LoadingSpinner message="Loading Evidence of Grace..." size="large" />;
-  }
-
-  if (error) {
-    return (
-      <ErrorMessage
-        message={error instanceof Error ? error.message : 'Failed to load Evidence of Grace'}
-        onRetry={() => queryClient.invalidateQueries({ queryKey: ['evidence-of-grace'] })}
-      />
-    );
-  }
+  const keyword = search.trim().toLowerCase();
+  const returnTo = selectedPillar === 'christian_life' ? { path: '/dashboard/christian-life', label: 'Christian Life' }
+    : selectedPillar === 'personal_growth' ? { path: '/dashboard/personal', label: 'Personal Growth' }
+    : { path: '/dashboard', label: 'Dashboard' };
+  const visible = (entries ?? []).filter(entry =>
+    [entry.title, entry.description, entry.testimony].some(value => value?.toLowerCase().includes(keyword)));
 
   return (
     <div className="evidence-of-grace-page">
-      <div className="page-header">
-        <h1>Evidence of Grace</h1>
-        <p className="page-subtitle">
-          "For I am about to do something new. See, I have already begun! Do you not see it? 
-          I will make a pathway through the wilderness. I will create rivers in the dry wasteland." 
-          — Isaiah 43:19
-        </p>
-        <button className="add-evidence-btn" onClick={() => setShowForm(!showForm)}>
-          {showForm ? 'Cancel' : '+ Add Evidence of Grace'}
-        </button>
-      </div>
-
-      {showForm && (
-        <div className="evidence-form-container">
-          <form className="evidence-form" onSubmit={handleSubmit}>
-            <h2>Record Evidence of Grace</h2>
-            
-            <div className="form-group">
-              <label htmlFor="pillar">Pillar *</label>
-              <select
-                id="pillar"
-                value={formData.pillar}
-                onChange={(e) => setFormData({ ...formData, pillar: e.target.value })}
-                required
-              >
-                <option value="">Select a pillar</option>
-                {PILLARS.map((pillar) => (
-                  <option key={pillar.value} value={pillar.value}>
-                    {pillar.icon} {pillar.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="title">Title *</label>
-              <input
-                type="text"
-                id="title"
-                value={formData.title}
-                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                placeholder="Brief title for this evidence"
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="description">Description *</label>
-              <textarea
-                id="description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Describe what happened - the evidence of God's grace in this situation"
-                rows={4}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="testimony">Testimony (Optional)</label>
-              <textarea
-                id="testimony"
-                value={formData.testimony}
-                onChange={(e) => setFormData({ ...formData, testimony: e.target.value })}
-                placeholder="Your personal testimony or reflection on this evidence of grace"
-                rows={4}
-              />
-            </div>
-
-            <div className="form-actions">
-              <button type="submit" className="submit-btn" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Saving...' : 'Save Evidence of Grace'}
-              </button>
-            </div>
-          </form>
+      <header className="grace-header">
+        <div>
+          <Link to={returnTo.path}>Back to {returnTo.label}</Link>
+          <h1>Grace Log</h1>
+          <p>Record moments of grace and return to them when you need encouragement.</p>
         </div>
+        <button ref={newEntry} type="button" className="btn-primary" aria-expanded={!!draft}
+          onClick={() => { if (draft) titleField.current?.focus(); else openEditor(); }}>New entry</button>
+      </header>
+      <aside className="grace-scripture" aria-label="Scripture anchor">
+        <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
+        <strong>Isaiah 43:19 (WEB)</strong>
+      </aside>
+      <p role="status">{notice}</p>
+
+      {draft && (
+        <form className="grace-panel grace-form" onSubmit={submit} aria-labelledby="grace-editor-title">
+          <h2 id="grace-editor-title">New grace entry</h2>
+          <fieldset disabled={create.isPending}>
+            <label htmlFor="grace-title">Title</label>
+            <input ref={titleField} id="grace-title" required autoFocus value={draft.title} placeholder="Give this moment a short title"
+              onChange={event => setDraft({ ...draft, title: event.target.value })} />
+            <label htmlFor="grace-pillar">Pillar</label>
+            <select id="grace-pillar" required value={draft.pillar} onChange={event => setDraft({ ...draft, pillar: event.target.value })}>
+              <option value="">Choose a pillar</option>{pillarOptions}
+            </select>
+            <label htmlFor="grace-reflection">Short reflection</label>
+            <textarea id="grace-reflection" rows={3} required value={draft.description} placeholder="What happened, and where did you notice grace?"
+              onChange={event => setDraft({ ...draft, description: event.target.value })} />
+            <details>
+              <summary>Add testimony (optional)</summary>
+              <label htmlFor="grace-testimony">Testimony</label>
+              <textarea id="grace-testimony" rows={3} value={draft.testimony}
+                onChange={event => setDraft({ ...draft, testimony: event.target.value })} />
+            </details>
+          </fieldset>
+          {validation && <ErrorMessage message={validation} />}
+          {create.isError && <ErrorMessage message="Could not save your entry. Your reflection is still here; try again." />}
+          <div className="grace-actions">
+            <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Save entry'}</button>
+            <button type="button" className="btn-secondary" disabled={create.isPending} onClick={closeEditor}>Cancel</button>
+          </div>
+        </form>
       )}
 
-      {evidence && evidence.length > 0 ? (
-        <div className="evidence-list">
-          {evidence.map((item: any) => {
-            const pillar = PILLARS.find(p => p.value === item.pillar);
-            return (
-              <div key={item.id} className="evidence-card">
-                <div className="evidence-header">
-                  <span className="evidence-pillar-badge">
-                    {pillar?.icon} {pillar?.label}
-                  </span>
-                  <span className="evidence-quarter">
-                    {item.quarter} {item.year}
-                  </span>
-                </div>
-                <h3 className="evidence-title">{item.title}</h3>
-                <p className="evidence-description">{item.description}</p>
-                {item.testimony && (
-                  <div className="evidence-testimony">
-                    <strong>Testimony:</strong>
-                    <p>{item.testimony}</p>
-                  </div>
-                )}
-                <div className="evidence-date">
-                  {new Date(item.created_at).toLocaleDateString()}
-                </div>
-              </div>
-            );
-          })}
+      <section aria-labelledby="grace-entries-title">
+        <h2 id="grace-entries-title">Recent entries</h2>
+        <div className="grace-filters">
+          <label htmlFor="grace-filter">Filter by pillar
+            <select id="grace-filter" value={selectedPillar} disabled={create.isPending} onChange={event => selectPillar(event.target.value)}>
+              <option value="">All pillars</option>{pillarOptions}
+            </select>
+          </label>
+          <label htmlFor="grace-search">Search entries
+            <input id="grace-search" type="search" value={search} onChange={event => setSearch(event.target.value)}
+              placeholder="Search title, reflection, or testimony" />
+          </label>
+          {search && <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>}
         </div>
-      ) : (
-        <EmptyState
-          icon="✨"
-          title="No Evidence of Grace yet"
-          message="Start recording moments of divine intervention and grace in your life"
-        />
-      )}
+        {isLoading ? <LoadingSpinner message="Loading grace entries..." /> : error ? (
+          <ErrorMessage message="Could not load grace entries." onRetry={() => void refetch()} />
+        ) : visible.length ? (
+          <ul className="grace-list">
+            {visible.map(entry => (
+              <li key={entry.id} className="grace-panel">
+                <details>
+                  <summary>
+                    <strong>{entry.title}</strong>
+                    <span className="grace-meta">
+                      <span className="grace-pillar">{pillars.find(pillar => pillar.value === entry.pillar)?.label ?? entry.pillar}</span>
+                      <time dateTime={entry.created_at}>{entryDate.format(new Date(entry.created_at))}</time>
+                    </span>
+                  </summary>
+                  <p>{entry.description}</p>
+                  {entry.testimony && <div><strong>Testimony</strong><p>{entry.testimony}</p></div>}
+                  <small>{entry.quarter} {entry.year}</small>
+                </details>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState icon="✨" title={keyword ? 'No matching entries' : selectedPillar ? 'No entries for this pillar' : 'No grace entries yet'}
+            message={keyword ? 'Try another search or choose a different pillar.' : 'Use New entry to record a moment you want to remember.'} />
+        )}
+      </section>
     </div>
   );
-};
+}
 
 export default EvidenceOfGrace;

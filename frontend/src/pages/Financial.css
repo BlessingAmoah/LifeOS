@@ -4,6 +4,10 @@
   margin: 0 auto;
 }
 
+@media (max-width: 768px) {
+  .financial { padding: 0; }
+}
+
 .financial-form {
   background: white;
   padding: 1.5rem;

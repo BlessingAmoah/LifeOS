@@ -12,21 +12,31 @@ interface GrowthContent {
   updated_at: string | null;
 }
 
-const sections = {
+const ruleOfLife = [
+  { key: 'upward', title: 'Upward', prompt: 'Prayer, worship, and your relationship with God.' },
+  { key: 'inward', title: 'Inward', prompt: 'Rest, examination, and inner formation.' },
+  { key: 'withward', title: 'Withward', prompt: 'Community, fellowship, and shared spiritual rhythms.' },
+  { key: 'outward', title: 'Outward', prompt: 'Service, generosity, and love of neighbor.' },
+];
+const faithNotes = [
+  { key: 'scripture_anchors', title: 'Scripture Anchors', prompt: 'Scripture references and reflections for this season.' },
+  { key: 'intercession_legacy', title: 'Intercession & Legacy Log', prompt: 'People you are praying for and the legacy you hope to leave.' },
+  { key: 'work_altar', title: 'Work-Altar Note (Avodah)', prompt: 'Reflect on work as service and worship.' },
+];
+const growthNotes = [
+  { key: 'learning_themes', title: 'Learning Themes', prompt: 'What themes are shaping your learning in this season?' },
+  { key: 'book_archive', title: 'Book Archive', prompt: 'Book titles, authors, insights, and reflections. No reading targets required.' },
+  { key: 'relational_reflections', title: 'Relational Pattern Reflections', prompt: 'Notice patterns in relationships, communication, and boundaries.' },
+  { key: 'character_notes', title: 'Character Formation Notes', prompt: 'Reflect on character, lessons learned, and who you are becoming.' },
+];
+
+const sectionGroups = {
   christian_life: [
-    { key: 'upward', title: 'Upward', prompt: 'Prayer, worship, and your relationship with God.' },
-    { key: 'inward', title: 'Inward', prompt: 'Rest, examination, and inner formation.' },
-    { key: 'withward', title: 'Withward', prompt: 'Community, fellowship, and shared spiritual rhythms.' },
-    { key: 'outward', title: 'Outward', prompt: 'Service, generosity, and love of neighbor.' },
-    { key: 'scripture_anchors', title: 'Scripture Anchors', prompt: 'Scripture references and reflections for this season.' },
-    { key: 'intercession_legacy', title: 'Intercession & Legacy Log', prompt: 'People you are praying for and the legacy you hope to leave.' },
-    { key: 'work_altar', title: 'Work-Altar Note (Avodah)', prompt: 'Reflect on work as service and worship.' },
+    { title: 'Rule of Life', sections: ruleOfLife },
+    { title: 'Faith notes', sections: faithNotes },
   ],
   personal_growth: [
-    { key: 'learning_themes', title: 'Learning Themes', prompt: 'What themes are shaping your learning in this season?' },
-    { key: 'book_archive', title: 'Book Archive', prompt: 'Book titles, authors, insights, and reflections. No reading targets required.' },
-    { key: 'relational_reflections', title: 'Relational Pattern Reflections', prompt: 'Notice patterns in relationships, communication, and boundaries.' },
-    { key: 'character_notes', title: 'Character Formation Notes', prompt: 'Reflect on character, lessons learned, and who you are becoming.' },
+    { title: 'Growth reflections', sections: growthNotes },
   ],
 };
 
@@ -35,6 +45,9 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const title = christian ? 'Christian Life' : 'Personal Growth';
   const client = useQueryClient();
   const queryKey = ['growth-content', pillar];
+  const groups = sectionGroups[pillar];
+  const firstSection = groups[0].sections[0];
+  const [selectedKey, setSelectedKey] = useState(firstSection.key);
   const [draft, setDraft] = useState<Record<string, string> | null>(null);
   const { data, isLoading, error, refetch } = useQuery<GrowthContent>({
     queryKey,
@@ -52,61 +65,91 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   if (isLoading) return <LoadingSpinner message={`Loading ${title}...`} />;
   if (error) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
 
-  const content = draft ?? data?.content ?? {};
+  const savedContent = data?.content ?? {};
+  const content = draft ?? savedContent;
+  const section = groups.flatMap(group => group.sections).find(item => item.key === selectedKey) ?? firstSection;
+  const value = content[section.key] ?? '';
+  const isEdited = (key: string) => (content[key] ?? '') !== (savedContent[key] ?? '');
+  const hasChanges = groups.some(group => group.sections.some(item => isEdited(item.key)));
+  const saveStatus = save.isPending ? 'Saving reflections...' : hasChanges ? 'Unsaved changes' :
+    save.isSuccess ? 'Reflections saved.' : data?.updated_at ? 'All changes saved' : 'No unsaved changes';
   return (
-    <div className={`growth-pillar ${christian ? 'growth-pillar-christian' : ''}`}>
-      <header>
+    <div className={`growth-pillar ${christian ? 'growth-pillar-christian' : 'growth-pillar-personal'}`}>
+      <header className="growth-hero">
+        <p className="growth-eyebrow">{christian ? 'Faith & formation' : 'Learning & character'}</p>
         <h1>{title}</h1>
-        <p>{christian ? 'Formation & faithfulness, not performance.' : 'Character & learning beyond career.'}</p>
-        {christian && (
-          <aside className="growth-scripture" aria-label="Scripture anchor">
-            <strong>Isaiah 43:19 (WEB)</strong>
-            <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
-          </aside>
-        )}
+        <p>{christian
+          ? 'Make space to reflect on faith and daily life. This is about formation and faithfulness, not performance.'
+          : "Make time to reflect on what you're learning and who you're becoming, beyond your career."}</p>
       </header>
-      <form onSubmit={event => {
-        event.preventDefault();
-        save.mutate(content);
-      }}>
-        {christian && <h2>Rule of Life</h2>}
-        <div className={christian ? 'growth-sections growth-cross' : 'growth-sections'}>
-          {sections[pillar].map(section => (
-            <section key={section.key} className={`growth-section growth-${section.key}`}>
-              <h2><label htmlFor={`growth-${section.key}`}>{section.title}</label></h2>
-              <p>{section.prompt}</p>
-              <textarea
-                id={`growth-${section.key}`}
-                value={content[section.key] ?? ''}
-                rows={5}
-                maxLength={5000}
-                disabled={save.isPending}
-                onChange={event => {
-                  save.reset();
-                  setDraft({ ...content, [section.key]: event.target.value });
-                }}
-              />
-            </section>
-          ))}
+      {christian && (
+        <aside className="growth-scripture" aria-label="Scripture anchor">
+          <p className="growth-eyebrow">Scripture anchor</p>
+          <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
+          <strong>Isaiah 43:19 (WEB)</strong>
+        </aside>
+      )}
+      <div className="growth-workspace">
+        <nav className="growth-sections" aria-label="Reflection sections">
+          {groups.map(group => <section key={group.title}>
+            <h2>{group.title}</h2>
+            <ul>{group.sections.map(item => <li key={item.key}>
+              <button type="button" aria-current={section.key === item.key ? 'true' : undefined}
+                aria-controls="growth-editor" onClick={() => setSelectedKey(item.key)}>
+                <span>{item.title}</span>
+                {isEdited(item.key) ? <small>Edited</small> : savedContent[item.key]?.trim() && <small>Written</small>}
+              </button>
+            </li>)}</ul>
+          </section>)}
+        </nav>
+        <div className="growth-section-picker">
+          <label htmlFor="growth-section-select">Reflection section</label>
+          <select id="growth-section-select" value={section.key} onChange={event => setSelectedKey(event.target.value)}>
+            {groups.map(group => <optgroup key={group.title} label={group.title}>
+              {group.sections.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+            </optgroup>)}
+          </select>
         </div>
-        {save.isError && <ErrorMessage message="Unable to save your reflections. Your edits are still here; please retry." />}
-        <div className="growth-save">
-          <button type="submit" disabled={draft === null || save.isPending}>
-            {save.isPending ? 'Saving...' : 'Save reflections'}
-          </button>
-          <span role="status">
-            {save.isSuccess ? 'Reflections saved.' : draft !== null ? 'Unsaved changes' : ''}
-          </span>
-          {data?.updated_at && <small>Last saved: {new Date(data.updated_at).toLocaleString()}</small>}
+        <form id="growth-editor" className="growth-editor" onSubmit={event => {
+          event.preventDefault();
+          if (hasChanges && !save.isPending) save.mutate(content);
+        }}>
+          <div className="growth-editor-body">
+            <h2><label htmlFor="growth-reflection">{section.title}</label></h2>
+            <p id="growth-prompt">{section.prompt}</p>
+            <textarea id="growth-reflection" aria-describedby="growth-prompt" value={value}
+              key={section.key} rows={8} maxLength={5000} disabled={save.isPending} placeholder="Write your reflection here..."
+              onChange={event => {
+                const nextValue = event.target.value;
+                save.reset();
+                setDraft(previous => ({ ...(previous ?? savedContent), [section.key]: nextValue }));
+              }} />
+            {value.length >= 4750 && <small>{value.length.toLocaleString()} / 5,000 characters</small>}
+            {save.isError && <ErrorMessage message="Unable to save your reflections. Your edits are still here; please retry." />}
+          </div>
+          <div className="growth-save">
+            <div>
+              <span role="status">{saveStatus}</span>
+              {data?.updated_at && <small>Last saved: <time dateTime={data.updated_at}>{new Date(data.updated_at).toLocaleString()}</time></small>}
+            </div>
+            <button type="submit" disabled={!hasChanges || save.isPending}>
+              {save.isPending ? 'Saving...' : 'Save reflections'}
+            </button>
+          </div>
+        </form>
+      </div>
+      <nav className="growth-related" aria-labelledby="growth-related-title">
+        <h2 id="growth-related-title">Keep reflecting</h2>
+        <div>
+          <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}>
+            <strong>{christian ? 'Quarterly Spiritual Audit' : 'Quarterly Growth Audit'}</strong>
+            <span>{christian ? 'Pause for the Selah Questions and look back on this season.' : 'Look back on what you learned this quarter.'}</span>
+          </Link>
+          <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}>
+            <strong>{christian ? 'Grace Log' : 'Evidence of Grace'}</strong>
+            <span>Record moments you want to remember.</span>
+          </Link>
         </div>
-      </form>
-      <nav className="growth-related" aria-label={`${title} reflections`}>
-        <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}>
-          {christian ? 'Quarterly Spiritual Audit (Selah Questions)' : 'Quarterly Growth Audit'}
-        </Link>
-        <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}>
-          {christian ? 'Grace Log' : 'Evidence of Grace'}
-        </Link>
       </nav>
     </div>
   );

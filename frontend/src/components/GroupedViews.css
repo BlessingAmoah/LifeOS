@@ -1,0 +1,70 @@
+.grouped-views {
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: var(--surface);
+}
+
+.grouped-views-primary,
+.grouped-views-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.5rem;
+}
+
+.grouped-views-secondary {
+  border-top: 1px solid var(--border);
+}
+
+.grouped-views button {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.grouped-views-primary button {
+  font-weight: 600;
+}
+
+.grouped-views button:enabled:hover,
+.grouped-views-secondary button[aria-pressed='true'] {
+  background: #eaf1ff;
+  color: #1e40af;
+}
+
+.grouped-views button[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.grouped-views-primary button[aria-pressed='true'] {
+  background: var(--primary);
+  color: white;
+}
+
+.grouped-views button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.grouped-views button:disabled {
+  cursor: default;
+}
+
+.grouped-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.grouped-view-actions:not(:empty) {
+  margin-bottom: 1rem;
+}

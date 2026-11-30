@@ -62,6 +62,7 @@ router.post(
   '/',
   authenticate,
   [
+    body('create_only').optional().custom(value => typeof value === 'boolean').withMessage('create_only must be a boolean'),
     body('exercise').optional().isString(),
     body('sleep_hours').optional().isFloat({ min: 0, max: 24 }),
     body('energy_level').optional().isInt({ min: 1, max: 10 }),
@@ -87,7 +88,7 @@ router.post(
       const { 
         exercise, sleep_hours, energy_level, notes, logged_on,
         nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-        heart_rate, mental_health_score, mental_health_notes, mood, stress_level
+        heart_rate, mental_health_score, mental_health_notes, mood, stress_level, create_only
       } = req.body;
       const loggedOn = logged_on || new Date().toISOString().split('T')[0];
 
@@ -98,8 +99,8 @@ router.post(
           heart_rate, mental_health_score, mental_health_notes, mood, stress_level
         )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-         ON CONFLICT (user_id, logged_on) 
-         DO UPDATE SET 
+         ON CONFLICT (user_id, logged_on)
+         ${create_only ? 'DO NOTHING' : `DO UPDATE SET
            exercise = EXCLUDED.exercise,
            sleep_hours = EXCLUDED.sleep_hours,
            energy_level = EXCLUDED.energy_level,
@@ -112,7 +113,7 @@ router.post(
            mental_health_score = EXCLUDED.mental_health_score,
            mental_health_notes = EXCLUDED.mental_health_notes,
            mood = EXCLUDED.mood,
-           stress_level = EXCLUDED.stress_level
+           stress_level = EXCLUDED.stress_level`}
          RETURNING *`,
         [
           req.userId, exercise, sleep_hours, energy_level, notes, loggedOn,
@@ -120,6 +121,10 @@ router.post(
           heart_rate, mental_health_score, mental_health_notes, mood, stress_level
         ]
       );
+
+      if (result.rows.length === 0) {
+        return res.status(409).json({ error: 'A health log already exists for that date.' });
+      }
 
       res.status(201).json(result.rows[0]);
     } catch (error: any) {

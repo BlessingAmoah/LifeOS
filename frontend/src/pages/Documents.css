@@ -138,8 +138,89 @@
 
 .documents-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
   gap: 1.5rem;
+}
+
+.documents-toolbar,
+.documents-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.documents-search {
+  margin-bottom: 1rem;
+}
+
+.documents-search label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.375rem;
+}
+
+.documents-search :is(input, select) {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 28rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.documents-search label:not(:first-child) {
+  margin-top: 0.75rem;
+}
+
+.document-access-link {
+  text-decoration: none;
+}
+
+.documents .viewer-header {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.documents-search p {
+  color: var(--text-light);
+  margin-top: 0.375rem;
+}
+
+.documents-upload {
+  position: relative;
+  cursor: pointer;
+}
+
+.documents-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.documents-upload:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.documents button.folder-name,
+.documents button.document-name {
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.documents button.folder-name span {
+  display: block;
 }
 
 .folder-card {
@@ -148,7 +229,6 @@
   border-radius: 12px;
   padding: 1.5rem;
   box-shadow: var(--shadow);
-  cursor: pointer;
   transition: all 0.2s ease-in-out;
   display: flex;
   flex-direction: column;
@@ -188,11 +268,6 @@
   cursor: pointer;
   font-size: 0.875rem;
   transition: all 0.2s;
-  opacity: 0;
-}
-
-.folder-card:hover .folder-delete {
-  opacity: 1;
 }
 
 .folder-delete:hover {
@@ -232,7 +307,6 @@
   color: var(--text);
   text-align: center;
   word-break: break-word;
-  cursor: pointer;
   flex: 1;
   display: flex;
   align-items: center;
@@ -245,12 +319,6 @@
   right: 0.5rem;
   display: flex;
   gap: 0.25rem;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.document-card:hover .document-actions {
-  opacity: 1;
 }
 
 .action-btn {
@@ -344,7 +412,7 @@
   }
 
   .documents-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
   }
 
   .folder-form {

@@ -7,6 +7,101 @@ process.env.AZURE_STORAGE_CONNECTION_STRING =
 const { generateToken } = require('../dist/utils/jwt');
 const db = require('../dist/config/db').default;
 const app = require('../dist/app').default;
+const { containerName } = require('../dist/config/azure');
+
+test('document access is owner-scoped, expires quickly, and downloads unsupported types', async (t) => {
+  const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';
+  const docId = '7ecba582-49a6-4402-8629-729372106ec3';
+  let fileName = 'Synthetic file.pdf';
+  t.mock.method(db, 'query', async (sql, params) => {
+    assert.match(sql, /user_id = \$2 AND document_type = 'file'/);
+    if (params[0] !== docId || params[1] !== userId) return { rows: [] };
+    return { rows: [{
+      file_name: fileName,
+      blob_url: `https://teststorage.blob.core.windows.net/${containerName}/${userId}/test-${encodeURIComponent(fileName)}`,
+    }] };
+  });
+  const server = await new Promise(resolve => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${server.address().port}/api/documents/${docId}/access`;
+  const get = id => fetch(url, { headers: { Authorization: `Bearer ${generateToken({ userId: id })}` } });
+  assert.equal((await fetch(url)).status, 401);
+  assert.equal((await get(docId)).status, 404);
+  const response = await get(userId);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const data = await response.json();
+  assert.equal(data.previewable, true);
+  const signedUrl = new URL(data.access_url);
+  assert.match(signedUrl.pathname, /Synthetic%20file\.pdf$/);
+  assert.equal(signedUrl.searchParams.get('sp'), 'r');
+  assert.equal(signedUrl.searchParams.get('rsct'), 'application/pdf');
+  const remaining = Date.parse(signedUrl.searchParams.get('se')) - Date.now();
+  assert.ok(remaining > 14 * 60_000 && remaining <= 15 * 60_000);
+  fileName = 'Synthetic.html';
+  const download = await (await get(userId)).json();
+  assert.equal(download.previewable, false);
+  assert.match(new URL(download.access_url).searchParams.get('rscd'), /^attachment;/);
+});
+
+test('identity edits serialize only the supplied JSONB list and preserve item details', async (t) => {
+  const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';
+  const items = [{ value: 'Honesty', title: 'Tell the truth', description: 'Even when it is hard' }, 'Kindness'];
+  let updates = 0;
+  t.mock.method(db, 'query', async (sql, params) => {
+    if (sql.includes('UPDATE profiles')) {
+      updates++;
+      assert.deepEqual(JSON.parse(params[19]), items);
+      assert.equal(params[6], null, 'Unchanged life pillars must not be written');
+      assert.equal(params[20], userId);
+      return { rows: [{ core_values: items }] };
+    }
+    return { rows: [{ email: 'test@example.test' }] };
+  });
+  const server = await new Promise(resolve => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  t.after(() => server.close());
+  const put = core_values => fetch(`http://127.0.0.1:${server.address().port}/api/profiles`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${generateToken({ userId })}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ core_values }),
+  });
+  assert.equal((await put([{ description: 'Missing required value' }])).status, 400);
+  assert.equal(updates, 0);
+  const response = await put(items);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).coreValues, items);
+});
+
+test('a new health check-in cannot replace an existing log unless using the original upsert', async (t) => {
+  const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';
+  const calls = [];
+  t.mock.method(db, 'query', async (sql, params) => {
+    calls.push({ sql, params });
+    return { rows: sql.includes('DO NOTHING') ? [] : [{ id: 'log', sleep_hours: 8 }] };
+  });
+  const server = await new Promise(resolve => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  t.after(() => server.close());
+  const post = (body) => fetch(`http://127.0.0.1:${server.address().port}/api/health`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${generateToken({ userId })}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ logged_on: '2026-01-03', sleep_hours: 8, ...body }),
+  });
+  assert.equal((await post({ create_only: 'false' })).status, 400);
+  assert.equal(calls.length, 0);
+  const conflict = await post({ create_only: true });
+  assert.equal(conflict.status, 409);
+  assert.match((await conflict.json()).error, /already exists/);
+  assert.equal(calls[0].params[0], userId);
+  const upsert = await post({});
+  assert.equal(upsert.status, 201);
+  assert.equal((await upsert.json()).sleep_hours, 8);
+});
 
 test('Career and Budget endpoints are registered and use the authenticated user', async (t) => {
   const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';

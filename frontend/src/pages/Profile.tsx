@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import VerificationModal from '../components/VerificationModal';
-import Tabs from '../components/Tabs';
+import GroupedViews from '../components/GroupedViews';
 import ErrorMessage from '../components/ErrorMessage';
 import FinanceDataExport from '../components/FinanceDataExport';
 import './Profile.css';
@@ -53,6 +53,13 @@ interface ProfileData {
   profile_image_url?: string | null; // Backend returns snake_case
 }
 
+const settings = [
+  { label: 'Personal details', items: [{ id: 'account', label: 'Account Info' }, { id: 'contact', label: 'Contact Info' }, { id: 'avatar', label: 'Profile Picture' }] },
+  { label: 'Security', items: [{ id: 'password', label: 'Password Reset' }] },
+  { label: 'Privacy & data', items: [{ id: 'privacy', label: 'Data Export' }] },
+] as const;
+type ProfileView = typeof settings[number]['items'][number]['id'];
+
 const Profile = () => {
   const queryClient = useQueryClient();
   const { logout } = useAuthStore();
@@ -61,7 +68,7 @@ const Profile = () => {
   const [newEmail, setNewEmail] = useState('');
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [verificationType, setVerificationType] = useState<'password' | 'email'>('password');
-  const [activeTab, setActiveTab] = useState<'account' | 'contact' | 'password' | 'avatar' | 'privacy'>('account');
+  const [activeTab, setActiveTab] = useState<ProfileView>('account');
 
   const { data: profile, isLoading, error, refetch } = useQuery<ProfileData>({
     queryKey: ['profile'],
@@ -205,14 +212,6 @@ const Profile = () => {
     return <ErrorMessage message="Failed to load profile" onRetry={() => { void refetch(); }} />;
   }
 
-  const tabs = [
-    { id: 'account', label: 'Account Info', icon: '👤' },
-    { id: 'contact', label: 'Contact Info', icon: '📞' },
-    { id: 'password', label: 'Password Reset', icon: '🔒' },
-    { id: 'avatar', label: 'Avatar Upload', icon: '🖼️' },
-    { id: 'privacy', label: 'Privacy & data', icon: '🔒' },
-  ];
-
   return (
     <div className="profile-container">
       <div className="profile-header">
@@ -235,7 +234,8 @@ const Profile = () => {
         </div>
       </div>
 
-      <Tabs tabs={tabs} activeTab={activeTab} onTabChange={(tab) => setActiveTab(tab as typeof activeTab)} />
+      <GroupedViews<ProfileView> label="Profile settings" groups={settings} active={activeTab} onChange={setActiveTab}
+        disabled={updateMutation.isPending || avatarMutation.isPending} />
 
       <div className="profile-content">
         {activeTab === 'privacy' && <FinanceDataExport />}

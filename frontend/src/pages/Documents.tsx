@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { skipToken, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
 import RichTextEditor from '../components/RichTextEditor';
@@ -26,13 +26,21 @@ interface Document {
   created_at: string;
 }
 
+const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
+
 const Documents = () => {
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadFeedback, setUploadFeedback] = useState<{ failed: boolean; message: string } | null>(null);
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [showTextEditor, setShowTextEditor] = useState(false);
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+  const [folderPath, setFolderPath] = useState<Folder[]>([]);
+  const [search, setSearch] = useState('');
+  const [documentType, setDocumentType] = useState<'all' | 'file' | 'text'>('all');
+  const selectedFolder = folderPath.at(-1)?.id ?? null;
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
+  const viewerTrigger = useRef<HTMLButtonElement | null>(null);
   const queryClient = useQueryClient();
 
   const { data: folders, isLoading: foldersLoading, error: foldersError } = useQuery<Folder[]>({
@@ -59,6 +67,15 @@ const Documents = () => {
       }
       return api.get(`/documents?${params.toString()}`).then(res => res.data);
     },
+  });
+
+  const selectedFile = selectedDocument?.document_type === 'file' ? selectedDocument : null;
+  const fileAccess = useQuery({
+    queryKey: ['document-access', selectedFile?.id],
+    queryFn: selectedFile ? () => api.get<{ access_url: string; previewable: boolean }>(`/documents/${selectedFile.id}/access`)
+      .then(response => response.data) : skipToken,
+    gcTime: 0,
+    retry: false,
   });
 
   const { register: registerFolder, handleSubmit: handleFolderSubmit, reset: resetFolder } = useForm<{ name: string }>();
@@ -141,6 +158,8 @@ const Documents = () => {
     if (!file) return;
 
     setUploading(true);
+    setUploadProgress(null);
+    setUploadFeedback(null);
     const formData = new FormData();
     formData.append('file', file);
     formData.append('type', 'immigration');
@@ -151,13 +170,17 @@ const Documents = () => {
     try {
       await api.post('/documents', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: ({ loaded, total }) => {
+          if (total) setUploadProgress(Math.min(100, Math.round(100 * loaded / total)));
+        },
       });
       queryClient.invalidateQueries({ queryKey: ['documents'] });
-      e.target.value = '';
+      setUploadFeedback({ failed: false, message: `Uploaded ${file.name}.` });
     } catch (error) {
       console.error('Upload failed:', error);
-      alert('Upload failed');
+      setUploadFeedback({ failed: true, message: `Could not upload ${file.name}. Choose the file again to retry.` });
     } finally {
+      e.target.value = '';
       setUploading(false);
     }
   };
@@ -191,43 +214,76 @@ const Documents = () => {
     setShowTextEditor(false);
     setEditingDocument(null);
   };
+  const closeViewer = () => {
+    setSelectedDocument(null);
+    viewerTrigger.current?.focus();
+  };
 
-  const navigateToFolder = (folderId: string | null) => {
-    setSelectedFolder(folderId);
+  const navigateToFolder = (path: Folder[]) => {
+    setFolderPath(path);
+    setSearch('');
     setSelectedDocument(null);
   };
 
-  if (foldersLoading || documentsLoading) return <div>Loading...</div>;
+  const keyword = search.trim().toLowerCase();
+  const visibleFolders = (folders ?? []).filter(folder => folder.name.toLowerCase().includes(keyword));
+  const visibleDocuments = (documents ?? []).filter(doc =>
+    (documentType === 'all' || doc.document_type === documentType) && doc.file_name.toLowerCase().includes(keyword));
+  const resultCount = visibleFolders.length + visibleDocuments.length;
+  const noMatches = (keyword || documentType !== 'all') && visibleDocuments.length === 0;
 
   return (
     <div className="documents">
       <div className="page-header">
         <h1>Documents</h1>
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+        <div className="documents-toolbar">
           <button onClick={() => setShowFolderForm(!showFolderForm)} className="btn-secondary">
             {showFolderForm ? 'Cancel' : 'New Folder'}
           </button>
           <button onClick={() => { setShowTextEditor(!showTextEditor); setEditingDocument(null); resetDoc(); }} className="btn-secondary">
             {showTextEditor ? 'Cancel' : 'New Document'}
           </button>
-          <label className="btn-primary" style={{ cursor: 'pointer' }}>
+          <label className="btn-primary documents-upload">
             {uploading ? 'Uploading...' : 'Upload File'}
-            <input
-              type="file"
-              onChange={handleUpload}
-              disabled={uploading}
-              style={{ display: 'none' }}
-            />
+            <input type="file" onChange={handleUpload} disabled={uploading} />
           </label>
         </div>
+        {uploading && <p role="status">{uploadProgress === null ? 'Uploading file…'
+          : uploadProgress === 100 ? 'Upload sent. Saving file…' : `Uploading file: ${uploadProgress}%`}</p>}
+        {uploadFeedback && (uploadFeedback.failed ? <ErrorMessage message={uploadFeedback.message} />
+          : <p role="status">{uploadFeedback.message}</p>)}
       </div>
 
-      {/* Breadcrumb */}
-      <div className="documents-breadcrumb">
-        <button onClick={() => navigateToFolder(null)} className="breadcrumb-item">
-          📁 Root
-        </button>
-        {selectedFolder && <span className="breadcrumb-separator">/</span>}
+      <nav className="documents-breadcrumb" aria-label="Folder path">
+        <button type="button" onClick={() => navigateToFolder([])} className="breadcrumb-item"
+          aria-current={folderPath.length === 0 ? 'location' : undefined}>Root</button>
+        {folderPath.map((folder, index) => (
+          <span key={folder.id}>
+            <span className="breadcrumb-separator" aria-hidden="true"> / </span>
+            <button type="button" onClick={() => navigateToFolder(folderPath.slice(0, index + 1))}
+              className="breadcrumb-item" aria-current={index === folderPath.length - 1 ? 'location' : undefined}>
+              {folder.name}
+            </button>
+          </span>
+        ))}
+      </nav>
+      <div className="documents-search">
+        <label htmlFor="folder-search">Search this folder</label>
+        <div className="documents-toolbar">
+          <input id="folder-search" type="search" value={search} placeholder="File, document, or folder name"
+            onChange={event => setSearch(event.target.value)} />
+          {search && <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>}
+        </div>
+        <label htmlFor="document-type-filter">Document type</label>
+        <select id="document-type-filter" value={documentType} onChange={event => {
+          if (event.target.value === 'all' || event.target.value === 'file' || event.target.value === 'text') setDocumentType(event.target.value);
+        }}>
+          <option value="all">All types</option>
+          <option value="file">Uploaded files</option>
+          <option value="text">Text documents</option>
+        </select>
+        <p role="status">{(keyword || documentType !== 'all') && !foldersLoading && !documentsLoading && !foldersError && !documentsError
+          ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}` : ''}</p>
       </div>
 
       {/* Folder Form */}
@@ -246,6 +302,22 @@ const Documents = () => {
             </button>
           </div>
         </form>
+      )}
+      {selectedFile && (
+        <section className="document-viewer" aria-label="Uploaded file">
+          <div className="viewer-header">
+            <h2 key={selectedFile.id} tabIndex={-1} ref={focusTitle}>{selectedFile.file_name}</h2>
+            <button type="button" className="btn-secondary" onClick={closeViewer}>Close</button>
+          </div>
+          {fileAccess.isPending || fileAccess.isFetching ? <LoadingSpinner message="Preparing secure file link..." />
+            : fileAccess.isError ? <ErrorMessage message="Could not open this file." onRetry={() => void fileAccess.refetch()} />
+            : <div className="documents-toolbar">
+              <a className="btn-primary document-access-link" href={fileAccess.data.access_url} target="_blank" rel="noopener noreferrer">
+                {fileAccess.data.previewable ? 'Open preview (new tab)' : 'Download file (new tab)'}
+              </a>
+              <button type="button" className="btn-secondary" onClick={() => void fileAccess.refetch()}>Refresh link</button>
+            </div>}
+        </section>
       )}
 
       {/* Text Document Editor */}
@@ -289,7 +361,7 @@ const Documents = () => {
       {selectedDocument && selectedDocument.document_type === 'text' && (
         <div className="document-viewer">
           <div className="viewer-header">
-            <h2>{selectedDocument.file_name}</h2>
+            <h2 key={selectedDocument.id} tabIndex={-1} ref={focusTitle}>{selectedDocument.file_name}</h2>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button onClick={() => handleEditDocument(selectedDocument)} className="btn-secondary">
                 ✏️ Edit
@@ -304,7 +376,7 @@ const Documents = () => {
               >
                 🗑️ Delete
               </button>
-              <button onClick={() => setSelectedDocument(null)} className="btn-secondary">
+              <button onClick={closeViewer} className="btn-secondary">
                 Close
               </button>
             </div>
@@ -319,16 +391,18 @@ const Documents = () => {
       {/* Folders and Documents Grid */}
       <div className="documents-grid">
         {/* Folders */}
-        {folders && folders.length > 0 && (
+        {visibleFolders.length > 0 && (
           <>
-            {folders.map((folder) => (
-              <div key={folder.id} className="folder-card" onClick={() => navigateToFolder(folder.id)}>
-                <div className="folder-icon">📁</div>
-                <div className="folder-name">{folder.name}</div>
+            {visibleFolders.map((folder) => (
+              <div key={folder.id} className="folder-card">
+                <button type="button" className="folder-name" onClick={() => navigateToFolder([...folderPath, folder])}>
+                  <span className="folder-icon" aria-hidden="true">📁</span>
+                  {folder.name}
+                </button>
                 <button
                   className="folder-delete"
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  aria-label={`Delete folder ${folder.name}`}
+                  onClick={() => {
                     if (confirm(`Delete folder "${folder.name}"? This will also delete all documents inside.`)) {
                       deleteFolderMutation.mutate(folder.id);
                     }
@@ -342,19 +416,20 @@ const Documents = () => {
         )}
 
         {/* Documents */}
-        {documents && documents.length > 0 && (
+        {visibleDocuments.length > 0 && (
           <>
-            {documents.map((doc) => (
+            {visibleDocuments.map((doc) => (
               <div key={doc.id} className="document-card">
-                <div className="document-icon">
+                <div className="document-icon" aria-hidden="true">
                   {doc.document_type === 'text' ? '📄' : '📎'}
                 </div>
-                <div className="document-name" onClick={() => handleViewDocument(doc)}>
-                  {doc.file_name}
-                </div>
+                <button type="button" className="document-name" onClick={event => {
+                  viewerTrigger.current = event.currentTarget;
+                  handleViewDocument(doc);
+                }}>{doc.file_name}</button>
                 <div className="document-actions">
                   {doc.document_type === 'text' && (
-                    <button onClick={() => handleEditDocument(doc)} className="action-btn" title="Edit">
+                    <button onClick={() => handleEditDocument(doc)} className="action-btn" aria-label={`Edit ${doc.file_name}`}>
                       ✏️
                     </button>
                   )}
@@ -365,7 +440,7 @@ const Documents = () => {
                       }
                     }}
                     className="action-btn"
-                    title="Delete"
+                    aria-label={`Delete ${doc.file_name}`}
                   >
                     🗑️
                   </button>
@@ -387,7 +462,10 @@ const Documents = () => {
               queryClient.invalidateQueries({ queryKey: ['documents'] });
             }}
           />
-        ) : (!folders || folders.length === 0) && (!documents || documents.length === 0) && !showFolderForm && !showTextEditor && (
+        ) : noMatches && (resultCount === 0 || documentType !== 'all') ? (
+          <EmptyState icon="🔎" title={resultCount ? 'No matching documents' : 'No matches in this folder'}
+            message="Try a different name or document type." />
+        ) : resultCount === 0 && !showFolderForm && !showTextEditor && (
           <EmptyState
             icon="📁"
             title="No folders or documents"

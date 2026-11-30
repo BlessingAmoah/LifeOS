@@ -1,274 +1,223 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
-//import ErrorMessage from '../components/ErrorMessage';
+import ErrorMessage from '../components/ErrorMessage';
 import { useCurrentQuarter } from '../hooks/useQuarterly';
-import { formatQuarter } from '../utils/quarterly';
+import { formatQuarter, type Quarter } from '../utils/quarterly';
 import './QuarterlyAudit.css';
 
-const PILLARS = [
-  { value: 'identity', label: 'Identity', icon: '🧭' },
-  { value: 'employment', label: 'Employment', icon: '💼' },
-  { value: 'finance', label: 'Finance', icon: '💰' },
-  { value: 'immigration', label: 'Immigration', icon: '🛂' },
-  { value: 'health', label: 'Health', icon: '🧠' },
-  { value: 'christian_life', label: 'Christian Life', icon: '✝️' },
-  { value: 'personal_growth', label: 'Personal Growth', icon: '📚' },
-];
+const pillars = [
+  { value: 'identity', label: 'Identity' },
+  { value: 'employment', label: 'Employment' },
+  { value: 'finance', label: 'Finance' },
+  { value: 'immigration', label: 'Immigration' },
+  { value: 'health', label: 'Health' },
+  { value: 'christian_life', label: 'Christian Life' },
+  { value: 'personal_growth', label: 'Personal Growth' },
+] as const;
 
-const QuarterlyAudit = () => {
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+const reflectionFields = [
+  ['vision', 'vision', 'Vision', 'What did you hope for this quarter?'],
+  ['reality', 'reality', 'Reality', 'What actually happened?'],
+  ['gapDelta', 'gap_delta', 'Gap', 'Where did reality differ from your vision?'],
+  ['rootCause', 'root_cause', 'Root cause', 'What contributed to that difference?'],
+] as const;
+const actionFields = [
+  ['stopItems', 'stop_items', 'Stop', 'What will you stop doing?'],
+  ['startItems', 'start_items', 'Start', 'What will you start doing?'],
+  ['continueItems', 'continue_items', 'Continue', 'What is working well enough to keep?'],
+  ['nextCommitments', 'next_commitments', 'Next-quarter commitments', 'Choose one to three concrete actions.'],
+] as const;
+
+type Pillar = typeof pillars[number]['value'];
+type TextField = typeof reflectionFields[number][0];
+type ActionField = typeof actionFields[number][0];
+type FormFields = Record<TextField | ActionField, string>;
+type Audit = Record<typeof reflectionFields[number][1], string | null>
+  & Record<typeof actionFields[number][1], string[] | null>
+  & { completed_at: string | null };
+type SaveIntent = 'save' | 'continue' | 'complete';
+
+function formFromAudit(audit?: Audit | null): FormFields {
+  return {
+    vision: audit?.vision ?? '', reality: audit?.reality ?? '',
+    gapDelta: audit?.gap_delta ?? '', rootCause: audit?.root_cause ?? '',
+    stopItems: audit?.stop_items?.join('\n') ?? '', startItems: audit?.start_items?.join('\n') ?? '',
+    continueItems: audit?.continue_items?.join('\n') ?? '',
+    nextCommitments: audit?.next_commitments?.join('\n') ?? '',
+  };
+}
+
+const actionLines = (value: string) => value.split('\n').map(line => line.trim()).filter(Boolean);
+const pillarPages: Record<Pillar, string> = {
+  identity: '/dashboard/identity', employment: '/dashboard/employment', finance: '/dashboard/finance',
+  immigration: '/dashboard/immigration', health: '/dashboard/health',
+  christian_life: '/dashboard/christian-life', personal_growth: '/dashboard/personal',
+};
+
+function QuarterlyAudit() {
+  const { data: period, isLoading, error, refetch } = useCurrentQuarter();
+
+  if (isLoading) return <LoadingSpinner message="Loading the current quarter..." size="large" />;
+  if (error || !period) {
+    return <ErrorMessage message="Could not load the current quarter." onRetry={() => void refetch()} />;
+  }
+  return <AuditWorkspace key={`${period.quarter}-${period.year}`} quarter={period.quarter} year={period.year} />;
+}
+
+function AuditWorkspace({ quarter, year }: { quarter: Quarter; year: number }) {
   const queryClient = useQueryClient();
-  const { data: quarterInfo } = useCurrentQuarter();
-  const [currentPillarIndex, setCurrentPillarIndex] = useState(() =>
-    Math.max(0, PILLARS.findIndex(pillar => pillar.value === searchParams.get('pillar')))
-  );
-  const [formData, setFormData] = useState<Record<string, any>>({});
-
-  const currentPillar = PILLARS[currentPillarIndex];
-  const quarter = quarterInfo?.quarter || 'Q1';
-  const year = quarterInfo?.year || new Date().getFullYear();
-
-  const { data: audit, isLoading } = useQuery({
-    queryKey: ['quarterly-audit', currentPillar.value, quarter, year],
-    queryFn: () => api.get(`/stewardship/quarterly-audit/${currentPillar.value}/${quarter}/${year}`).then(res => res.data),
-    enabled: !!currentPillar && !!quarter && !!year,
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [drafts, setDrafts] = useState<Partial<Record<Pillar, FormFields>>>({});
+  const [notice, setNotice] = useState('');
+  const path = (pillar: Pillar) => `/stewardship/quarterly-audit/${pillar}/${quarter}/${year}`;
+  const key = (pillar: Pillar) => ['quarterly-audit', pillar, quarter, year] as const;
+  const audits = useQueries({
+    queries: pillars.map(({ value }) => ({
+      queryKey: key(value),
+      queryFn: () => api.get<Audit | null>(path(value)).then(response => response.data),
+    })),
   });
+  const loading = audits.some(query => query.isPending);
+  const unknownCount = audits.filter(query => query.isError).length;
+  const inProgress = audits.findIndex(query => !query.isError && query.data && !query.data.completed_at);
+  const unstarted = audits.findIndex(query => !query.isError && query.data === null);
+  const requested = pillars.findIndex(pillar => pillar.value === searchParams.get('pillar'));
+  const index = requested >= 0 ? requested : Math.max(0, inProgress >= 0 ? inProgress : unstarted);
+  const pillar = pillars[index];
+  const audit = audits[index].data;
+  const completed = audits.filter(query => query.data?.completed_at).length;
+  const dirty = drafts[pillar.value] !== undefined;
+  const fields = drafts[pillar.value] ?? formFromAudit(audit);
 
-  const saveMutation = useMutation({
-    mutationFn: (data: any) => api.post(`/stewardship/quarterly-audit/${currentPillar.value}/${quarter}/${year}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['quarterly-audit'] });
-    },
-  });
-
-  const completeMutation = useMutation({
-    mutationFn: () => api.post(`/stewardship/quarterly-audit/${currentPillar.value}/${quarter}/${year}/complete`),
-    onSuccess: () => {
-      if (currentPillarIndex < PILLARS.length - 1) {
-        setCurrentPillarIndex(currentPillarIndex + 1);
-        setFormData({});
-      } else {
-        navigate('/dashboard');
+  const selectPillar = (value: Pillar, replace = false) => {
+    const params = new URLSearchParams(searchParams);
+    params.set('pillar', value);
+    setSearchParams(params, { replace });
+  };
+  const save = useMutation({
+    mutationFn: async ({ value, form, intent }: { value: Pillar; form: FormFields; intent: SaveIntent }) => {
+      const { stopItems, startItems, continueItems, nextCommitments, ...reflection } = form;
+      const { data: saved } = await api.post<Audit>(path(value), {
+        ...reflection, stopItems: actionLines(stopItems), startItems: actionLines(startItems),
+        continueItems: actionLines(continueItems), nextCommitments: actionLines(nextCommitments),
+      }).catch((cause: unknown) => {
+        throw Object.assign(new Error('Could not save your progress. Try again.'), { cause });
+      });
+      queryClient.setQueryData(key(value), saved);
+      setDrafts(previous => ({ ...previous, [value]: undefined }));
+      if (intent === 'complete') {
+        await api.post(`${path(value)}/complete`).catch((cause: unknown) => {
+          throw Object.assign(new Error('Your reflections are saved, but this pillar could not be marked complete. Try again.'), { cause });
+        });
+        queryClient.setQueryData(key(value), { ...saved, completed_at: new Date().toISOString() });
+        void queryClient.invalidateQueries({ queryKey: key(value) });
       }
     },
+    onSuccess: (_, { value, intent }) => {
+      setNotice(intent === 'complete' ? 'Pillar marked complete.' : 'Progress saved.');
+      if (intent === 'save') return;
+      const current = pillars.findIndex(item => item.value === value);
+      const next = [...pillars.slice(current + 1), ...pillars.slice(0, current)].find(item => {
+        const entry = queryClient.getQueryData<Audit | null>(key(item.value));
+        return entry !== undefined && !entry?.completed_at;
+      });
+      if (next) selectPillar(next.value);
+    },
   });
 
-  const handleInputChange = (field: string, value: any) => {
-    setFormData({ ...formData, [field]: value });
+  const submit = (intent: SaveIntent) => {
+    if (requested < 0) selectPillar(pillar.value, true);
+    setNotice('');
+    save.mutate({ value: pillar.value, form: fields, intent });
   };
-
-  const handleArrayChange = (field: string, items: string[]) => {
-    setFormData({ ...formData, [field]: items });
+  const update = (field: keyof FormFields, value: string) => {
+    setDrafts(previous => ({ ...previous, [pillar.value]: { ...fields, [field]: value } }));
   };
-
-  const handleSave = () => {
-    saveMutation.mutate(formData);
+  const status = (item: Pillar, position: number) => {
+    const query = audits[position];
+    if (drafts[item]) return 'Unsaved changes';
+    if (query.isError) return 'Unavailable';
+    if (query.data?.completed_at) return 'Complete';
+    return query.data ? 'In progress' : 'Not started';
   };
+  const commitments = pillars.flatMap((item, position) =>
+    (audits[position].data?.next_commitments ?? []).map(action => ({ item, action })));
 
-  const handleNext = () => {
-    if (currentPillarIndex < PILLARS.length - 1) {
-      handleSave();
-      setCurrentPillarIndex(currentPillarIndex + 1);
-      setFormData({});
-    }
-  };
-
-  const handleComplete = () => {
-    handleSave();
-    completeMutation.mutate();
-  };
-
-  if (isLoading) {
-    return <LoadingSpinner message="Loading quarterly audit..." size="large" />;
-  }
-
-  // Initialize form data from audit if available
-  if (audit && Object.keys(formData).length === 0) {
-    setFormData({
-      vision: audit.vision || '',
-      reality: audit.reality || '',
-      gapDelta: audit.gap_delta || '',
-      rootCause: audit.root_cause || '',
-      stopItems: audit.stop_items || [],
-      startItems: audit.start_items || [],
-      continueItems: audit.continue_items || [],
-      nextCommitments: audit.next_commitments || [],
-    });
-  }
+  if (loading) return <LoadingSpinner message="Loading quarterly audit..." size="large" />;
 
   return (
     <div className="quarterly-audit-page">
-      <div className="audit-header">
+      <header className="audit-header">
+        <Link to={requested >= 0 ? pillarPages[pillar.value] : '/dashboard'}>
+          Back to {requested >= 0 ? pillar.label : 'Dashboard'}
+        </Link>
         <h1>Quarterly Audit</h1>
-        <p className="audit-subtitle">
-          {formatQuarter(quarter as any, year)} - {currentPillar.label}
-        </p>
+        <p>{formatQuarter(quarter, year)} · Reflect on what happened and decide what to do next.</p>
         <div className="audit-progress">
-          <div className="progress-bar">
-            <div 
-              className="progress-fill" 
-              style={{ width: `${((currentPillarIndex + 1) / PILLARS.length) * 100}%` }}
-            ></div>
-          </div>
-          <span className="progress-text">
-            Pillar {currentPillarIndex + 1} of {PILLARS.length}
-          </span>
+          <progress aria-label="Pillars completed" value={completed} max={pillars.length} />
+          <span>{completed} of {pillars.length} pillars completed</span>
         </div>
-      </div>
+        {unknownCount > 0 && <ErrorMessage message="Some pillar statuses could not load."
+          onRetry={() => audits.forEach(query => { if (query.isError) void query.refetch(); })} />}
+      </header>
 
-      <div className="audit-wizard">
-        <div className="pillar-selector">
-          {PILLARS.map((pillar, index) => (
-            <button
-              key={pillar.value}
-              className={`pillar-tab ${index === currentPillarIndex ? 'active' : ''} ${audit?.completed_at ? 'completed' : ''}`}
-              onClick={() => setCurrentPillarIndex(index)}
-            >
-              {pillar.icon} {pillar.label}
+      <details className="audit-panel audit-next-steps">
+        <summary>Saved next steps ({commitments.length})</summary>
+        {commitments.length > 0 ? <ul>{commitments.map(({ item, action }, position) =>
+          <li key={`${item.value}-${position}`}><strong>{item.label}:</strong> {action}</li>
+        )}</ul> : <p>Add next-quarter commitments in any pillar. Saved commitments appear here.</p>}
+      </details>
+
+      <div className="audit-workspace">
+        <nav className="audit-pillars" aria-label="Audit pillars">
+          {pillars.map((item, position) => (
+            <button type="button" key={item.value} aria-current={position === index ? 'step' : undefined}
+              disabled={save.isPending} onClick={() => { save.reset(); setNotice(''); selectPillar(item.value); }}>
+              <strong>{item.label}</strong><small>{status(item.value, position)}</small>
             </button>
           ))}
-        </div>
-
-        <div className="audit-form">
-          <h2>{currentPillar.icon} {currentPillar.label}</h2>
-
-          <div className="form-section">
-            <label>Vision</label>
-            <textarea
-              value={formData.vision || ''}
-              onChange={(e) => handleInputChange('vision', e.target.value)}
-              placeholder="What did you envision for this pillar this quarter?"
-              rows={4}
-            />
-          </div>
-
-          <div className="form-section">
-            <label>Reality</label>
-            <textarea
-              value={formData.reality || ''}
-              onChange={(e) => handleInputChange('reality', e.target.value)}
-              placeholder="What actually happened?"
-              rows={4}
-            />
-          </div>
-
-          <div className="form-section">
-            <label>Gap (Delta)</label>
-            <textarea
-              value={formData.gapDelta || ''}
-              onChange={(e) => handleInputChange('gapDelta', e.target.value)}
-              placeholder="What's the gap between vision and reality?"
-              rows={3}
-            />
-          </div>
-
-          <div className="form-section">
-            <label>Root Cause</label>
-            <textarea
-              value={formData.rootCause || ''}
-              onChange={(e) => handleInputChange('rootCause', e.target.value)}
-              placeholder="Why did this gap occur?"
-              rows={3}
-            />
-          </div>
-
-          <div className="form-section">
-            <label>Stop</label>
-            <ArrayInput
-              items={formData.stopItems || []}
-              onChange={(items) => handleArrayChange('stopItems', items)}
-              placeholder="What should you stop doing?"
-            />
-          </div>
-
-          <div className="form-section">
-            <label>Start</label>
-            <ArrayInput
-              items={formData.startItems || []}
-              onChange={(items) => handleArrayChange('startItems', items)}
-              placeholder="What should you start doing?"
-            />
-          </div>
-
-          <div className="form-section">
-            <label>Continue</label>
-            <ArrayInput
-              items={formData.continueItems || []}
-              onChange={(items) => handleArrayChange('continueItems', items)}
-              placeholder="What should you continue doing?"
-            />
-          </div>
-
-          <div className="form-section">
-            <label>Next Quarter Commitments</label>
-            <ArrayInput
-              items={formData.nextCommitments || []}
-              onChange={(items) => handleArrayChange('nextCommitments', items)}
-              placeholder="What are your commitments for next quarter?"
-            />
-          </div>
-
-          <div className="form-actions">
-            <button onClick={handleSave} className="save-btn" disabled={saveMutation.isPending}>
-              {saveMutation.isPending ? 'Saving...' : 'Save Progress'}
-            </button>
-            {currentPillarIndex < PILLARS.length - 1 ? (
-              <button onClick={handleNext} className="next-btn">
-                Next Pillar →
-              </button>
-            ) : (
-              <button onClick={handleComplete} className="complete-btn" disabled={completeMutation.isPending}>
-                {completeMutation.isPending ? 'Completing...' : 'Complete Audit'}
-              </button>
-            )}
-          </div>
-        </div>
+        </nav>
+        <section className="audit-panel audit-editor" aria-labelledby="audit-pillar-title">
+          <h2 id="audit-pillar-title">{pillar.label}</h2>
+          {audits[index].isError ? <p>This pillar’s review isn’t available. Retry above before editing it.</p> : (
+            <>
+              <p>{status(pillar.value, index)}</p>
+              <fieldset disabled={save.isPending} key={pillar.value}>
+                <legend>1. Reflect</legend>
+                <div className="audit-fields">{reflectionFields.map(([field, , label, prompt]) => (
+                  <label key={field}>{label}
+                    <textarea rows={3} value={fields[field]} placeholder={prompt} onChange={event => update(field, event.target.value)} />
+                  </label>
+                ))}</div>
+              </fieldset>
+              <fieldset disabled={save.isPending}>
+                <legend>2. Plan your next steps</legend>
+                <p>Write one action per line. Leave any list blank if it doesn’t apply.</p>
+                <div className="audit-fields">{actionFields.map(([field, , label, prompt]) => (
+                  <label key={field}>{label}
+                    <textarea rows={3} value={fields[field]} placeholder={prompt} onChange={event => update(field, event.target.value)} />
+                  </label>
+                ))}</div>
+              </fieldset>
+              {save.isError && save.variables?.value === pillar.value && <ErrorMessage message={save.error.message} />}
+              <div className="audit-actions">
+                <button type="button" className="btn-secondary" disabled={!dirty || save.isPending} onClick={() => submit('save')}>Save progress</button>
+                {dirty && !audit?.completed_at && <button type="button" className="btn-secondary" disabled={save.isPending}
+                  onClick={() => submit('continue')}>Save and continue</button>}
+                {!audit?.completed_at && <button type="button" className="btn-primary" disabled={save.isPending}
+                  onClick={() => submit('complete')}>Mark pillar complete</button>}
+              </div>
+            </>
+          )}
+          <p role="status">{save.isPending ? 'Saving…' : notice}</p>
+          {completed === pillars.length && <Link to="/dashboard">Back to dashboard</Link>}
+        </section>
       </div>
     </div>
   );
-};
-
-// Array Input Component
-const ArrayInput = ({ items, onChange, placeholder }: { items: string[]; onChange: (items: string[]) => void; placeholder: string }) => {
-  const [newItem, setNewItem] = useState('');
-
-  const handleAdd = () => {
-    if (newItem.trim()) {
-      onChange([...items, newItem.trim()]);
-      setNewItem('');
-    }
-  };
-
-  const handleRemove = (index: number) => {
-    onChange(items.filter((_, i) => i !== index));
-  };
-
-  return (
-    <div className="array-input">
-      <div className="array-items">
-        {items.map((item, index) => (
-          <div key={index} className="array-item">
-            <span>{item}</span>
-            <button type="button" onClick={() => handleRemove(index)} className="remove-btn">×</button>
-          </div>
-        ))}
-      </div>
-      <div className="array-input-controls">
-        <input
-          type="text"
-          value={newItem}
-          onChange={(e) => setNewItem(e.target.value)}
-          onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), handleAdd())}
-          placeholder={placeholder}
-        />
-        <button type="button" onClick={handleAdd} className="add-item-btn">+ Add</button>
-      </div>
-    </div>
-  );
-};
+}
 
 export default QuarterlyAudit;

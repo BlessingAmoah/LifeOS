@@ -107,16 +107,31 @@
   }
 
   .sidebar {
-    width: 200px;
+    flex: 0 0 3.5rem;
     height: calc(100vh - 60px);
+  }
+
+  .sidebar-header {
+    display: none;
   }
   
   .main-content {
     padding: 1rem;
+    min-width: 0;
+  }
+
+  .nav-item {
+    justify-content: center;
+    padding-inline: 0;
   }
   
   .nav-label {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   
   .nav-icon {

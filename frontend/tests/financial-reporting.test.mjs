@@ -97,20 +97,25 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     { ...card, id: 'next', name: 'Car loan', account_type: 'loan', payment_due_date: '2026-12-07' },
     { ...card, id: 'future', name: 'Outside window contribution', account_type: 'savings', payment_due_date: '2026-12-08' }];
   client.setQueryData(paymentKey, cards);
-  const renderReminders = () => {
-    const html = renderToString(React.createElement(QueryClientProvider, { client },
-      React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard))));
-    return html.match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0].replace(/<!--.*?-->/g, '') ?? '';
-  };
+  const renderDashboard = () => renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard)))).replace(/<!--.*?-->/g, '');
+  const renderReminders = () => renderDashboard().match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
+  const dashboard = renderDashboard();
+  assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts">Review receipts<\/a>/);
+  assert.match(dashboard, /id="dashboard-reminders-title">Due soon<\/h2>[\s\S]*class="stewardship-grid"/);
   const combined = renderReminders();
   assert.match(combined, /Test card[\s\S]*Car loan[\s\S]*Later deadline/);
-  assert.match(combined, /Car loan<\/a><span>Loan payment<\/span>/);
-  assert.match(combined, /href="\/dashboard\/finance">Test card<\/a><span>Credit card payment<\/span><time datetime="2026-11-30"/i);
-  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines">Later deadline<\/a><span>Immigration deadline<\/span>/);
-  assert.doesNotMatch(combined, /Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00/);
+  assert.match(combined, /href="\/dashboard\/finance">Test card<\/a><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
+  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines">Later deadline<\/a><time datetime="2026-12-07"[^>]*>In 7 days<\/time>/i);
+  assert.doesNotMatch(combined, /Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00|Credit card payment/);
+  client.setQueryData(paymentKey, [...cards, { ...card, id: 'tomorrow', name: 'Tomorrow card', payment_due_date: '2026-12-01' }]);
+  const expandedList = renderReminders();
+  assert.match(expandedList, /Tomorrow card<\/a><time[^>]*>Tomorrow<\/time>/);
+  assert.match(expandedList, /<details><summary>1 more<\/summary><ul><li><a[^>]*>Later deadline<\/a>/);
+  client.setQueryData(paymentKey, cards);
   for (const [key, remaining, message] of [
-    [paymentKey, 'Later deadline', 'Could not load payment reminders.'],
-    [deadlineKey, 'Test card', 'Could not load immigration deadlines.'],
+    [paymentKey, 'Later deadline', 'Payments unavailable.'],
+    [deadlineKey, 'Test card', 'Deadlines unavailable.'],
   ]) {
     const previous = client.getQueryData(key);
     client.removeQueries({ queryKey: key });
@@ -118,12 +123,12 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     const partial = renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.doesNotMatch(partial, /No reminders due in the next/);
+    assert.doesNotMatch(partial, /Nothing due in the next/);
     client.setQueryData(key, previous);
   }
   client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
-  assert.match(renderReminders(), /No reminders due in the next 7 days/);
+  assert.match(renderReminders(), /Nothing due in the next 7 days/);
 });
 
 test('Holdings group by manual account and distinguish missing, stale and dated native values', async (t) => {
@@ -280,6 +285,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   )).replace(/<!--.*?-->/g, '');
   client.setQueryData(dashboardKey, dashboard);
   const empty = render();
+  assert.match(empty, /aria-label="Overview views"/);
+  assert.match(empty, />Review receipt drafts<\/button>/);
   assert.match(empty, /Cash-flow Surplus/);
   assert.match(empty, /not a savings account balance/);
   assert.match(empty, /2024-02-01/);
@@ -292,10 +299,15 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   client.setQueryData(['gmail-receipt-connections', undefined], { available: true, connections: [] });
   client.setQueryData(['finance-receipt-drafts', undefined], []);
   const returned = render('/dashboard/finance?gmail=error');
+  assert.match(returned, /aria-label="Activity views"/);
+  assert.match(returned, /aria-pressed="true"[^>]*>Receipt drafts<\/button>/);
   assert.match(returned, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
   assert.match(returned, /role="alert">Gmail was not connected/);
   assert.match(returned, /<details><summary>Paste manually<\/summary>/);
   assert.doesNotMatch(empty, /receipt-drafts-title/);
+  const direct = render('/dashboard/finance?view=receipts');
+  assert.match(direct, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
+  assert.doesNotMatch(direct, /Gmail was not connected/);
   const inbox = { id: 'one', mailbox: 'first@example.test', paused: false, autoDiscovery: false, hasReceiptLabel: false };
   client.setQueryData(['gmail-receipt-connections', undefined], {
     available: true, connections: [inbox],

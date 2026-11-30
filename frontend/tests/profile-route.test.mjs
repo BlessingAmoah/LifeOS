@@ -18,6 +18,92 @@ test('the navbar profile destination renders the profile without ending the sess
     },
     version: 0,
   });
+
+  test('Grace Log preserves the linked pillar and shows compact, labeled entries', async (t) => {
+    const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+    t.after(() => server.close());
+    const { default: EvidenceOfGrace } = await server.ssrLoadModule('/src/pages/EvidenceOfGrace.tsx');
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    client.setQueryData(['evidence-of-grace', 'christian_life'], [{
+      id: 'grace-entry', pillar: 'christian_life', title: 'A timely call',
+      description: 'A friend called to encourage me.', testimony: 'I felt less alone.',
+      quarter: 'Q4', year: 2026, created_at: '2026-11-29T18:00:00Z',
+    }]);
+    const html = renderToString(React.createElement(QueryClientProvider, { client },
+      React.createElement(MemoryRouter, { initialEntries: ['/dashboard/evidence-of-grace?pillar=christian_life'] },
+        React.createElement(EvidenceOfGrace))
+    )).replace(/<!--.*?-->/g, '');
+    assert.match(html, /href="\/dashboard\/christian-life">Back to Christian Life/);
+    assert.match(html, /value="christian_life" selected="">Christian Life/);
+    assert.match(html, /<details><summary><strong>A timely call<\/strong>.*Christian Life.*<\/summary>.*I felt less alone/);
+  });
+
+  test('Quarterly Audit resumes saved progress, counts only completed pillars, and honors deep links', async (t) => {
+    const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+    t.after(() => server.close());
+    const { default: QuarterlyAudit } = await server.ssrLoadModule('/src/pages/QuarterlyAudit.tsx');
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    client.setQueryData(['current-quarter'], { quarter: 'Q4', year: 2026 });
+    for (const pillar of ['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth']) {
+      client.setQueryData(['quarterly-audit', pillar, 'Q4', 2026], null);
+    }
+    client.setQueryData(['quarterly-audit', 'employment', 'Q4', 2026], { completed_at: '2026-11-25' });
+    client.setQueryData(['quarterly-audit', 'finance', 'Q4', 2026], {
+      completed_at: null, vision: 'Build a buffer', next_commitments: ['Review the budget each Friday'],
+    });
+    const render = path => renderToString(React.createElement(QueryClientProvider, { client },
+      React.createElement(MemoryRouter, { initialEntries: [path] }, React.createElement(QuarterlyAudit))
+    )).replace(/<!--.*?-->/g, '');
+    const html = render('/dashboard/quarterly-audit');
+    assert.match(html, /1 of 7 pillars completed/);
+    assert.match(html, /aria-current="step"><strong>Finance<\/strong><small>In progress/);
+    assert.match(html, /Saved next steps \(1\).*Review the budget each Friday/);
+    assert.match(html, /<textarea[^>]*>Build a buffer<\/textarea>/);
+    const linked = render('/dashboard/quarterly-audit?pillar=christian_life');
+    assert.match(linked, /aria-current="step"><strong>Christian Life<\/strong><small>Not started/);
+    assert.match(linked, /href="\/dashboard\/christian-life">Back to Christian Life/);
+    assert.doesNotMatch(linked, /<textarea[^>]*>Build a buffer<\/textarea>/);
+  });
+
+  test('Immigration defaults to active deadlines and uses the calendar date supplied by the API', async (t) => {
+    const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+    t.after(() => server.close());
+    const { default: Immigration } = await server.ssrLoadModule('/src/pages/Immigration.tsx');
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    const today = new Date();
+    const calendarDate = offset => new Date(today.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+    client.setQueryData(['deadlines-reminders'], [
+      { id: 'later', title: 'Renew permit', deadline_date: calendarDate(7), deadline_type: 'Renewal' },
+      { id: 'done', title: 'Paid fee', deadline_date: calendarDate(-3), completed: true, deadline_type: 'Fee' },
+      { id: 'now', title: 'Submit form', deadline_date: `${calendarDate(-1)}T23:00:00Z`, deadline_calendar_date: calendarDate(0), deadline_type: 'Filing' },
+      { id: 'late', title: 'Book appointment', deadline_date: calendarDate(-2), deadline_type: 'Appointment' },
+    ]);
+    const html = renderToString(React.createElement(QueryClientProvider, { client },
+      React.createElement(MemoryRouter, { initialEntries: ['/dashboard/immigration'] }, React.createElement(Immigration))
+    )).replace(/<!--.*?-->/g, '');
+    assert.match(html, /Overdue \(1\).*Book appointment.*Upcoming deadlines.*Submit form.*Today<\/time>.*Renew permit/);
+    assert.match(html, /<details[^>]+class="deadline-group completed-deadlines"><summary>Completed \(1\).*Paid fee/);
+  });
+
+  test('Employment overview surfaces the oldest open application without treating closed entries as follow-ups', async (t) => {
+    const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+    t.after(() => server.close());
+    const { default: Career } = await server.ssrLoadModule('/src/pages/Career.tsx');
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    t.after(() => client.clear());
+    client.setQueryData(['applications'], [
+      { id: 'later', company: 'Later Company', role: 'Developer', stage: 'applied', application_date: '2026-03-01' },
+      { id: 'closed', company: 'Closed Company', role: 'Developer', stage: 'withdrawn', application_date: '2026-01-01' },
+      { id: 'open', company: 'Open Company', role: 'Developer', stage: 'screening', application_date: '2026-02-01' },
+    ]);
+    const html = renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Career))).replace(/<!--.*?-->/g, '');
+    assert.match(html, /aria-label="Career Plan views"/);
+    assert.match(html, /Oldest open application: <strong>Developer at Open Company<\/strong>/);
+    assert.doesNotMatch(html, /Closed Company|Later Company/);
+  });
   globalThis.localStorage = {
     getItem: () => storedSession,
     setItem() {},
@@ -56,6 +142,8 @@ test('the navbar profile destination renders the profile without ending the sess
   });
   const html = renderToString(wrap(React.createElement(App)));
   assert.match(html, /Account Info/);
+  assert.match(html, /aria-label="Profile settings"/);
+  assert.match(html, /Personal details.*Security.*Privacy &amp; data/);
   assert.match(html, /Test User/);
   assert.equal(useAuthStore.getState().isAuthenticated, true);
   assert.equal(useAuthStore.getState().token, 'test-token');
@@ -65,15 +153,20 @@ test('the navbar profile destination renders the profile without ending the sess
   ]) {
     client.setQueryData(['growth-content', pillar], {
       content: { [pillar === 'christian_life' ? 'upward' : 'learning_themes']: 'Saved reflection' },
-      updated_at: null,
+      updated_at: '2026-01-01T10:00:00Z',
     });
     globalThis.window.location.pathname = path;
     const page = renderToString(wrap(React.createElement(App)));
     assert.ok(page.includes(heading), `${path} must render the intended page`);
     assert.match(page, /Saved reflection/);
+    assert.equal((page.match(/<textarea\b/g) ?? []).length, 1, `${path} should show only the selected editor`);
+    assert.match(page, /aria-current="true"[^>]*><span>(Upward|Learning Themes)<\/span>/);
+    assert.match(page, /All changes saved/);
+    assert.match(page, /<button type="submit" disabled="">Save reflections<\/button>/);
     assert.ok(page.includes(`quarterly-audit?pillar=${pillar}`));
     if (pillar === 'christian_life') {
       assert.match(page, /Isaiah 43:19 \(WEB\)/);
+      assert.match(page, /Faith notes/);
       assert.ok(page.includes(
         'Behold, I will do a new thing. It springs out now. Don&#x27;t you know it? I will even make a way in the wilderness, and rivers in the desert.'
       ));

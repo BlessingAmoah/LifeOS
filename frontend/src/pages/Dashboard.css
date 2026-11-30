@@ -1,7 +1,7 @@
 /* Stewardship Dashboard Styles */
 
 .stewardship-dashboard {
-  padding: 2rem;
+  padding: 1.5rem;
   max-width: 1600px;
   margin: 0 auto;
   background: #f5f7fa;
@@ -13,10 +13,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2rem;
+  padding: 1.25rem 1.5rem;
   background: white;
   border-radius: 12px;
-  margin-bottom: 2rem;
+  margin-bottom: 1rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
@@ -101,7 +101,7 @@
 /* Stewardship Grid - 7 Pillars */
 .stewardship-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: 1.5rem;
   margin-bottom: 2rem;
 }
@@ -112,6 +112,7 @@
   padding: 1.5rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   cursor: pointer;
+  text-decoration: none;
   transition: transform 0.2s, box-shadow 0.2s;
   border-top: 4px solid;
   display: flex;
@@ -215,58 +216,59 @@
   color: #7f8c8d;
 }
 
-/* Footer */
-.dashboard-footer {
-  display: flex;
-  justify-content: center;
+.dashboard-start {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 1rem;
-  padding: 1.5rem;
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  margin-bottom: 1rem;
 }
 
-.gap-analysis-btn,
-.evidence-of-grace-btn {
-  padding: 0.75rem 1.5rem;
-  background: #667eea;
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-weight: 500;
-  font-size: 0.9rem;
-  transition: background 0.2s;
-}
-
-.gap-analysis-btn:hover,
-.evidence-of-grace-btn:hover {
-  background: #5568d3;
-}
-
-.evidence-of-grace-btn {
-  background: #27ae60;
-}
-
-.evidence-of-grace-btn:hover {
-  background: #229954;
-}
-
+.dashboard-quick-actions,
 .dashboard-reminders,
 .recent-evidence {
-  margin-top: 2rem;
-  padding: 1.5rem;
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  min-width: 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
 }
 
+.dashboard-quick-actions h2,
 .dashboard-reminders h2,
 .recent-evidence h3 {
-  margin: 0 0 1rem 0;
-  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
   font-weight: 600;
-  color: #2c3e50;
+  color: var(--text);
+}
+
+.dashboard-quick-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.dashboard-quick-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  color: var(--primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.dashboard-quick-actions a:hover {
+  background: #eaf1ff;
+}
+
+.stewardship-dashboard :is(a, summary, button):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
 }
 
 .dashboard-reminders ul {
@@ -276,24 +278,56 @@
 }
 
 .dashboard-reminders li {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 0.25rem 1rem;
-  padding: 0.75rem 0;
-  border-top: 1px solid #e2e8f0;
-  color: #475569;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
 }
 
 .dashboard-reminders li a {
-  flex: 1 1 12rem;
-  color: #3730a3;
+  color: var(--primary);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .dashboard-reminders time {
+  color: var(--text-light);
   white-space: nowrap;
+}
+
+.dashboard-reminders time.dashboard-due-today {
+  color: #9a3412;
+  font-weight: 700;
+}
+
+.dashboard-reminders p,
+.dashboard-reminders summary {
+  font-size: 0.85rem;
+  color: var(--text-light);
+}
+
+.dashboard-reminders summary {
+  width: fit-content;
+  min-height: 2rem;
+  padding-top: 0.25rem;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.dashboard-reminder-notice {
+  margin-top: 0.35rem;
+}
+
+.dashboard-reminder-notice button {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .evidence-list {
@@ -336,24 +370,23 @@
 /* Responsive Design */
 @media (max-width: 1200px) {
   .stewardship-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 768px) {
   .stewardship-dashboard {
-    padding: 1rem;
+    padding: 0;
   }
 
   .dashboard-header {
     flex-direction: column;
-    gap: 1rem;
-    padding: 1.5rem;
+    gap: 0.65rem;
+    padding: 1rem;
   }
 
   .header-center {
     padding: 0;
-    order: -1;
   }
 
   .header-right {
@@ -364,7 +397,8 @@
     text-align: center;
   }
 
-  .stewardship-grid {
+  .stewardship-grid,
+  .dashboard-start {
     grid-template-columns: 1fr;
   }
 

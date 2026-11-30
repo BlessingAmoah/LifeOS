@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
+import { format, parseISO, subDays } from 'date-fns';
+import { isAxiosError } from 'axios';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
 import './Health.css';
+import './DailyCheckIn.css';
 
 interface HealthLogForm {
   exercise: string;
-  sleep_hours: number;
-  energy_level: number;
+  sleep_hours?: number;
+  energy_level?: number;
   notes: string;
   logged_on: string;
   nutrition_notes?: string;
@@ -25,6 +28,17 @@ interface HealthLogForm {
   stress_level?: number;
 }
 
+type HealthLog = {
+  [Field in keyof HealthLogForm]: Field extends 'logged_on' ? string
+    : Exclude<HealthLogForm[Field], undefined> extends number ? number | string | null
+    : string | null;
+} & { id: string };
+const logNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
+const healthViews = [
+  { id: 'today', label: 'Today' }, { id: 'logs', label: 'History' }, { id: 'trends', label: 'Trends' },
+  { id: 'goals', label: 'Goals' }, { id: 'summary', label: 'Weekly Summary' },
+] as const;
+
 interface HealthGoalForm {
   title: string;
   description?: string;
@@ -36,12 +50,16 @@ interface HealthGoalForm {
 }
 
 const Health = () => {
-  const [showForm, setShowForm] = useState(false);
+  const [formView, setFormView] = useState<'today' | 'logs' | null>(null);
+  const [editingLog, setEditingLog] = useState(false);
+  const [dateConflict, setDateConflict] = useState(false);
+  const [savedLog, setSavedLog] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
-  const [viewMode, setViewMode] = useState<'logs' | 'trends' | 'goals' | 'summary'>('logs');
+  const [viewMode, setViewMode] = useState<typeof healthViews[number]['id']>('today');
   const queryClient = useQueryClient();
+  const today = format(new Date(), 'yyyy-MM-dd');
 
-  const { data: healthLogs, isLoading, error } = useQuery({
+  const { data: healthLogs, isLoading, error } = useQuery<HealthLog[]>({
     queryKey: ['health'],
     queryFn: () => api.get('/health').then(res => res.data),
   });
@@ -52,21 +70,44 @@ const Health = () => {
     enabled: viewMode === 'goals',
   });
 
-  const { register, handleSubmit, reset } = useForm<HealthLogForm>({
-    defaultValues: {
-      logged_on: new Date().toISOString().split('T')[0],
-      energy_level: 5,
-    },
-  });
+  const todayLog = healthLogs?.find(log => log.logged_on.slice(0, 10) === today);
+  const showForm = formView === viewMode;
+  const { register, handleSubmit, reset } = useForm<HealthLogForm>();
 
   const createMutation = useMutation({
-    mutationFn: (data: HealthLogForm) => api.post('/health', data),
-    onSuccess: () => {
+    mutationFn: (data: HealthLogForm) => api.post<HealthLog>('/health', {
+      ...Object.fromEntries(Object.entries(data).filter(([, value]) =>
+        typeof value !== 'number' || Number.isFinite(value))),
+      create_only: !editingLog,
+    }).then(response => response.data),
+    onSuccess: saved => {
+      queryClient.setQueryData<HealthLog[]>(['health'], previous => [
+        saved, ...(previous ?? []).filter(log => log.id !== saved.id),
+      ].sort((a, b) => b.logged_on.localeCompare(a.logged_on)).slice(0, 50));
       queryClient.invalidateQueries({ queryKey: ['health'] });
       reset();
-      setShowForm(false);
+      setSavedLog(true);
+      setFormView(null);
     },
   });
+  const openLog = (view: 'today' | 'logs', log?: HealthLog) => {
+    createMutation.reset();
+    setSavedLog(false);
+    setDateConflict(false);
+    setEditingLog(!!log);
+    reset({
+      logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
+      exercise: log?.exercise ?? '', sleep_hours: logNumber(log?.sleep_hours),
+      energy_level: logNumber(log?.energy_level), notes: log?.notes ?? '',
+      nutrition_notes: log?.nutrition_notes ?? '', weight: logNumber(log?.weight),
+      blood_pressure_systolic: logNumber(log?.blood_pressure_systolic),
+      blood_pressure_diastolic: logNumber(log?.blood_pressure_diastolic),
+      heart_rate: logNumber(log?.heart_rate), mental_health_score: logNumber(log?.mental_health_score),
+      mental_health_notes: log?.mental_health_notes ?? '', mood: log?.mood ?? '',
+      stress_level: logNumber(log?.stress_level),
+    });
+    setFormView(view);
+  };
 
   // Health Goal Form Component
   const HealthGoalForm = ({ onSuccess, onCancel }: { onSuccess: () => void; onCancel: () => void }) => {
@@ -289,82 +330,29 @@ const Health = () => {
     );
   };
 
-  if (isLoading && viewMode === 'logs') {
-    return <LoadingSpinner message="Loading health logs..." size="large" />;
-  }
-
-  if (error && viewMode === 'logs') {
-    return (
-      <ErrorMessage
-        message={error instanceof Error ? error.message : 'Failed to load health logs'}
-        onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })}
-      />
-    );
-  }
+  const logView = viewMode === 'today' || viewMode === 'logs';
+  const firstDay = format(subDays(parseISO(today), 6), 'yyyy-MM-dd');
+  const weekLabel = `${format(parseISO(firstDay), 'MMM d, yyyy')} – ${format(parseISO(today), 'MMM d, yyyy')}`;
+  const weekLogs = (healthLogs ?? []).filter(log => {
+    const date = log.logged_on.slice(0, 10);
+    return date >= firstDay && date <= today;
+  });
+  const statsView = viewMode === 'trends' || viewMode === 'summary';
 
   return (
     <div className="health">
       <div className="page-header">
         <h1>Health</h1>
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
-              onClick={() => setViewMode('logs')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'logs' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'logs' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Logs
-            </button>
-            <button
-              onClick={() => setViewMode('trends')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'trends' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'trends' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Trends
-            </button>
-            <button
-              onClick={() => setViewMode('goals')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'goals' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'goals' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Goals
-            </button>
-            <button
-              onClick={() => setViewMode('summary')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'summary' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'summary' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Weekly Summary
-            </button>
-          </div>
+      </div>
+      <nav className="daily-views" aria-label="Health views">
+        {healthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
+          disabled={createMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
+      </nav>
+      <div className="daily-actions">
           {viewMode === 'logs' && (
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button onClick={() => setShowForm(!showForm)} className="btn-primary">
-                {showForm ? 'Cancel' : 'Log Health'}
+            <>
+              <button onClick={() => openLog('logs')} className="btn-primary" disabled={isLoading || !!error || showForm}>
+                Add past log
               </button>
               {healthLogs && healthLogs.length > 0 && (
                 <>
@@ -394,105 +382,93 @@ const Health = () => {
                   </button>
                 </>
               )}
-            </div>
+            </>
           )}
           {viewMode === 'goals' && (
             <button onClick={() => setShowGoals(!showGoals)} className="btn-primary">
               {showGoals ? 'Cancel' : 'New Goal'}
             </button>
           )}
-        </div>
       </div>
 
-      {viewMode === 'trends' && (
+      {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
+      {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
+      {viewMode === 'today' && !isLoading && !error && !showForm && (
+        <section className="daily-panel" aria-labelledby="health-today-title">
+          <h2 id="health-today-title">Today’s check-in</h2>
+          <p><time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></p>
+          {todayLog ? (
+            <p>{todayLog.sleep_hours != null && <>Sleep: {todayLog.sleep_hours} h. </>}
+              {todayLog.energy_level != null && <>Energy: {todayLog.energy_level}/10. </>}
+              {todayLog.sleep_hours == null && todayLog.energy_level == null && 'Log recorded.'}</p>
+          ) : <p>No log yet. Start with sleep, energy, or how you’re feeling.</p>}
+          <div className="daily-actions">
+            <button type="button" className="btn-primary" onClick={() => openLog('today', todayLog)}>
+              {todayLog ? 'Edit today’s log' : 'Log today'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {statsView && isLoading && <LoadingSpinner message="Loading health logs..." />}
+      {statsView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
+      {viewMode === 'trends' && !isLoading && !error && (
         <div className="trends-view" style={{ marginBottom: '2rem', padding: '1.5rem', background: '#f9f9f9', borderRadius: '8px' }}>
           <h2>Health Trends</h2>
-          {healthLogs && healthLogs.length > 0 ? (
-            <div>
-              <div style={{ marginBottom: '2rem' }}>
-                <h3>Sleep Hours (Last 7 Days)</h3>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-end', height: '200px' }}>
-                  {healthLogs.slice(0, 7).reverse().map((log: any, idx: number) => (
-                    <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                      <div
-                        style={{
-                          width: '100%',
-                          background: '#667eea',
-                          height: `${(log.sleep_hours || 0) * 8}px`,
-                          minHeight: '4px',
-                          borderRadius: '4px 4px 0 0',
-                          marginBottom: '0.5rem'
-                        }}
-                        title={`${log.sleep_hours || 0}h`}
-                      />
-                      <span style={{ fontSize: '0.75rem', color: '#666' }}>
-                        {new Date(log.logged_on).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <h3>Energy Levels (Last 7 Days)</h3>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-end', height: '200px' }}>
-                  {healthLogs.slice(0, 7).reverse().map((log: any, idx: number) => (
-                    <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                      <div
-                        style={{
-                          width: '100%',
-                          background: log.energy_level >= 7 ? '#10b981' : log.energy_level >= 4 ? '#f59e0b' : '#ef4444',
-                          height: `${(log.energy_level || 0) * 20}px`,
-                          minHeight: '4px',
-                          borderRadius: '4px 4px 0 0',
-                          marginBottom: '0.5rem'
-                        }}
-                        title={`${log.energy_level || 0}/10`}
-                      />
-                      <span style={{ fontSize: '0.75rem', color: '#666' }}>
-                        {new Date(log.logged_on).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <p>No health data to display trends</p>
-          )}
+          <p>Last 7 calendar days: {weekLabel}</p>
+          {weekLogs.length ? (
+            <table className="health-trend-table" aria-label="Daily sleep and energy">
+              <thead><tr><th scope="col">Date</th><th scope="col">Sleep (hours)</th><th scope="col">Energy (1–10)</th></tr></thead>
+              <tbody>{Array.from({ length: 7 }, (_, index) => {
+                const date = format(subDays(parseISO(today), 6 - index), 'yyyy-MM-dd');
+                const log = weekLogs.find(entry => entry.logged_on.slice(0, 10) === date);
+                const metrics = [[log?.sleep_hours, 0, 24], [log?.energy_level, 1, 10]] as const;
+                return <tr key={date}>
+                  <th scope="row"><time dateTime={date}>{format(parseISO(date), 'MMM d')}</time></th>
+                  {metrics.map(([value, min, max]) => <td key={max}>
+                    {value == null ? 'Not logged' : <>{value}<meter min={min} max={max} value={Number(value)} aria-hidden="true" /></>}
+                  </td>)}
+                </tr>;
+              })}</tbody>
+            </table>
+          ) : <p>No health logs in this date range.</p>}
         </div>
       )}
 
-      {viewMode === 'summary' && (
+      {viewMode === 'summary' && !isLoading && !error && (
         <div className="weekly-summary-view" style={{ marginBottom: '2rem', padding: '1.5rem', background: '#f9f9f9', borderRadius: '8px' }}>
           <h2>Weekly Health Summary</h2>
-          {healthLogs && healthLogs.length > 0 ? (
+          <p>Last 7 calendar days: {weekLabel}</p>
+          {weekLogs.length > 0 ? (
             (() => {
-              // Get last 7 days of logs
-              const last7Days = healthLogs.slice(0, 7);
-              const avgSleep = last7Days.reduce((sum: number, log: any) => sum + (log.sleep_hours || 0), 0) / last7Days.length;
-              const avgEnergy = last7Days.reduce((sum: number, log: any) => sum + (log.energy_level || 0), 0) / last7Days.length;
-              const exerciseDays = last7Days.filter((log: any) => log.exercise && log.exercise.trim() !== '').length;
-              const daysWithNotes = last7Days.filter((log: any) => log.notes && log.notes.trim() !== '').length;
+              const average = (field: 'sleep_hours' | 'energy_level') => {
+                const values = weekLogs.flatMap(log => log[field] == null ? [] : [Number(log[field])]);
+                return values.length ? (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1) : null;
+              };
+              const avgSleep = average('sleep_hours');
+              const avgEnergy = average('energy_level');
+              const exerciseDays = weekLogs.filter(log => log.exercise?.trim()).length;
+              const notes = weekLogs.filter(log => log.notes?.trim());
               
               return (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.5rem', marginTop: '1.5rem' }}>
+                <div className="health-week-grid">
                   <div style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
                     <h3 style={{ marginTop: 0, color: '#667eea' }}>Average Sleep</h3>
                     <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#333' }}>
-                      {avgSleep.toFixed(1)} hours
+                      {avgSleep === null ? 'Not logged' : `${avgSleep} hours`}
                     </div>
                     <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
-                      Over last 7 days
+                      From days with sleep logged
                     </div>
                   </div>
                   
                   <div style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
                     <h3 style={{ marginTop: 0, color: '#667eea' }}>Average Energy</h3>
                     <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#333' }}>
-                      {avgEnergy.toFixed(1)}/10
+                      {avgEnergy === null ? 'Not logged' : `${avgEnergy}/10`}
                     </div>
                     <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
-                      Over last 7 days
+                      From days with energy logged
                     </div>
                   </div>
                   
@@ -509,7 +485,7 @@ const Health = () => {
                   <div style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
                     <h3 style={{ marginTop: 0, color: '#667eea' }}>Days Logged</h3>
                     <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#333' }}>
-                      {last7Days.length}/7
+                      {weekLogs.length}/7
                     </div>
                     <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
                       Days with health logs
@@ -518,12 +494,12 @@ const Health = () => {
                   
                   <div style={{ gridColumn: '1 / -1', padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
                     <h3 style={{ marginTop: 0, color: '#667eea' }}>Recent Notes</h3>
-                    {daysWithNotes > 0 ? (
+                    {notes.length > 0 ? (
                       <div style={{ marginTop: '1rem' }}>
-                        {last7Days.filter((log: any) => log.notes && log.notes.trim() !== '').map((log: any, idx: number) => (
-                          <div key={idx} style={{ marginBottom: '1rem', padding: '1rem', background: '#f9f9f9', borderRadius: '4px' }}>
+                        {notes.map(log => (
+                          <div key={log.id} style={{ marginBottom: '1rem', padding: '1rem', background: '#f9f9f9', borderRadius: '4px' }}>
                             <div style={{ fontSize: '0.875rem', color: '#666', marginBottom: '0.5rem' }}>
-                              {new Date(log.logged_on).toLocaleDateString()}
+                              {format(parseISO(log.logged_on.slice(0, 10)), 'P')}
                             </div>
                             <div>{log.notes}</div>
                           </div>
@@ -583,27 +559,41 @@ const Health = () => {
         </div>
       )}
 
-      {viewMode === 'logs' && showForm && (
-        <form onSubmit={handleSubmit((data) => createMutation.mutate(data))} className="health-form">
+      {logView && showForm && (
+        <form onSubmit={handleSubmit(data => {
+          if (!editingLog && formView === 'logs' && healthLogs?.some(log => log.logged_on.slice(0, 10) === data.logged_on)) {
+            setDateConflict(true);
+            return;
+          }
+          setDateConflict(false);
+          createMutation.mutate(data);
+        })} className="health-form">
+          <h2>{formView === 'today' ? (editingLog ? 'Edit today’s log' : 'Log today') : (editingLog ? 'Edit health log' : 'Add past log')}</h2>
           <div className="form-group">
-            <label>Date</label>
+            <label htmlFor="health-log-date">Date</label>
             <input
+              id="health-log-date"
               type="date"
+              max={today}
+              required
+              readOnly={formView === 'today' || editingLog}
               {...register('logged_on', { required: true })}
             />
           </div>
           <div className="form-group">
-            <label>Exercise</label>
+            <label htmlFor="health-log-exercise">Exercise</label>
             <textarea
-              rows={3}
+              id="health-log-exercise"
+              rows={2}
               placeholder="What exercise did you do?"
               {...register('exercise')}
             />
           </div>
           <div className="form-row">
             <div className="form-group">
-              <label>Sleep Hours</label>
+              <label htmlFor="health-log-sleep">Sleep (hours)</label>
               <input
+                id="health-log-sleep"
                 type="number"
                 step="0.5"
                 min="0"
@@ -613,8 +603,9 @@ const Health = () => {
               />
             </div>
             <div className="form-group">
-              <label>Energy Level (1-10)</label>
+              <label htmlFor="health-log-energy">Energy (1–10)</label>
               <input
+                id="health-log-energy"
                 type="number"
                 min="1"
                 max="10"
@@ -623,18 +614,22 @@ const Health = () => {
             </div>
           </div>
           <div className="form-group">
-            <label>Notes</label>
+            <label htmlFor="health-log-notes">Notes</label>
             <textarea
-              rows={3}
+              id="health-log-notes"
+              rows={2}
               placeholder="Additional notes..."
               {...register('notes')}
             />
           </div>
           
+          <details className="daily-health-details">
+            <summary>Nutrition, vitals, and mood</summary>
           {/* Nutrition Notes */}
           <div className="form-group">
-            <label>Nutrition Notes (Enhanced)</label>
+            <label htmlFor="health-log-nutrition">Nutrition notes</label>
             <textarea
+              id="health-log-nutrition"
               rows={4}
               placeholder="Track meals, calories, macros, dietary notes..."
               {...register('nutrition_notes')}
@@ -646,17 +641,20 @@ const Health = () => {
             <h4 style={{ marginBottom: '1rem', color: '#667eea' }}>Weight & Vitals</h4>
             <div className="form-row">
               <div className="form-group">
-                <label>Weight</label>
+                <label htmlFor="health-log-weight">Weight</label>
                 <input
+                  id="health-log-weight"
                   type="number"
                   step="0.1"
+                  min="0"
                   placeholder="kg or lbs"
                   {...register('weight', { valueAsNumber: true })}
                 />
               </div>
               <div className="form-group">
-                <label>Blood Pressure (Systolic)</label>
+                <label htmlFor="health-log-systolic">Blood Pressure (Systolic)</label>
                 <input
+                  id="health-log-systolic"
                   type="number"
                   min="0"
                   max="300"
@@ -665,8 +663,9 @@ const Health = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Blood Pressure (Diastolic)</label>
+                <label htmlFor="health-log-diastolic">Blood Pressure (Diastolic)</label>
                 <input
+                  id="health-log-diastolic"
                   type="number"
                   min="0"
                   max="200"
@@ -675,8 +674,9 @@ const Health = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Heart Rate (bpm)</label>
+                <label htmlFor="health-log-heart-rate">Heart Rate (bpm)</label>
                 <input
+                  id="health-log-heart-rate"
                   type="number"
                   min="0"
                   max="300"
@@ -692,8 +692,9 @@ const Health = () => {
             <h4 style={{ marginBottom: '1rem', color: '#667eea' }}>Mental Health Check-in</h4>
             <div className="form-row">
               <div className="form-group">
-                <label>Mental Health Score (1-10)</label>
+                <label htmlFor="health-log-mental-score">Mental Health Score (1-10)</label>
                 <input
+                  id="health-log-mental-score"
                   type="number"
                   min="1"
                   max="10"
@@ -702,8 +703,8 @@ const Health = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Mood</label>
-                <select {...register('mood')}>
+                <label htmlFor="health-log-mood">Mood</label>
+                <select id="health-log-mood" {...register('mood')}>
                   <option value="">Select mood</option>
                   <option value="😊">😊 Happy</option>
                   <option value="😌">😌 Calm</option>
@@ -716,8 +717,9 @@ const Health = () => {
                 </select>
               </div>
               <div className="form-group">
-                <label>Stress Level (1-10)</label>
+                <label htmlFor="health-log-stress">Stress Level (1-10)</label>
                 <input
+                  id="health-log-stress"
                   type="number"
                   min="1"
                   max="10"
@@ -727,8 +729,9 @@ const Health = () => {
               </div>
             </div>
             <div className="form-group">
-              <label>Mental Health Notes</label>
+              <label htmlFor="health-log-mental-notes">Mental Health Notes</label>
               <textarea
+                id="health-log-mental-notes"
                 rows={3}
                 placeholder="How are you feeling? Any concerns or positive thoughts..."
                 {...register('mental_health_notes')}
@@ -736,17 +739,27 @@ const Health = () => {
             </div>
           </div>
 
-          <button type="submit" className="btn-primary">Save Log</button>
+          </details>
+          {dateConflict && <ErrorMessage message="A log already exists for that date. Cancel and open that entry from History to edit it." />}
+          {createMutation.isError && <ErrorMessage message={
+            isAxiosError(createMutation.error) && createMutation.error.response?.status === 409
+              ? 'A log already exists for that date. Your changes were not applied.'
+              : 'Could not save your health log. Your entries are still here; try again.'
+          } />}
+          <div className="daily-actions">
+            <button type="submit" className="btn-primary" disabled={createMutation.isPending}>{createMutation.isPending ? 'Saving...' : 'Save log'}</button>
+            <button type="button" className="btn-secondary" disabled={createMutation.isPending} onClick={() => setFormView(null)}>Cancel</button>
+          </div>
         </form>
       )}
 
-      {viewMode === 'logs' && (
+      {viewMode === 'logs' && !showForm && !isLoading && !error && (
         <div className="health-logs">
           {healthLogs && healthLogs.length > 0 ? (
-            healthLogs.map((log: any) => (
+            healthLogs.map(log => (
               <div key={log.id} className="health-card">
                 <div className="health-header">
-                  <h3>{new Date(log.logged_on).toLocaleDateString()}</h3>
+                  <h3>{format(parseISO(log.logged_on.slice(0, 10)), 'P')}</h3>
                   {log.sleep_hours && (
                     <span className="health-sleep">💤 {log.sleep_hours}h</span>
                   )}
@@ -792,11 +805,13 @@ const Health = () => {
                     )}
                   </div>
                 )}
+                <button type="button" className="btn-secondary" onClick={() => openLog('logs', log)}>Edit log</button>
               </div>
             ))
           ) : (
             <p className="empty-state">No health logs yet</p>
           )}
+          <div role="status">{logView && savedLog && 'Health log saved.'}</div>
         </div>
       )}
     </div>

@@ -19,30 +19,9 @@
   color: #1f2937;
 }
 
-.immigration .view-mode-btn {
-  padding: 0.5rem 1rem;
-  border: 1px solid #d1d5db;
-  background: white;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  transition: all 0.2s;
-}
-
-.immigration .view-mode-btn:hover {
-  background: #f9fafb;
-  border-color: #9ca3af;
-}
-
-.immigration .view-mode-btn.active {
-  background: #3b82f6;
-  color: white;
-  border-color: #3b82f6;
-}
-
 .immigration-dashboard {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 1.5rem;
 }
 
@@ -129,7 +108,73 @@
 }
 
 .deadline-card.completed {
-  opacity: 0.7;
+  background: var(--surface);
+}
+
+.deadline-group {
+  margin-bottom: 1.5rem;
+}
+
+.deadline-group h2,
+.completed-deadlines summary {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
+.completed-deadlines summary,
+.immigration-text-button {
+  cursor: pointer;
+}
+
+.deadline-card {
+  overflow-wrap: anywhere;
+}
+
+.deadline-header {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.deadline-meta,
+.immigration-view-hint {
+  color: var(--text-light);
+  font-size: 0.875rem;
+}
+
+.deadline-critical-label {
+  color: #991b1b;
+  background: #fee2e2;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+}
+
+.deadline-actions {
+  margin: 0.75rem 0 0;
+}
+
+.deadline-actions button {
+  padding: 0.375rem 0.75rem;
+}
+
+.deadline-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0 1rem;
+}
+
+.immigration-view-hint {
+  margin-bottom: 1rem;
+}
+
+.immigration-text-button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  text-decoration: underline;
 }
 
 .status-header,

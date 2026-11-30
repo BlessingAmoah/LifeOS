@@ -1,0 +1,89 @@
+.daily-views,
+.daily-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.daily-views button {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.daily-views button[aria-pressed='true'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+  font-weight: 600;
+}
+
+.daily-panel {
+  margin-bottom: 1rem;
+  padding: clamp(0.9rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+
+.daily-panel h2 {
+  font-size: 1.15rem;
+  margin-bottom: 0.45rem;
+}
+
+.daily-panel p,
+.daily-row small {
+  color: var(--text-light);
+}
+
+.daily-panel .daily-actions {
+  margin: 0.75rem 0 0;
+}
+
+.daily-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.daily-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.daily-row small {
+  display: block;
+}
+
+.daily-panel details {
+  margin-top: 1rem;
+}
+
+.daily-panel summary,
+.daily-health-details summary {
+  min-height: 2.5rem;
+  padding-block: 0.45rem;
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .habits,
+  .health { padding: 0; }
+
+  .health .form-row { grid-template-columns: minmax(0, 1fr); }
+}

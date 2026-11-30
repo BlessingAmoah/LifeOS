@@ -5,8 +5,28 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
-import Tabs from '../components/Tabs';
+import GroupedViews from '../components/GroupedViews';
 import './Career.css';
+
+const employmentGroups = [
+  { label: 'Career Plan', items: [
+    { id: 'dashboard', label: 'Overview' },
+    { id: 'goals', label: 'Goals' },
+    { id: 'skills', label: 'Skills Roadmap' },
+    { id: 'milestones', label: 'Milestones' },
+  ] },
+  { label: 'Job Search', items: [
+    { id: 'applications', label: 'Applications' },
+    { id: 'resumes', label: 'Resume Versions' },
+    { id: 'interviews', label: 'Interview Prep' },
+  ] },
+  { label: 'Work Record', items: [
+    { id: 'roles', label: 'Role Tracking' },
+    { id: 'feedback', label: 'Feedback' },
+    { id: 'impact', label: 'Impact Notes' },
+  ] },
+] as const;
+type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
 
 interface CareerGoalForm {
   title: string;
@@ -235,7 +255,7 @@ interface Application {
 }
 
 const Career = () => {
-  const [viewMode, setViewMode] = useState<'dashboard' | 'goals' | 'skills' | 'roles' | 'feedback' | 'resumes' | 'interviews' | 'milestones' | 'impact' | 'applications'>('dashboard');
+  const [viewMode, setViewMode] = useState<EmploymentView>('dashboard');
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [showRoleForm, setShowRoleForm] = useState(false);
@@ -1137,28 +1157,19 @@ const Career = () => {
     }
   };
 
-  const tabs = [
-    { id: 'dashboard', label: 'Dashboard', icon: '📊' },
-    { id: 'goals', label: 'Goals', icon: '🎯' },
-    { id: 'skills', label: 'Skills Roadmap', icon: '🛠️' },
-    { id: 'roles', label: 'Role Tracking', icon: '💼' },
-    { id: 'feedback', label: 'Feedback', icon: '💬' },
-    { id: 'impact', label: 'Impact Notes', icon: '🏆' },
-    { id: 'resumes', label: 'Resume Versions', icon: '📄' },
-    { id: 'interviews', label: 'Interview Prep', icon: '🎤' },
-    { id: 'milestones', label: 'Milestones', icon: '🚀' },
-    { id: 'applications', label: 'Applications', icon: '📝' },
-  ];
+  const oldestOpenApplication = viewMode === 'dashboard' ? applications
+    ?.filter(application => application.stage !== 'rejected' && application.stage !== 'withdrawn')
+    .sort((a, b) => a.application_date.localeCompare(b.application_date) || a.id.localeCompare(b.id))[0] : undefined;
 
   return (
     <div className="career">
       <div className="page-header">
-        <h1>Career</h1>
+        <h1>Employment</h1>
       </div>
 
-      <Tabs tabs={tabs} activeTab={viewMode} onTabChange={(tab) => setViewMode(tab as typeof viewMode)} />
+      <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode} />
 
-      <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', justifyContent: 'flex-end', marginBottom: '1rem' }}>
+      <div className="grouped-view-actions">
         {viewMode === 'goals' && <button onClick={handleCreateGoal} className="btn-primary">+ New Goal</button>}
         {viewMode === 'skills' && <button onClick={handleCreateSkill} className="btn-primary">+ Add Skill</button>}
         {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
@@ -1173,6 +1184,19 @@ const Career = () => {
       {/* Dashboard View */}
       {viewMode === 'dashboard' && (
         <>
+          <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
+            <div>
+              <h2 id="career-follow-up-title">Application follow-up</h2>
+              {applicationsLoading ? <p role="status">Loading applications...</p> : applicationsError ? (
+                <ErrorMessage message="Could not load applications."
+                  onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />
+              ) : oldestOpenApplication ? (
+                <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
+                  {' '}({oldestOpenApplication.stage}, applied {oldestOpenApplication.application_date.slice(0, 10)}).</p>
+              ) : <p>No open applications to review.</p>}
+            </div>
+            <button type="button" className="btn-secondary" onClick={() => setViewMode('applications')}>View applications</button>
+          </section>
           {showProfileForm && (
             <form onSubmit={handleProfileSubmit((data) => {
               api.put('/career-profile', data).then(() => {

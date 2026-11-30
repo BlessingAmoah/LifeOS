@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -23,10 +23,9 @@ type DashboardDeadline = {
 
 const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
 const financePath = '/dashboard/finance';
+const visibleReminderCount = 3;
 
 const Dashboard = () => {
-  const navigate = useNavigate();
-
   // Current quarter info
   const { data: quarterInfo, isLoading: quarterLoading } = useCurrentQuarter();
 
@@ -114,19 +113,24 @@ const Dashboard = () => {
   const reminders = [
     ...(payments.data ?? []).map(payment => ({
       id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date,
-      source: payment.account_type === 'savings' ? 'Savings contribution' :
-        payment.account_type === 'investment' ? 'Investment contribution' :
-          payment.account_type === 'loan' ? 'Loan payment' : 'Credit card payment',
       path: financePath,
     })),
     ...incompleteDeadlines.map(deadline => ({
       id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
-      source: 'Immigration deadline', path: immigrationDeadlinesPath,
+      path: immigrationDeadlinesPath,
     })),
-  ].filter(({ date }) => {
-    const days = daysFromReportingDate(date, reportingDate);
-    return days >= 0 && days <= reminderWindowDays;
-  }).sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  ].map(reminder => ({ ...reminder, days: daysFromReportingDate(reminder.date, reportingDate) }))
+    .filter(({ days }) => days >= 0 && days <= reminderWindowDays)
+    .sort((a, b) => a.days - b.days || a.title.localeCompare(b.title));
+  const extraReminders = reminders.length - visibleReminderCount;
+  const renderReminder = ({ id, title, path, date, days }: typeof reminders[number]) => (
+    <li key={id}>
+      <Link to={path}>{title}</Link>
+      <time dateTime={date} title={date} className={days === 0 ? 'dashboard-due-today' : undefined}>
+        {days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`}
+      </time>
+    </li>
+  );
 
   // Pillar definitions
   const pillars = [
@@ -238,17 +242,45 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Stewardship Grid - 7 Pillars */}
+      <div className="dashboard-start">
+        <nav className="dashboard-quick-actions" aria-labelledby="dashboard-actions-title">
+          <h2 id="dashboard-actions-title">Quick actions</h2>
+          <div>
+            <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
+            <Link to="/dashboard/habits">View habits</Link>
+            <Link to="/dashboard/evidence-of-grace">Grace log</Link>
+            {isGapWindow && <Link to="/dashboard/quarterly-audit">Start gap analysis</Link>}
+          </div>
+        </nav>
+        {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
+          <h2 id="dashboard-reminders-title">Due soon</h2>
+          {reminders.length > 0 ? <>
+            <ul>{reminders.slice(0, visibleReminderCount).map(renderReminder)}</ul>
+            {extraReminders > 0 && <details>
+              <summary>{extraReminders} more</summary>
+              <ul>{reminders.slice(visibleReminderCount).map(renderReminder)}</ul>
+            </details>}
+          </> : deadlines.isSuccess && payments.isSuccess && <p>Nothing due in the next {reminderWindowDays} days.</p>}
+          {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
+          {deadlines.isError && <p className="dashboard-reminder-notice">Deadlines unavailable.{' '}
+            <button type="button" onClick={() => void deadlines.refetch()}>Retry deadlines</button>
+          </p>}
+          {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
+            <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
+          </p>}
+        </section>}
+      </div>
+
       <div className="stewardship-grid">
         {pillars.map((pillar) => (
-          <div
+          <Link
             key={pillar.id}
             className={`pillar-tile ${pillar.status}`}
-            onClick={() => navigate(pillar.path)}
+            to={pillar.path}
             style={{ borderTopColor: pillar.color }}
           >
             <div className="pillar-header">
-              <span className="pillar-icon">{pillar.icon}</span>
+              <span className="pillar-icon" aria-hidden="true">{pillar.icon}</span>
               <h3 className="pillar-name">{pillar.name}</h3>
             </div>
             <div className="pillar-content">
@@ -265,41 +297,8 @@ const Dashboard = () => {
               <span className={`status-dot ${pillar.status}`}></span>
               <span className="status-text">{pillar.status === 'warning' ? 'Attention needed' : 'Active'}</span>
             </div>
-          </div>
+          </Link>
         ))}
-      </div>
-
-      {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
-        <h2 id="dashboard-reminders-title">Upcoming reminders</h2>
-        {(deadlines.isPending || payments.isPending) && <LoadingSpinner message="Loading reminders..." size="small" />}
-        {deadlines.isError && <ErrorMessage message="Could not load immigration deadlines." onRetry={() => void deadlines.refetch()} />}
-        {payments.isError && <ErrorMessage message="Could not load payment reminders." onRetry={() => void payments.refetch()} />}
-        {reminders.length > 0 ? <ul>
-          {reminders.map(reminder => <li key={reminder.id}>
-            <Link to={reminder.path}>{reminder.title}</Link>
-            <span>{reminder.source}</span>
-            <time dateTime={reminder.date}>{reminder.date}</time>
-          </li>)}
-        </ul> : deadlines.isSuccess && payments.isSuccess && <p>No reminders due in the next {reminderWindowDays} days.</p>}
-      </section>}
-
-      {/* Footer */}
-      <div className="dashboard-footer">
-        {isGapWindow && (
-          <button 
-            className="gap-analysis-btn"
-            onClick={() => navigate('/dashboard/quarterly-audit')}
-          >
-            Start Gap Analysis
-          </button>
-        )}
-        <button 
-          className="evidence-of-grace-btn"
-          onClick={() => navigate('/dashboard/evidence-of-grace')}
-          title="Add Evidence of Grace"
-        >
-          + Evidence of Grace
-        </button>
       </div>
 
       {/* Recent Evidence of Grace */}

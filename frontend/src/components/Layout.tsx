@@ -27,7 +27,7 @@ const Layout = () => {
           <div className="sidebar-header">
             <h1><strong>LifeOS</strong></h1>
           </div>
-          <nav className="sidebar-nav">
+          <nav className="sidebar-nav" aria-label="Dashboard sections">
             {navItems.map((item) => {
               const fullPath = item.path === '' ? '/dashboard' : `/dashboard/${item.path}`;
               const isActive = location.pathname === fullPath;
@@ -36,8 +36,10 @@ const Layout = () => {
                   key={item.path || 'dashboard'}
                   to={item.path}
                   className={`nav-item ${isActive ? 'active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={item.label}
                 >
-                  <span className="nav-icon">{item.icon}</span>
+                  <span className="nav-icon" aria-hidden="true">{item.icon}</span>
                   <span className="nav-label">{item.label}</span>
                 </Link>
               );

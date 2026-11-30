@@ -6,6 +6,7 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
+import GroupedViews from '../components/GroupedViews';
 import FinancialAccounts from '../components/FinancialAccounts';
 import FinanceRecordCard from '../components/FinanceRecordCard';
 import UpcomingPayments from '../components/UpcomingPayments';
@@ -26,6 +27,27 @@ import './Financial.css';
 
 type TransactionType = 'income' | 'expense' | 'transfer';
 const transactionPageSize = 25;
+const financeGroups = [
+  { label: 'Overview', items: [
+    { id: 'dashboard', label: 'Dashboard' },
+    { id: 'accounts', label: 'Accounts' },
+    { id: 'networth', label: 'Net Worth' },
+  ] },
+  { label: 'Activity', items: [
+    { id: 'transactions', label: 'Transactions' },
+    { id: 'receipts', label: 'Receipt drafts' },
+    { id: 'cashflow', label: 'Cash Flow' },
+    { id: 'summary', label: 'Summary' },
+  ] },
+  { label: 'Planning', items: [
+    { id: 'budgets', label: 'Budgets' },
+    { id: 'goals', label: 'Savings Goals' },
+    { id: 'investments', label: 'Investments' },
+    { id: 'insurance', label: 'Insurance' },
+    { id: 'planning', label: 'Financial Planning' },
+  ] },
+] as const;
+type FinanceView = typeof financeGroups[number]['items'][number]['id'];
 
 interface TransactionForm {
   type: TransactionType;
@@ -226,7 +248,8 @@ const Financial = () => {
     next.delete('gmail');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
-  const [viewMode, setViewMode] = useState<'transactions' | 'budgets' | 'goals' | 'summary' | 'investments' | 'networth' | 'dashboard' | 'cashflow' | 'planning' | 'accounts' | 'insurance'>(gmailResult ? 'transactions' : 'dashboard');
+  const openReceiptsOnEntry = !!gmailResult || searchParams.get('view') === 'receipts';
+  const [viewMode, setViewMode] = useState<Exclude<FinanceView, 'receipts'>>(openReceiptsOnEntry ? 'transactions' : 'dashboard');
   const [showBudgetForm, setShowBudgetForm] = useState(false);
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [showInvestmentForm, setShowInvestmentForm] = useState(false);
@@ -271,7 +294,7 @@ const Financial = () => {
     });
   }, [gmailResult, hash, queryClient]);
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(gmailResult ? 'receipts' : null);
+  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(openReceiptsOnEntry ? 'receipts' : null);
   const [receiptExpense, setReceiptExpense] = useState<ExpenseDraft | null>(null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const closeStatementImport = () => {
@@ -1004,108 +1027,29 @@ const Financial = () => {
   };
 
   const categories = transactionData?.categories ?? [];
+  const activeFinanceView = viewMode === 'transactions' && transactionPanel === 'receipts' ? 'receipts' : viewMode;
+  const selectFinanceView = (view: FinanceView) => {
+    if (view === 'receipts') {
+      setViewMode('transactions');
+      setTransactionPanel('receipts');
+    } else {
+      setViewMode(view);
+      if (view === 'transactions') setTransactionPanel(current => current === 'receipts' ? null : current);
+    }
+  };
 
   return (
     <div className="financial">
       <div className="page-header">
-        <h1>Financial</h1>
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button onClick={() => setViewMode('accounts')} style={{ padding: '0.5rem 1rem', background: viewMode === 'accounts' ? '#667eea' : '#f0f0f0', color: viewMode === 'accounts' ? 'white' : '#333', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Accounts</button>
-            <button onClick={() => setViewMode('insurance')} style={{ padding: '0.5rem 1rem', background: viewMode === 'insurance' ? '#667eea' : '#f0f0f0', color: viewMode === 'insurance' ? 'white' : '#333', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Insurance</button>
-            <button
-              onClick={() => setViewMode('transactions')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'transactions' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'transactions' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Transactions
-            </button>
-            <button
-              onClick={() => setViewMode('budgets')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'budgets' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'budgets' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Budgets
-            </button>
-            <button
-              onClick={() => setViewMode('goals')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'goals' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'goals' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Savings Goals
-            </button>
-            <button
-              onClick={() => setViewMode('summary')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'summary' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'summary' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Summary
-            </button>
-            <button
-              onClick={() => setViewMode('investments')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'investments' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'investments' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Investments
-            </button>
-            <button
-              onClick={() => setViewMode('networth')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'networth' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'networth' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Net Worth
-            </button>
-            <button
-              onClick={() => setViewMode('planning')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'planning' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'planning' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Financial Planning
-            </button>
-          </div>
-          {viewMode === 'transactions' && (
+        <h1>Finance</h1>
+      </div>
+      <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
+        onChange={selectFinanceView} disabled={refundBusy} />
+      <div className="grouped-view-actions">
+          {viewMode === 'dashboard' && (
+            <button type="button" className="btn-secondary" onClick={() => selectFinanceView('receipts')}>Review receipt drafts</button>
+          )}
+          {activeFinanceView === 'transactions' && (
             <div className="finance-actions">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy} aria-expanded={transactionPanel === 'editor'}>
                 + New Transaction
@@ -1115,8 +1059,6 @@ const Financial = () => {
                   onClick={() => setTransactionPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
                 <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
                   onClick={() => setTransactionPanel(current => current === 'history' ? null : 'history')}>Import history</button>
-                <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'receipts'}
-                  onClick={() => setTransactionPanel(current => current === 'receipts' ? null : 'receipts')}>Receipt drafts</button>
                 {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal && (
                   <>
                     <button
@@ -1160,7 +1102,6 @@ const Financial = () => {
               + New Manual Snapshot
             </button>
           )}
-        </div>
       </div>
 
       {supportsUsd && (

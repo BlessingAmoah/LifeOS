@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
+import { format } from 'date-fns';
 import api from '../services/api';
 import { PREDEFINED_HABITS, HABIT_CATEGORIES, HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -8,6 +9,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import { exportHabitsToCSV, exportToPDF } from '../utils/exportUtils';
 import './Habits.css';
+import './DailyCheckIn.css';
 
 interface HabitForm {
   name: string;
@@ -16,18 +18,28 @@ interface HabitForm {
   identity_link: string;
 }
 
+type HabitStatus = 'completed' | 'not_completed' | 'partial' | 'not_today';
+type Habit = HabitForm & {
+  id: string;
+  calendarDataWithStatus: { date: string; status: HabitStatus }[];
+};
+const habitViews = [
+  { id: 'today', label: 'Today' }, { id: 'list', label: 'All habits' }, { id: 'calendar', label: 'Calendar' },
+] as const;
+
 const Habits = () => {
   const [showForm, setShowForm] = useState(false);
-  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+  const [viewMode, setViewMode] = useState<typeof habitViews[number]['id']>('today');
   const [selectedHabit, setSelectedHabit] = useState<string | null>(null);
   const [filterIdentity, setFilterIdentity] = useState('');
   const queryClient = useQueryClient();
 
-  const { data: habits, isLoading, error } = useQuery({
-    queryKey: ['habits', filterIdentity],
+  const activeFilter = viewMode === 'list' ? filterIdentity : '';
+  const { data: habits, isLoading, error } = useQuery<Habit[]>({
+    queryKey: ['habits', activeFilter],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (filterIdentity) params.append('identity_link', filterIdentity);
+      if (activeFilter) params.append('identity_link', activeFilter);
       return api.get(`/habits?${params.toString()}`).then(res => res.data);
     },
   });
@@ -62,53 +74,43 @@ const Habits = () => {
   const logMutation = useMutation({
     mutationFn: ({ habitId, status, completedOn }: { habitId: string; status: string; completedOn?: string }) =>
       api.post(`/habits/${habitId}/logs`, { status, completed_on: completedOn }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['habits'] });
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to log habit';
-      alert(errorMessage);
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['habits'] }),
   });
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const todayHabits = (habits ?? []).map(habit => ({
+    habit, status: habit.calendarDataWithStatus?.find(log => log.date === today)?.status,
+  }));
+  const completed = todayHabits.filter(({ status }) => status === 'completed');
+  const daily = todayHabits.filter(({ habit, status }) => habit.frequency === 'daily' && status !== 'completed' && status !== 'not_today');
+  const other = todayHabits.filter(({ habit, status }) => status !== 'completed' && (habit.frequency !== 'daily' || status === 'not_today'));
+  const renderTodayRow = ({ habit, status }: typeof todayHabits[number]) => (
+    <li key={habit.id} className="daily-row">
+      <div>
+        <strong>{habit.name}</strong>
+        <small>{status ? HABIT_STATUS_OPTIONS.find(option => option.value === status)?.label : habit.frequency}</small>
+      </div>
+      {status !== 'completed' && <button type="button" className="btn-secondary"
+        aria-label={`Mark ${habit.name} done`} disabled={logMutation.isPending}
+        onClick={() => logMutation.mutate({ habitId: habit.id, status: 'completed', completedOn: today })}>
+        {logMutation.isPending && logMutation.variables.habitId === habit.id ? 'Saving...' : 'Mark done'}
+      </button>}
+    </li>
+  );
 
   return (
     <div className="habits">
       <div className="page-header">
         <h1>Habits</h1>
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
-              onClick={() => setViewMode('list')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'list' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'list' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              List
-            </button>
-            <button
-              onClick={() => setViewMode('calendar')}
-              style={{
-                padding: '0.5rem 1rem',
-                background: viewMode === 'calendar' ? '#667eea' : '#f0f0f0',
-                color: viewMode === 'calendar' ? 'white' : '#333',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer'
-              }}
-            >
-              Calendar
-            </button>
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+      </div>
+      <nav className="daily-views" aria-label="Habit views">
+        {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
+          onClick={() => setViewMode(view.id)}>{view.label}</button>)}
+      </nav>
+          <div className="daily-actions">
             <button onClick={() => setShowForm(!showForm)} className="btn-primary">
               {showForm ? 'Cancel' : 'New Habit'}
             </button>
-            {habits && habits.length > 0 && (
+            {viewMode === 'list' && habits && habits.length > 0 && (
               <>
                 <button 
                   onClick={() => exportHabitsToCSV(habits)} 
@@ -135,8 +137,6 @@ const Habits = () => {
                 </button>
               </>
             )}
-          </div>
-        </div>
       </div>
 
       {/* Identity Filter */}
@@ -250,22 +250,30 @@ const Habits = () => {
           message={error instanceof Error ? error.message : 'Failed to load habits'}
           onRetry={() => queryClient.invalidateQueries({ queryKey: ['habits'] })}
         />
+      ) : viewMode === 'today' ? (
+        <section className="daily-panel" aria-labelledby="habits-today-title">
+          <h2 id="habits-today-title">Today’s habits</h2>
+          {habits?.length ? <>
+            <p>{daily.length ? `${daily.length} daily ${daily.length === 1 ? 'habit' : 'habits'} to check in` : 'No daily habits left to check in.'}</p>
+            {daily.length > 0 && <ul className="daily-list">{daily.map(renderTodayRow)}</ul>}
+            {completed.length > 0 && <details>
+              <summary>Done today ({completed.length})</summary>
+              <ul className="daily-list">{completed.map(renderTodayRow)}</ul>
+            </details>}
+            {other.length > 0 && <details>
+              <summary>Other habits ({other.length})</summary>
+              <ul className="daily-list">{other.map(renderTodayRow)}</ul>
+            </details>}
+          </> : <p>No habits yet. Choose New Habit to get started.</p>}
+        </section>
       ) : viewMode === 'list' && (
         <div className="habits-list">
           {habits && habits.length > 0 ? (
-            habits.map((habit: any) => (
+            habits.map(habit => (
               <HabitCard
                 key={habit.id}
                 habit={habit}
-                onLog={(status: string) => {
-                  // Format today's date as YYYY-MM-DD in local timezone
-                  const today = new Date();
-                  const year = today.getFullYear();
-                  const month = String(today.getMonth() + 1).padStart(2, '0');
-                  const day = String(today.getDate()).padStart(2, '0');
-                  const todayLocal = `${year}-${month}-${day}`;
-                  logMutation.mutate({ habitId: habit.id, status, completedOn: todayLocal });
-                }}
+                onLog={(status: string) => logMutation.mutate({ habitId: habit.id, status, completedOn: today })}
                 onDelete={() => {
                   if (confirm(`Are you sure you want to delete "${habit.name}"?`)) {
                     deleteMutation.mutate(habit.id);
@@ -288,7 +296,9 @@ const Habits = () => {
         </div>
       )}
 
-      {viewMode === 'calendar' && (
+      {logMutation.isError && <ErrorMessage message="Could not log the habit. Try again." />}
+      <div role="status">{logMutation.isSuccess && 'Habit check-in saved.'}</div>
+      {viewMode === 'calendar' && !isLoading && !error && (
         <HabitsCalendarView
           habits={habits || []}
           selectedHabit={selectedHabit}

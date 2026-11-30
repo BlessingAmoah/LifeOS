@@ -1,13 +1,18 @@
 import express from 'express';
 import multer from 'multer';
-import { body, validationResult } from 'express-validator';
+import { body, param, validationResult } from 'express-validator';
+import { extname } from 'node:path';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
-import { getContainerClient } from '../config/azure';
+import { containerName, generateBlobSASUrl, getContainerClient } from '../config/azure';
 import { v4 as uuidv4 } from 'uuid';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
+const previewTypes: ReadonlyMap<string, string> = new Map([
+  ['.pdf', 'application/pdf'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'], ['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.txt', 'text/plain; charset=utf-8'],
+]);
 
 // Get all folders
 router.get('/folders', authenticate, async (req: AuthRequest, res) => {
@@ -167,6 +172,36 @@ router.get('/', authenticate, async (req: AuthRequest, res) => {
   } catch (error: any) {
     console.error('Get documents error:', error);
     res.status(500).json({ error: 'Failed to fetch documents' });
+  }
+});
+
+router.get('/:id/access', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  try {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid document ID' });
+    const result = await pool.query<{ blob_url: string; file_name: string }>(
+      `SELECT blob_url, file_name FROM documents WHERE id = $1 AND user_id = $2 AND document_type = 'file'`,
+      [req.params.id, req.userId]
+    );
+    const file = result.rows[0];
+    if (!file) return res.status(404).json({ error: 'File not found' });
+
+    const url = new URL(file.blob_url);
+    if (!url.pathname.startsWith(`/${containerName}/${req.userId}/`)) {
+      console.error('Stored document has an unexpected blob path');
+      return res.status(500).json({ error: 'Could not open this file' });
+    }
+    const contentType = previewTypes.get(extname(file.file_name).toLowerCase());
+    const filename = encodeURIComponent(file.file_name).replace(/['()*]/g, character =>
+      `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+    const accessUrl = generateBlobSASUrl(file.blob_url, 0.25, {
+      contentType: contentType ?? 'application/octet-stream',
+      contentDisposition: `${contentType ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
+    });
+    if (accessUrl === file.blob_url) return res.status(500).json({ error: 'Could not open this file' });
+    res.set('Cache-Control', 'no-store').json({ access_url: accessUrl, previewable: !!contentType });
+  } catch (error) {
+    console.error('Get document access error:', error);
+    res.status(500).json({ error: 'Could not open this file' });
   }
 });
 

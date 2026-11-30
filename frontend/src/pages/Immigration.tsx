@@ -2,10 +2,13 @@ import { useState, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
+import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
+import ErrorMessage from '../components/ErrorMessage';
 import './Immigration.css';
+import './DailyCheckIn.css';
 
 interface StatusTimelineForm {
   case_type: string;
@@ -76,6 +79,7 @@ interface Deadline {
   id: string;
   deadline_type: string;
   deadline_date: string;
+  deadline_calendar_date?: string;
   title: string;
   description: string | null;
   is_critical: boolean;
@@ -124,11 +128,23 @@ interface VisaMilestone {
   updated_at: string;
 }
 
+const immigrationViews = [
+  { id: 'deadlines', label: 'Deadlines' }, { id: 'dashboard', label: 'Overview' },
+  { id: 'status', label: 'Status Timeline' }, { id: 'documents', label: 'Document Checklist' },
+  { id: 'uploads', label: 'Uploaded Files' }, { id: 'notes', label: 'Case Notes' },
+  { id: 'milestones', label: 'Milestones' },
+] as const;
+const deadlineDate = (deadline: Deadline) => deadline.deadline_calendar_date ?? deadline.deadline_date.slice(0, 10);
+const deadlineLabel = (deadline: Deadline) => format(parseISO(deadlineDate(deadline)), 'MMM d, yyyy');
+
 const Immigration = () => {
-  const [searchParams] = useSearchParams();
-  const [viewMode, setViewMode] = useState<'dashboard' | 'status' | 'documents' | 'deadlines' | 'notes' | 'uploads' | 'milestones'>(
-    () => searchParams.get('view') === 'deadlines' ? 'deadlines' : 'dashboard',
-  );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const viewMode = immigrationViews.find(view => view.id === searchParams.get('view'))?.id ?? 'deadlines';
+  const setViewMode = (view: typeof immigrationViews[number]['id']) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('view', view);
+    setSearchParams(next);
+  };
   const [showStatusForm, setShowStatusForm] = useState(false);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
@@ -157,16 +173,10 @@ const Immigration = () => {
     enabled: viewMode === 'documents' || viewMode === 'dashboard',
   });
 
-  const { data: deadlines, isLoading: deadlinesLoading } = useQuery<Deadline[]>({
-    queryKey: ['deadlines-reminders', 'upcoming'],
-    queryFn: () => api.get('/deadlines-reminders?upcoming=true').then(res => res.data),
-    enabled: viewMode === 'deadlines' || viewMode === 'dashboard',
-  });
-
-  const { data: allDeadlines } = useQuery<Deadline[]>({
+  const { data: allDeadlines, isLoading: deadlinesLoading, error: deadlinesError, refetch: refetchDeadlines } = useQuery<Deadline[]>({
     queryKey: ['deadlines-reminders'],
     queryFn: () => api.get('/deadlines-reminders').then(res => res.data),
-    enabled: viewMode === 'deadlines',
+    enabled: viewMode === 'deadlines' || viewMode === 'dashboard',
   });
 
   const { data: caseNotes, isLoading: notesLoading } = useQuery<CaseNote[]>({
@@ -470,7 +480,7 @@ const Immigration = () => {
     setIsEditing(true);
     setShowDeadlineForm(true);
     setDeadlineValue('deadline_type', deadline.deadline_type);
-    setDeadlineValue('deadline_date', deadline.deadline_date);
+    setDeadlineValue('deadline_date', deadlineDate(deadline));
     setDeadlineValue('title', deadline.title);
     setDeadlineValue('description', deadline.description || '');
     setDeadlineValue('is_critical', deadline.is_critical);
@@ -576,11 +586,40 @@ const Immigration = () => {
     return statusTimeline.find(s => s.current_status !== 'Expired') || statusTimeline[0];
   }, [statusTimeline]);
 
-  const nextCriticalDeadline = useMemo(() => {
-    if (!deadlines) return null;
-    const upcoming = deadlines.filter(d => !d.completed && d.is_critical);
-    return upcoming.sort((a, b) => new Date(a.deadline_date).getTime() - new Date(b.deadline_date).getTime())[0];
-  }, [deadlines]);
+  const today = new Date().toISOString().slice(0, 10);
+  const deadlineGroups = useMemo(() => {
+    const ordered = [...(allDeadlines ?? [])].sort((a, b) => deadlineDate(a).localeCompare(deadlineDate(b)));
+    return {
+      upcoming: ordered.filter(deadline => !deadline.completed && deadlineDate(deadline) >= today),
+      overdue: ordered.filter(deadline => !deadline.completed && deadlineDate(deadline) < today),
+      completed: ordered.filter(deadline => deadline.completed).reverse(),
+    };
+  }, [allDeadlines, today]);
+  const nextCriticalDeadline = deadlineGroups.upcoming.find(deadline => deadline.is_critical);
+  const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); };
+
+  const renderDeadline = (deadline: Deadline) => (
+    <article key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : ''}`}>
+      <header className="deadline-header">
+        <div>
+          <h3>{deadline.title}</h3>
+          <p className="deadline-meta">{deadline.deadline_type} · <time dateTime={deadlineDate(deadline)}>
+            {!deadline.completed && deadlineDate(deadline) === today ? 'Today' : deadlineLabel(deadline)}
+          </time></p>
+        </div>
+        {deadline.is_critical && <span className="deadline-critical-label">Critical</span>}
+      </header>
+      {deadline.description && <p>{deadline.description}</p>}
+      {deadline.notes && <p className="deadline-meta">{deadline.notes}</p>}
+      <div className="daily-actions deadline-actions">
+        {!deadline.completed && <button type="button" className="btn-secondary" disabled={updateDeadlineMutation.isPending}
+          onClick={() => updateDeadlineMutation.mutate({ id: deadline.id, data: { completed: true, completed_date: today } })}>Mark complete</button>}
+        <button type="button" onClick={() => handleEditDeadline(deadline)} className="btn-secondary">Edit</button>
+        <button type="button" onClick={() => { if (confirm('Delete this deadline?')) deleteDeadlineMutation.mutate(deadline.id); }}
+          disabled={deleteDeadlineMutation.isPending} className="btn-secondary">Delete</button>
+      </div>
+    </article>
+  );
 
   const missingDocuments = useMemo(() => {
     return documents?.filter(d => d.status === 'missing').length || 0;
@@ -595,23 +634,18 @@ const Immigration = () => {
     <div className="immigration">
       <div className="page-header">
         <h1>🌍 Immigration</h1>
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button onClick={() => setViewMode('dashboard')} className={`view-mode-btn ${viewMode === 'dashboard' ? 'active' : ''}`}>Dashboard</button>
-            <button onClick={() => setViewMode('status')} className={`view-mode-btn ${viewMode === 'status' ? 'active' : ''}`}>Status Timeline</button>
-            <button onClick={() => setViewMode('documents')} className={`view-mode-btn ${viewMode === 'documents' ? 'active' : ''}`}>Documents</button>
-            <button onClick={() => setViewMode('deadlines')} className={`view-mode-btn ${viewMode === 'deadlines' ? 'active' : ''}`}>Deadlines</button>
-            <button onClick={() => setViewMode('notes')} className={`view-mode-btn ${viewMode === 'notes' ? 'active' : ''}`}>Case Notes</button>
-            <button onClick={() => setViewMode('uploads')} className={`view-mode-btn ${viewMode === 'uploads' ? 'active' : ''}`}>Uploaded Docs</button>
-            <button onClick={() => setViewMode('milestones')} className={`view-mode-btn ${viewMode === 'milestones' ? 'active' : ''}`}>Milestones</button>
-          </div>
+      </div>
+      <nav className="daily-views" aria-label="Immigration views">
+        {immigrationViews.map(view => <button key={view.id} type="button" aria-pressed={view.id === viewMode}
+          onClick={() => setViewMode(view.id)}>{view.label}</button>)}
+      </nav>
+      <div className="daily-actions">
           {viewMode === 'status' && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
-          {viewMode === 'documents' && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">+ Add Document</button>}
-          {viewMode === 'deadlines' && <button onClick={() => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); }} className="btn-primary">+ Add Deadline</button>}
+          {viewMode === 'documents' && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
+          {viewMode === 'deadlines' && <button onClick={startDeadline} className="btn-primary">Add deadline</button>}
           {viewMode === 'notes' && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
           {viewMode === 'uploads' && <button onClick={() => { setShowUploadForm(true); setIsEditing(false); resetUpload(); }} className="btn-primary">+ Upload Document</button>}
           {viewMode === 'milestones' && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
-        </div>
       </div>
 
       {/* Dashboard View */}
@@ -643,13 +677,15 @@ const Immigration = () => {
             <h2>Next Critical Deadline</h2>
             {deadlinesLoading ? (
               <LoadingSpinner size="small" />
+            ) : deadlinesError ? (
+              <ErrorMessage message="Could not load deadlines." onRetry={() => void refetchDeadlines()} />
             ) : nextCriticalDeadline ? (
               <div style={{ padding: '0.75rem', background: '#fef3c7', borderRadius: '4px' }}>
                 <p style={{ fontSize: '0.875rem', fontWeight: 500, color: '#92400e' }}>
                   ⚠ {nextCriticalDeadline.title}
                 </p>
                 <p style={{ fontSize: '0.75rem', color: '#78350f', marginTop: '0.25rem' }}>
-                  {new Date(nextCriticalDeadline.deadline_date).toLocaleDateString()}
+                  {deadlineLabel(nextCriticalDeadline)}
                 </p>
               </div>
             ) : (
@@ -773,6 +809,7 @@ const Immigration = () => {
       {/* Document Checklist View */}
       {viewMode === 'documents' && (
         <>
+          <p className="immigration-view-hint">Track what you need and what you’ve submitted. To upload or view files, open <button type="button" className="immigration-text-button" onClick={() => setViewMode('uploads')}>Uploaded Files</button>.</p>
           {showDocumentForm && (
             <form onSubmit={handleDocumentSubmit(onDocumentSubmit)} className="immigration-form">
               <h3>{isEditing ? 'Edit Document' : 'Add Document to Checklist'}</h3>
@@ -851,31 +888,31 @@ const Immigration = () => {
           {showDeadlineForm && (
             <form onSubmit={handleDeadlineSubmit(onDeadlineSubmit)} className="immigration-form">
               <h3>{isEditing ? 'Edit Deadline' : 'Add Deadline'}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
+              <div className="deadline-form-grid">
                 <div className="form-group">
-                  <label>Deadline Type *</label>
-                  <input type="text" {...registerDeadline('deadline_type', { required: true })} placeholder="e.g., Filing Deadline, Biometrics, Renewal" />
+                  <label htmlFor="deadline-type">Deadline type *</label>
+                  <input id="deadline-type" type="text" required {...registerDeadline('deadline_type', { required: true })} placeholder="e.g., Filing Deadline, Biometrics, Renewal" />
                 </div>
                 <div className="form-group">
-                  <label>Deadline Date *</label>
-                  <input type="date" {...registerDeadline('deadline_date', { required: true })} />
+                  <label htmlFor="deadline-date">Deadline date *</label>
+                  <input id="deadline-date" type="date" required {...registerDeadline('deadline_date', { required: true })} />
                 </div>
                 <div className="form-group">
-                  <label>Title *</label>
-                  <input type="text" {...registerDeadline('title', { required: true })} />
+                  <label htmlFor="deadline-title">Title *</label>
+                  <input id="deadline-title" type="text" required {...registerDeadline('title', { required: true })} />
                 </div>
                 <div className="form-group">
-                  <label>Is Critical</label>
-                  <input type="checkbox" {...registerDeadline('is_critical')} />
+                  <label htmlFor="deadline-critical">Critical deadline</label>
+                  <input id="deadline-critical" type="checkbox" {...registerDeadline('is_critical')} />
                 </div>
               </div>
               <div className="form-group">
-                <label>Description</label>
-                <textarea rows={3} {...registerDeadline('description')} />
+                <label htmlFor="deadline-description">Description</label>
+                <textarea id="deadline-description" rows={3} {...registerDeadline('description')} />
               </div>
               <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={2} {...registerDeadline('notes')} />
+                <label htmlFor="deadline-notes">Notes</label>
+                <textarea id="deadline-notes" rows={2} {...registerDeadline('notes')} />
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createDeadlineMutation.isPending || updateDeadlineMutation.isPending}>
@@ -888,35 +925,31 @@ const Immigration = () => {
 
           {deadlinesLoading ? (
             <LoadingSpinner message="Loading deadlines..." size="large" />
-          ) : allDeadlines && allDeadlines.length > 0 ? (
-            <div className="deadlines-list">
-              {allDeadlines.map((deadline) => (
-                <div key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : ''}`}>
-                  <div className="deadline-header">
-                    <div>
-                      <h3>{deadline.title}</h3>
-                      <p style={{ fontSize: '0.875rem', color: '#666' }}>{deadline.deadline_type}</p>
-                      <span style={{ fontSize: '0.75rem', color: '#999' }}>
-                        {new Date(deadline.deadline_date).toLocaleDateString()}
-                        {deadline.is_critical && <span style={{ color: '#dc2626', marginLeft: '0.5rem' }}>⚠ Critical</span>}
-                      </span>
-                    </div>
-                    {deadline.completed && <span style={{ fontSize: '0.75rem', color: '#059669', padding: '0.25rem 0.5rem', background: '#d1fae5', borderRadius: '4px' }}>Completed</span>}
-                  </div>
-                  {deadline.description && <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{deadline.description}</p>}
-                  {deadline.notes && <p style={{ marginTop: '0.5rem', color: '#999', fontSize: '0.75rem' }}>{deadline.notes}</p>}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {!deadline.completed && (
-                      <button onClick={() => updateDeadlineMutation.mutate({ id: deadline.id, data: { completed: true, completed_date: new Date().toISOString().split('T')[0] } })} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Mark Complete</button>
-                    )}
-                    <button onClick={() => handleEditDeadline(deadline)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteDeadlineMutation.mutate(deadline.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
-                  </div>
-                </div>
-              ))}
-            </div>
+          ) : deadlinesError ? (
+            <ErrorMessage message="Could not load deadlines." onRetry={() => void refetchDeadlines()} />
+          ) : allDeadlines?.length ? (
+            <>
+              {deadlineGroups.overdue.length > 0 && (
+                <section className="deadline-group" aria-labelledby="overdue-deadlines">
+                  <h2 id="overdue-deadlines">Overdue ({deadlineGroups.overdue.length})</h2>
+                  <div className="deadlines-list">{deadlineGroups.overdue.map(renderDeadline)}</div>
+                </section>
+              )}
+              <section className="deadline-group" aria-labelledby="upcoming-deadlines">
+                <h2 id="upcoming-deadlines">Upcoming deadlines</h2>
+                {deadlineGroups.upcoming.length > 0
+                  ? <div className="deadlines-list">{deadlineGroups.upcoming.map(renderDeadline)}</div>
+                  : <p>No upcoming deadlines.</p>}
+              </section>
+              {deadlineGroups.completed.length > 0 && (
+                <details className="deadline-group completed-deadlines">
+                  <summary>Completed ({deadlineGroups.completed.length})</summary>
+                  <div className="deadlines-list">{deadlineGroups.completed.map(renderDeadline)}</div>
+                </details>
+              )}
+            </>
           ) : (
-            <EmptyState icon="📅" title="No deadlines yet" message="Add important deadlines and reminders." actionLabel="Add Deadline" onAction={() => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); }} />
+            <EmptyState icon="📅" title="No deadlines yet" message="Add important deadlines and reminders." />
           )}
         </>
       )}
@@ -995,6 +1028,7 @@ const Immigration = () => {
       {/* Uploaded Documents View */}
       {viewMode === 'uploads' && (
         <>
+          <p className="immigration-view-hint">Upload and view files for your case. To track requirements, open the <button type="button" className="immigration-text-button" onClick={() => setViewMode('documents')}>Document Checklist</button>.</p>
           {showUploadForm && (
             <form ref={uploadFormRef} onSubmit={onUploadSubmit} className="immigration-form">
               <h3>Upload Document</h3>

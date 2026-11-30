@@ -18,13 +18,14 @@ export async function getContainerClient() {
  * Generate a SAS token for a blob URL
  * This allows temporary read access without making the blob public
  */
-export function generateBlobSASUrl(blobUrl: string, expiresInHours: number = 24 * 7): string {
+export function generateBlobSASUrl(blobUrl: string, expiresInHours: number = 24 * 7,
+  responseHeaders?: { contentType: string; contentDisposition: string }): string {
   try {
     // Parse the blob URL to get container and blob name
     const url = new URL(blobUrl);
     const pathParts = url.pathname.split('/').filter(p => p);
     const containerNameFromUrl = pathParts[0];
-    const blobName = pathParts.slice(1).join('/');
+    const blobName = pathParts.slice(1).map(decodeURIComponent).join('/');
 
     // Get account name and key from connection string
     const connectionString = config.azure.storageConnectionString;
@@ -43,8 +44,7 @@ export function generateBlobSASUrl(blobUrl: string, expiresInHours: number = 24 
     const containerClient = blobServiceClient.getContainerClient(containerNameFromUrl);
     const blobClient = containerClient.getBlobClient(blobName);
 
-    const expiresOn = new Date();
-    expiresOn.setHours(expiresOn.getHours() + expiresInHours);
+    const expiresOn = new Date(Date.now() + expiresInHours * 60 * 60 * 1000);
 
     const sasToken = generateBlobSASQueryParameters(
       {
@@ -52,6 +52,7 @@ export function generateBlobSASUrl(blobUrl: string, expiresInHours: number = 24 
         blobName: blobName,
         permissions: BlobSASPermissions.parse('r'), // Read only
         expiresOn: expiresOn,
+        ...responseHeaders,
       },
       sharedKeyCredential
     ).toString();
