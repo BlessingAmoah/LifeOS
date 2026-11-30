@@ -1451,9 +1451,18 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(savedReceipt.status, 200);
   assert.equal((await savedReceipt.json()).amount, '12.50');
   assert.deepEqual((await (await call(`${draftPath}/matches`)).json()).map(row => row.id), [matchingExpense]);
+  assert.equal((await call(`${draftPath}/archive`, 'PATCH', { archived: true })).status, 200);
+  assert.deepEqual(await (await call(`${draftPath}/matches`)).json(), []);
+  assert.equal((await call(`${draftPath}/link`, 'POST', { transaction_id: matchingExpense })).status, 409);
+  assert.equal((await call(draftPath, 'DELETE')).status, 404);
+  assert.equal((await call(`${draftPath}/archive`, 'PATCH', { archived: false })).status, 200);
   assert.equal((await call(`${draftPath}/link`, 'POST', { transaction_id: otherExpense })).status, 409);
   assert.equal((await call(`${draftPath}/link`, 'POST', { transaction_id: matchingExpense })).status, 204);
-  assert.equal((await (await call(receipts)).json())[0].transaction_id, matchingExpense);
+  const archivedLinked = await (await call(`${draftPath}/archive`, 'PATCH', { archived: true })).json();
+  assert.ok(archivedLinked.archived_at);
+  assert.equal(archivedLinked.transaction_id, matchingExpense);
+  assert.deepEqual(await (await call(`${draftPath}/archive`, 'PATCH', { archived: false })).json(),
+    { ...archivedLinked, archived_at: null });
   assert.equal((await call(draftPath, 'DELETE', null, other)).status, 404);
   assert.equal((await call(draftPath, 'DELETE')).status, 204);
   assert.deepEqual(await (await call(receipts)).json(), []);
@@ -1796,26 +1805,29 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual((await pg.query(`SELECT payment_due_date::text AS due, minimum_payment, payment_reminder_amount, payment_repeat_day
     FROM financial_accounts WHERE id = $1`, [demoCard])).rows[0],
     { due: '2026-12-03', minimum_payment: '25.00', payment_reminder_amount: '42.15', payment_repeat_day: 3 });
-  const pastBill = historyDrafts.find(draft => draft.gmail_kind === 'bill' && draft.merchant === 'Sample Mobile');
-  const archivePath = `${receipts}/${pastBill.id}/archive`;
-  await pg.query("UPDATE finance_receipt_drafts SET receipt_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date WHERE id = $1", [pastBill.id]);
-  assert.equal((await call(archivePath, 'PATCH', { archived: true })).status, 409);
-  await pg.query('UPDATE finance_receipt_drafts SET receipt_date = receipt_date - 1 WHERE id = $1', [pastBill.id]);
+  const transferDraft = historyDrafts.find(draft => draft.gmail_kind === 'transfer' && draft.receipt_date === null);
+  const archivePath = `${receipts}/${transferDraft.id}/archive`;
   assert.equal((await call(archivePath, 'PATCH', { archived: true }, other)).status, 409);
   const purchaseDraft = historyDrafts.find(draft => draft.merchant === 'Old Archive');
-  assert.equal((await call(`${receipts}/${purchaseDraft.id}/archive`, 'PATCH', { archived: true })).status, 409);
   const archiveResponse = await call(archivePath, 'PATCH', { archived: true });
   assert.equal(archiveResponse.status, 200);
-  const archivedBill = await archiveResponse.json();
-  assert.ok(archivedBill.archived_at);
-  assert.equal((await (await call(receipts)).json()).find(draft => draft.id === pastBill.id).archived_at, archivedBill.archived_at);
-  assert.equal((await call(`${receipts}/${pastBill.id}`, 'PUT', {
-    merchant: pastBill.merchant, amount: pastBill.amount, currency: pastBill.currency, receipt_date: pastBill.receipt_date,
+  const archivedTransfer = await archiveResponse.json();
+  assert.ok(archivedTransfer.archived_at);
+  assert.equal((await call(archivePath, 'PATCH', { archived: true })).status, 409);
+  assert.equal((await (await call(receipts)).json()).find(draft => draft.id === transferDraft.id).archived_at, archivedTransfer.archived_at);
+  assert.equal((await call(`${receipts}/${transferDraft.id}`, 'PUT', {
+    merchant: transferDraft.merchant, amount: transferDraft.amount, currency: transferDraft.currency, receipt_date: transferDraft.receipt_date,
   })).status, 404);
   const restoreResponse = await call(archivePath, 'PATCH', { archived: false });
   assert.equal(restoreResponse.status, 200);
-  assert.deepEqual(await restoreResponse.json(), { ...archivedBill, archived_at: null });
-  await pg.query("UPDATE finance_receipt_drafts SET receipt_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - 1 WHERE id = $1", [autoPay.id]);
+  assert.deepEqual(await restoreResponse.json(), { ...archivedTransfer, archived_at: null });
+  const addedPath = `${receipts}/${resolutionDraft}/archive`;
+  const archivedAdded = await (await call(addedPath, 'PATCH', { archived: true })).json();
+  assert.ok(archivedAdded.archived_at);
+  assert.ok(archivedAdded.reminder_added_at);
+  assert.deepEqual(await (await call(addedPath, 'PATCH', { archived: false })).json(),
+    { ...archivedAdded, archived_at: null });
+  await pg.query("UPDATE finance_receipt_drafts SET receipt_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date + 1 WHERE id = $1", [autoPay.id]);
   assert.equal((await call(`${receipts}/${autoPay.id}/archive`, 'PATCH', { archived: true })).status, 200);
   assert.equal((await call(reminderPath)).status, 404);
   assert.equal((await pg.query('SELECT payment_due_date::text AS due FROM financial_accounts WHERE id = $1', [demoCard])).rows[0].due, '2026-12-03');

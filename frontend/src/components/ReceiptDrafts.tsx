@@ -29,7 +29,7 @@ const priorityGroups = [
   { id: 'medium', label: 'Medium priority', description: 'Two of the three details are available.' },
   { id: 'low', label: 'Low priority', description: 'One or none of the three details are available.' },
   { id: 'linked', label: 'Linked receipts', description: 'These receipts are already linked to a transaction.' },
-  { id: 'archived', label: 'Archived drafts', description: 'These drafts are out of the review queue. Restore one to review it again.' },
+  { id: 'archived', label: 'Archived drafts', description: 'Restore a draft to return it to its previous group.' },
   { id: 'added', label: 'Already added', description: 'These drafts were marked as matching a saved payment reminder.' },
 ] as const;
 type DraftGroup = (typeof priorityGroups)[number]['id'];
@@ -47,8 +47,8 @@ const path = '/finance-receipts';
 const useDraftsKey = () => ['finance-receipt-drafts', useAuthStore(state => state.user?.id)] as const;
 const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
 
-function DraftReview({ draft, onBack, reportingDate, onReviewExpense }: {
-  draft: Draft; onBack: () => void; reportingDate: string; onReviewExpense: (draft: ExpenseDraft) => void;
+function DraftReview({ draft, onBack, onReviewExpense }: {
+  draft: Draft; onBack: () => void; onReviewExpense: (draft: ExpenseDraft) => void;
 }) {
   const client = useQueryClient();
   const key = useDraftsKey();
@@ -66,8 +66,6 @@ function DraftReview({ draft, onBack, reportingDate, onReviewExpense }: {
   const scheduledPayment = draft.gmail_kind === 'scheduled_payment';
   const archived = !!draft.archived_at;
   const added = !!draft.reminder_added_at;
-  const canArchive = draft.gmail_source && !added && !archived && !draft.transaction_id &&
-    (scheduledPayment || draft.gmail_kind === 'bill') && !!draft.receipt_date && draft.receipt_date < reportingDate;
   const matches = useQuery({
     queryKey: matchKey,
     queryFn: ({ signal }) => api.get<Match[]>(`${path}/${draft.id}/matches`, { signal }).then(res => res.data),
@@ -146,10 +144,10 @@ function DraftReview({ draft, onBack, reportingDate, onReviewExpense }: {
   const pending = action.isPending || createReminder.isPending || resolveReminder.isPending;
   return <>
     <button type="button" className="btn-secondary" disabled={pending} onClick={onBack}>Back to receipt drafts</button>
-    <h3>{added ? 'Already added' : archived ? 'Archived draft' : draft.transaction_id ? 'Linked receipt' : draft.gmail_kind ? `Review: ${noticeLabels[draft.gmail_kind]}` : 'Review receipt draft'}</h3>
+    <h3>{archived ? 'Archived draft' : added ? 'Already added' : draft.transaction_id ? 'Linked receipt' : draft.gmail_kind ? `Review: ${noticeLabels[draft.gmail_kind]}` : 'Review receipt draft'}</h3>
     {archived || added ? <>
       <p>{draft.merchant || 'Unknown merchant'} · {draft.amount ? draft.currency ? financeMoney(draft.currency, draft.amount) : draft.amount : 'Amount not confirmed'} · {draft.receipt_date}</p>
-      {archived && <button type="button" className="btn-secondary" disabled={pending} onClick={() => action.mutate('restore')}>Restore to review</button>}
+      {archived && <button type="button" className="btn-secondary" disabled={pending} onClick={() => action.mutate('restore')}>Restore draft</button>}
     </> : draft.transaction_id ? <p>{draft.merchant || 'Receipt'} · {draft.currency && financeMoney(draft.currency, draft.amount)} · {draft.receipt_date}.
       Removing this draft won’t remove the linked transaction.</p> :
       <form onSubmit={event => { event.preventDefault(); action.mutate('save'); }}>
@@ -254,8 +252,8 @@ function DraftReview({ draft, onBack, reportingDate, onReviewExpense }: {
       </div> : <p>No matching expense found. You can review it as a new expense, leave it in review, or discard it.</p>
     )}
     {action.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(action.error)} /></div>}
-    {canArchive && !confirmDiscard && <div>
-      <p>The due date has passed. Archiving only moves this draft out of review.</p>
+    {!archived && !confirmDiscard && <div>
+      <p>You can restore an archived draft later. Archiving does not change transactions or reminders.</p>
       <button type="button" className="btn-secondary" disabled={pending || dirty} onClick={() => action.mutate('archive')}>Archive draft</button>
     </div>}
     {!archived && !added && (confirmDiscard ? <div className="finance-actions">
@@ -266,8 +264,8 @@ function DraftReview({ draft, onBack, reportingDate, onReviewExpense }: {
   </>;
 }
 
-export default function ReceiptDrafts({ onClose, connectionResult, connectionError, reportingDate, onReviewExpense }: {
-  onClose: () => void; connectionResult?: 'connected' | 'error' | 'finish'; connectionError?: string; reportingDate: string;
+export default function ReceiptDrafts({ onClose, connectionResult, connectionError, onReviewExpense }: {
+  onClose: () => void; connectionResult?: 'connected' | 'error' | 'finish'; connectionError?: string;
   onReviewExpense: (draft: ExpenseDraft) => void;
 }) {
   const client = useQueryClient();
@@ -304,7 +302,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       <h2 id="receipt-drafts-title">Receipt drafts</h2>
       <button type="button" className="btn-secondary" onClick={onClose}>Close receipt drafts</button>
     </div>
-    {active ? <DraftReview key={active.id} draft={active} reportingDate={reportingDate} onReviewExpense={onReviewExpense} onBack={() => setId(null)} /> : <>
+    {active ? <DraftReview key={active.id} draft={active} onReviewExpense={onReviewExpense} onBack={() => setId(null)} /> : <>
       <GmailReceiptConnections connectionResult={connectionResult} connectionError={connectionError} />
       <section className="finance-receipt-queue" aria-labelledby="receipt-review-queue">
         <h3 id="receipt-review-queue">Needs review{drafts.data && ` (${needsReview})`}</h3>

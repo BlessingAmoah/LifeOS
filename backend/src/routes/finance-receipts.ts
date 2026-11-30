@@ -10,6 +10,7 @@ const columns = 'id, merchant, amount, currency, receipt_date::text, transaction
 const accountName = (value: string | null) => value?.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() ?? '';
 
 const matchesDraft = `t.user_id = d.user_id AND t.type = 'expense' AND t.refund_of_id IS NULL
+  AND d.archived_at IS NULL
   AND (d.gmail_kind IS NULL OR d.gmail_kind = 'purchase')
   AND t.amount = d.amount AND t.currency = d.currency AND t.transaction_date = d.receipt_date`;
 
@@ -75,12 +76,9 @@ router.patch('/:id/archive', body('archived').custom(value => typeof value === '
   try {
     const { rows: [draft] } = await pool.query(`UPDATE finance_receipt_drafts
       SET archived_at = CASE WHEN $3::boolean THEN CURRENT_TIMESTAMP END
-      WHERE user_id = $1 AND id = $2 AND gmail_source AND transaction_id IS NULL AND reminder_added_at IS NULL
-        AND gmail_kind IN ('bill', 'scheduled_payment')
-        AND (($3 AND archived_at IS NULL AND receipt_date < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date)
-          OR (NOT $3 AND archived_at IS NOT NULL))
+      WHERE user_id = $1 AND id = $2 AND $3::boolean = (archived_at IS NULL)
       RETURNING ${columns}`, [req.userId, req.params.id, req.body.archived]);
-    if (!draft) res.status(409).json({ error: 'Only overdue bills and scheduled payments can be archived; only archived drafts can be restored.' });
+    if (!draft) res.status(409).json({ error: 'This draft is no longer available for that action. Refresh and try again.' });
     else res.json(draft);
   } catch { next(new Error('Could not update receipt draft archive status')); }
 });
@@ -227,7 +225,7 @@ router.post('/:id/link', body('transaction_id').isUUID(), async (req: AuthReques
 
 router.delete('/:id', async (req: AuthRequest, res, next) => {
   try {
-    const { rowCount } = await pool.query('DELETE FROM finance_receipt_drafts WHERE user_id = $1 AND id = $2',
+    const { rowCount } = await pool.query('DELETE FROM finance_receipt_drafts WHERE user_id = $1 AND id = $2 AND archived_at IS NULL',
       [req.userId, req.params.id]);
     if (!rowCount) res.status(404).json({ error: 'Receipt draft not found.' });
     else res.sendStatus(204);

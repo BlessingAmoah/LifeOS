@@ -50,9 +50,9 @@ Drafts that need review appear in priority groups based on whether the
 name, amount, and date are available: all three is High, two is Medium,
 and zero or one is Low. The groups start collapsed; select a priority
 or Linked receipts to open one group at a time, with at most ten drafts per page.
-Review an overdue Gmail bill or scheduled payment to archive it, or open
-Archived drafts to restore it to the review queue. Archiving only changes
-the draft, not any saved reminders or transactions.
+Open any draft to archive it, even if it has no date or is already linked.
+Open Archived drafts to restore it to its previous group. Archiving only
+changes the draft, not any saved reminders or transactions.
 Drafts update automatically while the panel is visible.
 For new connections, confirming
 the Gmail disclosure enables scheduled discovery by default. For older

@@ -1542,7 +1542,7 @@ const Financial = () => {
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
           {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError}
-            reportingDate={reportingDate} onReviewExpense={handleReviewExpense} onClose={() => {
+            onReviewExpense={handleReviewExpense} onClose={() => {
             setGmailResult(undefined);
             setTransactionPanel(null);
           }} />}
