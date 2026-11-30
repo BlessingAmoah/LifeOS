@@ -189,7 +189,7 @@ traffic. No market data is fetched when there are no eligible holdings.
 
 Finance -> Net Worth combines the latest recorded balances through the current
 UTC date, the current value of holdings, and eligible life insurance cash
-surrender values, with separate totals for each
+values, with separate totals for each
 currency. Card and loan amounts owed reduce net worth. Archived accounts and
 their linked holdings aren't counted. Undated prices do not contribute.
 
@@ -436,10 +436,11 @@ retain their details and must be restored before editing. Statuses are manually
 maintained; UTC calendar-date indicators highlight renewals due within 30 days
 or overdue, excluding cancelled/archived policies. These indicators do not
 confirm coverage, send notifications, or automatically change policy status.
-Life policies can record an optional cash surrender value and its observation
-date. Enter the net amount the insurer would pay if surrendered, not premiums
-or the death benefit. Don't enter it here if it's already counted in an account
-balance. Live Net Worth counts dated values for policies marked active and not
+Life policies can record an optional cash value and its observation date. Use
+the cash value from the policy statement, not the cash surrender value,
+premiums, or the death benefit. Previously entered amounts are unchanged;
+update them if you entered a surrender value instead. Don't enter a value
+that's already counted in an account balance. Live Net Worth counts dated values for policies marked active and not
 archived. Values older than 30 days are flagged. Archiving or cancelling a
 policy removes its value from the live total without rewriting saved snapshots.
 Insurance does not link insurers, process payments, or change transactions.

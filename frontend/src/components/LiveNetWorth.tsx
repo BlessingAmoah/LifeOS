@@ -20,7 +20,7 @@ const labels: Record<NetWorthLine['source'], string> = {
   balance: 'Recorded balance', amount_owed: 'Recorded amount owed', holdings: 'Tracked through holdings',
   estimated_balance: 'Estimated from activity after recorded balance dated',
   brokerage_cash: 'Recorded brokerage cash', market_close: 'U.S. market close', manual_price: 'Manual valuation',
-  missing_price: 'No dated price', insurance_cash_value: 'Insurance cash surrender value',
+  missing_price: 'No dated price', insurance_cash_value: 'Insurance cash value',
 };
 
 type Change = { id: string; kind: 'account'; source: NetWorthSource | null } |

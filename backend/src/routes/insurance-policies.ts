@@ -40,10 +40,10 @@ const metadata = () => [
     .withMessage('Record premium amount and frequency together, or leave both blank'),
   body().custom(value => value && (value.cash_value == null && value.cash_value_as_of == null ||
     value.policy_type === 'life' && value.cash_value != null && value.cash_value_as_of != null))
-    .withMessage('For a life policy, enter cash surrender value and its date together, or leave both blank'),
+    .withMessage('For a life policy, enter cash value and its date together, or leave both blank'),
   body('cash_value_as_of').optional({ nullable: true })
     .custom(value => isCalendarDate(value) && value <= new Date().toISOString().slice(0, 10))
-    .withMessage('Cash surrender value needs a valid date no later than today (UTC)'),
+    .withMessage('Cash value needs a valid date no later than today (UTC)'),
   ...['start_date', 'end_date', 'renewal_date'].map(field =>
     body(field).optional({ nullable: true }).custom(isCalendarDate).withMessage('Use valid calendar dates')
   ),

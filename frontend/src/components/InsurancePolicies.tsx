@@ -35,6 +35,19 @@ const newForm = (): PolicyForm => ({
   end_date: '', renewal_date: '', status: 'active', notes: '',
 });
 
+export function InsurancePolicyAmounts({ policy }: { policy: InsurancePolicy }) {
+  const { currency } = policy;
+  return <>
+    <div><dt>Premium</dt><dd>{policy.premium_amount === null ? 'N/A (not recorded)' : `${currency} ${policy.premium_amount} / ${premiumFrequencies.find(([value]) => value === policy.premium_frequency)?.[1]}`}</dd></div>
+    <div><dt>Coverage amount</dt><dd>{policy.coverage_amount === null ? 'N/A (not recorded)' : `${currency} ${policy.coverage_amount}`}</dd></div>
+    {policy.policy_type === 'life' && <div><dt>Cash value</dt><dd>
+      {financeMoney(currency, policy.cash_value ?? null, 'Not recorded')}
+      {policy.cash_value_as_of && <> · <time dateTime={policy.cash_value_as_of}>{policy.cash_value_as_of}</time>
+        {policy.is_archived || policy.status !== 'active' ? ' · Not counted' : ' · Counts toward Live Net Worth'}</>}
+    </dd></div>}
+  </>;
+}
+
 export default function InsurancePolicies() {
   const client = useQueryClient();
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -95,7 +108,7 @@ export default function InsurancePolicies() {
         <h2>Insurance</h2>
         <button className="btn-primary" disabled={save.isPending || archive.isPending} onClick={() => openForm(null)}>Add Policy</button>
       </div>
-      <p>Manually recorded policies. Cash surrender values on active, unarchived life policies count toward Live Net Worth. Premiums and coverage amounts do not.</p>
+      <p>Manually recorded policies. Cash values on active, unarchived life policies count toward Live Net Worth. Premiums and coverage amounts do not.</p>
       <p>Statuses are manually maintained. Renewal indicators use UTC calendar dates and do not confirm coverage or send notifications.</p>
       <div className="insurance-filters">
         <div className="form-group"><label htmlFor="policy-type-filter">Filter by policy type</label><select id="policy-type-filter" value={filterType} onChange={event => setFilterType(event.target.value as PolicyType | 'all')}><option value="all">All types</option>{policyTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
@@ -120,9 +133,9 @@ export default function InsurancePolicies() {
               <div className="form-group"><label htmlFor="policy-coverage">Coverage amount (optional)</label><input id="policy-coverage" type="number" min="0" step="0.01" value={form.coverage_amount} onChange={event => setForm({ ...form, coverage_amount: event.target.value })} /></div>
               {form.policy_type === 'life' && <>
                 <div className="form-group">
-                  <label htmlFor="policy-cash-value">Cash surrender value (optional)</label>
+                  <label htmlFor="policy-cash-value">Cash value (optional)</label>
                   <input id="policy-cash-value" type="number" min="0" step="0.01" required={form.cash_value_as_of !== ''} value={form.cash_value} onChange={event => setForm({ ...form, cash_value: event.target.value })} />
-                  <p>Use the net amount your insurer says you could receive if you surrendered the policy today. Leave blank if you already count it in an account balance.</p>
+                  <p>Use the cash value shown on your policy statement, not the cash surrender value or death benefit. Leave blank if you already count it in an account balance.</p>
                 </div>
                 <div className="form-group">
                   <label htmlFor="policy-cash-date">Cash value as of</label>
@@ -157,13 +170,7 @@ export default function InsurancePolicies() {
                     {renewal && <p className="insurance-renewal">{renewal}</p>}
                     {!policy.is_archived && policy.status === 'active' && policy.end_date && policy.end_date < new Date().toISOString().slice(0, 10) && <p className="insurance-renewal">Coverage end date has passed. Review the recorded status.</p>}
                     <dl className="insurance-details">
-                      <div><dt>Premium</dt><dd>{policy.premium_amount === null ? 'N/A (not recorded)' : `${currency} ${policy.premium_amount} / ${premiumFrequencies.find(([value]) => value === policy.premium_frequency)?.[1]}`}</dd></div>
-                      <div><dt>Coverage amount</dt><dd>{policy.coverage_amount === null ? 'N/A (not recorded)' : `${currency} ${policy.coverage_amount}`}</dd></div>
-                      {policy.policy_type === 'life' && <div><dt>Cash surrender value</dt><dd>
-                        {financeMoney(currency, policy.cash_value ?? null, 'Not recorded')}
-                        {policy.cash_value_as_of && <> · <time dateTime={policy.cash_value_as_of}>{policy.cash_value_as_of}</time>
-                          {policy.is_archived || policy.status !== 'active' ? ' · Not counted' : ' · Counts toward Live Net Worth'}</>}
-                      </dd></div>}
+                      <InsurancePolicyAmounts policy={policy} />
                       <div><dt>Coverage starts</dt><dd><time dateTime={policy.start_date ?? undefined}>{policy.start_date ?? 'N/A'}</time></dd></div>
                       <div><dt>Coverage ends</dt><dd><time dateTime={policy.end_date ?? undefined}>{policy.end_date ?? 'N/A'}</time></dd></div>
                       <div><dt>Renewal date</dt><dd><time dateTime={policy.renewal_date ?? undefined}>{policy.renewal_date ?? 'N/A'}</time></dd></div>
