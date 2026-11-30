@@ -273,8 +273,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     recent_transactions: [],
     health_indicators: { savings_rate: 0, expense_to_income_ratio: 0, budget_adherence: 100 },
   };
-  const render = () => renderToString(React.createElement(
-    QueryClientProvider, { client }, React.createElement(Financial)
+  const render = (location = '/dashboard/finance') => renderToString(React.createElement(
+    QueryClientProvider, { client }, React.createElement(StaticRouter, { location }, React.createElement(Financial))
   )).replace(/<!--.*?-->/g, '');
   client.setQueryData(dashboardKey, dashboard);
   const empty = render();
@@ -287,6 +287,13 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(empty, /No income or expense transactions recorded for this period/);
   assert.match(empty, /title="No recorded income for this period"[^>]*>N\/A/);
   assert.match(empty, /No active budgets/);
+  client.setQueryData(['gmail-receipt-pilot', undefined], { available: true, connected: false });
+  client.setQueryData(['finance-receipt-drafts', undefined], []);
+  const returned = render('/dashboard/finance?gmail=error');
+  assert.match(returned, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
+  assert.match(returned, /role="alert">Gmail was not connected/);
+  assert.match(returned, /<details><summary>Paste manually<\/summary>/);
+  assert.doesNotMatch(empty, /receipt-drafts-title/);
 
   client.setQueryData(dashboardKey, {
     ...dashboard, period: { start_date: '2023-10-01', end_date: '2023-10-31' },

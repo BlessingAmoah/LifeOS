@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
@@ -211,7 +212,18 @@ interface NetWorthSnapshot {
 }
 
 const Financial = () => {
-  const [viewMode, setViewMode] = useState<'transactions' | 'budgets' | 'goals' | 'summary' | 'investments' | 'networth' | 'dashboard' | 'cashflow' | 'planning' | 'accounts' | 'insurance'>('dashboard');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [gmailResult, setGmailResult] = useState<'connected' | 'error' | undefined>(() => {
+    const result = searchParams.get('gmail');
+    return result === 'connected' || result === 'error' ? result : undefined;
+  });
+  useEffect(() => {
+    if (!searchParams.has('gmail')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('gmail');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+  const [viewMode, setViewMode] = useState<'transactions' | 'budgets' | 'goals' | 'summary' | 'investments' | 'networth' | 'dashboard' | 'cashflow' | 'planning' | 'accounts' | 'insurance'>(gmailResult ? 'transactions' : 'dashboard');
   const [showBudgetForm, setShowBudgetForm] = useState(false);
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [showInvestmentForm, setShowInvestmentForm] = useState(false);
@@ -235,7 +247,7 @@ const Financial = () => {
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(null);
+  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(gmailResult ? 'receipts' : null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const closeStatementImport = () => {
     setTransactionPanel(null);
@@ -1491,7 +1503,10 @@ const Financial = () => {
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
-          {transactionPanel === 'receipts' && <ReceiptDrafts onClose={() => setTransactionPanel(null)} />}
+          {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} onClose={() => {
+            setGmailResult(undefined);
+            setTransactionPanel(null);
+          }} />}
           {transactionPanel === 'refunds' && <section className="finance-panel">
             <div className="finance-panel-heading">
               <h2>Expense refunds</h2>

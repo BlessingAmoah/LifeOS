@@ -4,6 +4,7 @@ import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
+import GmailReceiptPilot from './GmailReceiptPilot';
 
 type Fields = { merchant: string | null; amount: string | null; currency: string | null; receipt_date: string | null };
 type Draft = Fields & { id: string; transaction_id: string | null };
@@ -96,7 +97,9 @@ function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
   </>;
 }
 
-export default function ReceiptDrafts({ onClose }: { onClose: () => void }) {
+export default function ReceiptDrafts({ onClose, connectionResult }: {
+  onClose: () => void; connectionResult?: 'connected' | 'error';
+}) {
   const client = useQueryClient();
   const key = useDraftsKey();
   const [text, setText] = useState('');
@@ -116,8 +119,9 @@ export default function ReceiptDrafts({ onClose }: { onClose: () => void }) {
       <button type="button" className="btn-secondary" onClick={onClose}>Close receipt drafts</button>
     </div>
     {active ? <DraftReview key={active.id} draft={active} onBack={() => setId(null)} /> : <>
-      <p>Paste plain text for one receipt or bill. LifeOS stores the extracted draft, not the original text.
-        No Gmail connection or automatic transaction posting.</p>
+      <GmailReceiptPilot connectionResult={connectionResult} />
+      <details>
+      <summary>Paste manually</summary>
       <form onSubmit={event => { event.preventDefault(); create.mutate(); }}>
         <label htmlFor="receipt-text">Receipt or bill text</label>
         <textarea id="receipt-text" aria-describedby="receipt-format" rows={6} maxLength={12000} required
@@ -128,11 +132,13 @@ export default function ReceiptDrafts({ onClose }: { onClose: () => void }) {
       </form>
       {create.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(create.error)} /></div>}
       {create.isSuccess && <p role="status">Receipt draft saved for review.</p>}
+      </details>
       {drafts.isPending ? <p role="status">Loading receipt drafts...</p> :
        drafts.isError ? <ErrorMessage message={financeErrorMessage(drafts.error)} onRetry={() => void drafts.refetch()} /> :
        drafts.data.length ? <ul className="finance-sources">{drafts.data.map(draft => <li key={draft.id} className="finance-source-row">
          <div><strong>{draft.merchant || 'Unknown merchant'}</strong>
-           <p>{draft.transaction_id ? 'Linked' : 'Needs review'} · {draft.receipt_date || 'Unknown date'}</p></div>
+           <p>{draft.currency && draft.amount ? `${financeMoney(draft.currency, draft.amount)} · ` : ''}
+             {draft.receipt_date || 'Unknown date'} · {draft.transaction_id ? 'Linked' : 'Needs review'}</p></div>
          <button type="button" className="btn-secondary" onClick={() => setId(draft.id)}>Review draft</button>
        </li>)}</ul> : <p>No receipt drafts yet.</p>}
     </>}

@@ -32,8 +32,37 @@ amount, and currency. No transaction or balance is created or changed.
 
 LifeOS keeps extracted fields and a fingerprint for duplicate detection, not
 the original text. Discarding a draft does not delete a transaction. This
-pilot does not connect to Gmail or read attachments. Apply migration
-`054_add_finance_receipt_drafts.sql` before deploying it.
+manual flow does not connect to Gmail or read attachments.
+
+The optional Gmail pilot adds **Connect Gmail** and **Sync now** to Receipt
+drafts for one configured LifeOS user and test mailbox. It processes only new
+plain-text messages with the Gmail label `LifeOS Receipts` after connection.
+It uses the same labeled fields as manual paste; there is no attachment fetch,
+automatic posting, or background sync. **Pause** blocks sync until resumed.
+**Disconnect** removes the stored credential and requests Google revocation
+but leaves drafts intact; **Delete Gmail drafts** removes Gmail drafts without
+changing transactions or manual drafts. Message fingerprints are retained so
+deleted drafts are not imported again. Mail bodies are not stored.
+
+Apply migrations `054_add_finance_receipt_drafts.sql` and
+`055_add_gmail_receipt_pilot.sql` before deploying this version. Gmail remains
+disabled until all backend settings below are configured:
+
+- `GMAIL_PILOT_USER_ID`: the authorized LifeOS user's UUID.
+- `GMAIL_PILOT_MAILBOX`: the authorized test Gmail address.
+- `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`: Google Web application OAuth credentials.
+- `GMAIL_REDIRECT_URI`: the exact Google-authorized backend callback, production
+  `https://lifeos-backend.azurewebsites.net/api/integrations/gmail/callback`.
+- `GMAIL_PILOT_RETURN_URL`: the trusted frontend Finance page, production
+  `https://lifeos-frontend.azurewebsites.net/dashboard/finance`.
+- `GMAIL_TOKEN_KEY`: a stable, secret, base64-encoded random 32-byte key
+  (generate with `openssl rand -base64 32`). Changing it requires reconnection.
+
+Keep secrets in backend secret configuration. Use Google **External → Testing**
+with `gmail.readonly` and the single test mailbox; this scope can read the entire
+mailbox even though LifeOS filters imports. Testing-mode refresh tokens can
+expire after seven days; disconnect and reconnect to restore sync. Reconnection
+starts a new cutoff and does not backfill messages. SMTP settings are unchanged.
 
 ### Download Finance data
 

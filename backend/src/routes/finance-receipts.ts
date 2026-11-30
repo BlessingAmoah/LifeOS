@@ -1,23 +1,12 @@
-import { createHash } from 'node:crypto';
 import express from 'express';
 import { body, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
-import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
+import { financialCurrencies, isCalendarDate } from '../utils/financeValidation';
+import { insertReceiptDraft, receiptDraftValues, validReceiptAmount } from '../utils/receiptDrafts';
 
 const router = express.Router();
 const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id';
-const validAmount = (value: unknown) =>
-  isDecimalAmount(value) && !value.startsWith('-') && Number(value) > 0 && value.split('.')[0].length <= 10;
-
-function extract(text: string, label: string) {
-  const pattern = new RegExp(`^${label}:[ \\t]*(.*)$`, 'i');
-  const matches = text.split('\n').flatMap(line => {
-    const value = line.match(pattern)?.[1].trim();
-    return value === undefined ? [] : [value];
-  });
-  return matches.length === 1 && matches[0] ? matches[0] : null;
-}
 
 const matchesDraft = `t.user_id = d.user_id AND t.type = 'expense' AND t.refund_of_id IS NULL
   AND t.amount = d.amount AND t.currency = d.currency AND t.transaction_date = d.receipt_date`;
@@ -41,18 +30,8 @@ router.post('/', body('text').isString().bail().trim().isLength({ min: 1, max: 1
       res.status(400).json({ error: 'Paste between 1 and 12,000 characters of receipt or bill text.' });
       return;
     }
-    const normalized = (req.body.text as string).replace(/\r\n?/g, '\n').split('\n').map(line => line.trim()).join('\n');
-    const fingerprint = createHash('sha256').update(normalized).digest('hex');
-    const merchant = extract(normalized, 'merchant');
-    const amount = extract(normalized, 'amount');
-    const currency = extract(normalized, 'currency')?.toUpperCase();
-    const receiptDate = extract(normalized, 'date');
     try {
-      const { rowCount } = await pool.query(`INSERT INTO finance_receipt_drafts
-        (user_id, fingerprint, merchant, amount, currency, receipt_date) VALUES ($1, $2, $3, $4, $5, $6)
-        ON CONFLICT (user_id, fingerprint) DO NOTHING`, [req.userId, fingerprint,
-        merchant && merchant.length <= 200 ? merchant : null, validAmount(amount) ? amount : null,
-        currency && financialCurrencies.includes(currency) ? currency : null, isCalendarDate(receiptDate) ? receiptDate : null]);
+      const { rowCount } = await pool.query(insertReceiptDraft, receiptDraftValues(req.userId, req.body.text));
       if (!rowCount) res.status(409).json({ error: 'This text already has a receipt draft.' });
       else res.sendStatus(201);
     } catch { next(new Error('Could not save receipt draft')); }
@@ -68,7 +47,7 @@ router.param('id', (req, res, next, value: string) => {
 
 router.put('/:id', [
   body('merchant').custom(value => value === null || (typeof value === 'string' && value.trim().length > 0 && value.length <= 200)),
-  body('amount').custom(value => value === null || validAmount(value)),
+  body('amount').custom(value => value === null || validReceiptAmount(value)),
   body('currency').custom(value => value === null || financialCurrencies.includes(value)),
   body('receipt_date').custom(value => value === null || isCalendarDate(value)),
 ], async (req: AuthRequest, res, next) => {
