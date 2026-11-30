@@ -1,0 +1,140 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '../services/api';
+import { useAuthStore } from '../context/AuthContext';
+import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
+import ErrorMessage from './ErrorMessage';
+
+type Fields = { merchant: string | null; amount: string | null; currency: string | null; receipt_date: string | null };
+type Draft = Fields & { id: string; transaction_id: string | null };
+type Match = { id: string; description: string | null; category: string };
+const path = '/finance-receipts';
+const useDraftsKey = () => ['finance-receipt-drafts', useAuthStore(state => state.user?.id)] as const;
+const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
+
+function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
+  const client = useQueryClient();
+  const key = useDraftsKey();
+  const [form, setForm] = useState(() => draftFields(draft));
+  const [selected, setSelected] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const dirty = form.merchant !== draft.merchant || form.amount !== draft.amount ||
+    form.currency !== draft.currency || form.receipt_date !== draft.receipt_date;
+  const matchKey = [...key, draft.id, 'matches', draft.amount, draft.currency, draft.receipt_date] as const;
+  const matches = useQuery({
+    queryKey: matchKey,
+    queryFn: ({ signal }) => api.get<Match[]>(`${path}/${draft.id}/matches`, { signal }).then(res => res.data),
+    enabled: !draft.transaction_id && !dirty && !!(draft.amount && draft.currency && draft.receipt_date),
+  });
+  const action = useMutation({
+    mutationFn: async (operation: 'save' | 'link' | 'discard') => {
+      if (operation === 'discard') await api.delete(`${path}/${draft.id}`);
+      else if (operation === 'save') return (await api.put<Draft>(`${path}/${draft.id}`, form)).data;
+      else await api.post(`${path}/${draft.id}/link`, { transaction_id: selected });
+    },
+    onSuccess: async (updated, operation) => {
+      setSelected('');
+      if (updated) {
+        setForm(draftFields(updated));
+        client.setQueryData<Draft[]>(key, previous => previous?.map(item => item.id === updated.id ? updated : item));
+      }
+      if (operation === 'discard') onBack();
+      await client.invalidateQueries({ queryKey: key });
+    },
+  });
+  const change = (field: keyof Fields, value: string) => {
+    setSelected('');
+    setForm(previous => ({ ...previous, [field]: value || null }));
+  };
+  return <>
+    <button type="button" className="btn-secondary" disabled={action.isPending} onClick={onBack}>Back to receipt drafts</button>
+    <h3>{draft.transaction_id ? 'Linked receipt' : 'Review receipt draft'}</h3>
+    {draft.transaction_id ? <p>{draft.merchant || 'Receipt'} · {draft.currency && financeMoney(draft.currency, draft.amount)} · {draft.receipt_date}.
+      Removing this draft won’t remove the linked transaction.</p> :
+      <form onSubmit={event => { event.preventDefault(); action.mutate('save'); }}>
+        <fieldset disabled={action.isPending}>
+          <legend>Receipt details</legend>
+          <label htmlFor="receipt-merchant">Merchant</label>
+          <input id="receipt-merchant" maxLength={200} value={form.merchant ?? ''} onChange={event => change('merchant', event.target.value)} />
+          <label htmlFor="receipt-amount">Amount</label>
+          <input id="receipt-amount" inputMode="decimal" maxLength={13} value={form.amount ?? ''} onChange={event => change('amount', event.target.value)} />
+          <label htmlFor="receipt-currency">Currency</label>
+          <select id="receipt-currency" value={form.currency ?? ''} onChange={event => change('currency', event.target.value)}>
+            <option value="">Unknown</option>
+            {financialCurrencies.map(currency => <option key={currency}>{currency}</option>)}
+          </select>
+          <label htmlFor="receipt-date">Date</label>
+          <input id="receipt-date" type="date" value={form.receipt_date ?? ''} onChange={event => change('receipt_date', event.target.value)} />
+          <button type="submit" className="btn-primary" disabled={!dirty}>Save corrections</button>
+        </fieldset>
+      </form>}
+    {!draft.transaction_id && (
+      dirty ? <p>Save your corrections before looking for matching transactions.</p> :
+      !matches.isEnabled ? <p>Enter an amount, currency, and date to look for matching transactions.</p> :
+      matches.isPending ? <p role="status">Looking for matching transactions...</p> :
+      matches.isError ? <ErrorMessage message={financeErrorMessage(matches.error)} onRetry={() => void matches.refetch()} /> :
+      matches.data.length ? <div>
+        <p>These expenses match the date, currency, and amount. Check the details before linking.</p>
+        <label htmlFor="receipt-match">Existing transaction</label>
+        <select id="receipt-match" value={selected} onChange={event => setSelected(event.target.value)} disabled={action.isPending}>
+          <option value="">Choose a transaction</option>
+          {matches.data.map(match => <option key={match.id} value={match.id}>
+            {match.description ? `${match.description} · ` : ''}{match.category} · {match.id.slice(0, 8)}
+          </option>)}
+        </select>
+        <button type="button" className="btn-primary" disabled={!selected || action.isPending} onClick={() => action.mutate('link')}>
+          Link to existing transaction
+        </button>
+      </div> : <p>No matching expense found. You can leave this draft in review or discard it.</p>
+    )}
+    {action.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(action.error)} /></div>}
+    {confirmDiscard ? <div className="finance-actions">
+      <p>Discard this draft? No transaction will be deleted.</p>
+      <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => action.mutate('discard')}>Confirm discard</button>
+      <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => setConfirmDiscard(false)}>Cancel</button>
+    </div> : <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => setConfirmDiscard(true)}>Discard draft</button>}
+  </>;
+}
+
+export default function ReceiptDrafts({ onClose }: { onClose: () => void }) {
+  const client = useQueryClient();
+  const key = useDraftsKey();
+  const [text, setText] = useState('');
+  const [id, setId] = useState<string | null>(null);
+  const drafts = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => api.get<Draft[]>(path, { signal }).then(res => res.data),
+  });
+  const create = useMutation({
+    mutationFn: async () => { await api.post(path, { text }); },
+    onSuccess: async () => { setText(''); await client.invalidateQueries({ queryKey: key }); },
+  });
+  const active = drafts.data?.find(draft => draft.id === id);
+  return <section className="finance-panel" aria-labelledby="receipt-drafts-title">
+    <div className="finance-panel-heading">
+      <h2 id="receipt-drafts-title">Receipt drafts</h2>
+      <button type="button" className="btn-secondary" onClick={onClose}>Close receipt drafts</button>
+    </div>
+    {active ? <DraftReview key={active.id} draft={active} onBack={() => setId(null)} /> : <>
+      <p>Paste plain text for one receipt or bill. LifeOS stores the extracted draft, not the original text.
+        No Gmail connection or automatic transaction posting.</p>
+      <form onSubmit={event => { event.preventDefault(); create.mutate(); }}>
+        <label htmlFor="receipt-text">Receipt or bill text</label>
+        <textarea id="receipt-text" aria-describedby="receipt-format" rows={6} maxLength={12000} required
+          disabled={create.isPending} value={text} onChange={event => setText(event.target.value)} />
+        <p id="receipt-format">For automatic extraction, use one field per line. Unrecognized values stay blank for review.</p>
+        <pre>{'Merchant: Sample Shop\nAmount: 12.50\nCurrency: USD\nDate: 2026-11-29'}</pre>
+        <button type="submit" className="btn-primary" disabled={!text.trim() || create.isPending}>Create draft</button>
+      </form>
+      {create.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(create.error)} /></div>}
+      {create.isSuccess && <p role="status">Receipt draft saved for review.</p>}
+      {drafts.isPending ? <p role="status">Loading receipt drafts...</p> :
+       drafts.isError ? <ErrorMessage message={financeErrorMessage(drafts.error)} onRetry={() => void drafts.refetch()} /> :
+       drafts.data.length ? <ul className="finance-sources">{drafts.data.map(draft => <li key={draft.id} className="finance-source-row">
+         <div><strong>{draft.merchant || 'Unknown merchant'}</strong>
+           <p>{draft.transaction_id ? 'Linked' : 'Needs review'} · {draft.receipt_date || 'Unknown date'}</p></div>
+         <button type="button" className="btn-secondary" onClick={() => setId(draft.id)}>Review draft</button>
+       </li>)}</ul> : <p>No receipt drafts yet.</p>}
+    </>}
+  </section>;
+}

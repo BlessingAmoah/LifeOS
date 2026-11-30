@@ -21,6 +21,20 @@ A private, cloud-hosted personal dashboard designed to help individuals intentio
 
 ## Features
 
+### Manual receipt drafts (pilot)
+
+In **Finance → Transactions → Receipt drafts**, paste one receipt or bill as
+plain text and review the draft. The pilot recognizes one line each for
+`Merchant:`, `Amount:` (decimal), `Currency:` (supported code), and `Date:`
+(`YYYY-MM-DD`). Unrecognized or conflicting fields stay blank. Correct the
+draft and optionally link it to an existing expense with the same date,
+amount, and currency. No transaction or balance is created or changed.
+
+LifeOS keeps extracted fields and a fingerprint for duplicate detection, not
+the original text. Discarding a draft does not delete a transaction. This
+pilot does not connect to Gmail or read attachments. Apply migration
+`054_add_finance_receipt_drafts.sql` before deploying it.
+
 ### Download Finance data
 
 In **Profile → Privacy & data**, download a ZIP containing JSON files for your

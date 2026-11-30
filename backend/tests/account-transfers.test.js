@@ -1416,4 +1416,36 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await pg.query('INSERT INTO users VALUES ($1)', [emptyOwner]);
   const emptyExport = await (await call(exportPath, 'GET', null, emptyOwner)).json();
   assert.ok(Object.values(emptyExport.datasets).every(rows => rows.length === 0));
+
+  await migrate('054_add_finance_receipt_drafts.sql');
+  const receipts = '/finance-receipts';
+  assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${receipts}`)).status, 401);
+  const [matchingExpense, otherExpense] = Array.from({ length: 2 }, randomUUID);
+  await pg.query(`INSERT INTO transactions (id, user_id, type, amount, category, description, transaction_date)
+    VALUES ($1, $2, 'expense', '12.50', 'Food', 'Test shop', '2026-03-01'),
+    ($3, $4, 'expense', '12.50', 'Food', 'Other user shop', '2026-03-01')`,
+  [matchingExpense, user, otherExpense, other]);
+  const text = 'Merchant: Sample Shop\nAmount: 12.50\nAmount: 17.50\nDate: 03/01/2026\nSynthetic private footer';
+  const duplicate = await Promise.all([call(receipts, 'POST', { text }), call(receipts, 'POST', { text: text.replaceAll('\n', '\r\n') })]);
+  assert.deepEqual(duplicate.map(response => response.status).sort(), [201, 409]);
+  const [draft] = await (await call(receipts)).json();
+  assert.deepEqual(draft, {
+    id: draft.id, merchant: 'Sample Shop', amount: null, currency: null, receipt_date: null, transaction_id: null,
+  });
+  assert.deepEqual(await (await call(receipts, 'GET', null, other)).json(), []);
+  const draftPath = `${receipts}/${draft.id}`;
+  const receiptDetails = { merchant: draft.merchant, amount: '12.5', currency: 'USD', receipt_date: '2026-03-01' };
+  assert.equal((await call(draftPath, 'PUT', receiptDetails, other)).status, 404);
+  assert.deepEqual(await (await call(`${draftPath}/matches`, 'GET', null, other)).json(), []);
+  const savedReceipt = await call(draftPath, 'PUT', receiptDetails);
+  assert.equal(savedReceipt.status, 200);
+  assert.equal((await savedReceipt.json()).amount, '12.50');
+  assert.deepEqual((await (await call(`${draftPath}/matches`)).json()).map(row => row.id), [matchingExpense]);
+  assert.equal((await call(`${draftPath}/link`, 'POST', { transaction_id: otherExpense })).status, 409);
+  assert.equal((await call(`${draftPath}/link`, 'POST', { transaction_id: matchingExpense })).status, 204);
+  assert.equal((await (await call(receipts)).json())[0].transaction_id, matchingExpense);
+  assert.equal((await call(draftPath, 'DELETE', null, other)).status, 404);
+  assert.equal((await call(draftPath, 'DELETE')).status, 204);
+  assert.deepEqual(await (await call(receipts)).json(), []);
+  assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, String(Number(countBeforeContributions) + 2));
 });

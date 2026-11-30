@@ -14,6 +14,7 @@ import UsdReport from '../components/UsdReport';
 import { InvestmentHoldings, InvestmentSummary, type Investment, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
+import ReceiptDrafts from '../components/ReceiptDrafts';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -234,7 +235,7 @@ const Financial = () => {
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | null>(null);
+  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const closeStatementImport = () => {
     setTransactionPanel(null);
@@ -1064,6 +1065,8 @@ const Financial = () => {
                   onClick={() => setTransactionPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
                 <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
                   onClick={() => setTransactionPanel(current => current === 'history' ? null : 'history')}>Import history</button>
+                <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'receipts'}
+                  onClick={() => setTransactionPanel(current => current === 'receipts' ? null : 'receipts')}>Receipt drafts</button>
                 {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal && (
                   <>
                     <button
@@ -1488,6 +1491,7 @@ const Financial = () => {
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
+          {transactionPanel === 'receipts' && <ReceiptDrafts onClose={() => setTransactionPanel(null)} />}
           {transactionPanel === 'refunds' && <section className="finance-panel">
             <div className="finance-panel-heading">
               <h2>Expense refunds</h2>
