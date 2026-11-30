@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -8,7 +9,7 @@ import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
-import { getReportingDate } from '../utils/reportingPeriod';
+import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 // import { useCurrentQuarter, useReadOnly } from '../hooks/useQuarterly';
 import { formatQuarter, getQuarterProgress, isGapAnalysisWindow, getDaysUntilQuarterEnd } from '../utils/quarterly';
 import './Dashboard.css';
@@ -45,7 +46,8 @@ const Dashboard = () => {
     enabled: !!profile,
   });
 
-  const reportingDate = getReportingDate();
+  const [reportingDate, setReportingDate] = useState(getReportingDate);
+  useEffect(() => subscribeToReportingDate(setReportingDate), []);
   const liveNetWorth = useLiveNetWorth(reportingDate, !!profile);
   const liveTotals = liveNetWorth.data?.currencies;
   const { data: manualSnapshot, isPending: manualPending, isError: manualError } = useQuery({
@@ -110,9 +112,12 @@ const Dashboard = () => {
   const daysUntilDeadline = nextDeadline
     ? (Date.parse(nextDeadline.deadline_calendar_date) - Date.parse(reportingDate)) / 86_400_000 : null;
   const reminders = [
-    ...(payments.data ?? []).map(card => ({
-      id: `finance-${card.id}`, title: card.name, date: card.payment_due_date,
-      source: 'Credit card payment', path: financePath,
+    ...(payments.data ?? []).filter(payment => payment.payment_due_date >= reportingDate).map(payment => ({
+      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date,
+      source: payment.account_type === 'savings' ? 'Savings contribution' :
+        payment.account_type === 'investment' ? 'Investment contribution' :
+          payment.account_type === 'loan' ? 'Loan payment' : 'Credit card payment',
+      path: financePath,
     })),
     ...incompleteDeadlines.map(deadline => ({
       id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
@@ -265,7 +270,7 @@ const Dashboard = () => {
         <h2 id="dashboard-reminders-title">Upcoming reminders</h2>
         {(deadlines.isPending || payments.isPending) && <LoadingSpinner message="Loading reminders..." size="small" />}
         {deadlines.isError && <ErrorMessage message="Could not load immigration deadlines." onRetry={() => void deadlines.refetch()} />}
-        {payments.isError && <ErrorMessage message="Could not load credit card reminders." onRetry={() => void payments.refetch()} />}
+        {payments.isError && <ErrorMessage message="Could not load payment reminders." onRetry={() => void payments.refetch()} />}
         {reminders.length > 0 ? <ul>
           {reminders.map(reminder => <li key={reminder.id}>
             <Link to={reminder.path}>{reminder.title}</Link>

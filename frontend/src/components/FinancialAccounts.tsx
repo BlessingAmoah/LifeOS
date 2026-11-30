@@ -1,3 +1,4 @@
+import { contributionFrequencyLabels, type ContributionFrequency } from '../hooks/usePaymentReminders';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
@@ -32,12 +33,13 @@ const institutions = [
   ] },
   { group: 'Credit unions', names: ['Alliant Credit Union', 'Navy Federal Credit Union', 'PenFed Credit Union'] },
   { group: 'Brokerages', names: ['Charles Schwab', 'Fidelity', 'Vanguard'] },
-  { group: 'Financial apps and account products', names: ['OnePay', 'OnePay Invest', 'Apple Card', 'Apple Savings (Apple Card)'] },
+  { group: 'Financial apps and account products', names: ['OnePay', 'OnePay Invest', 'Apple Card', 'Apple Savings (Apple Card)', 'PayPal'] },
   { group: 'Mobile money', names: ['MTN MoMo (Ghana)'] },
 ];
 const institutionHints: Record<string, string> = {
   OnePay: 'OnePay is a financial app with partner-bank services. Checking and savings share a deposit account: record each section balance separately, not the combined balance twice.',
   'OnePay Invest': 'Choose Investment for this brokerage account. Track its value separately from OnePay checking and savings.',
+  PayPal: 'Track the balance held in PayPal separately from any linked bank account. LifeOS does not connect to PayPal.',
   'Apple Savings (Apple Card)': 'Choose Savings for the Apple Card Savings deposit account. Track its balance separately from the Apple Card amount owed.',
   'Apple Card': 'Choose Credit card for Apple Card. Track the amount owed separately from Apple Savings.',
   'MTN MoMo (Ghana)': 'For your mobile-money wallet balance, choose Cash or Other and GHS. This is not a bank connection.',
@@ -70,8 +72,11 @@ interface Account extends Record<CardAmountField, string | null> {
   credit_utilization_over_target: boolean;
   payment_due_date: string | null;
   autopay_enabled: boolean | null;
-  payment_reminders_enabled: boolean;
+  payment_reminder_paid_for?: string | null;
   card_details_updated_at: string | null;
+  contribution_amount: string | null;
+  contribution_frequency: ContributionFrequency | null;
+  contribution_due_date: string | null;
 }
 interface Balance {
   id: string;
@@ -91,14 +96,18 @@ interface AccountForm extends Record<CardAmountField, string> {
   balance_as_of: string;
   payment_due_date: string;
   autopay: string;
-  payment_reminders_enabled: boolean;
+  contribution_enabled: boolean;
+  contribution_amount: string;
+  contribution_frequency: string;
+  contribution_due_date: string;
 }
 const newForm = (): AccountForm => ({
   name: '', account_type: 'checking', currency: 'USD', institution: '', custom_institution: '',
   account_suffix: '', is_stale: false, balance: '', balance_as_of: today(),
   credit_limit: '', apr: '', statement_balance: '', minimum_payment: '', payment_due_date: '', autopay: '',
-  payment_reminders_enabled: false,
+  contribution_enabled: false, contribution_amount: '', contribution_frequency: 'monthly', contribution_due_date: '',
 });
+const supportsContributions = (type: AccountGroup) => type === 'savings' || type === 'investment' || type === 'retirement';
 function balanceStatus(account: Account) {
   if (!account.balance_as_of) return 'No recorded balance';
   if (account.is_stale) return 'Manually marked outdated';
@@ -122,20 +131,29 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   const [showForm, setShowForm] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const accountNameRef = useRef<HTMLInputElement>(null);
+  const addAccountRef = useRef<HTMLButtonElement>(null);
+  const cardRefs = useRef(new Map<string, HTMLButtonElement>());
+  const focusAfterForm = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (selectedId && dialog && !dialog.open) dialog.showModal();
   }, [selectedId]);
+  useEffect(() => {
+    if (showForm) accountNameRef.current?.focus();
+  }, [showForm]);
   const [form, setForm] = useState(newForm);
   const [observation, setObservation] = useState({ balance: '', balance_as_of: today() });
   const [notice, setNotice] = useState('');
   const accounts = useQuery<Account[]>({
-    queryKey: ['financial-accounts', includeArchived],
-    queryFn: () => api.get(`/financial-accounts?include_archived=${includeArchived}`).then(response => response.data),
+    queryKey: ['financial-accounts', true],
+    queryFn: () => api.get('/financial-accounts?include_archived=true').then(response => response.data),
   });
+  const isFirstAccount = accounts.isSuccess && accounts.data.length === 0;
+  const visibleAccounts = (accounts.data ?? []).filter(account => includeArchived || !account.is_archived);
   const groupedAccounts = accountTypes.map(([group, , heading]) => ({
     group, heading,
-    entries: (accounts.data ?? []).filter(account => (account.is_retirement ? 'retirement' : account.account_type) === group),
+    entries: visibleAccounts.filter(account => (account.is_retirement ? 'retirement' : account.account_type) === group),
   })).filter(({ entries }) => entries.length > 0);
   const detail = useQuery<{ account: Account; balance_history: Balance[] }>({
     queryKey: ['financial-account', selectedId],
@@ -144,7 +162,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   });
   const selectedAccount = detail.data?.account;
   const rates = useUsdRates([
-    ...(accounts.data ?? []).filter(account => account.currency !== 'USD').map(account => account.balance_as_of),
+    ...visibleAccounts.filter(account => account.currency !== 'USD').map(account => account.balance_as_of),
     ...(detail.data && detail.data.account.currency !== 'USD' ? detail.data.balance_history.map(balance => balance.balance_as_of) : []),
   ], showUsd, reportingDate);
   const refresh = () => { void refreshFinance(client, 'accounts'); };
@@ -156,7 +174,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         ...((retirement || editing?.is_retirement) && { is_retirement: retirement }),
         institution_name: (form.institution === 'other' ? form.custom_institution.trim() : form.institution) || null,
         account_suffix: form.account_suffix || null, is_stale: form.is_stale,
-        ...(form.account_type === 'credit_card' && { payment_reminders_enabled: form.payment_reminders_enabled }),
+        ...(form.account_type === 'loan' && { payment_due_date: form.payment_due_date || null }),
+        ...(supportsContributions(form.account_type) && { recurring_contribution: form.contribution_enabled ? {
+          amount: form.contribution_amount, frequency: form.contribution_frequency, due_date: form.contribution_due_date,
+        } : null }),
         ...(form.account_type === 'credit_card' && { credit_card_details: {
           credit_limit: form.credit_limit || null,
           apr: form.apr || null,
@@ -166,10 +187,16 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
           autopay_enabled: form.autopay === '' ? null : form.autopay === 'on',
         } }),
       };
-      return editing ? api.put(`/financial-accounts/${editing.id}`, metadata) :
-        api.post('/financial-accounts', { ...metadata, currency: form.currency, balance: form.balance, balance_as_of: form.balance_as_of });
+      return editing ? api.put<Pick<Account, 'id'>>(`/financial-accounts/${editing.id}`, metadata) :
+        api.post<Pick<Account, 'id'>>('/financial-accounts', { ...metadata, currency: form.currency, balance: form.balance, balance_as_of: form.balance_as_of });
     },
-    onSuccess: () => { refresh(); setShowForm(false); setEditing(null); setNotice('Account saved.'); },
+    onSuccess: ({ data }) => {
+      focusAfterForm.current = data.id;
+      refresh();
+      setShowForm(false);
+      setEditing(null);
+      setNotice('Account saved.');
+    },
   });
   const status = useMutation({
     mutationFn: ({ id, archived }: { id: string; archived: boolean }) => api.patch(`/financial-accounts/${id}`, { is_archived: archived }),
@@ -180,7 +207,16 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       api.post(`/financial-accounts/${id}/balances`, { balance, balance_as_of }),
     onSuccess: () => { refresh(); setObservation({ balance: '', balance_as_of: today() }); setNotice('Balance observation recorded. Earlier observations are preserved.'); },
   });
+  useEffect(() => {
+    const accountId = focusAfterForm.current;
+    if (showForm || save.isPending || accountId === undefined) return;
+    const card = accountId === null ? undefined : cardRefs.current.get(accountId);
+    if (!card && accountId !== null && accounts.isFetching) return;
+    focusAfterForm.current = undefined;
+    (card ?? addAccountRef.current)?.focus();
+  }, [showForm, save.isPending, accounts.data, accounts.isFetching]);
   const openForm = (account: Account | null) => {
+    focusAfterForm.current = undefined;
     save.reset();
     setNotice('');
     setEditing(account);
@@ -191,7 +227,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       credit_limit: account.credit_limit ?? '', apr: account.apr ?? '', statement_balance: account.statement_balance ?? '',
       minimum_payment: account.minimum_payment ?? '', payment_due_date: account.payment_due_date ?? '',
       autopay: account.autopay_enabled == null ? '' : account.autopay_enabled ? 'on' : 'off',
-      payment_reminders_enabled: account.payment_reminders_enabled ?? false,
+      contribution_enabled: account.contribution_due_date != null,
+      contribution_amount: account.contribution_amount ?? '',
+      contribution_frequency: account.contribution_frequency ?? 'monthly',
+      contribution_due_date: account.contribution_due_date ?? '',
     } : newForm());
     setShowForm(true);
   };
@@ -201,7 +240,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     <section className="financial-accounts" aria-label="Manual financial accounts">
       <div className="account-actions">
         <h2>Accounts</h2>
-        <button className="btn-primary" disabled={save.isPending} onClick={() => openForm(null)}>Add Account</button>
+        {!isFirstAccount && <button ref={addAccountRef} type="button" className="btn-primary" disabled={save.isPending} onClick={() => openForm(null)}>Add Account</button>}
         <label><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} /> Include archived accounts</label>
       </div>
       <p>Recorded balances feed Live Net Worth. Transactions don’t change these balances; record a new observation when your bank balance changes.</p>
@@ -211,7 +250,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
           <fieldset disabled={save.isPending} className="account-fieldset">
           <h3>{editing ? 'Edit Account' : 'New Account'}</h3>
           <div className="account-fields">
-            <div className="form-group"><label htmlFor="account-name">Account name</label><input id="account-name" required maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></div>
+            <div className="form-group"><label htmlFor="account-name">Account name</label><input ref={accountNameRef} id="account-name" required maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></div>
             <div className="form-group"><label htmlFor="account-type">Account type</label><select id="account-type" value={form.account_type} onChange={event => setForm({ ...form, account_type: event.target.value as AccountGroup })}>{accountTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><p>Create a separate entry for each account, even at the same institution.</p></div>
             <div className="form-group"><label htmlFor="account-currency">Currency</label><select id="account-currency" disabled={editing !== null} value={form.currency} onChange={event => setForm({ ...form, currency: event.target.value })}>{currencies.map(currency => <option key={currency} value={currency}>{currency === 'GHS' ? 'GHS - Ghanaian cedi' : currency}</option>)}</select>{editing && <p>Currency cannot change once balance history exists.</p>}</div>
             <div className="form-group"><label htmlFor="account-institution">Institution (optional)</label><select id="account-institution" value={form.institution} onChange={event => setForm({ ...form, institution: event.target.value })}><option value="">None / cash account</option>{institutions.map(group => <optgroup key={group.group} label={group.group}>{group.names.map(name => <option key={name}>{name}</option>)}</optgroup>)}<option value="other">Other / enter manually</option></select><p>Curated US and Ghanaian institutions, financial apps, and mobile-money providers; not a complete directory.</p>{institutionHints[form.institution] && <p>{institutionHints[form.institution]}</p>}</div>
@@ -234,11 +273,9 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               </div>)}
               <div className="form-group">
                 <label htmlFor="card-due-date">Payment due date</label>
-                <input id="card-due-date" type="date" value={form.payment_due_date}
+                <input id="card-due-date" type="date" value={form.payment_due_date} aria-describedby="card-due-date-help"
                   onChange={event => setForm({ ...form, payment_due_date: event.target.value })} />
-                <label><input type="checkbox" checked={form.payment_reminders_enabled}
-                  onChange={event => setForm({ ...form, payment_reminders_enabled: event.target.checked })} />
-                  {' '}Show payment reminders in Finance Overview</label>
+                <p id="card-due-date-help">A recorded due date automatically creates an in-app reminder.</p>
               </div>
               <div className="form-group">
                 <label htmlFor="card-autopay">Autopay status</label>
@@ -248,9 +285,37 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               </div>
             </div>
           </> : editing?.card_details_updated_at && <p>Changing the account type will remove the credit card details, but keep the balance history.</p>}
+          {form.account_type === 'loan' && <div className="form-group">
+            <label htmlFor="loan-due-date">Payment due date (optional)</label>
+            <input id="loan-due-date" type="date" value={form.payment_due_date} aria-describedby="loan-due-date-help"
+              onChange={event => setForm({ ...form, payment_due_date: event.target.value })} />
+            <p id="loan-due-date-help">A recorded due date automatically creates an in-app reminder.</p>
+          </div>}
+          {supportsContributions(form.account_type) && <div className="form-group">
+            <label><input type="checkbox" checked={form.contribution_enabled}
+              onChange={event => setForm({ ...form, contribution_enabled: event.target.checked })} /> Set up a recurring contribution reminder</label>
+            {form.contribution_enabled && <>
+              <p>Reminders only. LifeOS does not move money or record a transfer.</p>
+              <div className="account-fields">
+                <div className="form-group"><label htmlFor="contribution-amount">Contribution amount ({form.currency})</label>
+                  <input id="contribution-amount" type="number" min="0.01" step="0.01" required value={form.contribution_amount}
+                    onChange={event => setForm({ ...form, contribution_amount: event.target.value })} /></div>
+                <div className="form-group"><label htmlFor="contribution-frequency">Contribution frequency</label>
+                  <select id="contribution-frequency" value={form.contribution_frequency} onChange={event => setForm({ ...form, contribution_frequency: event.target.value })}>
+                    {Object.entries(contributionFrequencyLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select></div>
+                <div className="form-group"><label htmlFor="contribution-due-date">Next contribution date</label>
+                  <input id="contribution-due-date" type="date" required value={form.contribution_due_date}
+                    onChange={event => setForm({ ...form, contribution_due_date: event.target.value })} /></div>
+              </div>
+            </>}
+          </div>}
           <label><input type="checkbox" checked={form.is_stale} onChange={event => setForm({ ...form, is_stale: event.target.checked })} /> Mark balance outdated</label>
-          {save.error && <ErrorMessage message={message(save.error)} />}
-          <div className="account-actions"><button className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save Account'}</button><button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => setShowForm(false)}>Cancel</button></div>
+          <div role="alert">{save.error && <ErrorMessage message={message(save.error)} />}</div>
+          <div className="account-actions"><button className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save Account'}</button><button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => {
+            focusAfterForm.current = editing?.id ?? null;
+            setShowForm(false);
+          }}>Cancel</button></div>
           </fieldset>
         </form>
       )}
@@ -261,6 +326,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               <h3>{heading}</h3>
               <div className="account-list">{entries.map(account => (
                 <button type="button" className={`account-card${isOverTarget(account) ? ' account-card-over-target' : ''}`}
+                  ref={node => {
+                    if (node) cardRefs.current.set(account.id, node);
+                    else cardRefs.current.delete(account.id);
+                  }}
                   key={account.id} aria-haspopup="dialog" disabled={record.isPending || status.isPending || save.isPending}
                   onClick={() => {
                     record.reset();
@@ -276,7 +345,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                 </button>
               ))}</div>
             </section>
-          )) : <EmptyState title="No accounts yet" message="Add a manually tracked account. Existing transactions and savings goals are unchanged." />}
+          )) : !showForm && (isFirstAccount
+            ? <EmptyState title="No accounts yet" message="LifeOS tracks account balances manually. Importing a statement adds transactions without changing the balance."
+                actionLabel="Add your first account" actionRef={addAccountRef} onAction={() => openForm(null)} />
+            : <EmptyState title="No active accounts" message="Include archived accounts to review or restore them." />)}
       {selectedId && (
         <dialog ref={dialogRef} className="account-detail" aria-labelledby="account-detail-title"
           onClose={() => setSelectedId(null)} onCancel={event => {
@@ -304,7 +376,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   {showUsd && selectedAccount.currency !== 'USD' &&
                     <p>{datedUsdEstimate(rates, selectedAccount.balance, selectedAccount.currency, selectedAccount.balance_as_of)}</p>}
                 </section>
-                {selectedAccount.account_type === 'credit_card' && <>
+                {selectedAccount.account_type === 'credit_card' &&
                   <section className="account-detail-group" aria-labelledby="account-credit-title">
                     <h4 id="account-credit-title">Credit and statement</h4>
                     <p>Credit utilization: {utilization(selectedAccount)}</p>
@@ -315,16 +387,21 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                       selectedAccount[field] != null && <p key={field}>{label}: {field === 'apr' ? `${selectedAccount[field]}%` : `${selectedAccount.currency} ${selectedAccount[field]}`}</p>)}
                     {selectedAccount.card_details_updated_at && <p>Card details updated <time dateTime={selectedAccount.card_details_updated_at}>
                       {new Date(selectedAccount.card_details_updated_at).toISOString().slice(0, 10)}</time> (UTC)</p>}
-                  </section>
+                  </section>}
+                {selectedAccount.contribution_due_date && selectedAccount.contribution_frequency && <section className="account-detail-group" aria-labelledby="account-contribution-title">
+                  <h4 id="account-contribution-title">Recurring contribution</h4>
+                  <p>{selectedAccount.currency} {selectedAccount.contribution_amount} · {contributionFrequencyLabels[selectedAccount.contribution_frequency]}</p>
+                  <p>Next contribution: <time dateTime={selectedAccount.contribution_due_date}>{selectedAccount.contribution_due_date}</time></p>
+                </section>}
+                {(selectedAccount.account_type === 'credit_card' || selectedAccount.account_type === 'loan') &&
                   <section className="account-detail-group" aria-labelledby="account-payments-title">
                     <h4 id="account-payments-title">Payments</h4>
-                    <p>Minimum payment: {selectedAccount.minimum_payment == null ? 'Not recorded' : `${selectedAccount.currency} ${selectedAccount.minimum_payment}`}</p>
+                    {selectedAccount.account_type === 'credit_card' && <p>Minimum payment: {selectedAccount.minimum_payment == null ? 'Not recorded' : `${selectedAccount.currency} ${selectedAccount.minimum_payment}`}</p>}
                     <p>Payment due: {selectedAccount.payment_due_date
                       ? <time dateTime={selectedAccount.payment_due_date}>{selectedAccount.payment_due_date}</time> : 'Not recorded'}</p>
-                    <p>Autopay (issuer): {selectedAccount.autopay_enabled == null ? 'Not recorded' : selectedAccount.autopay_enabled ? 'On' : 'Off'}</p>
-                    <p>In-app payment reminders: {selectedAccount.payment_reminders_enabled ? 'On' : 'Off'}</p>
-                  </section>
-                </>}
+                    {selectedAccount.payment_reminder_paid_for && <p>Marked as paid for this due date.</p>}
+                    {selectedAccount.account_type === 'credit_card' && <p>Autopay (issuer): {selectedAccount.autopay_enabled == null ? 'Not recorded' : selectedAccount.autopay_enabled ? 'On' : 'Off'}</p>}
+                  </section>}
                 <section className="account-detail-group" aria-labelledby="account-history-title">
                 <h4 id="account-history-title">Balance history</h4>
                 <p>The latest balance-as-of date is authoritative. A newer entry for the same date takes precedence; backdated entries do not replace a later balance.</p>

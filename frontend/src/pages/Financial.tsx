@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
@@ -235,6 +235,11 @@ const Financial = () => {
   const queryClient = useQueryClient();
   const [reportingDate, setReportingDate] = useState(getReportingDate);
   const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | null>(null);
+  const importStatementRef = useRef<HTMLButtonElement>(null);
+  const closeStatementImport = () => {
+    setTransactionPanel(null);
+    importStatementRef.current?.focus();
+  };
   const [refundPurchaseId, setRefundPurchaseId] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
   const [refundDate, setRefundDate] = useState('');
@@ -1055,7 +1060,7 @@ const Financial = () => {
                 + New Transaction
               </button>
               <div className="finance-actions">
-                <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'import'}
+                <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'import'}
                   onClick={() => setTransactionPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
                 <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
                   onClick={() => setTransactionPanel(current => current === 'history' ? null : 'history')}>Import history</button>
@@ -1481,7 +1486,7 @@ const Financial = () => {
             <ErrorMessage message="Could not load linked accounts." onRetry={() => { void accountQuery.refetch(); }} />
           )}
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
-            onClose={() => setTransactionPanel(null)} onImported={onStatementChanged} />}
+            onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
           {transactionPanel === 'refunds' && <section className="finance-panel">
             <div className="finance-panel-heading">

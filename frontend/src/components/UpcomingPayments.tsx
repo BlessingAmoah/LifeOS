@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { paymentRemindersKey, usePaymentReminders, type PaymentReminder } from '../hooks/usePaymentReminders';
+import { contributionFrequencyLabels, paymentRemindersKey, usePaymentReminders, type PaymentReminder } from '../hooks/usePaymentReminders';
 import { financeErrorMessage, financeMoney } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
@@ -8,38 +8,60 @@ import LoadingSpinner from './LoadingSpinner';
 export default function UpcomingPayments({ reportingDate }: { reportingDate: string }) {
   const client = useQueryClient();
   const reminders = usePaymentReminders();
-  const dismiss = useMutation({
-    mutationFn: (reminder: PaymentReminder) => api.post(`/financial-accounts/${reminder.id}/payment-reminders/dismiss`, {
-      payment_due_date: reminder.payment_due_date,
-    }),
-    onSuccess: () => client.invalidateQueries({ queryKey: paymentRemindersKey }),
+  const updateReminder = useMutation({
+    mutationFn: ({ reminder, action }: { reminder: PaymentReminder; action: 'dismiss' | 'mark-paid' | 'mark-contributed' }) =>
+      api.post(`/financial-accounts/${reminder.id}/payment-reminders/${action}`, {
+        payment_due_date: reminder.payment_due_date,
+      }),
+    onSuccess: async (_, { reminder, action }) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: paymentRemindersKey }),
+        ...(action !== 'dismiss' ? [client.invalidateQueries({ queryKey: ['financial-account', reminder.id] })] : []),
+        ...(action === 'mark-contributed' ? [client.invalidateQueries({ queryKey: ['financial-accounts'] })] : []),
+      ]);
+    },
   });
   return <section className="finance-panel" aria-label="Upcoming payments">
     <h2>Upcoming payments</h2>
-    <p className="finance-muted">Based on due dates you record. Manage reminders in Finance → Accounts.</p>
+    <p className="finance-muted">Set due dates or recurring contribution reminders in Finance → Accounts.</p>
     {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
       reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
         reminders.data.length === 0 ? <p>No payment reminders to show.</p> :
           <ul className="finance-sources">{reminders.data.map(reminder => {
             const days = (Date.parse(reminder.payment_due_date) - Date.parse(reportingDate)) / 86_400_000;
-            const status = days < 0 ? 'Due date passed — verify payment' : days === 0 ? 'Due today' :
+            const contribution = reminder.account_type === 'savings' || reminder.account_type === 'investment';
+            const status = days < 0 ? (contribution ? 'Due date passed — verify contribution' : 'Due date passed — verify payment') : days === 0 ? 'Due today' :
               days <= 7 ? `Due in ${days} ${days === 1 ? 'day' : 'days'}` : null;
             return <li key={reminder.id} className="finance-source-row">
               <div>
                 <strong>{reminder.name}</strong>
                 <p>Due <time dateTime={reminder.payment_due_date}>{reminder.payment_due_date}</time>
                   {reminder.minimum_payment !== null && ` · Minimum payment: ${financeMoney(reminder.currency, reminder.minimum_payment)}`}</p>
+                {contribution && reminder.contribution_frequency && <p>
+                  Contribution: {financeMoney(reminder.currency, reminder.contribution_amount)} · {contributionFrequencyLabels[reminder.contribution_frequency]}
+                </p>}
                 {status && <span className="finance-badge">{status}</span>}
               </div>
-              <button type="button" className="btn-secondary" disabled={dismiss.isPending}
-                aria-label={`Dismiss ${reminder.name} reminder for ${reminder.payment_due_date}`}
-                onClick={() => dismiss.mutate(reminder)}>Dismiss</button>
+              <div className="finance-actions">
+                {contribution && days <= 0 && <button type="button" className="btn-primary" disabled={updateReminder.isPending}
+                  aria-label={`Mark as contributed: ${reminder.name}, due ${reminder.payment_due_date}`}
+                  onClick={() => updateReminder.mutate({ reminder, action: 'mark-contributed' })}>Mark as contributed</button>}
+                {!contribution && days < 0 && <button type="button" className="btn-primary" disabled={updateReminder.isPending}
+                  aria-label={`Mark as paid: ${reminder.name}, due ${reminder.payment_due_date}`}
+                  onClick={() => updateReminder.mutate({ reminder, action: 'mark-paid' })}>Mark as paid</button>}
+                {!contribution && <button type="button" className="btn-secondary" disabled={updateReminder.isPending}
+                  aria-label={`Dismiss ${reminder.name} reminder for ${reminder.payment_due_date}`}
+                  onClick={() => updateReminder.mutate({ reminder, action: 'dismiss' })}>Dismiss</button>}
+              </div>
             </li>;
           })}</ul>}
-    {dismiss.isError && <ErrorMessage message={financeErrorMessage(dismiss.error)} onRetry={() => {
-      dismiss.reset();
+    {updateReminder.isError && <ErrorMessage message={financeErrorMessage(updateReminder.error)} onRetry={() => {
+      updateReminder.reset();
       void reminders.refetch();
     }} />}
-    {dismiss.isSuccess && <p role="status">Reminder dismissed for this due date.</p>}
+    {updateReminder.isSuccess && <p role="status">{updateReminder.variables.action === 'mark-paid'
+      ? 'Marked as paid for this due date. No transaction or balance was changed.'
+      : updateReminder.variables.action === 'mark-contributed' ? 'Contribution confirmed. The next reminder was scheduled; no transaction or balance was changed.'
+        : 'Reminder dismissed for this due date.'}</p>}
   </section>;
 }

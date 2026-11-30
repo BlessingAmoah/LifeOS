@@ -15,6 +15,7 @@ test('Statement imports show automatic matching without a toggle', async (t) => 
     loading: false, onClose() {}, onImported() {},
   }));
   assert.match(html, /automatically recognizes small changes to supported PDF headers and flags similar transaction descriptions/);
+  assert.match(html, /href="\/lifeos-sample-statement\.csv" download="">Download sample CSV<\/a>/);
   assert.doesNotMatch(html, /type="checkbox"|Use fuzzy matching/);
 });
 
@@ -24,9 +25,13 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   const { default: UpcomingPayments } = await server.ssrLoadModule('/src/components/UpcomingPayments.tsx');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   t.after(() => client.clear());
-  client.setQueryData(['payment-reminders'], ['2026-11-29', '2026-11-30', '2026-12-07', '2026-12-08'].map((date, index) => ({
-    id: date, name: `Card ${index}`, currency: 'GHS', minimum_payment: index === 0 ? '45.00' : null, payment_due_date: date,
-  })));
+  client.setQueryData(['payment-reminders'], [...['2026-11-29', '2026-11-30', '2026-12-07', '2026-12-08'].map((date, index) => ({
+    id: date, name: index === 0 ? 'Car loan' : `Card ${index}`, currency: 'GHS',
+    account_type: index === 0 ? 'loan' : 'credit_card', minimum_payment: index === 1 ? '45.00' : null, payment_due_date: date,
+  })), {
+    id: 'savings', name: 'Emergency fund', account_type: 'savings', currency: 'USD', minimum_payment: null,
+    payment_due_date: '2026-11-30', contribution_amount: '75.00', contribution_frequency: 'biweekly',
+  }]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(UpcomingPayments, { reportingDate: '2026-11-30' }))).replace(/<!--.*?-->/g, '');
   assert.match(html, /Due date passed — verify payment/);
@@ -35,6 +40,10 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   assert.doesNotMatch(html, /Due in 8 days/);
   assert.match(html, /Minimum payment: GHS 45\.00/);
   assert.match(html, /Dismiss Card 2 reminder for 2026-12-07/);
+  assert.match(html, /Mark as paid: Car loan, due 2026-11-29/);
+  assert.equal((html.match(/>Mark as paid<\/button>/g) ?? []).length, 1);
+  assert.match(html, /Contribution: \$75\.00 · Bi-weekly \(every two weeks\)/);
+  assert.match(html, /Mark as contributed: Emergency fund, due 2026-11-30/);
 });
 
 test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
@@ -62,6 +71,7 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
 });
 
 test('Main Dashboard merges reminder sources and keeps available reminders when one fails', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-30T12:00:00Z') });
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Dashboard } = await server.ssrLoadModule('/src/pages/Dashboard.tsx');
@@ -76,7 +86,9 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     { id: 'two', title: 'Completed deadline', deadline_calendar_date: '2026-11-26', completed: true },
     { id: 'three', title: 'Later deadline', deadline_calendar_date: '2026-12-05', completed: false },
   ]);
-  const cards = [{ id: 'one', name: 'Test card', payment_due_date: '2026-11-30', minimum_payment: '145.00', currency: 'GHS' }];
+  const card = { id: 'one', name: 'Test card', payment_due_date: '2026-11-30', minimum_payment: '145.00', currency: 'GHS', account_type: 'credit_card' };
+  const pastCard = { ...card, id: 'past', name: 'Past card', payment_due_date: '2026-11-29' };
+  const cards = [pastCard, card, { ...card, id: 'next', name: 'Car loan', account_type: 'loan', payment_due_date: '2026-12-01' }];
   client.setQueryData(paymentKey, cards);
   const renderReminders = () => {
     const html = renderToString(React.createElement(QueryClientProvider, { client },
@@ -84,12 +96,13 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     return html.match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
   };
   const combined = renderReminders();
-  assert.match(combined, /Earlier deadline[\s\S]*Test card[\s\S]*Later deadline/);
+  assert.match(combined, /Earlier deadline[\s\S]*Test card[\s\S]*Car loan[\s\S]*Later deadline/);
+  assert.match(combined, /Car loan<\/a><span>Loan payment<\/span>/);
   assert.match(combined, /href="\/dashboard\/finance">Test card<\/a><span>Credit card payment<\/span><time datetime="2026-11-30"/i);
   assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines">Earlier deadline<\/a><span>Immigration deadline<\/span>/);
-  assert.doesNotMatch(combined, /Completed deadline|Private case notes|145\.00/);
+  assert.doesNotMatch(combined, /Past card|Completed deadline|Private case notes|145\.00/);
   for (const [key, remaining, message] of [
-    [paymentKey, 'Earlier deadline', 'Could not load credit card reminders.'],
+    [paymentKey, 'Earlier deadline', 'Could not load payment reminders.'],
     [deadlineKey, 'Test card', 'Could not load immigration deadlines.'],
   ]) {
     const previous = client.getQueryData(key);
@@ -101,7 +114,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     assert.doesNotMatch(partial, /No reminders to show/);
     client.setQueryData(key, previous);
   }
-  client.setQueryData(paymentKey, []);
+  client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
   assert.match(renderReminders(), /No reminders to show/);
 });
@@ -206,7 +219,8 @@ test('Accounts group by type and flag only active cards over the utilization tar
     balance_as_of: '2026-11-05', credit_limit: '4000.00', credit_utilization: '30.00', credit_utilization_over_target: true,
     payment_due_date: '2026-11-25', autopay_enabled: false, card_details_updated_at: '2026-11-05T12:00:00Z',
   };
-  client.setQueryData(['financial-accounts', false], [
+  const accountsKey = ['financial-accounts', true];
+  client.setQueryData(accountsKey, [
     account, { ...account, id: 'unknown', credit_limit: null, credit_utilization: null, credit_utilization_over_target: false },
     { ...account, id: 'credit', balance: '-10.00', credit_utilization: '0.00', credit_utilization_over_target: false },
     { ...account, id: 'archived', is_archived: true },
@@ -226,6 +240,16 @@ test('Accounts group by type and flag only active cards over the utilization tar
   assert.match(html, /<h3>Retirement accounts<\/h3>(?:(?!<\/section>).)*<strong>401\(k\)<\/strong>/s);
   assert.equal((html.match(/class="account-card account-card-over-target"/g) ?? []).length, 1);
   assert.match(html, /aria-haspopup="dialog"/);
+
+  const renderAccounts = () => renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(FinancialAccounts)));
+  client.setQueryData(accountsKey, [{ ...account, is_archived: true }]);
+  assert.match(renderAccounts(), /No active accounts/);
+  assert.doesNotMatch(renderAccounts(), /Add your first account/);
+  client.setQueryData(accountsKey, []);
+  const empty = renderAccounts();
+  assert.match(empty, /<button[^>]*>Add your first account<\/button>/);
+  assert.match(empty, /Importing a statement adds transactions without changing the balance/);
 });
 
 test('Finance identifies surplus, reporting dates, and absent activity without disguising zero balances', async (t) => {

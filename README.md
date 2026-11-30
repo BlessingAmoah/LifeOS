@@ -99,15 +99,31 @@ temporary issuer-side card lock or a pause on new purchases. The threshold uses
 the unrounded ratio; LifeOS never locks the card itself.
 The balance observation date and the manual card details' last edit date are shown
 separately. Changing account type clears these card details without deleting balance
-history. After applying `048_add_credit_card_reminders.sql`, enable in-app
-reminders in a card's account editor. Finance Overview lists active, opted-in
-cards with a recorded due date, sorted by date. Dismissal applies to the
+history. After applying `048_add_credit_card_reminders.sql`, Finance Overview
+automatically lists active credit cards with a recorded due date, sorted by
+date. No opt-in is needed. Dismissal applies to the
 displayed date only. Dates are compared using UTC; a passed date doesn't
 mean a payment was missed. LifeOS does not email reminders, schedule payments,
 or change issuer autopay.
+After applying `049_add_credit_card_reminder_paid_date.sql`, use **Mark as paid**
+after verifying a past payment. It clears the reminder for that due date and
+notes the confirmation in the card details without recording a transaction or
+changing the balance.
+After `050_add_loan_payment_reminders.sql`, loan accounts also accept an optional
+due date and follow the same reminder, dismissal, and **Mark as paid** rules.
 
-The main Dashboard also lists these card reminders alongside incomplete
-immigration deadlines in **Upcoming reminders**, ordered by due date. It
+After `051_add_recurring_contributions.sql`, savings and investment accounts
+(including retirement accounts) can set a recurring contribution amount in the
+account currency, a next date, and a weekly, bi-weekly (every two weeks), or
+monthly frequency. Confirm a due contribution in Finance Overview with
+**Mark as contributed** to advance one occurrence. Monthly dates use the
+original day when available and the last day in shorter months. Change the
+next date or turn off the reminder in the account editor. No money moves,
+transactions are posted, or balances are updated by the schedule.
+
+The main Dashboard lists payment reminders due today or later (UTC) alongside
+incomplete immigration deadlines in **Upcoming reminders**, ordered by due
+date. Past payment due dates remain available in Finance Overview. The Dashboard
 shows each title, source, and date without payment amounts or case details.
 Follow an item to Finance or Immigration to manage it.
 
@@ -125,6 +141,9 @@ the amount owed, separate from its associated savings account.
 Apple Savings is listed as an Apple Card savings
 product, with form guidance to distinguish its balance from the Apple Card amount
 owed. Apple Pay is excluded because it is a payment wallet, not a separate account.
+Choose PayPal under **Financial apps and account products** to record a balance
+held in PayPal separately from linked bank accounts. This is manual tracking,
+not a PayPal connection.
 
 ### Manual investment holdings
 
@@ -142,6 +161,10 @@ do not count as market value until dated. Purchase price is never substituted fo
 current value, and gain/loss is unavailable when either valuation or cost basis
 is missing. Editing a holding updates Live Net Worth, not historical snapshots
 or recorded account balances.
+
+For a 401(k) fund identified by a plan label rather than a supported U.S.
+stock or ETF ticker, record its dated unit value from your plan or track the
+account's reported balance. Do not substitute a similarly named public fund.
 
 Apply `040_add_us_market_prices.sql` and `041_live_net_worth.sql` in order.
 Daily U.S. closing prices are automatic for new and existing USD stocks and
@@ -230,6 +253,16 @@ In Finance -> Transactions, choose **Import statement**, select an active accoun
 and upload a CSV or PDF. The limit is 1 MiB and 2,000 rows.
 Setup, row review, confirmation, and the saved report appear one at a time.
 Close the importer to return to the transaction list.
+
+If you don't have an account yet, choose **Add your first account** in Finance ->
+Accounts and record its balance manually. Use **Download sample CSV** in the
+import setup to try the preview with fictional rows. After reading the file,
+the sample's debit, credit, and ISO date mapping is prefilled unless a single
+saved mapping matches. Previewing does not save transactions or change balances;
+close the importer without confirming to discard the examples.
+Keyboard focus moves to the account form when opened, returns to its trigger
+when canceled, and moves to the saved account card on success. The importer
+focuses each step heading and returns focus to **Import statement** when closed.
 
 After previewing a CSV with at least one valid row, use **Save or update CSV
 template** to keep the mapping, date format, and amount convention for that

@@ -6,11 +6,18 @@ import { financialCurrencies as currencies, isCalendarDate, isDecimalAmount } fr
 
 const router = express.Router();
 const accountTypes = ['checking', 'savings', 'cash', 'credit_card', 'investment', 'loan', 'other'];
-const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'is_retirement', 'credit_card_details', 'payment_reminders_enabled'];
+// Keep accepting the legacy preference during rollout; reminder eligibility no longer uses it.
+const metadataFields = ['name', 'account_type', 'institution_name', 'account_suffix', 'is_stale', 'is_retirement', 'credit_card_details', 'payment_reminders_enabled', 'payment_due_date', 'recurring_contribution'];
 const cardFields = ['credit_limit', 'apr', 'statement_balance', 'minimum_payment', 'payment_due_date', 'autopay_enabled'] as const;
 const nonnegativeAmount = (value: unknown) => isDecimalAmount(value) && !value.startsWith('-');
-const cardValues = (details: Partial<Record<typeof cardFields[number], string | boolean | null>> | undefined) =>
-  cardFields.map(field => details?.[field] ?? null);
+const contributionFrequencies = ['weekly', 'biweekly', 'monthly'];
+const paymentValues = (details: Partial<Record<typeof cardFields[number], string | boolean | null>> | undefined,
+  loanDueDate?: string | null) =>
+  cardFields.map(field => field === 'payment_due_date' && loanDueDate !== undefined ? loanDueDate : details?.[field] ?? null);
+const nextPaymentDueDate = `CASE
+  WHEN $4::varchar = 'loan' AND account_type = 'loan' AND NOT $17::boolean THEN payment_due_date
+  WHEN $8 THEN $13::date
+  WHEN account_type = 'credit_card' THEN payment_due_date END`;
 const validate: RequestHandler = (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -39,6 +46,15 @@ const metadata = () => [
     req.body.account_type === 'credit_card' && value !== null && typeof value === 'object' &&
     !Array.isArray(value) && Object.keys(value).every(key => cardFields.some(field => field === key))
   ).withMessage('Only credit card accounts can have supported credit card details'),
+  body('payment_due_date').optional().custom((value, { req }) =>
+    req.body.account_type === 'loan' && (value === null || isCalendarDate(value))
+  ).withMessage('Use a valid loan payment due date'),
+  body('recurring_contribution').optional().custom((value, { req }) => {
+    if (!['savings', 'investment'].includes(req.body.account_type)) return false;
+    return value === null || (typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).length === 3 && nonnegativeAmount(value.amount) && Number(value.amount) > 0 &&
+      contributionFrequencies.includes(value.frequency) && isCalendarDate(value.due_date));
+  }).withMessage('Choose a positive contribution amount, a weekly, bi-weekly, or monthly frequency, and a valid due date'),
   body('credit_card_details.credit_limit').optional({ nullable: true })
     .custom(value => nonnegativeAmount(value) && Number(value) > 0).withMessage('Credit limit must be a positive decimal amount'),
   body('credit_card_details.apr').optional({ nullable: true })
@@ -64,6 +80,8 @@ const cardUtilization = `CASE WHEN a.credit_limit > 0 AND b.balance IS NOT NULL
 const accountSelect = `
   SELECT a.*, b.balance, TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_as_of,
     b.recorded_at AS balance_recorded_at, TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
+    TO_CHAR(a.payment_reminder_paid_for, 'YYYY-MM-DD') AS payment_reminder_paid_for,
+    TO_CHAR(a.contribution_due_date, 'YYYY-MM-DD') AS contribution_due_date,
     ${cardUtilization}
   FROM financial_accounts a
   LEFT JOIN LATERAL (
@@ -90,10 +108,12 @@ router.get('/', [query('include_archived').optional().isString().bail().isIn(['t
 router.get('/payment-reminders', async (req: AuthRequest, res) => {
   try {
     const { rows } = await pool.query(`
-      SELECT id, name, currency, minimum_payment, TO_CHAR(payment_due_date, 'YYYY-MM-DD') AS payment_due_date
-      FROM financial_accounts WHERE user_id = $1 AND account_type = 'credit_card' AND NOT is_archived
-        AND payment_reminders_enabled AND payment_due_date IS NOT NULL
-        AND payment_reminder_dismissed_on IS DISTINCT FROM payment_due_date
+      SELECT id, name, currency, account_type, minimum_payment, contribution_amount, contribution_frequency,
+        TO_CHAR(COALESCE(payment_due_date, contribution_due_date), 'YYYY-MM-DD') AS payment_due_date
+      FROM financial_accounts WHERE user_id = $1 AND NOT is_archived AND (
+        contribution_due_date IS NOT NULL OR (account_type IN ('credit_card', 'loan') AND payment_due_date IS NOT NULL
+          AND payment_reminder_dismissed_on IS DISTINCT FROM payment_due_date
+          AND payment_reminder_paid_for IS DISTINCT FROM payment_due_date))
       ORDER BY payment_due_date, name, id`, [req.userId]);
     res.json(rows);
   } catch (error) {
@@ -102,21 +122,35 @@ router.get('/payment-reminders', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/:id/payment-reminders/dismiss', [
-  param('id').isUUID(), fields(['payment_due_date']),
+router.post('/:id/payment-reminders/:action', [
+  param('id').isUUID(), param('action').isIn(['dismiss', 'mark-paid', 'mark-contributed']), fields(['payment_due_date']),
   body('payment_due_date').custom(isCalendarDate).withMessage('Use a valid payment due date'),
 ], validate, async (req: AuthRequest, res) => {
   try {
-    const { rowCount } = await pool.query(`
-      UPDATE financial_accounts SET payment_reminder_dismissed_on = payment_due_date
-      WHERE user_id = $1 AND id = $2 AND account_type = 'credit_card' AND NOT is_archived
-        AND payment_reminders_enabled AND payment_due_date = $3::date`,
-    [req.userId, req.params.id, req.body.payment_due_date]);
+    const markPaid = req.params.action === 'mark-paid';
+    const { rowCount } = req.params.action === 'mark-contributed' ? await pool.query(`
+      UPDATE financial_accounts SET contribution_due_date = CASE contribution_frequency
+        WHEN 'weekly' THEN contribution_due_date + 7
+        WHEN 'biweekly' THEN contribution_due_date + 14
+        WHEN 'monthly' THEN LEAST(
+          (date_trunc('month', contribution_due_date::timestamp) + INTERVAL '1 month')::date + (contribution_anchor_day - 1),
+          (date_trunc('month', contribution_due_date::timestamp) + INTERVAL '2 months - 1 day')::date)
+        END
+      WHERE user_id = $1 AND id = $2 AND NOT is_archived AND contribution_due_date = $3::date
+        AND contribution_due_date <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date`,
+    [req.userId, req.params.id, req.body.payment_due_date]) : await pool.query(`
+      UPDATE financial_accounts SET
+        payment_reminder_dismissed_on = CASE WHEN NOT $4 THEN payment_due_date ELSE payment_reminder_dismissed_on END,
+        payment_reminder_paid_for = CASE WHEN $4 THEN payment_due_date ELSE payment_reminder_paid_for END
+      WHERE user_id = $1 AND id = $2 AND account_type IN ('credit_card', 'loan') AND NOT is_archived
+        AND payment_due_date = $3::date
+        AND (NOT $4 OR payment_due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date)`,
+    [req.userId, req.params.id, req.body.payment_due_date, markPaid]);
     if (!rowCount) return res.status(409).json({ error: 'This payment reminder is no longer available. Refresh the list and try again.' });
     return res.sendStatus(204);
   } catch (error) {
-    console.error('Dismiss payment reminder error:', error);
-    return res.status(500).json({ error: 'Could not dismiss this payment reminder.' });
+    console.error('Update payment reminder error:', error);
+    return res.status(500).json({ error: 'Could not update this payment reminder.' });
   }
 });
 
@@ -148,10 +182,10 @@ router.post('/', [
       `WITH new_account AS (
          INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, account_suffix, is_stale,
            credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled, card_details_updated_at,
-           is_retirement, payment_reminders_enabled)
+           is_retirement, payment_reminders_enabled, contribution_amount, contribution_frequency, contribution_due_date, contribution_anchor_day)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $15,
-           CASE WHEN num_nonnulls($10::numeric, $11::numeric, $12::numeric, $13::numeric, $14::date, $15::boolean) > 0
-             THEN CURRENT_TIMESTAMP END, $16, $17) RETURNING *
+           CASE WHEN $3::varchar = 'credit_card' AND num_nonnulls($10::numeric, $11::numeric, $12::numeric, $13::numeric, $14::date, $15::boolean) > 0
+             THEN CURRENT_TIMESTAMP END, $16, $17, $18, $19, $20::date, EXTRACT(DAY FROM $20::date)) RETURNING *
        ), initial_balance AS (
          INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
          SELECT id, $8::numeric, $9::date FROM new_account RETURNING *
@@ -160,8 +194,10 @@ router.post('/', [
          b.recorded_at AS balance_recorded_at, TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
          ${cardUtilization} FROM new_account a JOIN initial_balance b ON b.account_id = a.id`,
       [req.userId, data.name, data.account_type, data.currency, data.institution_name ?? null,
-        data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of, ...cardValues(data.credit_card_details),
-        data.is_retirement ?? false, data.payment_reminders_enabled ?? false]
+        data.account_suffix ?? null, data.is_stale ?? false, data.balance, data.balance_as_of,
+        ...paymentValues(data.credit_card_details, data.payment_due_date),
+        data.is_retirement ?? false, data.payment_reminders_enabled ?? false,
+        data.recurring_contribution?.amount ?? null, data.recurring_contribution?.frequency ?? null, data.recurring_contribution?.due_date ?? null]
     );
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -182,15 +218,27 @@ router.put('/:id', [
          is_retirement = CASE WHEN $4::varchar = 'investment' THEN COALESCE($15, is_retirement) ELSE false END,
          payment_reminders_enabled = CASE WHEN $4::varchar = 'credit_card'
            THEN COALESCE($16, payment_reminders_enabled) ELSE false END,
-         payment_reminder_dismissed_on = CASE WHEN $4::varchar = 'credit_card'
-           AND (NOT $8 OR payment_due_date IS NOT DISTINCT FROM $13::date) THEN payment_reminder_dismissed_on END,
+         payment_reminder_dismissed_on = CASE WHEN account_type = $4::varchar
+           AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate}) THEN payment_reminder_dismissed_on END,
+         payment_reminder_paid_for = CASE WHEN account_type = $4::varchar
+           AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate}) THEN payment_reminder_paid_for END,
          credit_limit = CASE WHEN $8 THEN $9 ELSE credit_limit END,
          apr = CASE WHEN $8 THEN $10 ELSE apr END,
          statement_balance = CASE WHEN $8 THEN $11 ELSE statement_balance END,
          minimum_payment = CASE WHEN $8 THEN $12 ELSE minimum_payment END,
-         payment_due_date = CASE WHEN $8 THEN $13 ELSE payment_due_date END,
+         payment_due_date = ${nextPaymentDueDate},
+         contribution_amount = CASE WHEN $4::varchar IN ('savings', 'investment')
+           THEN CASE WHEN $18 THEN $19 ELSE contribution_amount END END,
+         contribution_frequency = CASE WHEN $4::varchar IN ('savings', 'investment')
+           THEN CASE WHEN $18 THEN $20 ELSE contribution_frequency END END,
+         contribution_due_date = CASE WHEN $4::varchar IN ('savings', 'investment')
+           THEN CASE WHEN $18 THEN $21::date ELSE contribution_due_date END END,
+         contribution_anchor_day = CASE WHEN $4::varchar IN ('savings', 'investment')
+           THEN CASE WHEN $18 AND contribution_due_date IS DISTINCT FROM $21::date
+             THEN EXTRACT(DAY FROM $21::date) ELSE contribution_anchor_day END END,
          autopay_enabled = CASE WHEN $8 THEN $14 ELSE autopay_enabled END,
          card_details_updated_at = CASE
+           WHEN $4::varchar <> 'credit_card' THEN NULL
            WHEN NOT $8 THEN card_details_updated_at
            WHEN num_nonnulls($9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::date, $14::boolean) = 0 THEN NULL
            WHEN (credit_limit, apr, statement_balance, minimum_payment, payment_due_date, autopay_enabled)
@@ -200,8 +248,11 @@ router.put('/:id', [
        RETURNING *, TO_CHAR(payment_due_date, 'YYYY-MM-DD') AS payment_due_date`,
       [req.params.id, req.userId, data.name, data.account_type, data.institution_name ?? null,
         data.account_suffix ?? null, data.is_stale ?? false,
-        data.account_type !== 'credit_card' || data.credit_card_details !== undefined, ...cardValues(data.credit_card_details),
-        data.is_retirement ?? null, data.payment_reminders_enabled ?? null]
+        data.account_type !== 'credit_card' || data.credit_card_details !== undefined,
+        ...paymentValues(data.credit_card_details, data.payment_due_date),
+        data.is_retirement ?? null, data.payment_reminders_enabled ?? null, data.payment_due_date !== undefined,
+        data.recurring_contribution !== undefined, data.recurring_contribution?.amount ?? null,
+        data.recurring_contribution?.frequency ?? null, data.recurring_contribution?.due_date ?? null]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Active account not found' });
     res.json(result.rows[0]);

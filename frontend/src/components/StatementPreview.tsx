@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import api from '../services/api';
 import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
@@ -32,6 +32,9 @@ type Result = Pick<Header, 'account'> & { rows: Row[]; total: number; valid: num
 const emptyMapping = {
   date: '', description: '', category: '', dateFormat: '', mode: '', amount: '', negative: '', debit: '', credit: '',
 };
+const sampleCsvHeaders = ['Date', 'Description', 'Sample Debit', 'Sample Credit'];
+const sampleMapping = { ...emptyMapping, date: '0', description: '1', debit: '2', credit: '3', mode: 'split', dateFormat: 'YYYY-MM-DD' };
+
 function templateMapping(template: CsvTemplate) {
   const mapping = { ...emptyMapping };
   for (const key of Object.keys(mapping) as (keyof typeof mapping)[]) {
@@ -59,6 +62,12 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const mappingHeadingRef = useRef<HTMLHeadingElement>(null);
+  const step = report ? 'report' : confirming ? 'confirmation' : result ? 'preview' : header ? 'mapping' : 'setup';
+  useEffect(() => {
+    (step === 'mapping' ? mappingHeadingRef : stepHeadingRef).current?.focus();
+  }, [step]);
   const eligible = accounts.filter(account => !account.is_archived);
   const selected = eligible.some(account => account.id === accountId);
   const options = { headers: { 'Content-Type': 'multipart/form-data' } };
@@ -152,6 +161,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         if (matching?.length === 1) {
           setAppliedTemplate(matching[0].id);
           setMapping(templateMapping(matching[0]));
+        } else if (response.data.format !== 'pdf' && response.data.columns.length === sampleCsvHeaders.length &&
+          sampleCsvHeaders.every((name, index) => response.data.columns[index] === name)) {
+          setMapping(sampleMapping);
         }
       }
     } catch (requestError) {
@@ -233,11 +245,13 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
 
   return <section className="finance-panel" aria-label="Bank statement import">
     <div className="finance-panel-heading">
-      <h2>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Set up statement import'}</h2>
+      <h2 ref={stepHeadingRef} tabIndex={-1}>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Set up statement import'}</h2>
       <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close statement import</button>
     </div>
     <div hidden={result !== null}>
     <p>Use a statement of posted transactions. Previewing changes nothing. Importing adds only the rows you approve and does not change account balances.</p>
+    {!header && <p><a href={`${import.meta.env.BASE_URL}lifeos-sample-statement.csv`} download>Download sample CSV</a>
+      {' to try the preview with fictional transactions. Cancel without importing to keep these examples out of your records.'}</p>}
     {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
     <form className="financial-form" onSubmit={submit}>
       <fieldset className="statement-fields" disabled={busy || loading || !eligible.length}>
@@ -258,7 +272,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         </div>
         <p>LifeOS automatically recognizes small changes to supported PDF headers and flags similar transaction descriptions. Nothing is imported automatically.</p>
         {header && (isPdf ? <>
-          <h3>Check PDF statement format</h3>
+          <h3 ref={mappingHeadingRef} tabIndex={-1}>Check PDF statement format</h3>
           {header.pdfLayout ? <>
             <p>{header.pdfLayout === 'activity-with-balance' ? 'Dates and signed amounts were detected from the activity table.'
               : 'Posted dates and amounts were detected from the activity sections. Statement totals are not imported.'}</p>
@@ -270,7 +284,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             {dateFormatField}
           </>}
         </> : <>
-          <h3>Map statement columns</h3>
+          <h3 ref={mappingHeadingRef} tabIndex={-1}>Map statement columns</h3>
           {matchingTemplates.length > 0 && <div className="form-group">
             <label htmlFor="statement-csv-template">Matching CSV template</label>
             <select id="statement-csv-template" value={appliedTemplate} onChange={event => applyTemplate(event.target.value)}>
@@ -322,7 +336,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       </li>)}</ul>
     </details>}
     </div>
-    {error && <ErrorMessage message={error} />}
+    <div role="alert">{error && <ErrorMessage message={error} />}</div>
     {templateNotice && <p role="status">{templateNotice}</p>}
     {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>

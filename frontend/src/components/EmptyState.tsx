@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import './EmptyState.css';
 
 interface EmptyStateProps {
@@ -6,6 +7,7 @@ interface EmptyStateProps {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  actionRef?: Ref<HTMLButtonElement>;
 }
 
 const EmptyState = ({ 
@@ -13,7 +15,8 @@ const EmptyState = ({
   title, 
   message, 
   actionLabel, 
-  onAction 
+  onAction,
+  actionRef
 }: EmptyStateProps) => {
   return (
     <div className="empty-state">
@@ -21,7 +24,7 @@ const EmptyState = ({
       <h3 className="empty-title">{title}</h3>
       <p className="empty-message">{message}</p>
       {actionLabel && onAction && (
-        <button onClick={onAction} className="btn-empty-action">
+        <button type="button" ref={actionRef} onClick={onAction} className="btn-empty-action">
           {actionLabel}
         </button>
       )}
