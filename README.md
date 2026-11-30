@@ -523,15 +523,15 @@ account, date, amount, and transaction type. It does not infer signs, dates, or
 unsupported layouts. Combined investment
 reports need a single-account activity export; portfolio totals, gains, and
 holdings are not transactions.
-Select the rows you want to save; possible duplicates are never selected in
-bulk, but can be included individually. Unmapped categories are recorded as
+**Select all valid rows** includes uncategorized rows and rows with warnings.
+**Select all without warnings** skips possible duplicates, transfers, and
+repayments. Neither option selects rejected rows. Unmapped categories are recorded as
 `Uncategorized`. PDF previews suggest categories from recognizable merchant
 names or descriptions, including groceries, dining out, shopping, entertainment,
 gas and fuel, and other common expenses, as well as salary and interest.
 Ambiguous merchants are left uncategorized. Edit any valid row's category before confirming; leave it
-blank to keep it uncategorized. Possible transfers and repayments are flagged
-for review and excluded from bulk selection. If you select one manually, it
-will still be imported as income or an expense, not as a linked transfer.
+blank to keep it uncategorized. Review warnings before confirming. Any selected
+transfer or repayment is imported as income or an expense, not as a linked transfer.
 For explicit transfer descriptions in CSV or PDF previews, LifeOS can show a
 single possible match from another active account you own in the same currency:
 a recorded transfer or an opposite transfer-like entry with the same amount

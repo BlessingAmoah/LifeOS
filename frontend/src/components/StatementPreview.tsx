@@ -440,6 +440,10 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       </p>}
       {!result.existingBatchId && result.valid > 0 && <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
+          setPicked(new Set(result.rows.filter(row => row.transaction).map(row => row.line)))}>
+          Select all valid rows
+        </button>
+        <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
           setPicked(new Set(result.rows.filter(row => row.transaction && !row.similar && !row.warning).map(row => row.line)))}>
           Select all without warnings
         </button>
