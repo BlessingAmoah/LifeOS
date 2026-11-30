@@ -11,9 +11,13 @@ interface AuthState {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  lastActivityAt: number | null;
   setAuth: (user: User, token: string) => void;
+  recordActivity: (at: number) => void;
   logout: () => void;
 }
+
+export const authStorageKey = 'lifeos-auth';
 
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -21,12 +25,14 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       token: null,
       isAuthenticated: false,
+      lastActivityAt: null,
       setAuth: (user, token) =>
-        set({ user, token, isAuthenticated: true }),
-      logout: () => set({ user: null, token: null, isAuthenticated: false }),
+        set({ user, token, isAuthenticated: true, lastActivityAt: Date.now() }),
+      recordActivity: (at) => set({ lastActivityAt: at }),
+      logout: () => set({ user: null, token: null, isAuthenticated: false, lastActivityAt: null }),
     }),
     {
-      name: 'lifeos-auth',
+      name: authStorageKey,
     }
   )
 );

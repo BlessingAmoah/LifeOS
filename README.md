@@ -21,6 +21,12 @@ A private, cloud-hosted personal dashboard designed to help individuals intentio
 
 ## Features
 
+### Session inactivity
+
+After five minutes without activity, LifeOS shows a one-minute sign-out warning
+on any page while signed in. Choose **Stay signed in** to reset the timer.
+Activity and sign-out are shared by LifeOS tabs in the same browser profile.
+
 ### Christian Life and Personal Growth
 
 `/dashboard/christian-life` and `/dashboard/personal` provide reflection-focused

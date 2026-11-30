@@ -21,6 +21,7 @@ import TermsOfService from './pages/TermsOfService';
 import Contact from './pages/Contact';
 import FAQ from './pages/FAQ';
 import Layout from './components/Layout';
+import IdleSessionWarning from './components/IdleSessionWarning';
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
@@ -28,6 +29,7 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
 }
 
 function App() {
+  const isAuthenticated = useAuthStore(state => state.isAuthenticated);
   return (
     <>
       <SEOHead />
@@ -68,6 +70,7 @@ function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Router>
+      {isAuthenticated && <IdleSessionWarning />}
     </>
   );
 }

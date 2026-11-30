@@ -1,0 +1,14 @@
+.idle-session-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  margin: auto;
+  padding: 1.5rem;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #0f172a;
+}
+
+.idle-session-dialog::backdrop {
+  background: rgb(15 23 42 / 65%);
+}
