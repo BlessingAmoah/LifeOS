@@ -48,8 +48,8 @@ stored. Gmail drafts default to USD when no currency is detected; detected
 currencies are kept and the draft currency can be corrected during review.
 Drafts that need review appear in priority groups based on whether the
 name, amount, and date are available: all three is High, two is Medium,
-and zero or one is Low. The queue shows one group at a time, including
-a separate Linked receipts group, with at most ten drafts per page.
+and zero or one is Low. The groups start collapsed; select a priority
+or Linked receipts to open one group at a time, with at most ten drafts per page.
 Drafts update automatically while the panel is visible.
 For new connections, confirming
 the Gmail disclosure enables scheduled discovery by default. For older

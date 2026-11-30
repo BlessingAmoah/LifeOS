@@ -215,8 +215,8 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
   const groups: Record<DraftGroup, Draft[]> = { high: [], medium: [], low: [], linked: [] };
   for (const draft of drafts.data ?? []) groups[draftGroup(draft)].push(draft);
   const needsReview = groups.high.length + groups.medium.length + groups.low.length;
-  const group = selection?.group ?? priorityGroups.find(item => groups[item.id].length)?.id ?? 'high';
-  const items = groups[group];
+  const group = selection?.group;
+  const items = group ? groups[group] : [];
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
   const page = Math.min(selection?.page ?? 1, pageCount);
   const pageStart = (page - 1) * pageSize;
@@ -225,7 +225,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       <p>{draft.currency && draft.amount ? financeMoney(draft.currency, draft.amount) : draft.amount ? `${draft.amount} (currency unknown)` : 'Amount not confirmed'}
         {' · '}{draft.receipt_date || 'Unknown date'}{draft.gmail_kind && ` · ${noticeLabels[draft.gmail_kind]}`}{draft.gmail_source && ' · Gmail'}</p></div>
     <button type="button" className="btn-secondary" aria-label={`${draft.transaction_id ? 'View' : 'Review'} receipt: ${draft.merchant || 'Unknown merchant'}`}
-      onClick={() => { setSelection({ group, page }); setId(draft.id); }}>{draft.transaction_id ? 'View' : 'Review'}</button>
+      onClick={() => setId(draft.id)}>{draft.transaction_id ? 'View' : 'Review'}</button>
   </li>)}</ul>;
   return <section className="finance-panel" aria-labelledby="receipt-drafts-title">
     <div className="finance-panel-heading">
@@ -241,20 +241,25 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
          drafts.data?.length ? <>
           <div className="finance-actions" role="group" aria-label="Receipt draft groups">
             {priorityGroups.map(item => <button key={item.id} type="button"
-              className={group === item.id ? 'btn-primary' : 'btn-secondary'} aria-pressed={group === item.id}
-              onClick={() => { if (group !== item.id) setSelection({ group: item.id, page: 1 }); }}>
+              className={group === item.id ? 'btn-primary' : 'btn-secondary'}
+              aria-expanded={group === item.id} aria-controls="receipt-draft-group"
+              onClick={() => setSelection(group === item.id ? null : { group: item.id, page: 1 })}>
               {item.label} ({groups[item.id].length})
             </button>)}
           </div>
-          <p>{priorityGroups.find(item => item.id === group)?.description}</p>
-          {items.length ? rows(items.slice(pageStart, pageStart + pageSize)) : <p>No receipts in this group.</p>}
-          {pageCount > 1 && <nav className="finance-actions" aria-label="Receipt draft pages">
-            <button type="button" className="btn-secondary" disabled={page === 1}
-              onClick={() => setSelection({ group, page: page - 1 })}>Previous</button>
-            <span role="status">Page {page} of {pageCount} &middot; {pageStart + 1}-{Math.min(pageStart + pageSize, items.length)} of {items.length}</span>
-            <button type="button" className="btn-secondary" disabled={page === pageCount}
-              onClick={() => setSelection({ group, page: page + 1 })}>Next</button>
-          </nav>}
+          <div id="receipt-draft-group" hidden={!group}>
+            {group && <>
+              <p>{priorityGroups.find(item => item.id === group)?.description}</p>
+              {items.length ? rows(items.slice(pageStart, pageStart + pageSize)) : <p>No receipts in this group.</p>}
+              {pageCount > 1 && <nav className="finance-actions" aria-label="Receipt draft pages">
+                <button type="button" className="btn-secondary" disabled={page === 1}
+                  onClick={() => setSelection({ group, page: page - 1 })}>Previous</button>
+                <span role="status">Page {page} of {pageCount} &middot; {pageStart + 1}-{Math.min(pageStart + pageSize, items.length)} of {items.length}</span>
+                <button type="button" className="btn-secondary" disabled={page === pageCount}
+                  onClick={() => setSelection({ group, page: page + 1 })}>Next</button>
+              </nav>}
+            </>}
+          </div>
         </> : <p>No receipts need review yet.</p>}
         {drafts.isError && drafts.data && <ErrorMessage message="Could not refresh drafts. Showing the last loaded results." onRetry={() => void drafts.refetch()} />}
       </section>
