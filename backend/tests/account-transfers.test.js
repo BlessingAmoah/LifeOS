@@ -26,11 +26,12 @@ function textPdf(pages, width = 612) {
   return Buffer.from(`${document}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${Buffer.byteLength(document)}\n%%EOF\n`);
 }
 
-test('paystub preview reads adjacent fields and still rejects mismatched deposits', async () => {
+test('paystub preview reads grouped fields and PDF placeholders but rejects mismatched deposits', async () => {
   const { readPdfPaystub } = require('../dist/utils/pdfStatement');
   const payroll = deposit => textPdf([[
     [[350, 'Advice Date: 04/04/2026']],
-    [[40, 'Total Earnings: 100.00 800.00'], [350, 'Net Pay: 75.00 600.00']],
+    [[350, 'Net Pay'], [435, 'Period'], [500, 'Year to date']],
+    [[40, 'Total Earnings Empty Cell Empty Cell'], [190, '100.00'], [250, '800.00'], [350, 'Net Pay: 75.00 600.00']],
     [[40, 'Total Taxes:'], [190, '25.00- 200.00-']],
     [[350, `XXXX3456 ${deposit} Checking`]],
   ]]);

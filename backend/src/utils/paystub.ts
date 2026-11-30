@@ -14,11 +14,12 @@ const decimal = (value: bigint) => `${value / 100n}.${String(value % 100n).padSt
 export function extractPayroll(pages: { text: string; x: number }[][][]): Paystub | { error: string } {
   const lines = pages.flat();
   const amounts = (label: string, right: boolean) => lines.flatMap(line => {
-    const cells = line.filter(cell => (cell.x >= 300) === right);
+    const cells = line.filter(cell => (cell.x >= 300) === right)
+      .map(cell => cell.text.replace(/\bempty\s+cell\b/gi, '').trim());
     const heading = new RegExp(`^${label}(?:\\s*:\\s*|\\s+(?=[-$\\d])|$)`, 'i');
-    const index = cells.findIndex(cell => heading.test(cell.text));
+    const index = cells.findIndex(cell => heading.test(cell));
     if (index < 0) return [];
-    const numbers = [cells[index].text.replace(heading, ''), ...cells.slice(index + 1).map(cell => cell.text)]
+    const numbers = [cells[index].replace(heading, ''), ...cells.slice(index + 1)]
       .join(' ').split(/\s+/).filter(text => amountPattern.test(text));
     return numbers.length === 2 ? [cents(numbers[0])] : [];
   });
