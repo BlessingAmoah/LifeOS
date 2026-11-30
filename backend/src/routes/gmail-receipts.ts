@@ -11,10 +11,10 @@ const tokenUrl = 'https://oauth2.googleapis.com/token';
 const redirectPath = '/api/integrations/gmail/callback';
 
 function configuration() {
-  const { GMAIL_PILOT_USER_ID: userId, GMAIL_PILOT_MAILBOX: mailbox, GMAIL_CLIENT_ID: clientId,
-    GMAIL_CLIENT_SECRET: clientSecret, GMAIL_REDIRECT_URI: redirectUri, GMAIL_PILOT_RETURN_URL: returnUrl,
+  const { GMAIL_INTEGRATION_ENABLED: enabled, GMAIL_CLIENT_ID: clientId,
+    GMAIL_CLIENT_SECRET: clientSecret, GMAIL_REDIRECT_URI: redirectUri, GMAIL_RETURN_URL: returnUrl,
     GMAIL_TOKEN_KEY: encodedKey } = process.env;
-  if (!userId || !mailbox || !clientId || !clientSecret || !redirectUri || !returnUrl || !encodedKey) return null;
+  if (enabled !== 'true' || !clientId || !clientSecret || !redirectUri || !returnUrl || !encodedKey) return null;
   const key = Buffer.from(encodedKey, 'base64');
   if (key.length !== 32) return null;
   for (const uri of [redirectUri, returnUrl]) {
@@ -24,24 +24,30 @@ function configuration() {
     if (url.username || url.password || url.search || url.hash) return null;
   }
   if (new URL(redirectUri).pathname !== redirectPath) return null;
-  return { userId, mailbox: mailbox.toLowerCase(), clientId, clientSecret, redirectUri, returnUrl, key };
+  return { clientId, clientSecret, redirectUri, returnUrl, key };
 }
 
 type Settings = NonNullable<ReturnType<typeof configuration>>;
-type Connection = { id: string; mailbox: string; refresh_credential: string; label_id: string; connected_at: Date; paused: boolean };
+type Connection = {
+  id: string; sync_version: string; mailbox: string; refresh_credential: string; label_id: string | null;
+  connected_at: Date; paused: boolean; discovery_enabled_at: Date | null;
+};
 type Tokens = { access_token: string; refresh_token?: string; scope?: string };
 type MessageRef = { id: string };
-type Part = { mimeType?: string; filename?: string; body?: { attachmentId?: string; data?: string }; parts?: Part[] };
+type Part = {
+  mimeType?: string; filename?: string; body?: { attachmentId?: string; data?: string }; parts?: Part[];
+  headers?: { name: string; value: string }[];
+};
 type Message = { internalDate: string; labelIds?: string[]; payload?: Part };
 
-function encrypt(value: string, { key, userId }: Settings) {
+function encrypt(value: string, key: Buffer, userId: string) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from(userId));
   const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64');
 }
 
-function decrypt(value: string, { key, userId }: Settings) {
+function decrypt(value: string, key: Buffer, userId: string) {
   const encrypted = Buffer.from(value, 'base64');
   const decipher = createDecipheriv('aes-256-gcm', key, encrypted.subarray(0, 12))
     .setAAD(Buffer.from(userId)).setAuthTag(encrypted.subarray(12, 28));
@@ -83,8 +89,8 @@ async function revoke(token: string) {
   if (!response.ok) throw new Error('Google access revocation could not be confirmed');
 }
 
-const connection = async (userId: string) => (await pool.query<Connection>(
-  'SELECT * FROM gmail_receipt_connections WHERE user_id = $1', [userId])).rows[0];
+const connection = async (userId: string, connectionId: string) => (await pool.query<Connection>(
+  'SELECT * FROM gmail_receipt_connections WHERE user_id = $1 AND id = $2', [userId, connectionId])).rows[0];
 
 function plainText(part?: Part): string | null {
   if (!part || part.filename || part.body?.attachmentId) return null;
@@ -97,72 +103,175 @@ function plainText(part?: Part): string | null {
   return texts.length === 1 ? texts[0] : null;
 }
 
+const subjectTerms = ['receipt', 'invoice', 'payment confirmation', 'order confirmation', 'order confirmed'];
+const discoverySearch = `{${subjectTerms.map(term => `subject:"${term}"`).join(' ')}} -in:sent -in:drafts`;
+const receiptSubject = new RegExp(`\\b(?:${subjectTerms.join('|')})\\b`, 'i');
+const excludedLabels = new Set(['SPAM', 'TRASH', 'DRAFT', 'SENT']);
+const discoveryWindowMs = 7 * 24 * 60 * 60 * 1000;
+
+async function listMessages(accessToken: string, query: URLSearchParams) {
+  const refs: MessageRef[] = [];
+  query.set('maxResults', '100');
+  for (let pageNumber = 0; pageNumber < 5; pageNumber++) {
+    const page = await gmail<{ messages?: MessageRef[]; nextPageToken?: string }>(accessToken, 'messages', query);
+    refs.push(...(page.messages ?? []));
+    if (!page.nextPageToken) return { refs, capped: false };
+    query.set('pageToken', page.nextPageToken);
+  }
+  return { refs, capped: true };
+}
+
+class SyncConflict extends Error {}
+
+async function syncReceipts(settings: Settings, userId: string, connectionId: string, automatic = false) {
+  const current = await connection(userId, connectionId);
+  if (automatic && (!current?.discovery_enabled_at || current.paused)) return null;
+  if (!current || current.paused) throw new SyncConflict('Connect and resume Gmail before syncing.');
+  if (!current.label_id && !current.discovery_enabled_at) {
+    throw new SyncConflict('Enable automatic discovery to find receipts without a label.');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [lock] } = await client.query<{ acquired: boolean }>(
+      `SELECT pg_try_advisory_xact_lock(hashtext('lifeos-gmail-receipts'), hashtext($1)) AS acquired`, [connectionId]);
+    if (!lock.acquired) {
+      await client.query('ROLLBACK');
+      if (automatic) return null;
+      throw new SyncConflict('A Gmail sync is already running. Try again shortly.');
+    }
+    const tokens = await exchange(settings, {
+      grant_type: 'refresh_token', refresh_token: decrypt(current.refresh_credential, settings.key, userId),
+    });
+    const discoveryCutoff = current.discovery_enabled_at && Math.max(
+      current.discovery_enabled_at.getTime(), current.connected_at.getTime(), Date.now() - discoveryWindowMs);
+    const searches = [];
+    if (current.label_id) {
+      searches.push(listMessages(tokens.access_token, new URLSearchParams({ labelIds: current.label_id,
+        q: `after:${Math.floor(current.connected_at.getTime() / 1000)}` })).then(page => ({ ...page, explicit: true })));
+    }
+    if (discoveryCutoff !== null) {
+      searches.push(listMessages(tokens.access_token, new URLSearchParams({
+        q: `after:${Math.floor(discoveryCutoff / 1000)} ${discoverySearch}` })).then(page => ({ ...page, explicit: false })));
+    }
+    const pages = await Promise.all(searches);
+    const explicit = new Set(pages.filter(page => page.explicit).flatMap(page => page.refs.map(ref => ref.id)));
+    const sources = [...new Set(pages.flatMap(page => page.refs.map(ref => ref.id)))].map(id => ({
+      id, explicit: explicit.has(id), hash: hashReceiptSource(`${current.mailbox}:${id}`),
+    }));
+    const { rows } = await client.query<{ source_hash: string; discovery_only: boolean }>(`SELECT source_hash, discovery_only FROM gmail_receipt_processed
+      WHERE user_id = $1 AND source_hash = ANY($2::text[])`, [userId, sources.map(source => source.hash)]);
+    const processed = new Map(rows.map(row => [row.source_hash, row.discovery_only]));
+    const pending = sources.filter(source => !processed.has(source.hash) || (source.explicit && processed.get(source.hash)));
+    const batch = await Promise.all(pending.slice(0, 10).map(async source => ({
+      source,
+      message: await gmail<Message>(tokens.access_token, `messages/${encodeURIComponent(source.id)}`, new URLSearchParams({
+        format: 'full', fields: 'internalDate,labelIds,payload(headers(name,value),mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data))))',
+      })),
+    })));
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('lifeos-gmail-drafts'), hashtext($1))`, [userId]);
+    const active = await client.query(`SELECT 1 FROM gmail_receipt_connections
+      WHERE user_id = $1 AND id = $2 AND sync_version = $3 AND NOT paused FOR UPDATE`,
+    [userId, current.id, current.sync_version]);
+    if (!active.rowCount) throw new SyncConflict('The Gmail connection changed while syncing. No drafts were saved.');
+
+    let created = 0;
+    let skipped = 0;
+    for (const { source, message } of batch) {
+      const labels = message.labelIds ?? [];
+      const labeled = current.label_id !== null && labels.includes(current.label_id);
+      const received = Number(message.internalDate);
+      const subject = message.payload?.headers?.find(header => header.name.toLowerCase() === 'subject')?.value ?? '';
+      const discovered = discoveryCutoff !== null && received > discoveryCutoff
+        && !labels.some(label => excludedLabels.has(label)) && receiptSubject.test(subject);
+      const blocked = labels.includes('SPAM') || labels.includes('TRASH');
+      if (source.explicit && (blocked || (!labeled && !discovered))) {
+        skipped++;
+        continue;
+      }
+      const text = received > current.connected_at.getTime() ? plainText(message.payload) : null;
+      const values = text ? receiptDraftValues(userId, text, current.mailbox, discovered) : null;
+      // An inferred subject alone is not enough to create a draft.
+      const rejected = blocked || (!labeled && (!discovered || !values?.[3]));
+      const result = await client.query(`INSERT INTO gmail_receipt_processed AS processed (user_id, source_hash, discovery_only)
+        VALUES ($1, $2, $3) ON CONFLICT (user_id, source_hash) DO UPDATE SET discovery_only = FALSE
+        WHERE processed.discovery_only AND NOT EXCLUDED.discovery_only`, [userId, source.hash, rejected]);
+      if (!result.rowCount || !values || rejected) { skipped++; continue; }
+      const fingerprint = await client.query(`INSERT INTO gmail_receipt_fingerprints (user_id, fingerprint)
+        VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, values[1]]);
+      if (!fingerprint.rowCount) { skipped++; continue; }
+      const draft = await client.query(insertReceiptDraft, values);
+      if (draft.rowCount) created++;
+      else skipped++;
+    }
+    await client.query('COMMIT');
+    return { created, skipped, more: pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+}
+
+export async function runScheduledGmailReceiptSync() {
+  const settings = configuration();
+  if (!settings) return;
+  try {
+    const { rows } = await pool.query<{ id: string; user_id: string }>(`WITH due AS (
+      SELECT id FROM gmail_receipt_connections WHERE discovery_enabled_at IS NOT NULL AND NOT paused
+      AND next_sync_at <= clock_timestamp() ORDER BY next_sync_at, id LIMIT 5 FOR UPDATE SKIP LOCKED
+    ) UPDATE gmail_receipt_connections AS connections SET next_sync_at = clock_timestamp() + INTERVAL '15 minutes'
+      FROM due WHERE connections.id = due.id RETURNING connections.id, connections.user_id`);
+    await Promise.all(rows.map(({ id, user_id }) => syncReceipts(settings, user_id, id, true).catch(error => {
+      if (!(error instanceof SyncConflict)) console.error('Scheduled Gmail mailbox sync failed');
+    })));
+  } catch (error) {
+    console.error('Could not schedule Gmail receipt sync');
+  }
+}
+
 router.use((_req, res, next) => {
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   next();
 });
 
-router.get('/callback', async (req, res) => {
+const validState = (state: unknown): state is string => typeof state === 'string' && /^[A-Za-z0-9_-]{43}$/.test(state);
+const validCode = (code: unknown): code is string => typeof code === 'string' && code.length > 0 && code.length <= 2048;
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+router.get('/callback', (req, res) => {
   const settings = configuration();
   if (!settings) { res.sendStatus(404); return; }
-  let success = false;
-  let unclaimedToken: string | undefined;
-  try {
-    const { state, code } = req.query;
-    if (typeof state === 'string' && /^[A-Za-z0-9_-]{43}$/.test(state)) {
-      const { rows } = await pool.query<{ verifier: string }>(`UPDATE gmail_receipt_oauth_attempts SET consumed = TRUE
-        WHERE user_id = $1 AND state_hash = $2 AND NOT consumed AND expires_at > clock_timestamp() RETURNING verifier`,
-      [settings.userId, hashReceiptSource(state)]);
-      if (rows[0] && typeof code === 'string' && !await connection(settings.userId)) {
-        const tokens = await exchange(settings, { grant_type: 'authorization_code', code,
-          redirect_uri: settings.redirectUri, code_verifier: rows[0].verifier });
-        unclaimedToken = tokens.refresh_token;
-        if (!tokens.refresh_token || tokens.scope?.trim() !== scope) throw new Error('Incorrect Gmail grant');
-        const profile = await gmail<{ emailAddress: string }>(tokens.access_token, 'profile');
-        if (profile.emailAddress.toLowerCase() !== settings.mailbox) throw new Error('Wrong pilot mailbox');
-        const { labels } = await gmail<{ labels?: { id: string; name: string; type: string }[] }>(tokens.access_token, 'labels');
-        const label = labels?.find(item => item.name === labelName && item.type === 'user');
-        if (!label) throw new Error('Pilot label missing');
-        const result = await pool.query(`WITH confirmed AS (
-          DELETE FROM gmail_receipt_oauth_attempts WHERE user_id = $1 AND state_hash = $5
-          AND consumed AND expires_at > clock_timestamp() RETURNING user_id
-        ) INSERT INTO gmail_receipt_connections (user_id, mailbox, refresh_credential, label_id)
-          SELECT user_id, $2, $3, $4 FROM confirmed ON CONFLICT (user_id) DO NOTHING`,
-        [settings.userId, settings.mailbox, encrypt(tokens.refresh_token, settings), label.id, hashReceiptSource(state)]);
-        success = result.rowCount === 1;
-      }
-    }
-  } catch {
-    console.error('Gmail pilot connection was not completed');
-  }
-  if (!success && unclaimedToken) {
-    try {
-      if (!await connection(settings.userId)) await revoke(unclaimedToken);
-    } catch { console.error('Could not confirm cleanup of unused Gmail pilot grant'); }
-  }
+  const { state, code } = req.query;
   const destination = new URL(settings.returnUrl);
-  destination.searchParams.set('gmail', success ? 'connected' : 'error');
+  if (validState(state) && validCode(code) && !req.query.error) {
+    destination.searchParams.set('gmail', 'finish');
+    destination.hash = new URLSearchParams({ state, code }).toString();
+  } else {
+    destination.searchParams.set('gmail', 'error');
+  }
   res.redirect(303, destination.toString());
 });
 
 router.use(authenticate);
 router.get('/', async (req: AuthRequest, res, next) => {
-  const settings = configuration();
-  if (!settings || req.userId !== settings.userId) { res.json({ available: false }); return; }
+  if (!configuration()) { res.json({ available: false }); return; }
   try {
-    const current = await connection(settings.userId);
-    res.json({ available: true, connected: !!current, paused: current?.paused ?? false });
-  } catch { next(new Error('Could not load Gmail pilot status')); }
+    const { rows } = await pool.query(`SELECT id, mailbox, paused, discovery_enabled_at IS NOT NULL AS "autoDiscovery",
+      label_id IS NOT NULL AS "hasReceiptLabel" FROM gmail_receipt_connections
+      WHERE user_id = $1 ORDER BY connected_at, id`, [req.userId]);
+    res.json({ available: true, connections: rows });
+  } catch { next(new Error('Could not load Gmail connections')); }
 });
 
-router.post('/:action', async (req: AuthRequest, res) => {
+router.post('/:action', async (req: AuthRequest, res, next) => {
+  if (!['connect', 'finish', 'delete-drafts'].includes(req.params.action)) { next(); return; }
   const settings = configuration();
-  if (!settings || req.userId !== settings.userId) { res.sendStatus(404); return; }
-  const { userId } = settings;
+  const userId = req.userId;
+  if (!settings || !userId) { res.sendStatus(404); return; }
   try {
     switch (req.params.action) {
       case 'connect': {
-        if (await connection(userId)) { res.status(409).json({ error: 'Disconnect Gmail before reconnecting.' }); return; }
         const state = randomBytes(32).toString('base64url');
         const verifier = randomBytes(32).toString('base64url');
         await pool.query(`INSERT INTO gmail_receipt_oauth_attempts (user_id, state_hash, verifier, expires_at)
@@ -171,30 +280,43 @@ router.post('/:action', async (req: AuthRequest, res) => {
           verifier = EXCLUDED.verifier, consumed = FALSE, expires_at = EXCLUDED.expires_at`, [userId, hashReceiptSource(state), verifier]);
         const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
         url.search = new URLSearchParams({ client_id: settings.clientId, redirect_uri: settings.redirectUri,
-          response_type: 'code', scope, state, access_type: 'offline', prompt: 'consent',
-          login_hint: settings.mailbox, code_challenge_method: 'S256',
+          response_type: 'code', scope, state, access_type: 'offline', prompt: 'select_account consent',
+          code_challenge_method: 'S256',
           code_challenge: createHash('sha256').update(verifier).digest('base64url') }).toString();
         res.json({ url: url.toString() });
         return;
       }
-      case 'pause':
-      case 'resume': {
-        const result = await pool.query(`UPDATE gmail_receipt_connections SET paused = $2,
-          id = gen_random_uuid() WHERE user_id = $1`,
-        [userId, req.params.action === 'pause']);
-        res.sendStatus(result.rowCount ? 204 : 404);
-        return;
-      }
-      case 'disconnect': {
-        const { rows } = await pool.query<{ refresh_credential: string }>(`WITH cancelled AS (
-          DELETE FROM gmail_receipt_oauth_attempts WHERE user_id = $1
-        ) DELETE FROM gmail_receipt_connections WHERE user_id = $1 RETURNING refresh_credential`, [userId]);
-        if (!rows[0]) { res.sendStatus(204); return; }
-        try { await revoke(decrypt(rows[0].refresh_credential, settings)); }
-        catch {
-          res.status(502).json({ error: 'Disconnected in LifeOS. Google revocation could not be confirmed; remove LifeOS access in your Google Account.' });
+      case 'finish': {
+        const { state, code } = req.body ?? {};
+        if (!validState(state) || !validCode(code)) {
+          res.status(400).json({ error: 'Invalid Gmail response. Start a new connection.' });
           return;
         }
+        const hash = hashReceiptSource(state);
+        const { rows: [attempt] } = await pool.query<{ verifier: string }>(`UPDATE gmail_receipt_oauth_attempts SET consumed = TRUE
+          WHERE user_id = $1 AND state_hash = $2 AND NOT consumed AND expires_at > clock_timestamp() RETURNING verifier`, [userId, hash]);
+        if (!attempt) { res.status(409).json({ error: 'Gmail authorization expired or does not match your session. Start again.' }); return; }
+        const tokens = await exchange(settings, { grant_type: 'authorization_code', code,
+          redirect_uri: settings.redirectUri, code_verifier: attempt.verifier });
+        if (!tokens.refresh_token || tokens.scope?.trim() !== scope) {
+          res.status(422).json({ error: 'Google did not grant the required read-only access. Reconnect and approve access.' });
+          return;
+        }
+        const profile = await gmail<{ emailAddress: string }>(tokens.access_token, 'profile');
+        const mailbox = profile.emailAddress?.trim().toLowerCase();
+        if (!mailbox || mailbox.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(mailbox)) throw new Error('Invalid Gmail profile');
+        const { labels } = await gmail<{ labels?: { id: string; name: string; type: string }[] }>(tokens.access_token, 'labels');
+        const label = labels?.find(item => item.name === labelName && item.type === 'user');
+        const result = await pool.query(`WITH confirmed AS (
+          DELETE FROM gmail_receipt_oauth_attempts WHERE user_id = $1 AND state_hash = $5
+          AND consumed AND expires_at > clock_timestamp() RETURNING user_id
+        ) INSERT INTO gmail_receipt_connections AS connections (user_id, mailbox, refresh_credential, label_id)
+          SELECT user_id, $2, $3, $4 FROM confirmed ON CONFLICT (mailbox) DO UPDATE SET
+          refresh_credential = EXCLUDED.refresh_credential, label_id = EXCLUDED.label_id,
+          sync_version = gen_random_uuid(), next_sync_at = clock_timestamp()
+          WHERE connections.user_id = EXCLUDED.user_id`,
+        [userId, mailbox, encrypt(tokens.refresh_token, settings.key, userId), label?.id ?? null, hash]);
+        if (!result.rowCount) { res.status(409).json({ error: 'This Gmail account could not be linked. Check that it is not linked to another LifeOS account, then retry.' }); return; }
         res.sendStatus(204);
         return;
       }
@@ -202,7 +324,8 @@ router.post('/:action', async (req: AuthRequest, res) => {
         const client = await pool.connect();
         try {
           await client.query('BEGIN');
-          await client.query('UPDATE gmail_receipt_connections SET id = gen_random_uuid() WHERE user_id = $1', [userId]);
+          await client.query(`SELECT pg_advisory_xact_lock(hashtext('lifeos-gmail-drafts'), hashtext($1))`, [userId]);
+          await client.query('UPDATE gmail_receipt_connections SET sync_version = gen_random_uuid() WHERE user_id = $1', [userId]);
           await client.query('DELETE FROM finance_receipt_drafts WHERE user_id = $1 AND gmail_source', [userId]);
           await client.query('COMMIT');
         } catch (error) {
@@ -212,71 +335,62 @@ router.post('/:action', async (req: AuthRequest, res) => {
         res.sendStatus(204);
         return;
       }
-      case 'sync': {
-        const current = await connection(userId);
-        if (!current || current.paused) { res.status(409).json({ error: 'Connect and resume Gmail before syncing.' }); return; }
-        if (current.mailbox !== settings.mailbox) { res.status(409).json({ error: 'Pilot mailbox changed. Disconnect and reconnect Gmail.' }); return; }
-        const tokens = await exchange(settings, {
-          grant_type: 'refresh_token', refresh_token: decrypt(current.refresh_credential, settings),
-        });
-        const refs: MessageRef[] = [];
-        let nextPageToken: string | undefined;
-        for (let pageNumber = 0; pageNumber < 5; pageNumber++) {
-          const query = new URLSearchParams({ labelIds: current.label_id,
-            q: `after:${Math.floor(current.connected_at.getTime() / 1000)}`, maxResults: '100' });
-          if (nextPageToken) query.set('pageToken', nextPageToken);
-          const page = await gmail<{ messages?: MessageRef[]; nextPageToken?: string }>(tokens.access_token, 'messages', query);
-          refs.push(...(page.messages ?? []));
-          nextPageToken = page.nextPageToken;
-          if (!nextPageToken) break;
+    }
+  } catch {
+    console.error('Gmail authorization or draft management failed');
+    res.status(502).json({ error: 'Gmail operation failed. Try again.' });
+  }
+});
+
+router.post('/:id/:action', async (req: AuthRequest, res) => {
+  const settings = configuration();
+  const userId = req.userId;
+  const { id, action } = req.params;
+  if (!settings || !userId || !uuid.test(id)) { res.sendStatus(404); return; }
+  try {
+    if (!await connection(userId, id)) { res.sendStatus(404); return; }
+    switch (action) {
+      case 'pause':
+      case 'resume': {
+        const result = await pool.query(`UPDATE gmail_receipt_connections SET paused = $2,
+          sync_version = gen_random_uuid(), next_sync_at = clock_timestamp() WHERE user_id = $1 AND id = $3`,
+        [userId, action === 'pause', id]);
+        res.sendStatus(result.rowCount ? 204 : 404);
+        return;
+      }
+      case 'enable-discovery':
+      case 'disable-discovery': {
+        const result = await pool.query(`UPDATE gmail_receipt_connections SET
+          discovery_enabled_at = CASE WHEN $2 THEN COALESCE(discovery_enabled_at, clock_timestamp()) ELSE NULL END,
+          sync_version = gen_random_uuid(), next_sync_at = clock_timestamp() WHERE user_id = $1 AND id = $3`,
+        [userId, action === 'enable-discovery', id]);
+        res.sendStatus(result.rowCount ? 204 : 404);
+        return;
+      }
+      case 'disconnect': {
+        const { rows } = await pool.query<{ refresh_credential: string }>(`DELETE FROM gmail_receipt_connections
+          WHERE user_id = $1 AND id = $2 RETURNING refresh_credential`, [userId, id]);
+        if (!rows[0]) { res.sendStatus(404); return; }
+        try { await revoke(decrypt(rows[0].refresh_credential, settings.key, userId)); }
+        catch {
+          res.status(502).json({ error: 'Disconnected in LifeOS. Google revocation could not be confirmed; remove LifeOS access in your Google Account.' });
+          return;
         }
-        if (nextPageToken) { res.status(409).json({ error: 'Too many labeled messages for the pilot. Narrow the LifeOS Receipts label and retry.' }); return; }
-        const sources = refs.map(ref => ({ ...ref, hash: hashReceiptSource(`${current.mailbox}:${ref.id}`) }));
-        const { rows } = await pool.query<{ source_hash: string }>(`SELECT source_hash FROM gmail_receipt_processed
-          WHERE user_id = $1 AND source_hash = ANY($2::text[])`, [userId, sources.map(source => source.hash)]);
-        const processed = new Set(rows.map(row => row.source_hash));
-        const pending = sources.filter(source => !processed.has(source.hash));
-        const batch = await Promise.all(pending.slice(0, 10).map(async source => ({
-          source,
-          message: await gmail<Message>(tokens.access_token, `messages/${encodeURIComponent(source.id)}`, new URLSearchParams({
-            format: 'full', fields: 'internalDate,labelIds,payload(mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data))))',
-          })),
-        })));
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-          const active = await client.query('SELECT 1 FROM gmail_receipt_connections WHERE user_id = $1 AND id = $2 AND NOT paused FOR UPDATE',
-            [userId, current.id]);
-          if (!active.rowCount) {
-            await client.query('ROLLBACK');
-            res.status(409).json({ error: 'The Gmail connection changed while syncing. No drafts were saved.' });
-            return;
-          }
-          let created = 0;
-          let skipped = 0;
-          for (const { source, message } of batch) {
-            if (!message.labelIds?.includes(current.label_id)) { skipped++; continue; }
-            const result = await client.query(`INSERT INTO gmail_receipt_processed (user_id, source_hash)
-              VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, source.hash]);
-            if (!result.rowCount) { skipped++; continue; }
-            const text = Number(message.internalDate) > current.connected_at.getTime() ? plainText(message.payload) : null;
-            if (!text) { skipped++; continue; }
-            const draft = await client.query(insertReceiptDraft, receiptDraftValues(userId, text, true));
-            if (draft.rowCount) created++;
-            else skipped++;
-          }
-          await client.query('COMMIT');
-          res.json({ created, skipped, more: pending.length > batch.length });
-        } catch (error) {
-          await client.query('ROLLBACK');
-          throw error;
-        } finally { client.release(); }
+        res.sendStatus(204);
+        return;
+      }
+      case 'sync': {
+        res.json(await syncReceipts(settings, userId, id));
         return;
       }
       default: res.sendStatus(404);
     }
-  } catch {
-    console.error('Gmail pilot operation failed');
+  } catch (error) {
+    if (error instanceof SyncConflict) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+    console.error('Gmail mailbox operation failed');
     res.status(502).json({ error: 'Gmail operation failed. Retry, or disconnect and reconnect if access expired.' });
   }
 });

@@ -4,10 +4,10 @@ import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
-import GmailReceiptPilot from './GmailReceiptPilot';
+import GmailReceiptConnections from './GmailReceiptConnections';
 
 type Fields = { merchant: string | null; amount: string | null; currency: string | null; receipt_date: string | null };
-type Draft = Fields & { id: string; transaction_id: string | null };
+type Draft = Fields & { id: string; transaction_id: string | null; gmail_source: boolean; gmail_mailbox: string | null };
 type Match = { id: string; description: string | null; category: string };
 const path = '/finance-receipts';
 const useDraftsKey = () => ['finance-receipt-drafts', useAuthStore(state => state.user?.id)] as const;
@@ -97,8 +97,8 @@ function DraftReview({ draft, onBack }: { draft: Draft; onBack: () => void }) {
   </>;
 }
 
-export default function ReceiptDrafts({ onClose, connectionResult }: {
-  onClose: () => void; connectionResult?: 'connected' | 'error';
+export default function ReceiptDrafts({ onClose, connectionResult, connectionError }: {
+  onClose: () => void; connectionResult?: 'connected' | 'error' | 'finish'; connectionError?: string;
 }) {
   const client = useQueryClient();
   const key = useDraftsKey();
@@ -119,7 +119,7 @@ export default function ReceiptDrafts({ onClose, connectionResult }: {
       <button type="button" className="btn-secondary" onClick={onClose}>Close receipt drafts</button>
     </div>
     {active ? <DraftReview key={active.id} draft={active} onBack={() => setId(null)} /> : <>
-      <GmailReceiptPilot connectionResult={connectionResult} />
+      <GmailReceiptConnections connectionResult={connectionResult} connectionError={connectionError} />
       <details>
       <summary>Paste manually</summary>
       <form onSubmit={event => { event.preventDefault(); create.mutate(); }}>
@@ -138,7 +138,8 @@ export default function ReceiptDrafts({ onClose, connectionResult }: {
        drafts.data.length ? <ul className="finance-sources">{drafts.data.map(draft => <li key={draft.id} className="finance-source-row">
          <div><strong>{draft.merchant || 'Unknown merchant'}</strong>
            <p>{draft.currency && draft.amount ? `${financeMoney(draft.currency, draft.amount)} · ` : ''}
-             {draft.receipt_date || 'Unknown date'} · {draft.transaction_id ? 'Linked' : 'Needs review'}</p></div>
+             {draft.receipt_date || 'Unknown date'} · {draft.transaction_id ? 'Linked' : 'Needs review'}
+             {draft.gmail_source && ` · ${draft.gmail_mailbox ?? 'Gmail'}`}</p></div>
          <button type="button" className="btn-secondary" onClick={() => setId(draft.id)}>Review draft</button>
        </li>)}</ul> : <p>No receipt drafts yet.</p>}
     </>}

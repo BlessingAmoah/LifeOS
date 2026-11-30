@@ -6,7 +6,7 @@ import { financialCurrencies, isCalendarDate } from '../utils/financeValidation'
 import { insertReceiptDraft, receiptDraftValues, validReceiptAmount } from '../utils/receiptDrafts';
 
 const router = express.Router();
-const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id';
+const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id, gmail_source, gmail_mailbox';
 
 const matchesDraft = `t.user_id = d.user_id AND t.type = 'expense' AND t.refund_of_id IS NULL
   AND t.amount = d.amount AND t.currency = d.currency AND t.transaction_date = d.receipt_date`;

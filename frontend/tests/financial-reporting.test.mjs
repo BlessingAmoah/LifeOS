@@ -287,13 +287,29 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(empty, /No income or expense transactions recorded for this period/);
   assert.match(empty, /title="No recorded income for this period"[^>]*>N\/A/);
   assert.match(empty, /No active budgets/);
-  client.setQueryData(['gmail-receipt-pilot', undefined], { available: true, connected: false });
+  client.setQueryData(['gmail-receipt-connections', undefined], { available: true, connections: [] });
   client.setQueryData(['finance-receipt-drafts', undefined], []);
   const returned = render('/dashboard/finance?gmail=error');
   assert.match(returned, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
   assert.match(returned, /role="alert">Gmail was not connected/);
   assert.match(returned, /<details><summary>Paste manually<\/summary>/);
   assert.doesNotMatch(empty, /receipt-drafts-title/);
+  const inbox = { id: 'one', mailbox: 'first@example.test', paused: false, autoDiscovery: false, hasReceiptLabel: false };
+  client.setQueryData(['gmail-receipt-connections', undefined], {
+    available: true, connections: [inbox],
+  });
+  const unlabeled = render('/dashboard/finance?gmail=finish');
+  assert.match(unlabeled, />Enable automatic discovery<\/button>/);
+  assert.match(unlabeled, /disabled="">Sync now<\/button>/);
+  client.setQueryData(['gmail-receipt-connections', undefined], {
+    available: true, connections: [{ ...inbox, autoDiscovery: true },
+      { ...inbox, id: 'two', mailbox: 'second@example.test' }],
+  });
+  const discoveryEnabled = render('/dashboard/finance?gmail=error');
+  assert.match(discoveryEnabled, />Add Gmail account<\/button>/);
+  assert.match(discoveryEnabled, /first@example\.test[\s\S]*second@example\.test/);
+  assert.match(discoveryEnabled, /Automatic receipt discovery on/);
+  assert.equal((discoveryEnabled.match(/disabled="">Sync now<\/button>/g) ?? []).length, 1);
 
   client.setQueryData(dashboardKey, {
     ...dashboard, period: { start_date: '2023-10-01', end_date: '2023-10-31' },

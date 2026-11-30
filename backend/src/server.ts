@@ -4,6 +4,7 @@ import { testConnection } from './config/db';
 import { startCleanupJob } from './jobs/cleanupUnverifiedUsers';
 import { startNotificationsJob } from './jobs/notificationsScheduler';
 import { startUsMarketPricesJob } from './jobs/usMarketPrices';
+import { runScheduledGmailReceiptSync } from './routes/gmail-receipts';
 
 // Azure App Service uses process.env.PORT, fallback to config.port for local
 const PORT = Number(process.env.PORT) || Number(config.port) || 8080;
@@ -55,6 +56,7 @@ const startServer = async () => {
       // Start notifications job for habit streaks, deadlines, etc.
       startNotificationsJob();
       startUsMarketPricesJob();
+      setInterval(runScheduledGmailReceiptSync, 60_000).unref();
     } else {
       console.warn('⚠️  DATABASE_URL not configured - database operations will fail');
     }

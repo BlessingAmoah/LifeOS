@@ -1419,6 +1419,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
 
   await migrate('054_add_finance_receipt_drafts.sql');
   await migrate('055_add_gmail_receipt_pilot.sql');
+  await migrate('056_add_gmail_receipt_discovery.sql');
+  await migrate('057_add_gmail_mailbox_connections.sql');
   const receipts = '/finance-receipts';
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${receipts}`)).status, 401);
   const [matchingExpense, otherExpense] = Array.from({ length: 2 }, randomUUID);
@@ -1432,6 +1434,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const [draft] = await (await call(receipts)).json();
   assert.deepEqual(draft, {
     id: draft.id, merchant: 'Sample Shop', amount: null, currency: null, receipt_date: null, transaction_id: null,
+    gmail_source: false, gmail_mailbox: null,
   });
   assert.deepEqual(await (await call(receipts, 'GET', null, other)).json(), []);
   const draftPath = `${receipts}/${draft.id}`;
@@ -1455,10 +1458,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
   const originalEnv = {};
   const gmailEnv = {
-    GMAIL_PILOT_USER_ID: user, GMAIL_PILOT_MAILBOX: 'pilot@example.test', GMAIL_CLIENT_ID: 'test-client',
+    GMAIL_INTEGRATION_ENABLED: 'true', GMAIL_CLIENT_ID: 'test-client',
     GMAIL_CLIENT_SECRET: 'test-secret', GMAIL_TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'),
     GMAIL_REDIRECT_URI: 'https://example.test/api/integrations/gmail/callback',
-    GMAIL_PILOT_RETURN_URL: 'https://example.test/dashboard/finance',
+    GMAIL_RETURN_URL: 'https://example.test/dashboard/finance',
   };
   for (const [name, value] of Object.entries(gmailEnv)) {
     originalEnv[name] = process.env[name];
@@ -1473,7 +1476,17 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   let googleExchanges = 0;
   let revocations = 0;
   let messageReads = 0;
-  let googleMailbox = 'wrong@example.test';
+  let googleMailbox = 'primary@example.test';
+  let hasLabel = true;
+  const discoveryCutover = Date.now() - 3_000;
+  const received = {
+    inbox: { merchant: 'Inbox Coffee', labels: ['INBOX'], subject: 'Your receipt', amount: 'Total paid: USD 11.00' },
+    archived: { merchant: 'Archived Deli', labels: ['Other'], subject: 'Payment confirmation', amount: 'Amount paid: 23.00 USD' },
+    unrelated: { merchant: 'Unrelated', labels: ['INBOX'], subject: 'Team meeting', amount: 'Total paid: USD 50.00' },
+    noAmount: { merchant: 'Missing Amount', labels: ['INBOX'], subject: 'Invoice notice', amount: 'Check the attachment' },
+    spam: { merchant: 'Spam Coffee', labels: ['SPAM'], subject: 'Receipt', amount: 'Total paid: USD 54.00' },
+    prior: { merchant: 'Older Coffee', labels: ['INBOX'], subject: 'Receipt', amount: 'Total paid: USD 54.00' },
+  };
   const cutover = Date.parse('2026-03-01T10:00:00Z');
   t.mock.method(global, 'fetch', (input, options) => {
     const url = new URL(input);
@@ -1492,13 +1505,28 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(url.hostname, 'gmail.googleapis.com');
     assert.equal(options.headers.Authorization, 'Bearer test-access');
     if (url.pathname.endsWith('/profile')) return Response.json({ emailAddress: googleMailbox });
-    if (url.pathname.endsWith('/labels')) return Response.json({ labels: [{ id: 'Label_1', name: 'LifeOS Receipts', type: 'user' }] });
+    if (url.pathname.endsWith('/labels')) return Response.json({ labels: hasLabel ? [{ id: 'Label_1', name: 'LifeOS Receipts', type: 'user' }] : [] });
     if (url.pathname.endsWith('/messages')) {
+      if (!hasLabel) {
+        assert.equal(url.searchParams.has('labelIds'), false);
+        assert.ok(url.searchParams.get('q').startsWith(`after:${discoveryCutover / 1000} {subject:"receipt"`));
+        return Response.json({ messages: Object.keys(received).map(id => ({ id })) });
+      }
       assert.equal(url.searchParams.get('labelIds'), 'Label_1');
       assert.equal(url.searchParams.get('q'), `after:${cutover / 1000}`);
       return Response.json({ messages: ['valid', 'old', 'wrong-label', 'attachment'].map(id => ({ id })) });
     }
     const id = url.pathname.split('/').pop();
+    if (Object.hasOwn(received, id)) {
+      const { merchant, labels, subject, amount } = received[id];
+      messageReads++;
+      return Response.json({
+        internalDate: String(discoveryCutover + (id === 'prior' ? -100 : 100)),
+        labelIds: labels,
+        payload: { mimeType: 'text/plain', headers: [{ name: 'Subject', value: subject }],
+          body: { data: Buffer.from(`Merchant: ${merchant}\n${amount}\nDate: 2026-11-05`).toString('base64url') } },
+      });
+    }
     assert.ok(['valid', 'old', 'wrong-label', 'attachment'].includes(id));
     messageReads++;
     return Response.json({
@@ -1508,49 +1536,105 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
         body: { data: Buffer.from('Merchant: Test Gmail Shop\nAmount: 12.50\nCurrency: USD\nDate: 2026-03-01').toString('base64url') } },
     });
   });
-  assert.deepEqual(await (await call(gmailPath, 'GET', null, other)).json(), { available: false });
-  assert.equal((await call(`${gmailPath}/connect`, 'POST', null, other)).status, 404);
-  const connectGmail = async () => {
-    const response = await call(`${gmailPath}/connect`, 'POST');
+  const listGmail = owner => call(gmailPath, 'GET', null, owner).then(response => response.json());
+  assert.deepEqual(await listGmail(other), { available: true, connections: [] });
+  const connectGmail = async (owner = user) => {
+    const response = await call(`${gmailPath}/connect`, 'POST', null, owner);
     assert.equal(response.status, 200);
     return new URL((await response.json()).url);
   };
   const authUrl = await connectGmail();
   assert.equal(authUrl.searchParams.get('scope'), gmailScope);
   assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authUrl.searchParams.get('prompt'), 'select_account consent');
+  assert.equal(authUrl.searchParams.has('login_hint'), false);
   const callback = state => realFetch(`http://127.0.0.1:${server.address().port}/api${gmailPath}/callback?code=test-code&state=${state}`, { redirect: 'manual' });
-  assert.match((await callback('x'.repeat(43))).headers.get('location'), /gmail=error/);
+  const finish = (state, owner = user) => call(`${gmailPath}/finish`, 'POST', { state, code: 'test-code' }, owner);
+  assert.match((await callback('invalid')).headers.get('location'), /gmail=error/);
   await pg.query('UPDATE gmail_receipt_oauth_attempts SET expires_at = clock_timestamp() WHERE user_id = $1', [user]);
-  assert.match((await callback(authUrl.searchParams.get('state'))).headers.get('location'), /gmail=error/);
+  assert.equal((await finish(authUrl.searchParams.get('state'))).status, 409);
   assert.equal(googleExchanges, 0);
-  assert.match((await callback((await connectGmail()).searchParams.get('state'))).headers.get('location'), /gmail=error/);
-  assert.equal(googleExchanges, 1);
-  assert.equal(revocations, 1);
-  googleMailbox = 'pilot@example.test';
   const state = (await connectGmail()).searchParams.get('state');
-  assert.match((await callback(state)).headers.get('location'), /gmail=connected/);
-  assert.match((await callback(state)).headers.get('location'), /gmail=error/);
-  assert.equal(googleExchanges, 2);
+  const redirect = new URL((await callback(state)).headers.get('location'));
+  assert.equal(redirect.searchParams.get('gmail'), 'finish');
+  assert.equal(redirect.searchParams.has('code'), false);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(redirect.hash.slice(1))), { state, code: 'test-code' });
+  assert.equal((await finish(state, other)).status, 409);
+  assert.equal(googleExchanges, 0);
+  assert.equal((await finish(state)).status, 204);
+  assert.equal((await finish(state)).status, 409);
+  assert.equal(googleExchanges, 1);
+  const [{ id: primaryId }] = (await listGmail()).connections;
+  const action = (id, name, owner = user) => call(`${gmailPath}/${id}/${name}`, 'POST', null, owner);
   const storedGrant = (await pg.query('SELECT refresh_credential FROM gmail_receipt_connections WHERE user_id = $1', [user])).rows[0];
   assert.notEqual(storedGrant.refresh_credential, 'test-refresh');
   await pg.query('UPDATE gmail_receipt_connections SET connected_at = $1 WHERE user_id = $2', [new Date(cutover), user]);
-  const syncReceipts = () => call(`${gmailPath}/sync`, 'POST').then(response => response.json());
+  const syncReceipts = () => action(primaryId, 'sync').then(response => response.json());
   assert.deepEqual(await syncReceipts(), { created: 1, skipped: 3, more: false });
   assert.deepEqual(await syncReceipts(), { created: 0, skipped: 1, more: false });
   assert.equal(messageReads, 5);
   const [gmailDraft] = await (await call(receipts)).json();
   assert.deepEqual([gmailDraft.merchant, gmailDraft.amount, gmailDraft.currency, gmailDraft.receipt_date],
     ['Test Gmail Shop', '12.50', 'USD', '2026-03-01']);
-  assert.equal((await call(`${gmailPath}/pause`, 'POST')).status, 204);
-  assert.equal((await call(`${gmailPath}/sync`, 'POST')).status, 409);
-  assert.equal((await call(`${gmailPath}/resume`, 'POST')).status, 204);
+  assert.equal(gmailDraft.gmail_mailbox, 'primary@example.test');
+  assert.equal((await action(primaryId, 'pause', other)).status, 404);
+  assert.equal((await action(primaryId, 'sync', other)).status, 404);
+  assert.equal((await action(primaryId, 'disconnect', other)).status, 404);
+  assert.equal((await action(primaryId, 'pause')).status, 204);
+  assert.equal((await action(primaryId, 'sync')).status, 409);
+  assert.equal((await action(primaryId, 'resume')).status, 204);
   assert.equal((await call(receipts, 'POST', { text: 'Merchant: Manual fallback' })).status, 201);
   assert.equal((await call(`${gmailPath}/delete-drafts`, 'POST')).status, 204);
   assert.deepEqual(await syncReceipts(), { created: 0, skipped: 1, more: false });
   assert.deepEqual((await (await call(receipts)).json()).map(draft => draft.merchant), ['Manual fallback']);
-  assert.equal((await call(`${gmailPath}/disconnect`, 'POST')).status, 204);
-  assert.equal(revocations, 2);
-  assert.equal((await call(`${gmailPath}/sync`, 'POST')).status, 409);
-  assert.equal((await (await call(receipts)).json()).length, 1);
+  hasLabel = false;
+  googleMailbox = 'secondary@example.test';
+  assert.equal((await finish((await connectGmail()).searchParams.get('state'))).status, 204);
+  assert.equal((await finish((await connectGmail(other)).searchParams.get('state'), other)).status, 409);
+  assert.deepEqual((await listGmail(other)).connections, []);
+  const secondary = (await listGmail()).connections.find(item => item.mailbox === googleMailbox);
+  assert.ok(secondary && secondary.id !== primaryId);
+  assert.equal((await listGmail()).connections.length, 2);
+  const { runScheduledGmailReceiptSync } = require('../dist/routes/gmail-receipts');
+  const beforeDiscovery = googleExchanges;
+  await runScheduledGmailReceiptSync();
+  assert.equal(googleExchanges, beforeDiscovery);
+  assert.equal((await action(secondary.id, 'enable-discovery', other)).status, 404);
+  assert.equal((await action(secondary.id, 'enable-discovery')).status, 204);
+  const prepareDiscovery = id => pg.query('UPDATE gmail_receipt_connections SET discovery_enabled_at = $1, connected_at = $2, next_sync_at = clock_timestamp() WHERE id = $3',
+    [new Date(discoveryCutover), new Date(cutover), id]);
+  await prepareDiscovery(secondary.id);
+  const beforeReads = messageReads;
+  await Promise.all([runScheduledGmailReceiptSync(), runScheduledGmailReceiptSync()]);
+  assert.equal(messageReads - beforeReads, Object.keys(received).length);
+  assert.deepEqual((await (await call(receipts)).json()).filter(draft => draft.amount).map(draft =>
+    [draft.merchant, draft.amount, draft.currency]).sort(),
+  [['Archived Deli', '23.00', 'USD'], ['Inbox Coffee', '11.00', 'USD']]);
+  await runScheduledGmailReceiptSync();
+  assert.equal(messageReads - beforeReads, Object.keys(received).length);
+  googleMailbox = 'third@example.test';
+  assert.equal((await finish((await connectGmail()).searchParams.get('state'))).status, 204);
+  const third = (await listGmail()).connections.find(item => item.mailbox === googleMailbox);
+  await prepareDiscovery(third.id);
+  assert.deepEqual(await (await action(third.id, 'sync')).json(), { created: 0, skipped: 6, more: false });
+  assert.equal((await action(primaryId, 'disconnect')).status, 204);
+  assert.equal(revocations, 1);
+  assert.equal((await action(primaryId, 'sync')).status, 404);
+  assert.deepEqual((await listGmail()).connections.map(item => item.mailbox).sort(), ['secondary@example.test', 'third@example.test']);
+  googleMailbox = 'other@example.test';
+  assert.equal((await finish((await connectGmail(other)).searchParams.get('state'), other)).status, 204);
+  const [{ id: otherMailboxId }] = (await listGmail(other)).connections;
+  await prepareDiscovery(otherMailboxId);
+  assert.deepEqual(await (await action(otherMailboxId, 'sync', other)).json(), { created: 2, skipped: 4, more: false });
+  assert.ok((await (await call(receipts, 'GET', null, other)).json()).every(draft => draft.gmail_mailbox === 'other@example.test'));
+  assert.equal((await action(third.id, 'disable-discovery')).status, 204);
+  assert.equal((await action(otherMailboxId, 'disable-discovery', other)).status, 204);
+  const afterDiscovery = googleExchanges;
+  assert.equal((await action(secondary.id, 'pause')).status, 204);
+  await runScheduledGmailReceiptSync();
+  assert.equal((await action(secondary.id, 'resume')).status, 204);
+  assert.equal((await action(secondary.id, 'disable-discovery')).status, 204);
+  await runScheduledGmailReceiptSync();
+  assert.equal(googleExchanges, afterDiscovery);
   assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, String(Number(countBeforeContributions) + 2));
 });

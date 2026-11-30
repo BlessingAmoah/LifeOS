@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
@@ -213,10 +213,13 @@ interface NetWorthSnapshot {
 
 const Financial = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [gmailResult, setGmailResult] = useState<'connected' | 'error' | undefined>(() => {
+  const { hash } = useLocation();
+  const [gmailResult, setGmailResult] = useState<'connected' | 'error' | 'finish' | undefined>(() => {
     const result = searchParams.get('gmail');
-    return result === 'connected' || result === 'error' ? result : undefined;
+    return result === 'error' || result === 'finish' ? result : undefined;
   });
+  const [gmailError, setGmailError] = useState('');
+  const finishingGmail = useRef(false);
   useEffect(() => {
     if (!searchParams.has('gmail')) return;
     const next = new URLSearchParams(searchParams);
@@ -246,6 +249,27 @@ const Financial = () => {
   const [transactionPage, setTransactionPage] = useState(0);
   const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
+  useEffect(() => {
+    if (gmailResult !== 'finish' || finishingGmail.current) return;
+    finishingGmail.current = true;
+    const params = new URLSearchParams(hash.slice(1));
+    const state = params.get('state');
+    const code = params.get('code');
+    const expectedState = sessionStorage.getItem('lifeos-gmail-state');
+    sessionStorage.removeItem('lifeos-gmail-state');
+    if (!expectedState || state !== expectedState || !code) {
+      setGmailError('Start a new Gmail connection from this LifeOS tab.');
+      setGmailResult('error');
+      return;
+    }
+    void api.post('/integrations/gmail/finish', { state, code }).then(() => {
+      setGmailResult('connected');
+      return queryClient.invalidateQueries({ queryKey: ['gmail-receipt-connections'] });
+    }, error => {
+      setGmailError(financeErrorMessage(error));
+      setGmailResult('error');
+    });
+  }, [gmailResult, hash, queryClient]);
   const [reportingDate, setReportingDate] = useState(getReportingDate);
   const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(gmailResult ? 'receipts' : null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
@@ -1503,7 +1527,7 @@ const Financial = () => {
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
-          {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} onClose={() => {
+          {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError} onClose={() => {
             setGmailResult(undefined);
             setTransactionPanel(null);
           }} />}
