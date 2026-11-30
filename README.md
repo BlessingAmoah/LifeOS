@@ -815,6 +815,15 @@ Both workflows use Azure OIDC with the repository secrets `AZURE_CLIENT_ID`,
 `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`. They build and package the
 applications on the runner; no local deployment ZIP is required.
 
+The frontend regression suite and PostgreSQL-backed Finance integration tests
+must pass before their respective deployments. The integration suite uses a
+disposable local PostgreSQL cluster, not production. After deployment, bounded
+smoke checks verify that `/login` serves the new frontend build, the backend
+`/health` reports liveness, and `/api/finance-export` rejects signed-out
+requests. These checks do not sign in, modify production data, or apply
+migrations. A failed smoke check marks the workflow failed after deployment;
+it does not roll back the release.
+
 ### Manual Setup
 
 For detailed manual setup instructions, see `azure/README.md`.

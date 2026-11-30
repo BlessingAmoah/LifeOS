@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+      - '.github/scripts/smoke-deployment.mjs'
   workflow_dispatch:
 
 env:
@@ -37,6 +39,22 @@ jobs:
           cd backend
           npm run build
 
+      - name: Run Finance integration tests on disposable PostgreSQL
+        working-directory: backend
+        timeout-minutes: 5
+        run: |
+          pgbin="$(pg_config --bindir)"
+          test -x "$pgbin/initdb" && test -x "$pgbin/pg_ctl" || {
+            echo "::error::PostgreSQL server binaries are unavailable in $pgbin"
+            exit 1
+          }
+          cluster="$(mktemp -d "$RUNNER_TEMP/lifeos-pg.XXXXXXXX")"
+          trap 'if [[ -f "$cluster/data/postmaster.pid" ]]; then "$pgbin/pg_ctl" -D "$cluster/data" -m fast -w stop || exit 1; fi; rm -rf -- "$cluster/data"; rm -f -- "$cluster/postgres.log"; rmdir -- "$cluster"' EXIT
+          "$pgbin/initdb" -D "$cluster/data" -A trust --no-locale -E UTF8
+          "$pgbin/pg_ctl" -D "$cluster/data" -l "$cluster/postgres.log" \
+            -o "-k $cluster -p 55434 -c listen_addresses=''" -w start
+          LIFEOS_TEST_PG_SOCKET="$cluster" node --test tests/account-transfers.test.js
+
       - name: Prepare deployment package
         run: |
           mkdir -p "$RUNNER_TEMP/lifeos-backend"
@@ -55,3 +73,7 @@ jobs:
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
           package: ${{ runner.temp }}/lifeos-backend
+
+      - name: Smoke-test deployed backend
+        timeout-minutes: 5
+        run: node .github/scripts/smoke-deployment.mjs backend "https://${AZURE_WEBAPP_NAME}.azurewebsites.net"

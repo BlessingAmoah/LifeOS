@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'frontend/**'
+      - '.github/workflows/deploy-frontend.yml'
+      - '.github/scripts/smoke-deployment.mjs'
   workflow_dispatch:
 
 env:
@@ -39,6 +41,10 @@ jobs:
         env:
           VITE_API_URL: https://lifeos-backend.azurewebsites.net/api
 
+      - name: Run frontend regression tests
+        working-directory: frontend
+        run: node --test --test-concurrency=1 tests/financial-reporting.test.mjs
+
       - name: Prepare deployment package
         run: |
           npm prune --omit=dev --prefix frontend
@@ -59,3 +65,7 @@ jobs:
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
           package: ${{ runner.temp }}/lifeos-frontend
+
+      - name: Smoke-test deployed frontend
+        timeout-minutes: 5
+        run: node .github/scripts/smoke-deployment.mjs frontend "https://${AZURE_WEBAPP_NAME}.azurewebsites.net"
