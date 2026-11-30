@@ -33,13 +33,14 @@ const institutions = [
   ] },
   { group: 'Credit unions', names: ['Alliant Credit Union', 'Navy Federal Credit Union', 'PenFed Credit Union'] },
   { group: 'Brokerages', names: ['Charles Schwab', 'Fidelity', 'Vanguard'] },
-  { group: 'Financial apps and account products', names: ['OnePay', 'OnePay Invest', 'Apple Card', 'Apple Savings (Apple Card)', 'PayPal'] },
+  { group: 'Financial apps and account products', names: ['OnePay', 'OnePay Invest', 'Apple Card', 'Apple Savings (Apple Card)', 'PayPal', 'Affirm'] },
   { group: 'Mobile money', names: ['MTN MoMo (Ghana)'] },
 ];
 const institutionHints: Record<string, string> = {
   OnePay: 'OnePay is a financial app with partner-bank services. Checking and savings share a deposit account: record each section balance separately, not the combined balance twice.',
   'OnePay Invest': 'Choose Investment for this brokerage account. Track its value separately from OnePay checking and savings.',
   PayPal: 'Track the balance held in PayPal separately from any linked bank account. LifeOS does not connect to PayPal.',
+  Affirm: 'For an Affirm installment plan, choose Loan and enter the remaining amount owed. LifeOS does not connect to Affirm.',
   'Apple Savings (Apple Card)': 'Choose Savings for the Apple Card Savings deposit account. Track its balance separately from the Apple Card amount owed.',
   'Apple Card': 'Choose Credit card for Apple Card. Track the amount owed separately from Apple Savings.',
   'MTN MoMo (Ghana)': 'For your mobile-money wallet balance, choose Cash or Other and GHS. This is not a bank connection.',

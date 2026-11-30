@@ -144,6 +144,8 @@ owed. Apple Pay is excluded because it is a payment wallet, not a separate accou
 Choose PayPal under **Financial apps and account products** to record a balance
 held in PayPal separately from linked bank accounts. This is manual tracking,
 not a PayPal connection.
+Choose Affirm in the same list and use the **Loan** account type to track an
+installment plan manually. Set a payment due date to get an in-app reminder.
 
 ### Manual investment holdings
 
