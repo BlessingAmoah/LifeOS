@@ -3,6 +3,7 @@ import express from 'express';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { hashReceiptSource, insertReceiptDraft, receiptDraftValues } from '../utils/receiptDrafts';
+import { gmailDiscoverySearch, gmailHtmlText, inspectGmailDraft } from '../utils/gmailDrafts';
 
 const router = express.Router();
 const scope = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -32,6 +33,7 @@ type Connection = {
   id: string; sync_version: string; mailbox: string; refresh_credential: string; label_id: string | null;
   connected_at: Date; paused: boolean; discovery_enabled_at: Date | null;
   full_history: boolean; scan_after: string | null; scan_before: string | null; scan_page_token: string | null;
+  expanded_scan_pending: boolean;
 };
 type Tokens = { access_token: string; refresh_token?: string; scope?: string };
 type MessageRef = { id: string };
@@ -93,20 +95,18 @@ async function revoke(token: string) {
 const connection = async (userId: string, connectionId: string) => (await pool.query<Connection>(
   'SELECT * FROM gmail_receipt_connections WHERE user_id = $1 AND id = $2', [userId, connectionId])).rows[0];
 
-function plainText(part?: Part): string | null {
+function messageText(part: Part | undefined, mime: 'text/plain' | 'text/html'): string | null {
   if (!part || part.filename || part.body?.attachmentId) return null;
-  if (part.mimeType === 'text/plain' && part.body?.data && part.body.data.length <= 64_000) {
-    const text = Buffer.from(part.body.data, 'base64url').toString('utf8').trim();
+  if (part.mimeType === mime && part.body?.data && part.body.data.length <= 64_000) {
+    const body = Buffer.from(part.body.data, 'base64url').toString('utf8').trim();
+    const text = mime === 'text/html' ? gmailHtmlText(body) : body;
     return text && text.length <= 12_000 ? text : null;
   }
   if (!part.mimeType?.startsWith('multipart/')) return null;
-  const texts = (part.parts ?? []).map(plainText).filter(value => value !== null);
+  const texts = (part.parts ?? []).map(child => messageText(child, mime)).filter(value => value !== null);
   return texts.length === 1 ? texts[0] : null;
 }
 
-const subjectTerms = ['receipt', 'invoice', 'payment confirmation', 'order confirmation', 'order confirmed'];
-const discoverySearch = `{${subjectTerms.map(term => `subject:"${term}"`).join(' ')}} -in:sent -in:drafts`;
-const receiptSubject = new RegExp(`\\b(?:${subjectTerms.join('|')})\\b`, 'i');
 const excludedLabels = new Set(['SPAM', 'TRASH', 'DRAFT', 'SENT']);
 const discoveryWindowMs = 7 * 24 * 60 * 60 * 1000;
 
@@ -116,7 +116,7 @@ class GmailRequestError extends Error {
 
 async function historyPage(accessToken: string, before: number, after: number | null, token: string | null) {
   const query = new URLSearchParams({
-    q: `before:${before} ${after === null ? '' : `after:${after - 1} `}${discoverySearch}`, maxResults: '10',
+    q: `before:${before} ${after === null ? '' : `after:${after - 1} `}${gmailDiscoverySearch}`, maxResults: '10',
   });
   if (token) query.set('pageToken', token);
   const load = () => gmail<{ messages?: MessageRef[]; nextPageToken?: string }>(accessToken, 'messages', query);
@@ -166,9 +166,9 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
     });
     const discoveryCutoff = !current.full_history && current.discovery_enabled_at ? Math.max(
       current.discovery_enabled_at.getTime(), current.connected_at.getTime(), Date.now() - discoveryWindowMs) : null;
-    const lastScan = current.scan_after === null ? null : Number(current.scan_after);
+    const lastScan = current.expanded_scan_pending || current.scan_after === null ? null : Number(current.scan_after);
     const scanAfter = lastScan === null ? null : lastScan - 3600;
-    const scanBefore = current.scan_before === null ? Math.floor(Date.now() / 1000) : Number(current.scan_before);
+    const scanBefore = current.expanded_scan_pending || current.scan_before === null ? Math.floor(Date.now() / 1000) : Number(current.scan_before);
     const searchHistory = current.full_history && (lastScan === null || scanBefore > lastScan);
     const searches = [];
     if (current.label_id) {
@@ -177,24 +177,24 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
     }
     if (discoveryCutoff !== null) {
       searches.push(listMessages(tokens.access_token, new URLSearchParams({
-        q: `after:${Math.floor(discoveryCutoff / 1000)} ${discoverySearch}` })).then(page => ({ ...page, explicit: false })));
+        q: `after:${Math.floor(discoveryCutoff / 1000)} ${gmailDiscoverySearch}` })).then(page => ({ ...page, explicit: false })));
     }
     const [pages, history] = await Promise.all([
       Promise.all(searches),
-      searchHistory ? historyPage(tokens.access_token, scanBefore, scanAfter, current.scan_page_token) : null,
+      searchHistory ? historyPage(tokens.access_token, scanBefore, scanAfter, current.expanded_scan_pending ? null : current.scan_page_token) : null,
     ]);
     const historicalIds = new Set((history?.messages ?? []).map(ref => ref.id));
     const explicit = new Set(pages.filter(page => page.explicit).flatMap(page => page.refs.map(ref => ref.id)));
     const sources = [...new Set([...historicalIds, ...pages.flatMap(page => page.refs.map(ref => ref.id))])].map(id => ({
       id, explicit: explicit.has(id), hash: hashReceiptSource(`${current.mailbox}:${id}`),
     }));
-    const { rows } = await client.query<{ source_hash: string; discovery_only: boolean; history_checked: boolean }>(`SELECT source_hash, discovery_only, history_checked FROM gmail_receipt_processed
+    const { rows } = await client.query<{ source_hash: string; discovery_only: boolean; history_checked: boolean; expanded_checked: boolean }>(`SELECT source_hash, discovery_only, history_checked, expanded_checked FROM gmail_receipt_processed
       WHERE user_id = $1 AND source_hash = ANY($2::text[])`, [userId, sources.map(source => source.hash)]);
     const processed = new Map(rows.map(row => [row.source_hash, row]));
     const pending = sources.filter(source => {
       const previous = processed.get(source.hash);
       return !previous || (previous.discovery_only && source.explicit)
-        || (historicalIds.has(source.id) && !previous.history_checked);
+        || (historicalIds.has(source.id) && (!previous.history_checked || previous.discovery_only && !previous.expanded_checked));
     });
     const selected = current.full_history
       ? [...pending.filter(source => historicalIds.has(source.id)), ...pending.filter(source => !historicalIds.has(source.id)).slice(0, 10)]
@@ -218,56 +218,90 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
 
     let created = 0;
     const skipReasons = { duplicate: 0, unreadable: 0, missingAmount: 0, outsideSearch: 0 };
+    const skipExamples: Partial<Record<keyof typeof skipReasons, string[]>> = {};
+    const skip = (reason: keyof typeof skipReasons, subject = '') => {
+      skipReasons[reason]++;
+      if (automatic || !subject) return;
+      const examples = skipExamples[reason] ?? [];
+      if (examples.length >= 2) return;
+      const preview = subject.replace(/https?:\/\/\S+/gi, '[link]')
+        .replace(/\S+@\S+\.\S+/g, '[email]')
+        .replace(/\d(?:[ -]?\d){5,}/g, '[number]')
+        .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 100);
+      if (preview && !examples.includes(preview)) skipExamples[reason] = [...examples, preview];
+    };
     for (const { source, message } of batch) {
-      if (!message) { skipReasons.outsideSearch++; continue; }
+      if (!message) { skip('outsideSearch'); continue; }
       const labels = message.labelIds ?? [];
       const labeled = current.label_id !== null && labels.includes(current.label_id);
       const received = Number(message.internalDate);
       const subject = message.payload?.headers?.find(header => header.name.toLowerCase() === 'subject')?.value ?? '';
+      const sender = message.payload?.headers?.find(header => header.name.toLowerCase() === 'from')?.value ?? '';
+      const messageId = message.payload?.headers?.find(header => header.name.toLowerCase() === 'message-id')?.value.trim();
       const inHistory = historicalIds.has(source.id) && received < scanBefore * 1000
         && (scanAfter === null || received >= scanAfter * 1000);
-      if (!source.explicit && historicalIds.has(source.id) && !inHistory) { skipReasons.outsideSearch++; continue; }
-      const discovered = (inHistory || (discoveryCutoff !== null && received > discoveryCutoff))
-        && !labels.some(label => excludedLabels.has(label)) && receiptSubject.test(subject);
+      if (!source.explicit && historicalIds.has(source.id) && !inHistory) { skip('outsideSearch', subject); continue; }
+      const eligible = (inHistory || (discoveryCutoff !== null && received > discoveryCutoff))
+        && !labels.some(label => excludedLabels.has(label));
       const blocked = labels.includes('SPAM') || labels.includes('TRASH');
-      if (source.explicit && (blocked || (!labeled && !discovered))) {
-        skipReasons.outsideSearch++;
+      if (source.explicit && (blocked || (!labeled && !eligible))) {
+        skip('outsideSearch', blocked ? '' : subject);
         continue;
       }
-      const text = discovered || received > current.connected_at.getTime() ? plainText(message.payload) : null;
-      const values = text ? receiptDraftValues(userId, text, current.mailbox, discovered) : null;
-      // An inferred subject alone is not enough to create a draft.
-      const rejected = blocked || (!labeled && (!discovered || !values?.[3]));
-      const result = await client.query(`INSERT INTO gmail_receipt_processed AS processed (user_id, source_hash, discovery_only, history_checked)
-        VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, source_hash) DO UPDATE
-        SET discovery_only = EXCLUDED.discovery_only, history_checked = processed.history_checked OR EXCLUDED.history_checked
+      const readBody = !blocked && (eligible || received > current.connected_at.getTime());
+      let text = readBody ? messageText(message.payload, 'text/plain') : null;
+      let notice = eligible || (labeled && text) ? inspectGmailDraft(subject, text ?? '', sender) : undefined;
+      if (readBody && (!text || (eligible && !notice?.amount && !notice?.date && !/^\s*Amount:/im.test(text)))) {
+        const html = messageText(message.payload, 'text/html');
+        if (html) {
+          const htmlNotice = inspectGmailDraft(subject, html, sender);
+          if (!text || htmlNotice.amount || htmlNotice.date) {
+            text = html;
+            notice = htmlNotice;
+          }
+        }
+      }
+      const discovered = eligible && !!notice?.kind;
+      const subjectHasDetails = discovered && (notice?.kind === 'scheduled_transfer' || !!notice?.date
+        || notice?.kind === 'transfer' && !!notice.amount
+        || (notice?.kind === 'purchase' || notice?.kind === 'credit') && !!(notice.merchant || notice.amount));
+      const values = text || subjectHasDetails
+        ? receiptDraftValues(userId, text ?? '', current.mailbox, notice, subject, messageId || source.hash) : null;
+      const hasEvidence = !!values?.[3] || subjectHasDetails;
+      const rejected = blocked || (!labeled && (!discovered || !hasEvidence));
+      const result = await client.query(`INSERT INTO gmail_receipt_processed AS processed (user_id, source_hash, discovery_only, history_checked, expanded_checked)
+        VALUES ($1, $2, $3, $4, $4) ON CONFLICT (user_id, source_hash) DO UPDATE
+        SET discovery_only = processed.discovery_only AND EXCLUDED.discovery_only, history_checked = processed.history_checked OR EXCLUDED.history_checked,
+          expanded_checked = processed.expanded_checked OR EXCLUDED.expanded_checked
         WHERE (processed.discovery_only AND NOT EXCLUDED.discovery_only)
-          OR (NOT processed.history_checked AND EXCLUDED.history_checked)`, [userId, source.hash, rejected, inHistory]);
+          OR (NOT processed.history_checked AND EXCLUDED.history_checked)
+          OR (processed.discovery_only AND NOT processed.expanded_checked AND EXCLUDED.expanded_checked)`, [userId, source.hash, rejected, inHistory]);
       if (blocked || (!labeled && !discovered) || (!discovered && !(received > current.connected_at.getTime()))) {
-        skipReasons.outsideSearch++;
+        skip('outsideSearch', blocked ? '' : subject);
         continue;
       }
-      if (!values) { skipReasons.unreadable++; continue; }
-      if (rejected) { skipReasons.missingAmount++; continue; }
-      if (!result.rowCount) { skipReasons.duplicate++; continue; }
+      if (!values) { skip('unreadable', subject); continue; }
+      if (rejected) { skip('missingAmount', subject); continue; }
+      if (!result.rowCount) { skip('duplicate', subject); continue; }
       const fingerprint = await client.query(`INSERT INTO gmail_receipt_fingerprints (user_id, fingerprint)
         VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, values[1]]);
-      if (!fingerprint.rowCount) { skipReasons.duplicate++; continue; }
+      if (!fingerprint.rowCount) { skip('duplicate', subject); continue; }
       const draft = await client.query(insertReceiptDraft, values);
       if (draft.rowCount) created++;
-      else skipReasons.duplicate++;
+      else skip('duplicate', subject);
     }
     if (history) {
       await client.query(`UPDATE gmail_receipt_connections SET
-        scan_after = CASE WHEN $3::text IS NULL THEN $4::bigint ELSE scan_after END,
+        scan_after = CASE WHEN $3::text IS NULL THEN $4::bigint WHEN expanded_scan_pending THEN NULL ELSE scan_after END,
         scan_before = CASE WHEN $3::text IS NULL THEN NULL ELSE $4::bigint END,
-        scan_page_token = $3,
+        scan_page_token = $3, expanded_scan_pending = FALSE,
         next_sync_at = clock_timestamp() + CASE WHEN $3::text IS NULL THEN INTERVAL '15 minutes' ELSE INTERVAL '1 minute' END
         WHERE user_id = $1 AND id = $2`, [userId, connectionId, history.nextPageToken ?? null, scanBefore]);
     }
     await client.query('COMMIT');
     const skipped = Object.values(skipReasons).reduce((total, count) => total + count, 0);
     return { created, skipped, ...(skipped ? { skipReasons } : {}),
+      ...(Object.keys(skipExamples).length ? { skipExamples } : {}),
       more: !!history?.nextPageToken || pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
   } catch (error) {
     await client.query('ROLLBACK');
@@ -320,7 +354,7 @@ router.get('/', async (req: AuthRequest, res, next) => {
   if (!configuration()) { res.json({ available: false }); return; }
   try {
     const { rows } = await pool.query(`SELECT id, mailbox, paused, discovery_enabled_at IS NOT NULL AS "autoDiscovery",
-      full_history AS "fullHistory", full_history AND scan_after IS NULL AS "backfilling",
+      full_history AS "fullHistory", full_history AND (scan_after IS NULL OR expanded_scan_pending) AS "backfilling",
       label_id IS NOT NULL AS "hasReceiptLabel" FROM gmail_receipt_connections
       WHERE user_id = $1 ORDER BY connected_at, id`, [req.userId]);
     res.json({ available: true, connections: rows });

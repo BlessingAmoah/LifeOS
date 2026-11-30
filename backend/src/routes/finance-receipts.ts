@@ -6,9 +6,11 @@ import { financialCurrencies, isCalendarDate } from '../utils/financeValidation'
 import { insertReceiptDraft, receiptDraftValues, validReceiptAmount } from '../utils/receiptDrafts';
 
 const router = express.Router();
-const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id, gmail_source, gmail_mailbox';
+const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id, gmail_source, gmail_mailbox, gmail_kind';
+const accountName = (value: string | null) => value?.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() ?? '';
 
 const matchesDraft = `t.user_id = d.user_id AND t.type = 'expense' AND t.refund_of_id IS NULL
+  AND (d.gmail_kind IS NULL OR d.gmail_kind = 'purchase')
   AND t.amount = d.amount AND t.currency = d.currency AND t.transaction_date = d.receipt_date`;
 
 router.use(authenticate, (_req, res, next) => {
@@ -73,6 +75,27 @@ router.get('/:id/matches', async (req: AuthRequest, res, next) => {
       ORDER BY t.created_at DESC, t.id LIMIT 20`, [req.userId, req.params.id]);
     res.json(rows);
   } catch { next(new Error('Could not find matching transactions')); }
+});
+
+router.get('/:id/reminder-match', async (req: AuthRequest, res, next) => {
+  try {
+    const { rows: [draft] } = await pool.query<{ merchant: string | null; receipt_date: string | null }>(`
+      SELECT merchant, receipt_date::text FROM finance_receipt_drafts
+      WHERE user_id = $1 AND id = $2 AND gmail_kind = 'scheduled_payment'`, [req.userId, req.params.id]);
+    if (!draft) { res.status(404).json({ error: 'Scheduled payment draft not found.' }); return; }
+    const name = accountName(draft.merchant);
+    if (!name || !draft.receipt_date) { res.json({ status: 'unconfirmed' }); return; }
+    const { rows } = await pool.query<{ name: string; institution_name: string | null; due: string | null }>(`
+      SELECT name, institution_name, payment_due_date::text AS due FROM financial_accounts
+      WHERE user_id = $1 AND NOT is_archived AND account_type IN ('credit_card', 'loan')`, [req.userId]);
+    const matches = rows.filter(account => [account.name, account.institution_name].some(value => accountName(value) === name));
+    if (matches.length !== 1) { res.json({ status: 'unconfirmed' }); return; }
+    const [account] = matches;
+    res.json({
+      status: !account.due ? 'no_reminder' : account.due === draft.receipt_date ? 'match' : 'different_date',
+      account: account.name, reminderDate: account.due,
+    });
+  } catch { next(new Error('Could not compare the scheduled payment with your reminders')); }
 });
 
 router.post('/:id/link', body('transaction_id').isUUID(), async (req: AuthRequest, res, next) => {

@@ -41,7 +41,8 @@ it again refreshes its authorization without creating a duplicate connection.
 **Manage Gmail** shows the mailbox addresses and individual controls; the main
 receipt queue doesn't display them. One **Sync now** checks all unpaused
 mailboxes with discovery or a receipt label and explains skipped messages by
-category. Drafts that need review appear first and update automatically while
+category, with up to two shortened subject examples per reason from the most
+recent manual sync. Examples are not stored. Drafts that need review appear first and update automatically while
 the panel is visible; linked receipts are grouped separately.
 For new connections, confirming
 the Gmail disclosure enables scheduled discovery by default. For older
@@ -49,11 +50,15 @@ connections, choose **Add Gmail account** in Manage Gmail and select the same
 address to authorize the broader scan without creating a duplicate connection.
 Discovery checks all available Gmail history in resumable batches,
 then checks for new matches about every 15 minutes while the backend is running. It
-searches subjects such as “receipt”, “invoice”, and “payment confirmation”
+searches subjects such as “receipt”, “invoice”, “thanks for your order”,
+and notices about transfers, refunds, credits, bills, statements, and payments
 across Inbox, archived mail, and other labels, excluding Spam, Trash, Sent,
-and Drafts from discovery. It can miss unusual subjects, HTML-only receipts,
-and attachments. An inferred match needs a recognizable amount in the body;
-there is no automatic posting. Each check processes up to ten candidate
+and Drafts from discovery. It extracts details from plain-text and supported
+HTML messages without loading images, following links, or reading attachments.
+Ambiguous fields stay blank. Scheduled payment drafts compare the date with a
+saved reminder only if a single active credit card or loan matches the account
+or institution name. This does not mark a payment as paid, change a reminder,
+or post transactions. Each check processes up to ten candidate
 discovery messages. If the optional `LifeOS Receipts` label exists at connection,
 a separate bounded search still checks new labeled messages. **Pause** blocks
 both scheduled and manual sync until resumed.
@@ -66,7 +71,8 @@ bodies are not stored.
 
 Apply migrations `054_add_finance_receipt_drafts.sql`,
 `055_add_gmail_receipt_pilot.sql`, `056_add_gmail_receipt_discovery.sql`,
-`057_add_gmail_mailbox_connections.sql`, and `058_add_gmail_receipt_history.sql`
+`057_add_gmail_mailbox_connections.sql`, `058_add_gmail_receipt_history.sql`,
+and `059_expand_gmail_receipt_discovery.sql`
 before deploying this version. Gmail remains
 disabled until all backend settings below are configured:
 
@@ -88,7 +94,9 @@ LifeOS filters imports. Testing-mode refresh tokens can expire after seven
 days; choose the same account again to refresh authorization. Switching to
 a new Google OAuth client requires each mailbox to authorize the new client.
 Do not open access publicly until Google has verified the restricted scope
-and completed the required security assessment. SMTP settings are unchanged.
+and completed the required security assessment. Migration 059 restarts the
+history search for mailboxes that already approved it and preserves existing
+drafts and deduplication records. SMTP settings are unchanged.
 
 ### Download Finance data
 

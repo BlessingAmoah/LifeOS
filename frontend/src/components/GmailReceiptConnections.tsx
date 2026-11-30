@@ -10,13 +10,15 @@ type Mailbox = { id: string; mailbox: string; paused: boolean; autoDiscovery: bo
 type Status = { available: boolean; connections?: Mailbox[] };
 const skipLabels = {
   duplicate: 'Already seen',
-  unreadable: 'No supported plain-text body',
-  missingAmount: 'No recognizable amount',
+  unreadable: 'No readable email body',
+  missingAmount: 'No recognizable amount or schedule details',
   outsideSearch: 'Unavailable or outside the search criteria',
 };
 type SkipReason = keyof typeof skipLabels;
 const skipReasonKeys = ['duplicate', 'unreadable', 'missingAmount', 'outsideSearch'] as const satisfies readonly SkipReason[];
-type SyncResult = { created: number; skipped: number; more: boolean; capped?: boolean; skipReasons?: Record<SkipReason, number> };
+type SkipExamples = Partial<Record<SkipReason, string[]>>;
+type SyncResult = { created: number; skipped: number; more: boolean; capped?: boolean;
+  skipReasons?: Record<SkipReason, number>; skipExamples?: SkipExamples };
 type Operation =
   | { action: 'connect' | 'delete-drafts' }
   | { action: 'pause' | 'resume' | 'disconnect'; mailbox: Mailbox }
@@ -47,7 +49,8 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
         sessionStorage.setItem('lifeos-gmail-state', state);
         window.location.assign(url.toString());
       } else if (action === 'sync') {
-        const summary = { created: 0, skipped: 0, failed: 0, more: false, capped: false,
+        const skipExamples: SkipExamples = {};
+        const summary = { created: 0, skipped: 0, failed: 0, more: false, capped: false, skipExamples,
           skipReasons: { duplicate: 0, unreadable: 0, missingAmount: 0, outsideSearch: 0 } };
         for (const id of request.ids) {
           try {
@@ -56,7 +59,11 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
             summary.skipped += data.skipped;
             summary.more ||= data.more;
             summary.capped ||= !!data.capped;
-            for (const reason of skipReasonKeys) summary.skipReasons[reason] += data.skipReasons?.[reason] ?? 0;
+            for (const reason of skipReasonKeys) {
+              summary.skipReasons[reason] += data.skipReasons?.[reason] ?? 0;
+              const examples = data.skipExamples?.[reason];
+              if (examples?.length) skipExamples[reason] = [...new Set([...(skipExamples[reason] ?? []), ...examples])].slice(0, 2);
+            }
           } catch (error) {
             if (request.ids.length === 1) throw error;
             summary.failed++;
@@ -138,15 +145,20 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
         {syncSummary.capped && ' The optional receipt label search reached its limit.'}</p>
       {syncSummary.skipped > 0 && <details>
         <summary>Why emails were skipped ({syncSummary.skipped})</summary>
+        <p>Examples are from this sync only. Subjects are shortened and common identifiers are masked.</p>
         <ul>{skipReasonKeys.filter(reason => syncSummary.skipReasons[reason] > 0).map(reason =>
-          <li key={reason}>{skipLabels[reason]}: {syncSummary.skipReasons[reason]}</li>)}</ul>
+          <li key={reason}>{skipLabels[reason]}: {syncSummary.skipReasons[reason]}
+            {!!syncSummary.skipExamples[reason]?.length && <ul>
+              {syncSummary.skipExamples[reason]?.map(subject => <li key={subject}>{subject}</li>)}
+            </ul>}
+          </li>)}</ul>
       </details>}
     </div>}
     {!!operation.data?.failed && <p role="alert">{operation.data.failed} Gmail accounts could not sync. Try again or reconnect in Manage Gmail.</p>}
     {operation.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(operation.error)} /></div>}
     {confirm && <div className="finance-actions">
       <p>{confirm.action === 'connect'
-        ? 'LifeOS will automatically look for likely plain-text receipts across your Gmail history, including inbox and archived mail. It skips Spam and Trash, saves drafts for review, and never posts transactions.'
+        ? 'LifeOS looks for likely receipts and payment notices across your Gmail history, including inbox and archives. It skips Spam and Trash, saves drafts for review, and never posts transactions.'
         : confirm.action === 'disconnect' ? `Disconnect ${confirm.mailbox.mailbox}? Existing drafts will stay.` : 'Delete all Gmail drafts? Manual drafts and transactions will stay.'}</p>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => operation.mutate(confirm)}>Confirm</button>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => setConfirm(null)}>Cancel</button>

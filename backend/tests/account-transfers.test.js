@@ -1422,6 +1422,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('056_add_gmail_receipt_discovery.sql');
   await migrate('057_add_gmail_mailbox_connections.sql');
   await migrate('058_add_gmail_receipt_history.sql');
+  await migrate('059_expand_gmail_receipt_discovery.sql');
   const receipts = '/finance-receipts';
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${receipts}`)).status, 401);
   const [matchingExpense, otherExpense] = Array.from({ length: 2 }, randomUUID);
@@ -1435,7 +1436,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const [draft] = await (await call(receipts)).json();
   assert.deepEqual(draft, {
     id: draft.id, merchant: 'Sample Shop', amount: null, currency: null, receipt_date: null, transaction_id: null,
-    gmail_source: false, gmail_mailbox: null,
+    gmail_source: false, gmail_mailbox: null, gmail_kind: null,
   });
   assert.deepEqual(await (await call(receipts, 'GET', null, other)).json(), []);
   const draftPath = `${receipts}/${draft.id}`;
@@ -1480,12 +1481,25 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   let googleMailbox = 'primary@example.test';
   let hasLabel = true;
   const historyRequests = [];
+  const notices = {
+    'delivery-order': ['Thanks for your delivery order', '<table><tr><td>Order total</td><td>CAD&nbsp;91.25</td></tr></table><img src="https://example.test/track">'],
+    'sent-transfer': ['Notification - Your $45.00 to Sample Payee was sent', ''],
+    'scheduled-transfer': ['Your Funds Transfer Has Been Scheduled', ''],
+    'scheduled-payment': ['Your AutoPay is set for Dec 2, 2026', ''],
+    'store-credit': ['You have a credit from SAMPLEMART20001576389745', ''],
+  };
+  const extraNotices = {
+    'statement': ['Your Sample Mobile monthly statement', '<p>Amount due: CAD 31.25</p><p>Due on Dec 2, 2026</p>'],
+    'named-receipt': ['Your receipt from Sample Store', ''],
+    'payment-received': ['Your payment has been received', '<p>Amount received: USD 11.00</p>'],
+    'generic-bill': ['Bill', '<p>Balance due: USD 19.25</p>'],
+  };
   const discoveryCutover = Date.now() - 3_000;
   const received = {
     inbox: { merchant: 'Inbox Coffee', labels: ['INBOX'], subject: 'Your receipt', amount: 'Total paid: USD 11.00' },
     archived: { merchant: 'Archived Deli', labels: ['Other'], subject: 'Payment confirmation', amount: 'Amount paid: 23.00 USD' },
     unrelated: { merchant: 'Unrelated', labels: ['INBOX'], subject: 'Team meeting', amount: 'Total paid: USD 50.00' },
-    noAmount: { merchant: 'Missing Amount', labels: ['INBOX'], subject: 'Invoice notice', amount: 'Check the attachment' },
+    noAmount: { merchant: 'Missing Amount', labels: ['INBOX'], subject: 'Invoice notice 12345678 person@example.test', amount: 'Check the attachment' },
     spam: { merchant: 'Spam Coffee', labels: ['SPAM'], subject: 'Receipt', amount: 'Total paid: USD 54.00' },
     prior: { merchant: 'Older Coffee', labels: ['INBOX'], subject: 'Receipt', amount: 'Total paid: USD 54.00' },
   };
@@ -1514,7 +1528,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
         const page = url.searchParams.get('pageToken');
         historyRequests.push({ query, page });
         if (query.includes(' after:')) return Response.json({ messages: [{ id: 'inbox' }] });
-        if (page) return Response.json({ messages: [{ id: 'prior' }, { id: 'ancient' }] });
+        if (page === 'bill-page') return Response.json({ messages: Object.keys(extraNotices).map(id => ({ id })) });
+        if (page) return Response.json({ messages: ['prior', 'ancient', ...Object.keys(notices)].map(id => ({ id })), nextPageToken: 'bill-page' });
         return Response.json({ messages: [{ id: 'inbox' }], nextPageToken: 'older-page' });
       }
       if (!hasLabel) {
@@ -1527,6 +1542,14 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       return Response.json({ messages: ['valid', 'old', 'wrong-label', 'attachment'].map(id => ({ id })) });
     }
     const id = url.pathname.split('/').pop();
+    if (Object.hasOwn(notices, id) || Object.hasOwn(extraNotices, id)) {
+      const [subject, html] = notices[id] ?? extraNotices[id];
+      return Response.json({
+        internalDate: String(Date.parse('2013-01-03T11:00:00Z')), labelIds: ['Other'],
+        payload: { mimeType: 'text/html', headers: [{ name: 'Subject', value: subject }, { name: 'From', value: 'Demo Credit <demo@example.test>' }],
+          body: { data: Buffer.from(html).toString('base64url') } },
+      });
+    }
     if (id === 'ancient') {
       return Response.json({
         internalDate: String(Date.parse('2012-01-03T11:00:00Z')), labelIds: ['Other'],
@@ -1591,7 +1614,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(firstSync, { created: 1, skipped: 3, more: false });
   assert.deepEqual(skipReasons, { duplicate: 0, unreadable: 1, missingAmount: 0, outsideSearch: 2 });
   const checkSync = async (result, expected) => {
-    const { skipReasons: reasons, ...summary } = await result;
+    const { skipReasons: reasons, skipExamples, ...summary } = await result;
     assert.deepEqual(summary, expected);
     if (expected.skipped) assert.equal(Object.values(reasons).reduce((total, count) => total + count, 0), expected.skipped);
   };
@@ -1649,7 +1672,9 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await finish((await connectGmail(other)).searchParams.get('state'), other)).status, 204);
   const [{ id: otherMailboxId }] = (await listGmail(other)).connections;
   await prepareDiscovery(otherMailboxId);
-  await checkSync(syncReceipts(otherMailboxId, other), { created: 2, skipped: 4, more: false });
+  const withExamples = await syncReceipts(otherMailboxId, other);
+  await checkSync(withExamples, { created: 2, skipped: 4, more: false });
+  assert.deepEqual(withExamples.skipExamples.missingAmount, ['Invoice notice [number] [email]']);
   assert.ok((await (await call(receipts, 'GET', null, other)).json()).every(draft => draft.gmail_mailbox === 'other@example.test'));
   assert.equal((await action(third.id, 'disable-discovery')).status, 204);
   assert.equal((await action(otherMailboxId, 'disable-discovery', other)).status, 204);
@@ -1670,17 +1695,43 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, true);
   await pg.query('UPDATE gmail_receipt_connections SET next_sync_at = clock_timestamp() WHERE id = $1', [secondary.id]);
   await runScheduledGmailReceiptSync();
-  assert.deepEqual(historyRequests.map(({ page }) => page), [null, 'older-page']);
-  assert.equal(historyRequests[0].query, historyRequests[1].query);
+  await checkSync(syncReceipts(secondary.id), { created: 4, skipped: 0, more: false });
+  assert.deepEqual(historyRequests.map(({ page }) => page), [null, 'older-page', 'bill-page']);
+  assert.ok(historyRequests.every(({ query }) => query === historyRequests[0].query));
   assert.doesNotMatch(historyRequests[0].query, /\bafter:/);
   assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, false);
   const historyDrafts = await (await call(receipts)).json();
   assert.ok(historyDrafts.some(draft => draft.merchant === 'Old Archive' && draft.receipt_date === '2012-01-03'));
   assert.ok(historyDrafts.some(draft => draft.merchant === 'Older Coffee'));
   assert.equal(historyDrafts.filter(draft => draft.merchant === 'Inbox Coffee').length, 1);
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'bill' && draft.merchant === 'Sample Mobile' && draft.receipt_date === '2026-12-02'));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'bill' && draft.amount === '19.25'));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'purchase' && draft.merchant === 'Sample Store' && draft.amount === null));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'payment' && draft.amount === '11.00'));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'purchase' && draft.amount === '91.25' && draft.currency === 'CAD'));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'transfer' && draft.merchant === 'Sample Payee'
+    && draft.amount === '45.00' && draft.currency === null));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'scheduled_transfer' && draft.amount === null));
+  assert.ok(historyDrafts.some(draft => draft.gmail_kind === 'credit' && draft.merchant === 'SAMPLEMART' && draft.amount === null));
+  const autoPay = historyDrafts.find(draft => draft.gmail_kind === 'scheduled_payment');
+  assert.equal(autoPay.receipt_date, '2026-12-02');
+  const reminderPath = `${receipts}/${autoPay.id}/reminder-match`;
+  assert.equal((await call(reminderPath, 'GET', null, other)).status, 404);
+  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'unconfirmed' });
+  const { rows: [{ id: demoCard }] } = await pg.query(`INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name, payment_due_date)
+    VALUES ($1, 'Demo Card', 'credit_card', 'USD', 'Demo Credit', '2026-12-02') RETURNING id`, [user]);
+  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'match', account: 'Demo Card', reminderDate: '2026-12-02' });
+  assert.deepEqual(await (await call(`${receipts}/${autoPay.id}/matches`)).json(), []);
+  await pg.query(`UPDATE financial_accounts SET payment_due_date = '2026-12-03' WHERE id = $1`, [demoCard]);
+  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'different_date', account: 'Demo Card', reminderDate: '2026-12-03' });
+  assert.equal((await pg.query('SELECT payment_due_date::text AS due FROM financial_accounts WHERE id = $1', [demoCard])).rows[0].due, '2026-12-03');
   t.mock.timers.tick(60_000);
   assert.deepEqual(await (await action(secondary.id, 'sync')).json(), { created: 0, skipped: 0, more: false });
-  assert.match(historyRequests[2].query, /\bafter:/);
+  assert.match(historyRequests[3].query, /\bafter:/);
+  await pg.query('UPDATE gmail_receipt_connections SET expanded_scan_pending = TRUE WHERE id = $1', [secondary.id]);
+  assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, true);
+  assert.deepEqual(await syncReceipts(secondary.id), { created: 0, skipped: 0, more: true });
+  assert.doesNotMatch(historyRequests[4].query, /\bafter:/);
   googleMailbox = 'new-history@example.test';
   assert.equal((await finish((await connectGmail()).searchParams.get('state'), user, true)).status, 204);
   const newConnection = (await listGmail()).connections.find(item => item.mailbox === googleMailbox);
