@@ -5,7 +5,7 @@
 Your Azure PostgreSQL connection string is stored in `azure/.env`:
 
 ```
-DATABASE_URL=postgresql://lifeosadmin:DB_PASSWORD@lifeos-db.postgres.database.azure.com:5432/lifeos?sslmode=require
+DATABASE_URL=postgresql://DB_USER:DB_PASSWORD@DB_HOST:5432/DB_NAME?sslmode=require
 ```
 
 ## Running Migrations
@@ -16,7 +16,7 @@ DATABASE_URL=postgresql://lifeosadmin:DB_PASSWORD@lifeos-db.postgres.database.az
 cd database
 
 # Load the connection string from azure/.env
-export DATABASE_URL='postgresql://lifeosadmin:DB_PASSWORD@lifeos-db.postgres.database.azure.com:5432/lifeos?sslmode=require'
+export DATABASE_URL='postgresql://DB_USER:DB_PASSWORD@DB_HOST:5432/DB_NAME?sslmode=require'
 
 # Run migrations
 npm run migrate
@@ -29,7 +29,7 @@ cd database
 
 # Create .env file
 cat > .env << EOF
-DATABASE_URL=postgresql://lifeosadmin:DB_PASSWORD@lifeos-db.postgres.database.azure.com:5432/lifeos?sslmode=require
+DATABASE_URL=postgresql://DB_USER:DB_PASSWORD@DB_HOST:5432/DB_NAME?sslmode=require
 EOF
 
 # Run migrations
@@ -40,7 +40,7 @@ npm run migrate
 
 ```bash
 cd database
-DATABASE_URL='postgresql://lifeosadmin:DB_PASSWORD@lifeos-db.postgres.database.azure.com:5432/lifeos?sslmode=require' npm run migrate
+DATABASE_URL='postgresql://DB_USER:DB_PASSWORD@DB_HOST:5432/DB_NAME?sslmode=require' npm run migrate
 ```
 
 ## Available Migrations
