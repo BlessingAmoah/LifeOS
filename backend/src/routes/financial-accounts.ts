@@ -214,7 +214,7 @@ router.post('/', [
         ...paymentValues(data.credit_card_details, data.payment_due_date),
         data.is_retirement ?? false, data.payment_reminders_enabled ?? false,
         data.recurring_contribution?.amount ?? null, data.recurring_contribution?.frequency ?? null, data.recurring_contribution?.due_date ?? null,
-        data.payment_repeats_monthly ?? false]
+        data.payment_repeats_monthly ?? true]
     );
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -247,7 +247,7 @@ router.put('/:id', [
          payment_due_date = ${nextPaymentDueDate},
          payment_repeat_day = CASE
            WHEN $4::varchar IN ('credit_card', 'loan')
-             AND COALESCE($22::boolean, account_type = $4::varchar AND payment_repeat_day IS NOT NULL)
+             AND COALESCE($22::boolean, account_type <> $4::varchar OR payment_due_date IS NULL OR payment_repeat_day IS NOT NULL)
            THEN CASE WHEN account_type = $4::varchar AND payment_repeat_day IS NOT NULL
              AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate}) THEN payment_repeat_day
              ELSE EXTRACT(DAY FROM (${nextPaymentDueDate})) END END,
