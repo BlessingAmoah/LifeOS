@@ -9,7 +9,7 @@ import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
-import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
+import { daysFromReportingDate, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
 // import { useCurrentQuarter, useReadOnly } from '../hooks/useQuarterly';
 import { formatQuarter, getQuarterProgress, isGapAnalysisWindow, getDaysUntilQuarterEnd } from '../utils/quarterly';
 import './Dashboard.css';
@@ -110,9 +110,9 @@ const Dashboard = () => {
   const incompleteDeadlines = deadlines.data?.filter(deadline => !deadline.completed) ?? [];
   const nextDeadline = incompleteDeadlines.find(deadline => deadline.deadline_calendar_date >= reportingDate);
   const daysUntilDeadline = nextDeadline
-    ? (Date.parse(nextDeadline.deadline_calendar_date) - Date.parse(reportingDate)) / 86_400_000 : null;
+    ? daysFromReportingDate(nextDeadline.deadline_calendar_date, reportingDate) : null;
   const reminders = [
-    ...(payments.data ?? []).filter(payment => payment.payment_due_date >= reportingDate).map(payment => ({
+    ...(payments.data ?? []).map(payment => ({
       id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date,
       source: payment.account_type === 'savings' ? 'Savings contribution' :
         payment.account_type === 'investment' ? 'Investment contribution' :
@@ -123,7 +123,10 @@ const Dashboard = () => {
       id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
       source: 'Immigration deadline', path: immigrationDeadlinesPath,
     })),
-  ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+  ].filter(({ date }) => {
+    const days = daysFromReportingDate(date, reportingDate);
+    return days >= 0 && days <= reminderWindowDays;
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 
   // Pillar definitions
   const pillars = [
@@ -277,7 +280,7 @@ const Dashboard = () => {
             <span>{reminder.source}</span>
             <time dateTime={reminder.date}>{reminder.date}</time>
           </li>)}
-        </ul> : deadlines.isSuccess && payments.isSuccess && <p>No reminders to show.</p>}
+        </ul> : deadlines.isSuccess && payments.isSuccess && <p>No reminders due in the next {reminderWindowDays} days.</p>}
       </section>}
 
       {/* Footer */}

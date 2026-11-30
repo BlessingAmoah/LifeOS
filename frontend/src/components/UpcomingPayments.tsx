@@ -2,12 +2,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { contributionFrequencyLabels, paymentRemindersKey, usePaymentReminders, type PaymentReminder } from '../hooks/usePaymentReminders';
 import { financeErrorMessage, financeMoney } from '../utils/finance';
+import { daysFromReportingDate, reminderWindowDays } from '../utils/reportingPeriod';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 
 export default function UpcomingPayments({ reportingDate }: { reportingDate: string }) {
   const client = useQueryClient();
   const reminders = usePaymentReminders();
+  const visibleReminders = (reminders.data ?? []).map(reminder => ({
+    reminder,
+    days: daysFromReportingDate(reminder.payment_due_date, reportingDate),
+  })).filter(({ days }) => days <= reminderWindowDays);
   const updateReminder = useMutation({
     mutationFn: ({ reminder, action }: { reminder: PaymentReminder; action: 'dismiss' | 'mark-paid' | 'mark-contributed' }) =>
       api.post(`/financial-accounts/${reminder.id}/payment-reminders/${action}`, {
@@ -23,15 +28,14 @@ export default function UpcomingPayments({ reportingDate }: { reportingDate: str
   });
   return <section className="finance-panel" aria-label="Upcoming payments">
     <h2>Upcoming payments</h2>
-    <p className="finance-muted">Set due dates or recurring contribution reminders in Finance → Accounts.</p>
+    <p className="finance-muted">Shows items due within {reminderWindowDays} days and past dates still to verify. Manage due dates in Finance → Accounts.</p>
     {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
       reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
-        reminders.data.length === 0 ? <p>No payment reminders to show.</p> :
-          <ul className="finance-sources">{reminders.data.map(reminder => {
-            const days = (Date.parse(reminder.payment_due_date) - Date.parse(reportingDate)) / 86_400_000;
+        visibleReminders.length === 0 ? <p>No payment reminders to show.</p> :
+          <ul className="finance-sources">{visibleReminders.map(({ reminder, days }) => {
             const contribution = reminder.account_type === 'savings' || reminder.account_type === 'investment';
             const status = days < 0 ? (contribution ? 'Due date passed — verify contribution' : 'Due date passed — verify payment') : days === 0 ? 'Due today' :
-              days <= 7 ? `Due in ${days} ${days === 1 ? 'day' : 'days'}` : null;
+              `Due in ${days} ${days === 1 ? 'day' : 'days'}`;
             return <li key={reminder.id} className="finance-source-row">
               <div>
                 <strong>{reminder.name}</strong>
@@ -41,7 +45,7 @@ export default function UpcomingPayments({ reportingDate }: { reportingDate: str
                   Contribution: {financeMoney(reminder.currency, reminder.contribution_amount)} · {contributionFrequencyLabels[reminder.contribution_frequency]}
                 </p>}
                 {reminder.payment_repeats_monthly && <p>Repeats monthly</p>}
-                {status && <span className="finance-badge">{status}</span>}
+                <span className="finance-badge">{status}</span>
               </div>
               <div className="finance-actions">
                 {contribution && days <= 0 && <button type="button" className="btn-primary" disabled={updateReminder.isPending}

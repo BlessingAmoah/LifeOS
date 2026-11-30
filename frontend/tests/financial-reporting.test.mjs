@@ -38,7 +38,7 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   assert.match(html, /Due date passed — verify payment/);
   assert.match(html, /Due today/);
   assert.match(html, /Due in 7 days/);
-  assert.doesNotMatch(html, /Due in 8 days/);
+  assert.doesNotMatch(html, /Card 3|2026-12-08/);
   assert.match(html, /Minimum payment: GHS 45\.00/);
   assert.match(html, /Dismiss Card 2 reminder for 2026-12-07/);
   assert.match(html, /Mark as paid: Car loan, due 2026-11-29/);
@@ -85,26 +85,29 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const paymentKey = ['payment-reminders'];
   client.setQueryData(deadlineKey, [
     { id: 'one', title: 'Earlier deadline', deadline_calendar_date: '2026-11-25', completed: false, notes: 'Private case notes' },
-    { id: 'two', title: 'Completed deadline', deadline_calendar_date: '2026-11-26', completed: true },
-    { id: 'three', title: 'Later deadline', deadline_calendar_date: '2026-12-05', completed: false },
+    { id: 'two', title: 'Completed deadline', deadline_calendar_date: '2026-12-01', completed: true },
+    { id: 'three', title: 'Later deadline', deadline_calendar_date: '2026-12-07', completed: false, notes: 'Private case notes' },
+    { id: 'four', title: 'Outside window deadline', deadline_calendar_date: '2026-12-08', completed: false },
   ]);
   const card = { id: 'one', name: 'Test card', payment_due_date: '2026-11-30', minimum_payment: '145.00', currency: 'GHS', account_type: 'credit_card' };
   const pastCard = { ...card, id: 'past', name: 'Past card', payment_due_date: '2026-11-29' };
-  const cards = [pastCard, card, { ...card, id: 'next', name: 'Car loan', account_type: 'loan', payment_due_date: '2026-12-01' }];
+  const cards = [pastCard, card,
+    { ...card, id: 'next', name: 'Car loan', account_type: 'loan', payment_due_date: '2026-12-07' },
+    { ...card, id: 'future', name: 'Outside window contribution', account_type: 'savings', payment_due_date: '2026-12-08' }];
   client.setQueryData(paymentKey, cards);
   const renderReminders = () => {
     const html = renderToString(React.createElement(QueryClientProvider, { client },
       React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard))));
-    return html.match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
+    return html.match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0].replace(/<!--.*?-->/g, '') ?? '';
   };
   const combined = renderReminders();
-  assert.match(combined, /Earlier deadline[\s\S]*Test card[\s\S]*Car loan[\s\S]*Later deadline/);
+  assert.match(combined, /Test card[\s\S]*Car loan[\s\S]*Later deadline/);
   assert.match(combined, /Car loan<\/a><span>Loan payment<\/span>/);
   assert.match(combined, /href="\/dashboard\/finance">Test card<\/a><span>Credit card payment<\/span><time datetime="2026-11-30"/i);
-  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines">Earlier deadline<\/a><span>Immigration deadline<\/span>/);
-  assert.doesNotMatch(combined, /Past card|Completed deadline|Private case notes|145\.00/);
+  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines">Later deadline<\/a><span>Immigration deadline<\/span>/);
+  assert.doesNotMatch(combined, /Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00/);
   for (const [key, remaining, message] of [
-    [paymentKey, 'Earlier deadline', 'Could not load payment reminders.'],
+    [paymentKey, 'Later deadline', 'Could not load payment reminders.'],
     [deadlineKey, 'Test card', 'Could not load immigration deadlines.'],
   ]) {
     const previous = client.getQueryData(key);
@@ -113,12 +116,12 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     const partial = renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.doesNotMatch(partial, /No reminders to show/);
+    assert.doesNotMatch(partial, /No reminders due in the next/);
     client.setQueryData(key, previous);
   }
   client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
-  assert.match(renderReminders(), /No reminders to show/);
+  assert.match(renderReminders(), /No reminders due in the next 7 days/);
 });
 
 test('Holdings group by manual account and distinguish missing, stale and dated native values', async (t) => {

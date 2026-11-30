@@ -145,10 +145,11 @@ original day when available and the last day in shorter months. Change the
 next date or turn off the reminder in the account editor. No money moves,
 transactions are posted, or balances are updated by the schedule.
 
-The main Dashboard lists payment reminders due today or later (UTC) alongside
-incomplete immigration deadlines in **Upcoming reminders**, ordered by due
-date. Past payment due dates remain available in Finance Overview. The Dashboard
-shows each title, source, and date without payment amounts or case details.
+The main Dashboard lists payment reminders and incomplete immigration deadlines
+due today through seven days from today (UTC), ordered by due date. Finance
+Overview uses the same window and also keeps past payment and contribution dates
+available for verification. The Dashboard shows each title, source, and date
+without payment amounts or case details.
 Follow an item to Finance or Immigration to manage it.
 
 Institution and account type are independent: one bank or app can have separate
