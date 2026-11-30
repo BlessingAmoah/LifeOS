@@ -22,9 +22,9 @@ export function receiptDraftValues(userId: string | undefined, text: string, gma
     });
     return matches.length === 1 && matches[0] ? matches[0] : null;
   };
-  const merchant = extract('merchant') ?? notice?.merchant;
+  const merchant = extract('merchant') ?? notice?.merchant ?? notice?.senderMerchant;
   const amount = extract('amount') ?? notice?.amount;
-  const currency = extract('currency')?.toUpperCase() ?? notice?.currency;
+  const currency = extract('currency')?.toUpperCase() ?? notice?.currency ?? (gmailMailbox !== null ? 'USD' : null);
   const kind = notice?.kind ?? null;
   const scheduled = kind === 'scheduled_payment' || kind === 'scheduled_transfer' || kind === 'bill';
   const receiptDate = scheduled ? notice?.date ?? extract('date') : extract('date');

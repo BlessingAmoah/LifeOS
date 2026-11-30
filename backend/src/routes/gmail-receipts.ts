@@ -92,7 +92,7 @@ async function revoke(token: string) {
   if (!response.ok) throw new Error('Google access revocation could not be confirmed');
 }
 
-const connection = async (userId: string, connectionId: string) => (await pool.query<Connection>(
+const connection = async (userId: string, connectionId: string, db: Pick<typeof pool, 'query'> = pool) => (await db.query<Connection>(
   'SELECT * FROM gmail_receipt_connections WHERE user_id = $1 AND id = $2', [userId, connectionId])).rows[0];
 
 function messageText(part: Part | undefined, mime: 'text/plain' | 'text/html'): string | null {
@@ -144,13 +144,6 @@ async function listMessages(accessToken: string, query: URLSearchParams) {
 class SyncConflict extends Error {}
 
 async function syncReceipts(settings: Settings, userId: string, connectionId: string, automatic = false) {
-  const current = await connection(userId, connectionId);
-  if (automatic && (!current?.discovery_enabled_at || current.paused)) return null;
-  if (!current || current.paused) throw new SyncConflict('Connect and resume Gmail before syncing.');
-  if (!current.label_id && !current.discovery_enabled_at) {
-    throw new SyncConflict('Enable automatic discovery to find receipts without a label.');
-  }
-
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -160,6 +153,15 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
       await client.query('ROLLBACK');
       if (automatic) return null;
       throw new SyncConflict('A Gmail sync is already running. Try again shortly.');
+    }
+    const current = await connection(userId, connectionId, client);
+    if (automatic && (!current?.discovery_enabled_at || current.paused)) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    if (!current || current.paused) throw new SyncConflict('Connect and resume Gmail before syncing.');
+    if (!current.label_id && !current.discovery_enabled_at) {
+      throw new SyncConflict('Enable automatic discovery to find receipts without a label.');
     }
     const tokens = await exchange(settings, {
       grant_type: 'refresh_token', refresh_token: decrypt(current.refresh_credential, settings.key, userId),
@@ -302,6 +304,7 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
     const skipped = Object.values(skipReasons).reduce((total, count) => total + count, 0);
     return { created, skipped, ...(skipped ? { skipReasons } : {}),
       ...(Object.keys(skipExamples).length ? { skipExamples } : {}),
+      search: { olderHistory: !!history && lastScan === null, candidates: sources.length, alreadyChecked: sources.length - pending.length },
       more: !!history?.nextPageToken || pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
   } catch (error) {
     await client.query('ROLLBACK');

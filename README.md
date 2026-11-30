@@ -42,8 +42,15 @@ it again refreshes its authorization without creating a duplicate connection.
 receipt queue doesn't display them. One **Sync now** checks all unpaused
 mailboxes with discovery or a receipt label and explains skipped messages by
 category, with up to two shortened subject examples per reason from the most
-recent manual sync. Examples are not stored. Drafts that need review appear first and update automatically while
-the panel is visible; linked receipts are grouped separately.
+recent manual sync. The summary distinguishes an older-history batch from a
+recent check, and no matches from emails already checked. Examples are not
+stored. Gmail drafts default to USD when no currency is detected; detected
+currencies are kept and the draft currency can be corrected during review.
+Drafts that need review appear in priority groups based on whether the
+name, amount, and date are available: all three is High, two is Medium,
+and zero or one is Low. The queue shows one group at a time, including
+a separate Linked receipts group, with at most ten drafts per page.
+Drafts update automatically while the panel is visible.
 For new connections, confirming
 the Gmail disclosure enables scheduled discovery by default. For older
 connections, choose **Add Gmail account** in Manage Gmail and select the same
@@ -55,7 +62,11 @@ and notices about transfers, refunds, credits, bills, statements, and payments
 across Inbox, archived mail, and other labels, excluding Spam, Trash, Sent,
 and Drafts from discovery. It extracts details from plain-text and supported
 HTML messages without loading images, following links, or reading attachments.
-Ambiguous fields stay blank. Scheduled payment drafts compare the date with a
+Refund notices such as “You're getting a $9.92 refund” can use the amount
+in the subject when the body is unreadable. When no merchant or payee is
+found in the message, a non-generic sender display name can fill the name
+on the draft for review. Other ambiguous fields stay blank.
+Scheduled payment drafts compare the date with a
 saved reminder only if a single active credit card or loan matches the account
 or institution name. This does not mark a payment as paid, change a reminder,
 or post transactions. Each check processes up to ten candidate
@@ -72,8 +83,11 @@ bodies are not stored.
 Apply migrations `054_add_finance_receipt_drafts.sql`,
 `055_add_gmail_receipt_pilot.sql`, `056_add_gmail_receipt_discovery.sql`,
 `057_add_gmail_mailbox_connections.sql`, `058_add_gmail_receipt_history.sql`,
-and `059_expand_gmail_receipt_discovery.sql`
-before deploying this version. Gmail remains
+`059_expand_gmail_receipt_discovery.sql`, and `060_default_gmail_receipt_currency.sql`
+before deploying this version. After the updated backend is live, apply
+`061_recheck_gmail_refund_notices.sql` to restart authorized history scans
+and recheck previously rejected candidates. Existing draft fingerprints are
+preserved. Gmail remains
 disabled until all backend settings below are configured:
 
 - `GMAIL_INTEGRATION_ENABLED=true`: explicitly enable Gmail connections.

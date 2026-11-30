@@ -16,6 +16,21 @@ const noticeLabels: Record<GmailKind, string> = {
   bill: 'Bill or statement', payment: 'Payment received',
 };
 type Match = { id: string; description: string | null; category: string };
+const priorityGroups = [
+  { id: 'high', label: 'High priority', description: 'Name, amount, and date are available.' },
+  { id: 'medium', label: 'Medium priority', description: 'Two of the three details are available.' },
+  { id: 'low', label: 'Low priority', description: 'One or none of the three details are available.' },
+  { id: 'linked', label: 'Linked receipts', description: 'These receipts are already linked to a transaction.' },
+] as const;
+type DraftGroup = (typeof priorityGroups)[number]['id'];
+const pageSize = 10;
+
+function draftGroup(draft: Draft): DraftGroup {
+  if (draft.transaction_id) return 'linked';
+  const details = [draft.merchant?.trim(), draft.amount, draft.receipt_date].filter(Boolean).length;
+  return details === 3 ? 'high' : details === 2 ? 'medium' : 'low';
+}
+
 const path = '/finance-receipts';
 const useDraftsKey = () => ['finance-receipt-drafts', useAuthStore(state => state.user?.id)] as const;
 const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
@@ -128,6 +143,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
   const key = useDraftsKey();
   const [text, setText] = useState('');
   const [id, setId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ group: DraftGroup; page: number } | null>(null);
   const drafts = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.get<Draft[]>(path, { signal }).then(res => res.data),
@@ -137,14 +153,20 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     onSuccess: async () => { setText(''); await client.invalidateQueries({ queryKey: key }); },
   });
   const active = drafts.data?.find(draft => draft.id === id);
-  const needsReview = drafts.data?.filter(draft => !draft.transaction_id) ?? [];
-  const linked = drafts.data?.filter(draft => draft.transaction_id) ?? [];
+  const groups: Record<DraftGroup, Draft[]> = { high: [], medium: [], low: [], linked: [] };
+  for (const draft of drafts.data ?? []) groups[draftGroup(draft)].push(draft);
+  const needsReview = groups.high.length + groups.medium.length + groups.low.length;
+  const group = selection?.group ?? priorityGroups.find(item => groups[item.id].length)?.id ?? 'high';
+  const items = groups[group];
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
+  const page = Math.min(selection?.page ?? 1, pageCount);
+  const pageStart = (page - 1) * pageSize;
   const rows = (items: Draft[]) => <ul className="finance-sources">{items.map(draft => <li key={draft.id} className="finance-source-row">
     <div><strong>{draft.merchant || (draft.gmail_kind ? noticeLabels[draft.gmail_kind] : 'Unknown merchant')}</strong>
       <p>{draft.currency && draft.amount ? financeMoney(draft.currency, draft.amount) : draft.amount ? `${draft.amount} (currency unknown)` : 'Amount not confirmed'}
         {' · '}{draft.receipt_date || 'Unknown date'}{draft.gmail_kind && ` · ${noticeLabels[draft.gmail_kind]}`}{draft.gmail_source && ' · Gmail'}</p></div>
     <button type="button" className="btn-secondary" aria-label={`${draft.transaction_id ? 'View' : 'Review'} receipt: ${draft.merchant || 'Unknown merchant'}`}
-      onClick={() => setId(draft.id)}>{draft.transaction_id ? 'View' : 'Review'}</button>
+      onClick={() => { setSelection({ group, page }); setId(draft.id); }}>{draft.transaction_id ? 'View' : 'Review'}</button>
   </li>)}</ul>;
   return <section className="finance-panel" aria-labelledby="receipt-drafts-title">
     <div className="finance-panel-heading">
@@ -154,12 +176,28 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     {active ? <DraftReview key={active.id} draft={active} onBack={() => setId(null)} /> : <>
       <GmailReceiptConnections connectionResult={connectionResult} connectionError={connectionError} />
       <section className="finance-receipt-queue" aria-labelledby="receipt-review-queue">
-        <h3 id="receipt-review-queue">Needs review{drafts.data && ` (${needsReview.length})`}</h3>
+        <h3 id="receipt-review-queue">Needs review{drafts.data && ` (${needsReview})`}</h3>
         {drafts.isPending ? <p role="status">Loading receipt drafts...</p> :
          drafts.isError && !drafts.data ? <ErrorMessage message={financeErrorMessage(drafts.error)} onRetry={() => void drafts.refetch()} /> :
-         needsReview.length ? rows(needsReview) : <p>No receipts need review yet.</p>}
+         drafts.data?.length ? <>
+          <div className="finance-actions" role="group" aria-label="Receipt draft groups">
+            {priorityGroups.map(item => <button key={item.id} type="button"
+              className={group === item.id ? 'btn-primary' : 'btn-secondary'} aria-pressed={group === item.id}
+              onClick={() => { if (group !== item.id) setSelection({ group: item.id, page: 1 }); }}>
+              {item.label} ({groups[item.id].length})
+            </button>)}
+          </div>
+          <p>{priorityGroups.find(item => item.id === group)?.description}</p>
+          {items.length ? rows(items.slice(pageStart, pageStart + pageSize)) : <p>No receipts in this group.</p>}
+          {pageCount > 1 && <nav className="finance-actions" aria-label="Receipt draft pages">
+            <button type="button" className="btn-secondary" disabled={page === 1}
+              onClick={() => setSelection({ group, page: page - 1 })}>Previous</button>
+            <span role="status">Page {page} of {pageCount} &middot; {pageStart + 1}-{Math.min(pageStart + pageSize, items.length)} of {items.length}</span>
+            <button type="button" className="btn-secondary" disabled={page === pageCount}
+              onClick={() => setSelection({ group, page: page + 1 })}>Next</button>
+          </nav>}
+        </> : <p>No receipts need review yet.</p>}
         {drafts.isError && drafts.data && <ErrorMessage message="Could not refresh drafts. Showing the last loaded results." onRetry={() => void drafts.refetch()} />}
-        {!!linked.length && <details><summary>Linked receipts ({linked.length})</summary>{rows(linked)}</details>}
       </section>
       <details>
       <summary>Paste manually</summary>

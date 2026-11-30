@@ -309,13 +309,30 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(discoveryEnabled, />Manage Gmail \(2\)<\/button>/);
   assert.doesNotMatch(discoveryEnabled, /first@example\.test|second@example\.test|Enable automatic discovery/);
   assert.match(discoveryEnabled, /Checking older Gmail receipts in the background/);
+  assert.match(discoveryEnabled, /need to be reconnected in Manage Gmail before older emails can be checked/);
   assert.equal((discoveryEnabled.match(/>Sync now<\/button>/g) ?? []).length, 1);
   client.setQueryData(['finance-receipt-drafts', undefined], [
     { id: 'linked', merchant: 'Already linked', amount: '12.00', currency: 'USD', receipt_date: '2024-02-01', transaction_id: 'transaction' },
-    { id: 'review', merchant: 'New receipt', amount: '20.00', currency: 'USD', receipt_date: '2024-02-02', gmail_source: true, transaction_id: null },
+    { id: 'review', merchant: 'New receipt', amount: null, currency: 'USD', receipt_date: '2024-02-02', gmail_source: true, transaction_id: null },
   ]);
   const queue = render('/dashboard/finance?gmail=error');
-  assert.match(queue, /Needs review \(1\)[\s\S]*aria-label="Review receipt: New receipt"[\s\S]*<details><summary>Linked receipts \(1\)<\/summary>[\s\S]*Already linked/);
+  assert.match(queue, /Needs review \(1\)[\s\S]*aria-pressed="true">Medium priority \(1\)<\/button>[\s\S]*Linked receipts \(1\)[\s\S]*aria-label="Review receipt: New receipt"/);
+  assert.doesNotMatch(queue, /aria-label="View receipt: Already linked"/);
+  client.setQueryData(['finance-receipt-drafts', undefined], [
+    { id: 'medium', merchant: 'Partial receipt', amount: null, receipt_date: '2024-02-02' },
+    { id: 'low', merchant: 'Name only' },
+    { id: 'empty' },
+    { id: 'linked', merchant: 'Already linked', amount: '12.00', receipt_date: '2024-02-01', transaction_id: 'transaction' },
+    ...Array.from({ length: 97 }, (_, index) => ({
+      id: `complete-${index + 1}`, merchant: `Full receipt #${index + 1}`, amount: '20.00',
+      receipt_date: '2024-02-02', gmail_source: true,
+    })),
+  ]);
+  const paginated = render('/dashboard/finance?gmail=error');
+  assert.match(paginated, /Needs review \(100\)[\s\S]*aria-pressed="true">High priority \(97\)[\s\S]*Medium priority \(1\)[\s\S]*Low priority \(2\)/);
+  assert.equal((paginated.match(/aria-label="Review receipt: Full receipt #\d+"/g) ?? []).length, 10);
+  assert.match(paginated, /disabled="">Previous<\/button>[\s\S]*Page 1 of 10 · 1-10 of 97[\s\S]*>Next<\/button>/);
+  assert.doesNotMatch(paginated, /Full receipt #11|Partial receipt|Name only|Already linked/);
 
   client.setQueryData(dashboardKey, {
     ...dashboard, period: { start_date: '2023-10-01', end_date: '2023-10-31' },

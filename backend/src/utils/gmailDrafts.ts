@@ -75,6 +75,10 @@ export function inspectGmailDraft(subject: string, text: string, sender = '') {
   if (kind === 'transfer' || kind === 'credit') {
     const notice = /(?:\byour\s+|\b(?:you|we)\s+(?:sent|refunded)\s+|\b(?:credit|refund)\s+of\s+)((?:(?:[A-Z]{3}|US\$|CA\$|C\$|[$\u20ac\u00a3])\s*)\d[\d,]*(?:\.\d{1,2})?(?:\s+[A-Z]{3}\b)?)/i.exec(subject);
     if (notice) amounts.push(...parseMoney(notice[1]));
+    if (kind === 'credit') {
+      const refund = /\byou(?:['\u2019]re|\s+are)\s+getting\s+an?\s+([^:\r\n]{1,40}?)\s+refund\b/i.exec(subject);
+      if (refund) amounts.push(...parseMoney(refund[1]));
+    }
   }
   const amount = amounts.length && amounts.every(item => Number(item.amount) === Number(amounts[0].amount))
     ? amounts[0].amount : null;
@@ -85,7 +89,10 @@ export function inspectGmailDraft(subject: string, text: string, sender = '') {
     : kind === 'transfer' ? /\bto\s+(.{2,80}?)\s+was sent\b/i.exec(subject)?.[1]
     : kind === 'purchase' ? /\b(?:your )?receipt from\s+([a-z][a-z &'./-]{1,60})/i.exec(subject)?.[1]
     : kind === 'bill' ? /^your\s+(.{2,80}?)\s+monthly statement\b/i.exec(subject)?.[1] : undefined;
-  const senderName = /^(.{2,90}?)\s*<[^<>]+>$/.exec(sender)?.[1].replace(/^"|"$/g, '').trim();
-  return { kind, amount, currency, merchant: name?.trim() || (scheduled ? senderName || null : null),
+  const senderName = /^(.{2,90}?)\s*<[^<>]+>$/.exec(sender.trim())?.[1].replace(/^"|"$/g, '').trim();
+  const senderMerchant = senderName && !/@|^(?:no[._ -]?reply|do[._ -]?not[._ -]?reply|support|notifications?|receipts?|billing|customer service|payments?|orders?|refunds?)$/i.test(senderName)
+    ? senderName : null;
+  return { kind, amount, currency, merchant: name?.trim().replace(/[.,:;!?]+$/, '') || (scheduled ? senderMerchant : null),
+    senderMerchant: kind ? senderMerchant : null,
     date: scheduled ? dateFromNotice(`${subject}\n${text}`) : null };
 }

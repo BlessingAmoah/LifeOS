@@ -18,6 +18,7 @@ type SkipReason = keyof typeof skipLabels;
 const skipReasonKeys = ['duplicate', 'unreadable', 'missingAmount', 'outsideSearch'] as const satisfies readonly SkipReason[];
 type SkipExamples = Partial<Record<SkipReason, string[]>>;
 type SyncResult = { created: number; skipped: number; more: boolean; capped?: boolean;
+  search?: { olderHistory: boolean; candidates: number; alreadyChecked: number };
   skipReasons?: Record<SkipReason, number>; skipExamples?: SkipExamples };
 type Operation =
   | { action: 'connect' | 'delete-drafts' }
@@ -50,15 +51,23 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
         window.location.assign(url.toString());
       } else if (action === 'sync') {
         const skipExamples: SkipExamples = {};
-        const summary = { created: 0, skipped: 0, failed: 0, more: false, capped: false, skipExamples,
+        const summary = { created: 0, skipped: 0, succeeded: 0, failed: 0, more: false, capped: false, skipExamples,
+          reported: 0, olderHistory: 0, candidates: 0, alreadyChecked: 0,
           skipReasons: { duplicate: 0, unreadable: 0, missingAmount: 0, outsideSearch: 0 } };
         for (const id of request.ids) {
           try {
             const { data } = await api.post<SyncResult>(`${path}/${id}/sync`);
+            summary.succeeded++;
             summary.created += data.created;
             summary.skipped += data.skipped;
             summary.more ||= data.more;
             summary.capped ||= !!data.capped;
+            if (data.search) {
+              summary.reported++;
+              if (data.search.olderHistory) summary.olderHistory++;
+              summary.candidates += data.search.candidates;
+              summary.alreadyChecked += data.search.alreadyChecked;
+            }
             for (const reason of skipReasonKeys) {
               summary.skipReasons[reason] += data.skipReasons?.[reason] ?? 0;
               const examples = data.skipExamples?.[reason];
@@ -98,6 +107,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   const ready = mailboxes.filter(mailbox => !mailbox.paused && (mailbox.autoDiscovery || mailbox.hasReceiptLabel));
   const busy = operation.isPending || connectionResult === 'finish';
   const syncSummary = operation.data;
+  const needsHistoryAccess = mailboxes.some(mailbox => !mailbox.paused && !mailbox.fullHistory);
   return <section aria-label="Gmail receipt connections">
     {connectionResult === 'error' && <p role="alert">{connectionError || 'Gmail was not connected. Start a new connection to try again.'}</p>}
     {connectionResult === 'finish' && <p role="status">Connecting Gmail...</p>}
@@ -114,6 +124,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
       </> : <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'connect' })}>Connect Gmail</button>}
     </div>
     {mailboxes.some(mailbox => mailbox.backfilling && !mailbox.paused) && <p role="status">Checking older Gmail receipts in the background. New drafts appear here automatically.</p>}
+    {needsHistoryAccess && !managing && <p>Some Gmail accounts need to be reconnected in Manage Gmail before older emails can be checked.</p>}
     {managing && <>
       <ul className="finance-sources">{mailboxes.map(mailbox => (
       <li key={mailbox.id} className="finance-source-row">
@@ -139,10 +150,18 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
       <button type="button" className="btn-secondary" disabled={busy}
         onClick={() => setConfirm({ action: 'delete-drafts' })}>Delete Gmail drafts</button>
     </details>}
-    {syncSummary && <div>
+    {!!syncSummary?.succeeded && <div>
       <p role="status">{syncSummary.created ? `Drafts added: ${syncSummary.created}.` : 'No new drafts in this check.'}
         {syncSummary.more && ' More email candidates are waiting to be checked.'}
-        {syncSummary.capped && ' The optional receipt label search reached its limit.'}</p>
+        {syncSummary.capped && ' The optional receipt label search reached its limit.'}
+        {syncSummary.reported === syncSummary.succeeded && <>
+          {' '}{syncSummary.olderHistory
+            ? `Older history was checked in ${syncSummary.olderHistory} of ${syncSummary.reported} Gmail accounts in this batch.`
+            : 'This check did not scan older history.'}
+          {' '}{syncSummary.candidates
+            ? `Matching emails in this batch: ${syncSummary.candidates}${syncSummary.alreadyChecked ? ` (${syncSummary.alreadyChecked} already checked)` : ''}.`
+            : 'No emails matched the search in this batch.'}
+        </>}</p>
       {syncSummary.skipped > 0 && <details>
         <summary>Why emails were skipped ({syncSummary.skipped})</summary>
         <p>Examples are from this sync only. Subjects are shortened and common identifiers are masked.</p>
