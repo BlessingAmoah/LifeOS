@@ -14,6 +14,7 @@
 .budget-planner-controls button[aria-pressed="true"] { border-color: currentColor; font-weight: 750; text-decoration: underline; }
 .budget-planner-rollup th:first-child { position: sticky; left: 0; background: var(--color-surface, #fff); color: #172922; }
 .budget-planner-count { white-space: nowrap; }
+.budget-planner .finance-metrics small { display: block; margin-top: .25rem; font-size: .875rem; font-weight: 400; }
 .budget-balance-panel { border: 1px solid #d5dadf; border-radius: .75rem; padding: 1rem; margin-bottom: 1rem; }
 .budget-balance-panel h4 { margin: 0; }
 .budget-balance-accounts { display: flex; flex-wrap: wrap; gap: .5rem 1rem; border: 0; padding: 0; margin: .75rem 0; }

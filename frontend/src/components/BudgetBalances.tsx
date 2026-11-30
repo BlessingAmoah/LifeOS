@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { financeErrorMessage, financeMoney, refreshFinance } from '../utils/finance';
@@ -58,6 +58,8 @@ function RecordBalance({ accountId, result, currency }: { accountId: string; res
 
 export default function BudgetBalances({ selection, today }: { selection: BudgetSelection; today: string }) {
   const [selected, setSelected] = useState<string[] | null>(null);
+  const [showAccounts, setShowAccounts] = useState(false);
+  const accountsListId = useId();
   const accounts = useQuery({
     queryKey: ['financial-accounts', true],
     queryFn: async () => (await api.get<CashAccount[]>('/financial-accounts?include_archived=true')).data,
@@ -82,14 +84,22 @@ export default function BudgetBalances({ selection, today }: { selection: Budget
     {accounts.isLoading && <LoadingSpinner message="Loading cash accounts..." />}
     {accounts.error && <ErrorMessage message={financeErrorMessage(accounts.error)} onRetry={() => void accounts.refetch()} />}
     {accounts.isSuccess && (available.length === 0 ? <p>No checking, savings, or cash accounts in {selection.currency}. Add one in Finance → Accounts.</p> :
-      <fieldset className="budget-balance-accounts">
-        <legend>Cash accounts</legend>
-        {available.map(account => <label key={account.id}>
-          <input type="checkbox" checked={ids.includes(account.id)} onChange={event => {
-            setSelected(event.target.checked ? [...ids, account.id] : ids.filter(id => id !== account.id));
-          }} /> {account.name}{account.is_archived && ' (archived)'}
-        </label>)}
-      </fieldset>)}
+      <>
+        <button type="button" className="btn-secondary" aria-expanded={showAccounts} aria-controls={accountsListId}
+          onClick={() => setShowAccounts(value => !value)}>
+          {showAccounts ? 'Hide' : 'Show'} cash accounts ({ids.length} selected)
+        </button>
+        <div id={accountsListId} hidden={!showAccounts}>
+          <fieldset className="budget-balance-accounts">
+            <legend>Cash accounts</legend>
+            {available.map(account => <label key={account.id}>
+              <input type="checkbox" checked={ids.includes(account.id)} onChange={event => {
+                setSelected(event.target.checked ? [...ids, account.id] : ids.filter(id => id !== account.id));
+              }} /> {account.name}{account.is_archived && ' (archived)'}
+            </label>)}
+          </fieldset>
+        </div>
+      </>)}
     {!!available.length && !ids.length && <p>Select at least one account to show balances.</p>}
     {balance.isLoading && <LoadingSpinner message="Calculating balances..." />}
     {balance.error && <ErrorMessage message={financeErrorMessage(balance.error)} onRetry={() => void balance.refetch()} />}

@@ -35,6 +35,30 @@ function useBudgetPlan(selection: BudgetSelection) {
   });
 }
 
+function sumBudgetLines(lines: BudgetLine[], field: AmountField) {
+  return lines.reduce((total, line) => total + cents(line[field] ?? '0'), 0n);
+}
+
+function BudgetSummary({ data, currency }: { data: BudgetLine[]; currency: string }) {
+  const income = data.filter(line => line.entry_type === 'income');
+  const expenses = data.filter(line => line.entry_type === 'expense');
+  const actualIncome = sumBudgetLines(income, 'actual');
+  const plannedIncome = sumBudgetLines(income, 'planned');
+  const actualSpending = sumBudgetLines(expenses, 'actual');
+  const plannedSpending = sumBudgetLines(expenses, 'planned');
+  const metrics = [
+    { label: 'Actual income', actual: actualIncome, planned: plannedIncome },
+    { label: 'Actual spending', actual: actualSpending, planned: plannedSpending },
+    { label: 'Actual cash left', actual: actualIncome - actualSpending, planned: plannedIncome - plannedSpending },
+  ];
+  return <dl className="finance-metrics" aria-label="Budget period totals">
+    {metrics.map(({ label, actual, planned }) => <div key={label}>
+      <dt>{label}</dt>
+      <dd><strong>{money(currency, actual)}</strong><small>Planned {money(currency, planned)}</small></dd>
+    </div>)}
+  </dl>;
+}
+
 function LineEditor({ line, busy, onSave }: {
   line: BudgetLine;
   busy: boolean;
@@ -53,7 +77,7 @@ function LineEditor({ line, busy, onSave }: {
   </form>;
 }
 
-function EditablePlan({ selection }: { selection: BudgetSelection }) {
+function EditablePlan({ selection, data }: { selection: BudgetSelection; data: BudgetLine[] }) {
   const { currency, date, period } = selection;
   const client = useQueryClient();
   const [category, setCategory] = useState('');
@@ -61,7 +85,6 @@ function EditablePlan({ selection }: { selection: BudgetSelection }) {
   const [newAmount, setNewAmount] = useState('');
   const [formError, setFormError] = useState('');
   const [saved, setSaved] = useState('');
-  const { data, isLoading, error, refetch } = useBudgetPlan(selection);
   const save = useMutation({
     mutationFn: async (change: PlanChange & { newCategory?: boolean }) => {
       const { newCategory: _newCategory, ...payload } = change;
@@ -74,10 +97,6 @@ function EditablePlan({ selection }: { selection: BudgetSelection }) {
       setSaved(`${change.category}: ${change.planned === null ? 'plan cleared' : 'plan saved'}.`);
     },
   });
-  if (isLoading) return <LoadingSpinner message="Loading budget plan..." />;
-  if (error) return <ErrorMessage message={financeErrorMessage(error)} onRetry={() => void refetch()} />;
-  if (!data) return null;
-
   const rows = (type: EntryType) => {
     const matching = new Map(data.filter(line => line.entry_type === type).map(line => [line.category_key, line]));
     for (const name of categories[type]) {
@@ -88,13 +107,10 @@ function EditablePlan({ selection }: { selection: BudgetSelection }) {
   };
   const income = rows('income');
   const expenses = rows('expense');
-  const sum = (lines: BudgetLine[], field: 'planned' | 'actual') => lines.reduce(
-    (total, line) => total + cents(line[field] ?? '0'), 0n,
-  );
   const format = (amount: bigint) => money(currency, amount);
   const difference = (amount: bigint) => <span className={amount < 0n ? 'budget-planner-negative' : undefined}>{format(amount)}</span>;
-  const plannedNet = sum(income, 'planned') - sum(expenses, 'planned');
-  const actualNet = sum(income, 'actual') - sum(expenses, 'actual');
+  const plannedNet = sumBudgetLines(income, 'planned') - sumBudgetLines(expenses, 'planned');
+  const actualNet = sumBudgetLines(income, 'actual') - sumBudgetLines(expenses, 'actual');
   const addCategory = (event: FormEvent) => {
     event.preventDefault();
     save.reset();
@@ -112,8 +128,8 @@ function EditablePlan({ selection }: { selection: BudgetSelection }) {
       <table>
         <thead><tr><th scope="col">Category</th><th scope="col">Planned</th><th scope="col">Actual</th><th scope="col">Difference</th></tr></thead>
         {([['Income', income], ['Expenses', expenses]] as const).map(([label, lines]) => {
-          const planned = sum(lines, 'planned');
-          const actual = sum(lines, 'actual');
+          const planned = sumBudgetLines(lines, 'planned');
+          const actual = sumBudgetLines(lines, 'actual');
           const direction = label === 'Income' ? 1n : -1n;
           return <tbody key={label}>
             <tr className="budget-planner-subtotal"><th colSpan={4} scope="rowgroup">{label}</th></tr>
@@ -155,12 +171,8 @@ function monday(date: string) {
   return day.toISOString().slice(0, 10);
 }
 
-export function RollupPlan({ selection }: { selection: BudgetSelection }) {
+export function RollupPlan({ selection, data }: { selection: BudgetSelection; data: BudgetLine[] }) {
   const [field, setField] = useState<AmountField>('actual');
-  const { data, isLoading, error, refetch } = useBudgetPlan(selection);
-  if (isLoading) return <LoadingSpinner message="Loading budget rollup..." />;
-  if (error) return <ErrorMessage message={financeErrorMessage(error)} onRetry={() => void refetch()} />;
-  if (!data) return null;
 
   const year = selection.date.slice(0, 4);
   const first = Number(selection.date.slice(5, 7));
@@ -218,6 +230,20 @@ export function RollupPlan({ selection }: { selection: BudgetSelection }) {
   </>;
 }
 
+function BudgetPlan({ selection, today }: { selection: BudgetSelection; today: string }) {
+  const { data, isLoading, error, refetch } = useBudgetPlan(selection);
+  const { period, date, currency } = selection;
+  return <>
+    {!error && data && <BudgetSummary data={data} currency={currency} />}
+    <BudgetBalances key={currency} selection={selection} today={today} />
+    {isLoading ? <LoadingSpinner message="Loading budget plan..." />
+      : error ? <ErrorMessage message={financeErrorMessage(error)} onRetry={() => void refetch()} />
+      : data && (period === 'weekly' || period === 'monthly'
+        ? <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} data={data} />
+        : <RollupPlan selection={selection} data={data} />)}
+  </>;
+}
+
 export default function BudgetPlanner({ initialDate }: { initialDate: string }) {
   const [period, setPeriod] = useState<BudgetPeriod>('monthly');
   const [month, setMonth] = useState(initialDate.slice(0, 7));
@@ -252,10 +278,7 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
     </div>
     {period === 'weekly' && date && <p>Week starting {date} (Monday–Sunday). Weekly plans are saved separately from monthly plans.</p>}
     {/^(?!0000)\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)
-      ? <>
-        <BudgetBalances key={currency} selection={selection} today={initialDate} />
-        {editable ? <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} /> : <RollupPlan selection={selection} />}
-      </>
+      ? <BudgetPlan selection={selection} today={initialDate} />
       : <p role="status">Choose a valid budget date to view your plan.</p>}
   </section>;
 }

@@ -151,7 +151,8 @@ months contributed.
 Actuals use recorded income and expense transactions for the selected period
 and currency, including categorized refunds. Transfers are excluded. Income
 variance is actual minus planned; expense variance is planned minus actual.
-Net cash flow is income minus expenses, not the ending balance in your accounts.
+The planner shows actual and planned totals for income, spending, and cash left.
+Cash left is income minus expenses, not the ending balance in your accounts.
 Existing repeating budget limits remain under **Planning → Recurring limits**.
 Apply migrations 064 and 065 before releasing the workspace and its Finance
 export datasets.
@@ -164,7 +165,8 @@ change; adding it to the beginning balance gives the calculated ending balance.
 Transfers between selected accounts cancel out, and transactions without an
 account link do not count. The current period is shown through today (UTC).
 
-Select one account to record an opening or closing balance from a statement.
+Use **Show cash accounts** to change the selection without hiding the balance
+summary. Select one account to record an opening or closing balance from a statement.
 Recorded observations are preserved. A closing comparison requires a recorded
 balance for each selected account on the same closing date; missing opening
 information is never treated as zero.

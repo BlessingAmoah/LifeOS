@@ -19,6 +19,9 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   ]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(Planner, { initialDate: '2026-11-05' }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Actual income<\/dt><dd><strong>\$80\.01<\/strong><small>Planned \$100\.00/);
+  assert.match(html, /Actual spending<\/dt><dd><strong>\$24\.01<\/strong><small>Planned \$20\.00/);
+  assert.match(html, /Actual cash left<\/dt><dd><strong>\$56\.00<\/strong><small>Planned \$80\.00/);
   assert.match(html, /Total income<\/th><td>\$100\.00<\/td><td>\$80\.01<\/td><td><span[^>]*>-\$19\.99/);
   assert.match(html, /Total expenses<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>-\$4\.01/);
   assert.match(html, /Net cash flow<\/th><td>\$80\.00<\/td><td>\$56\.00<\/td><td><span[^>]*>-\$24\.00/);
@@ -30,19 +33,16 @@ test('Budget rollups skip blanks, count recorded zeros, and round signed average
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { RollupPlan } = await server.ssrLoadModule('/src/components/BudgetPlanner.tsx');
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
-  t.after(() => client.clear());
   const selection = { period: 'quarterly', date: '2026-10-01', currency: 'GHS' };
-  client.setQueryData(['budget-planner', selection], ['-1.01', '0.00'].map((actual, i) => ({
+  const data = ['-1.01', '0.00'].map((actual, i) => ({
     period_start: `2026-${10 + i}-01`, entry_type: 'expense', category_key: 'offering', category: 'Offering', planned: null, actual,
-  })));
-  const html = renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(RollupPlan, { selection }))).replace(/<!--.*?-->/g, '');
+  }));
+  const html = renderToString(React.createElement(RollupPlan, { selection, data })).replace(/<!--.*?-->/g, '');
   assert.match(html, /<th scope="col">Oct<\/th><th scope="col">Nov<\/th><th scope="col">Dec<\/th>/);
   assert.match(html, />Offering<\/th><td>-GHS 1\.01<\/td><td>GHS 0\.00<\/td><td>—<\/td><td>-GHS 1\.01<\/td><td>-GHS 0\.51<small[^>]*> · 2 mo\./);
 });
 
-test('Budget balance view shows a recorded zero separately from missing balances', async (t) => {
+test('Budget balance view keeps account choices collapsed while showing recorded and missing balances', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: BudgetBalances } = await server.ssrLoadModule('/src/components/BudgetBalances.tsx');
@@ -61,6 +61,7 @@ test('Budget balance view shows a recorded zero separately from missing balances
   });
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(BudgetBalances, { selection, today }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /<button[^>]*aria-expanded="false" aria-controls="([^"]+)">Show cash accounts \(1 selected\)<\/button><div id="\1" hidden=""><fieldset[^>]*>.*Checking/);
   assert.match(html, /Beginning balance<\/dt><dd>GHS 0\.00/);
   assert.match(html, /Calculated ending balance<\/dt><dd>-GHS 5\.00/);
   assert.match(html, /Recorded closing balance<\/dt><dd>Not available/);
