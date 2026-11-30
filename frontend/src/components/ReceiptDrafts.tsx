@@ -7,7 +7,7 @@ import ErrorMessage from './ErrorMessage';
 import GmailReceiptConnections from './GmailReceiptConnections';
 
 type Fields = { merchant: string | null; amount: string | null; currency: string | null; receipt_date: string | null };
-type Draft = Fields & { id: string; transaction_id: string | null; gmail_source: boolean; gmail_mailbox: string | null };
+type Draft = Fields & { id: string; transaction_id: string | null; gmail_source: boolean };
 type Match = { id: string; description: string | null; category: string };
 const path = '/finance-receipts';
 const useDraftsKey = () => ['finance-receipt-drafts', useAuthStore(state => state.user?.id)] as const;
@@ -139,7 +139,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
          <div><strong>{draft.merchant || 'Unknown merchant'}</strong>
            <p>{draft.currency && draft.amount ? `${financeMoney(draft.currency, draft.amount)} · ` : ''}
              {draft.receipt_date || 'Unknown date'} · {draft.transaction_id ? 'Linked' : 'Needs review'}
-             {draft.gmail_source && ` · ${draft.gmail_mailbox ?? 'Gmail'}`}</p></div>
+             {draft.gmail_source && ' · Gmail'}</p></div>
          <button type="button" className="btn-secondary" onClick={() => setId(draft.id)}>Review draft</button>
        </li>)}</ul> : <p>No receipt drafts yet.</p>}
     </>}

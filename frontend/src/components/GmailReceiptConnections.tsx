@@ -5,11 +5,14 @@ import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 
-type Mailbox = { id: string; mailbox: string; paused: boolean; autoDiscovery: boolean; hasReceiptLabel: boolean };
+type Mailbox = { id: string; mailbox: string; paused: boolean; autoDiscovery: boolean; hasReceiptLabel: boolean;
+  fullHistory: boolean; backfilling: boolean };
 type Status = { available: boolean; connections?: Mailbox[] };
 type SyncResult = { created: number; skipped: number; more: boolean; capped?: boolean };
-type Action = 'connect' | 'sync' | 'pause' | 'resume' | 'disconnect' | 'delete-drafts' | 'enable-discovery' | 'disable-discovery';
-type Operation = { action: Action; mailbox?: Mailbox };
+type Operation =
+  | { action: 'connect' | 'delete-drafts' }
+  | { action: 'pause' | 'resume' | 'disconnect' | 'enable-history'; mailbox: Mailbox }
+  | { action: 'sync'; ids: string[] };
 const path = '/integrations/gmail';
 
 export default function GmailReceiptConnections({ connectionResult, connectionError }: {
@@ -19,12 +22,15 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   const key = ['gmail-receipt-connections', userId] as const;
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<Operation | null>(null);
+  const [managing, setManaging] = useState(false);
   const status = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.get<Status>(path, { signal }).then(res => res.data),
+    refetchInterval: query => query.state.data?.connections?.some(item => item.backfilling && !item.paused) ? 60_000 : false,
   });
   const operation = useMutation({
-    mutationFn: async ({ action, mailbox }: Operation) => {
+    mutationFn: async (request: Operation) => {
+      const { action } = request;
       if (action === 'connect') {
         const { data } = await api.post<{ url: string }>(`${path}/connect`);
         const url = new URL(data.url);
@@ -33,9 +39,22 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
         sessionStorage.setItem('lifeos-gmail-state', state);
         window.location.assign(url.toString());
       } else if (action === 'sync') {
-        return (await api.post<SyncResult>(`${path}/${mailbox?.id}/sync`)).data;
+        const summary = { created: 0, skipped: 0, failed: 0, more: false, capped: false };
+        for (const id of request.ids) {
+          try {
+            const { data } = await api.post<SyncResult>(`${path}/${id}/sync`);
+            summary.created += data.created;
+            summary.skipped += data.skipped;
+            summary.more ||= data.more;
+            summary.capped ||= !!data.capped;
+          } catch (error) {
+            if (request.ids.length === 1) throw error;
+            summary.failed++;
+          }
+        }
+        return summary;
       } else {
-        await api.post(mailbox ? `${path}/${mailbox.id}/${action}` : `${path}/${action}`);
+        await api.post('mailbox' in request ? `${path}/${request.mailbox.id}/${action}` : `${path}/${action}`);
       }
     },
     onSettled: async (_, __, { action }) => {
@@ -57,45 +76,59 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   if (status.isError) return <ErrorMessage message="Could not load Gmail connection status." onRetry={() => void status.refetch()} />;
   if (!status.data?.available) return null;
   const mailboxes = status.data.connections ?? [];
+  const ready = mailboxes.filter(mailbox => !mailbox.paused && (mailbox.autoDiscovery || mailbox.hasReceiptLabel));
   const busy = operation.isPending || connectionResult === 'finish';
   return <section aria-label="Gmail receipt connections">
     {connectionResult === 'error' && <p role="alert">{connectionError || 'Gmail was not connected. Start a new connection to try again.'}</p>}
     {connectionResult === 'finish' && <p role="status">Connecting Gmail...</p>}
-    {connectionResult === 'connected' && <p role="status">Gmail account connected.</p>}
     <div className="finance-actions">
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => operation.mutate({ action: 'connect' })}>
-        {mailboxes.length ? 'Add Gmail account' : 'Connect Gmail'}
-      </button>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'delete-drafts' })}>Delete Gmail drafts</button>
+      {mailboxes.length ? <>
+        <button type="button" className="btn-secondary" aria-expanded={managing} onClick={() => {
+          setManaging(!managing);
+          setConfirm(null);
+        }}>Manage Gmail ({mailboxes.length})</button>
+        <button type="button" className="btn-secondary" disabled={busy || !ready.length}
+          onClick={() => operation.mutate({ action: 'sync', ids: ready.map(mailbox => mailbox.id) })}>
+          {operation.isPending && operation.variables?.action === 'sync' ? 'Syncing...' : 'Sync now'}
+        </button>
+      </> : <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'connect' })}>Connect Gmail</button>}
     </div>
-    {!mailboxes.length && <p>Read-only Google access. No label is required if you enable automatic discovery after connecting.</p>}
-    {!!mailboxes.length && <ul className="finance-sources">{mailboxes.map(mailbox => (
+    {mailboxes.some(mailbox => mailbox.backfilling && !mailbox.paused) && <p role="status">Checking older Gmail receipts in the background.</p>}
+    {managing && <>
+      <ul className="finance-sources">{mailboxes.map(mailbox => (
       <li key={mailbox.id} className="finance-source-row">
         <div><strong>{mailbox.mailbox}</strong>
-          <p>{mailbox.paused ? 'Paused' : mailbox.autoDiscovery ? 'Automatic receipt discovery on' : 'Automatic discovery off'}</p>
+          <p>{mailbox.paused ? 'Paused' : mailbox.backfilling ? 'Checking older receipts' : mailbox.fullHistory ? 'Connected' : 'Older mail not yet included'}</p>
         </div>
         <div className="finance-actions">
-          <button type="button" className="btn-primary" disabled={busy || mailbox.paused || (!mailbox.autoDiscovery && !mailbox.hasReceiptLabel)}
-            onClick={() => operation.mutate({ action: 'sync', mailbox })}>Sync now</button>
           <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => operation.mutate({ action: mailbox.paused ? 'resume' : 'pause', mailbox })}>{mailbox.paused ? 'Resume' : 'Pause'}</button>
-          <button type="button" className="btn-secondary" disabled={busy}
-            onClick={() => mailbox.autoDiscovery ? operation.mutate({ action: 'disable-discovery', mailbox }) : setConfirm({ action: 'enable-discovery', mailbox })}>
-            {mailbox.autoDiscovery ? 'Turn off automatic discovery' : 'Enable automatic discovery'}
-          </button>
+          {!mailbox.fullHistory && <button type="button" className="btn-secondary" disabled={busy}
+            onClick={() => setConfirm({ action: 'enable-history', mailbox })}>Include older receipts</button>}
           <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => setConfirm({ action: 'disconnect', mailbox })}>Disconnect</button>
         </div>
       </li>
-    ))}</ul>}
-    {operation.data && <p role="status">{operation.variables?.mailbox?.mailbox}: {operation.data.created} drafts created; {operation.data.skipped} skipped.
-      {operation.data.more && ' Select Sync now again for more.'}
-      {operation.data.capped && ' Only the first 500 matches per search were checked.'}</p>}
+      ))}</ul>
+      <div className="finance-actions">
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'connect' })}>Add Gmail account</button>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'delete-drafts' })}>Delete Gmail drafts</button>
+      </div>
+    </>}
+    {!mailboxes.length && <details>
+      <summary>Gmail draft settings</summary>
+      <button type="button" className="btn-secondary" disabled={busy}
+        onClick={() => setConfirm({ action: 'delete-drafts' })}>Delete Gmail drafts</button>
+    </details>}
+    {operation.data && <p role="status">{operation.data.created} drafts created; {operation.data.skipped} skipped.
+      {operation.data.more && ' More receipts are queued for a later sync.'}
+      {operation.data.capped && ' The optional receipt label search reached its limit.'}</p>}
+    {!!operation.data?.failed && <p role="alert">{operation.data.failed} Gmail accounts could not sync. Try again or reconnect in Manage Gmail.</p>}
     {operation.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(operation.error)} /></div>}
     {confirm && <div className="finance-actions">
-      <p>{confirm.action === 'enable-discovery'
-        ? `Search new mail for ${confirm.mailbox?.mailbox} about every 15 minutes, including archived mail and other labels? LifeOS reads likely plain-text receipts. It skips Spam and Trash and never posts transactions.`
-        : confirm.action === 'disconnect' ? `Disconnect ${confirm.mailbox?.mailbox}? Existing drafts will stay.` : 'Delete all Gmail drafts? Manual drafts and transactions will stay.'}</p>
+      <p>{confirm.action === 'connect' || confirm.action === 'enable-history'
+        ? 'LifeOS will automatically look for likely plain-text receipts across your Gmail history, including inbox and archived mail. It skips Spam and Trash, saves drafts for review, and never posts transactions.'
+        : confirm.action === 'disconnect' ? `Disconnect ${confirm.mailbox.mailbox}? Existing drafts will stay.` : 'Delete all Gmail drafts? Manual drafts and transactions will stay.'}</p>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => operation.mutate(confirm)}>Confirm</button>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => setConfirm(null)}>Cancel</button>
     </div>}

@@ -38,20 +38,21 @@ manual flow does not connect to Gmail or read attachments.
 Use **Add Gmail account** to connect additional mailboxes to the same LifeOS
 account. A mailbox can be linked to one LifeOS account at a time; choosing
 it again refreshes its authorization without creating a duplicate connection.
-Controls apply to each mailbox, and new drafts show the source mailbox.
-If the optional
-`LifeOS Receipts` label exists when connecting, manual sync imports new
-plain-text messages with that label. Choosing **Enable automatic discovery**
-starts scheduled checks about every 15 minutes while the backend is running. It
+**Manage Gmail** shows the mailbox addresses and individual controls; the main
+receipt queue doesn't display them. One **Sync now** checks all unpaused
+mailboxes with discovery or a receipt label. For new connections, confirming
+the Gmail disclosure enables scheduled discovery by default. Existing
+connections can choose **Include older receipts** in Manage Gmail to expand
+their scan. Discovery checks all available Gmail history in resumable batches,
+then checks for new matches about every 15 minutes while the backend is running. It
 searches subjects such as “receipt”, “invoice”, and “payment confirmation”
 across Inbox, archived mail, and other labels, excluding Spam, Trash, Sent,
-and Drafts from discovery. It only searches mail received after opt-in and
-within the last seven days. It can miss unusual subjects, HTML-only receipts,
+and Drafts from discovery. It can miss unusual subjects, HTML-only receipts,
 and attachments. An inferred match needs a recognizable amount in the body;
 there is no automatic posting. Each check processes up to ten candidate
-messages and examines at most 500 matches per search. **Pause** blocks both
-scheduled and manual sync until resumed. Turning off automatic discovery
-restores manual labeled sync.
+discovery messages. If the optional `LifeOS Receipts` label exists at connection,
+a separate bounded search still checks new labeled messages. **Pause** blocks
+both scheduled and manual sync until resumed.
 **Disconnect** removes the stored credential and requests Google revocation
 but leaves drafts intact; **Delete Gmail drafts** removes Gmail drafts without
 changing transactions or manual drafts. LifeOS stores message and normalized
@@ -61,7 +62,7 @@ bodies are not stored.
 
 Apply migrations `054_add_finance_receipt_drafts.sql`,
 `055_add_gmail_receipt_pilot.sql`, `056_add_gmail_receipt_discovery.sql`,
-and `057_add_gmail_mailbox_connections.sql`
+`057_add_gmail_mailbox_connections.sql`, and `058_add_gmail_receipt_history.sql`
 before deploying this version. Gmail remains
 disabled until all backend settings below are configured:
 

@@ -31,6 +31,7 @@ type Settings = NonNullable<ReturnType<typeof configuration>>;
 type Connection = {
   id: string; sync_version: string; mailbox: string; refresh_credential: string; label_id: string | null;
   connected_at: Date; paused: boolean; discovery_enabled_at: Date | null;
+  full_history: boolean; scan_after: string | null; scan_before: string | null; scan_page_token: string | null;
 };
 type Tokens = { access_token: string; refresh_token?: string; scope?: string };
 type MessageRef = { id: string };
@@ -78,7 +79,7 @@ async function gmail<T>(accessToken: string, path: string, params = new URLSearc
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000), redirect: 'error',
   });
-  if (!response.ok) throw new Error('Gmail request failed');
+  if (!response.ok) throw new GmailRequestError(response.status);
   return await response.json() as T;
 }
 
@@ -108,6 +109,25 @@ const discoverySearch = `{${subjectTerms.map(term => `subject:"${term}"`).join('
 const receiptSubject = new RegExp(`\\b(?:${subjectTerms.join('|')})\\b`, 'i');
 const excludedLabels = new Set(['SPAM', 'TRASH', 'DRAFT', 'SENT']);
 const discoveryWindowMs = 7 * 24 * 60 * 60 * 1000;
+
+class GmailRequestError extends Error {
+  constructor(readonly status: number) { super('Gmail request failed'); }
+}
+
+async function historyPage(accessToken: string, before: number, after: number | null, token: string | null) {
+  const query = new URLSearchParams({
+    q: `before:${before} ${after === null ? '' : `after:${after - 1} `}${discoverySearch}`, maxResults: '10',
+  });
+  if (token) query.set('pageToken', token);
+  const load = () => gmail<{ messages?: MessageRef[]; nextPageToken?: string }>(accessToken, 'messages', query);
+  try { return await load(); }
+  catch (error) {
+    if (!token || !(error instanceof GmailRequestError) || error.status !== 400) throw error;
+    console.warn('Gmail history page expired; restarting the current search window');
+    query.delete('pageToken');
+    return load();
+  }
+}
 
 async function listMessages(accessToken: string, query: URLSearchParams) {
   const refs: MessageRef[] = [];
@@ -144,8 +164,12 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
     const tokens = await exchange(settings, {
       grant_type: 'refresh_token', refresh_token: decrypt(current.refresh_credential, settings.key, userId),
     });
-    const discoveryCutoff = current.discovery_enabled_at && Math.max(
-      current.discovery_enabled_at.getTime(), current.connected_at.getTime(), Date.now() - discoveryWindowMs);
+    const discoveryCutoff = !current.full_history && current.discovery_enabled_at ? Math.max(
+      current.discovery_enabled_at.getTime(), current.connected_at.getTime(), Date.now() - discoveryWindowMs) : null;
+    const lastScan = current.scan_after === null ? null : Number(current.scan_after);
+    const scanAfter = lastScan === null ? null : lastScan - 3600;
+    const scanBefore = current.scan_before === null ? Math.floor(Date.now() / 1000) : Number(current.scan_before);
+    const searchHistory = current.full_history && (lastScan === null || scanBefore > lastScan);
     const searches = [];
     if (current.label_id) {
       searches.push(listMessages(tokens.access_token, new URLSearchParams({ labelIds: current.label_id,
@@ -155,21 +179,37 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
       searches.push(listMessages(tokens.access_token, new URLSearchParams({
         q: `after:${Math.floor(discoveryCutoff / 1000)} ${discoverySearch}` })).then(page => ({ ...page, explicit: false })));
     }
-    const pages = await Promise.all(searches);
+    const [pages, history] = await Promise.all([
+      Promise.all(searches),
+      searchHistory ? historyPage(tokens.access_token, scanBefore, scanAfter, current.scan_page_token) : null,
+    ]);
+    const historicalIds = new Set((history?.messages ?? []).map(ref => ref.id));
     const explicit = new Set(pages.filter(page => page.explicit).flatMap(page => page.refs.map(ref => ref.id)));
-    const sources = [...new Set(pages.flatMap(page => page.refs.map(ref => ref.id)))].map(id => ({
+    const sources = [...new Set([...historicalIds, ...pages.flatMap(page => page.refs.map(ref => ref.id))])].map(id => ({
       id, explicit: explicit.has(id), hash: hashReceiptSource(`${current.mailbox}:${id}`),
     }));
-    const { rows } = await client.query<{ source_hash: string; discovery_only: boolean }>(`SELECT source_hash, discovery_only FROM gmail_receipt_processed
+    const { rows } = await client.query<{ source_hash: string; discovery_only: boolean; history_checked: boolean }>(`SELECT source_hash, discovery_only, history_checked FROM gmail_receipt_processed
       WHERE user_id = $1 AND source_hash = ANY($2::text[])`, [userId, sources.map(source => source.hash)]);
-    const processed = new Map(rows.map(row => [row.source_hash, row.discovery_only]));
-    const pending = sources.filter(source => !processed.has(source.hash) || (source.explicit && processed.get(source.hash)));
-    const batch = await Promise.all(pending.slice(0, 10).map(async source => ({
-      source,
-      message: await gmail<Message>(tokens.access_token, `messages/${encodeURIComponent(source.id)}`, new URLSearchParams({
-        format: 'full', fields: 'internalDate,labelIds,payload(headers(name,value),mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data))))',
-      })),
-    })));
+    const processed = new Map(rows.map(row => [row.source_hash, row]));
+    const pending = sources.filter(source => {
+      const previous = processed.get(source.hash);
+      return !previous || (previous.discovery_only && source.explicit)
+        || (historicalIds.has(source.id) && !previous.history_checked);
+    });
+    const selected = current.full_history
+      ? [...pending.filter(source => historicalIds.has(source.id)), ...pending.filter(source => !historicalIds.has(source.id)).slice(0, 10)]
+      : pending.slice(0, 10);
+    const batch = await Promise.all(selected.map(async source => {
+      try {
+        const message = await gmail<Message>(tokens.access_token, `messages/${encodeURIComponent(source.id)}`, new URLSearchParams({
+          format: 'full', fields: 'internalDate,labelIds,payload(headers(name,value),mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data),parts(mimeType,filename,body(attachmentId,data))))',
+        }));
+        return { source, message };
+      } catch (error) {
+        if (!(error instanceof GmailRequestError) || error.status !== 404) throw error;
+        return { source, message: null };
+      }
+    }));
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('lifeos-gmail-drafts'), hashtext($1))`, [userId]);
     const active = await client.query(`SELECT 1 FROM gmail_receipt_connections
       WHERE user_id = $1 AND id = $2 AND sync_version = $3 AND NOT paused FOR UPDATE`,
@@ -179,24 +219,30 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
     let created = 0;
     let skipped = 0;
     for (const { source, message } of batch) {
+      if (!message) { skipped++; continue; }
       const labels = message.labelIds ?? [];
       const labeled = current.label_id !== null && labels.includes(current.label_id);
       const received = Number(message.internalDate);
       const subject = message.payload?.headers?.find(header => header.name.toLowerCase() === 'subject')?.value ?? '';
-      const discovered = discoveryCutoff !== null && received > discoveryCutoff
+      const inHistory = historicalIds.has(source.id) && received < scanBefore * 1000
+        && (scanAfter === null || received >= scanAfter * 1000);
+      if (!source.explicit && historicalIds.has(source.id) && !inHistory) { skipped++; continue; }
+      const discovered = (inHistory || (discoveryCutoff !== null && received > discoveryCutoff))
         && !labels.some(label => excludedLabels.has(label)) && receiptSubject.test(subject);
       const blocked = labels.includes('SPAM') || labels.includes('TRASH');
       if (source.explicit && (blocked || (!labeled && !discovered))) {
         skipped++;
         continue;
       }
-      const text = received > current.connected_at.getTime() ? plainText(message.payload) : null;
+      const text = discovered || received > current.connected_at.getTime() ? plainText(message.payload) : null;
       const values = text ? receiptDraftValues(userId, text, current.mailbox, discovered) : null;
       // An inferred subject alone is not enough to create a draft.
       const rejected = blocked || (!labeled && (!discovered || !values?.[3]));
-      const result = await client.query(`INSERT INTO gmail_receipt_processed AS processed (user_id, source_hash, discovery_only)
-        VALUES ($1, $2, $3) ON CONFLICT (user_id, source_hash) DO UPDATE SET discovery_only = FALSE
-        WHERE processed.discovery_only AND NOT EXCLUDED.discovery_only`, [userId, source.hash, rejected]);
+      const result = await client.query(`INSERT INTO gmail_receipt_processed AS processed (user_id, source_hash, discovery_only, history_checked)
+        VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, source_hash) DO UPDATE
+        SET discovery_only = EXCLUDED.discovery_only, history_checked = processed.history_checked OR EXCLUDED.history_checked
+        WHERE (processed.discovery_only AND NOT EXCLUDED.discovery_only)
+          OR (NOT processed.history_checked AND EXCLUDED.history_checked)`, [userId, source.hash, rejected, inHistory]);
       if (!result.rowCount || !values || rejected) { skipped++; continue; }
       const fingerprint = await client.query(`INSERT INTO gmail_receipt_fingerprints (user_id, fingerprint)
         VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, values[1]]);
@@ -205,8 +251,16 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
       if (draft.rowCount) created++;
       else skipped++;
     }
+    if (history) {
+      await client.query(`UPDATE gmail_receipt_connections SET
+        scan_after = CASE WHEN $3::text IS NULL THEN $4::bigint ELSE scan_after END,
+        scan_before = CASE WHEN $3::text IS NULL THEN NULL ELSE $4::bigint END,
+        scan_page_token = $3,
+        next_sync_at = clock_timestamp() + CASE WHEN $3::text IS NULL THEN INTERVAL '15 minutes' ELSE INTERVAL '1 minute' END
+        WHERE user_id = $1 AND id = $2`, [userId, connectionId, history.nextPageToken ?? null, scanBefore]);
+    }
     await client.query('COMMIT');
-    return { created, skipped, more: pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
+    return { created, skipped, more: !!history?.nextPageToken || pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -258,6 +312,7 @@ router.get('/', async (req: AuthRequest, res, next) => {
   if (!configuration()) { res.json({ available: false }); return; }
   try {
     const { rows } = await pool.query(`SELECT id, mailbox, paused, discovery_enabled_at IS NOT NULL AS "autoDiscovery",
+      full_history AS "fullHistory", full_history AND scan_after IS NULL AS "backfilling",
       label_id IS NOT NULL AS "hasReceiptLabel" FROM gmail_receipt_connections
       WHERE user_id = $1 ORDER BY connected_at, id`, [req.userId]);
     res.json({ available: true, connections: rows });
@@ -287,7 +342,7 @@ router.post('/:action', async (req: AuthRequest, res, next) => {
         return;
       }
       case 'finish': {
-        const { state, code } = req.body ?? {};
+        const { state, code, fullHistory } = req.body ?? {};
         if (!validState(state) || !validCode(code)) {
           res.status(400).json({ error: 'Invalid Gmail response. Start a new connection.' });
           return;
@@ -310,12 +365,14 @@ router.post('/:action', async (req: AuthRequest, res, next) => {
         const result = await pool.query(`WITH confirmed AS (
           DELETE FROM gmail_receipt_oauth_attempts WHERE user_id = $1 AND state_hash = $5
           AND consumed AND expires_at > clock_timestamp() RETURNING user_id
-        ) INSERT INTO gmail_receipt_connections AS connections (user_id, mailbox, refresh_credential, label_id)
-          SELECT user_id, $2, $3, $4 FROM confirmed ON CONFLICT (mailbox) DO UPDATE SET
+        ) INSERT INTO gmail_receipt_connections AS connections (user_id, mailbox, refresh_credential, label_id, full_history, discovery_enabled_at)
+          SELECT user_id, $2, $3, $4, $6, CASE WHEN $6 THEN clock_timestamp() ELSE NULL END FROM confirmed ON CONFLICT (mailbox) DO UPDATE SET
           refresh_credential = EXCLUDED.refresh_credential, label_id = EXCLUDED.label_id,
+          full_history = connections.full_history OR EXCLUDED.full_history,
+          discovery_enabled_at = COALESCE(connections.discovery_enabled_at, EXCLUDED.discovery_enabled_at),
           sync_version = gen_random_uuid(), next_sync_at = clock_timestamp()
           WHERE connections.user_id = EXCLUDED.user_id`,
-        [userId, mailbox, encrypt(tokens.refresh_token, settings.key, userId), label?.id ?? null, hash]);
+        [userId, mailbox, encrypt(tokens.refresh_token, settings.key, userId), label?.id ?? null, hash, fullHistory === true]);
         if (!result.rowCount) { res.status(409).json({ error: 'This Gmail account could not be linked. Check that it is not linked to another LifeOS account, then retry.' }); return; }
         res.sendStatus(204);
         return;
@@ -364,6 +421,14 @@ router.post('/:id/:action', async (req: AuthRequest, res) => {
           discovery_enabled_at = CASE WHEN $2 THEN COALESCE(discovery_enabled_at, clock_timestamp()) ELSE NULL END,
           sync_version = gen_random_uuid(), next_sync_at = clock_timestamp() WHERE user_id = $1 AND id = $3`,
         [userId, action === 'enable-discovery', id]);
+        res.sendStatus(result.rowCount ? 204 : 404);
+        return;
+      }
+      case 'enable-history': {
+        const result = await pool.query(`UPDATE gmail_receipt_connections SET full_history = TRUE,
+          discovery_enabled_at = COALESCE(discovery_enabled_at, clock_timestamp()),
+          sync_version = gen_random_uuid(), next_sync_at = clock_timestamp()
+          WHERE user_id = $1 AND id = $2`, [userId, id]);
         res.sendStatus(result.rowCount ? 204 : 404);
         return;
       }

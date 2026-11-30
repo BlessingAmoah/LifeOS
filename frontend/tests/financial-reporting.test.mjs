@@ -299,17 +299,17 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     available: true, connections: [inbox],
   });
   const unlabeled = render('/dashboard/finance?gmail=finish');
-  assert.match(unlabeled, />Enable automatic discovery<\/button>/);
-  assert.match(unlabeled, /disabled="">Sync now<\/button>/);
+  assert.match(unlabeled, /aria-expanded="false">Manage Gmail \(1\)<\/button>/);
+  assert.doesNotMatch(unlabeled, /first@example\.test|Enable automatic discovery/);
   client.setQueryData(['gmail-receipt-connections', undefined], {
-    available: true, connections: [{ ...inbox, autoDiscovery: true },
+    available: true, connections: [{ ...inbox, autoDiscovery: true, fullHistory: true, backfilling: true },
       { ...inbox, id: 'two', mailbox: 'second@example.test' }],
   });
   const discoveryEnabled = render('/dashboard/finance?gmail=error');
-  assert.match(discoveryEnabled, />Add Gmail account<\/button>/);
-  assert.match(discoveryEnabled, /first@example\.test[\s\S]*second@example\.test/);
-  assert.match(discoveryEnabled, /Automatic receipt discovery on/);
-  assert.equal((discoveryEnabled.match(/disabled="">Sync now<\/button>/g) ?? []).length, 1);
+  assert.match(discoveryEnabled, />Manage Gmail \(2\)<\/button>/);
+  assert.doesNotMatch(discoveryEnabled, /first@example\.test|second@example\.test|Enable automatic discovery/);
+  assert.match(discoveryEnabled, /Checking older Gmail receipts in the background/);
+  assert.equal((discoveryEnabled.match(/>Sync now<\/button>/g) ?? []).length, 1);
 
   client.setQueryData(dashboardKey, {
     ...dashboard, period: { start_date: '2023-10-01', end_date: '2023-10-31' },

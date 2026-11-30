@@ -262,7 +262,7 @@ const Financial = () => {
       setGmailResult('error');
       return;
     }
-    void api.post('/integrations/gmail/finish', { state, code }).then(() => {
+    void api.post('/integrations/gmail/finish', { state, code, fullHistory: true }).then(() => {
       setGmailResult('connected');
       return queryClient.invalidateQueries({ queryKey: ['gmail-receipt-connections'] });
     }, error => {

@@ -1421,6 +1421,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('055_add_gmail_receipt_pilot.sql');
   await migrate('056_add_gmail_receipt_discovery.sql');
   await migrate('057_add_gmail_mailbox_connections.sql');
+  await migrate('058_add_gmail_receipt_history.sql');
   const receipts = '/finance-receipts';
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${receipts}`)).status, 401);
   const [matchingExpense, otherExpense] = Array.from({ length: 2 }, randomUUID);
@@ -1478,6 +1479,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   let messageReads = 0;
   let googleMailbox = 'primary@example.test';
   let hasLabel = true;
+  const historyRequests = [];
   const discoveryCutover = Date.now() - 3_000;
   const received = {
     inbox: { merchant: 'Inbox Coffee', labels: ['INBOX'], subject: 'Your receipt', amount: 'Total paid: USD 11.00' },
@@ -1507,6 +1509,14 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     if (url.pathname.endsWith('/profile')) return Response.json({ emailAddress: googleMailbox });
     if (url.pathname.endsWith('/labels')) return Response.json({ labels: hasLabel ? [{ id: 'Label_1', name: 'LifeOS Receipts', type: 'user' }] : [] });
     if (url.pathname.endsWith('/messages')) {
+      const query = url.searchParams.get('q');
+      if (query.startsWith('before:')) {
+        const page = url.searchParams.get('pageToken');
+        historyRequests.push({ query, page });
+        if (query.includes(' after:')) return Response.json({ messages: [{ id: 'inbox' }] });
+        if (page) return Response.json({ messages: [{ id: 'prior' }, { id: 'ancient' }] });
+        return Response.json({ messages: [{ id: 'inbox' }], nextPageToken: 'older-page' });
+      }
       if (!hasLabel) {
         assert.equal(url.searchParams.has('labelIds'), false);
         assert.ok(url.searchParams.get('q').startsWith(`after:${discoveryCutover / 1000} {subject:"receipt"`));
@@ -1517,6 +1527,13 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       return Response.json({ messages: ['valid', 'old', 'wrong-label', 'attachment'].map(id => ({ id })) });
     }
     const id = url.pathname.split('/').pop();
+    if (id === 'ancient') {
+      return Response.json({
+        internalDate: String(Date.parse('2012-01-03T11:00:00Z')), labelIds: ['Other'],
+        payload: { mimeType: 'text/plain', headers: [{ name: 'Subject', value: 'Receipt' }],
+          body: { data: Buffer.from('Merchant: Old Archive\nTotal paid: USD 18.00\nDate: 2012-01-03').toString('base64url') } },
+      });
+    }
     if (Object.hasOwn(received, id)) {
       const { merchant, labels, subject, amount } = received[id];
       messageReads++;
@@ -1549,7 +1566,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(authUrl.searchParams.get('prompt'), 'select_account consent');
   assert.equal(authUrl.searchParams.has('login_hint'), false);
   const callback = state => realFetch(`http://127.0.0.1:${server.address().port}/api${gmailPath}/callback?code=test-code&state=${state}`, { redirect: 'manual' });
-  const finish = (state, owner = user) => call(`${gmailPath}/finish`, 'POST', { state, code: 'test-code' }, owner);
+  const finish = (state, owner = user, fullHistory = false) => call(`${gmailPath}/finish`, 'POST', { state, code: 'test-code', fullHistory }, owner);
   assert.match((await callback('invalid')).headers.get('location'), /gmail=error/);
   await pg.query('UPDATE gmail_receipt_oauth_attempts SET expires_at = clock_timestamp() WHERE user_id = $1', [user]);
   assert.equal((await finish(authUrl.searchParams.get('state'))).status, 409);
@@ -1636,5 +1653,26 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await action(secondary.id, 'disable-discovery')).status, 204);
   await runScheduledGmailReceiptSync();
   assert.equal(googleExchanges, afterDiscovery);
+  assert.equal((await action(secondary.id, 'enable-history', other)).status, 404);
+  assert.equal((await action(secondary.id, 'enable-history')).status, 204);
+  assert.deepEqual(await (await action(secondary.id, 'sync')).json(), { created: 0, skipped: 1, more: true });
+  assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, true);
+  await pg.query('UPDATE gmail_receipt_connections SET next_sync_at = clock_timestamp() WHERE id = $1', [secondary.id]);
+  await runScheduledGmailReceiptSync();
+  assert.deepEqual(historyRequests.map(({ page }) => page), [null, 'older-page']);
+  assert.equal(historyRequests[0].query, historyRequests[1].query);
+  assert.doesNotMatch(historyRequests[0].query, /\bafter:/);
+  assert.equal((await listGmail()).connections.find(item => item.id === secondary.id).backfilling, false);
+  const historyDrafts = await (await call(receipts)).json();
+  assert.ok(historyDrafts.some(draft => draft.merchant === 'Old Archive' && draft.receipt_date === '2012-01-03'));
+  assert.ok(historyDrafts.some(draft => draft.merchant === 'Older Coffee'));
+  assert.equal(historyDrafts.filter(draft => draft.merchant === 'Inbox Coffee').length, 1);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(await (await action(secondary.id, 'sync')).json(), { created: 0, skipped: 0, more: false });
+  assert.match(historyRequests[2].query, /\bafter:/);
+  googleMailbox = 'new-history@example.test';
+  assert.equal((await finish((await connectGmail()).searchParams.get('state'), user, true)).status, 204);
+  const newConnection = (await listGmail()).connections.find(item => item.mailbox === googleMailbox);
+  assert.ok(newConnection.autoDiscovery && newConnection.fullHistory && newConnection.backfilling);
   assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, String(Number(countBeforeContributions) + 2));
 });
