@@ -27,7 +27,8 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   t.after(() => client.clear());
   client.setQueryData(['payment-reminders'], [...['2026-11-29', '2026-11-30', '2026-12-07', '2026-12-08'].map((date, index) => ({
     id: date, name: index === 0 ? 'Car loan' : `Card ${index}`, currency: 'GHS',
-    account_type: index === 0 ? 'loan' : 'credit_card', minimum_payment: index === 1 ? '45.00' : null, payment_due_date: date,
+    account_type: index === 0 ? 'loan' : 'credit_card', minimum_payment: index === 1 ? '45.00' : null,
+    payment_reminder_amount: index === 0 ? '40.86' : null, payment_due_date: date,
     payment_repeats_monthly: index === 1,
   })), {
     id: 'savings', name: 'Emergency fund', account_type: 'savings', currency: 'USD', minimum_payment: null,
@@ -40,6 +41,7 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   assert.match(html, /Due in 7 days/);
   assert.doesNotMatch(html, /Card 3|2026-12-08/);
   assert.match(html, /Minimum payment: GHS 45\.00/);
+  assert.match(html, /Scheduled amount: GHS 40\.86/);
   assert.match(html, /Dismiss Card 2 reminder for 2026-12-07/);
   assert.match(html, /Mark as paid: Car loan, due 2026-11-29/);
   assert.match(html, /Mark as paid: Card 1, due 2026-11-30/);
@@ -316,6 +318,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     { id: 'low', merchant: 'Name only' },
     { id: 'empty' },
     { id: 'linked', merchant: 'Already linked', amount: '12.00', receipt_date: '2024-02-01', transaction_id: 'transaction' },
+    { id: 'archived', merchant: 'Archived bill', gmail_kind: 'bill', receipt_date: '2024-02-01', archived_at: '2024-02-02T00:00:00Z' },
+    { id: 'added', merchant: 'Reviewed reminder', gmail_kind: 'scheduled_payment', reminder_added_at: '2024-02-02T00:00:00Z' },
     ...Array.from({ length: 97 }, (_, index) => ({
       id: `complete-${index + 1}`, merchant: `Full receipt #${index + 1}`, amount: '20.00',
       receipt_date: '2024-02-02', gmail_source: true,
@@ -323,7 +327,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   ]);
   const collapsed = render('/dashboard/finance?gmail=error');
   assert.match(collapsed, /Needs review \(100\)/);
-  for (const label of ['High priority (97)', 'Medium priority (1)', 'Low priority (2)', 'Linked receipts (1)']) {
+  for (const label of ['High priority (97)', 'Medium priority (1)', 'Low priority (2)', 'Linked receipts (1)', 'Archived drafts (1)', 'Already added (1)']) {
     assert.ok(collapsed.includes(`aria-expanded="false" aria-controls="receipt-draft-group">${label}</button>`));
   }
   assert.doesNotMatch(collapsed, /aria-label="(?:Review|View) receipt:|aria-label="Receipt draft pages"/);

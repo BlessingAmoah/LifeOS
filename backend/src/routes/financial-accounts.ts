@@ -117,7 +117,7 @@ router.get('/', [query('include_archived').optional().isString().bail().isIn(['t
 router.get('/payment-reminders', async (req: AuthRequest, res) => {
   try {
     const { rows } = await pool.query(`
-      SELECT id, name, currency, account_type, minimum_payment, contribution_amount, contribution_frequency,
+      SELECT id, name, currency, account_type, minimum_payment, payment_reminder_amount, contribution_amount, contribution_frequency,
         payment_repeat_day IS NOT NULL AS payment_repeats_monthly,
         TO_CHAR(COALESCE(payment_due_date, contribution_due_date), 'YYYY-MM-DD') AS payment_due_date
       FROM financial_accounts WHERE user_id = $1 AND NOT is_archived AND (
@@ -150,6 +150,7 @@ router.post('/:id/payment-reminders/:action', [
       UPDATE financial_accounts SET
         payment_due_date = CASE WHEN $4 AND payment_repeat_day IS NOT NULL
           THEN ${monthlyOccurrence('payment_due_date', 'payment_repeat_day')} ELSE payment_due_date END,
+        payment_reminder_amount = CASE WHEN NOT ($4 AND payment_repeat_day IS NOT NULL) THEN payment_reminder_amount END,
         payment_reminder_dismissed_on = CASE WHEN NOT $4 THEN payment_due_date
           WHEN payment_repeat_day IS NULL THEN payment_reminder_dismissed_on END,
         payment_reminder_paid_for = CASE WHEN NOT $4 THEN payment_reminder_paid_for
@@ -245,6 +246,8 @@ router.put('/:id', [
          statement_balance = CASE WHEN $8 THEN $11 ELSE statement_balance END,
          minimum_payment = CASE WHEN $8 THEN $12 ELSE minimum_payment END,
          payment_due_date = ${nextPaymentDueDate},
+         payment_reminder_amount = CASE WHEN account_type = $4::varchar
+           AND payment_due_date IS NOT DISTINCT FROM (${nextPaymentDueDate}) THEN payment_reminder_amount END,
          payment_repeat_day = CASE
            WHEN $4::varchar IN ('credit_card', 'loan')
              AND COALESCE($22::boolean, account_type <> $4::varchar OR payment_due_date IS NULL OR payment_repeat_day IS NOT NULL)

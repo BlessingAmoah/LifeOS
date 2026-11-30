@@ -14,6 +14,7 @@ export type PaymentReminder = {
   contribution_amount: string | null;
   contribution_frequency: ContributionFrequency | null;
   minimum_payment: string | null;
+  payment_reminder_amount: string | null;
   payment_due_date: string;
   payment_repeats_monthly: boolean;
 };

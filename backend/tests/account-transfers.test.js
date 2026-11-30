@@ -408,6 +408,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     ($1, 'Dismissed', 'loan', 'USD', '2026-01-31', NULL, '2026-01-31', NULL),
     ($1, 'Already repeating', 'loan', 'USD', '2026-02-28', NULL, NULL, 31)`, [migrationOwner]);
   await migrate('053_default_monthly_payment_reminders.sql');
+  await migrate('054_add_finance_receipt_drafts.sql');
+  await migrate('063_store_draft_payment_reminder_details.sql');
   const migratedAccounts = await pg.query(`SELECT name, payment_due_date::text AS due_date, payment_repeat_day,
     payment_reminder_paid_for, payment_reminder_dismissed_on
     FROM financial_accounts WHERE user_id = $1 ORDER BY name`, [migrationOwner]);
@@ -1306,7 +1308,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(savedLoan.card_details_updated_at, null);
   assert.deepEqual((await readReminders()).find(reminder => reminder.id === savedLoan.id), {
     id: savedLoan.id, name: loan.name, currency: 'GHS', account_type: 'loan',
-    minimum_payment: null, payment_due_date: '2000-01-02', contribution_amount: null, contribution_frequency: null,
+    minimum_payment: null, payment_reminder_amount: null, payment_due_date: '2000-01-02', contribution_amount: null, contribution_frequency: null,
     payment_repeats_monthly: false,
   });
   assert.equal((await markPaid(savedLoan.id, '2000-01-02')).status, 204);
@@ -1333,10 +1335,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const accountPath = `/financial-accounts/${account.id}`;
     const findReminder = async () => (await readReminders()).find(reminder => reminder.id === account.id);
     assert.equal((await findReminder()).payment_repeats_monthly, true);
+    await pg.query('UPDATE financial_accounts SET payment_reminder_amount = $1 WHERE id = $2', ['40.86', account.id]);
     assert.equal((await markPaid(account.id, '2000-01-31', other)).status, 409);
     assert.equal((await markPaid(account.id, '2000-01-31')).status, 204);
     assert.equal((await markPaid(account.id, '2000-01-31')).status, 409);
     assert.equal((await findReminder()).payment_due_date, '2000-02-29');
+    assert.equal((await findReminder()).payment_reminder_amount, null);
     const body = { name: input.name, account_type: type };
     assert.equal((await call(accountPath, 'PUT', {
       ...body, ...dueDateInput('2000-02-29'), payment_repeats_monthly: true,
@@ -1417,12 +1421,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const emptyExport = await (await call(exportPath, 'GET', null, emptyOwner)).json();
   assert.ok(Object.values(emptyExport.datasets).every(rows => rows.length === 0));
 
-  await migrate('054_add_finance_receipt_drafts.sql');
   await migrate('055_add_gmail_receipt_pilot.sql');
   await migrate('056_add_gmail_receipt_discovery.sql');
   await migrate('057_add_gmail_mailbox_connections.sql');
   await migrate('058_add_gmail_receipt_history.sql');
   await migrate('059_expand_gmail_receipt_discovery.sql');
+  await migrate('062_archive_overdue_receipt_drafts.sql');
   const receipts = '/finance-receipts';
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${receipts}`)).status, 401);
   const [matchingExpense, otherExpense] = Array.from({ length: 2 }, randomUUID);
@@ -1436,7 +1440,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const [draft] = await (await call(receipts)).json();
   assert.deepEqual(draft, {
     id: draft.id, merchant: 'Sample Shop', amount: null, currency: null, receipt_date: null, transaction_id: null,
-    gmail_source: false, gmail_mailbox: null, gmail_kind: null,
+    gmail_source: false, gmail_mailbox: null, gmail_kind: null, archived_at: null, reminder_added_at: null,
   });
   assert.deepEqual(await (await call(receipts, 'GET', null, other)).json(), []);
   const draftPath = `${receipts}/${draft.id}`;
@@ -1750,30 +1754,81 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(createReminder, 'POST', { ...loanRequest, payment_due_date: '2026-12-03' })).status, 409);
   assert.equal((await call(createReminder, 'POST', loanRequest)).status, 201);
   assert.ok((await (await call('/financial-accounts/payment-reminders')).json()).some(reminder =>
-    reminder.id === demoLoan && reminder.payment_due_date === autoPay.receipt_date && !reminder.payment_repeats_monthly));
+    reminder.id === demoLoan && reminder.payment_due_date === autoPay.receipt_date && !reminder.payment_repeats_monthly
+    && reminder.payment_reminder_amount === '40.86'));
   const { rows: [{ id: demoCard }] } = await pg.query(`INSERT INTO financial_accounts (user_id, name, account_type, currency, institution_name)
     VALUES ($1, 'Demo Card', 'credit_card', 'USD', 'Demo Credit') RETURNING id`, [user]);
-  assert.deepEqual(await (await call(reminderPath)).json(),
-    { status: 'no_reminder', account: 'Demo Card', reminderDate: null, accountId: demoCard });
+  const noReminder = await (await call(reminderPath)).json();
+  assert.equal(noReminder.status, 'no_reminder');
+  assert.equal(noReminder.accountId, demoCard);
   const cardRequest = { ...loanRequest, account_id: demoCard, repeat_monthly: true };
   assert.equal((await call(createReminder, 'POST', cardRequest)).status, 201);
   assert.ok((await (await call('/financial-accounts/payment-reminders')).json()).some(reminder =>
     reminder.id === demoCard && reminder.payment_due_date === autoPay.receipt_date && reminder.payment_repeats_monthly));
-  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'match', account: 'Demo Card', reminderDate: '2026-12-02' });
+  const exact = await (await call(reminderPath)).json();
+  assert.equal(exact.status, 'match');
+  assert.equal(exact.alreadyAdded, true);
   await pg.query('UPDATE financial_accounts SET minimum_payment = 25.00 WHERE id = $1', [demoCard]);
-  assert.deepEqual(await (await call(reminderPath)).json(), {
-    status: 'match', account: 'Demo Card', reminderDate: '2026-12-02',
-    amountDifference: { scheduledAmount: '40.86', savedMinimum: '25.00', currency: 'USD' },
-  });
+  assert.deepEqual((await (await call(reminderPath)).json()).amountDifference,
+    { scheduledAmount: '40.86', savedMinimum: '25.00', currency: 'USD' });
   await pg.query("UPDATE finance_receipt_drafts SET currency = 'CAD' WHERE id = $1", [autoPay.id]);
-  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'match', account: 'Demo Card', reminderDate: '2026-12-02' });
+  const mixedCurrency = await (await call(reminderPath)).json();
+  assert.equal(mixedCurrency.alreadyAdded, false);
+  assert.equal(mixedCurrency.amountDifference, undefined);
   await pg.query("UPDATE finance_receipt_drafts SET currency = 'USD' WHERE id = $1", [autoPay.id]);
   assert.deepEqual(await (await call(`${receipts}/${autoPay.id}/matches`)).json(), []);
-  await pg.query(`UPDATE financial_accounts SET payment_due_date = '2026-12-03' WHERE id = $1`, [demoCard]);
-  assert.deepEqual(await (await call(reminderPath)).json(), { status: 'different_date', account: 'Demo Card', reminderDate: '2026-12-03' });
+  const { rows: [{ id: resolutionDraft }] } = await pg.query(`INSERT INTO finance_receipt_drafts
+    (user_id, fingerprint, merchant, amount, currency, receipt_date, gmail_source, gmail_kind)
+    VALUES ($1, repeat('f', 64), 'Demo Credit', '42.15', 'USD', '2026-12-03', TRUE, 'scheduled_payment') RETURNING id`, [user]);
+  const resolutionPath = `${receipts}/${resolutionDraft}/reminder-resolution`;
+  const resolution = { action: 'override', account_id: demoCard, payment_due_date: '2026-12-03', amount: '42.15',
+    currency: 'USD', saved_due_date: '2026-12-02', saved_amount: '40.86' };
+  assert.equal((await call(resolutionPath, 'POST', { ...resolution, action: 'mark_added' })).status, 409);
+  assert.equal((await call(resolutionPath, 'POST', resolution, other)).status, 409);
+  assert.equal((await call(resolutionPath, 'POST', resolution)).status, 204);
+  assert.equal((await call(resolutionPath, 'POST', resolution)).status, 409);
+  assert.equal((await call(resolutionPath, 'POST', {
+    ...resolution, action: 'mark_added', saved_due_date: '2026-12-03', saved_amount: '42.15',
+  })).status, 204);
+  assert.ok((await (await call(receipts)).json()).find(draft => draft.id === resolutionDraft).reminder_added_at);
+  assert.equal((await (await call(reminderPath)).json()).status, 'different_date');
   assert.equal((await call(createReminder, 'POST', cardRequest)).status, 409);
-  assert.deepEqual((await pg.query('SELECT payment_due_date::text AS due, minimum_payment FROM financial_accounts WHERE id = $1', [demoCard])).rows[0],
-    { due: '2026-12-03', minimum_payment: '25.00' });
+  assert.deepEqual((await pg.query(`SELECT payment_due_date::text AS due, minimum_payment, payment_reminder_amount, payment_repeat_day
+    FROM financial_accounts WHERE id = $1`, [demoCard])).rows[0],
+    { due: '2026-12-03', minimum_payment: '25.00', payment_reminder_amount: '42.15', payment_repeat_day: 3 });
+  const pastBill = historyDrafts.find(draft => draft.gmail_kind === 'bill' && draft.merchant === 'Sample Mobile');
+  const archivePath = `${receipts}/${pastBill.id}/archive`;
+  await pg.query("UPDATE finance_receipt_drafts SET receipt_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date WHERE id = $1", [pastBill.id]);
+  assert.equal((await call(archivePath, 'PATCH', { archived: true })).status, 409);
+  await pg.query('UPDATE finance_receipt_drafts SET receipt_date = receipt_date - 1 WHERE id = $1', [pastBill.id]);
+  assert.equal((await call(archivePath, 'PATCH', { archived: true }, other)).status, 409);
+  const purchaseDraft = historyDrafts.find(draft => draft.merchant === 'Old Archive');
+  assert.equal((await call(`${receipts}/${purchaseDraft.id}/archive`, 'PATCH', { archived: true })).status, 409);
+  const archiveResponse = await call(archivePath, 'PATCH', { archived: true });
+  assert.equal(archiveResponse.status, 200);
+  const archivedBill = await archiveResponse.json();
+  assert.ok(archivedBill.archived_at);
+  assert.equal((await (await call(receipts)).json()).find(draft => draft.id === pastBill.id).archived_at, archivedBill.archived_at);
+  assert.equal((await call(`${receipts}/${pastBill.id}`, 'PUT', {
+    merchant: pastBill.merchant, amount: pastBill.amount, currency: pastBill.currency, receipt_date: pastBill.receipt_date,
+  })).status, 404);
+  const restoreResponse = await call(archivePath, 'PATCH', { archived: false });
+  assert.equal(restoreResponse.status, 200);
+  assert.deepEqual(await restoreResponse.json(), { ...archivedBill, archived_at: null });
+  await pg.query("UPDATE finance_receipt_drafts SET receipt_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - 1 WHERE id = $1", [autoPay.id]);
+  assert.equal((await call(`${receipts}/${autoPay.id}/archive`, 'PATCH', { archived: true })).status, 200);
+  assert.equal((await call(reminderPath)).status, 404);
+  assert.equal((await pg.query('SELECT payment_due_date::text AS due FROM financial_accounts WHERE id = $1', [demoCard])).rows[0].due, '2026-12-03');
+  const receiptExpense = { type: 'expense', amount: purchaseDraft.amount, category: 'Food',
+    transaction_date: purchaseDraft.receipt_date, description: purchaseDraft.merchant, receipt_draft_id: purchaseDraft.id };
+  assert.equal(purchaseDraft.transaction_id, null);
+  assert.equal((await call('/transactions', 'POST', receiptExpense, other)).status, 409);
+  assert.equal((await call('/transactions', 'POST', { ...receiptExpense, receipt_draft_id: autoPay.id })).status, 409);
+  assert.equal((await call('/transactions', 'POST', { ...receiptExpense, financial_account_id: savedLoan.id })).status, 400);
+  const expenseResponses = await Promise.all([call('/transactions', 'POST', receiptExpense), call('/transactions', 'POST', receiptExpense)]);
+  assert.deepEqual(expenseResponses.map(response => response.status).sort(), [201, 409]);
+  const expense = await expenseResponses.find(response => response.status === 201).json();
+  assert.equal((await (await call(receipts)).json()).find(draft => draft.id === purchaseDraft.id).transaction_id, expense.id);
   t.mock.timers.tick(60_000);
   assert.deepEqual(await syncReceipts(secondary.id), { created: 0, skipped: 0, more: false,
     search: { olderHistory: false, candidates: 1, alreadyChecked: 1 } });
@@ -1809,5 +1864,5 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const updated = migratedDrafts.find(draft => draft.id === original.id);
     return [updated.currency, updated.amount];
   }), [['USD', null], ['CAD', canadianDraft.amount], [null, manualDraft.amount]]);
-  assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, String(Number(countBeforeContributions) + 2));
+  assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, String(Number(countBeforeContributions) + 3));
 });

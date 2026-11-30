@@ -225,6 +225,17 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
     }
 
     const data = { ...existing, ...input };
+    const receiptDraftId = id ? undefined : req.body.receipt_draft_id;
+    let draftCurrency: string | null = null;
+    if (receiptDraftId) {
+      if (data.type !== 'expense' || !data.transaction_date) return await reject(400, 'Confirm the expense type and purchase date.');
+      const { rows: [draft] } = await client.query<{ currency: string | null }>(`
+        SELECT currency FROM finance_receipt_drafts WHERE id = $1 AND user_id = $2
+          AND transaction_id IS NULL AND archived_at IS NULL AND reminder_added_at IS NULL
+          AND (gmail_kind IS NULL OR gmail_kind = 'purchase') FOR UPDATE`, [receiptDraftId, userId]);
+      if (!draft) return await reject(409, 'This receipt is not available to create a new expense.');
+      draftCurrency = draft.currency;
+    }
     const transfer = data.type === 'transfer';
     const source = data.financial_account_id;
     const destination = transfer ? data.destination_account_id : input.destination_account_id;
@@ -257,6 +268,7 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
     if (existing && existing.currency !== currency) {
       return await reject(400, 'An existing transaction cannot be switched to another currency');
     }
+    if (draftCurrency && draftCurrency !== currency) return await reject(400, 'Choose an account in the receipt currency.');
 
     const values = [
       data.type, data.amount, transfer ? 'Transfer' : data.category, data.description || null,
@@ -276,6 +288,10 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
         `INSERT INTO transactions (${transactionFields.join(', ')}, user_id) VALUES (${placeholders.join(', ')}, $14) RETURNING *`,
         [...values, userId]
       );
+    if (receiptDraftId) {
+      await client.query(`UPDATE finance_receipt_drafts SET transaction_id = $3, amount = $4, receipt_date = $5, currency = $6
+        WHERE id = $1 AND user_id = $2`, [receiptDraftId, userId, result.rows[0].id, data.amount, data.transaction_date, currency]);
+    }
     await client.query('COMMIT');
     return res.status(id ? 200 : 201).json(result.rows[0]);
   } catch (error) {
@@ -291,6 +307,7 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
 
 router.post('/', authenticate, [
   body('type').isString().isIn(transactionTypes),
+  body('receipt_draft_id').optional().isUUID(),
   transactionAmount(),
   ...transactionValidators,
 ], saveTransaction);

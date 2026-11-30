@@ -50,6 +50,9 @@ Drafts that need review appear in priority groups based on whether the
 name, amount, and date are available: all three is High, two is Medium,
 and zero or one is Low. The groups start collapsed; select a priority
 or Linked receipts to open one group at a time, with at most ten drafts per page.
+Review an overdue Gmail bill or scheduled payment to archive it, or open
+Archived drafts to restore it to the review queue. Archiving only changes
+the draft, not any saved reminders or transactions.
 Drafts update automatically while the panel is visible.
 For new connections, confirming
 the Gmail disclosure enables scheduled discovery by default. For older
@@ -74,10 +77,16 @@ loan matches the account or institution name. If it has no saved date, you
 can explicitly create a one-time reminder from the draft's scheduled date
 or choose to repeat it monthly.
 If there is no unique match, choose an active card or loan without a saved
-date. When a card's due date matches, a different scheduled amount in the
-same currency is shown alongside the saved minimum for verification.
-This never replaces an existing due date, marks a payment as paid,
-or posts a transaction. Each check processes up to ten candidate
+date to create a reminder, or choose one with a date to compare. When the draft
+has an amount in the account currency, it is saved and shown for that due date
+only, separately from any card minimum. Use **Override reminder** and confirm
+to replace an active reminder's date and amount without changing its repeat
+setting, or choose a different account. An exact date and amount match can be
+marked **Already added** without changing the reminder.
+Reminders never mark payments as paid or post transactions. When a draft
+represents a completed purchase, **Review as new expense** prefills the
+transaction form and links the draft only after you confirm the expense.
+Each check processes up to ten candidate
 discovery messages. If the optional `LifeOS Receipts` label exists at connection,
 a separate bounded search still checks new labeled messages. **Pause** blocks
 both scheduled and manual sync until resumed.
@@ -91,7 +100,8 @@ bodies are not stored.
 Apply migrations `054_add_finance_receipt_drafts.sql`,
 `055_add_gmail_receipt_pilot.sql`, `056_add_gmail_receipt_discovery.sql`,
 `057_add_gmail_mailbox_connections.sql`, `058_add_gmail_receipt_history.sql`,
-`059_expand_gmail_receipt_discovery.sql`, and `060_default_gmail_receipt_currency.sql`
+`059_expand_gmail_receipt_discovery.sql`, `060_default_gmail_receipt_currency.sql`,
+`062_archive_overdue_receipt_drafts.sql`, and `063_store_draft_payment_reminder_details.sql`
 before deploying this version. After the updated backend is live, apply
 `061_recheck_gmail_refund_notices.sql` to restart authorized history scans
 and recheck previously rejected candidates. Existing draft fingerprints are

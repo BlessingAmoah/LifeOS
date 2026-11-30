@@ -41,6 +41,7 @@ export default function UpcomingPayments({ reportingDate }: { reportingDate: str
                 <strong>{reminder.name}</strong>
                 <p>Due <time dateTime={reminder.payment_due_date}>{reminder.payment_due_date}</time>
                   {reminder.minimum_payment !== null && ` · Minimum payment: ${financeMoney(reminder.currency, reminder.minimum_payment)}`}</p>
+                {reminder.payment_reminder_amount && <p>Scheduled amount: {financeMoney(reminder.currency, reminder.payment_reminder_amount)}</p>}
                 {contribution && reminder.contribution_frequency && <p>
                   Contribution: {financeMoney(reminder.currency, reminder.contribution_amount)} · {contributionFrequencyLabels[reminder.contribution_frequency]}
                 </p>}

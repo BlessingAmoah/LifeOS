@@ -15,7 +15,7 @@ import UsdReport from '../components/UsdReport';
 import { InvestmentHoldings, InvestmentSummary, type Investment, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
-import ReceiptDrafts from '../components/ReceiptDrafts';
+import ReceiptDrafts, { type ExpenseDraft } from '../components/ReceiptDrafts';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -272,6 +272,7 @@ const Financial = () => {
   }, [gmailResult, hash, queryClient]);
   const [reportingDate, setReportingDate] = useState(getReportingDate);
   const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(gmailResult ? 'receipts' : null);
+  const [receiptExpense, setReceiptExpense] = useState<ExpenseDraft | null>(null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const closeStatementImport = () => {
     setTransactionPanel(null);
@@ -562,11 +563,14 @@ const Financial = () => {
 
   // Transaction mutations
   const createTransactionMutation = useMutation({
-    mutationFn: (data: TransactionForm) => api.post('/transactions', transactionPayload(data)),
-    onSuccess: () => {
+    mutationFn: ({ data, draft }: { data: TransactionForm; draft: ExpenseDraft | null }) =>
+      api.post('/transactions', { ...transactionPayload(data), ...(draft && { receipt_draft_id: draft.id }) }),
+    onSuccess: (_, { draft }) => {
       invalidateTransactionReports();
+      if (draft) void queryClient.invalidateQueries({ queryKey: ['finance-receipt-drafts'] });
+      setReceiptExpense(null);
       resetTransaction();
-      setTransactionPanel(current => current === 'editor' ? null : current);
+      setTransactionPanel(current => current === 'editor' ? draft ? 'receipts' : null : current);
     },
     onError: (err) => alert(financeErrorMessage(err)),
   });
@@ -815,6 +819,7 @@ const Financial = () => {
   });
 
   const handleCreateTransaction = () => {
+    setReceiptExpense(null);
     setTransactionPanel('editor');
     setIsEditing(false);
     setSelectedTransaction(null);
@@ -834,7 +839,16 @@ const Financial = () => {
     });
   };
 
+  const handleReviewExpense = (draft: ExpenseDraft) => {
+    handleCreateTransaction();
+    setReceiptExpense(draft);
+    setTransactionValue('amount', draft.amount ?? '');
+    setTransactionValue('description', draft.merchant ?? '');
+    setTransactionValue('transaction_date', draft.receipt_date ?? '');
+  };
+
   const handleEditTransaction = (transaction: Transaction) => {
+    setReceiptExpense(null);
     setSelectedTransaction(transaction);
     setIsEditing(true);
     setTransactionPanel('editor');
@@ -912,7 +926,7 @@ const Financial = () => {
     if (isEditing && selectedTransaction) {
       updateTransactionMutation.mutate({ id: selectedTransaction.id, data });
     } else {
-      createTransactionMutation.mutate(data);
+      createTransactionMutation.mutate({ data, draft: receiptExpense });
     }
   };
 
@@ -1527,7 +1541,8 @@ const Financial = () => {
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
-          {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError} onClose={() => {
+          {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError}
+            reportingDate={reportingDate} onReviewExpense={handleReviewExpense} onClose={() => {
             setGmailResult(undefined);
             setTransactionPanel(null);
           }} />}
@@ -1588,17 +1603,18 @@ const Financial = () => {
           </section>}
           {transactionPanel === 'editor' && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
-              <h3>{isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>
+              <h3>{receiptExpense ? 'Review new expense' : isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>
+              {receiptExpense && <p>Verify this purchase and choose a category before creating the expense. The draft will be linked after you save.</p>}
               <div className="form-group">
                 <label>Type *</label>
                 <select {...registerTransaction('type', { required: true })}>
-                  <option value="income">Income</option>
+                  {!receiptExpense && <option value="income">Income</option>}
                   <option value="expense">Expense</option>
-                  <option value="transfer">Transfer</option>
+                  {!receiptExpense && <option value="transfer">Transfer</option>}
                 </select>
               </div>
               <div className="form-group">
-                <label>Amount ({sourceAccount?.currency || selectedTransaction?.currency || 'USD'}) *</label>
+                <label>Amount ({sourceAccount?.currency || receiptExpense?.currency || selectedTransaction?.currency || 'USD'}) *</label>
                 <input
                   type="number"
                   step="0.01"
@@ -1636,17 +1652,19 @@ const Financial = () => {
                 <label htmlFor="transaction-source-account">{isTransfer ? 'From account *' : 'Linked account'}</label>
                 <select
                   id="transaction-source-account"
-                  required={isTransfer}
+                  required={isTransfer || !!receiptExpense?.currency && receiptExpense.currency !== 'USD'}
                   disabled={accountQuery.isPending || accountQuery.isError}
                   {...registerTransaction('financial_account_id', {
-                    required: isTransfer,
+                    required: isTransfer || !!receiptExpense?.currency && receiptExpense.currency !== 'USD',
                     onChange: () => setTransactionValue('destination_account_id', ''),
                   })}
                 >
-                  <option value="" disabled={isTransfer || Boolean(selectedTransaction?.currency && selectedTransaction.currency !== 'USD')}>
+                  <option value="" disabled={isTransfer || Boolean((receiptExpense?.currency ?? selectedTransaction?.currency) &&
+                    (receiptExpense?.currency ?? selectedTransaction?.currency) !== 'USD')}>
                     {isTransfer ? 'Choose an account' : 'No linked account'}
                   </option>
-                  {accountOptions(selectedTransaction?.financial_account_id).map(account => (
+                  {accountOptions(selectedTransaction?.financial_account_id)
+                    .filter(account => !receiptExpense?.currency || account.currency === receiptExpense.currency).map(account => (
                     <option key={account.id} value={account.id}>{accountLabel(account)}</option>
                   ))}
                 </select>
@@ -1724,7 +1742,8 @@ const Financial = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setTransactionPanel(null);
+                    setTransactionPanel(receiptExpense ? 'receipts' : null);
+                    setReceiptExpense(null);
                     setIsEditing(false);
                     setSelectedTransaction(null);
                     resetTransaction();
