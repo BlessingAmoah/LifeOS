@@ -37,7 +37,7 @@ const Documents = () => {
   const [folderPath, setFolderPath] = useState<Folder[]>([]);
   const [search, setSearch] = useState('');
   const [documentType, setDocumentType] = useState<'all' | 'file' | 'text'>('all');
-  const selectedFolder = folderPath.at(-1)?.id ?? null;
+  const selectedFolder = folderPath[folderPath.length - 1]?.id ?? null;
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
   const viewerTrigger = useRef<HTMLButtonElement | null>(null);
