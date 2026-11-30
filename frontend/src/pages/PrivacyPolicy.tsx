@@ -11,7 +11,7 @@ const PrivacyPolicy = () => {
           ← Back
         </button>
         <h1>Privacy Policy</h1>
-        <p className="last-updated">Last Updated: {new Date().toLocaleDateString()}</p>
+        <p className="last-updated">Last Updated: <time dateTime="2026-11-29">November 29, 2026</time></p>
 
         <section>
           <h2>1. Introduction</h2>
@@ -63,7 +63,7 @@ const PrivacyPolicy = () => {
           <ul>
             <li><strong>Database:</strong> Azure PostgreSQL Flexible Server with SSL encryption</li>
             <li><strong>Files:</strong> Azure Blob Storage with private containers and SAS tokens</li>
-            <li><strong>Backups:</strong> Automated 7-day backups enabled</li>
+            <li><strong>Database backups:</strong> Azure PostgreSQL backups are configured for seven-day retention. This does not describe retention for uploaded files.</li>
           </ul>
 
           <h3>4.2 Security Measures</h3>
@@ -94,18 +94,19 @@ const PrivacyPolicy = () => {
             <li><strong>Access:</strong> Request access to your personal data</li>
             <li><strong>Correction:</strong> Update or correct your personal information through your account settings</li>
             <li><strong>Deletion:</strong> Request deletion of your account and associated data</li>
-            <li><strong>Export:</strong> Export your data in CSV or PDF format (available for certain modules)</li>
+            <li><strong>Export:</strong> In <Link to="/dashboard/profile">Profile</Link>, under <strong>Privacy &amp; data</strong>, download a ZIP of selected Finance records. It is not a full LifeOS backup and does not include original uploads. Some reports also offer CSV or PDF export.</li>
             <li><strong>Opt-out:</strong> Unsubscribe from non-essential communications</li>
           </ul>
-          <p>To exercise these rights, please contact us using the information provided in the Contact section.</p>
+          <p>For other data access or export requests, or to request account deletion, use the <Link to="/contact">Contact page</Link>.</p>
         </section>
 
         <section>
           <h2>7. Data Retention</h2>
           <p>
-            We retain your personal information for as long as your account is active or as needed to provide you services. 
-            If you delete your account, we will delete or anonymize your personal information within 30 days, 
-            except where we are required to retain it for legal or regulatory purposes.
+            We retain personal information while your account is active or as needed to provide the service.
+            Account deletion is handled by request, not through a self-service setting. Contact support
+            for the scope and timing of your request. Data removed from the live database may remain in
+            existing database backups until those backups expire. Legal retention obligations may also apply.
           </p>
         </section>
 

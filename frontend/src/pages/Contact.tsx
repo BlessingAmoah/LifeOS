@@ -40,8 +40,14 @@ const Contact = () => {
           <section className="contact-section">
             <h2>📋 Account Support</h2>
             <p>
-              For account-related issues, password resets, or data export requests, please include 
-              your account email address in your message.
+              For a copy of selected Finance records, sign in and go to <Link to="/dashboard/profile">Profile</Link>,
+              then <strong>Privacy &amp; data</strong> → <strong>Download Finance data</strong>. The ZIP is not a
+              full LifeOS backup and does not include original uploads.
+            </p>
+            <p>
+              For account deletion, other data export or access requests, or help with your account, email
+              support with the email address associated with your account. Do not send passwords,
+              verification codes, or financial documents.
             </p>
           </section>
 

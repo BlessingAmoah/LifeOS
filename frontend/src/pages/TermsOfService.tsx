@@ -150,8 +150,9 @@ const TermsOfService = () => {
 
           <h3>9.3 Effect of Termination</h3>
           <p>
-            Upon termination, your right to use the Service will immediately cease. We may delete your account and all 
-            associated data within 30 days of termination, except where we are required to retain it for legal or regulatory purposes.
+            Upon termination, your right to use the Service will immediately cease. See the{' '}
+            <Link to="/privacy-policy">Privacy Policy</Link> for information about account deletion requests,
+            backups, and retention.
           </p>
         </section>
 

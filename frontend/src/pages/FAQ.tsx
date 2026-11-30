@@ -38,7 +38,7 @@ const FAQ = () => {
         },
         {
           q: 'Can I export my data?',
-          a: 'Yes! Many modules support data export in CSV and PDF formats. Look for the export buttons in Journals, Tasks, Habits, Health, and Financial pages. This allows you to keep backups of your data or analyze it in other tools.'
+          a: 'Sign in and go to Profile → Privacy & data → Download Finance data. The ZIP contains selected Finance records, not a full LifeOS backup or your original uploaded files. Some reports also offer CSV or PDF exports. For other data requests, use the Contact page.'
         },
         {
           q: 'How does habit tracking work?',
@@ -63,7 +63,7 @@ const FAQ = () => {
         },
         {
           q: 'Can I delete my account?',
-          a: 'Yes, you can request account deletion at any time. Contact us through the Contact page, and we\'ll delete your account and all associated data within 30 days, except where we\'re required to retain it for legal purposes.'
+          a: 'Use the Contact page to request account deletion. There is no self-service deletion setting. Contact support for the scope and timing of your request.'
         },
         {
           q: 'Do you sell my data?',
@@ -84,11 +84,11 @@ const FAQ = () => {
         },
         {
           q: 'How often is data backed up?',
-          a: 'Your data is automatically backed up daily with 7-day retention. This ensures your information is safe even in the event of unexpected issues.'
+          a: 'Azure PostgreSQL database backups are configured for seven-day retention. This does not describe retention for uploaded files.'
         },
         {
           q: 'What happens if the service is down?',
-          a: 'We strive to maintain high availability, but occasional maintenance or technical issues may occur. Your data is always safe and will be available once service is restored. We recommend exporting your data periodically as a backup.'
+          a: 'LifeOS may be temporarily unavailable during maintenance or service disruptions. You can periodically export selected Finance records for your own reference.'
         }
       ]
     },
