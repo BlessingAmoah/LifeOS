@@ -1,0 +1,59 @@
+import { useMutation } from '@tanstack/react-query';
+import { useAuthStore } from '../context/AuthContext';
+import api from '../services/api';
+import { downloadBlob } from '../utils/exportUtils';
+import ErrorMessage from './ErrorMessage';
+
+const datasetNames = ['accounts', 'balance_history', 'transactions', 'budgets',
+  'savings_goals', 'goal_allocations', 'holdings'] as const;
+
+interface FinanceExport {
+  version: number;
+  exported_at: string;
+  datasets: Record<typeof datasetNames[number], unknown[]>;
+}
+
+export default function FinanceDataExport() {
+  const download = useMutation({
+    mutationFn: async () => {
+      const { token } = useAuthStore.getState();
+      const [{ data }, { strToU8, zipSync }] = await Promise.all([
+        api.get<FinanceExport>('/finance-export'),
+        import('fflate'),
+      ]);
+      if (data?.version !== 1 || typeof data.exported_at !== 'string' ||
+          !datasetNames.every(name => Array.isArray(data.datasets?.[name]))) {
+        throw new Error('Invalid Finance export response');
+      }
+      if (!token || useAuthStore.getState().token !== token) {
+        throw new Error('The session changed before the download was ready');
+      }
+      const files: Record<string, Uint8Array> = {};
+      for (const name of datasetNames) {
+        files[`${name}.json`] = strToU8(JSON.stringify(data.datasets[name], null, 2));
+      }
+      files['manifest.json'] = strToU8(JSON.stringify({
+        version: data.version,
+        exported_at: data.exported_at,
+        scope: 'Selected Finance records only; not a full LifeOS backup.',
+        files: Object.keys(files),
+      }, null, 2));
+      downloadBlob(new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: 'application/zip' }),
+        `lifeos-finance-data-${data.exported_at.slice(0, 10)}.zip`);
+    },
+  });
+
+  return (
+    <section aria-labelledby="finance-data-export-title">
+      <h2 id="finance-data-export-title">Download my data</h2>
+      <p>Download a ZIP of your Finance accounts (including archived accounts), balance history, transactions,
+        budgets, savings goals, goal allocations, and investment holdings. The ZIP contains JSON files.</p>
+      <p>This is not a full LifeOS backup. Other Finance records, other sections, credentials, and original uploaded
+        files are not included. Keep the download somewhere private.</p>
+      <button type="button" className="btn-primary" disabled={download.isPending} onClick={() => download.mutate()}>
+        {download.isPending ? 'Preparing download...' : 'Download Finance data'}
+      </button>
+      {download.isError && <div role="alert"><ErrorMessage message="Could not download your Finance data. Please try again." /></div>}
+    </section>
+  );
+}

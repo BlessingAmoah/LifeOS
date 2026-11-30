@@ -1385,4 +1385,35 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(await findReminder(), undefined);
   }
   assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, countBeforeContributions);
+
+  const exportPath = '/finance-export';
+  assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/api${exportPath}`)).status, 401);
+  const exportResponse = await call(`${exportPath}?user_id=${other}`);
+  assert.equal(exportResponse.status, 200);
+  assert.equal(exportResponse.headers.get('cache-control'), 'no-store');
+  const { version, datasets } = await exportResponse.json();
+  assert.equal(version, 1);
+  assert.deepEqual(Object.keys(datasets).sort(), [
+    'accounts', 'balance_history', 'budgets', 'goal_allocations', 'holdings', 'savings_goals', 'transactions',
+  ]);
+  for (const [name, table] of Object.entries({
+    accounts: 'financial_accounts', transactions: 'transactions', budgets: 'budgets',
+    savings_goals: 'savings_goals', holdings: 'investments',
+  })) {
+    const expected = await pg.query(`SELECT id FROM ${table} WHERE user_id = $1 ORDER BY id`, [user]);
+    assert.deepEqual(datasets[name].map(row => row.id).sort(), expected.rows.map(row => row.id));
+  }
+  const allowedBalances = await pg.query(`SELECT b.id::text FROM financial_account_balances b
+    JOIN financial_accounts a ON a.id = b.account_id WHERE a.user_id = $1`, [user]);
+  assert.deepEqual(datasets.balance_history.map(row => row.id).sort(), allowedBalances.rows.map(row => row.id).sort());
+  const allocations = await pg.query('SELECT goal_id, account_id, currency, amount FROM savings_goal_allocations WHERE user_id = $1 ORDER BY goal_id, account_id', [user]);
+  assert.deepEqual(datasets.goal_allocations, allocations.rows);
+  assert.equal(datasets.accounts.find(row => row.id === savings).is_archived, true);
+  const salary = datasets.transactions.find(row => row.id === legacy);
+  assert.equal(salary.amount, '500.00');
+  assert.equal(salary.transaction_date, '2026-11-01');
+  const emptyOwner = randomUUID();
+  await pg.query('INSERT INTO users VALUES ($1)', [emptyOwner]);
+  const emptyExport = await (await call(exportPath, 'GET', null, emptyOwner)).json();
+  assert.ok(Object.values(emptyExport.datasets).every(rows => rows.length === 0));
 });

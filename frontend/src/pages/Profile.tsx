@@ -6,6 +6,7 @@ import { useAuthStore } from '../context/AuthContext';
 import VerificationModal from '../components/VerificationModal';
 import Tabs from '../components/Tabs';
 import ErrorMessage from '../components/ErrorMessage';
+import FinanceDataExport from '../components/FinanceDataExport';
 import './Profile.css';
 
 interface ProfileData {
@@ -60,7 +61,7 @@ const Profile = () => {
   const [newEmail, setNewEmail] = useState('');
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [verificationType, setVerificationType] = useState<'password' | 'email'>('password');
-  const [activeTab, setActiveTab] = useState<'account' | 'contact' | 'password' | 'avatar'>('account');
+  const [activeTab, setActiveTab] = useState<'account' | 'contact' | 'password' | 'avatar' | 'privacy'>('account');
 
   const { data: profile, isLoading, error, refetch } = useQuery<ProfileData>({
     queryKey: ['profile'],
@@ -209,6 +210,7 @@ const Profile = () => {
     { id: 'contact', label: 'Contact Info', icon: '📞' },
     { id: 'password', label: 'Password Reset', icon: '🔒' },
     { id: 'avatar', label: 'Avatar Upload', icon: '🖼️' },
+    { id: 'privacy', label: 'Privacy & data', icon: '🔒' },
   ];
 
   return (
@@ -236,6 +238,7 @@ const Profile = () => {
       <Tabs tabs={tabs} activeTab={activeTab} onTabChange={(tab) => setActiveTab(tab as typeof activeTab)} />
 
       <div className="profile-content">
+        {activeTab === 'privacy' && <FinanceDataExport />}
         {activeTab === 'account' && (
           <AccountSection
             profile={profile}

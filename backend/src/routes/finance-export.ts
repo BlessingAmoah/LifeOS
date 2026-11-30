@@ -1,0 +1,48 @@
+import express from 'express';
+import pool from '../config/db';
+import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+
+const router = express.Router();
+
+// Keep the export allowlisted, with decimal amounts and calendar dates represented as strings.
+const datasets = {
+  accounts: `SELECT id, name, account_type, currency, institution_name, account_suffix, source,
+    is_archived, is_stale, is_retirement, net_worth_source, credit_limit::text, apr::text,
+    statement_balance::text, minimum_payment::text, payment_due_date, payment_repeat_day,
+    autopay_enabled, contribution_amount::text, contribution_frequency, contribution_due_date,
+    contribution_anchor_day, created_at, updated_at
+    FROM financial_accounts WHERE user_id = $1 ORDER BY id`,
+  balance_history: `SELECT b.id::text, b.account_id, b.balance::text, b.balance_as_of, b.recorded_at
+    FROM financial_account_balances b JOIN financial_accounts a ON a.id = b.account_id
+    WHERE a.user_id = $1 ORDER BY b.account_id, b.balance_as_of, b.id`,
+  transactions: `SELECT id, type, amount::text, currency, category, description, transaction_date,
+    payment_method, tags, account, financial_account_id, destination_account_id, refund_of_id,
+    is_recurring, frequency, created_at, updated_at
+    FROM transactions WHERE user_id = $1 ORDER BY transaction_date, id`,
+  budgets: `SELECT id, category, budget_amount::text, period, start_date, end_date, description, created_at, updated_at
+    FROM budgets WHERE user_id = $1 ORDER BY id`,
+  savings_goals: `SELECT id, name, target_amount::text, current_amount::text, target_date, description,
+    status, is_emergency_fund, currency, created_at, updated_at FROM savings_goals WHERE user_id = $1 ORDER BY id`,
+  goal_allocations: `SELECT goal_id, account_id, currency, amount::text
+    FROM savings_goal_allocations WHERE user_id = $1 ORDER BY goal_id, account_id`,
+  holdings: `SELECT id, name, type, symbol, quantity::text, purchase_price::text, current_price::text,
+    purchase_date, valuation_date, currency, financial_account_id, automatic_pricing,
+    net_worth_standalone, notes, created_at, updated_at FROM investments WHERE user_id = $1 ORDER BY id`,
+};
+
+const exportQuery = `SELECT ${Object.entries(datasets).map(([name, select]) =>
+  `(SELECT COALESCE(json_agg(record), '[]'::json) FROM (${select}) AS record) AS ${name}`
+).join(', ')}`;
+
+router.get('/', authenticate, async (req: AuthRequest, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { rows } = await pool.query(exportQuery, [req.userId]);
+    res.json({ version: 1, exported_at: new Date().toISOString(), datasets: rows[0] });
+  } catch {
+    console.error('Finance data export query failed');
+    res.status(500).json({ error: 'Could not prepare your Finance export. Please try again.' });
+  }
+});
+
+export default router;

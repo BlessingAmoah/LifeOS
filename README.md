@@ -21,6 +21,14 @@ A private, cloud-hosted personal dashboard designed to help individuals intentio
 
 ## Features
 
+### Download Finance data
+
+In **Profile → Privacy & data**, download a ZIP containing JSON files for your
+accounts (including archived ones), balance history, transactions, budgets,
+savings goals and allocations, and investment holdings. This is a partial
+Finance export, not a full LifeOS backup. It excludes other records, credentials
+and original uploads. LifeOS does not store a server copy of the archive.
+
 ### Session inactivity
 
 After five minutes without activity, LifeOS shows a one-minute sign-out warning
