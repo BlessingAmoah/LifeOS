@@ -525,7 +525,7 @@ async function extract({ data, rowLimit, fuzzy, combined, payroll }: {
     if (pages.every(page => !page.length)) throw new PdfInputError(scanError);
     if (payroll) {
       const result = extractPayroll(pages);
-      if (!result) throw new PdfInputError('Could not verify the current-period pay totals and deposit split. Use a supported text paystub, not a year-to-date summary.');
+      if ('error' in result) throw new PdfInputError(result.error);
       return result;
     }
     if (combined) return readCombinedPdf(pages, rowLimit, fuzzy);

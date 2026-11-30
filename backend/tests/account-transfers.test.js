@@ -26,6 +26,21 @@ function textPdf(pages, width = 612) {
   return Buffer.from(`${document}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${Buffer.byteLength(document)}\n%%EOF\n`);
 }
 
+test('paystub preview reads adjacent fields and still rejects mismatched deposits', async () => {
+  const { readPdfPaystub } = require('../dist/utils/pdfStatement');
+  const payroll = deposit => textPdf([[
+    [[350, 'Advice Date: 04/04/2026']],
+    [[40, 'Total Earnings: 100.00 800.00'], [350, 'Net Pay: 75.00 600.00']],
+    [[40, 'Total Taxes:'], [190, '25.00- 200.00-']],
+    [[350, `XXXX3456 ${deposit} Checking`]],
+  ]]);
+  assert.deepEqual(await readPdfPaystub(payroll('75.00')), {
+    pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00', deductions: [],
+    deposits: [{ suffix: '3456', amount: '75.00' }],
+  });
+  await assert.rejects(readPdfPaystub(payroll('74.99')), /masked deposits do not add up to current-period net pay/);
+});
+
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
 test('finance preserves transaction, budget, allocation, credit card, and investment rules', { skip: !socket }, async (t) => {
   assert.ok(socket.startsWith('/'), 'Use a disposable local PostgreSQL socket');

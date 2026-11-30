@@ -566,8 +566,11 @@ The legacy unlinked USD import API is unchanged. Apply `043_add_statement_import
 `045_add_statement_csv_templates.sql` before deploying saved CSV templates.
 
 Choose **Import paystub** from the statement setup to review and save a supported
-text-based USD payroll advice. It stores current-period earnings, withholding,
-deduction totals, and the net deposit split; it does not store the original PDF,
+text-based USD payroll advice. Use the full PDF for one pay period, including the
+Advice Date, current and year-to-date totals, and the masked direct-deposit
+breakdown. The deposits must add up to current-period net pay. LifeOS stores
+current-period earnings, withholding, deduction totals, and the net deposit
+split; it does not store the original PDF,
 full account numbers, or year-to-date amounts. Record or import the actual net
 deposits from your bank statement for cash flow. Saving a paystub does not add
 a second income transaction or deduct payroll taxes again. Apply migration
