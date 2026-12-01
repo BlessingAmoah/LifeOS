@@ -405,6 +405,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     VALUES ($1, $2, 'Legacy holding', 'stock', 10, 40, 45, '2026-01-01')`, [legacyHolding, user]);
   await migrate('039_link_investment_holdings.sql');
   await migrate('040_add_us_market_prices.sql');
+  await migrate('068_add_us_market_price_checks.sql');
   await pg.query('UPDATE investments SET symbol = $1 WHERE id = $2', [' voo ', legacyHolding]);
   await migrate('041_live_net_worth.sql');
   await migrate('042_add_insurance_cash_value.sql');
@@ -600,6 +601,9 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const fxFetch = globalThis.fetch;
   const marketRequests = [];
   let fridayUnavailable = true;
+  let releaseFriday;
+  let signalFriday;
+  const fridayStarted = new Promise(resolve => { signalFriday = resolve; });
   t.mock.method(globalThis, 'fetch', (input, options) => {
     if (typeof input !== 'string' || !input.startsWith('https://api.massive.com/')) return fxFetch(input, options);
     const url = new URL(input);
@@ -613,7 +617,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(url.searchParams.get('adjusted'), 'false');
     const date = url.pathname.split('/').at(-1);
     marketRequests.push(date);
-    if (date === '2026-11-27' && fridayUnavailable) return Promise.resolve(new Response(null, { status: 503 }));
+    if (date === '2026-11-27' && fridayUnavailable) return new Promise(resolve => {
+      releaseFriday = () => resolve(new Response(null, { status: 503 }));
+      signalFriday();
+    });
     return Promise.resolve(Response.json({
       status: date === '2026-11-27' ? 'DELAYED' : 'OK',
       results: [{ T: 'VOO', c: date === '2026-11-27' ? 500 : 490 }],
@@ -624,12 +631,40 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   t.mock.timers.setTime(wednesdayRun.getTime());
   assert.equal(marketRequests.filter(date => date === '2026-11-25').length, 1);
   assert.equal((await trackedHolding()).market_value, '4900.00');
-  await syncUsMarketPrices(new Date('2026-11-28T01:10:00Z'));
   t.mock.timers.setTime(Date.parse('2026-11-28T01:10:00Z'));
+  const readPriceCheck = async (owner = user) => {
+    const response = await call('/investments/price-check', 'GET', null, owner);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const fridayAttempt = syncUsMarketPrices();
+  try {
+    await Promise.race([fridayStarted, fridayAttempt.then(() => assert.fail('Friday provider request did not start'))]);
+    const running = await readPriceCheck();
+    assert.equal(running.status, 'checking');
+    assert.equal(running.price_date, '2026-11-27');
+    assert.deepEqual(running.tickers.map(({ symbol, status }) => [symbol, status]), [['MISS', 'checking'], ['VOO', 'checking']]);
+    assert.equal(await readPriceCheck(other), null);
+  } finally {
+    releaseFriday?.();
+    await fridayAttempt;
+  }
+  const failed = await readPriceCheck();
+  assert.equal(failed.status, 'provider_error');
+  assert.deepEqual(failed.tickers.find(ticker => ticker.symbol === 'VOO'), {
+    symbol: 'VOO', status: 'unavailable', close: null, older_close_date: '2026-11-25', has_manual_price: true,
+  });
   const staleMarket = await trackedHolding();
   assert.deepEqual([staleMarket.automatic_price_date, staleMarket.automatic_price_stale], ['2026-11-25', true]);
   fridayUnavailable = false;
   await syncUsMarketPrices(new Date('2026-11-28T01:41:00Z'));
+  t.mock.timers.setTime(Date.parse('2026-11-28T01:41:00Z'));
+  const finished = await readPriceCheck();
+  assert.equal(finished.status, 'finished');
+  assert.deepEqual(finished.tickers.map(({ symbol, status, close }) => [symbol, status, close]),
+    [['MISS', 'not_found', null], ['VOO', 'updated', '500']]);
+  await pg.query(`DELETE FROM us_market_price_checks WHERE session_date = '2026-11-27'`);
+  assert.deepEqual(await readPriceCheck(), finished, 'The same session is reconstructed from prices saved before deployment');
   await syncUsMarketPrices(new Date('2026-11-28T17:00:00Z'));
   t.mock.timers.setTime(Date.parse('2026-11-28T17:00:00Z'));
   const weekend = await trackedHolding();

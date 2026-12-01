@@ -93,6 +93,48 @@ router.get('/summary', async (req: AuthRequest, res) => {
   }
 });
 
+router.get('/price-check', async (req: AuthRequest, res) => {
+  try {
+    const now = new Date();
+    const result = await pool.query(`WITH session AS (
+      SELECT COALESCE(s.session_date, j.session_date) AS price_date, s.status AS market_status,
+        COALESCE(j.started_at, s.attempted_at) AS started_at,
+        CASE WHEN j.status = 'checking' AND j.started_at <= $3::timestamptz - INTERVAL '2 minutes'
+          THEN 'interrupted' ELSE COALESCE(j.status, 'finished') END AS status
+      FROM us_market_sessions s FULL JOIN us_market_price_checks j USING (session_date)
+      WHERE COALESCE(s.session_date, j.session_date) <= $2::date
+        AND s.status IS DISTINCT FROM 'closed' AND COALESCE(j.started_at, s.attempted_at) IS NOT NULL
+      ORDER BY COALESCE(j.status = 'checking' AND j.started_at > $3::timestamptz - INTERVAL '2 minutes', FALSE) DESC,
+        price_date DESC LIMIT 1
+    ), owned AS (
+      SELECT symbol, BOOL_OR(valuation_date IS NOT NULL AND current_price IS NOT NULL) AS has_manual_price
+      FROM investments WHERE user_id = $1 AND automatic_pricing GROUP BY symbol
+    )
+    SELECT TO_CHAR(session.price_date, 'YYYY-MM-DD') AS price_date, session.started_at, session.status,
+      json_agg(json_build_object(
+        'symbol', owned.symbol, 'close', c.close::text,
+        'status', CASE WHEN c.close IS NOT NULL THEN 'updated'
+          WHEN session.status = 'checking' THEN 'checking'
+          WHEN session.status IN ('provider_error', 'interrupted') THEN 'unavailable'
+          WHEN c.symbol IS NOT NULL THEN 'not_found' ELSE 'awaiting' END,
+        'older_close_date', TO_CHAR(previous.session_date, 'YYYY-MM-DD'),
+        'has_manual_price', owned.has_manual_price
+      ) ORDER BY owned.symbol) AS tickers
+    FROM session CROSS JOIN owned
+    LEFT JOIN us_market_closes c ON c.session_date = session.price_date AND c.symbol = owned.symbol
+    LEFT JOIN LATERAL (
+      SELECT MAX(session_date) AS session_date FROM us_market_closes
+      WHERE symbol = owned.symbol AND close IS NOT NULL AND session_date < session.price_date
+    ) previous ON TRUE
+    GROUP BY session.price_date, session.started_at, session.status`,
+    [req.userId, marketDate(now), now]);
+    res.set('Cache-Control', 'no-store').json(result.rows[0] ?? null);
+  } catch (error) {
+    console.error('Get investment price check error:', error);
+    res.status(500).json({ error: 'Failed to load investment price check' });
+  }
+});
+
 router.get('/:id', param('id').isUUID(), validate, async (req: AuthRequest, res) => {
   try {
     const result = await pool.query(`${holdings} WHERE i.user_id = $1 AND i.id = $3`, [req.userId, marketDate(), req.params.id]);

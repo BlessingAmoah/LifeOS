@@ -1,5 +1,6 @@
 import { financeMoney as money } from '../utils/finance';
 import FinanceRecordCard from './FinanceRecordCard';
+import LoadingSpinner from './LoadingSpinner';
 
 export interface Investment {
   id: string;
@@ -37,6 +38,52 @@ export interface InvestmentTotals {
   missing_cost_basis: number;
   stale_valuations: number;
   manual_fallbacks: number;
+}
+
+export interface InvestmentPriceCheckReport {
+  price_date: string;
+  started_at: string;
+  status: 'checking' | 'finished' | 'provider_error' | 'interrupted';
+  tickers: {
+    symbol: string;
+    close: string | null;
+    status: 'updated' | 'checking' | 'not_found' | 'awaiting' | 'unavailable';
+    older_close_date: string | null;
+    has_manual_price: boolean;
+  }[];
+}
+
+export function InvestmentPriceCheck({ report }: { report: InvestmentPriceCheckReport }) {
+  const updated = report.tickers.filter(ticker => ticker.status === 'updated').length;
+  const remaining = report.tickers.length - updated;
+  const checking = report.status === 'checking';
+  const failed = report.status === 'provider_error' || report.status === 'interrupted';
+  const labels = {
+    checking: 'Checking',
+    not_found: 'No close returned yet',
+    awaiting: 'Awaiting price',
+    unavailable: 'Could not verify price',
+  };
+  return <section className="finance-panel" aria-label="Investment price check">
+    {checking && <div role="status"><LoadingSpinner size="small" message="Checking closing prices…" /></div>}
+    <details>
+      <summary>Price check for <time dateTime={report.price_date}>{report.price_date}</time>: {updated} updated
+        {remaining > 0 && ` · ${remaining} ${checking ? 'checking' : failed ? 'could not verify' : 'awaiting prices'}`}
+      </summary>
+      <p className="finance-muted">Last attempt started <time dateTime={report.started_at}>{new Date(report.started_at).toLocaleString()}</time>.</p>
+      {report.status === 'provider_error' && <p>The price provider did not return usable data for this attempt.</p>}
+      {report.status === 'interrupted' && <p>The price check did not finish.</p>}
+      <ul>{report.tickers.map(ticker => <li key={ticker.symbol}>
+        <strong>{ticker.symbol}</strong>{' — '}
+        {ticker.status === 'updated' ? `${money('USD', ticker.close)} closing price` : <>
+          {labels[ticker.status]}
+          {ticker.older_close_date
+            ? <> · Using close from <time dateTime={ticker.older_close_date}>{ticker.older_close_date}</time></>
+            : ticker.has_manual_price ? ' · Saved manual price available' : ' · No saved price'}
+        </>}
+      </li>)}</ul>
+    </details>
+  </section>;
 }
 
 function GainLossAmount({ currency, value, fallback }: { currency: string; value: string | null; fallback?: string }) {

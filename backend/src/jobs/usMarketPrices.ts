@@ -108,6 +108,9 @@ export async function syncUsMarketPrices(now = new Date()) {
         GROUP BY d.session_date ORDER BY d.session_date DESC LIMIT 3`, [candidates, symbols, now, marketDate]);
 
       for (const session of work.rows) {
+        await pool.query(`INSERT INTO us_market_price_checks (session_date, started_at, status) VALUES ($1, $2, 'checking')
+          ON CONFLICT (session_date) DO UPDATE SET started_at = EXCLUDED.started_at, status = EXCLUDED.status`,
+        [session.date, now]);
         await connection.query(`INSERT INTO us_market_sessions (session_date, status, attempted_at) VALUES ($1, 'pending', $2)
           ON CONFLICT (session_date) DO UPDATE SET attempted_at = EXCLUDED.attempted_at`, [session.date, now]);
         let prices: Map<string, number>;
@@ -117,8 +120,10 @@ export async function syncUsMarketPrices(now = new Date()) {
           ));
         } catch (error) {
           console.warn('US market close refresh failed:', error instanceof Error ? error.message : 'Unknown error');
+          await connection.query(`UPDATE us_market_price_checks SET status = 'provider_error' WHERE session_date = $1`, [session.date]);
           break;
         }
+        await connection.query(`UPDATE us_market_price_checks SET status = 'finished' WHERE session_date = $1`, [session.date]);
         if (!prices.size) continue;
         await connection.query(`UPDATE us_market_sessions SET status = 'published' WHERE session_date = $1`, [session.date]);
         await connection.query(`INSERT INTO us_market_closes (symbol, session_date, close)

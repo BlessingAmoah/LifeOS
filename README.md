@@ -376,6 +376,11 @@ within the past seven days. It uses Massive's market calendar for exchange
 closures and carries the most recent available trading close through weekends,
 normally Friday's. Valid daily closes from delayed plans are supported. Quotes are stored
 separately from manual valuations; stale quotes and manual fallbacks are labeled.
+In Finance → Investments, **Price check** shows the latest session date and
+which of your tickers received a close, are still awaiting one, or couldn't be
+checked. A spinner appears during a running check. The report can show closes
+already saved before the feature was installed. Apply migration
+`068_add_us_market_price_checks.sql` before deploying this status display.
 On Azure App Service, enable **Always On** before expecting updates without
 traffic. No market data is fetched when there are no eligible holdings.
 

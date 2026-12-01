@@ -14,7 +14,7 @@ import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
 import BudgetWorkspace from '../components/BudgetWorkspace';
-import { InvestmentHoldings, InvestmentSummary, type Investment, type InvestmentTotals } from '../components/InvestmentValuations';
+import { InvestmentHoldings, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import ReceiptDrafts, { type ExpenseDraft } from '../components/ReceiptDrafts';
@@ -496,6 +496,23 @@ const Financial = () => {
     enabled: viewMode === 'investments',
     refetchInterval: viewMode === 'investments' ? 5 * 60 * 1000 : false,
   });
+
+  const priceCheck = useQuery<InvestmentPriceCheckReport | null>({
+    queryKey: ['investment-price-check'],
+    queryFn: () => api.get('/investments/price-check').then(res => res.data),
+    enabled: viewMode === 'investments',
+    refetchInterval: viewMode === 'investments' ? 5_000 : false,
+  });
+  const priceCheckDate = priceCheck.data?.price_date;
+  const priceCheckStartedAt = priceCheck.data?.started_at;
+  const priceCheckStatus = priceCheck.data?.status;
+  useEffect(() => {
+    if (priceCheckStatus === 'finished') {
+      void queryClient.invalidateQueries({ queryKey: ['investments'] });
+      void queryClient.invalidateQueries({ queryKey: ['investment-summary'] });
+      void queryClient.invalidateQueries({ queryKey: ['live-net-worth'] });
+    }
+  }, [priceCheckDate, priceCheckStartedAt, priceCheckStatus, queryClient]);
 
   // Net worth snapshots query
   const { data: netWorthSnapshots, isLoading: netWorthLoading, error: netWorthError } = useQuery<NetWorthSnapshot[]>({
@@ -2308,6 +2325,10 @@ const Financial = () => {
               </div>
             </form>
           )}
+
+          {priceCheck.isError && <ErrorMessage message={`Could not load price check: ${financeErrorMessage(priceCheck.error)}`}
+            onRetry={() => void priceCheck.refetch()} />}
+          {priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
 
           {/* Investment Summary */}
           {investmentSummaryLoading ? (

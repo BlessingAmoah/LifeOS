@@ -214,6 +214,26 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   assert.match(renderReminders(), /Nothing due in the next 7 days/);
 });
 
+test('Investment price check shows live progress and keeps the dated results after it finishes', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { InvestmentPriceCheck } = await server.ssrLoadModule('/src/components/InvestmentValuations.tsx');
+  const render = (status, tickerStatus) => renderToString(React.createElement(InvestmentPriceCheck, { report: {
+    status, price_date: '2026-11-30', started_at: '2026-12-01T01:04:00Z',
+    tickers: [
+      { symbol: 'VOO', status: 'updated', close: '500', older_close_date: null, has_manual_price: false },
+      { symbol: 'MISS', status: tickerStatus, close: null, older_close_date: '2026-11-27', has_manual_price: true },
+    ],
+  } })).replace(/<!--.*?-->/g, '');
+  assert.match(render('checking', 'checking'), /role="status".*Checking closing prices/);
+  const finished = render('finished', 'not_found');
+  assert.doesNotMatch(finished, /Checking closing prices/);
+  assert.match(finished, /<summary>Price check for .*2026-11-30.*1 updated · 1 awaiting prices<\/summary>/);
+  assert.match(finished, /VOO<\/strong> — \$500\.00 closing price/);
+  assert.match(finished, /MISS<\/strong> — No close returned yet · Using close from .*2026-11-27/);
+  assert.match(render('provider_error', 'unavailable'), /MISS<\/strong> — Could not verify price/);
+});
+
 test('Holdings group by manual account and distinguish missing, stale and dated native values', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
