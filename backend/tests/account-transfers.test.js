@@ -1870,6 +1870,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('065_add_budget_category_groups.sql');
   await migrate('071_add_debt_budget_category_group.sql');
   await migrate('072_add_manual_financial_reviews.sql');
+  await migrate('073_add_budget_manual_actuals.sql');
+  await migrate('074_add_statement_bank_ids.sql');
   const planner = (date, period = 'monthly', currency = 'USD') => `/budgets/planner?date=${date}&period=${period}&currency=${currency}`;
   const planPath = planner('2026-11-05');
   const salaryPlan = { category: 'Salary', entry_type: 'income', planned: '600.10' };
@@ -1879,9 +1881,15 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(planPath, 'PUT', { ...salaryPlan, category: ' salary ', planned: '600.20' })).status, 204);
   assert.equal((await call(planPath, 'PUT', { ...salaryPlan, planned: '950.00' }, other)).status, 204);
   assert.equal((await call(planPath, 'PUT', { entry_type: 'expense', category: 'Offering', planned: '0' })).status, 204);
-  const novemberPlan = await (await call(planPath)).json();
+  const planResponse = await call(planPath);
+  assert.equal(planResponse.status, 200);
+  const novemberPlan = await planResponse.json();
+  const salaryActual = {
+    actual: '500.00', manual_actual: null,
+    records: [{ id: legacy, date: '2026-11-01', currency: 'USD', amount: '500.00', description: null, source: 'Recorded transaction' }],
+  };
   assert.deepEqual(novemberPlan.filter(row => row.category_key === 'salary' && row.entry_type === 'income'), [
-    { period_start: '2026-11-01', entry_type: 'income', category_key: 'salary', category: 'Salary', planned: '600.20', actual: '500.00' },
+    { period_start: '2026-11-01', entry_type: 'income', category_key: 'salary', category: 'Salary', planned: '600.20', ...salaryActual },
   ]);
   assert.equal(novemberPlan.find(row => row.category_key === 'offering').planned, '0.00');
   const ghsPlan = await (await call(planner('2026-11-01', 'monthly', 'GHS'))).json();
@@ -1896,7 +1904,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const week = await (await call(planner('2026-10-26', 'weekly'))).json();
   assert.deepEqual(week.find(row => row.category_key === 'salary' && row.entry_type === 'income'), {
     period_start: '2026-10-26', entry_type: 'income', category_key: 'salary', category: 'Salary',
-    planned: '777.00', actual: '500.00',
+    planned: '777.00', ...salaryActual,
   });
   const weekAfter = await (await call(planner('2026-11-02', 'weekly'))).json();
   assert.ok(weekAfter.every(row => row.planned === null));
