@@ -179,6 +179,7 @@ try {
 
     await page.setViewportSize({ width: 1280, height: 844 });
     await open('finance?view=transactions');
+    await page.getByRole('heading', { name: 'Finance', exact: true }).waitFor();
     assert.equal(await finance.getByRole('button').count(), 14);
     console.log('Workspaces verified: mobile first-screen actions, Finance filters and Back, budget year isolation, quick-add, and record links.');
   } finally {

@@ -1166,6 +1166,56 @@ post-deployment check flags the deployment; it does not roll it back.
    document names, or personal content into alert payloads. Hosted alert rules
    and backlog dashboards are operator tasks, not installed by CI.
 
+The [disposable release check](.github/scripts/test-release-candidate.sh) also
+rehearses a failed migration and verifies that neither its schema change nor its
+ledger entry remains. It takes a PostgreSQL snapshot, makes a later edit, and
+restores to a second database on a private Unix socket. The signed-in browser
+smoke opens the restored text document and verifies its pre-edit content. The
+check records the snapshot time and elapsed restore-through-smoke time. It
+does not use production credentials or validate hosted backups, uploaded blobs,
+or mixed-version application rollback.
+
+In the December 22, 2026 local rehearsal, all 72 migrations were verified;
+restoring the synthetic PostgreSQL snapshot and running the signed-in smoke
+took 2.2 seconds. That is not a hosted recovery-time measurement.
+
+For the Financial Review savings release (`f08d3c0` → `95f4618`), promote
+the compatible backend (at least `0efec40`) and verify its hosted smoke before
+promoting the new frontend. A local mixed-version drill showed that the previous
+backend can read but rejects saves of reports containing savings allocations.
+If the UI must be reverted, roll back **only the frontend** and keep the
+compatible backend so existing reports stay editable. If the backend must also
+be rolled back, treat edits to those reports as unavailable until a compatible
+backend is restored. Do not remove the allocations or reverse migrations to
+make the old validator accept them.
+
+#### Temporary Azure recovery staging
+
+The [staging Bicep template](infra/main.bicep) is for a **new, disposable**
+`lifeos-recovery-staging-rg` in Central US. Never target the production group
+or reuse production secrets, accounts, or deploy workflows. Review an Azure
+what-if before deployment and assign an owner to remove the staging group
+after the drill; the expiry tag does not stop billing or delete anything.
+
+- Use the approved public tester IP to reach both apps and their publishing
+  endpoints. Publish with Microsoft Entra authentication from that network,
+  not from an unlisted hosted runner. PostgreSQL has no public ingress.
+- From inside the staging network, bootstrap `lifeos_app` using a staging
+  administrator. Give the app role migration privileges on the staging
+  database only. Verify certificate-validated TLS and apply and check the
+  migrations before running the browser smoke. Do not configure the app
+  with the administrator credential.
+- For compatibility with both rehearsal builds, their short-lived file
+  links are signed with a dedicated staging storage key. Blob containers
+  are private; the storage firewall allows only the staging app subnet and
+  tester IP. Restore into the separate private PostgreSQL server and restore
+  container, then use an isolated app configuration to open the recovered
+  file as a synthetic user. Verify its bytes and record the recovery point.
+- App Service and storage are single-region, and the Basic app plan has one
+  worker. This is not a production availability design. The template's
+  email alert covers backend HTTP 5xx only; test both alert and resolution
+  delivery. Backlog, route latency and email failures are separate checks.
+
 ### Manual Setup
 
 For detailed manual setup instructions, see `azure/README.md`.

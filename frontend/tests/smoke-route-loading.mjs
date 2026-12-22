@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+try {
+  const browser = await chromium.launch();
+  try {
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const samples = { cold: [], warm: [] };
+    for (let i = 0; i < 5; i++) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(5000);
+      await page.addInitScript(() => {
+        localStorage.setItem('lifeos-auth', JSON.stringify({
+          state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', email: 'fixture@example.test' },
+            lastActivityAt: Date.now() },
+          version: 0,
+        }));
+      });
+      await page.route('**/api/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        return route.fulfill({ json: path === '/api/profiles' ? {}
+          : path === '/api/net-worth/live' ? { currencies: [] }
+          : path === '/api/transactions' ? { rows: [], total: 0, categories: [] } : [] });
+      });
+      for (const [phase, navigate] of [['cold', () => page.goto(`${origin}/dashboard`)],
+        ['warm', () => page.reload()]]) {
+        await navigate();
+        await page.getByRole('heading', { name: 'Today', exact: true }).waitFor();
+        samples[phase].push(await page.evaluate(() => {
+          const assets = performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.startsWith('/assets/'));
+          return {
+            todayMs: Math.round(performance.now()),
+            assetBytes: assets.reduce((total, entry) => total + entry.encodedBodySize, 0),
+            transferredBytes: assets.reduce((total, entry) => total + entry.transferSize, 0),
+            workspaceLoaded: assets.some(entry => /\/(Financial|Documents)-.*\.js$/.test(entry.name)),
+          };
+        }));
+      }
+      if (i === 0) {
+        await page.getByRole('button', { name: 'Sections' }).click();
+        await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Documents' }).filter({ visible: true }).click();
+        await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();
+        await page.goBack();
+        await page.getByRole('heading', { name: 'Today', exact: true }).waitFor();
+      } else if (i === 1) {
+        const documentChunk = /\/assets\/Documents-.*\.js$/;
+        await page.route(documentChunk, route => route.abort());
+        await page.goto(`${origin}/dashboard/documents`);
+        await page.getByRole('alert').filter({ hasText: 'This section couldn’t load.' }).waitFor();
+        await page.getByRole('button', { name: 'Sections' }).waitFor();
+        await page.unroute(documentChunk);
+        await page.getByRole('button', { name: 'Retry' }).click();
+        await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();
+      }
+      await page.close();
+    }
+
+    const median = (rows, key) => rows.map(row => row[key]).sort((a, b) => a - b)[Math.floor(rows.length / 2)];
+    for (const [phase, rows] of Object.entries(samples)) {
+      console.log(`${phase}: median Today ${median(rows, 'todayMs')} ms; asset bodies ${median(rows, 'assetBytes')} bytes; transferred ${median(rows, 'transferredBytes')} bytes`);
+    }
+    assert.ok(samples.cold.every(row => row.assetBytes < 190_000 && !row.workspaceLoaded),
+      'Dashboard must not download Finance or Documents or exceed 190 KB of encoded initial asset bodies');
+  } finally {
+    await browser.close();
+  }
+} finally {
+  await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
+}

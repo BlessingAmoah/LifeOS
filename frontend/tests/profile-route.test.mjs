@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { createServer } from 'vite';
 import React from 'react';
-import { renderToString } from 'react-dom/server';
+import { renderToPipeableStream, renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, createMemoryRouter } from 'react-router-dom';
 
@@ -205,15 +207,19 @@ test('the navbar profile destination renders the profile without ending the sess
     globalThis.window = previousWindow;
     globalThis.document = previousDocument;
   });
-  const renderApp = path => renderToString(wrap(React.createElement(App, {
-    router: createMemoryRouter(appRoutes, { initialEntries: [path] }),
-  })));
-  const html = renderApp(destination);
+  const renderApp = path => new Promise((resolve, reject) => {
+    const stream = new PassThrough();
+    const { pipe } = renderToPipeableStream(wrap(React.createElement(App, {
+      router: createMemoryRouter(appRoutes, { initialEntries: [path] }),
+    })), { onAllReady: () => pipe(stream), onError: reject });
+    text(stream).then(resolve, reject);
+  });
+  const html = await renderApp(destination);
   assert.match(html, /Account Info/);
   assert.match(html, /aria-label="Profile settings"/);
   assert.match(html, /Personal details.*Security.*Privacy &amp; data/);
   assert.match(html, /Test User/);
-  assert.match(renderApp(`${destination}?view=privacy`), /Download my data.*Not a full LifeOS backup/);
+  assert.match(await renderApp(`${destination}?view=privacy`), /Download my data.*Not a full LifeOS backup/);
   assert.equal(useAuthStore.getState().isAuthenticated, true);
   assert.equal(useAuthStore.getState().token, 'test-token');
   for (const [path, pillar, heading] of [
@@ -225,7 +231,7 @@ test('the navbar profile destination renders the profile without ending the sess
       updated_at: '2026-01-01T10:00:00Z',
     });
     globalThis.window.location.pathname = path;
-    const page = renderApp(path);
+    const page = await renderApp(path);
     assert.ok(page.includes(heading), `${path} must render the intended page`);
     assert.match(page, /Saved reflection/);
     assert.equal((page.match(/<textarea\b/g) ?? []).length, 1, `${path} should show only the selected editor`);

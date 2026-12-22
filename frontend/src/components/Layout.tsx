@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { HistoryYearContext } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
@@ -149,7 +149,9 @@ const Layout = () => {
                 }}>Previous year ({selectedYear - 1})</button>}
               <small id="history-year-scope">{year !== null ? `Showing ${year} history. ` : ''}Live records and reminders stay current.</small>
             </section>
-            <Outlet />
+            <Suspense fallback={<p role="status">Loading section…</p>}>
+              <Outlet />
+            </Suspense>
           </HistoryYearContext.Provider>
         </main>
       </div>

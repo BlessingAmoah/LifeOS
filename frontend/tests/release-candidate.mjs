@@ -1,23 +1,31 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 
-const socket = process.argv[2];
+const [socket, pgbin] = process.argv.slice(2);
 assert.ok(socket && resolve(socket) === socket && /\/lifeos-pg\.[a-zA-Z0-9]+$/.test(socket),
   'Run only against the disposable socket created by test-release-candidate.sh.');
+assert.ok(pgbin && resolve(pgbin) === pgbin, 'Supply the local PostgreSQL binary directory.');
 const backend = fileURLToPath(new URL('../../backend/', import.meta.url));
 const requireBackend = createRequire(new URL('../../backend/package.json', import.meta.url));
 const { Client } = requireBackend('pg');
 const { hashPassword } = requireBackend('./dist/utils/password');
 const fixture = { email: 'release-fixture@example.test', password: 'Local-fixture-password-42', account: 'Release fixture checking' };
-const database = 'lifeos_candidate';
-const db = new Client({ host: socket, database, port: 55434 });
+const sourceDatabase = 'lifeos_candidate';
+const restoredDatabase = 'lifeos_candidate_restored';
+const documentName = 'Release rehearsal note';
+const documentContent = 'Text saved before the recovery point.';
+const pgFlags = ['-h', socket, '-p', '55434'];
+const dumpFile = join(socket, 'candidate.dump');
+const runPostgres = (tool, args) => execFileSync(join(pgbin, tool), [...pgFlags, ...args], { stdio: 'inherit' });
+const db = new Client({ host: socket, database: sourceDatabase, port: 55434 });
+let recoveryPoint;
 await db.connect();
 try {
   const { rows: [user] } = await db.query(
@@ -26,15 +34,29 @@ try {
   );
   await db.query("INSERT INTO financial_accounts (user_id, name, account_type, currency) VALUES ($1, $2, 'checking', 'USD')",
     [user.id, fixture.account]);
+  const { rows: [document] } = await db.query(
+    `INSERT INTO documents (user_id, file_name, blob_url, document_type, content, content_format)
+      VALUES ($1, $2, 'text://release-rehearsal', 'text', $3, 'plain') RETURNING id`,
+    [user.id, documentName, documentContent],
+  );
+  recoveryPoint = new Date();
+  runPostgres('pg_dump', ['--format=custom', '--file', dumpFile, '--dbname', sourceDatabase]);
+  await db.query('UPDATE documents SET content = $1 WHERE id = $2', ['Change written after the recovery point.', document.id]);
 } finally {
   await db.end();
 }
 
+const recoveryStarted = performance.now();
+runPostgres('createdb', [restoredDatabase]);
+runPostgres('pg_restore', ['--single-transaction', '--no-owner', '--no-acl', '--dbname', restoredDatabase, dumpFile]);
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'production',
   HOST: '127.0.0.1', PORT: '0',
-  DATABASE_URL: `postgresql://${encodeURIComponent(userInfo().username)}@localhost/${database}?host=${encodeURIComponent(socket)}&port=55434&sslmode=disable`,
+  DATABASE_URL: `postgresql://${encodeURIComponent(userInfo().username)}@localhost/${restoredDatabase}?host=${encodeURIComponent(socket)}&port=55434&sslmode=disable`,
   JWT_SECRET: 'disposable-release-candidate-secret',
   AZURE_STORAGE_CONNECTION_STRING: 'DefaultEndpointsProtocol=http;AccountName=teststorage;AccountKey=dGVzdA==;BlobEndpoint=http://127.0.0.1:1/teststorage' };
+execFileSync(process.execPath, ['scripts/migrate.js', '--check'], {
+  cwd: fileURLToPath(new URL('../../database/', import.meta.url)), env, stdio: 'inherit',
+});
 const api = spawn(process.execPath, ['dist/server.js'], { cwd: backend, env, stdio: ['ignore', 'pipe', 'inherit'] });
 const exit = once(api, 'exit');
 const output = createInterface({ input: api.stdout });
@@ -60,9 +82,11 @@ try {
   const smoke = spawn(process.execPath, [fileURLToPath(new URL('./smoke-signed-in.mjs', import.meta.url))], {
     stdio: 'inherit',
     env: { ...process.env, LIFEOS_STAGING_URL: `http://127.0.0.1:${browserServer.httpServer.address().port}`,
-      LIFEOS_SMOKE_EMAIL: fixture.email, LIFEOS_SMOKE_PASSWORD: fixture.password, LIFEOS_SMOKE_ACCOUNT: `${fixture.account} (USD)` },
+      LIFEOS_SMOKE_EMAIL: fixture.email, LIFEOS_SMOKE_PASSWORD: fixture.password, LIFEOS_SMOKE_ACCOUNT: `${fixture.account} (USD)`,
+      LIFEOS_SMOKE_RESTORED_DOCUMENT: documentName, LIFEOS_SMOKE_RESTORED_CONTENT: documentContent },
   });
   assert.deepEqual(await once(smoke, 'exit'), [0, null], 'Signed-in release candidate smoke failed');
+  console.log(`Disposable database recovery verified: point=${recoveryPoint.toISOString()}, restore plus signed-in checks=${Math.round(performance.now() - recoveryStarted)}ms.`);
 } finally {
   try {
     if (browserServer) await new Promise((resolve, reject) =>

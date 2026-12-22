@@ -3,12 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const { LIFEOS_STAGING_URL, LIFEOS_SMOKE_EMAIL, LIFEOS_SMOKE_PASSWORD, LIFEOS_SMOKE_ACCOUNT } = process.env;
+const { LIFEOS_STAGING_URL, LIFEOS_SMOKE_EMAIL, LIFEOS_SMOKE_PASSWORD, LIFEOS_SMOKE_ACCOUNT,
+  LIFEOS_SMOKE_RESTORED_DOCUMENT, LIFEOS_SMOKE_RESTORED_CONTENT } = process.env;
 assert.ok(LIFEOS_STAGING_URL && LIFEOS_SMOKE_EMAIL && LIFEOS_SMOKE_PASSWORD && LIFEOS_SMOKE_ACCOUNT,
   'Configure the staging URL, dedicated test credentials, and seeded statement account before running.');
 const origin = new URL(LIFEOS_STAGING_URL);
 assert.ok(origin.protocol === 'https:' || (origin.protocol === 'http:' && origin.hostname === '127.0.0.1'),
   'Use an HTTPS staging URL (or a local fixture on 127.0.0.1).');
+if (LIFEOS_SMOKE_RESTORED_DOCUMENT || LIFEOS_SMOKE_RESTORED_CONTENT) {
+  assert.ok(origin.hostname === '127.0.0.1' && LIFEOS_SMOKE_RESTORED_DOCUMENT && LIFEOS_SMOKE_RESTORED_CONTENT,
+    'Use the restored document fixture only with the disposable local candidate.');
+}
 
 const browser = await chromium.launch();
 try {
@@ -22,6 +27,13 @@ try {
   await page.getByLabel('Password', { exact: true }).fill(LIFEOS_SMOKE_PASSWORD);
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/dashboard');
+
+  if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
+    await open('/dashboard/documents');
+    await page.getByRole('button', { name: LIFEOS_SMOKE_RESTORED_DOCUMENT, exact: true }).click();
+    await page.getByText(LIFEOS_SMOKE_RESTORED_CONTENT, { exact: true }).waitFor();
+    console.log('Restored text document matches its backup, not the later edit.');
+  }
 
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const pastPlan = `/dashboard/tasks?view=daily&date=${yesterday}`;
