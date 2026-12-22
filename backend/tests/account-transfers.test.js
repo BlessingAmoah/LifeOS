@@ -67,6 +67,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('015_add_financial_module.sql');
   await migrate('017_add_investments_networth.sql');
   await migrate('018_add_financial_enhancements.sql');
+  await migrate('020_add_career_enhancements.sql');
+  await migrate('070_add_planner_tasks.sql');
   await migrate('024_add_immigration_module.sql');
   await migrate('032_add_financial_accounts.sql');
   await migrate('033_add_insurance_policies.sql');
@@ -98,6 +100,58 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     headers: { Authorization: `Bearer ${generateToken({ userId: owner })}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
   });
+  await t.test('planner tasks stay in their selected period and can be reopened', async () => {
+    const planner = '/planner-tasks';
+    const getTasks = async (period, date, owner = user) => {
+      const response = await call(`${planner}?period=${period}&date=${date}`, 'GET', null, owner);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    for (const [period, date, samePeriod, nextPeriod] of [
+      ['daily', '2026-12-31', '2026-12-31', '2027-01-01'],
+      ['weekly', '2026-12-31', '2027-01-03', '2027-01-04'],
+      ['monthly', '2026-12-16', '2026-12-31', '2027-01-01'],
+      ['quarterly', '2026-11-16', '2026-12-31', '2027-01-01'],
+      ['yearly', '2026-01-01', '2026-12-31', '2027-01-01'],
+    ]) {
+      const created = await call(planner, 'POST', { period, date, title: `${period} task`, notes: '' });
+      assert.equal(created.status, 201);
+      assert.deepEqual((await getTasks(period, samePeriod)).map(task => task.title), [`${period} task`]);
+      assert.deepEqual(await getTasks(period, nextPeriod), []);
+    }
+    assert.equal((await call(planner, 'POST', { period: 'daily', date: '2026-02-30', title: 'Invalid', notes: '' })).status, 400);
+    assert.equal((await call(planner, 'POST', { period: 'resolution', date: '2026-12-31', title: 'Read more', notes: 'Long-term' })).status, 201);
+    const [resolution] = await getTasks('resolution', '2027-06-01');
+    assert.deepEqual([resolution.title, resolution.notes, resolution.completed_at], ['Read more', 'Long-term', null]);
+    const completion = `${planner}/${resolution.id}/completion`;
+    assert.deepEqual(await getTasks('resolution', '2027-06-01', other), []);
+    assert.equal((await call(completion, 'PATCH', { completed: true }, other)).status, 404);
+    assert.equal((await call(completion, 'PATCH', { completed: true })).status, 204);
+    assert.ok((await getTasks('resolution', '2027-06-01'))[0].completed_at);
+    assert.equal((await call(completion, 'PATCH', { completed: false })).status, 204);
+    assert.equal((await getTasks('resolution', '2027-06-01'))[0].completed_at, null);
+  });
+  await pg.query(`INSERT INTO applications (user_id, company, role, application_date) VALUES
+    ($1, 'Outside range', 'Tester', '2027-01-01'), ($1, 'Last day', 'Tester', '2026-12-31'),
+    ($1, 'First day', 'Tester', '2026-01-01'), ($2, 'Other user', 'Tester', '2026-12-31')`, [user, other]);
+  const applicationRange = '/applications?start_date=2026-01-01&end_date=2026-12-31&limit=1';
+  assert.deepEqual((await (await call(applicationRange)).json()).map(row => row.company), ['Last day']);
+  assert.deepEqual((await (await call(`${applicationRange}&offset=1`)).json()).map(row => row.company), ['First day']);
+  assert.deepEqual(await (await call(`${applicationRange}&offset=2`)).json(), []);
+  const { rows: historyTransactions } = await pg.query(
+    `INSERT INTO transactions (user_id, type, amount, category, account, transaction_date) VALUES
+      ($1, 'expense', 1, 'Test', 'checking', '2031-12-31'),
+      ($1, 'expense', 2, 'Test', 'checking', '2032-01-01'),
+      ($1, 'expense', 3, 'Test', 'checking', '2032-12-31'),
+      ($1, 'expense', 4, 'Test', 'checking', '2033-01-01') RETURNING id`, [user]
+  );
+  const transactionRange = 'start_date=2032-01-01&end_date=2032-12-31&limit=1';
+  const historyPage = await (await call(`/transactions?${transactionRange}&view=page`)).json();
+  assert.equal(historyPage.total, 2);
+  assert.deepEqual(historyPage.rows.map(row => row.transaction_date), ['2032-12-31']);
+  const historyExport = await (await call(`/transactions?${transactionRange}&view=export`)).json();
+  assert.deepEqual(historyExport.map(row => row.transaction_date), ['2032-12-31', '2032-01-01']);
+  await pg.query('DELETE FROM transactions WHERE id = ANY($1::uuid[])', [historyTransactions.map(row => row.id)]);
   const previewPath = `http://127.0.0.1:${server.address().port}/api/transactions-import/account-preview`;
   const preview = (accountId, csv, mapping, owner = user, fuzzy = false) => {
     const form = new FormData();
@@ -1184,6 +1238,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await (await call(historyPath)).json()).length, 1);
     assert.equal((await (await call(`${historyPath}?year=2026`)).json()).length, 1);
     assert.deepEqual(await (await call(`${historyPath}?year=2025`)).json(), []);
+    assert.deepEqual(await (await call(`${historyPath}/years`)).json(), [2026]);
+    assert.deepEqual(await (await call(`${historyPath}/years`, 'GET', null, other)).json(), []);
     assert.equal((await call(`${historyPath}?year=invalid`)).status, 400);
     assert.deepEqual(await (await call(historyPath, 'GET', null, other)).json(), []);
     const matchPath = `${historyPath}/${paystubId}/deposits`;
@@ -1196,6 +1252,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(matchPath, 'GET', null, other)).status, 404);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: wrongOwner })).status, 400);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: salaryId })).status, 204);
+    assert.equal((await (await call(`${historyPath}?year=2026`)).json())[0].linked_deposits, 1);
     await pg.query(`UPDATE paystub_imports SET summary = summary - 'ytd' WHERE id = $1`, [paystubId]);
     const backfilled = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(backfilled.status, 201);
@@ -1208,6 +1265,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: null })).status, 204);
     assert.equal((await (await call(matchPath)).json())[0].linked_id, null);
+    assert.equal((await (await call(`${historyPath}?year=2026`)).json())[0].linked_deposits, 0);
     assert.equal(Number(await ledgerSize()), Number(before) + 1);
     await pg.query('DELETE FROM transactions WHERE id = ANY($1::uuid[])', [[salaryId, wrongOwner]]);
     await pg.query(`DELETE FROM financial_accounts WHERE id=ANY($1::uuid[]) OR (user_id=$2 AND name='Other shared suffix')`,
@@ -1339,6 +1397,9 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const explicitDashboard = await (await call('/financial-dashboard?month=11&year=2026', 'GET', null, other)).json();
   assert.equal(explicitDashboard.period.start_date, '2026-11-01');
   assert.deepEqual(explicitDashboard.by_currency, []);
+  const scopedDashboard = await (await call('/financial-dashboard?latest_if_empty=true&year=2025', 'GET', null, other)).json();
+  assert.match(scopedDashboard.period.start_date, /^2025-/);
+  assert.deepEqual(scopedDashboard.recent_transactions, []);
   await pg.query(`INSERT INTO transactions (user_id, type, amount, category, transaction_date, financial_account_id, currency)
     VALUES ($1, 'income', 5, 'Interest', '2026-11-28', $2, 'USD')`, [other, otherSavings]);
   const activeDashboard = await (await call('/financial-dashboard?latest_if_empty=true', 'GET', null, other)).json();
@@ -1813,11 +1874,29 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(`${draftPath}/archive`, 'PATCH', { archived: false })).status, 200);
   assert.equal((await call(`${draftPath}/link`, 'POST', { transaction_id: otherExpense })).status, 409);
   assert.equal((await call(`${draftPath}/link`, 'POST', { transaction_id: matchingExpense })).status, 204);
-  const archivedLinked = await (await call(`${draftPath}/archive`, 'PATCH', { archived: true })).json();
+  assert.equal((await call(receipts, 'POST', { text: 'Merchant: Batch archive sample' })).status, 201);
+  assert.equal((await call(receipts, 'POST', { text: 'Merchant: Other owner receipt' }, other)).status, 201);
+  const batchDraft = (await (await call(receipts)).json()).find(row => row.merchant === 'Batch archive sample');
+  const otherDraft = (await (await call(receipts, 'GET', null, other)).json()).find(row => row.merchant === 'Other owner receipt');
+  const bulkPath = `${receipts}/archive`;
+  assert.equal((await call(bulkPath, 'PATCH', { ids: [draft.id, 'invalid'] })).status, 400);
+  assert.equal((await (await call(receipts)).json()).find(row => row.id === draft.id).archived_at, null);
+  const bulkResponse = await call(bulkPath, 'PATCH', { ids: [draft.id, batchDraft.id, draft.id, otherDraft.id] });
+  assert.equal(bulkResponse.status, 200);
+  const archivedBatch = await bulkResponse.json();
+  assert.equal(archivedBatch.skipped, 1);
+  assert.deepEqual(new Set(archivedBatch.archived.map(row => row.id)), new Set([draft.id, batchDraft.id]));
+  assert.ok(archivedBatch.archived.every(row => row.archived_at));
+  assert.equal((await (await call(receipts, 'GET', null, other)).json()).find(row => row.id === otherDraft.id).archived_at, null);
+  assert.deepEqual(await (await call(bulkPath, 'PATCH', { ids: [batchDraft.id] })).json(), { archived: [], skipped: 1 });
+  const archivedLinked = archivedBatch.archived.find(row => row.id === draft.id);
   assert.ok(archivedLinked.archived_at);
   assert.equal(archivedLinked.transaction_id, matchingExpense);
   assert.deepEqual(await (await call(`${draftPath}/archive`, 'PATCH', { archived: false })).json(),
     { ...archivedLinked, archived_at: null });
+  assert.equal((await call(`${receipts}/${batchDraft.id}/archive`, 'PATCH', { archived: false })).status, 200);
+  assert.equal((await call(`${receipts}/${batchDraft.id}`, 'DELETE')).status, 204);
+  assert.equal((await call(`${receipts}/${otherDraft.id}`, 'DELETE', null, other)).status, 204);
   assert.equal((await call(draftPath, 'DELETE', null, other)).status, 404);
   assert.equal((await call(draftPath, 'DELETE')).status, 204);
   assert.deepEqual(await (await call(receipts)).json(), []);

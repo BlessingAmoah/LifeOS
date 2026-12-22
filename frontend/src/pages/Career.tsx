@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { useUrlView } from '../hooks/useUrlView';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { fetchHistory } from '../utils/history';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
@@ -27,6 +30,7 @@ const employmentGroups = [
   ] },
 ] as const;
 type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
+const employmentViews = employmentGroups.flatMap<{ id: EmploymentView }>(group => group.items);
 
 interface CareerGoalForm {
   title: string;
@@ -255,7 +259,8 @@ interface Application {
 }
 
 const Career = () => {
-  const [viewMode, setViewMode] = useState<EmploymentView>('dashboard');
+  const year = useHistoryYear()?.year ?? null;
+  const [viewMode, setViewMode] = useUrlView(employmentViews, 'dashboard');
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [showRoleForm, setShowRoleForm] = useState(false);
@@ -301,26 +306,26 @@ const Career = () => {
   });
 
   const { data: feedbackNotes, isLoading: feedbackLoading, error: feedbackError } = useQuery<FeedbackNote[]>({
-    queryKey: ['feedback-notes'],
-    queryFn: () => api.get('/feedback-notes').then(res => res.data),
+    queryKey: ['feedback-notes', year],
+    queryFn: ({ signal }) => fetchHistory<FeedbackNote>('/feedback-notes', year, signal),
     enabled: viewMode === 'feedback',
   });
 
   const { data: resumeVersions, isLoading: resumesLoading, error: resumesError } = useQuery<ResumeVersion[]>({
-    queryKey: ['resume-versions'],
-    queryFn: () => api.get('/resume-versions').then(res => res.data),
+    queryKey: ['resume-versions', year],
+    queryFn: ({ signal }) => fetchHistory<ResumeVersion>('/resume-versions', year, signal),
     enabled: viewMode === 'resumes',
   });
 
   const { data: interviews, isLoading: interviewsLoading, error: interviewsError } = useQuery<InterviewPrep[]>({
-    queryKey: ['interview-prep'],
-    queryFn: () => api.get('/interview-prep').then(res => res.data),
-    enabled: viewMode === 'interviews',
+    queryKey: ['interview-prep', year],
+    queryFn: ({ signal }) => fetchHistory<InterviewPrep>('/interview-prep', year, signal),
+    enabled: viewMode === 'interviews' || viewMode === 'dashboard',
   });
 
   const { data: milestones, isLoading: milestonesLoading, error: milestonesError } = useQuery<CareerMilestone[]>({
-    queryKey: ['career-milestones'],
-    queryFn: () => api.get('/career-milestones').then(res => res.data),
+    queryKey: ['career-milestones', year],
+    queryFn: ({ signal }) => fetchHistory<CareerMilestone>('/career-milestones', year, signal),
     enabled: viewMode === 'milestones' || viewMode === 'dashboard',
   });
 
@@ -331,14 +336,14 @@ const Career = () => {
   });
 
   const { data: impactNotes, isLoading: impactLoading, error: impactError } = useQuery<ImpactNote[]>({
-    queryKey: ['impact-notes'],
-    queryFn: () => api.get('/impact-notes').then(res => res.data),
+    queryKey: ['impact-notes', year],
+    queryFn: ({ signal }) => fetchHistory<ImpactNote>('/impact-notes', year, signal),
     enabled: viewMode === 'impact' || viewMode === 'dashboard',
   });
 
   const { data: applications, isLoading: applicationsLoading, error: applicationsError } = useQuery<Application[]>({
-    queryKey: ['applications'],
-    queryFn: () => api.get('/applications').then(res => res.data),
+    queryKey: year === null ? ['applications'] : ['applications', year],
+    queryFn: ({ signal }) => fetchHistory<Application>('/applications', year, signal),
     enabled: viewMode === 'applications' || viewMode === 'dashboard',
   });
 

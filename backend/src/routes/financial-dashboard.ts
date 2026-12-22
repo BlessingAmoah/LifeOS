@@ -12,7 +12,7 @@ router.get(
   authenticate,
   [
     query('month').optional().isInt({ min: 1, max: 12 }),
-    query('year').optional().isInt({ min: 2000, max: 2100 }),
+    query('year').optional().isInt({ min: 1900, max: 9998 }),
     query('latest_if_empty').optional().isIn(['true']),
   ],
   async (req: AuthRequest, res) => {
@@ -24,17 +24,19 @@ router.get(
 
       const { month, year } = req.query;
       const now = new Date();
-      let targetMonth = month ? Number(month) : now.getUTCMonth() + 1;
       let targetYear = year ? Number(year) : now.getUTCFullYear();
+      const currentYear = now.getUTCFullYear();
+      let targetMonth = month ? Number(month) : targetYear < currentYear ? 12 : targetYear > currentYear ? 1 : now.getUTCMonth() + 1;
       const today = now.toISOString().slice(0, 10);
-      if (req.query.latest_if_empty === 'true' && month === undefined && year === undefined) {
+      if (req.query.latest_if_empty === 'true' && month === undefined) {
         const monthEnd = new Date(Date.UTC(targetYear, targetMonth, 0)).toISOString().slice(0, 10);
         const { rows: [latest] } = await pool.query<{ month: number | null; year: number | null }>(`
           SELECT EXTRACT(MONTH FROM MAX(transaction_date))::int AS month,
             EXTRACT(YEAR FROM MAX(transaction_date))::int AS year
           FROM transactions
-          WHERE user_id = $1 AND type IN ('income', 'expense') AND transaction_date <= $2::date`,
-        [req.userId, monthEnd]);
+          WHERE user_id = $1 AND type IN ('income', 'expense') AND transaction_date <= $2::date
+            AND ($3::date IS NULL OR transaction_date >= $3::date)`,
+        [req.userId, monthEnd, year ? `${targetYear}-01-01` : null]);
         if (latest?.month && latest.year) {
           targetMonth = latest.month;
           targetYear = latest.year;
@@ -92,10 +94,11 @@ router.get(
       // Get recent transactions (last 10)
       const recentTransactionsResult = await pool.query(
         `SELECT transactions.*, TO_CHAR(transaction_date, 'YYYY-MM-DD') AS transaction_date FROM transactions
-         WHERE user_id = $1 
+         WHERE user_id = $1
+           AND ($2::date IS NULL OR transactions.transaction_date BETWEEN $2::date AND $3::date)
          ORDER BY transactions.transaction_date DESC, created_at DESC
          LIMIT 10`,
-        [req.userId]
+        [req.userId, year ? `${targetYear}-01-01` : null, year ? `${targetYear}-12-31` : null]
       );
 
       // Get latest financial reflection (if exists - can be from reviews table with category 'financial')
@@ -139,8 +142,8 @@ router.get(
   '/cash-flow',
   authenticate,
   [
-    query('start_date').optional().isISO8601().toDate(),
-    query('end_date').optional().isISO8601().toDate(),
+    query('start_date').optional().isISO8601({ strict: true }),
+    query('end_date').optional().isISO8601({ strict: true }),
   ],
   async (req: AuthRequest, res) => {
     try {

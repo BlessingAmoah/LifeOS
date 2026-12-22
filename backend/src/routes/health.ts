@@ -10,6 +10,8 @@ router.get(
   '/',
   authenticate,
   [
+    query('start_date').optional().isISO8601({ strict: true }),
+    query('end_date').optional().isISO8601({ strict: true }),
     query('limit').optional().isInt({ min: 1, max: 100 }),
     query('offset').optional().isInt({ min: 0 }),
   ],
@@ -20,14 +22,16 @@ router.get(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { limit = 50, offset = 0 } = req.query;
+      const { limit = 50, offset = 0, start_date, end_date } = req.query;
 
       const result = await pool.query(
         `SELECT * FROM health_logs 
-         WHERE user_id = $1 
-         ORDER BY logged_on DESC 
+         WHERE user_id = $1
+           AND ($4::date IS NULL OR logged_on >= $4::date)
+           AND ($5::date IS NULL OR logged_on <= $5::date)
+         ORDER BY logged_on DESC, id DESC
          LIMIT $2 OFFSET $3`,
-        [req.userId, limit, offset]
+        [req.userId, limit, offset, start_date ?? null, end_date ?? null]
       );
 
       res.json(result.rows);

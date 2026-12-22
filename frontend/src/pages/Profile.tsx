@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useUrlView } from '../hooks/useUrlView';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
@@ -59,6 +60,7 @@ const settings = [
   { label: 'Privacy & data', items: [{ id: 'privacy', label: 'Data Export' }] },
 ] as const;
 type ProfileView = typeof settings[number]['items'][number]['id'];
+const profileViews = settings.flatMap<{ id: ProfileView }>(group => group.items);
 
 const Profile = () => {
   const queryClient = useQueryClient();
@@ -68,7 +70,7 @@ const Profile = () => {
   const [newEmail, setNewEmail] = useState('');
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [verificationType, setVerificationType] = useState<'password' | 'email'>('password');
-  const [activeTab, setActiveTab] = useState<ProfileView>('account');
+  const [activeTab, setActiveTab] = useUrlView(profileViews, 'account');
 
   const { data: profile, isLoading, error, refetch } = useQuery<ProfileData>({
     queryKey: ['profile'],

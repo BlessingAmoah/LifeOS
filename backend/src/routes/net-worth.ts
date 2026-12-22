@@ -12,8 +12,8 @@ router.get(
   '/',
   authenticate,
   [
-    query('start_date').optional().isISO8601().toDate(),
-    query('end_date').optional().isISO8601().toDate(),
+    query('start_date').optional().isISO8601({ strict: true }),
+    query('end_date').optional().isISO8601({ strict: true }),
     query('limit').optional().isInt({ min: 1, max: 1000 }),
     query('offset').optional().isInt({ min: 0 }),
   ],
@@ -42,7 +42,7 @@ router.get(
         paramIndex++;
       }
 
-      query += ` ORDER BY snapshot_date DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      query += ` ORDER BY snapshot_date DESC, id DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
       params.push(limit, offset);
 
       const result = await pool.query(query, params);

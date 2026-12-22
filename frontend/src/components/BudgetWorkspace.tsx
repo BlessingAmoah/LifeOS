@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from 'react';
+import { useUrlView } from '../hooks/useUrlView';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { historyDateRange } from '../utils/history';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
@@ -18,6 +21,7 @@ const groups = [
     { id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
 ] as const;
 type View = typeof groups[number]['items'][number]['id'];
+const budgetViews = groups.flatMap<{ id: View }>(group => group.items);
 type Destination = 'accounts' | 'transactions' | 'goals' | 'investments';
 type Filters = { start_date: string; end_date: string; currency: string };
 type SpendingGroup = 'needs' | 'wants';
@@ -239,8 +243,17 @@ function Portfolio({ ghana, today, openFinance }: { ghana: boolean; today: strin
 export default function BudgetWorkspace({ today, openFinance, children }: {
   today: string; openFinance: (view: Destination) => void; children: ReactNode;
 }) {
-  const [view, setView] = useState<View>('planner');
-  const [range, setRange] = useState<Filters>(() => ({ start_date: `${today.slice(0, 4)}-01-01`, end_date: today, currency: 'USD' }));
+  const [view, setView] = useUrlView(budgetViews, 'planner', 'budget');
+  const year = useHistoryYear()?.year ?? null;
+  const bounds = historyDateRange(year);
+  const [filters, setFilters] = useState<{ year: number | null; range: Filters }>();
+  const range = filters?.year === year ? filters.range : {
+    ...(bounds ?? { start_date: `${today.slice(0, 4)}-01-01`, end_date: today }),
+    currency: filters?.range.currency ?? 'USD',
+  };
+  const setRange = (next: Filters) => setFilters({ year, range: next });
+  const validRange = range.start_date && range.end_date && range.start_date <= range.end_date
+    && (!bounds || (range.start_date >= bounds.start_date && range.end_date <= bounds.end_date));
   const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
   return <section aria-label="Budget workspace">
@@ -258,13 +271,13 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
     </section>}
     {report && <div className="budget-planner budget-workspace-report">
       <div className="budget-planner-controls">
-        <label>From <input type="date" value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
-        <label>Through <input type="date" value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
+        <label>From <input type="date" min={bounds?.start_date} max={bounds?.end_date} value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
+        <label>Through <input type="date" min={bounds?.start_date} max={bounds?.end_date} value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
         <label>Report currency <select value={range.currency} onChange={e => setRange({ ...range, currency: e.target.value })}>
           {financialCurrencies.map(code => <option key={code}>{code}</option>)}
         </select></label>
       </div>
-      {range.start_date && range.end_date && range.start_date <= range.end_date
+      {validRange
         ? <BudgetActivity key={`${view}:${range.start_date}:${range.end_date}:${range.currency}`} view={view} filters={range} openFinance={openFinance} />
         : <p role="status">Choose a valid date range to view this report.</p>}
     </div>}

@@ -3,6 +3,7 @@ import api from '../services/api';
 import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import PaystubImport from './PaystubImport';
+import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
   type StatementReport, type StatementSource } from './StatementImportReport';
 
@@ -40,6 +41,8 @@ const emptyMapping = {
 };
 const sampleCsvHeaders = ['Date', 'Description', 'Sample Debit', 'Sample Credit'];
 const sampleMapping = { ...emptyMapping, date: '0', description: '1', debit: '2', credit: '3', mode: 'split', dateFormat: 'YYYY-MM-DD' };
+const needsReview = (row: Row) => row.similar || Boolean(row.warning || row.transferMatch) || row.issues.length > 0;
+const discardMessage = 'Discard this statement review? Your file selection, mapping, and edits will be lost. This does not undo previously imported batches.';
 
 function templateMapping(template: CsvTemplate) {
   const mapping = { ...emptyMapping };
@@ -71,10 +74,16 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const [confirming, setConfirming] = useState(false);
   const [report, setReport] = useState<StatementReport | null>(null);
   const [page, setPage] = useState(0);
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const mappingHeadingRef = useRef<HTMLHeadingElement>(null);
+  const hasDraft = Boolean(file && !report);
+  useDraftNavigationWarning(!paystubMode && busy
+    ? 'A statement request is still in progress. If you leave during an import, check Import history before trying again. Leave anyway?'
+    : !paystubMode && hasDraft ? discardMessage : null);
+  const confirmDiscard = (message = discardMessage) => !hasDraft || window.confirm(message);
   const step = report ? 'report' : confirming ? 'confirmation' : result ? 'preview' : header ? 'mapping' : 'setup';
   useEffect(() => {
     (step === 'mapping' ? mappingHeadingRef : stepHeadingRef).current?.focus();
@@ -82,7 +91,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const eligible = accounts.filter(account => !account.is_archived);
   const selected = eligible.some(account => account.id === accountId);
   const options = { headers: { 'Content-Type': 'multipart/form-data' } };
-  const rowCount = result?.total ?? 0;
+  const visibleRows = reviewOnly ? result?.rows.filter(needsReview) : result?.rows;
+  const rowCount = visibleRows?.length ?? 0;
+  const selectedWithWarnings = result?.rows.filter(row => picked.has(row.line) && needsReview(row)).length ?? 0;
   const start = page * pageSize;
   const isPdf = header?.format === 'pdf';
   const sourceHeading = isPdf ? 'PDF source' : 'CSV line';
@@ -97,6 +108,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     setCategoryEdits({});
     setConfirming(false);
     setPage(0);
+    setReviewOnly(false);
     setError('');
     setTemplateNotice('');
     setReplacingTemplate('');
@@ -110,6 +122,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     resetResult();
   };
   const changeMode = (useCombined: boolean) => {
+    if (header && !confirmDiscard('Change the destination account and clear this statement mapping?')) return;
     setCombined(useCombined);
     setCombinedHeader(null);
     setAccountId('');
@@ -286,14 +299,21 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     </div>
     {file && files.length > 1 && <div className="form-group">
       <label htmlFor="statement-queue">Statement to review ({fileIndex + 1} of {files.length})</label>
-      <select id="statement-queue" value={fileIndex} disabled={busy} onChange={event => selectFile(Number(event.target.value))}>
+      <select id="statement-queue" value={fileIndex} disabled={busy} onChange={event => {
+        const index = Number(event.target.value);
+        if (index !== fileIndex && confirmDiscard()) selectFile(index);
+      }}>
         {files.map((item, index) => <option key={index} value={index}>{item.name}</option>)}
       </select>
       <p>Each file needs its own review and confirmation.</p>
     </div>}
     <div hidden={result !== null}>
     <p>Use a statement of posted transactions. Previewing changes nothing. Importing adds only the rows you approve and does not change account balances.</p>
-    {!header && !combinedHeader && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setPaystubMode(true)}>Import paystub</button>}
+    {!header && !combinedHeader && <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+      if (!confirmDiscard()) return;
+      setFiles([]);
+      setPaystubMode(true);
+    }}>Import paystub</button>}
     {!header && <p><a href={`${import.meta.env.BASE_URL}lifeos-sample-statement.csv`} download>Download sample CSV</a>
       {' to try the preview with fictional transactions. Cancel without importing to keep these examples out of your records.'}</p>}
     {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
@@ -304,6 +324,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         {!combined && <div className="form-group">
           <label htmlFor="statement-account">Destination account</label>
           <select id="statement-account" required value={accountId} onChange={event => {
+            if (!confirmDiscard()) return;
             setAccountId(event.target.value); reset();
           }}>
             <option value="">{loading ? 'Loading accounts…' : 'Select an account'}</option>
@@ -313,12 +334,22 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <div className="form-group">
           <label htmlFor="statement-file">Bank statement files</label>
           <input id="statement-file" type="file" accept=".csv,text/csv,.pdf,application/pdf" multiple required={!file} disabled={!selected && !combined}
-            onChange={event => { setFiles(Array.from(event.target.files ?? [])); selectFile(0); }} />
+            onChange={event => {
+              const next = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              if (!next.length || !confirmDiscard()) return;
+              setFiles(next);
+              selectFile(0);
+            }} />
+          {file && <p>Selected file: {file.name}</p>}
           <p>Up to 1 MiB and 2,000 rows per file. PDFs need selectable text and can have up to {combined ? 160 : 25} pages.</p>
         </div>
         {combinedHeader && <>
           <label htmlFor="statement-match">Matched account to review</label>
-          <select id="statement-match" required value={accountId} onChange={event => selectMatch(event.target.value)}>
+          <select id="statement-match" required value={accountId} onChange={event => {
+            if ((result || header) && !confirmDiscard()) return;
+            selectMatch(event.target.value);
+          }}>
             <option value="">{combinedHeader.matches.length ? 'Select a matched account' : 'No unique account matches'}</option>
             {combinedHeader.matches.map(match => <option key={match.id} value={match.id}>
               {match.name} (ending {match.suffix}, {match.count} rows)
@@ -411,9 +442,11 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         {fileIndex + 1 < files.length && <button type="button" className="btn-secondary" onClick={() => selectFile(fileIndex + 1)}>Review next file</button>}
       </>}
       {!report && !confirming && <>
-      <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected{result.previewOnly ? `, ${result.previewOnly} preview only` : ''}. {picked.size} selected.</p>
+      <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected{result.previewOnly ? `, ${result.previewOnly} preview only` : ''}. {picked.size} selected{selectedWithWarnings > 0 ? ` (${selectedWithWarnings} with warnings)` : ''}.</p>
       {result.previewOnly ? <p>Preview-only activity cannot be selected or posted to your transactions.</p> : null}
-      <button type="button" className="btn-secondary" disabled={busy} onClick={resetResult}>Back to import setup</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+        if (confirmDiscard('Return to setup and clear row selections and category edits? The file and mapping will stay.')) resetResult();
+      }}>Back to import setup</button>
       {!isPdf && header?.header_signature && result.valid > 0 && <details>
         <summary>Save or update CSV template</summary>
         <form className="financial-form" onSubmit={saveTemplate}>
@@ -448,7 +481,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
           Select all valid rows
         </button>
         <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
-          setPicked(new Set(result.rows.filter(row => row.transaction && !row.similar && !row.warning).map(row => row.line)))}>
+          setPicked(new Set(result.rows.filter(row => row.transaction && !needsReview(row)).map(row => row.line)))}>
           Select all without warnings
         </button>
         <button type="button" className="btn-secondary" disabled={busy || confirming || !picked.size} onClick={() => setPicked(new Set())}>Clear selection</button>
@@ -457,6 +490,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       </>}
       {confirming && <div className="finance-panel" aria-label="Confirm statement import">
         <p>Import {picked.size} selected {picked.size === 1 ? 'row' : 'rows'} into {result.account.name}? Unselected rows will be skipped. To import the same file again, first undo this batch in Import history.</p>
+        {selectedWithWarnings > 0 && <p><strong>{selectedWithWarnings} {selectedWithWarnings === 1 ? 'selected row needs' : 'selected rows need'} review.</strong></p>}
         {result.rows.some(row => row.similar && picked.has(row.line)) && <p>Your selection includes possible duplicates.</p>}
         {result.rows.some(row => row.warning && picked.has(row.line)) && <p>Your selection includes possible transfers. Selected rows will be recorded as income or expenses, not transfers.</p>}
         <div className="finance-actions">
@@ -465,21 +499,30 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         </div>
       </div>}
       {!report && !confirming && <>
+      <label className="statement-review-filter">
+        <input type="checkbox" checked={reviewOnly} onChange={event => {
+          setReviewOnly(event.target.checked);
+          setPage(0);
+        }} /> Only show rows that need review
+      </label>
+      {!rowCount ? <p>{reviewOnly ? 'No rows need review. Clear this filter to see all rows.' : 'No statement rows to show.'}</p> :
       <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable statement rows">
-        <table>
-          <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
-          <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, previewActivity, issues, similar, similarDescription, warning, transferMatch }) => <tr key={line}>
-            <th scope="row">{sourceLabel({ line, page })}</th><td>{transaction?.date ?? previewActivity?.date ?? '—'}</td><td>{transaction?.description ?? previewActivity?.description ?? '—'}</td>
-            <td>{transaction ? <input type="text" maxLength={100} placeholder="Uncategorized"
+        <table className="statement-review-table" role="table">
+          <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount}{reviewOnly ? ' needing review' : ''} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
+          <thead role="rowgroup"><tr role="row"><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
+          <tbody role="rowgroup">{visibleRows?.slice(start, start + pageSize).map(({ line, page, transaction, previewActivity, issues, similar, similarDescription, warning, transferMatch }) => <tr key={line} role="row">
+            <th scope="row" role="rowheader" className="statement-review-source">{sourceLabel({ line, page })}</th>
+            <td role="cell" className="statement-review-date">{transaction?.date ?? previewActivity?.date ?? '—'}</td>
+            <td role="cell" className="statement-review-description">{transaction?.description ?? previewActivity?.description ?? '—'}</td>
+            <td role="cell" className="statement-review-category">{transaction ? <input type="text" maxLength={100} placeholder="Uncategorized"
               aria-label={`Category for ${sourceLabel({ line, page })}`}
               value={categoryEdits[line] ?? transaction.category ?? ''} disabled={busy || confirming || Boolean(result.existingBatchId)}
               onChange={event => {
                 const value = event.target.value;
                 setCategoryEdits(previous => ({ ...previous, [line]: value }));
-              }} /> : '—'}</td><td>{transaction?.type ?? (previewActivity?.code === 'CDEP' ? 'Wallet transfer' : previewActivity?.code) ?? '—'}</td>
-            <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : previewActivity ? financeMoney('USD', previewActivity.amount) : '—'}</td>
-            <td>{transaction ? <>
+              }} /> : '—'}</td><td role="cell" className="statement-review-type">{transaction?.type ?? (previewActivity?.code === 'CDEP' ? 'Wallet transfer' : previewActivity?.code) ?? '—'}</td>
+            <td role="cell" className="statement-review-amount">{transaction ? financeMoney(result.account.currency, transaction.amount) : previewActivity ? financeMoney('USD', previewActivity.amount) : '—'}</td>
+            <td role="cell" className="statement-review-result">{transaction ? <>
               {!result.existingBatchId && <label>
                 <input type="checkbox" checked={picked.has(line)} disabled={busy || confirming}
                   onChange={event => {
@@ -508,7 +551,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             </> : previewActivity ? 'Preview only' : `Rejected: ${issues.join(' ')}`}</td>
           </tr>)}</tbody>
         </table>
-      </div>
+      </div>}
       <StatementRowPagination page={page} rowCount={rowCount} onChange={setPage} />
       </>}
     </section>}

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import './GroupedViews.css';
 
 type ViewGroup<View extends string> = {
@@ -14,6 +15,7 @@ export default function GroupedViews<View extends string>({ label, groups, activ
   showAll?: boolean;
 }) {
   const selected = groups.find(group => group.items.some(item => item.id === active)) ?? groups[0];
+  const lastView = useRef(new Map<string, View>());
   const renderItems = (group: ViewGroup<View>) => group.items.map(item => (
     <button key={item.id} type="button" aria-pressed={item.id === active}
       disabled={disabled} onClick={() => { if (item.id !== active) onChange(item.id); }}>
@@ -37,7 +39,11 @@ export default function GroupedViews<View extends string>({ label, groups, activ
     <nav className="grouped-views" aria-label={label}>
       <div className="grouped-views-primary" role="group" aria-label="View groups">
         {groups.map(group => <button key={group.label} type="button" aria-pressed={group === selected}
-          disabled={disabled} onClick={() => { if (group !== selected) onChange(group.items[0].id); }}>
+          disabled={disabled} onClick={() => {
+            if (group === selected) return;
+            lastView.current.set(selected.label, active);
+            onChange(lastView.current.get(group.label) ?? group.items[0].id);
+          }}>
           {group.label}
         </button>)}
       </div>

@@ -7,6 +7,7 @@ import { insertReceiptDraft, receiptDraftValues, validReceiptAmount } from '../u
 
 const router = express.Router();
 const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id, gmail_source, gmail_mailbox, gmail_kind, archived_at, reminder_added_at';
+const draftIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const accountName = (value: string | null) => value?.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() ?? '';
 
 const matchesDraft = `t.user_id = d.user_id AND t.type = 'expense' AND t.refund_of_id IS NULL
@@ -41,7 +42,7 @@ router.post('/', body('text').isString().bail().trim().isLength({ min: 1, max: 1
   });
 
 router.param('id', (req, res, next, value: string) => {
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) {
+  if (!draftIdPattern.test(value)) {
     res.status(400).json({ error: 'Invalid receipt draft ID.' });
     return;
   }
@@ -66,6 +67,22 @@ router.put('/:id', [
     if (!rows.length) res.status(404).json({ error: 'Editable receipt draft not found.' });
     else res.json(rows[0]);
   } catch { next(new Error('Could not update receipt draft')); }
+});
+
+router.patch('/archive', body('ids').isArray({ min: 1 }).bail().custom((ids: unknown[]) =>
+  ids.every(id => typeof id === 'string' && draftIdPattern.test(id))), async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) {
+    res.status(400).json({ error: 'Select at least one valid receipt draft to archive.' });
+    return;
+  }
+  const ids = [...new Set((req.body.ids as string[]).map(id => id.toLowerCase()))];
+  try {
+    const { rows } = await pool.query(`UPDATE finance_receipt_drafts
+      SET archived_at = CURRENT_TIMESTAMP
+      WHERE user_id = $1 AND id = ANY($2::uuid[]) AND archived_at IS NULL
+      RETURNING ${columns}`, [req.userId, ids]);
+    res.json({ archived: rows, skipped: ids.length - rows.length });
+  } catch { next(new Error('Could not archive selected receipt drafts')); }
 });
 
 router.patch('/:id/archive', body('archived').custom(value => typeof value === 'boolean'), async (req: AuthRequest, res, next) => {

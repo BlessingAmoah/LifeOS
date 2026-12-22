@@ -1,0 +1,58 @@
+.tasks-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.tasks-page :is(h1, h2, p) {
+  margin: 0 0 0.4rem;
+}
+
+.tasks-page h2 {
+  font-size: 1.15rem;
+}
+
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.task-form {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+  max-width: 36rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+}
+
+.task-form > label:not(.task-check) {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+}
+
+.task-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.task-check input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.task-list > li > details {
+  display: block;
+  margin-top: 0.35rem;
+}
+
+.task-list details p {
+  white-space: pre-wrap;
+}

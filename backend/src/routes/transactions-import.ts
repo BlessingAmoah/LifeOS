@@ -452,15 +452,29 @@ router.put('/paystubs/:id/deposits/:index', authenticate,
   }
 });
 
+router.get('/paystubs/years', authenticate, async (req: AuthRequest, res) => {
+  try {
+    const { rows } = await pool.query<{ year: number }>(
+      `SELECT DISTINCT EXTRACT(YEAR FROM pay_date)::int AS year FROM paystub_imports WHERE user_id = $1 ORDER BY year DESC`,
+      [req.userId]);
+    res.json(rows.map(({ year }) => year));
+  } catch (error) {
+    console.error('Payroll years failed:', error instanceof Error ? error.name : 'Unknown error');
+    res.status(500).json({ error: 'Could not load payroll years.' });
+  }
+});
+
 router.get('/paystubs', authenticate, query('year').optional().isInt({ min: 1900, max: 9998 }), async (req: AuthRequest, res) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid payroll year.' });
   try {
     const year = req.query.year === undefined ? null : Number(req.query.year);
-    const { rows } = await pool.query<{ id: string; summary: Paystub }>(
-      `SELECT id, summary FROM paystub_imports WHERE user_id=$1
-        AND ($3::int IS NULL OR (pay_date >= make_date($3, 1, 1) AND pay_date < make_date($3 + 1, 1, 1)))
-        ORDER BY pay_date DESC, id LIMIT $2`, [req.userId, year === null ? paystubLimit : null, year]);
-    res.json(rows.map(({ id, summary }) => ({ id, ...summary })));
+    const { rows } = await pool.query<{ id: string; summary: Paystub; linked_deposits: number }>(
+      `SELECT p.id, p.summary,
+        (SELECT count(*)::int FROM paystub_deposit_links l WHERE l.paystub_id = p.id) AS linked_deposits
+        FROM paystub_imports p WHERE p.user_id=$1
+        AND ($3::int IS NULL OR (p.pay_date >= make_date($3, 1, 1) AND p.pay_date < make_date($3 + 1, 1, 1)))
+        ORDER BY p.pay_date DESC, p.id LIMIT $2`, [req.userId, year === null ? paystubLimit : null, year]);
+    res.json(rows.map(({ id, summary, linked_deposits }) => ({ id, ...summary, linked_deposits })));
   } catch (error) {
     console.error('Paystub history failed:', error instanceof Error ? error.name : 'Unknown error');
     res.status(500).json({ error: 'Could not load saved paystubs.' });

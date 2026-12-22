@@ -8,6 +8,9 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
+import { useUrlView } from '../hooks/useUrlView';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { fetchHistory } from '../utils/history';
 import './Health.css';
 import './DailyCheckIn.css';
 
@@ -55,13 +58,15 @@ const Health = () => {
   const [dateConflict, setDateConflict] = useState(false);
   const [savedLog, setSavedLog] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
-  const [viewMode, setViewMode] = useState<typeof healthViews[number]['id']>('today');
+  const [viewMode, setViewMode] = useUrlView(healthViews, 'today');
   const queryClient = useQueryClient();
   const today = format(new Date(), 'yyyy-MM-dd');
 
-  const { data: healthLogs, isLoading, error } = useQuery<HealthLog[]>({
-    queryKey: ['health'],
-    queryFn: () => api.get('/health').then(res => res.data),
+  const year = useHistoryYear()?.year ?? null;
+  const logYear = viewMode === 'logs' ? year : null;
+  const { data: healthLogs, isLoading, error } = useQuery({
+    queryKey: logYear === null ? ['health'] : ['health', logYear],
+    queryFn: ({ signal }) => fetchHistory<HealthLog>('/health', logYear, signal),
   });
 
   const { data: healthGoals, isLoading: goalsLoading, error: goalsError } = useQuery({
@@ -809,7 +814,7 @@ const Health = () => {
               </div>
             ))
           ) : (
-            <p className="empty-state">No health logs yet</p>
+            <p className="empty-state">{logYear === null ? 'No health logs yet' : `No health logs for ${logYear}.`}</p>
           )}
           <div role="status">{logView && savedLog && 'Health log saved.'}</div>
         </div>

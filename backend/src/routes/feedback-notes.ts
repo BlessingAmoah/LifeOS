@@ -12,8 +12,8 @@ router.get(
   [
     query('feedback_type').optional().isIn(['general', 'performance', 'strength', 'improvement', 'career']),
     query('source').optional().isString(),
-    query('start_date').optional().isISO8601().toDate(),
-    query('end_date').optional().isISO8601().toDate(),
+    query('start_date').optional().isISO8601({ strict: true }),
+    query('end_date').optional().isISO8601({ strict: true }),
     query('limit').optional().isInt({ min: 1, max: 1000 }),
     query('offset').optional().isInt({ min: 0 }),
   ],
@@ -47,7 +47,7 @@ router.get(
         params.push(end_date);
       }
 
-      query += ` ORDER BY received_date DESC, created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      query += ` ORDER BY received_date DESC, created_at DESC, id DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
       params.push(limit, offset);
 
       const result = await pool.query(query, params);

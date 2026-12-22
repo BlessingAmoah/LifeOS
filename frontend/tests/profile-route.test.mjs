@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, createMemoryRouter } from 'react-router-dom';
 
 test('Immigration separates pending cases and shows active expirations through day 60', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
@@ -139,7 +139,8 @@ test('the navbar profile destination renders the profile without ending the sess
       { id: 'closed', company: 'Closed Company', role: 'Developer', stage: 'withdrawn', application_date: '2026-01-01' },
       { id: 'open', company: 'Open Company', role: 'Developer', stage: 'screening', application_date: '2026-02-01' },
     ]);
-    const html = renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Career))).replace(/<!--.*?-->/g, '');
+    const html = renderToString(React.createElement(QueryClientProvider, { client },
+      React.createElement(MemoryRouter, null, React.createElement(Career)))).replace(/<!--.*?-->/g, '');
     assert.match(html, /aria-label="Career Plan views"/);
     assert.match(html, /Oldest open application: <strong>Developer at Open Company<\/strong>/);
     assert.doesNotMatch(html, /Closed Company|Later Company/);
@@ -151,7 +152,7 @@ test('the navbar profile destination renders the profile without ending the sess
   };
   t.after(() => { globalThis.localStorage = previousStorage; });
   const { default: Navbar } = await server.ssrLoadModule('/src/components/Navbar.tsx');
-  const { default: App } = await server.ssrLoadModule('/src/App.tsx');
+  const { default: App, appRoutes } = await server.ssrLoadModule('/src/App.tsx');
   const { useAuthStore } = await server.ssrLoadModule('/src/context/AuthContext.tsx');
   Object.assign(useAuthStore.getInitialState(), useAuthStore.getState());
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -180,11 +181,15 @@ test('the navbar profile destination renders the profile without ending the sess
     globalThis.window = previousWindow;
     globalThis.document = previousDocument;
   });
-  const html = renderToString(wrap(React.createElement(App)));
+  const renderApp = path => renderToString(wrap(React.createElement(App, {
+    router: createMemoryRouter(appRoutes, { initialEntries: [path] }),
+  })));
+  const html = renderApp(destination);
   assert.match(html, /Account Info/);
   assert.match(html, /aria-label="Profile settings"/);
   assert.match(html, /Personal details.*Security.*Privacy &amp; data/);
   assert.match(html, /Test User/);
+  assert.match(renderApp(`${destination}?view=privacy`), /Download my data.*Not a full LifeOS backup/);
   assert.equal(useAuthStore.getState().isAuthenticated, true);
   assert.equal(useAuthStore.getState().token, 'test-token');
   for (const [path, pillar, heading] of [
@@ -196,7 +201,7 @@ test('the navbar profile destination renders the profile without ending the sess
       updated_at: '2026-01-01T10:00:00Z',
     });
     globalThis.window.location.pathname = path;
-    const page = renderToString(wrap(React.createElement(App)));
+    const page = renderApp(path);
     assert.ok(page.includes(heading), `${path} must render the intended page`);
     assert.match(page, /Saved reflection/);
     assert.equal((page.match(/<textarea\b/g) ?? []).length, 1, `${path} should show only the selected editor`);

@@ -253,3 +253,8 @@
 .btn-secondary:hover {
   background: #e5e7eb;
 }
+.deadline-card[data-highlighted='true'] {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  scroll-margin-top: 5rem;
+}

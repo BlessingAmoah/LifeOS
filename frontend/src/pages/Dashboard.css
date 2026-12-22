@@ -235,12 +235,32 @@
 }
 
 .dashboard-quick-actions h2,
-.dashboard-reminders h2,
 .recent-evidence h3 {
   margin: 0 0 0.5rem;
   font-size: 1rem;
   font-weight: 600;
   color: var(--text);
+}
+
+.dashboard-reminder-stack {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.dashboard-reminders {
+  padding: 0.3rem 0.75rem;
+}
+
+.dashboard-reminders > summary {
+  width: auto;
+  min-height: 2rem;
+  font-weight: 600;
+}
+
+.dashboard-reminders > summary > span {
+  float: inline-end;
+  font-variant-numeric: tabular-nums;
 }
 
 .dashboard-quick-actions > div {

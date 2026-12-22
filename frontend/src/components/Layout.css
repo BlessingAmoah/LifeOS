@@ -105,6 +105,23 @@
   width: 100%;
 }
 
+.history-year-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.history-year-bar :is(button, select) {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.65rem;
+}
+
+.history-year-bar small {
+  color: var(--text-light);
+}
+
 @media (max-width: 768px) {
   .layout-body {
     flex-direction: column;

@@ -25,6 +25,8 @@ import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPe
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { financeErrorMessage, financeMoney, financialCurrencies, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
 
 type TransactionType = 'income' | 'expense' | 'transfer';
@@ -51,6 +53,9 @@ const financeGroups = [
   ] },
 ] as const;
 type FinanceView = typeof financeGroups[number]['items'][number]['id'];
+const financeViews = financeGroups.flatMap<{ id: FinanceView }>(group => group.items);
+type RoutedPanel = 'import' | 'history';
+type LocalPanel = 'editor' | 'refunds';
 
 interface TransactionForm {
   type: TransactionType;
@@ -237,8 +242,12 @@ interface NetWorthSnapshot {
 }
 
 const Financial = () => {
+  const historyYear = useHistoryYear()?.year ?? null;
+  const yearRange = historyDateRange(historyYear);
+  const yearStart = yearRange?.start_date ?? '';
+  const yearEnd = yearRange?.end_date ?? '';
   const [searchParams, setSearchParams] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, key: locationKey } = useLocation();
   const [gmailResult, setGmailResult] = useState<'connected' | 'error' | 'finish' | undefined>(() => {
     const result = searchParams.get('gmail');
     return result === 'error' || result === 'finish' ? result : undefined;
@@ -248,11 +257,26 @@ const Financial = () => {
   useEffect(() => {
     if (!searchParams.has('gmail')) return;
     const next = new URLSearchParams(searchParams);
+    if (['error', 'finish'].includes(next.get('gmail') ?? '')) next.set('view', 'receipts');
     next.delete('gmail');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
-  const openReceiptsOnEntry = !!gmailResult || searchParams.get('view') === 'receipts';
-  const [viewMode, setViewMode] = useState<Exclude<FinanceView, 'receipts'>>(openReceiptsOnEntry ? 'transactions' : 'dashboard');
+  const activeFinanceView = ['error', 'finish'].includes(searchParams.get('gmail') ?? '') ? 'receipts'
+    : financeViews.find(view => view.id === searchParams.get('view'))?.id ?? 'dashboard';
+  const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
+  const requestedPanel = searchParams.get('panel');
+  const routedPanel = activeFinanceView === 'transactions' && (requestedPanel === 'import' || requestedPanel === 'history')
+    ? requestedPanel : null;
+  const selectFinanceView = (view: FinanceView, panel?: RoutedPanel) => {
+    if (view === activeFinanceView && (panel ?? null) === routedPanel && !searchParams.has('reminder')) return;
+    const next = new URLSearchParams(searchParams);
+    next.set('view', view);
+    next.delete('reminder');
+    if (view !== 'budgets') next.delete('budget');
+    if (panel) next.set('panel', panel);
+    else next.delete('panel');
+    setSearchParams(next);
+  };
   const [showBudgetForm, setShowBudgetForm] = useState(false);
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [showInvestmentForm, setShowInvestmentForm] = useState(false);
@@ -297,12 +321,21 @@ const Financial = () => {
     });
   }, [gmailResult, hash, queryClient]);
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [transactionPanel, setTransactionPanel] = useState<'editor' | 'import' | 'history' | 'refunds' | 'receipts' | null>(openReceiptsOnEntry ? 'receipts' : null);
+  const [localPanel, setLocalPanel] = useState<{ key: string; panel: LocalPanel } | null>(null);
+  const transactionPanel = (localPanel?.key === locationKey ? localPanel.panel : null)
+    ?? (activeFinanceView === 'receipts' ? 'receipts' : routedPanel);
+  const setTransactionPanel = (panel: LocalPanel | null) => setLocalPanel(panel ? { key: locationKey, panel } : null);
+  const closeEditor = () => setLocalPanel(current =>
+    current?.key === locationKey && current.panel === 'editor' ? null : current);
   const [receiptExpense, setReceiptExpense] = useState<ExpenseDraft | null>(null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
+  const previousPanel = useRef(routedPanel);
+  useEffect(() => {
+    if (previousPanel.current && !routedPanel && activeFinanceView === 'transactions') importStatementRef.current?.focus();
+    previousPanel.current = routedPanel;
+  }, [activeFinanceView, routedPanel]);
   const closeStatementImport = () => {
-    setTransactionPanel(null);
-    importStatementRef.current?.focus();
+    selectFinanceView('transactions');
   };
   const [refundPurchaseId, setRefundPurchaseId] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
@@ -322,16 +355,27 @@ const Financial = () => {
     void queryClient.invalidateQueries({ queryKey: statementImportsKey });
   };
 
+  useEffect(() => {
+    setFilterStartDate('');
+    setFilterEndDate('');
+    setTransactionPage(0);
+  }, [historyYear]);
+
+  const financialHistoryDate = historyYear === null || reportingDate.startsWith(String(historyYear)) ? reportingDate
+    : historyYear < Number(reportingDate.slice(0, 4)) ? yearEnd : yearStart;
+  const startFilter = filterStartDate && filterStartDate > yearStart ? filterStartDate : yearStart;
+  const endFilter = filterEndDate && (!yearEnd || filterEndDate < yearEnd) ? filterEndDate : yearEnd;
   const transactionFilters = {
     type: filterType === 'all' ? undefined : filterType,
     category: filterCategory || undefined,
     account_id: filterAccount || undefined,
-    start_date: filterStartDate || undefined,
-    end_date: filterEndDate || undefined,
+    start_date: startFilter || undefined,
+    end_date: endFilter || undefined,
     search: filterDescription || undefined,
   };
-  const hasTransactionFilters = Object.values(transactionFilters).some(Boolean);
-  const invalidDateRange = Boolean(filterStartDate && filterEndDate && filterStartDate > filterEndDate);
+  const hasTransactionFilters = Boolean(transactionFilters.type || transactionFilters.category || transactionFilters.account_id
+    || filterStartDate || filterEndDate || transactionFilters.search);
+  const invalidDateRange = Boolean(startFilter && endFilter && startFilter > endFilter);
   const transactionOffset = transactionPage * transactionPageSize;
   const transactionQuery = useQuery({
     queryKey: ['transactions', transactionFilters, transactionPage],
@@ -419,16 +463,19 @@ const Financial = () => {
 
   // Transaction summary query
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useQuery({
-    queryKey: ['transaction-summary'],
-    queryFn: () => api.get('/transactions/summary').then(res => res.data),
+    queryKey: yearRange ? ['transaction-summary', yearRange] : ['transaction-summary'],
+    queryFn: () => api.get('/transactions/summary', { params: yearRange }).then(res => res.data),
   });
 
   // Financial dashboard query
+  const scopedOverviewMonth = historyYear === null || overviewMonth.startsWith(String(historyYear))
+    ? overviewMonth : '';
   const { data: dashboardData, isLoading: dashboardLoading, error: dashboardError } = useQuery({
-    queryKey: ['financial-dashboard', reportingDate, overviewMonth],
+    queryKey: historyYear === null ? ['financial-dashboard', reportingDate, scopedOverviewMonth]
+      : ['financial-dashboard', reportingDate, scopedOverviewMonth, historyYear],
     queryFn: () => api.get('/financial-dashboard', {
-      params: overviewMonth ? { year: Number(overviewMonth.slice(0, 4)), month: Number(overviewMonth.slice(5)) }
-        : { latest_if_empty: 'true' },
+      params: scopedOverviewMonth ? { year: Number(scopedOverviewMonth.slice(0, 4)), month: Number(scopedOverviewMonth.slice(5)) }
+        : { latest_if_empty: 'true', year: historyYear ?? undefined },
     }).then(res => res.data),
     enabled: viewMode === 'dashboard',
   });
@@ -437,7 +484,7 @@ const Financial = () => {
   const currencyOverview = currencyOverviews.find(row => row.currency === overviewCurrency) ?? currencyOverviews[0];
   const overview: Overview | undefined = currencyOverview ?? dashboardData?.overview;
   const overviewMoney = (value: number) => financeMoney(currencyOverview?.currency ?? 'USD', value.toFixed(2));
-  const effectiveMonth: string = dashboardData?.period.start_date.slice(0, 7) ?? reportingMonth;
+  const effectiveMonth: string = dashboardData?.period.start_date.slice(0, 7) ?? financialHistoryDate.slice(0, 7);
   const overviewDate = effectiveMonth === reportingMonth ? reportingDate : dashboardData?.period.end_date ?? reportingDate;
   const usdTransactions: Transaction[] = viewMode === 'transactions' ? transactions ?? [] :
     viewMode === 'dashboard' ? dashboardData?.recent_transactions ?? [] : [];
@@ -448,8 +495,8 @@ const Financial = () => {
 
   // Cash flow query
   const { data: cashFlow, isLoading: cashFlowLoading, error: cashFlowError } = useQuery({
-    queryKey: ['cash-flow'],
-    queryFn: () => api.get('/financial-dashboard/cash-flow').then(res => res.data),
+    queryKey: yearRange ? ['cash-flow', yearRange] : ['cash-flow'],
+    queryFn: () => api.get('/financial-dashboard/cash-flow', { params: yearRange }).then(res => res.data),
     enabled: viewMode === 'cashflow',
   });
 
@@ -517,9 +564,9 @@ const Financial = () => {
   }, [priceCheckDate, priceCheckStartedAt, priceCheckStatus, queryClient]);
 
   // Net worth snapshots query
-  const { data: netWorthSnapshots, isLoading: netWorthLoading, error: netWorthError } = useQuery<NetWorthSnapshot[]>({
-    queryKey: ['net-worth'],
-    queryFn: () => api.get('/net-worth').then(res => res.data),
+  const { data: netWorthSnapshots, isLoading: netWorthLoading, error: netWorthError } = useQuery({
+    queryKey: ['net-worth', historyYear],
+    queryFn: ({ signal }) => fetchHistory<NetWorthSnapshot>('/net-worth', historyYear, signal),
     enabled: viewMode === 'networth',
   });
 
@@ -613,7 +660,7 @@ const Financial = () => {
       if (draft) void queryClient.invalidateQueries({ queryKey: ['finance-receipt-drafts'] });
       setReceiptExpense(null);
       resetTransaction();
-      setTransactionPanel(current => current === 'editor' ? draft ? 'receipts' : null : current);
+      closeEditor();
     },
     onError: (err) => alert(financeErrorMessage(err)),
   });
@@ -624,7 +671,7 @@ const Financial = () => {
     onSuccess: () => {
       invalidateTransactionReports();
       resetTransaction();
-      setTransactionPanel(current => current === 'editor' ? null : current);
+      closeEditor();
       setIsEditing(false);
       setSelectedTransaction(null);
     },
@@ -1047,17 +1094,6 @@ const Financial = () => {
   };
 
   const categories = transactionData?.categories ?? [];
-  const activeFinanceView = viewMode === 'transactions' && transactionPanel === 'receipts' ? 'receipts' : viewMode;
-  const selectFinanceView = (view: FinanceView) => {
-    if (view === 'receipts') {
-      setViewMode('transactions');
-      setTransactionPanel('receipts');
-    } else {
-      setViewMode(view);
-      if (view === 'transactions') setTransactionPanel(current => current === 'receipts' ? null : current);
-    }
-  };
-
   return (
     <div className="financial">
       <div className="page-header">
@@ -1071,14 +1107,14 @@ const Financial = () => {
           )}
           {activeFinanceView === 'transactions' && (
             <div className="finance-actions">
-              <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy} aria-expanded={transactionPanel === 'editor'}>
+              <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
                 + New Transaction
               </button>
               <div className="finance-actions">
                 <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'import'}
-                  onClick={() => setTransactionPanel(current => current === 'import' ? null : 'import')}>Import statement</button>
+                  onClick={() => selectFinanceView('transactions', routedPanel === 'import' ? undefined : 'import')}>Import statement</button>
                 <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
-                  onClick={() => setTransactionPanel(current => current === 'history' ? null : 'history')}>Import history</button>
+                  onClick={() => selectFinanceView('transactions', routedPanel === 'history' ? undefined : 'history')}>Import history</button>
                 {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal && (
                   <>
                     <button
@@ -1123,12 +1159,14 @@ const Financial = () => {
         <p><label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label></p>
       )}
       {showUsd && viewMode === 'dashboard' && dashboardData && <>
-        <UsdReport scope="month" reportingDate={overviewDate} />
-        <UsdReport scope="budgets" reportingDate={overviewDate} />
+        <UsdReport scope="month" reportingDate={overviewDate} range={{
+          start_date: dashboardData.period.start_date, end_date: dashboardData.period.end_date,
+        }} />
+        {historyYear === null && <UsdReport scope="budgets" reportingDate={overviewDate} />}
       </>}
       {showUsd && viewMode === 'budgets' && <UsdReport scope="budgets" reportingDate={reportingDate} />}
-      {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} />}
-      {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} />}
+      {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} range={yearRange} />}
+      {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} range={yearRange} />}
       {showUsd && supportsUsd && transactionRates.isError && <ErrorMessage message={financeErrorMessage(transactionRates.error)}
         onRetry={() => { void transactionRates.refetch(); }} />}
       {showUsd && supportsUsd && transactionRates.data && usdTransactions.length > 0 && (
@@ -1137,13 +1175,13 @@ const Financial = () => {
           : <p role="status">Exchange-rate provider is not configured. Only previously cached rates are available.</p>
       )}
 
-      {viewMode === 'dashboard' && <UpcomingPayments reportingDate={reportingDate} />}
+      {viewMode === 'dashboard' && <UpcomingPayments reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />}
       {/* Financial Dashboard View */}
       {viewMode === 'dashboard' && (
         <>
           <div className="finance-actions">
-            <label>Overview month <input type="month" min="2000-01" max="2100-12"
-              value={overviewMonth || effectiveMonth} onChange={event => {
+            <label>Overview month <input type="month" min={historyYear === null ? '1900-01' : `${historyYear}-01`} max={historyYear === null ? '9998-12' : `${historyYear}-12`}
+              value={scopedOverviewMonth || effectiveMonth} onChange={event => {
                 if (!event.target.value || event.target.validity.valid) setOverviewMonth(event.target.value);
               }} /></label>
             <button type="button" className="btn-secondary" disabled={!overviewMonth} onClick={() => setOverviewMonth('')}>
@@ -1163,7 +1201,7 @@ const Financial = () => {
               <div className="dashboard-section">
                 <h2>💰 Financial Overview</h2>
                 <p>
-                  Reporting period: {overviewMonth ? 'Selected month' : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses'} (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
+                  Reporting period: {scopedOverviewMonth ? 'Selected month' : historyYear !== null ? `${historyYear} activity` : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses'} (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
                   {' through '}<time dateTime={dashboardData.period.end_date}>{dashboardData.period.end_date}</time>.
                   {' Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.'}
                 </p>
@@ -1374,14 +1412,14 @@ const Financial = () => {
               title="No financial data yet"
               message="Start tracking your finances to see your dashboard."
               actionLabel="Add Transaction"
-              onAction={() => setViewMode('transactions')}
+              onAction={() => selectFinanceView('transactions')}
             />
           )}
         </>
       )}
 
       {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}
-      {viewMode === 'payroll' && <PaystubImport reportingDate={reportingDate} />}
+      {viewMode === 'payroll' && <PaystubImport reportingDate={reportingDate} focusUpload={requestedPanel === 'upload'} />}
       {viewMode === 'insurance' && <InsurancePolicies />}
 
       {/* Cash Flow View */}
@@ -1434,7 +1472,7 @@ const Financial = () => {
               title="No cash flow data yet"
               message="Add transactions to see your cash flow over time."
               actionLabel="Add Transaction"
-              onAction={() => setViewMode('transactions')}
+              onAction={() => selectFinanceView('transactions')}
             />
           )}
         </>
@@ -1443,7 +1481,7 @@ const Financial = () => {
       {/* Summary View */}
       {viewMode === 'summary' && (
         <div className="financial-summary">
-          <h2>All-time Financial Summary</h2>
+          <h2>{historyYear === null ? 'All-time Financial Summary' : `${historyYear} Financial Summary`}</h2>
           <p>Reporting period: All time. Includes all recorded transaction dates and categories. USD income and expenses only; transfers are excluded.</p>
           {summaryLoading ? (
             <LoadingSpinner message="Loading financial summary..." size="large" />
@@ -1497,11 +1535,11 @@ const Financial = () => {
           )}
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
             onClose={closeStatementImport} onImported={onStatementChanged} />}
-          {transactionPanel === 'history' && <StatementImportHistory onClose={() => setTransactionPanel(null)} onUndone={onStatementChanged} />}
+          {transactionPanel === 'history' && <StatementImportHistory onClose={closeStatementImport} onUndone={onStatementChanged} />}
           {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError}
             onReviewExpense={handleReviewExpense} onClose={() => {
             setGmailResult(undefined);
-            setTransactionPanel(null);
+            selectFinanceView('transactions');
           }} />}
           {transactionPanel === 'refunds' && <section className="finance-panel">
             <div className="finance-panel-heading">
@@ -1700,7 +1738,7 @@ const Financial = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setTransactionPanel(receiptExpense ? 'receipts' : null);
+                    setTransactionPanel(null);
                     setReceiptExpense(null);
                     setIsEditing(false);
                     setSelectedTransaction(null);
@@ -1757,11 +1795,11 @@ const Financial = () => {
             </label>
             <label>
               From{' '}
-              <input type="date" value={filterStartDate} onChange={event => { setFilterStartDate(event.target.value); resetTransactionPage(); }} />
+              <input type="date" min={yearStart || undefined} max={yearEnd || undefined} value={filterStartDate} onChange={event => { setFilterStartDate(event.target.value); resetTransactionPage(); }} />
             </label>
             <label>
               To{' '}
-              <input type="date" value={filterEndDate} onChange={event => { setFilterEndDate(event.target.value); resetTransactionPage(); }} />
+              <input type="date" min={yearStart || undefined} max={yearEnd || undefined} value={filterEndDate} onChange={event => { setFilterEndDate(event.target.value); resetTransactionPage(); }} />
             </label>
             <form className="finance-actions" role="search" aria-label="Transaction descriptions" onSubmit={event => {
               event.preventDefault();
@@ -1887,7 +1925,7 @@ const Financial = () => {
           ) : (
             <EmptyState
               icon="💰"
-              title="No transactions yet"
+              title={historyYear === null ? 'No transactions yet' : `No transactions for ${historyYear}`}
               message="Start tracking your finances by creating your first transaction."
               actionLabel="Create Transaction"
               onAction={handleCreateTransaction}
@@ -2070,6 +2108,7 @@ const Financial = () => {
       {/* Savings Goals View */}
       {viewMode === 'goals' && (
         <>
+          {historyYear !== null && <p className="finance-muted">Savings goals show your current progress in every year view.</p>}
           {showGoalForm && (
             <form onSubmit={handleGoalSubmit(onGoalSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Savings Goal' : 'New Savings Goal'}</h3>
@@ -2251,6 +2290,7 @@ const Financial = () => {
       {/* Investments View */}
       {viewMode === 'investments' && (
         <>
+          {historyYear !== null && <p className="finance-muted">Holdings and prices are current, not a {historyYear} portfolio snapshot.</p>}
           {showInvestmentForm && (
             <form onSubmit={handleInvestmentSubmit(onInvestmentSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Investment' : 'Add Investment'}</h3>
@@ -2661,7 +2701,7 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-plans'] })}
             />
           ) : financialPlans && financialPlans.length > 0 ? (
-            <div style={{ display: 'grid', gap: '1rem' }}>
+            <div className="plans-list">
               {financialPlans.map((plan: any) => {
                 const progress = plan.target_amount > 0 ? (plan.current_amount / plan.target_amount) * 100 : 0;
                 return (

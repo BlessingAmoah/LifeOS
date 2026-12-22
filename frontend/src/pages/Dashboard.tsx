@@ -7,6 +7,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import { useCurrentQuarter} from '../hooks/useQuarterly';
 import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
+import { useHistoryYear } from '../hooks/useHistoryYear';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { daysFromReportingDate, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -68,6 +69,9 @@ const Dashboard = () => {
     queryFn: () => api.get('/stewardship/evidence-of-grace?limit=3').then(res => res.data),
     enabled: !!profile,
   });
+  const historyYear = useHistoryYear()?.year ?? null;
+  const recentGraceEntries = evidenceOfGrace?.filter((entry: { year: number }) =>
+    historyYear === null || entry.year === historyYear).slice(0, 3);
 
   if (profileLoading || quarterLoading) {
     return <LoadingSpinner message="Loading dashboard..." size="large" />;
@@ -119,24 +123,33 @@ const Dashboard = () => {
   const reminders = [
     ...(payments.data ?? []).map(payment => ({
       id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date,
-      path: financePath,
+      path: `${financePath}?reminder=${encodeURIComponent(payment.id)}`,
     })),
     ...incompleteDeadlines.map(deadline => ({
       id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
-      path: immigrationDeadlinesPath,
+      path: `${immigrationDeadlinesPath}&deadline=${encodeURIComponent(deadline.id)}`,
     })),
   ].map(reminder => ({ ...reminder, days: daysFromReportingDate(reminder.date, reportingDate) }))
-    .filter(({ days }) => days >= 0 && days <= reminderWindowDays)
+    .filter(({ days }) => days <= reminderWindowDays)
     .sort((a, b) => a.days - b.days || a.title.localeCompare(b.title));
-  const extraReminders = reminders.length - visibleReminderCount;
+  const overdue = reminders.filter(({ days }) => days < 0);
+  const upcoming = reminders.filter(({ days }) => days >= 0);
   const renderReminder = ({ id, title, path, date, days }: typeof reminders[number]) => (
     <li key={id}>
       <Link to={path}>{title}</Link>
       <time dateTime={date} title={date} className={days === 0 ? 'dashboard-due-today' : undefined}>
-        {days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`}
+        {days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} overdue`
+          : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`}
       </time>
     </li>
   );
+  const renderReminderList = (items: typeof reminders) => <>
+    <ul className="dashboard-card-list" role="list">{items.slice(0, visibleReminderCount).map(renderReminder)}</ul>
+    {items.length > visibleReminderCount && <details>
+      <summary>{items.length - visibleReminderCount} more</summary>
+      <ul className="dashboard-card-list" role="list">{items.slice(visibleReminderCount).map(renderReminder)}</ul>
+    </details>}
+  </>;
 
   // Pillar definitions
   const pillars = [
@@ -252,29 +265,40 @@ const Dashboard = () => {
         <nav className="dashboard-quick-actions" aria-labelledby="dashboard-actions-title">
           <h2 id="dashboard-actions-title">Quick actions</h2>
           <div>
+            <Link to="/dashboard/tasks">Plan tasks</Link>
             <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
+            <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
+            <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
             <Link to="/dashboard/habits">View habits</Link>
             <Link to="/dashboard/evidence-of-grace">Grace log</Link>
             {isGapWindow && <Link to="/dashboard/quarterly-audit">Start gap analysis</Link>}
           </div>
         </nav>
-        {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
-          <h2 id="dashboard-reminders-title">Due soon</h2>
-          {reminders.length > 0 ? <>
-            <ul className="dashboard-card-list" role="list">{reminders.slice(0, visibleReminderCount).map(renderReminder)}</ul>
-            {extraReminders > 0 && <details>
-              <summary>{extraReminders} more</summary>
-              <ul className="dashboard-card-list" role="list">{reminders.slice(visibleReminderCount).map(renderReminder)}</ul>
-            </details>}
-          </> : deadlines.isSuccess && payments.isSuccess && <p>Nothing due in the next {reminderWindowDays} days.</p>}
-          {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
-          {deadlines.isError && <p className="dashboard-reminder-notice">Deadlines unavailable.{' '}
-            <button type="button" onClick={() => void deadlines.refetch()}>Retry deadlines</button>
-          </p>}
-          {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
-            <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
-          </p>}
-        </section>}
+        {profile && <div className="dashboard-reminder-stack">
+          {overdue.length > 0 && <section aria-labelledby="dashboard-overdue-title">
+            <details className="dashboard-reminders">
+              <summary id="dashboard-overdue-title">Needs attention <span>{overdue.length}</span></summary>
+              {renderReminderList(overdue)}
+            </details>
+          </section>}
+          <section aria-labelledby="dashboard-reminders-title">
+            <details className="dashboard-reminders">
+              <summary id="dashboard-reminders-title">Due soon <span>{
+                deadlines.isError || payments.isError ? 'Check status' :
+                  deadlines.isPending || payments.isPending ? 'Checking…' : upcoming.length
+              }</span></summary>
+              {upcoming.length > 0 ? renderReminderList(upcoming)
+                : deadlines.isSuccess && payments.isSuccess && <p>Nothing due in the next {reminderWindowDays} days.</p>}
+              {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
+              {deadlines.isError && <p className="dashboard-reminder-notice">Deadlines unavailable.{' '}
+                <button type="button" onClick={() => void deadlines.refetch()}>Retry deadlines</button>
+              </p>}
+              {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
+                <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
+              </p>}
+            </details>
+          </section>
+        </div>}
       </div>
 
       <div className="stewardship-grid">
@@ -308,11 +332,11 @@ const Dashboard = () => {
       </div>
 
       {/* Recent Evidence of Grace */}
-      {evidenceOfGrace && evidenceOfGrace.length > 0 && (
+      {recentGraceEntries && recentGraceEntries.length > 0 && (
         <div className="recent-evidence">
           <h3>Recent Evidence of Grace</h3>
           <div className="evidence-list">
-            {evidenceOfGrace.map((evidence: any) => (
+            {recentGraceEntries.map((evidence: any) => (
               <div key={evidence.id} className="evidence-item">
                 <span className="evidence-pillar">{evidence.pillar}</span>
                 <strong>{evidence.title}</strong>

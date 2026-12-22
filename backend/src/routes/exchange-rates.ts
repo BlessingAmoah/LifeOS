@@ -44,12 +44,16 @@ router.post('/lookup', body('dates').isArray({ min: 1, max: maxLookupDates }).ba
   }
 });
 
-router.get('/reports', query('scope').isString().isIn(['month', 'all', 'cashflow', 'budgets']), async (req: AuthRequest, res) => {
-  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a supported report scope' });
+router.get('/reports', [
+  query('scope').isString().isIn(['month', 'all', 'cashflow', 'budgets']),
+  query('start_date').optional().custom(isCalendarDate),
+  query('end_date').optional().custom(isCalendarDate),
+], async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a supported report scope and valid dates' });
   try {
     const today = utcDate();
     const monthStart = `${today.slice(0, 7)}-01`;
-    const { scope } = req.query;
+    const { scope, start_date, end_date } = req.query;
     if (scope === 'budgets') {
       const budgets = await getBudgetSpending(req.userId, today);
       if (!budgets.length) return res.json({ ...meta(today), budgets: [] });
@@ -83,9 +87,12 @@ router.get('/reports', query('scope').isString().isIn(['month', 'all', 'cashflow
     }
 
     const monthly = scope === 'cashflow';
+    const defaultMonth = scope === 'month' && start_date === undefined;
     const filter = `t.user_id = $1 AND t.type IN ('income', 'expense')
-      AND ($3::date IS NULL OR (t.transaction_date >= $3::date AND t.transaction_date < $3::date + INTERVAL '1 month'))`;
-    const params = [req.userId, today, scope === 'month' ? monthStart : null];
+      AND ($3::date IS NULL OR t.transaction_date >= $3::date)
+      AND ($4::date IS NULL OR t.transaction_date <= $4::date)
+      AND (NOT $5::boolean OR t.transaction_date < $3::date + INTERVAL '1 month')`;
+    const params = [req.userId, today, defaultMonth ? monthStart : start_date ?? null, end_date ?? null, defaultMonth];
     const dates = await pool.query<{ date: string }>(
       `SELECT DISTINCT TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS date FROM transactions t
        WHERE ${filter} AND t.currency <> 'USD' AND t.transaction_date <= $2::date`,

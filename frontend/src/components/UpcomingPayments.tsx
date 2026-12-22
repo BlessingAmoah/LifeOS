@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { contributionFrequencyLabels, paymentRemindersKey, usePaymentReminders, type PaymentReminder } from '../hooks/usePaymentReminders';
@@ -6,9 +7,10 @@ import { daysFromReportingDate, reminderWindowDays } from '../utils/reportingPer
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 
-export default function UpcomingPayments({ reportingDate }: { reportingDate: string }) {
+export default function UpcomingPayments({ reportingDate, highlightedId }: { reportingDate: string; highlightedId?: string | null }) {
   const client = useQueryClient();
   const reminders = usePaymentReminders();
+  const focusHighlighted = useCallback((element: HTMLLIElement | null) => element?.focus(), []);
   const visibleReminders = (reminders.data ?? []).map(reminder => ({
     reminder,
     days: daysFromReportingDate(reminder.payment_due_date, reportingDate),
@@ -36,7 +38,9 @@ export default function UpcomingPayments({ reportingDate }: { reportingDate: str
             const contribution = reminder.account_type === 'savings' || reminder.account_type === 'investment';
             const status = days < 0 ? (contribution ? 'Due date passed — verify contribution' : 'Due date passed — verify payment') : days === 0 ? 'Due today' :
               `Due in ${days} ${days === 1 ? 'day' : 'days'}`;
-            return <li key={reminder.id} className="finance-source-row">
+            const highlighted = reminder.id === highlightedId;
+            return <li key={reminder.id} className="finance-source-row" data-highlighted={highlighted || undefined}
+              tabIndex={highlighted ? -1 : undefined} ref={highlighted ? focusHighlighted : undefined}>
               <div>
                 <strong>{reminder.name}</strong>
                 <p>Due <time dateTime={reminder.payment_due_date}>{reminder.payment_due_date}</time>

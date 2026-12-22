@@ -6,6 +6,8 @@ import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { isInHistoryYear } from '../utils/history';
 import './Documents.css';
 
 interface Folder {
@@ -29,6 +31,7 @@ interface Document {
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
 
 const Documents = () => {
+  const year = useHistoryYear()?.year ?? null;
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadFeedback, setUploadFeedback] = useState<{ failed: boolean; message: string } | null>(null);
@@ -228,9 +231,10 @@ const Documents = () => {
   const keyword = search.trim().toLowerCase();
   const visibleFolders = (folders ?? []).filter(folder => folder.name.toLowerCase().includes(keyword));
   const visibleDocuments = (documents ?? []).filter(doc =>
-    (documentType === 'all' || doc.document_type === documentType) && doc.file_name.toLowerCase().includes(keyword));
+    isInHistoryYear(year, doc.created_at)
+    && (documentType === 'all' || doc.document_type === documentType) && doc.file_name.toLowerCase().includes(keyword));
   const resultCount = visibleFolders.length + visibleDocuments.length;
-  const noMatches = (keyword || documentType !== 'all') && visibleDocuments.length === 0;
+  const noMatches = (year !== null || keyword || documentType !== 'all') && visibleDocuments.length === 0;
 
   return (
     <div className="documents">

@@ -5,6 +5,7 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
+import { useHistoryYear } from '../hooks/useHistoryYear';
 import './EvidenceOfGrace.css';
 
 const pillars = [
@@ -34,6 +35,7 @@ const pillarOptions = pillars.map(({ value, label }) => <option key={value} valu
 const entryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 function EvidenceOfGrace() {
+  const year = useHistoryYear()?.year ?? null;
   const [params, setParams] = useSearchParams();
   const selectedPillar = pillars.find(pillar => pillar.value === params.get('pillar'))?.value ?? '';
   const queryClient = useQueryClient();
@@ -97,7 +99,8 @@ function EvidenceOfGrace() {
     : selectedPillar === 'personal_growth' ? { path: '/dashboard/personal', label: 'Personal Growth' }
     : { path: '/dashboard', label: 'Dashboard' };
   const visible = (entries ?? []).filter(entry =>
-    [entry.title, entry.description, entry.testimony].some(value => value?.toLowerCase().includes(keyword)));
+    (year === null || entry.year === year)
+    && [entry.title, entry.description, entry.testimony].some(value => value?.toLowerCase().includes(keyword)));
 
   return (
     <div className="evidence-of-grace-page">

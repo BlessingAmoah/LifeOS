@@ -273,6 +273,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
   const [text, setText] = useState('');
   const [id, setId] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ group: DraftGroup; page: number } | null>(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
   const drafts = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.get<Draft[]>(path, { signal }).then(res => res.data),
@@ -280,6 +281,20 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
   const create = useMutation({
     mutationFn: async () => { await api.post(path, { text }); },
     onSuccess: async () => { setText(''); await client.invalidateQueries({ queryKey: key }); },
+  });
+  const archive = useMutation({
+    mutationFn: (ids: string[]) => api.patch<{ archived: Draft[]; skipped: number }>(`${path}/archive`, { ids })
+      .then(res => res.data),
+    onSuccess: async ({ archived }, ids) => {
+      const byId = new Map(archived.map(draft => [draft.id, draft]));
+      client.setQueryData<Draft[]>(key, previous => previous?.map(draft => byId.get(draft.id) ?? draft));
+      setSelectedIds(previous => {
+        const next = new Set(previous);
+        ids.forEach(id => next.delete(id));
+        return next;
+      });
+      await client.invalidateQueries({ queryKey: key, exact: true });
+    },
   });
   const active = drafts.data?.find(draft => draft.id === id);
   const groups: Record<DraftGroup, Draft[]> = { high: [], medium: [], low: [], linked: [], archived: [], added: [] };
@@ -290,12 +305,29 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
   const page = Math.min(selection?.page ?? 1, pageCount);
   const pageStart = (page - 1) * pageSize;
-  const rows = (items: Draft[]) => <ul className="finance-sources">{items.map(draft => <li key={draft.id} className="finance-source-row">
-    <div><strong>{draft.merchant || (draft.gmail_kind ? noticeLabels[draft.gmail_kind] : 'Unknown merchant')}</strong>
+  const visibleItems = items.slice(pageStart, pageStart + pageSize);
+  const pageIds = visibleItems.filter(draft => !draft.archived_at).map(draft => draft.id);
+  const selected = (drafts.data ?? []).filter(draft => !draft.archived_at && selectedIds.has(draft.id)).map(draft => draft.id);
+  const pageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id));
+  const toggleSelection = (ids: string[], checked: boolean) => {
+    archive.reset();
+    setSelectedIds(previous => {
+      const next = new Set(previous);
+      ids.forEach(id => { if (checked) next.add(id); else next.delete(id); });
+      return next;
+    });
+  };
+  const rows = <ul className="finance-sources">{visibleItems.map(draft => <li key={draft.id} className="finance-source-row">
+    <div className="receipt-draft-summary">
+      {!draft.archived_at && <input type="checkbox" checked={selectedIds.has(draft.id)} disabled={archive.isPending}
+        aria-label={`Select receipt: ${draft.merchant || 'Unknown merchant'}, ${draft.receipt_date || 'unknown date'}`}
+        onChange={event => toggleSelection([draft.id], event.target.checked)} />}
+      <div><strong>{draft.merchant || (draft.gmail_kind ? noticeLabels[draft.gmail_kind] : 'Unknown merchant')}</strong>
       <p>{draft.currency && draft.amount ? financeMoney(draft.currency, draft.amount) : draft.amount ? `${draft.amount} (currency unknown)` : 'Amount not confirmed'}
         {' · '}{draft.receipt_date || 'Unknown date'}{draft.gmail_kind && ` · ${noticeLabels[draft.gmail_kind]}`}{draft.gmail_source && ' · Gmail'}</p></div>
+    </div>
     <button type="button" className="btn-secondary" aria-label={`${draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'} receipt: ${draft.merchant || 'Unknown merchant'}`}
-      onClick={() => setId(draft.id)}>{draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'}</button>
+      disabled={archive.isPending} onClick={() => setId(draft.id)}>{draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'}</button>
   </li>)}</ul>;
   return <section className="finance-panel" aria-labelledby="receipt-drafts-title">
     <div className="finance-panel-heading">
@@ -317,10 +349,21 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
               {item.label} ({groups[item.id].length})
             </button>)}
           </div>
+          {(pageIds.length > 0 || selected.length > 0) && <div className="finance-actions">
+            {pageIds.length > 0 && <button type="button" className="btn-secondary" disabled={archive.isPending}
+              onClick={() => toggleSelection(pageIds, !pageSelected)}>{pageSelected ? 'Deselect this page' : 'Select this page'}</button>}
+            <button type="button" className="btn-primary" disabled={!selected.length || archive.isPending}
+              onClick={() => archive.mutate(selected)}>{archive.isPending ? 'Archiving…' : `Archive selected (${selected.length})`}</button>
+            {selected.length > 0 && <button type="button" className="btn-secondary" disabled={archive.isPending}
+              onClick={() => toggleSelection([...selectedIds], false)}>Clear selection</button>}
+          </div>}
+          {archive.isError && <ErrorMessage message={financeErrorMessage(archive.error)} />}
+          {archive.isSuccess && <p role="status">Archived {archive.data.archived.length} receipt {archive.data.archived.length === 1 ? 'draft' : 'drafts'}.
+            {archive.data.skipped > 0 && ` Skipped ${archive.data.skipped} already archived or unavailable.`}</p>}
           <div id="receipt-draft-group" hidden={!group}>
             {group && <>
               <p>{priorityGroups.find(item => item.id === group)?.description}</p>
-              {items.length ? rows(items.slice(pageStart, pageStart + pageSize)) : <p>No receipts in this group.</p>}
+              {items.length ? rows : <p>No receipts in this group.</p>}
               {pageCount > 1 && <nav className="finance-actions" aria-label="Receipt draft pages">
                 <button type="button" className="btn-secondary" disabled={page === 1}
                   onClick={() => setSelection({ group, page: page - 1 })}>Previous</button>

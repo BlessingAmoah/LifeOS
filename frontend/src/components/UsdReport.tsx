@@ -45,17 +45,23 @@ const titles = {
   budgets: 'Budget spending: USD estimates',
 };
 
-export default function UsdReport({ scope, reportingDate }: { scope: keyof typeof titles; reportingDate: string }) {
+export default function UsdReport({ scope, reportingDate, range }: {
+  scope: keyof typeof titles; reportingDate: string; range?: { start_date: string; end_date: string };
+}) {
+  const title = range
+    ? scope === 'month' ? 'Selected-month USD estimates'
+      : scope === 'all' ? `${range.start_date.slice(0, 4)} USD estimates` : titles[scope]
+    : titles[scope];
   const report = useQuery<Report>({
-    queryKey: ['usd-report', scope, reportingDate],
-    queryFn: () => api.get('/exchange-rates/reports', { params: { scope } }).then(response => response.data),
+    queryKey: range ? ['usd-report', scope, reportingDate, range] : ['usd-report', scope, reportingDate],
+    queryFn: () => api.get('/exchange-rates/reports', { params: { scope, ...range } }).then(response => response.data),
     retry: false,
     staleTime: 60 * 60 * 1000,
   });
   const refresh = () => { void report.refetch(); };
   return (
-    <section className="dashboard-section" aria-label={titles[scope]}>
-      <h2>{titles[scope]}</h2>
+    <section className="dashboard-section" aria-label={title}>
+      <h2>{title}</h2>
       {report.isPending ? <LoadingSpinner message="Loading USD estimates..." /> :
         report.isError ? <ErrorMessage message={financeErrorMessage(report.error)} onRetry={refresh} /> : <>
           <p>Source: {report.data.source}. Uses each transaction's date (UTC); transfers are excluded. Refresh to look up more dates when estimates are incomplete.</p>

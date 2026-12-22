@@ -50,7 +50,8 @@ Drafts that need review appear in priority groups based on whether the
 name, amount, and date are available: all three is High, two is Medium,
 and zero or one is Low. The groups start collapsed; select a priority
 or Linked receipts to open one group at a time, with at most ten drafts per page.
-Open any draft to archive it, even if it has no date or is already linked.
+Check individual drafts or use **Select this page**, then choose **Archive selected**.
+Selections carry across pages and groups. You can also archive a single draft from its details.
 Open Archived drafts to restore it to its previous group. Archiving only
 changes the draft, not any saved reminders or transactions.
 Drafts update automatically while the panel is visible.
@@ -315,12 +316,26 @@ original day when available and the last day in shorter months. Change the
 next date or turn off the reminder in the account editor. No money moves,
 transactions are posted, or balances are updated by the schedule.
 
-The main Dashboard puts quick actions and **Due soon** above the pillar cards.
-Due soon shows the next three payment reminders and incomplete immigration
-deadlines due within seven days (UTC), with a title and a short due-date label.
-Expand **more** to see additional items, or follow an item to manage it.
+The main Dashboard shows compact **Needs attention** and **Due soon** counts
+beside quick actions. Open a count to see overdue items or upcoming payment
+and immigration deadlines within seven days (UTC). Follow a reminder to open
+its record, or expand **more** for the rest.
 Finance Overview also keeps past payment and contribution dates available for
 verification.
+
+Use **History year** to browse dated activity, including Finance transactions,
+Payroll, Health Logs, the Habits Calendar, employment records, immigration
+history, documents, Grace Log, and quarterly audits. **Previous year** switches
+to a separate view without copying records. Live balances, holdings, goals,
+today's check-ins, and upcoming reminders stay current. Payroll's **Pay year**
+also changes the dashboard year; its CSV includes only the selected pay year.
+
+Open **Tasks** from the dashboard or sidebar. Pick **Daily**, **Weekly** (Monday
+through Sunday), **Monthly**, **Quarterly**, or **Yearly**, then choose the date
+for that plan. New tasks belong only to the selected period and don't repeat.
+Check a task to move it to **Completed** below open tasks; uncheck it to reopen
+it. Use **Resolutions** for longer-term commitments without a due date.
+Apply `070_add_planner_tasks.sql` before deploying the Tasks tab.
 
 Institution and account type are independent: one bank or app can have separate
 checking, savings, credit-card, and investment entries, each with its own history.
@@ -543,7 +558,11 @@ reports need a single-account activity export; portfolio totals, gains, and
 holdings are not transactions.
 **Select all valid rows** includes uncategorized rows and rows with warnings.
 **Select all without warnings** skips possible duplicates, transfers, and
-repayments. Neither option selects rejected rows. Unmapped categories are recorded as
+repayments. Neither option selects rejected rows. Use **Only show rows that
+need review** to narrow the list without changing selected rows; bulk selection
+still applies to the whole statement. On phones, review rows stack into cards.
+Leaving an in-progress review prompts before discarding it. If you leave while
+an import is running, check **Import history** before retrying. Unmapped categories are recorded as
 `Uncategorized`. PDF previews suggest categories from recognizable merchant
 names or descriptions, including groceries, dining out, shopping, entertainment,
 gas and fuel, and other common expenses, as well as salary and interest.
@@ -587,6 +606,10 @@ On a phone, open **Sections** to switch between named dashboard areas. In
 **Finance**, choose a destination directly under **Balances**, **Activity**, or
 **Planning**. Use **Activity → Transactions** to import a bank statement and
 **Activity → Payroll** to view paystubs.
+Bookmark a Finance view (or a Profile, Employment, Habits, or Health tab) to
+open it directly. The dashboard also links straight to statement import and
+paystub upload. **Needs attention** lists overdue reminders separately from
+**Due soon**; select a reminder to open its record.
 Dashboard cards keep key information visible. Select cards labeled **View
 details** or **View paystub details** to open more information without leaving
 the current section.
@@ -601,7 +624,9 @@ account numbers. Record or import the actual net
 deposits from your bank statement for cash flow. Saving a paystub does not add
 a second income transaction or deduct payroll taxes again. **Finance → Payroll**
 compares current-period and year-to-date gross pay, taxes withheld, and net pay
-from the latest saved paystub for the selected pay year. YTD is the amount
+from the latest saved paystub for the selected pay year. Use **Pay year** to
+switch between years with saved paystubs. Paystub cards show deposit matching
+status separately from reported net pay. YTD is the amount
 printed on that paystub, not a sum across uploads or employers. The payroll CSV
 labels YTD rows separately; these cumulative snapshots should not be added
 across pay dates. Select a saved paystub card to open its details and match bank

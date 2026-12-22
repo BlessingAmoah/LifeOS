@@ -95,8 +95,8 @@ router.get(
 
 // Get transaction summary (income, expenses, net)
 router.get('/summary', authenticate, [
-  query('start_date').optional().isISO8601().toDate(),
-  query('end_date').optional().isISO8601().toDate(),
+  query('start_date').optional().isISO8601({ strict: true }),
+  query('end_date').optional().isISO8601({ strict: true }),
 ], async (req: AuthRequest, res) => {
   try {
     const errors = validationResult(req);

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
+import { HistoryYearContext } from '../hooks/useHistoryYear';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import './Layout.css';
@@ -7,6 +8,17 @@ import './DashboardCards.css';
 
 const Layout = () => {
   const location = useLocation();
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
+  const [previous, setPrevious] = useState(false);
+  const currentYear = new Date().getFullYear();
+  const maxYear = Math.max(currentYear + 1, selectedYear ?? 0);
+  const yearOptions = Array.from({ length: maxYear - 1899 }, (_, index) => maxYear - index);
+  const canCompare = selectedYear !== null && selectedYear > 1900;
+  const year = canCompare && previous ? selectedYear - 1 : selectedYear;
+  const selectYear = (next: number | null) => {
+    setSelectedYear(next);
+    setPrevious(false);
+  };
   const [openLocationKey, setOpenLocationKey] = useState<string | null>(null);
   const menuOpen = openLocationKey === location.key;
   const menuToggle = useRef<HTMLButtonElement>(null);
@@ -14,6 +26,7 @@ const Layout = () => {
 
   const navItems = [
     { path: '', label: 'Dashboard', icon: '📊' },
+    { path: 'tasks', label: 'Tasks', icon: '☑️' },
     { path: 'identity', label: 'Identity', icon: '👤' },
     { path: 'employment', label: 'Employment', icon: '💼' },
     { path: 'finance', label: 'Finance', icon: '💰' },
@@ -70,7 +83,20 @@ const Layout = () => {
           </nav>
         </aside>
         <main className="main-content" ref={mainContent} tabIndex={-1}>
-          <Outlet />
+          <HistoryYearContext.Provider value={{ year, selectedYear, selectYear }}>
+            <section className="history-year-bar" aria-label="History period">
+              <label htmlFor="dashboard-history-year">History year</label>
+              <select id="dashboard-history-year" value={selectedYear ?? ''} aria-describedby="history-year-scope"
+                onChange={event => selectYear(event.target.value ? Number(event.target.value) : null)}>
+                <option value="">All years</option>
+                {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
+              </select>
+              {canCompare && <button type="button" className="btn-secondary" aria-pressed={previous}
+                onClick={() => setPrevious(value => !value)}>Previous year ({selectedYear - 1})</button>}
+              <small id="history-year-scope">{year !== null ? `Showing ${year} history. ` : ''}Live records and reminders stay current.</small>
+            </section>
+            <Outlet />
+          </HistoryYearContext.Provider>
         </main>
       </div>
       <Footer />

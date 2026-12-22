@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import { useCurrentQuarter } from '../hooks/useQuarterly';
+import { useHistoryYear } from '../hooks/useHistoryYear';
 import { formatQuarter, type Quarter } from '../utils/quarterly';
 import './QuarterlyAudit.css';
 
@@ -59,15 +60,33 @@ const pillarPages: Record<Pillar, string> = {
 
 function QuarterlyAudit() {
   const { data: period, isLoading, error, refetch } = useCurrentQuarter();
+  const year = useHistoryYear()?.year ?? null;
+  const [selectedQuarter, setSelectedQuarter] = useState<Quarter>();
 
   if (isLoading) return <LoadingSpinner message="Loading the current quarter..." size="large" />;
   if (error || !period) {
     return <ErrorMessage message="Could not load the current quarter." onRetry={() => void refetch()} />;
   }
-  return <AuditWorkspace key={`${period.quarter}-${period.year}`} quarter={period.quarter} year={period.year} />;
+  const quarter = selectedQuarter ?? (year === period.year ? period.quarter : 'Q4');
+  const showLive = year === null || (year === period.year && quarter === period.quarter);
+  return <>
+    {year !== null && <label>Audit quarter{' '}
+      <select value={quarter} onChange={event => {
+        const next = event.target.value;
+        if (next === 'Q1' || next === 'Q2' || next === 'Q3' || next === 'Q4') setSelectedQuarter(next);
+      }}>
+        <option>Q1</option><option>Q2</option><option>Q3</option><option>Q4</option>
+      </select>
+    </label>}
+    <div hidden={!showLive}>
+      <AuditWorkspace key={`${period.quarter}-${period.year}`} quarter={period.quarter} year={period.year} />
+    </div>
+    {!showLive && year !== null && <AuditWorkspace key={`${quarter}-${year}`} quarter={quarter} year={year} readOnly />}
+  </>;
 }
 
-function AuditWorkspace({ quarter, year }: { quarter: Quarter; year: number }) {
+function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter; year: number; readOnly?: boolean }) {
+  const headingId = useId();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [drafts, setDrafts] = useState<Partial<Record<Pillar, FormFields>>>({});
@@ -155,7 +174,7 @@ function AuditWorkspace({ quarter, year }: { quarter: Quarter; year: number }) {
           Back to {requested >= 0 ? pillar.label : 'Dashboard'}
         </Link>
         <h1>Quarterly Audit</h1>
-        <p>{formatQuarter(quarter, year)} · Reflect on what happened and decide what to do next.</p>
+        <p>{formatQuarter(quarter, year)} · {readOnly ? 'Saved audit, read-only.' : 'Reflect on what happened and decide what to do next.'}</p>
         <div className="audit-progress">
           <progress aria-label="Pillars completed" value={completed} max={pillars.length} />
           <span>{completed} of {pillars.length} pillars completed</span>
@@ -180,8 +199,8 @@ function AuditWorkspace({ quarter, year }: { quarter: Quarter; year: number }) {
             </button>
           ))}
         </nav>
-        <section className="audit-panel audit-editor" aria-labelledby="audit-pillar-title">
-          <h2 id="audit-pillar-title">{pillar.label}</h2>
+        <section className="audit-panel audit-editor" aria-labelledby={headingId}>
+          <h2 id={headingId}>{pillar.label}</h2>
           {audits[index].isError ? <p>This pillar’s review isn’t available. Retry above before editing it.</p> : (
             <>
               <p>{status(pillar.value, index)}</p>
@@ -189,27 +208,27 @@ function AuditWorkspace({ quarter, year }: { quarter: Quarter; year: number }) {
                 <legend>1. Reflect</legend>
                 <div className="audit-fields">{reflectionFields.map(([field, , label, prompt]) => (
                   <label key={field}>{label}
-                    <textarea rows={3} value={fields[field]} placeholder={prompt} onChange={event => update(field, event.target.value)} />
+                    <textarea rows={3} readOnly={readOnly} value={fields[field]} placeholder={readOnly ? undefined : prompt} onChange={event => update(field, event.target.value)} />
                   </label>
                 ))}</div>
               </fieldset>
               <fieldset disabled={save.isPending}>
                 <legend>2. Plan your next steps</legend>
-                <p>Write one action per line. Leave any list blank if it doesn’t apply.</p>
+                {!readOnly && <p>Write one action per line. Leave any list blank if it doesn’t apply.</p>}
                 <div className="audit-fields">{actionFields.map(([field, , label, prompt]) => (
                   <label key={field}>{label}
-                    <textarea rows={3} value={fields[field]} placeholder={prompt} onChange={event => update(field, event.target.value)} />
+                    <textarea rows={3} readOnly={readOnly} value={fields[field]} placeholder={readOnly ? undefined : prompt} onChange={event => update(field, event.target.value)} />
                   </label>
                 ))}</div>
               </fieldset>
               {save.isError && save.variables?.value === pillar.value && <ErrorMessage message={save.error.message} />}
-              <div className="audit-actions">
+              {!readOnly && <div className="audit-actions">
                 <button type="button" className="btn-secondary" disabled={!dirty || save.isPending} onClick={() => submit('save')}>Save progress</button>
                 {dirty && !audit?.completed_at && <button type="button" className="btn-secondary" disabled={save.isPending}
                   onClick={() => submit('continue')}>Save and continue</button>}
                 {!audit?.completed_at && <button type="button" className="btn-primary" disabled={save.isPending}
                   onClick={() => submit('complete')}>Mark pillar complete</button>}
-              </div>
+              </div>}
             </>
           )}
           <p role="status">{save.isPending ? 'Saving…' : notice}</p>

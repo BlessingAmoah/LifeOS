@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { financeErrorMessage, financeMoney } from '../utils/finance';
 import { downloadBlob } from '../utils/exportUtils';
 import ErrorMessage from './ErrorMessage';
 import FinanceRecordCard from './FinanceRecordCard';
+import { useHistoryYear } from '../hooks/useHistoryYear';
 
 type PayAmounts = {
   gross: string;
@@ -18,7 +19,7 @@ type Summary = PayAmounts & {
   deposits: { suffix: string; amount: string }[];
   ytd?: PayAmounts;
 };
-type SavedPaystub = Summary & { id: string };
+type SavedPaystub = Summary & { id: string; linked_deposits?: number };
 type DepositMatch = {
   index: number;
   linked_id: string | null;
@@ -26,6 +27,7 @@ type DepositMatch = {
 };
 const path = '/transactions-import/paystubs';
 const key = ['paystub-imports'];
+const yearsKey = [...key, 'years'];
 const usd = (amount: string) => financeMoney('USD', amount);
 const itemLabels = {
   earnings: 'Earnings detail', tax: 'Tax detail', deduction: 'Deduction / adjustment detail',
@@ -110,7 +112,7 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
   const matches = useQuery({ queryKey, queryFn: () => api.get<DepositMatch[]>(url).then(result => result.data) });
   const save = useMutation({
     mutationFn: ({ index, id }: { index: number; id: string | null }) => api.put(`${url}/${index}`, { transaction_id: id }),
-    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onSuccess: () => client.invalidateQueries({ queryKey: key }),
   });
   return <section aria-label="Match bank deposits">
     <h4>Match bank deposits</h4>
@@ -138,8 +140,13 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
 }
 
 function SavedPaystubDetails({ item }: { item: SavedPaystub }) {
+  const total = item.deposits.length;
+  const linked = item.linked_deposits;
+  const matchStatus = total === 0 ? 'No deposits to match' : linked === undefined ? 'Match status unavailable'
+    : linked === 0 ? 'Not matched' : linked < total ? `Partially matched (${linked} of ${total})` : 'Matched';
   return <FinanceRecordCard title={`Paystub: ${item.pay_date}`}
-    summary={<><span>Net pay for this period: {usd(item.net)}</span><span className="finance-muted">View paystub details</span></>}>
+    summary={<><span>Reported net pay: {usd(item.net)}</span><span className="finance-badge">{matchStatus}</span>
+      <span className="finance-muted">View paystub details</span></>}>
     {() => <>
       <PayDetails summary={item} />
       {item.deposits.length > 0 && <DepositMatches item={item} />}
@@ -147,14 +154,30 @@ function SavedPaystubDetails({ item }: { item: SavedPaystub }) {
   </FinanceRecordCard>;
 }
 
-type PaystubProps = { onBack: () => void; onClose: () => void; reportingDate?: never } |
-  { reportingDate: string; onBack?: never; onClose?: never };
+type PaystubProps = { onBack: () => void; onClose: () => void; reportingDate?: never; focusUpload?: never } |
+  { reportingDate: string; focusUpload?: boolean; onBack?: never; onClose?: never };
 
-export default function PaystubImport({ onBack, onClose, reportingDate }: PaystubProps) {
+export default function PaystubImport({ onBack, onClose, reportingDate, focusUpload }: PaystubProps) {
   const [file, setFile] = useState<File | null>(null);
   const client = useQueryClient();
-  const [year, setYear] = useState(reportingDate?.slice(0, 4));
-  const [yearInput, setYearInput] = useState(year);
+  const focusFile = useCallback((element: HTMLInputElement | null) => element?.focus(), []);
+  const currentYear = reportingDate?.slice(0, 4);
+  const historyYear = useHistoryYear();
+  const [selectedYear, setYear] = useState<string>();
+  const years = useQuery({
+    queryKey: yearsKey,
+    queryFn: async () => (await api.get<number[]>(`${path}/years`)).data,
+    enabled: Boolean(currentYear),
+  });
+  const year = currentYear && historyYear?.year ? String(historyYear.year) : selectedYear ?? currentYear;
+  const chooseYear = (value: string) => {
+    if (historyYear) {
+      setYear(undefined);
+      historyYear.selectYear(Number(value));
+    } else setYear(value);
+  };
+  const yearOptions = [...new Set([currentYear, currentYear ? String(Number(currentYear) + 1) : undefined, year, ...(years.data ?? []).map(String)])]
+    .filter((value): value is string => value !== undefined).sort((a, b) => Number(b) - Number(a));
   const history = useQuery({
     queryKey: year ? [...key, { year }] : key,
     queryFn: async () => (await api.get<SavedPaystub[]>(path, { params: year ? { year } : undefined })).data,
@@ -170,7 +193,10 @@ export default function PaystubImport({ onBack, onClose, reportingDate }: Paystu
   const preview = useMutation({ mutationFn: (source: File) => upload<Summary>('preview', source) });
   const save = useMutation({
     mutationFn: (source: File) => upload<SavedPaystub>('import', source),
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onSuccess: item => {
+      if (currentYear) chooseYear(item.pay_date.slice(0, 4));
+      return client.invalidateQueries({ queryKey: key });
+    },
   });
   const busy = preview.isPending || save.isPending;
   const submit = (event: FormEvent) => {
@@ -183,15 +209,17 @@ export default function PaystubImport({ onBack, onClose, reportingDate }: Paystu
       {onClose && <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close import</button>}
     </div>
     {reportingDate && <>
-      <form className="finance-actions" onSubmit={event => { event.preventDefault(); setYear(yearInput); }}>
+      <div className="finance-actions">
         <label htmlFor="payroll-year">Pay year</label>
-        <input id="payroll-year" type="number" min="1900" max="9998" required value={yearInput ?? ''}
-          onChange={event => setYearInput(event.target.value)} />
-        <button className="btn-secondary" type="submit">Show year</button>
+        <select id="payroll-year" value={year} onChange={event => chooseYear(event.target.value)}>
+          {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
+        </select>
         <button className="btn-secondary" type="button" disabled={!history.data?.length} onClick={() => {
           if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
         }}>Download payroll CSV</button>
-      </form>
+      </div>
+      {years.isError && <ErrorMessage message="Could not load other payroll years." onRetry={() => void years.refetch()} />}
+      {history.isFetching && <p role="status">Loading {year} paystubs…</p>}
       {latest && <section aria-label={`Latest paystub for ${year}`}>
         <PayTotals summary={latest} />
         <p className="finance-muted">Figures are from the latest saved paystub for {year}. Year-to-date amounts are reported by payroll, not added across paystubs or employers. In the CSV, YTD rows are cumulative snapshots; do not sum them across pay dates.</p>
@@ -201,7 +229,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate }: Paystu
     <p>Cash flow uses the net deposits from your bank statement. Saving pay details does not create another deposit or deduct taxes again.</p>
     <form className="financial-form" onSubmit={submit}>
       <label htmlFor="paystub-pdf">Paystub PDF</label>
-      <input id="paystub-pdf" type="file" accept=".pdf,application/pdf" disabled={busy} required onChange={event => {
+      <input id="paystub-pdf" ref={focusUpload ? focusFile : undefined} type="file" accept=".pdf,application/pdf" disabled={busy} required onChange={event => {
         setFile(event.target.files?.[0] ?? null); preview.reset(); save.reset();
       }} />
       <button type="submit" className="btn-primary" disabled={busy || !file}>{preview.isPending ? 'Reading…' : 'Preview paystub'}</button>
@@ -219,7 +247,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate }: Paystu
     <h3>Saved paystubs</h3>
     {history.isLoading && <p role="status">Loading paystubs…</p>}
     {history.error && <ErrorMessage message={financeErrorMessage(history.error)} onRetry={() => void history.refetch()} />}
-    {history.isSuccess && (!history.data.length ? <p>No saved paystubs.</p> :
+    {history.isSuccess && (!history.data.length ? <p>{year ? `No saved paystubs for ${year}. Choose another year or upload a paystub.` : 'No saved paystubs.'}</p> :
       <ul className="dashboard-card-list" role="list">
         {history.data.map(item => <li key={item.id} className="dashboard-card-action"><SavedPaystubDetails item={item} /></li>)}
       </ul>)}

@@ -1,6 +1,6 @@
 .dashboard-card-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: 0.75rem;
   margin: 0.75rem 0;
   padding: 0;
@@ -9,7 +9,7 @@
 
 .dashboard-card-list > li {
   min-width: 0;
-  padding: 0.875rem;
+  padding: 0.7rem 0.8rem;
   border: 1px solid var(--border);
   border-radius: 0.625rem;
   background: var(--surface);

@@ -8,6 +8,8 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import { exportHabitsToCSV, exportToPDF } from '../utils/exportUtils';
+import { useUrlView } from '../hooks/useUrlView';
+import { useHistoryYear } from '../hooks/useHistoryYear';
 import './Habits.css';
 import './DailyCheckIn.css';
 
@@ -28,8 +30,9 @@ const habitViews = [
 ] as const;
 
 const Habits = () => {
+  const year = useHistoryYear()?.year ?? null;
   const [showForm, setShowForm] = useState(false);
-  const [viewMode, setViewMode] = useState<typeof habitViews[number]['id']>('today');
+  const [viewMode, setViewMode] = useUrlView(habitViews, 'today');
   const [selectedHabit, setSelectedHabit] = useState<string | null>(null);
   const [filterIdentity, setFilterIdentity] = useState('');
   const queryClient = useQueryClient();
@@ -300,6 +303,8 @@ const Habits = () => {
       <div role="status">{logMutation.isSuccess && 'Habit check-in saved.'}</div>
       {viewMode === 'calendar' && !isLoading && !error && (
         <HabitsCalendarView
+          key={year}
+          year={year}
           habits={habits || []}
           selectedHabit={selectedHabit}
           onSelectHabit={setSelectedHabit}
@@ -311,7 +316,8 @@ const Habits = () => {
 };
 
 // Calendar View Component
-const HabitsCalendarView = ({ habits, selectedHabit, onSelectHabit, onLogHabit }: {
+const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogHabit }: {
+  year: number | null;
   habits: any[];
   selectedHabit: string | null;
   onSelectHabit: (id: string | null) => void;
@@ -319,7 +325,10 @@ const HabitsCalendarView = ({ habits, selectedHabit, onSelectHabit, onLogHabit }
 }) => {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedHabitForLog, setSelectedHabitForLog] = useState<string | null>(null);
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [currentMonth, setCurrentMonth] = useState(() => {
+    const now = new Date();
+    return year === null || year === now.getFullYear() ? now : new Date(year, 0, 1);
+  });
 
   if (habits.length === 0) {
     return <p className="empty-state">No habits yet. Create one to see the calendar view.</p>;
@@ -392,9 +401,9 @@ const HabitsCalendarView = ({ habits, selectedHabit, onSelectHabit, onLogHabit }
   return (
     <div className="habits-calendar">
       <div className="calendar-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-        <button onClick={prevMonth} className="btn-secondary" style={{ padding: '0.5rem 1rem' }}>← Prev</button>
+        <button onClick={prevMonth} disabled={year !== null && currentMonth.getMonth() === 0} className="btn-secondary" style={{ padding: '0.5rem 1rem' }}>← Prev</button>
         <h2 style={{ margin: 0 }}>{monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}</h2>
-        <button onClick={nextMonth} className="btn-secondary" style={{ padding: '0.5rem 1rem' }}>Next →</button>
+        <button onClick={nextMonth} disabled={year !== null && currentMonth.getMonth() === 11} className="btn-secondary" style={{ padding: '0.5rem 1rem' }}>Next →</button>
       </div>
 
       <div style={{ marginBottom: '1.5rem' }}>

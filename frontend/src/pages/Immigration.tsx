@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
@@ -10,6 +10,8 @@ import ErrorMessage from '../components/ErrorMessage';
 import ImmigrationAppointments from '../components/ImmigrationAppointments';
 import { getImmigrationStatus, statusDate, statusExpirationWindow } from '../utils/immigrationStatus';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { isInHistoryYear } from '../utils/history';
 import './Immigration.css';
 import './DailyCheckIn.css';
 
@@ -142,7 +144,10 @@ const calendarLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const deadlineLabel = (deadline: Deadline) => calendarLabel(deadlineDate(deadline));
 
 const Immigration = () => {
+  const year = useHistoryYear()?.year ?? null;
   const [searchParams, setSearchParams] = useSearchParams();
+  const highlightedDeadline = searchParams.get('deadline');
+  const focusHighlighted = useCallback((element: HTMLElement | null) => element?.focus(), []);
   const viewMode = immigrationViews.find(view => view.id === searchParams.get('view'))?.id ?? 'deadlines';
   const setViewMode = (view: typeof immigrationViews[number]['id']) => {
     const next = new URLSearchParams(searchParams);
@@ -587,14 +592,21 @@ const Immigration = () => {
   };
 
   const { active, pending, expirations } = getImmigrationStatus(statusTimeline ?? [], today);
+  const visibleStatuses = statusTimeline?.filter(status =>
+    active.some(item => item.id === status.id) || pending.some(item => item.id === status.id)
+    || isInHistoryYear(year, status.start_date) || (status.end_date !== null && isInHistoryYear(year, status.end_date)));
+  const visibleNotes = caseNotes?.filter(note => isInHistoryYear(year, note.note_date));
+  const visibleUploads = uploadedDocs?.filter(doc => isInHistoryYear(year, doc.uploaded_date));
+  const visibleMilestones = milestones?.filter(item => isInHistoryYear(year, item.milestone_date));
   const deadlineGroups = useMemo(() => {
     const ordered = [...(allDeadlines ?? [])].sort((a, b) => deadlineDate(a).localeCompare(deadlineDate(b)));
     return {
       upcoming: ordered.filter(deadline => !deadline.completed && deadlineDate(deadline) >= today),
       overdue: ordered.filter(deadline => !deadline.completed && deadlineDate(deadline) < today),
-      completed: ordered.filter(deadline => deadline.completed).reverse(),
+      completed: ordered.filter(deadline => deadline.completed
+        && isInHistoryYear(year, deadline.completed_date ?? deadlineDate(deadline))).reverse(),
     };
-  }, [allDeadlines, today]);
+  }, [allDeadlines, today, year]);
   const upcoming = [
     ...deadlineGroups.upcoming.map(deadline => ({
       source: 'manual' as const, id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
@@ -620,7 +632,10 @@ const Immigration = () => {
   );
 
   const renderDeadline = (deadline: Deadline) => (
-    <article key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : ''}`}>
+    <article key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : ''}`}
+      data-highlighted={deadline.id === highlightedDeadline || undefined}
+      tabIndex={deadline.id === highlightedDeadline ? -1 : undefined}
+      ref={deadline.id === highlightedDeadline ? focusHighlighted : undefined}>
       <header className="deadline-header">
         <div>
           <h3>{deadline.title}</h3>
@@ -646,10 +661,7 @@ const Immigration = () => {
     return documents?.filter(d => d.status === 'missing').length || 0;
   }, [documents]);
 
-  const recentNotes = useMemo(() => {
-    if (!caseNotes) return [];
-    return caseNotes.slice(0, 3);
-  }, [caseNotes]);
+  const recentNotes = visibleNotes?.slice(0, 3) ?? [];
 
   return (
     <div className="immigration">
@@ -803,9 +815,9 @@ const Immigration = () => {
             <LoadingSpinner message="Loading status timeline..." size="large" />
           ) : statusError ? (
             <ErrorMessage message="Could not load status history." onRetry={() => void refetchStatus()} />
-          ) : statusTimeline && statusTimeline.length > 0 ? (
+          ) : visibleStatuses && visibleStatuses.length > 0 ? (
             <div className="status-timeline-list">
-              {statusTimeline.map((status) => (
+              {visibleStatuses.map((status) => (
                 <div key={status.id} className="status-card">
                   <div className="status-header">
                     <div>
@@ -1015,9 +1027,9 @@ const Immigration = () => {
 
           {notesLoading ? (
             <LoadingSpinner message="Loading case notes..." size="large" />
-          ) : caseNotes && caseNotes.length > 0 ? (
+          ) : visibleNotes && visibleNotes.length > 0 ? (
             <div className="notes-list">
-              {caseNotes.map((note) => (
+              {visibleNotes.map((note) => (
                 <div key={note.id} className="note-card">
                   <div className="note-header">
                     <div>
@@ -1091,9 +1103,9 @@ const Immigration = () => {
 
           {uploadsLoading ? (
             <LoadingSpinner message="Loading uploaded documents..." size="large" />
-          ) : uploadedDocs && uploadedDocs.length > 0 ? (
+          ) : visibleUploads && visibleUploads.length > 0 ? (
             <div className="uploads-list">
-              {uploadedDocs.map((doc) => (
+              {visibleUploads.map((doc) => (
                 <div key={doc.id} className="upload-card">
                   <div className="upload-header">
                     <div>
@@ -1174,9 +1186,9 @@ const Immigration = () => {
 
           {milestonesLoading ? (
             <LoadingSpinner message="Loading milestones..." size="large" />
-          ) : milestones && milestones.length > 0 ? (
+          ) : visibleMilestones && visibleMilestones.length > 0 ? (
             <div className="milestones-list">
-              {milestones.map((milestone) => (
+              {visibleMilestones.map((milestone) => (
                 <div key={milestone.id} className="milestone-card">
                   <div className="milestone-header">
                     <div>

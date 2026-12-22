@@ -11,6 +11,8 @@ router.get(
   authenticate,
   [
     query('impact_type').optional().isIn(['project', 'metric', 'problem_solved', 'achievement', 'recognition', 'other']),
+    query('start_date').optional().isISO8601({ strict: true }),
+    query('end_date').optional().isISO8601({ strict: true }),
     query('limit').optional().isInt({ min: 1, max: 1000 }),
     query('offset').optional().isInt({ min: 0 }),
   ],
@@ -21,7 +23,7 @@ router.get(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { impact_type, limit = 100, offset = 0 } = req.query;
+      const { impact_type, limit = 100, offset = 0, start_date, end_date } = req.query;
 
       let query = 'SELECT * FROM impact_notes WHERE user_id = $1';
       const params: any[] = [req.userId];
@@ -32,8 +34,10 @@ router.get(
         params.push(impact_type);
       }
 
-      query += ` ORDER BY date_achieved DESC, created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-      params.push(limit, offset);
+      query += ` AND ($${paramIndex}::date IS NULL OR date_achieved >= $${paramIndex}::date)
+                 AND ($${paramIndex + 1}::date IS NULL OR date_achieved <= $${paramIndex + 1}::date)
+                 ORDER BY date_achieved DESC, created_at DESC, id DESC LIMIT $${paramIndex + 2} OFFSET $${paramIndex + 3}`;
+      params.push(start_date ?? null, end_date ?? null, limit, offset);
 
       const result = await pool.query(query, params);
       res.json(result.rows);

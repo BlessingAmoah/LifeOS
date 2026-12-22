@@ -4,6 +4,8 @@ import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { isInHistoryYear } from '../utils/history';
 
 type AppointmentStatus = 'scheduled' | 'completed' | 'cancelled';
 type Appointment = {
@@ -72,7 +74,8 @@ export default function ImmigrationAppointments({ today }: { today: string }) {
   const entries = appointments.data ?? [];
   const isUpcoming = (item: Appointment) => item.status === 'scheduled' && item.appointment_date >= today;
   const upcoming = entries.filter(isUpcoming);
-  const history = entries.filter(item => !isUpcoming(item)).reverse();
+  const year = useHistoryYear()?.year ?? null;
+  const history = entries.filter(item => !isUpcoming(item) && isInHistoryYear(year, item.appointment_date)).reverse();
   const render = (item: Appointment) => <article key={item.id} className="deadline-card">
     <header className="deadline-header">
       <div>
@@ -142,6 +145,7 @@ export default function ImmigrationAppointments({ today }: { today: string }) {
       {history.length > 0 && <details className="deadline-group completed-deadlines"><summary>Past, completed or cancelled ({history.length})</summary>
         <div className="deadlines-list">{history.map(render)}</div>
       </details>}
+      {year !== null && history.length === 0 && <p>No past appointments for {year}.</p>}
     </>}
   </section>;
 }

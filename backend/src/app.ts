@@ -8,6 +8,7 @@ import authRoutes from './modules/auth/auth.routes';
 import usersRoutes from './modules/users/users.routes';
 // TODO: Migrate these to modules structure
 import habitRoutes from './routes/habits';
+import plannerTaskRoutes from './routes/planner-tasks';
 import healthRoutes from './routes/health';
 import documentRoutes from './routes/documents';
 import healthGoalsRoutes from './routes/health-goals';
@@ -138,6 +139,7 @@ app.get('/api', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/profiles', usersRoutes);
 app.use('/api/habits', habitRoutes);
+app.use('/api/planner-tasks', plannerTaskRoutes);
 app.use('/api/health', healthRoutes);
     app.use('/api/health-goals', healthGoalsRoutes);
     app.use('/api/vision-boards', visionBoardsRoutes);
