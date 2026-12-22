@@ -69,7 +69,7 @@ export class AuthService {
       }
 
       // If user is unverified and code has expired, delete the old user and allow re-registration
-      console.log(`Deleting expired unverified user: ${email}`);
+      console.log('Deleting expired unverified registration');
       await pool.query('DELETE FROM profiles WHERE user_id = $1', [existingUser.id]);
       await pool.query('DELETE FROM users WHERE id = $1', [existingUser.id]);
     }
@@ -81,7 +81,6 @@ export class AuthService {
     // Try to send verification email FIRST - only create user if email succeeds
     try {
       await sendVerificationEmail(email, verificationCode);
-      console.log(`✓ Verification email sent to ${email}`);
     } catch (error) {
       console.error('✗ Failed to send verification email:', error);
       throw new Error('Failed to send verification email. Please check your email address and try again.');

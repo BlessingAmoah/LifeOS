@@ -519,13 +519,17 @@ router.get('/paystubs', authenticate, query('year').optional().isInt({ min: 1900
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid payroll year.' });
   try {
     const year = req.query.year === undefined ? null : Number(req.query.year);
-    const { rows } = await pool.query<{ id: string; summary: Paystub; linked_deposits: number }>(
+    const { rows } = await pool.query<{ id: string; summary: Paystub; linked_deposits: number; matched_accounts: number }>(
       `SELECT p.id, p.summary,
-        (SELECT count(*)::int FROM paystub_deposit_links l WHERE l.paystub_id = p.id) AS linked_deposits
+        (SELECT count(*)::int FROM paystub_deposit_links l WHERE l.paystub_id = p.id) AS linked_deposits,
+        (SELECT count(*)::int
+          FROM jsonb_array_elements(p.summary->'deposits') d(deposit)
+          WHERE (SELECT count(*) FROM financial_accounts a WHERE a.user_id = p.user_id AND ${payrollAccountMatch}) = 1
+        ) AS matched_accounts
         FROM paystub_imports p WHERE p.user_id=$1
         AND ($3::int IS NULL OR (p.pay_date >= make_date($3, 1, 1) AND p.pay_date < make_date($3 + 1, 1, 1)))
         ORDER BY p.pay_date DESC, p.id LIMIT $2`, [req.userId, year === null ? paystubLimit : null, year]);
-    res.json(rows.map(({ id, summary, linked_deposits }) => ({ id, ...summary, linked_deposits })));
+    res.json(rows.map(({ id, summary, linked_deposits, matched_accounts }) => ({ id, ...summary, linked_deposits, matched_accounts })));
   } catch (error) {
     console.error('Paystub history failed:', error instanceof Error ? error.name : 'Unknown error');
     res.status(500).json({ error: 'Could not load saved paystubs.' });

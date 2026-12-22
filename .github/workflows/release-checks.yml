@@ -1,0 +1,38 @@
+name: Release checks
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            database/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix database
+      - run: npm ci --prefix frontend
+      - run: npm run build --prefix backend
+      - run: npm run build --prefix frontend
+      - name: Run frontend regression and browser suites
+        working-directory: frontend
+        run: |
+          node --test --test-concurrency=1 tests/*.test.mjs
+          npx playwright install --with-deps chromium
+          for test in tests/smoke-*.mjs; do
+            if [[ "$test" != tests/smoke-signed-in.mjs ]]; then node "$test"; fi
+          done
+      - name: Run backend suite and signed-in checks on a disposable candidate
+        run: bash .github/scripts/test-release-candidate.sh

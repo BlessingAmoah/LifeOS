@@ -48,7 +48,7 @@ const validate: RequestHandler = (req, res, next) => {
 const costBasis = 'i.quantity * i.purchase_price';
 const gainLoss = `(${marketValue}) - (${costBasis})`;
 const dates = `TO_CHAR(i.purchase_date, 'YYYY-MM-DD') AS purchase_date, TO_CHAR(i.valuation_date, 'YYYY-MM-DD') AS valuation_date`;
-const holdings = `SELECT i.*, ${dates}, a.name AS account_name, a.is_archived AS account_archived,
+const holdings = (extra = '') => `SELECT i.*, ${dates}${extra}, a.name AS account_name, a.is_archived AS account_archived,
   q.close::text AS automatic_price, TO_CHAR(q.session_date, 'YYYY-MM-DD') AS automatic_price_date,
   (${staleQuote}) IS TRUE AS automatic_price_stale,
   EXISTS (SELECT 1 FROM us_market_closes WHERE symbol = i.symbol AND session_date = market.latest AND close IS NULL)
@@ -57,6 +57,14 @@ const holdings = `SELECT i.*, ${dates}, a.name AS account_name, a.is_archived AS
   ROUND(${gainLoss}, 2)::text AS gain_loss, (${stale}) IS TRUE AS valuation_stale
   FROM investments i LEFT JOIN financial_accounts a ON i.financial_account_id = a.id AND i.user_id = a.user_id
   ${effectivePricing}`;
+const holdingOrders = {
+  account: 'LOWER(p.account_name) NULLS LAST, p.financial_account_id NULLS LAST',
+  market_value: 'p.currency, p.market_value::numeric DESC NULLS LAST',
+  gain_loss: 'p.currency, p.gain_loss::numeric DESC NULLS LAST',
+  largest_loss: 'p.currency, p.gain_loss::numeric ASC NULLS LAST',
+} as const;
+const isHoldingOrder = (value: string): value is keyof typeof holdingOrders =>
+  Object.prototype.hasOwnProperty.call(holdingOrders, value);
 
 router.use(authenticate);
 router.get('/', [
@@ -66,12 +74,56 @@ router.get('/', [
 ], validate, async (req: AuthRequest, res) => {
   try {
     const { type = null, limit = 100, offset = 0 } = req.query;
-    const result = await pool.query(`${holdings} WHERE i.user_id = $1 AND ($3::text IS NULL OR i.type = $3)
+    const result = await pool.query(`${holdings()} WHERE i.user_id = $1 AND ($3::text IS NULL OR i.type = $3)
       ORDER BY i.purchase_date DESC, i.created_at DESC, i.id LIMIT $4 OFFSET $5`, [req.userId, marketDate(), type, limit, offset]);
     res.json(result.rows);
   } catch (error) {
     console.error('Get investments error:', error);
     res.status(500).json({ error: 'Failed to fetch investments' });
+  }
+});
+
+router.get('/page', [
+  query('type').optional().isString().bail().isIn(types),
+  query('account').optional().isString().bail().custom(value =>
+    value === 'unlinked' || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)),
+  query('sort').optional().isString().bail().custom(isHoldingOrder),
+  query('limit').optional().isString().bail().isInt({ min: 1, max: 100 }),
+  query('offset').optional().isString().bail().isInt({ min: 0, max: 2147483647 }),
+], validate, async (req: AuthRequest, res) => {
+  try {
+    const { type = null, account = null, sort = 'account', limit = 25, offset = 0 } = req.query;
+    const order = `${typeof sort === 'string' && isHoldingOrder(sort) ? holdingOrders[sort] : holdingOrders.account},
+      p.purchase_order DESC, p.created_at DESC, p.id`;
+    const { rows } = await pool.query(`WITH portfolio AS (
+      SELECT id, financial_account_id FROM investments WHERE user_id = $1 AND ($3::text IS NULL OR type = $3)
+    ), filtered AS (
+      SELECT id FROM portfolio WHERE $6::text IS NULL
+        OR ($6 = 'unlinked' AND financial_account_id IS NULL)
+        OR financial_account_id = NULLIF($6, 'unlinked')::uuid
+    ), choices AS (
+      SELECT DISTINCT COALESCE(a.id::text, 'unlinked') AS id, a.name, a.currency, a.is_archived
+      FROM portfolio p LEFT JOIN financial_accounts a ON a.id = p.financial_account_id AND a.user_id = $1
+    )
+    SELECT page.*, stats.total, bounds.page_offset, options.accounts
+    FROM (SELECT COUNT(*)::int AS total FROM filtered) stats
+    CROSS JOIN LATERAL (SELECT LEAST($5::int, GREATEST(stats.total - 1, 0) / $4::int * $4::int) AS page_offset) bounds
+    CROSS JOIN (SELECT COALESCE(json_agg(choices ORDER BY LOWER(name), id), '[]'::json) AS accounts FROM choices) options
+    LEFT JOIN LATERAL (
+      SELECT p.*, ROW_NUMBER() OVER (ORDER BY ${order}) AS position
+      FROM (${holdings(', i.purchase_date AS purchase_order')} WHERE i.user_id = $1 AND i.id IN (SELECT id FROM filtered)) p
+      ORDER BY position LIMIT $4 OFFSET bounds.page_offset
+    ) page ON TRUE
+    ORDER BY page.position`, [req.userId, marketDate(), type, limit, offset, account]);
+    const { total, page_offset, accounts } = rows[0];
+    res.json({
+      total, offset: page_offset, accounts,
+      holdings: rows.flatMap(({ id, total, page_offset, accounts, position, purchase_order, ...holding }) =>
+        id === null ? [] : [{ id, ...holding }]),
+    });
+  } catch (error) {
+    console.error('Get investment page error:', error);
+    res.status(500).json({ error: 'Failed to fetch investment holdings' });
   }
 });
 
@@ -137,7 +189,7 @@ router.get('/price-check', async (req: AuthRequest, res) => {
 
 router.get('/:id', param('id').isUUID(), validate, async (req: AuthRequest, res) => {
   try {
-    const result = await pool.query(`${holdings} WHERE i.user_id = $1 AND i.id = $3`, [req.userId, marketDate(), req.params.id]);
+    const result = await pool.query(`${holdings()} WHERE i.user_id = $1 AND i.id = $3`, [req.userId, marketDate(), req.params.id]);
     if (!result.rows.length) return res.status(404).json({ error: 'Investment not found' });
     res.json(result.rows[0]);
   } catch (error) {

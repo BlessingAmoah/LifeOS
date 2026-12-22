@@ -25,6 +25,8 @@ const datasets = {
     FROM budget_plans WHERE user_id = $1 ORDER BY period_start, period, currency, entry_type, category_key`,
   budget_category_groups: `SELECT category_key, spending_group
     FROM budget_category_groups WHERE user_id = $1 ORDER BY category_key`,
+  manual_financial_reviews: `SELECT period, TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, currency, entries, notes, updated_at
+    FROM manual_financial_reviews WHERE user_id = $1 ORDER BY period_start, period, currency`,
   savings_goals: `SELECT id, name, target_amount::text, current_amount::text, target_date, description,
     status, is_emergency_fund, currency, created_at, updated_at FROM savings_goals WHERE user_id = $1 ORDER BY id`,
   goal_allocations: `SELECT goal_id, account_id, currency, amount::text

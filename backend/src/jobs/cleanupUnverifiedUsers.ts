@@ -10,12 +10,11 @@ export const cleanupUnverifiedUsers = async (): Promise<void> => {
       `DELETE FROM users 
        WHERE is_verified = FALSE 
        AND verification_expires_at < NOW()
-       RETURNING id, email`
+       RETURNING id`
     );
 
     if (result.rows.length > 0) {
-      console.log(`✓ Cleaned up ${result.rows.length} unverified user(s):`, 
-        result.rows.map((r: any) => r.email).join(', '));
+      console.log(`✓ Cleaned up ${result.rows.length} unverified user(s)`);
       
       // Also delete associated profiles (cascade should handle this, but explicit is better)
       const userIds = result.rows.map((r: any) => r.id);
@@ -24,23 +23,7 @@ export const cleanupUnverifiedUsers = async (): Promise<void> => {
         [userIds]
       );
     }
-  } catch (error: any) {
-    console.error('✗ Error cleaning up unverified users:', error.message);
-    // Don't throw - this is a background job, don't crash the server
+  } catch {
+    throw new Error('Unverified-user cleanup failed');
   }
-};
-
-/**
- * Start the cleanup job - runs every 2 minutes
- */
-export const startCleanupJob = (): void => {
-  // Run immediately on startup
-  cleanupUnverifiedUsers();
-
-  // Then run every 2 minutes
-  setInterval(() => {
-    cleanupUnverifiedUsers();
-  }, 2 * 60 * 1000); // 2 minutes in milliseconds
-
-  console.log('✓ Cleanup job started - will delete unverified users after 5 minutes');
 };

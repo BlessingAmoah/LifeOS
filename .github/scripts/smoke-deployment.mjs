@@ -49,6 +49,11 @@ if (target === 'frontend') {
     assert.equal(health.status, 200, 'Health endpoint must return HTTP 200');
     assert.equal((await health.json()).status, 'ok', 'Health endpoint did not report ok');
   });
+  await check('Backend database readiness', async () => {
+    const ready = await request('/ready');
+    assert.equal(ready.status, 200, 'Readiness endpoint must return HTTP 200');
+    assert.equal((await ready.json()).status, 'ready', 'Readiness endpoint did not report ready');
+  });
   await check('Finance export requires sign-in', async () => {
     const financeExport = await request('/api/finance-export');
     assert.equal(financeExport.status, 401, 'Signed-out export must return HTTP 401');

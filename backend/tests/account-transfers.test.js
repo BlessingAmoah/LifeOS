@@ -768,6 +768,64 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(live.lines.find(line => line.id === legacyHolding).value, null);
   assert.equal((await call(`${livePath}/snapshots`, 'POST')).status, 422);
 
+  await t.test('investment pages sort and filter the full portfolio before pagination', async t => {
+    const [owner, base, archived, ghana] = Array.from({ length: 4 }, () => randomUUID());
+    await pg.query('INSERT INTO users VALUES ($1)', [owner]);
+    t.after(() => pg.query('DELETE FROM users WHERE id = $1', [owner]));
+    await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency, is_archived) VALUES
+      ($2, $1, 'A Brokerage', 'investment', 'USD', false),
+      ($3, $1, 'Z Archived Brokerage', 'investment', 'USD', true),
+      ($4, $1, 'B Ghana Brokerage', 'investment', 'GHS', false)`, [owner, base, archived, ghana]);
+    await pg.query(`INSERT INTO investments (user_id, name, type, quantity, purchase_price, current_price,
+      purchase_date, valuation_date, currency, financial_account_id)
+      SELECT $1, 'Ordinary ' || n, 'stock', 1, 10, 10, '2026-10-10', '2026-11-05', 'USD', $2
+      FROM generate_series(1, 97) n`, [owner, base]);
+    await pg.query(`INSERT INTO investments (user_id, name, type, quantity, purchase_price, current_price,
+      purchase_date, valuation_date, currency, financial_account_id) VALUES
+      ($1, 'Highest USD', 'etf', 1, 10, 500, '2026-01-01', '2026-11-05', 'USD', $2),
+      ($1, 'Cedi holding', 'stock', 1, 10, 5, '2026-10-11', '2026-11-05', 'GHS', $3),
+      ($1, 'Unpriced', 'stock', 1, 10, NULL, '2026-10-12', NULL, 'USD', NULL),
+      ($1, 'Loss', 'stock', 1, 10, 0, '2026-10-13', '2026-11-05', 'USD', NULL)`, [owner, archived, ghana]);
+    const page = async (qs = '', userId = owner) => {
+      const response = await call(`/investments/page?${qs}`, 'GET', null, userId);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const getSummary = async () => (await call('/investments/summary', 'GET', null, owner)).json();
+    const summary = await getSummary();
+    const legacy = await (await call('/investments', 'GET', null, owner)).json();
+    assert.equal(legacy.length, 100);
+    assert.ok(!legacy.some(holding => holding.name === 'Highest USD'));
+    const first = await page('sort=market_value');
+    assert.equal(first.total, 101);
+    assert.equal(first.holdings.length, 25);
+    assert.deepEqual(first.holdings.slice(0, 2).map(row => [row.name, row.market_value, row.purchase_date]),
+      [['Cedi holding', '5.00', '2026-10-11'], ['Highest USD', '500.00', '2026-01-01']]);
+    assert.ok(first.accounts.some(option => option.id === archived && option.is_archived));
+    assert.deepEqual((await page(`type=etf&account=${archived}`)).holdings.map(row => row.name), ['Highest USD']);
+    assert.equal((await page(`type=stock&account=${archived}`)).total, 0);
+    assert.equal((await page(`account=${archived}`, other)).total, 0);
+    assert.ok(!(await page('', other)).accounts.some(option => option.id === archived));
+    assert.deepEqual((await page('account=unlinked&sort=largest_loss')).holdings.map(row => row.name), ['Loss', 'Unpriced']);
+    assert.deepEqual((await page('sort=largest_loss')).holdings.slice(0, 2).map(row => row.name), ['Cedi holding', 'Loss']);
+    assert.deepEqual((await page('sort=gain_loss')).holdings.slice(0, 2).map(row => row.name), ['Cedi holding', 'Highest USD']);
+    assert.equal((await call('/investments/page?sort=unknown')).status, 400);
+    const ids = first.holdings.map(row => row.id);
+    for (const offset of [25, 50, 75, 100]) {
+      const next = await page(`sort=market_value&offset=${offset}`);
+      assert.equal(next.offset, offset);
+      ids.push(...next.holdings.map(row => row.id));
+    }
+    assert.equal(ids.length, 101);
+    assert.equal(new Set(ids).size, 101);
+    const last = await page('sort=market_value&offset=100');
+    assert.equal(last.holdings[0].name, 'Unpriced');
+    assert.deepEqual(await getSummary(), summary);
+    assert.equal((await call(`/investments/${last.holdings[0].id}`, 'DELETE', null, owner)).status, 200);
+    const afterDelete = await page('sort=market_value&offset=100');
+    assert.deepEqual([afterDelete.total, afterDelete.offset, afterDelete.holdings.length], [100, 75, 25]);
+  });
+
   const usdBroker = randomUUID();
   await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency) VALUES
     ($1, $2, 'U.S. brokerage', 'investment', 'USD')`, [usdBroker, user]);
@@ -1288,7 +1346,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(await (await call(matchPath, 'POST')).json(), { auto_linked_deposits: 0 });
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: wrongOwner })).status, 400);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: salaryId })).status, 204);
-    assert.equal((await (await call(`${historyPath}?year=2026`)).json())[0].linked_deposits, 1);
+    const [confirmedPayroll] = await (await call(`${historyPath}?year=2026`)).json();
+    assert.deepEqual([confirmedPayroll.matched_accounts, confirmedPayroll.linked_deposits], [2, 1]);
     await pg.query(`UPDATE paystub_imports SET summary = summary - 'ytd' WHERE id = $1`, [paystubId]);
     const backfilled = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(backfilled.status, 201);
@@ -1310,6 +1369,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(rechecked[0].account_match_count, 2);
     assert.equal(rechecked[0].linked_id, null);
     assert.equal(rechecked[1].linked_id, secondSalary);
+    const [payrollAfterCollision] = await (await call(`${historyPath}?year=2026`)).json();
+    assert.deepEqual([payrollAfterCollision.matched_accounts, payrollAfterCollision.linked_deposits], [1, 1]);
     await pg.query('DELETE FROM transactions WHERE id = ANY($1::uuid[])', [[salaryId, wrongOwner, secondSalary]]);
     await pg.query(`DELETE FROM financial_accounts WHERE id=ANY($1::uuid[]) OR (user_id=$2 AND name='Other shared suffix')`,
       [[first, second, shared, foreign], user]);
@@ -1807,6 +1868,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
 
   await migrate('064_add_budget_plans.sql');
   await migrate('065_add_budget_category_groups.sql');
+  await migrate('071_add_debt_budget_category_group.sql');
+  await migrate('072_add_manual_financial_reviews.sql');
   const planner = (date, period = 'monthly', currency = 'USD') => `/budgets/planner?date=${date}&period=${period}&currency=${currency}`;
   const planPath = planner('2026-11-05');
   const salaryPlan = { category: 'Salary', entry_type: 'income', planned: '600.10' };
@@ -1853,7 +1916,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const { version, datasets } = await exportResponse.json();
   assert.equal(version, 1);
   assert.deepEqual(Object.keys(datasets).sort(), [
-    'accounts', 'balance_history', 'budget_category_groups', 'budget_plans', 'budgets', 'goal_allocations', 'holdings', 'savings_goals', 'transactions',
+    'accounts', 'balance_history', 'budget_category_groups', 'budget_plans', 'budgets', 'goal_allocations', 'holdings',
+    'manual_financial_reviews', 'savings_goals', 'transactions',
   ]);
   for (const [name, table] of Object.entries({
     accounts: 'financial_accounts', transactions: 'transactions', budgets: 'budgets',
@@ -2437,4 +2501,43 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(classificationExport.datasets.budget_category_groups, [{ category_key: 'groceries', spending_group: 'needs' }]);
   assert.equal((await call(classifyPath, 'PUT', { category: 'groceries', spending_group: null }, emptyOwner)).status, 204);
   assert.equal((await (await call(reportPath, 'GET', null, emptyOwner)).json())[1].spending_group, null);
+
+  await t.test('financial reviews keep saved reports separate from the live ledger and reject duplicate categories', async () => {
+    const automatic = (period = 'weekly', date = '2026-11-05', currency = 'USD') =>
+      `/budgets/review?period=${period}&date=${date}&currency=${currency}`;
+    const manual = (period = 'weekly', date = '2026-11-05', currency = 'USD') =>
+      `/budgets/review/manual?period=${period}&date=${date}&currency=${currency}`;
+    assert.equal((await call(classifyPath, 'PUT', { category: 'Groceries', spending_group: 'debt' }, emptyOwner)).status, 204);
+    const readAutomatic = async (...args) => {
+      const response = await call(automatic(...args), 'GET', null, emptyOwner);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const actualByPeriod = new Map();
+    for (const [period, start] of [['weekly', '2026-11-02'], ['monthly', '2026-11-01'],
+      ['quarterly', '2026-11-01'], ['yearly', '2026-11-01']]) {
+      const lines = await readAutomatic(period);
+      const groceries = lines.filter(row => row.category_key === 'groceries');
+      assert.deepEqual(groceries, [{
+        category: 'Groceries', category_key: 'groceries', entry_type: 'expense', period_start: start,
+        planned: null, actual: '10.00', spending_group: 'debt',
+      }]);
+      actualByPeriod.set(period, lines);
+    }
+    assert.deepEqual(await readAutomatic('monthly', '2026-11-05', 'GHS'), []);
+
+    const report = { entries: [{ type: 'expense', category: 'Groceries', amount: '-5.25', group: 'debt' }], notes: 'Review note' };
+    const duplicate = { ...report, entries: [...report.entries, { ...report.entries[0], category: ' GrOCeries ' }] };
+    assert.equal((await call(manual(), 'PUT', duplicate, emptyOwner)).status, 400);
+    assert.equal((await call(manual(), 'PUT', report, emptyOwner)).status, 200);
+    const saved = await (await call(manual('weekly', '2026-11-08'), 'GET', null, emptyOwner)).json();
+    assert.deepEqual({ entries: saved.entries, notes: saved.notes }, report);
+    for (const path of [manual('monthly'), manual('weekly', '2026-11-09'), manual('weekly', '2026-11-05', 'GHS')]) {
+      assert.equal(await (await call(path, 'GET', null, emptyOwner)).json(), null);
+    }
+    assert.equal(await (await call(manual(), 'GET', null, other)).json(), null);
+    assert.deepEqual(await readAutomatic(), actualByPeriod.get('weekly'));
+    const exportResult = await (await call(exportPath, 'GET', null, emptyOwner)).json();
+    assert.equal(exportResult.datasets.manual_financial_reviews[0].notes, report.notes);
+  });
 });

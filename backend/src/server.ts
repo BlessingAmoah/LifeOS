@@ -1,70 +1,67 @@
+import { createServer } from 'node:http';
 import app from './app';
 import { config } from './config/env';
-import { testConnection } from './config/db';
-import { startCleanupJob } from './jobs/cleanupUnverifiedUsers';
-import { startNotificationsJob } from './jobs/notificationsScheduler';
-import { startUsMarketPricesJob } from './jobs/usMarketPrices';
+import pool from './config/db';
+import { stopReadiness } from './config/readiness';
+import { cleanupUnverifiedUsers } from './jobs/cleanupUnverifiedUsers';
+import { generateNotifications } from './jobs/generateNotifications';
+import { massiveKey, syncUsMarketPrices } from './jobs/usMarketPrices';
 import { runScheduledGmailReceiptSync } from './routes/gmail-receipts';
 
-// Azure App Service uses process.env.PORT, fallback to config.port for local
-const PORT = Number(process.env.PORT) || Number(config.port) || 8080;
+const port = Number(process.env.PORT ?? config.port);
+const server = createServer(app);
+const jobs: { timer: NodeJS.Timeout; running?: Promise<void> }[] = [];
+let draining = false;
 
-// Keep process alive - handle uncaught errors gracefully
-process.on('uncaughtException', (err) => {
-  console.error('✗ Uncaught Exception:', err);
-  // Don't exit - log and continue (Azure will restart if needed)
-});
+function schedule(name: string, interval: number, run: () => Promise<unknown>, immediate = true) {
+  const tick = () => {
+    if (draining || job.running) return;
+    job.running = Promise.resolve().then(run).then(() => undefined, () => {
+      console.error(JSON.stringify({ event: 'background_job_failed', job: name }));
+    }).finally(() => { job.running = undefined; });
+  };
+  const job: typeof jobs[number] = { timer: setInterval(tick, interval).unref() };
+  jobs.push(job);
+  if (immediate) tick();
+}
 
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('✗ Unhandled Rejection at:', promise, 'reason:', reason);
-  // Don't exit - log and continue
-});
+function fatal(event: string) {
+  console.error(JSON.stringify({ event }));
+  process.exit(1);
+}
 
-// Test PostgreSQL connection and start server
-const startServer = async () => {
+async function shutdown(signal: string) {
+  if (draining) return;
+  draining = true;
+  stopReadiness();
+  for (const job of jobs) clearInterval(job.timer);
+  const timer = setTimeout(() => fatal('shutdown_deadline_exceeded'), 10_000);
   try {
-    // Always start the server first (don't wait for DB)
-    const server = app.listen(PORT, '0.0.0.0', () => {
-      console.log(`✓ Server running on port ${PORT}`);
-      console.log(`✓ Environment: ${config.nodeEnv || 'production'}`);
-      console.log(`✓ Database URL: ${config.database.url ? 'configured' : 'NOT CONFIGURED'}`);
-      console.log('✓ Server is ready to accept connections');
-    });
-
-    // Keep server alive - handle errors without crashing
-    server.on('error', (err: NodeJS.ErrnoException) => {
-      if (err.code === 'EADDRINUSE') {
-        console.error(`✗ Port ${PORT} is already in use`);
-        process.exit(1);
-      } else {
-        console.error('✗ Server error:', err);
-        // Don't exit - let Azure handle restart if needed
-      }
-    });
-    
-    // Test connection asynchronously (don't block startup)
-    if (config.database.url) {
-      testConnection().catch((error) => {
-        console.error('⚠️  Database connection warning:', error.message);
-        console.error('⚠️  The server is running but database operations may fail');
-        // Don't exit - let the server start anyway
-      });
-
-      // Start cleanup job for unverified users (only if DB is configured)
-      startCleanupJob();
-      
-      // Start notifications job for habit streaks, deadlines, etc.
-      startNotificationsJob();
-      startUsMarketPricesJob();
-      setInterval(runScheduledGmailReceiptSync, 60_000).unref();
-    } else {
-      console.warn('⚠️  DATABASE_URL not configured - database operations will fail');
-    }
-  } catch (error) {
-    console.error('✗ Failed to start server:', error);
-    // Only exit on critical startup errors
-    process.exit(1);
+    await Promise.all([
+      new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
+      ...jobs.map(job => job.running),
+    ]);
+    await pool.end();
+    clearTimeout(timer);
+    console.log(JSON.stringify({ event: 'shutdown_complete', signal }));
+  } catch {
+    fatal('shutdown_failed');
   }
-};
+}
 
-startServer();
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('uncaughtException', () => fatal('uncaught_exception'));
+process.on('unhandledRejection', () => fatal('unhandled_rejection'));
+server.on('error', () => fatal('http_server_error'));
+
+server.listen(port, process.env.HOST || '0.0.0.0', () => {
+  const address = server.address();
+  console.log(JSON.stringify({ event: 'server_listening', port: typeof address === 'object' ? address?.port : port }));
+  if (config.database.url.trim()) {
+    schedule('unverified_user_cleanup', 2 * 60_000, cleanupUnverifiedUsers);
+    schedule('notification_generation', 60 * 60_000, generateNotifications);
+    if (massiveKey()) schedule('market_prices', 30 * 60_000, syncUsMarketPrices);
+    schedule('gmail_receipt_sync', 60_000, runScheduledGmailReceiptSync, false);
+  }
+});

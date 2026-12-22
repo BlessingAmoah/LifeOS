@@ -42,7 +42,7 @@ router.get('/', [
 
 router.put('/classification', [
   body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
-  body('spending_group').custom(value => value === null || value === 'needs' || value === 'wants'),
+  body('spending_group').custom(value => value === null || value === 'needs' || value === 'wants' || value === 'debt'),
 ], async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });

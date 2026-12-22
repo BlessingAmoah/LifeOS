@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
+import { randomUUID } from 'node:crypto';
 import { config } from './config/env';
+import pool from './config/db';
+import { isReady } from './config/readiness';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware';
 
 // Import routes
@@ -65,6 +68,22 @@ if (config.nodeEnv === 'production') {
 }
 
 // Middleware
+app.use((req, res, next) => {
+  const requestId = randomUUID();
+  const start = performance.now();
+  res.setHeader('X-Request-ID', requestId);
+  if (config.nodeEnv === 'production') {
+    res.once('finish', () => {
+      console.log(JSON.stringify({
+        event: 'http_request', requestId, method: req.method,
+        route: typeof req.route?.path === 'string' ? `${req.baseUrl}${req.route.path}` : 'unmatched',
+        status: res.statusCode, durationMs: Math.round(performance.now() - start),
+        dbPoolWaiting: pool.waitingCount,
+      }));
+    });
+  }
+  next();
+});
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -80,6 +99,7 @@ app.get('/', (_req, res) => {
     timestamp: new Date().toISOString(),
     endpoints: {
       health: '/health',
+      readiness: '/ready',
       auth: '/api/auth',
       profiles: '/api/profiles',
       habits: '/api/habits',
@@ -107,8 +127,14 @@ app.get('/', (_req, res) => {
 });
 
 // Health check
-app.get('/health', (req, res) => {
+app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+app.get('/ready', async (_req, res) => {
+  const ready = await isReady();
+  res.set('Cache-Control', 'no-store').status(ready ? 200 : 503)
+    .json({ status: ready ? 'ready' : 'not_ready' });
 });
 
 // API root route

@@ -85,8 +85,7 @@ export async function generateNotifications() {
     }
 
     console.log('✓ Notifications generated successfully');
-  } catch (error: any) {
-    console.error('Error generating notifications:', error);
-    throw error;
+  } catch {
+    throw new Error('Notification generation failed');
   }
 }

@@ -48,9 +48,9 @@ export class StewardshipService {
   /**
    * Get Evidence of Grace entries
    */
-  async getEvidenceOfGrace(userId: string, quarter?: Quarter, year?: number, pillar?: string) {
+  async getEvidenceOfGrace(userId: string, quarter?: Quarter, year?: number, pillar?: string, limit?: number) {
     let query = 'SELECT * FROM evidence_of_grace WHERE user_id = $1';
-    const params: any[] = [userId];
+    const params: (string | number)[] = [userId];
     let paramIndex = 2;
 
     if (pillar) {
@@ -59,13 +59,20 @@ export class StewardshipService {
       paramIndex++;
     }
 
-    if (quarter && year) {
-      query += ` AND quarter = $${paramIndex} AND year = $${paramIndex + 1}`;
-      params.push(quarter, year);
-      paramIndex += 2;
+    if (year !== undefined) {
+      query += ` AND year = $${paramIndex++}`;
+      params.push(year);
+      if (quarter) {
+        query += ` AND quarter = $${paramIndex++}`;
+        params.push(quarter);
+      }
     }
 
-    query += ' ORDER BY created_at DESC';
+    query += ' ORDER BY created_at DESC, id DESC';
+    if (limit !== undefined) {
+      query += ` LIMIT $${paramIndex}`;
+      params.push(limit);
+    }
 
     const result = await this.db.query(query, params);
     return result.rows;

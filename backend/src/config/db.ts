@@ -42,22 +42,4 @@ if (config.database.url) {
   console.warn('⚠️  Database operations will fail until DATABASE_URL is configured');
 }
 
-// Test connection on startup (non-blocking)
-export const testConnection = async (): Promise<void> => {
-  if (!config.database.url || config.database.url.trim() === '') {
-    console.warn('⚠️  DATABASE_URL not configured - skipping connection test');
-    return;
-  }
-  
-  try {
-    await pool.query('SELECT 1');
-    console.log('✓ Connected to Azure PostgreSQL');
-  } catch (error: any) {
-    console.error('✗ PostgreSQL connection test failed:', error.message);
-    console.error('⚠️  The server will start, but database operations may fail');
-    // Don't throw - let the server start anyway
-    // The error is already logged, individual queries will handle it
-  }
-};
-
 export default pool;

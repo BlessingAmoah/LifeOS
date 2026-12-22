@@ -3,7 +3,6 @@ import pool from '../config/db';
 const exchangeClock = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
 });
-const pollInterval = 30 * 60 * 1000;
 const dayMs = 86_400_000;
 let calendarCheckedOn: string | undefined;
 
@@ -142,11 +141,4 @@ export async function syncUsMarketPrices(now = new Date()) {
   } finally {
     connection.release();
   }
-}
-
-export function startUsMarketPricesJob() {
-  if (!massiveKey()) return;
-  const run = () => { void syncUsMarketPrices().catch(error => console.error('US market price update failed:', error)); };
-  run();
-  setInterval(run, pollInterval).unref();
 }

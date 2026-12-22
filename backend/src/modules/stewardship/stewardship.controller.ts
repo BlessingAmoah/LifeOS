@@ -60,12 +60,21 @@ export class StewardshipController {
         return res.status(401).json({ error: 'Unauthorized' });
       }
 
-      const { quarter, year, pillar } = req.query;
+      const { quarter, year, pillar, limit } = req.query;
+      const yearNumber = typeof year === 'string' && /^\d{4}$/.test(year) ? Number(year) : undefined;
+      const count = typeof limit === 'string' && /^[1-9]\d*$/.test(limit) ? Number(limit) : undefined;
+      if (year !== undefined && (yearNumber === undefined || yearNumber < 1900 || yearNumber > 9998)) {
+        return res.status(400).json({ error: 'Use a year between 1900 and 9998' });
+      }
+      if (limit !== undefined && (count === undefined || count > 100)) {
+        return res.status(400).json({ error: 'Use a limit between 1 and 100' });
+      }
       const entries = await this.stewardshipService.getEvidenceOfGrace(
         userId,
         quarter as Quarter | undefined,
-        year ? parseInt(year as string) : undefined,
-        pillar as string | undefined
+        yearNumber,
+        pillar as string | undefined,
+        count
       );
       res.json(entries);
     } catch (error: any) {

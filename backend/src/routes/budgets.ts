@@ -84,11 +84,67 @@ const plannerPeriod = (periods: string[]) => [
   query('currency').isString().isIn(financialCurrencies),
 ];
 
-router.get('/planner', authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
+const manualReviewPath = '/review/manual';
+const manualReviewSelect = `
+  SELECT entries, notes, updated_at FROM manual_financial_reviews
+  WHERE user_id = $1 AND period_start = (SELECT start_date FROM bounds) AND currency = $3 AND period = $4`;
+const manualReviewFields = [
+  body('entries').isArray({ max: 200 }).withMessage('Use at most 200 review entries.').bail().custom(entries => {
+    const categoryKeys = entries.flatMap((entry: unknown) => {
+      if (typeof entry !== 'object' || entry === null || !('type' in entry) || !('category' in entry)
+        || typeof entry.type !== 'string' || typeof entry.category !== 'string') return [];
+      return [`${entry.type}:${entry.category.trim().toLowerCase()}`];
+    });
+    return new Set(categoryKeys).size === categoryKeys.length;
+  }).withMessage('Combine duplicate categories within the same income or expense section.'),
+  body('entries.*').isObject().bail()
+    .custom(entry => Object.keys(entry).every(key => ['type', 'category', 'amount', 'group'].includes(key))
+      && (entry.type !== 'income' || entry.group === null)),
+  body('entries.*.type').isIn(['income', 'expense']),
+  body('entries.*.category').isString().bail().trim().isLength({ min: 1, max: 100 }),
+  body('entries.*.amount').custom(isDecimalAmount),
+  body('entries.*.group').custom(value => value === null || ['needs', 'wants', 'debt'].includes(value)),
+  body('notes').isString().isLength({ max: 5000 }),
+];
+
+router.get(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  try {
+    const { rows } = await pool.query(`WITH bounds AS (${budgetPeriodBounds}) ${manualReviewSelect}`,
+      [req.userId, req.query.date, req.query.currency, req.query.period]);
+    return res.set('Cache-Control', 'no-store').json(rows[0] ?? null);
+  } catch {
+    console.error('Get manual financial review failed');
+    return res.status(500).json({ error: 'Could not load the manual financial review.' });
+  }
+});
+
+router.put(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), manualReviewFields, async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array().map(error => ({ msg: error.msg })) });
+  const { entries, notes } = req.body;
+  try {
+    const { rows } = await pool.query(`WITH bounds AS (${budgetPeriodBounds})
+      INSERT INTO manual_financial_reviews (user_id, period_start, currency, period, entries, notes)
+      SELECT $1, start_date, $3, $4, $5::jsonb, $6 FROM bounds
+      ON CONFLICT (user_id, period, period_start, currency) DO UPDATE
+        SET entries = EXCLUDED.entries, notes = EXCLUDED.notes, updated_at = NOW()
+      RETURNING entries, notes, updated_at`,
+    [req.userId, req.query.date, req.query.currency, req.query.period, JSON.stringify(entries), notes]);
+    return res.set('Cache-Control', 'no-store').json(rows[0]);
+  } catch {
+    console.error('Save manual financial review failed');
+    return res.status(500).json({ error: 'Could not save the manual financial review.' });
+  }
+});
+
+router.get(['/planner', '/review'], authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
   try {
+    const review = req.path === '/review';
     const { rows } = await pool.query(
       `WITH bounds AS (${budgetPeriodBounds}), plan AS (
          SELECT period_start, entry_type, category, category_key, planned
@@ -106,10 +162,13 @@ router.get('/planner', authenticate, plannerPeriod(budgetPeriods), async (req: A
            AND transaction_date >= start_date AND transaction_date < start_date + duration
          GROUP BY 1, type, LOWER(BTRIM(category))
        )
-       SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start,
+       SELECT TO_CHAR(COALESCE(plan.period_start, actual.period_start), 'YYYY-MM-DD') AS period_start,
          entry_type, category_key, COALESCE(plan.category, actual.category) AS category,
-         planned::text, actual.actual::text
+         planned::text, actual.actual::text${review ? ', classification.spending_group' : ''}
        FROM plan FULL JOIN actual USING (period_start, entry_type, category_key)
+       ${review ? `LEFT JOIN (
+         SELECT category_key AS group_key, spending_group FROM budget_category_groups WHERE user_id = $1
+       ) classification ON entry_type = 'expense' AND classification.group_key = category_key` : ''}
        ORDER BY period_start, entry_type, category_key`,
       [req.userId, req.query.date, req.query.currency, req.query.period],
     );

@@ -29,10 +29,7 @@ export interface EmailOptions {
 
 export const sendEmail = async (options: EmailOptions): Promise<void> => {
   if (!transporter) {
-    console.warn(`⚠️  Email sending disabled - SMTP not configured. Would send to ${options.to}: ${options.subject}`);
-    console.warn(`⚠️  Email content: ${options.text || options.html.substring(0, 100)}...`);
-    // Don't throw error - allow registration to continue without email
-    // In production, you should configure SMTP
+    console.warn(JSON.stringify({ event: 'email_delivery_disabled' }));
     return;
   }
 
@@ -44,10 +41,10 @@ export const sendEmail = async (options: EmailOptions): Promise<void> => {
       html: options.html,
       text: options.text,
     });
-    console.log(`✓ Email sent successfully to ${options.to}`);
-  } catch (error) {
-    console.error('✗ Error sending email:', error);
-    throw error;
+    console.log(JSON.stringify({ event: 'email_sent' }));
+  } catch {
+    console.error(JSON.stringify({ event: 'email_delivery_failed' }));
+    throw new Error('Email delivery failed');
   }
 };
 

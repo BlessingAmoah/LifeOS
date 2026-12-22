@@ -10,9 +10,11 @@ const router = require('../dist/modules/stewardship/stewardship.routes').default
 test('stewardship routes use the authenticated user ID', async (t) => {
   const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';
   const calls = [];
+  const statements = [];
   const originalQuery = db.query;
-  db.query = async (_sql, params) => {
+  db.query = async (sql, params) => {
     calls.push(params);
+    statements.push(sql);
     return { rows: [] };
   };
 
@@ -64,4 +66,14 @@ test('stewardship routes use the authenticated user ID', async (t) => {
       assert.ok(params.includes(userId), `${method} ${path} must use the authenticated user`);
     }
   }
+
+  const recent = await fetch(`${base}/evidence-of-grace?year=2024&limit=3`, { headers: auth });
+  assert.equal(recent.status, 200);
+  assert.deepEqual(calls.at(-1), [userId, 2024, 3]);
+  assert.match(statements.at(-1), /WHERE user_id = \$1 AND year = \$2 ORDER BY created_at DESC, id DESC LIMIT \$3$/);
+  const before = calls.length;
+  for (const query of ['limit=0', 'limit=101', 'year=2024x']) {
+    assert.equal((await fetch(`${base}/evidence-of-grace?${query}`, { headers: auth })).status, 400);
+  }
+  assert.equal(calls.length, before);
 });
