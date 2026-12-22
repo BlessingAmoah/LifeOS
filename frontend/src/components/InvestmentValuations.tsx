@@ -127,15 +127,18 @@ export function InvestmentHoldings({ investments, onEdit, onDelete }: {
     if (group) group.push(holding);
     else groups.set(holding.financial_account_id, [holding]);
   }
-  return <>{Array.from(groups, ([id, group]) => <section key={id ?? 'unlinked'} className="finance-holdings">
-    <h3>{id ? `${group[0].account_name} (${group[0].currency})${group[0].account_archived ? ' — archived' : ''}` : 'Holdings without an account'}</h3>
-    <div className="investments-list">{group.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
+  return <section className="finance-holdings" aria-labelledby="investment-holdings-heading">
+    <h2 id="investment-holdings-heading">Holdings</h2>
+    <div className="investments-list">{Array.from(groups.values()).flat().map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
       summary={<>
         <span>{money(holding.currency, holding.market_value, 'Awaiting price')}</span>
         <small>{[holding.symbol, holding.automatic_price_date
           ? holding.automatic_price_stale ? 'Older close' : 'Daily close'
           : holding.valuation_stale && holding.valuation_date ? 'Stale manual price' : holding.valuation_date ? 'Manual price' : null]
           .filter(Boolean).join(' · ') || holding.type.replace('_', ' ')}</small>
+        <small className="holding-account">{holding.financial_account_id
+          ? `${holding.account_name} (${holding.currency})${holding.account_archived ? ' — archived' : ''}`
+          : 'Holdings without an account'}</small>
       </>}>{close => <article className="investment-card">
       <div className="finance-panel-heading">
         <div><h4>{holding.name}</h4>
@@ -173,5 +176,5 @@ export function InvestmentHoldings({ investments, onEdit, onDelete }: {
         </div>
       </div>
     </article>}</FinanceRecordCard>)}</div>
-  </section>)}</>;
+  </section>;
 }

@@ -14,7 +14,12 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
   const visibleReminders = (reminders.data ?? []).map(reminder => ({
     reminder,
     days: daysFromReportingDate(reminder.payment_due_date, reportingDate),
-  })).filter(({ days }) => days <= reminderWindowDays);
+  })).filter(({ days }) => days <= reminderWindowDays)
+    .sort((a, b) => a.days - b.days || a.reminder.name.localeCompare(b.reminder.name));
+  const highlighted = visibleReminders.find(({ reminder }) => reminder.id === highlightedId);
+  const top = visibleReminders.slice(0, 3);
+  if (highlighted && !top.includes(highlighted)) top.splice(2, 1, highlighted);
+  const remaining = visibleReminders.filter(item => !top.includes(item));
   const updateReminder = useMutation({
     mutationFn: ({ reminder, action }: { reminder: PaymentReminder; action: 'dismiss' | 'mark-paid' | 'mark-contributed' }) =>
       api.post(`/financial-accounts/${reminder.id}/payment-reminders/${action}`, {
@@ -28,13 +33,8 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
       ]);
     },
   });
-  return <section className="finance-panel finance-panel-compact" aria-label="Upcoming payments">
-    <h2>Upcoming payments</h2>
-    <p className="finance-muted">Next {reminderWindowDays} days and past dates to verify.</p>
-    {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
-      reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
-        visibleReminders.length === 0 ? <p>No payment reminders to show.</p> :
-          <ul className="finance-sources finance-tile-grid">{visibleReminders.map(({ reminder, days }) => {
+  const renderReminders = (items: typeof visibleReminders) =>
+    <ul className="finance-sources finance-tile-grid">{items.map(({ reminder, days }) => {
             const contribution = reminder.account_type === 'savings' || reminder.account_type === 'investment';
             const status = days < 0 ? (contribution ? 'Due date passed — verify contribution' : 'Due date passed — verify payment') : days === 0 ? 'Due today' :
               `Due in ${days} ${days === 1 ? 'day' : 'days'}`;
@@ -66,7 +66,19 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
                   onClick={() => updateReminder.mutate({ reminder, action: 'dismiss' })}>Dismiss</button>}
               </div>
             </li>;
-          })}</ul>}
+          })}</ul>;
+  return <section className="finance-panel finance-panel-compact" aria-label="Upcoming payments">
+    <h2>Upcoming payments</h2>
+    <p className="finance-muted">Next {reminderWindowDays} days and past dates to verify.</p>
+    {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
+      reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
+        top.length === 0 ? <p>No payment reminders to show.</p> : <>
+          {renderReminders(top)}
+          {remaining.length > 0 && <details>
+            <summary>Show more payments</summary>
+            {renderReminders(remaining)}
+          </details>}
+        </>}
     {updateReminder.isError && <ErrorMessage message={financeErrorMessage(updateReminder.error)} onRetry={() => {
       updateReminder.reset();
       void reminders.refetch();

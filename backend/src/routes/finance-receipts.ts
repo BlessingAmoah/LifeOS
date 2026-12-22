@@ -94,7 +94,8 @@ router.patch('/restore-archive', [archiveIds(), body('archiveStamp').isString().
   const ids = [...new Set((req.body.ids as string[]).map(id => id.toLowerCase()))];
   try {
     const { rows } = await pool.query(`UPDATE finance_receipt_drafts SET archived_at = NULL
-      WHERE user_id = $1 AND id = ANY($2::uuid[]) AND archived_at = $3::timestamptz RETURNING ${columns}`,
+      WHERE user_id = $1 AND id = ANY($2::uuid[]) AND archived_at = $3::timestamptz
+        AND archived_at > CURRENT_TIMESTAMP - INTERVAL '10 minutes' RETURNING ${columns}`,
     [req.userId, ids, req.body.archiveStamp]);
     res.json({ restored: rows, skipped: ids.length - rows.length });
   } catch (error) { next(error); }

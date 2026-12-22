@@ -1925,6 +1925,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(restoredBatch.restored.map(row => [row.id, row.archived_at]), [[batchDraft.id, null]]);
   assert.equal(restoredBatch.skipped, 2);
   assert.ok((await (await call(receipts)).json()).find(row => row.id === draft.id).archived_at);
+  const expiredStamp = '2020-01-01T00:00:00.000000Z';
+  await pg.query('UPDATE finance_receipt_drafts SET archived_at = $1 WHERE id = $2', [expiredStamp, draft.id]);
+  assert.deepEqual(await (await call(restorePath, 'PATCH', { ids: [draft.id], archiveStamp: expiredStamp })).json(),
+    { restored: [], skipped: 1 });
   assert.equal((await call(`${draftPath}/archive`, 'PATCH', { archived: false })).status, 200);
   assert.equal((await call(`${receipts}/${batchDraft.id}`, 'DELETE')).status, 204);
   assert.equal((await call(`${receipts}/${otherDraft.id}`, 'DELETE', null, other)).status, 204);

@@ -117,8 +117,16 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
     id: 'savings', name: 'Emergency fund', account_type: 'savings', currency: 'USD', minimum_payment: null,
     payment_due_date: '2026-11-30', contribution_amount: '75.00', contribution_frequency: 'biweekly',
   }]);
-  const html = renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(UpcomingPayments, { reportingDate: '2026-11-30' }))).replace(/<!--.*?-->/g, '');
+  const render = highlightedId => renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(UpcomingPayments, { reportingDate: '2026-11-30', highlightedId }))).replace(/<!--.*?-->/g, '');
+  const html = render();
+  const [first, more] = html.split('<details>');
+  assert.equal((first.match(/<li /g) ?? []).length, 3);
+  assert.match(first, /Car loan.*Card 1.*Emergency fund/);
+  assert.match(more, /Show more payments.*Card 2/);
+  const [linked, remainder] = render('2026-12-07').split('<details>');
+  assert.match(linked, /data-highlighted="true"[^>]*>.*<strong>Card 2<\/strong>/);
+  assert.match(remainder, /Emergency fund/);
   assert.match(html, /Due date passed — verify payment/);
   assert.match(html, /Due today/);
   assert.match(html, /Due in 7 days/);

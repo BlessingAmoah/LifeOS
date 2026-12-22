@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
@@ -44,6 +44,12 @@ function draftGroup(draft: Draft): DraftGroup {
 }
 
 const path = '/finance-receipts';
+const undoWindow = 10 * 60 * 1000;
+type ArchiveBatch = { ids: string[]; archiveStamp: string };
+const isArchiveBatch = (value: unknown): value is ArchiveBatch => Boolean(value && typeof value === 'object'
+  && 'ids' in value && Array.isArray(value.ids) && value.ids.length > 0
+  && value.ids.every(id => typeof id === 'string') && 'archiveStamp' in value
+  && typeof value.archiveStamp === 'string' && Number.isFinite(Date.parse(value.archiveStamp)));
 const useDraftsKey = () => ['finance-receipt-drafts', useAuthStore(state => state.user?.id)] as const;
 const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
 
@@ -270,13 +276,48 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
 }) {
   const client = useQueryClient();
   const key = useDraftsKey();
+  const ownerId = useAuthStore(state => state.user?.id);
+  const undoKey = ownerId ? `lifeos-receipt-undo:${ownerId}` : '';
   const [text, setText] = useState('');
   const [id, setId] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ group?: DraftGroup; page: number } | null>(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
   const [reviewSelected, setReviewSelected] = useState(false);
   const [filters, setFilters] = useState({ merchant: '', date: '', kind: '' });
-  const [lastArchive, setLastArchive] = useState<{ ids: string[]; archiveStamp: string }>();
+  const [lastArchive, setLastArchive] = useState<ArchiveBatch>();
+  const [undoStorageError, setUndoStorageError] = useState(false);
+  useEffect(() => {
+    if (!undoKey) return;
+    try {
+      const saved = window.sessionStorage.getItem(undoKey);
+      if (!saved) return;
+      const batch: unknown = JSON.parse(saved);
+      if (!isArchiveBatch(batch)) throw new Error('Invalid saved receipt archive');
+      if (Date.parse(batch.archiveStamp) + undoWindow > Date.now()) setLastArchive(batch);
+      else window.sessionStorage.removeItem(undoKey);
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      setUndoStorageError(true);
+    }
+  }, [undoKey]);
+  useEffect(() => {
+    if (!lastArchive) return;
+    const timer = window.setTimeout(() => setLastArchive(undefined),
+      Math.max(0, Date.parse(lastArchive.archiveStamp) + undoWindow - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [lastArchive]);
+  const saveUndo = (batch?: ArchiveBatch) => {
+    setLastArchive(batch);
+    if (!undoKey) return;
+    try {
+      if (batch) window.sessionStorage.setItem(undoKey, JSON.stringify(batch));
+      else window.sessionStorage.removeItem(undoKey);
+      setUndoStorageError(false);
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      setUndoStorageError(true);
+    }
+  };
   const drafts = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.get<Draft[]>(path, { signal }).then(res => res.data),
@@ -290,7 +331,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       .then(res => res.data),
     onSuccess: async ({ archived, archiveStamp }, ids) => {
       setReviewSelected(false);
-      if (archiveStamp) setLastArchive({ ids: archived.map(draft => draft.id), archiveStamp });
+      if (archiveStamp) saveUndo({ ids: archived.map(draft => draft.id), archiveStamp });
       const byId = new Map(archived.map(draft => [draft.id, draft]));
       client.setQueryData<Draft[]>(key, previous => previous?.map(draft => byId.get(draft.id) ?? draft));
       setSelectedIds(previous => {
@@ -302,10 +343,10 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     },
   });
   const undoArchive = useMutation({
-    mutationFn: (batch: NonNullable<typeof lastArchive>) =>
+    mutationFn: (batch: ArchiveBatch) =>
       api.patch<{ restored: Draft[]; skipped: number }>(`${path}/restore-archive`, batch).then(res => res.data),
     onSuccess: async ({ restored }) => {
-      setLastArchive(undefined);
+      saveUndo();
       const byId = new Map(restored.map(draft => [draft.id, draft]));
       client.setQueryData<Draft[]>(key, previous => previous?.map(draft => byId.get(draft.id) ?? draft));
       await client.invalidateQueries({ queryKey: key, exact: true });
@@ -402,6 +443,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
             {archive.data.skipped > 0 && ` Skipped ${archive.data.skipped} already archived or unavailable.`}</p>}
           {lastArchive && <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => undoArchive.mutate(lastArchive)}>Undo last archive</button>}
+          {undoStorageError && <p role="status">This tab couldn’t keep receipt undo after leaving this page.</p>}
           {undoArchive.isError && <ErrorMessage message={financeErrorMessage(undoArchive.error)} />}
           {undoArchive.isSuccess && <p role="status">Restored {undoArchive.data.restored.length} receipt drafts.
             {undoArchive.data.skipped > 0 && ` Skipped ${undoArchive.data.skipped} changed or unavailable.`}</p>}

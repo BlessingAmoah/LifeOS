@@ -211,6 +211,22 @@
   margin-block: 1rem;
 }
 
+.finance-holdings h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.15rem;
+}
+
+.investment-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: 0.65rem;
+}
+
+.investment-overview-grid > * {
+  min-width: 0;
+}
+
 .finance-card-footer,
 .finance-source-row {
   border-top: 1px solid #e2e8f0;
@@ -303,7 +319,7 @@
 }
 
 .investments-list {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
 }
 
 .investments-list .finance-record-trigger {
@@ -321,6 +337,10 @@
 
 .investments-list .finance-record-trigger > small {
   grid-column: 1 / -1;
+}
+
+.holding-account {
+  color: var(--text-muted, #475569);
 }
 
 .receipt-draft-summary {

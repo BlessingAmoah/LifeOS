@@ -2433,21 +2433,19 @@ const Financial = () => {
             </form>
           )}
 
-          {priceCheck.isError && <ErrorMessage message={`Could not load price check: ${financeErrorMessage(priceCheck.error)}`}
-            onRetry={() => void priceCheck.refetch()} />}
-          {priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
-
-          {/* Investment Summary */}
-          {investmentSummaryLoading ? (
-            <LoadingSpinner message="Loading investment summary..." size="medium" />
-          ) : investmentSummaryError ? (
-            <ErrorMessage
-              message={investmentSummaryError instanceof Error ? investmentSummaryError.message : 'Failed to load investment summary'}
-              onRetry={() => queryClient.invalidateQueries({ queryKey: ['investment-summary'] })}
-            />
-          ) : investmentSummary && (
-            <InvestmentSummary totals={investmentSummary} />
-          )}
+          <div className="investment-overview-grid">
+            {investmentSummaryLoading ? (
+              <LoadingSpinner message="Loading investment summary..." size="medium" />
+            ) : investmentSummaryError ? (
+              <ErrorMessage
+                message={investmentSummaryError instanceof Error ? investmentSummaryError.message : 'Failed to load investment summary'}
+                onRetry={() => queryClient.invalidateQueries({ queryKey: ['investment-summary'] })}
+              />
+            ) : investmentSummary && <InvestmentSummary totals={investmentSummary} />}
+            {priceCheck.isError ? <ErrorMessage message={`Could not load price check: ${financeErrorMessage(priceCheck.error)}`}
+              onRetry={() => void priceCheck.refetch()} />
+              : priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
+          </div>
 
           {/* Filters */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
