@@ -334,7 +334,30 @@
 }
 
 .finance-receipt-queue .finance-receipt-groups {
-  margin-block: 0.6rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .65rem;
+  margin-block: .75rem;
+}
+
+.finance-receipt-groups > button {
+  min-height: 44px;
+  padding: .5rem .65rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.finance-receipt-groups > button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  box-shadow: inset 0 -2px var(--primary);
+}
+
+.receipt-bulk-actions > button {
+  min-height: 44px;
 }
 
 .investment-currency-grid {

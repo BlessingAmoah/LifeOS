@@ -385,7 +385,7 @@ exact destination account label, including currency), and the secrets
 Use staging data only. The test moves and deletes its own task, and previews the
 sample statement without importing it.
 
-In Receipt drafts, filter by merchant, receipt date, or type. Select drafts, then choose **Review selected** before archiving. **Undo last archive** remains available for ten minutes in the same browser tab, even after navigation or reload. It restores only drafts still archived by that batch.
+In Receipt drafts, filter by merchant, receipt date, or type. Select drafts with the checkboxes or **Select this page**, then click **Archive selected** directly from the list. **Review selected** is optional. **Undo last archive** remains available for ten minutes in the same browser tab, even after navigation or reload. It restores only drafts still archived by that batch.
 
 Transactions remembers type, category, account, and the date range for the selected history year in the current browser tab. **Reset filters** clears them. Description searches are not saved. Find import history and CSV/PDF exports under **More actions**.
 

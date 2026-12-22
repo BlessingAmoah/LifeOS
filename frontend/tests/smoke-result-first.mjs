@@ -208,6 +208,22 @@ try {
       assert.deepEqual(writes, []);
       const mailbox = { id: 'fixture', mailbox: 'fixture@example.test', paused: false, autoDiscovery: true, fullHistory: true };
       let connected = true;
+      const archiveStamp = new Date().toISOString();
+      const receipts = ['North Shop', 'South Shop', 'West Shop'].map((merchant, index) => ({
+        id: `receipt-${index}`, merchant, amount: '10.00', currency: 'USD', receipt_date: '2026-11-29',
+        transaction_id: null, gmail_source: false, archived_at: null, reminder_added_at: null,
+      }));
+      await page.route('**/api/finance-receipts**', async route => {
+        const request = route.request();
+        if (request.method() === 'GET') return route.fulfill({ json: receipts });
+        const { ids } = request.postDataJSON();
+        assert.deepEqual(ids, ['receipt-0', 'receipt-1']);
+        const restore = new URL(request.url()).pathname.endsWith('/restore-archive');
+        const changed = receipts.filter(row => ids.includes(row.id));
+        for (const row of changed) row.archived_at = restore ? null : archiveStamp;
+        return route.fulfill({ json: restore ? { restored: changed, skipped: 0 }
+          : { archived: changed, skipped: 0, archiveStamp } });
+      });
       await page.route('**/api/integrations/gmail**', async route => {
         const request = route.request();
         if (request.method() === 'POST') {
@@ -238,6 +254,23 @@ try {
       await gmailButton('Confirm').click();
       await gmailButton('Confirm').waitFor({ state: 'hidden' });
       assert.deepEqual(writes, ['pause', 'resume', 'disconnect', 'delete-drafts']);
+      const groups = page.getByRole('group', { name: 'Receipt draft groups' });
+      await groups.getByRole('button', { name: 'High priority (3)' }).click();
+      assert.ok(await groups.getByRole('button').evaluateAll(buttons => buttons.every((button, index) => {
+        const box = button.getBoundingClientRect();
+        return box.height >= 44 && buttons.slice(index + 1).every(other => {
+          const next = other.getBoundingClientRect();
+          return next.left - box.right >= 8 || next.top - box.bottom >= 8;
+        });
+      })), `Receipt group touch targets need clearance at ${width}px`);
+      assert.ok(await page.getByRole('button', { name: 'Archive selected (0)', exact: true }).isDisabled());
+      await page.getByRole('checkbox', { name: /Select receipt: North Shop/ }).check();
+      await page.getByRole('checkbox', { name: /Select receipt: South Shop/ }).check();
+      await page.getByRole('button', { name: 'Archive selected (2)', exact: true }).click();
+      await page.getByRole('status').getByText('Archived 2 receipt drafts.').waitFor();
+      await groups.getByRole('button', { name: 'Archived drafts (2)' }).waitFor();
+      await page.getByRole('button', { name: 'Undo last archive' }).click();
+      await groups.getByRole('button', { name: 'High priority (3)' }).waitFor();
       await page.goto(`${origin}/login`);
       assert.equal(await background(), dark);
       await open('personal');

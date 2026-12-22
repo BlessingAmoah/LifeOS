@@ -378,6 +378,12 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       return next;
     });
   };
+  const archiveSelected = () => {
+    undoArchive.reset();
+    archive.mutate(selected.map(draft => draft.id));
+  };
+  const archiveButton = <button type="button" className="btn-primary" disabled={busy || !selected.length}
+    onClick={archiveSelected}>{archive.isPending ? 'Archiving…' : `Archive selected (${selected.length})`}</button>;
   const rows = (items: Draft[]) => <ul className="finance-sources finance-tile-grid">{items.map(draft => <li key={draft.id} className="finance-source-row">
     <div className="receipt-draft-summary">
       {!draft.archived_at && <input type="checkbox" checked={selectedIds.has(draft.id)} disabled={busy}
@@ -422,7 +428,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
             {filterActive && <button type="button" className="btn-secondary"
               onClick={() => { setFilters({ merchant: '', date: '', kind: '' }); setSelection({ group, page: 1 }); }}>Clear filters</button>}
           </div>
-          <div className="daily-views finance-receipt-groups" role="group" aria-label="Receipt draft groups">
+          <div className="finance-receipt-groups" role="group" aria-label="Receipt draft groups">
             {priorityGroups.map(item => <button key={item.id} type="button"
               aria-pressed={group === item.id}
               aria-expanded={group === item.id} aria-controls="receipt-draft-group"
@@ -430,10 +436,11 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
               {item.label} ({groups[item.id].length})
             </button>)}
           </div>
-          {!reviewSelected && (pageIds.length > 0 || selected.length > 0) && <div className="finance-actions">
+          {!reviewSelected && (pageIds.length > 0 || selected.length > 0) && <div className="finance-actions receipt-bulk-actions">
             {pageIds.length > 0 && <button type="button" className="btn-secondary" disabled={busy}
               onClick={() => toggleSelection(pageIds, !pageSelected)}>{pageSelected ? 'Deselect this page' : 'Select this page'}</button>}
-            <button type="button" className="btn-primary" disabled={!selected.length || busy}
+            {archiveButton}
+            <button type="button" className="btn-secondary" disabled={!selected.length || busy}
               onClick={() => { archive.reset(); setReviewSelected(true); }}>Review selected ({selected.length})</button>
             {selected.length > 0 && <button type="button" className="btn-secondary" disabled={busy}
               onClick={() => toggleSelection([...selectedIds], false)}>Clear selection</button>}
@@ -450,11 +457,8 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
           {reviewSelected && <section aria-label="Review selected receipt drafts">
             <h4>Selected receipt drafts ({selected.length})</h4>
             {rows(selected)}
-            <div className="finance-actions">
-              <button type="button" className="btn-primary" disabled={busy || !selected.length} onClick={() => {
-                undoArchive.reset();
-                archive.mutate(selected.map(draft => draft.id));
-              }}>{archive.isPending ? 'Archiving…' : `Archive selected (${selected.length})`}</button>
+            <div className="finance-actions receipt-bulk-actions">
+              {archiveButton}
               <button type="button" className="btn-secondary" disabled={busy} onClick={() => setReviewSelected(false)}>Back to drafts</button>
             </div>
           </section>}
