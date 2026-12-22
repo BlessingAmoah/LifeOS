@@ -39,7 +39,7 @@ const Dashboard = () => {
   const quarterlyIdentityStatement = profile?.quarterly_identity_statement || '';
 
   // Financial snapshot
-  const { data: financialDashboard } = useQuery({
+  const { data: financialDashboard, isPending: financePending, isError: financeError } = useQuery({
     queryKey: ['financial-dashboard'],
     queryFn: () => api.get('/financial-dashboard').then(res => res.data),
     enabled: !!profile,
@@ -104,7 +104,13 @@ const Dashboard = () => {
       ? `Manual net worth: ${snapshot.netWorth}`
       : manualError ? 'Net worth: Unavailable' : 'Live net worth: No values recorded';
   }
-  const savingsRate = financialDashboard?.health_indicators?.savings_rate || 0;
+  const cashFlow = financialDashboard?.overview;
+  const savingsInsight = financePending ? 'Loading savings rate…'
+    : financeError || !cashFlow ? 'Savings rate unavailable'
+    : cashFlow.income <= 0 ? 'No USD income recorded this month'
+    : cashFlow.net_cash_flow < 0 ? 'USD spending exceeded income this month'
+    : cashFlow.net_cash_flow === 0 ? 'USD income and spending broke even'
+    : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(financialDashboard.health_indicators.savings_rate)}% USD savings rate`;
 
   const incompleteDeadlines = deadlines.data?.filter(deadline => !deadline.completed) ?? [];
   const nextDeadline = incompleteDeadlines.find(deadline => deadline.deadline_calendar_date >= reportingDate);
@@ -162,7 +168,7 @@ const Dashboard = () => {
       color: '#3498db',
       currentFocus: netWorthFocus,
       status: 'active',
-      insight: `${savingsRate}% savings rate`,
+      insight: savingsInsight,
     },
     {
       id: 'immigration',

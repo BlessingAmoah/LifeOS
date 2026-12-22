@@ -27,13 +27,14 @@ type CombinedHeader = Pick<Header, 'columns' | 'format' | 'pdfLayout'> & {
 };
 type Row = StatementSource & {
   issues: string[];
+  previewActivity?: { date: string; description: string; code: string; amount: string };
   similar: boolean;
   similarDescription?: boolean;
   warning?: string;
   transferMatch?: { account_name: string; date: string; amount: string; kind: 'recorded_transfer' | 'opposite_entry' };
   transaction?: { date: string; amount: string; type: 'income' | 'expense'; description: string; category: string | null };
 };
-type Result = Pick<Header, 'account'> & { rows: Row[]; total: number; valid: number; rejected: number; existingBatchId: string | null };
+type Result = Pick<Header, 'account'> & { rows: Row[]; total: number; valid: number; rejected: number; previewOnly?: number; existingBatchId: string | null };
 const emptyMapping = {
   date: '', description: '', category: '', dateFormat: '', mode: '', amount: '', negative: '', debit: '', credit: '',
 };
@@ -408,7 +409,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         {fileIndex + 1 < files.length && <button type="button" className="btn-secondary" onClick={() => selectFile(fileIndex + 1)}>Review next file</button>}
       </>}
       {!report && !confirming && <>
-      <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected. {picked.size} selected.</p>
+      <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected{result.previewOnly ? `, ${result.previewOnly} preview only` : ''}. {picked.size} selected.</p>
+      {result.previewOnly ? <p>Preview-only activity cannot be selected or posted to your transactions.</p> : null}
       <button type="button" className="btn-secondary" disabled={busy} onClick={resetResult}>Back to import setup</button>
       {!isPdf && header?.header_signature && result.valid > 0 && <details>
         <summary>Save or update CSV template</summary>
@@ -465,16 +467,16 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <table>
           <caption>Rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
           <thead><tr><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, issues, similar, similarDescription, warning, transferMatch }) => <tr key={line}>
-            <th scope="row">{sourceLabel({ line, page })}</th><td>{transaction?.date ?? '—'}</td><td>{transaction?.description ?? '—'}</td>
+          <tbody>{result.rows.slice(start, start + pageSize).map(({ line, page, transaction, previewActivity, issues, similar, similarDescription, warning, transferMatch }) => <tr key={line}>
+            <th scope="row">{sourceLabel({ line, page })}</th><td>{transaction?.date ?? previewActivity?.date ?? '—'}</td><td>{transaction?.description ?? previewActivity?.description ?? '—'}</td>
             <td>{transaction ? <input type="text" maxLength={100} placeholder="Uncategorized"
               aria-label={`Category for ${sourceLabel({ line, page })}`}
               value={categoryEdits[line] ?? transaction.category ?? ''} disabled={busy || confirming || Boolean(result.existingBatchId)}
               onChange={event => {
                 const value = event.target.value;
                 setCategoryEdits(previous => ({ ...previous, [line]: value }));
-              }} /> : '—'}</td><td>{transaction?.type ?? '—'}</td>
-            <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : '—'}</td>
+              }} /> : '—'}</td><td>{transaction?.type ?? (previewActivity?.code === 'CDEP' ? 'Wallet transfer' : previewActivity?.code) ?? '—'}</td>
+            <td>{transaction ? financeMoney(result.account.currency, transaction.amount) : previewActivity ? financeMoney('USD', previewActivity.amount) : '—'}</td>
             <td>{transaction ? <>
               {!result.existingBatchId && <label>
                 <input type="checkbox" checked={picked.has(line)} disabled={busy || confirming}
@@ -501,7 +503,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
                   : 'Review both entries before importing. LifeOS will not link or change either entry.'}
               </div>}
               {!similar && !warning && <div>Valid</div>}
-            </> : `Rejected: ${issues.join(' ')}`}</td>
+            </> : previewActivity ? 'Preview only' : `Rejected: ${issues.join(' ')}`}</td>
           </tr>)}</tbody>
         </table>
       </div>

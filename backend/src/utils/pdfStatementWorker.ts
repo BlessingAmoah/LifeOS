@@ -1,6 +1,7 @@
 import type { StatementDocument } from './statementPreview';
 import { statementAccountSuffix } from './statementPreview';
 import { extractPayroll, type Paystub } from './paystub';
+import { isCalendarDate } from './financeValidation';
 
 const { dirname, join, sep }: typeof import('node:path') = require('node:path');
 const { parentPort, workerData }: typeof import('node:worker_threads') = require('node:worker_threads');
@@ -19,7 +20,7 @@ type TextGroup = { text: string; x: number; right: number };
 type PositionedText = TextGroup & { y: number };
 class PdfInputError extends Error {}
 
-function groupLines(items: PositionedText[]): TextGroup[][] {
+function groupLines(items: PositionedText[], payroll = false): TextGroup[][] {
   const lines: { y: number; items: TextGroup[] }[] = [];
   for (const item of items.sort((a, b) => b.y - a.y)) {
     const last = lines[lines.length - 1];
@@ -30,7 +31,7 @@ function groupLines(items: PositionedText[]): TextGroup[][] {
     const groups: TextGroup[] = [];
     for (const { text, x, right } of items.sort((a, b) => a.x - b.x)) {
       const last = groups[groups.length - 1];
-      if (last && x - last.right < 10) {
+      if (last && x - last.right < 10 && !(payroll && /^(?:(?:this )?period|year[- ]to[- ]date)$/i.test(text))) {
         last.text += ` ${text}`;
         last.right = Math.max(last.right, right);
       } else groups.push({ text, x, right });
@@ -376,21 +377,115 @@ function detectLayout(pages: PageLines[], fuzzy: boolean): Layout | undefined {
 }
 
 const isRunningLedger = (groups: TextGroup[]) => groups.length === 4 && headerText(groups) === 'date description amount balance';
+const onePayHeader = 'trade date settle date currency activity type symbol / description quantity price amount';
+const onePayBankHeader = 'date description transaction type amount';
+const toIsoDate = (text: string) => {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
+};
+
+function readOnePayActivity(pages: PageLines[], rowLimit: number): Records {
+  const records: Records = [];
+  for (const [index, lines] of pages.entries()) {
+    const section = lines.findIndex(groups => /^activity$/i.test(textOf(groups)));
+    if (section < 0) continue;
+    const header = lines.slice(section + 1).findIndex(groups => headerText(groups) === onePayHeader);
+    if (header !== 0) throw new PdfInputError('Could not verify the OnePay ACTIVITY table header.');
+    const amountColumn = lines[section + 1].at(-1)!;
+    for (const groups of lines.slice(section + 2)) {
+      const text = textOf(groups);
+      if (/^(?:sweep activity|bank balance allocation|page \d+ of \d+)$/i.test(text)) break;
+      if (!/^\d{1,2}\/\d{1,2}\/\d{4}\b/.test(text)) continue;
+      const [trade, settle, currency, code, description] = groups;
+      const amountGroup = groups.at(-1)!;
+      const amount = signedDollars(amountGroup.text);
+      const date = toIsoDate(trade.text);
+      if (groups.length < 6 || !isCalendarDate(date) || !isCalendarDate(toIsoDate(settle.text)) || currency.text !== 'USD' ||
+          !/^[A-Z]{2,8}$/.test(code.text) || !amount || !aligned(amountGroup.right, amountColumn.right)) {
+        addActivityRow(records, rowLimit, index + 1, [], 'Could not verify this OnePay activity row.');
+        continue;
+      }
+      addActivityRow(records, rowLimit, index + 1, []);
+      records[records.length - 1].previewActivity = {
+        date, description: description.text, code: code.text, amount: `${amount.sign === '-' ? '-' : ''}${amount.amount.replace(/,/g, '')}`,
+      };
+    }
+  }
+  if (!records.length) throw new PdfInputError('No OnePay activity rows could be read from this PDF.');
+  return records;
+}
+
+function readOnePayBankActivity(pages: PageLines[], rowLimit: number): StatementDocument {
+  const resolveDate = resolveCycle(pages);
+  const records: Records = [];
+  for (const [index, lines] of pages.entries()) {
+    const header = lines.findIndex(groups => headerText(groups) === onePayBankHeader);
+    if (header < 1) continue;
+    const account = /^(?:primary checking|primary savings|pay autosave)\s+x(\d{4})$/i.exec(textOf(lines[header - 1]));
+    if (!account) continue;
+    const [dateColumn, descriptionColumn, typeColumn, amountColumn] = lines[header];
+    let pending: ReturnType<typeof signedDollars>;
+    const add = (cells: string[], error?: string, warning?: string) => {
+      addActivityRow(records, rowLimit, index + 1, cells, error, warning);
+      const record = records[records.length - 1];
+      record.accountSuffix = account[1];
+      return record;
+    };
+    for (const groups of lines.slice(header + 1)) {
+      const text = textOf(groups);
+      if (/^(?:one finance, inc\b|transaction history\b|ending balance\b)/i.test(text)) break;
+      const [dateGroup, description, type, inline] = groups;
+      const last = groups[groups.length - 1];
+      const amountOnLine = aligned(last.right, amountColumn.right) && signedDollars(last.text.replace(/−/g, '-'));
+      if (groups.length === 1 && amountOnLine) {
+        if (pending) add([], 'Could not pair a OnePay amount with its transaction.');
+        pending = amountOnLine;
+        continue;
+      }
+      if (!startsWithActivityDate.test(text)) continue;
+      const date = resolveDate(dateGroup.text);
+      const amount = inline ? amountOnLine : pending;
+      const ambiguous = inline && pending;
+      pending = null;
+      if (ambiguous || !date || !description || !type || groups.length < 3 || groups.length > 4 || !amount ||
+          !aligned(dateGroup.x, dateColumn.x) || !aligned(description.x, descriptionColumn.x) || !aligned(type.x, typeColumn.x)) {
+        add([], 'Could not verify the date, description or amount on this OnePay bank row.');
+        continue;
+      }
+      const typeLabel = type.text.toLowerCase();
+      const internal = /\b(?:transfer|autosave)\b/i.test(description.text);
+      if (!internal && (typeLabel === 'ach' || (typeLabel === 'interest posting' && amount.sign !== '-'))) {
+        add([date, description.text, amount.sign === '-' ? amount.amount : '', amount.sign === '-' ? '' : amount.amount],
+          undefined, typeLabel === 'ach' ? 'Review this ACH before importing. If it moved money between your accounts, record it as a transfer instead.' : undefined);
+      } else {
+        add([]).previewActivity = {
+          date, description: description.text, code: type.text, amount: `${amount.sign === '-' ? '-' : ''}${amount.amount.replace(/,/g, '')}`,
+        };
+      }
+    }
+    if (pending) add([], 'Could not pair a OnePay amount with its transaction.');
+  }
+  if (!records.length) throw new PdfInputError('No verified OnePay checking or savings activity tables were found.');
+  return { columns, records, pdfLayout: 'combined-activity' };
+}
 
 function readRunningLedger(pages: PageLines[], rowLimit: number, singleAccount = false): Records {
   const records: Records = [];
   let previousBalance: bigint | undefined;
   let opened = false;
   let closed = false;
+  let columns: TextGroup[] | undefined;
   const minor = (value: NonNullable<ReturnType<typeof signedDollars>>) =>
     BigInt(value.amount.replace(/[,.]/g, '')) * (value.sign === '-' ? -1n : 1n);
   for (const [index, lines] of pages.entries()) {
     const header = lines.findIndex(isRunningLedger);
-    if (header < 0) continue;
+    if (header < 0 && (!singleAccount || !columns || closed)) continue;
     if (singleAccount && (closed || lines.slice(header + 1).some(isRunningLedger))) {
       throw new PdfInputError('This PDF contains more than one activity table. Use Combined statement or upload statements separately.');
     }
-    const [dateColumn, , amountColumn, balanceColumn] = lines[header];
+    if (header >= 0) columns = lines[header];
+    if (!columns) continue;
+    const [dateColumn, descriptionColumn, amountColumn, balanceColumn] = columns;
     const onColumn = (group: TextGroup, column: TextGroup) =>
       aligned(group.right, column.right) || aligned(group.x, column.x);
     for (const groups of lines.slice(header + 1)) {
@@ -398,6 +493,11 @@ function readRunningLedger(pages: PageLines[], rowLimit: number, singleAccount =
       const label = datePattern.test(groups[0].text) ? groups[1]?.text ?? '' : groups[0].text;
       if (/^(?:closing|ending) balance$/i.test(label)) {
         closed = true;
+        const closingGroup = groups[groups.length - 1];
+        const closing = onColumn(closingGroup, balanceColumn) && signedDollars(closingGroup.text);
+        if (singleAccount && (!closing || previousBalance === undefined || minor(closing) !== previousBalance)) {
+          throw new PdfInputError('The closing balance does not reconcile with the last running balance. Check for missing activity or use CSV.');
+        }
         break;
       }
       if (/^(?:opening|beginning) balance$/i.test(label)) {
@@ -420,17 +520,21 @@ function readRunningLedger(pages: PageLines[], rowLimit: number, singleAccount =
       const delta = balance && previousBalance !== undefined ? minor(balance) - previousBalance : undefined;
       const amountMinor = amount && minor(amount);
       previousBalance = balance ? minor(balance) : undefined;
-      if (groups.length !== 4 || !aligned(date.x, dateColumn.x) || !onColumn(amountGroup, amountColumn) || !balance ||
+      if (groups.length !== 4 || !aligned(date.x, dateColumn.x) || !aligned(description.x, descriptionColumn.x) ||
+        !onColumn(amountGroup, amountColumn) || !balance ||
         !amountMinor || (delta === undefined ? !amount.sign : delta !== amountMinor && (amount.sign || delta !== -amountMinor))) {
         addActivityRow(records, rowLimit, index + 1, [], 'Could not verify the amount and running balance on this PDF row.');
         continue;
       }
-      const dateOnly = `${dateMatch[3]}-${dateMatch[1].padStart(2, '0')}-${dateMatch[2].padStart(2, '0')}`;
+      const dateOnly = toIsoDate(date.text);
       const expense = (delta ?? amountMinor) < 0n;
       const warning = /^(?:ach (?:online )?)?transfer\b/i.test(description.text) ? transferWarning : undefined;
       addActivityRow(records, rowLimit, index + 1, [dateOnly, description.text, expense ? amount.amount : '', expense ? '' : amount.amount],
         undefined, warning);
     }
+  }
+  if (singleAccount && records.length && !closed) {
+    throw new PdfInputError('Could not verify the closing balance. Upload the full statement or use CSV.');
   }
   return records;
 }
@@ -533,13 +637,13 @@ async function extract({ data, rowLimit, fuzzy, combined, payroll }: {
         remainingText -= item.str.length;
         if (remainingText < 0) throw new PdfInputError('This PDF contains too much text to preview. Use CSV instead.');
         const text = item.str.trim();
-        if (!text) continue;
+        if (!text || (payroll && /^_{3,}$/.test(text))) continue;
         const [, b, c, , x, y] = item.transform;
         if (Math.abs(b) > 0.1 || Math.abs(c) > 0.1) continue;
         positioned.push({ text, x, y, right: x + item.width });
       }
       page.cleanup();
-      pages.push(groupLines(positioned));
+      pages.push(groupLines(positioned, payroll));
     }
     if (pages.every(page => !page.length)) throw new PdfInputError(scanError);
     if (payroll) {
@@ -547,8 +651,29 @@ async function extract({ data, rowLimit, fuzzy, combined, payroll }: {
       if ('error' in result) throw new PdfInputError(result.error);
       return result;
     }
+    const hasRunningLedger = pages.some(page => page.some(isRunningLedger));
+    const hasFidelity = pages.some(hasFidelityCashActivity);
+    const hasOnePay = pages.some(page => page.some(groups => /\bDriveWealth\b/i.test(textOf(groups)))) &&
+      pages.some(page => page.some(groups => headerText(groups) === onePayHeader));
+    const hasOnePayBank = pages.some(page => page.some(groups => /^one finance, inc\b/i.test(textOf(groups)))) &&
+      pages.some(page => page.some(groups => headerText(groups) === onePayBankHeader));
+    if (hasOnePay) {
+      if (combined || hasFidelity || hasRunningLedger || hasOnePayBank) {
+        throw new PdfInputError('Preview the OnePay investment statement separately in Single account mode.');
+      }
+      return { columns, records: readOnePayActivity(pages, rowLimit), pdfLayout: 'onepay-activity' };
+    }
+    if (hasOnePayBank) {
+      if (!combined || hasFidelity || hasRunningLedger || detectLayout(pages, fuzzy)) {
+        throw new PdfInputError('Use Combined statement for the standalone OnePay checking and savings PDF so activity is matched by account ending.');
+      }
+      return readOnePayBankActivity(pages, rowLimit);
+    }
     if (combined) return readCombinedPdf(pages, rowLimit, fuzzy);
-    if (pages.some(hasFidelityCashActivity)) return readFidelityCashActivity(pages, rowLimit);
+    if (hasFidelity && hasRunningLedger) {
+      throw new PdfInputError('This PDF contains different transaction table layouts. Use Combined statement or upload statements separately.');
+    }
+    if (hasFidelity) return readFidelityCashActivity(pages, rowLimit);
     if (pages.some(page => {
       const headings = page.map(headerText);
       return headings.includes('investment report') && headings.some(text => /^portfolio summary(?: \(continued\))?$/.test(text));
@@ -556,7 +681,7 @@ async function extract({ data, rowLimit, fuzzy, combined, payroll }: {
       throw new PdfInputError('This is a combined investment report. Portfolio totals and holdings are not transactions. Use a single-account activity CSV export.');
     }
     const pdfLayout = detectLayout(pages, fuzzy);
-    if (pages.some(page => page.some(isRunningLedger))) {
+    if (hasRunningLedger) {
       if (pdfLayout || pages.some(page => page.some(line => isHeader(line, fuzzy)))) {
         throw new PdfInputError('This PDF contains different transaction table layouts. Use Combined statement or upload statements separately.');
       }

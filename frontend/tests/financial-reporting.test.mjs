@@ -133,6 +133,34 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   assert.match(html, /Mark as contributed: Emergency fund, due 2026-11-30/);
 });
 
+test('Payroll shows selected-year totals and exports itemized deductions separately from totals', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Payroll, payrollCsv } = await server.ssrLoadModule('/src/components/PaystubImport.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  const stub = { id: 'stub', pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00',
+    deductions: [{ label: 'Benefits', amount: '5.00' }],
+    items: [
+      { kind: 'employee_contribution', label: 'HSA EE Contribution', amount: '-5.00' },
+      { kind: 'employer_contribution', label: '401(k) match', amount: '10.00' },
+    ],
+    deposits: [{ suffix: '0123', amount: '75.00' }] };
+  client.setQueryData(['paystub-imports', { year: '2026' }], [stub]);
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(Payroll, { reportingDate: '2026-12-01' }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /2026 payroll totals/);
+  assert.match(html, /Taxes withheld<\/dt><dd>\$25\.00/);
+  assert.match(html, /HSA EE Contribution/);
+  assert.match(html, /Employer contributions<\/h4>.*401\(k\) match/);
+  const csv = payrollCsv([stub]);
+  assert.match(csv, /"Paystub total","Taxes withheld","25\.00",""/);
+  assert.match(csv, /"Deduction subtotal","Benefits","5\.00",""/);
+  assert.match(csv, /"Employee contribution","HSA EE Contribution","-5\.00",""/);
+  assert.match(csv, /"Employer contribution","401\(k\) match","10\.00",""/);
+  assert.match(csv, /"Direct deposit","Net deposit","75\.00","0123"/);
+});
+
 test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
@@ -155,6 +183,16 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
   assert.doesNotMatch(render(), /\$723\.00|\$0\.00/);
   client.setQueryData(key, { currencies: [] });
   assert.match(render(), /Manual net worth: \$723\.00/);
+  const financialKey = ['financial-dashboard'];
+  for (const [income, net, rate, expected] of [
+    [0, 0, 0, /No USD income recorded this month/],
+    [100, 0, 0, /USD income and spending broke even/],
+    [100, -20, 0, /USD spending exceeded income this month/],
+    [100, 20, 20, /20% USD savings rate/],
+  ]) {
+    client.setQueryData(financialKey, { overview: { income, net_cash_flow: net }, health_indicators: { savings_rate: rate } });
+    assert.match(render(), expected);
+  }
 });
 
 test('Main Dashboard merges reminder sources and keeps available reminders when one fails', async (t) => {

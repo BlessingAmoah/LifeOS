@@ -17,6 +17,7 @@ import BudgetWorkspace from '../components/BudgetWorkspace';
 import { InvestmentHoldings, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
+import PaystubImport from '../components/PaystubImport';
 import ReceiptDrafts, { type ExpenseDraft } from '../components/ReceiptDrafts';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
@@ -36,6 +37,7 @@ const financeGroups = [
   ] },
   { label: 'Activity', items: [
     { id: 'transactions', label: 'Transactions' },
+    { id: 'payroll', label: 'Payroll' },
     { id: 'receipts', label: 'Receipt drafts' },
     { id: 'cashflow', label: 'Cash Flow' },
     { id: 'summary', label: 'Summary' },
@@ -1379,6 +1381,7 @@ const Financial = () => {
       )}
 
       {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}
+      {viewMode === 'payroll' && <PaystubImport reportingDate={reportingDate} />}
       {viewMode === 'insurance' && <InsurancePolicies />}
 
       {/* Cash Flow View */}

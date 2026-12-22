@@ -10,6 +10,13 @@ export const statementFileLimit = 1024 * 1024;
 export const statementRowLimit = 2000;
 const columnLimit = 64;
 
+interface PreviewActivity {
+  date: string;
+  description: string;
+  amount: string;
+  code: string;
+}
+
 interface StatementRecord {
   line: number;
   page?: number;
@@ -17,12 +24,13 @@ interface StatementRecord {
   error?: string;
   warning?: string;
   accountSuffix?: string;
+  previewActivity?: PreviewActivity;
 }
 
 export interface StatementDocument {
   columns: string[];
   records: StatementRecord[];
-  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'running-balance-activity' | 'fidelity-cash-activity' | 'combined-activity';
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'running-balance-activity' | 'fidelity-cash-activity' | 'combined-activity' | 'onepay-activity';
 }
 
 export function statementAccountSuffix(value: string) {
@@ -202,15 +210,17 @@ interface NormalizedStatementRow {
   page?: number;
   issues: string[];
   warning?: string;
+  previewActivity?: PreviewActivity;
   transaction?: { date: string; description: string; category: string | null; amount: string; type: 'income' | 'expense' };
 }
 
 export function normalizeStatement({ records, columns }: StatementDocument, mapping: Mapping, currency: string) {
-  const rows = records.map<NormalizedStatementRow>(({ cells, line, page, error, warning }) => {
+  const rows = records.map<NormalizedStatementRow>(({ cells, line, page, error, warning, previewActivity }) => {
     const source = { line, ...(page === undefined ? {} : { page }), ...(warning ? { warning } : {}) };
     const issues: string[] = [];
+    if (previewActivity) return { ...source, issues, previewActivity };
     if (error) issues.push(error);
-    if (!cells.some(cell => cell.trim())) issues.push('Blank row.');
+    else if (!cells.some(cell => cell.trim())) issues.push('Blank row.');
     else if (cells.length !== columns.length) issues.push('Column count does not match the header.');
     if (issues.length) return { ...source, issues };
 
@@ -244,5 +254,6 @@ export function normalizeStatement({ records, columns }: StatementDocument, mapp
     return { ...source, transaction: { date, description, category, amount, type }, issues };
   });
   const valid = rows.filter(row => row.transaction).length;
-  return { rows, total: rows.length, valid, rejected: rows.length - valid };
+  const previewOnly = rows.filter(row => row.previewActivity).length;
+  return { rows, total: rows.length, valid, rejected: rows.length - valid - previewOnly, ...(previewOnly ? { previewOnly } : {}) };
 }

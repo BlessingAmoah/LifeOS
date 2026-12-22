@@ -338,14 +338,14 @@ router.post('/account-import', authenticate, uploadStatement,
           category: categories.has(line) ? categories.get(line) || null : transaction.category,
         }] : []);
       if (toSave.length !== selected.size) throw new StatementPreviewError('Only valid rows from this statement may be selected.');
-      const rows = result.rows.map(({ line, page, issues }) => {
+      const rows = result.rows.map(({ line, page, issues, previewActivity }) => {
         const source = page === undefined ? { line } : { line, page };
         return selected.has(line) ? { ...source, status: 'imported', reasons: [] }
           : issues.length ? { ...source, status: 'rejected', reasons: issues }
-            : { ...source, status: 'skipped', reasons: ['Not selected.'] };
+            : { ...source, status: 'skipped', reasons: [previewActivity ? 'Preview-only activity.' : 'Not selected.'] };
       });
       const report = { total: result.total, imported: toSave.length, rejected: result.rejected,
-        skipped: result.valid - toSave.length, rows };
+        skipped: result.total - result.rejected - toSave.length, rows };
       const batch = await client.query<{ id: string; created_at: string }>(`
         INSERT INTO statement_import_batches (user_id, account_id, currency, file_sha256, report)
         VALUES ($1,$2,$3,$4,$5)
@@ -383,10 +383,83 @@ router.post('/account-import', authenticate, uploadStatement,
 });
 
 const paystubLimit = 50;
-router.get('/paystubs', authenticate, async (req: AuthRequest, res) => {
+const paystubMatch = `t.type = 'income' AND t.currency = 'USD'
+ AND t.amount = (d.deposit->>'amount')::numeric
+ AND t.transaction_date BETWEEN p.pay_date - 3 AND p.pay_date + 3
+ AND (a.account_suffix IS NULL OR a.account_suffix = d.deposit->>'suffix')`;
+
+router.get('/paystubs/:id/deposits', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a saved paystub.' });
   try {
+    const result = await pool.query(`
+      SELECT COALESCE(json_agg(json_build_object(
+        'index', d.ordinal - 1, 'linked_id', l.transaction_id, 'candidates', candidates.items
+      ) ORDER BY d.ordinal) FILTER (WHERE d.ordinal IS NOT NULL), '[]'::json) AS deposits
+      FROM paystub_imports p
+      LEFT JOIN LATERAL jsonb_array_elements(p.summary->'deposits') WITH ORDINALITY AS d(deposit, ordinal) ON TRUE
+      LEFT JOIN paystub_deposit_links l ON l.paystub_id = p.id AND l.deposit_index = d.ordinal - 1
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(json_agg(m ORDER BY m.linked DESC, m.date DESC, m.id), '[]'::json) AS items
+        FROM (
+          SELECT t.id, to_char(t.transaction_date, 'YYYY-MM-DD') AS date, t.description, a.name AS account_name,
+            (t.id IS NOT DISTINCT FROM l.transaction_id) AS linked
+          FROM transactions t LEFT JOIN financial_accounts a ON a.id = t.financial_account_id AND a.user_id = p.user_id
+          WHERE t.user_id = p.user_id AND (t.id = l.transaction_id OR (
+            ${paystubMatch} AND NOT EXISTS (SELECT 1 FROM paystub_deposit_links taken WHERE taken.transaction_id = t.id)
+          ))
+          ORDER BY linked DESC, t.transaction_date DESC, t.id LIMIT 15
+        ) m
+      ) candidates ON TRUE
+      WHERE p.id = $1 AND p.user_id = $2 GROUP BY p.id`, [req.params.id, req.userId]);
+    if (!result.rows.length) return res.status(404).json({ error: 'Saved paystub not found.' });
+    res.json(result.rows[0].deposits);
+  } catch (error) {
+    console.error('Paystub deposit matches failed:', error);
+    res.status(500).json({ error: 'Could not load matching deposits.' });
+  }
+});
+
+router.put('/paystubs/:id/deposits/:index', authenticate,
+  param('id').isUUID(), param('index').isInt({ min: 0, max: 10000 }),
+  body('transaction_id').custom(value => value === null || typeof value === 'string').bail()
+    .if((value: unknown) => value !== null).isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid paystub deposit and transaction.' });
+  const { id, index } = req.params;
+  const transactionId: string | null = req.body.transaction_id;
+  try {
+    if (transactionId === null) {
+      const { rowCount } = await pool.query(`DELETE FROM paystub_deposit_links l USING paystub_imports p
+        WHERE l.paystub_id = p.id AND p.id = $1 AND p.user_id = $2 AND l.deposit_index = $3`, [id, req.userId, index]);
+      if (!rowCount) return res.status(404).json({ error: 'Linked deposit not found.' });
+    } else {
+      const { rowCount } = await pool.query(`INSERT INTO paystub_deposit_links (paystub_id, deposit_index, transaction_id)
+        SELECT p.id, $3::int, t.id FROM paystub_imports p
+        CROSS JOIN LATERAL (SELECT p.summary->'deposits'->$3::int AS deposit) d
+        JOIN transactions t ON t.id = $4 AND t.user_id = p.user_id
+        LEFT JOIN financial_accounts a ON a.id = t.financial_account_id AND a.user_id = p.user_id
+        WHERE p.id = $1 AND p.user_id = $2 AND ${paystubMatch}
+        ON CONFLICT (paystub_id, deposit_index) DO UPDATE SET transaction_id = EXCLUDED.transaction_id`,
+      [id, req.userId, index, transactionId]);
+      if (!rowCount) return res.status(400).json({ error: 'This transaction does not match the saved deposit.' });
+    }
+    res.sendStatus(204);
+  } catch (error) {
+    if (typeof error === 'object' && error && 'code' in error && error.code === '23505') {
+      return res.status(409).json({ error: 'That transaction is already linked to a paystub deposit.' });
+    }
+    console.error('Save paystub deposit link failed:', error);
+    res.status(500).json({ error: 'Could not save the paystub deposit link.' });
+  }
+});
+
+router.get('/paystubs', authenticate, query('year').optional().isInt({ min: 1900, max: 9998 }), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid payroll year.' });
+  try {
+    const year = req.query.year === undefined ? null : Number(req.query.year);
     const { rows } = await pool.query<{ id: string; summary: Paystub }>(
-      'SELECT id, summary FROM paystub_imports WHERE user_id=$1 ORDER BY pay_date DESC, id LIMIT $2', [req.userId, paystubLimit]);
+      `SELECT id, summary FROM paystub_imports WHERE user_id=$1
+        AND ($3::int IS NULL OR (pay_date >= make_date($3, 1, 1) AND pay_date < make_date($3 + 1, 1, 1)))
+        ORDER BY pay_date DESC, id LIMIT $2`, [req.userId, year === null ? paystubLimit : null, year]);
     res.json(rows.map(({ id, summary }) => ({ id, ...summary })));
   } catch (error) {
     console.error('Paystub history failed:', error instanceof Error ? error.name : 'Unknown error');
@@ -400,12 +473,15 @@ for (const stage of ['preview', 'import'] as const) {
     try {
       const summary = await readPdfPaystub(req.file.buffer);
       if (stage === 'preview') return res.json(summary);
-      const { rows: [saved] } = await pool.query<{ id: string }>(`
+      const { rows: [saved] } = await pool.query<{ id: string; summary: Paystub }>(`
         INSERT INTO paystub_imports (user_id, file_sha256, pay_date, summary) VALUES ($1,$2,$3,$4)
-        ON CONFLICT (user_id, file_sha256) DO NOTHING RETURNING id`,
+        ON CONFLICT (user_id, file_sha256) DO UPDATE
+          SET summary = jsonb_set(paystub_imports.summary, '{items}', EXCLUDED.summary->'items')
+          WHERE NOT (paystub_imports.summary ? 'items') AND EXCLUDED.summary ? 'items'
+        RETURNING id, summary`,
       [req.userId, fileHash(req.file.buffer), summary.pay_date, summary]);
       if (!saved) return res.status(409).json({ error: 'This paystub is already saved.' });
-      return res.status(201).json({ id: saved.id, ...summary });
+      return res.status(201).json({ id: saved.id, ...saved.summary });
     } catch (error) {
       if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });
       console.error('Paystub processing failed:', error instanceof Error ? error.name : 'Unknown error');

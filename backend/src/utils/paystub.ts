@@ -5,11 +5,83 @@ export type Paystub = {
   net: string;
   deductions: { label: string; amount: string }[];
   deposits: { suffix: string; amount: string }[];
+  items?: { kind: 'earnings' | 'tax' | 'deduction' | 'employee_contribution' | 'employer_contribution'; label: string; amount: string }[];
 };
 
 const amountPattern = /^(?:-?\$?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}-?)$/;
 const cents = (text: string) => BigInt(text.replace(/[^\d]/g, ''));
 const decimal = (value: bigint) => `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
+const contributionPlan = /\b(?:40[13]\s*\(?[kb]\)?|457\s*\(?b\)?|hsa|dcfsa|fsa|espp|pension|retirement)(?!\w)/i;
+const employerLabel = /\bemployer\b|\bemployer(?=match|contribution)|\ber\b|\b(?:401k|403b|457b)employer/i;
+const contributionLabel = (label: string) => contributionPlan.test(label) || /match|contribution/i.test(label);
+
+function payrollItems(pages: { text: string; x: number }[][][]): NonNullable<Paystub['items']> {
+  const items: NonNullable<Paystub['items']> = [];
+  const periodColumns = (cells: { text: string; x: number }[]) => {
+    const period = cells.find(cell => /^(?:this )?period$/i.test(cell.text));
+    const ytd = cells.find(cell => /^year[- ]to[- ]date$/i.test(cell.text));
+    return period && ytd && period.x < ytd.x ? { start: period.x - 12, end: ytd.x - 12 } : undefined;
+  };
+  const itemAmount = (raw: string) => {
+    const value = cents(raw);
+    return value === 0n ? null : `${raw.startsWith('-') || raw.endsWith('-') ? '-' : ''}${decimal(value)}`;
+  };
+  for (const lines of pages) {
+    let columns: ReturnType<typeof periodColumns>;
+    let rightColumns: ReturnType<typeof periodColumns>;
+    let benefits = false;
+    let kind: NonNullable<Paystub['items']>[number]['kind'] | undefined;
+    for (const line of lines) {
+      const right = line.filter(cell => cell.x >= 300);
+      rightColumns = periodColumns(right) ?? rightColumns;
+      const rightLabel = right.map(cell => cell.text.replace(/\bempty\s+cell\b/gi, '').trim()).filter(Boolean).join(' ');
+      if (/^(?:other benefits(?: and information)?|employer contributions)$/i.test(rightLabel)) benefits = true;
+      else if (/^(?:net pay|federal taxable wages|tax withholding)\b/i.test(rightLabel)) benefits = false;
+      if (benefits && rightColumns) {
+        const { start, end } = rightColumns;
+        const name = right.filter(cell => cell.x < start).map(cell => cell.text).join(' ').trim();
+        const amounts = right.filter(cell => cell.x >= start && cell.x < end && amountPattern.test(cell.text));
+        if (employerLabel.test(name) && contributionLabel(name) && amounts.length === 1) {
+          const amount = itemAmount(amounts[0].text);
+          if (amount) items.push({ kind: 'employer_contribution', label: name, amount });
+        }
+      }
+
+      const left = line.filter(cell => cell.x < 300);
+      const label = left[0]?.text;
+      if (!label) continue;
+      if (/^earnings$/i.test(label)) kind = 'earnings';
+      else if (/^taxes$/i.test(label)) kind = 'tax';
+      else if (/^(?:retirement|benefits|other|deductions)$/i.test(label) &&
+          left.every((cell, index) => index === 0 || !amountPattern.test(cell.text))) kind = 'deduction';
+      else if (/^total\b/i.test(label)) kind = undefined;
+
+      const header = periodColumns(left);
+      if (header) {
+        columns = header;
+        continue;
+      }
+      if (!kind || !columns) continue;
+      const { start, end } = columns;
+      const values = left.filter(cell => cell.x >= start && cell.x < end && amountPattern.test(cell.text));
+      if (values.length !== 1) continue;
+      const name = left.filter(cell => cell.x < start).map(cell => cell.text.replace(/\bempty\s+cell\b/gi, '').trim())
+        .filter(text => text && !amountPattern.test(text)).join(' ').replace(/^\*+\s*/, '');
+      if (!name) continue;
+      const amount = itemAmount(values[0].text);
+      if (!amount) continue;
+      if (employerLabel.test(name)) {
+        if (kind === 'deduction' && /\b(?:match|contribution)\b/i.test(name)) {
+          items.push({ kind: 'employer_contribution', label: name, amount });
+        }
+      } else {
+        const contribution = contributionPlan.test(name) || /\b(?:employee|ee)\s+contribution\b/i.test(name);
+        items.push({ kind: kind === 'deduction' && contribution ? 'employee_contribution' : kind, label: name, amount });
+      }
+    }
+  }
+  return items;
+}
 
 export function extractPayroll(pages: { text: string; x: number }[][][]): Paystub | { error: string } {
   const lines = pages.flat();
@@ -62,5 +134,7 @@ export function extractPayroll(pages: { text: string; x: number }[][][]): Paystu
     const values = amounts(`total ${label.toLowerCase()}`, false);
     return values.length === 1 ? [{ label, amount: decimal(values[0]) }] : [];
   });
-  return { pay_date: dates[0], gross: decimal(gross), taxes: decimal(taxes), net: decimal(net), deductions, deposits };
+  const items = payrollItems(pages);
+  return { pay_date: dates[0], gross: decimal(gross), taxes: decimal(taxes), net: decimal(net), deductions, deposits,
+    ...(items.length ? { items } : {}) };
 }

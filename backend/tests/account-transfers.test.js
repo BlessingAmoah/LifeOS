@@ -960,6 +960,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.match(savingsRows.rows[0].warning, /Possible transfer/);
   assert.match(savingsRows.rows[2].issues[0], /running balance/);
   assert.equal((await pdfRequest(textPdf([savingsLedger, savingsLedger]), {}, undefined, checking)).status, 400);
+  const continuation = await pdfRequest(textPdf([savingsLedger.slice(0, 5), savingsLedger.slice(5)]), {}, undefined, checking);
+  assert.equal(continuation.status, 200);
+  assert.equal((await continuation.json()).rows.at(-1).transaction.amount, '1.00');
+  const incompleteSavings = await pdfRequest(textPdf([savingsLedger.filter((_, i) => i !== 6)]), {}, undefined, checking);
+  assert.equal(incompleteSavings.status, 400);
+  assert.match((await incompleteSavings.json()).error, /closing balance does not reconcile/i);
 
   const fuzzyHeaderPdf = textPdf([[[[48, 'Date'], [145, 'Descripton'], [335, 'Debit'], [410, 'Credit']],
     [[48, '2026-01-08'], [145, 'Fuzzy header test'], [335, '8.00']]]]);
@@ -1071,28 +1077,119 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(`/transactions-import/batches/${pdfBatch.id}/undo`, 'POST')).status, 200);
     await pg.query('DELETE FROM statement_import_batches WHERE id=$1', [pdfBatch.id]);
 
+    const mixedLayout = await upload('account-preview', textPdf([fidelityPage, savingsLedger], 792), 'mixed.pdf', { account_id: second });
+    assert.equal(mixedLayout.status, 400);
+    assert.match((await mixedLayout.json()).error, /different transaction table layouts/);
+
+    const investing = textPdf([[
+      [[24, 'Clearing by DriveWealth']],
+      [[24, 'ACTIVITY']],
+      [[24, 'Trade Date Settle Date'], [130, 'Currency Activity Type Symbol / Description'], [480, 'Quantity'], [545, 'Price'], [590, 'Amount']],
+      [[24, '04/04/2026'], [95, '04/04/2026'], [160, 'USD'], [200, 'CDEP'], [245, 'Cash Disbursement - Wallet (USD) [ONEF]'], [590, '25.00']],
+      [[24, '04/04/2026'], [95, '04/06/2026'], [160, 'USD'], [200, 'BUY'], [245, 'ABC - Example shares'], [480, '1'], [545, '25.00'], [587, '(25.00)']],
+      [[24, 'SWEEP ACTIVITY']],
+    ]], 680);
+    const investingFields = { account_id: second, mapping: '{}' };
+    const investingResponse = await upload('account-preview', investing, 'investing.pdf', investingFields);
+    assert.equal(investingResponse.status, 200);
+    const investmentRows = await investingResponse.json();
+    assert.equal(investmentRows.valid, 0);
+    assert.deepEqual(investmentRows.rows.map(row => [row.previewActivity.code, row.previewActivity.amount]), [['CDEP', '25.00'], ['BUY', '-25.00']]);
+    assert.equal((await upload('account-import', investing, 'investing.pdf', {
+      ...investingFields, selected_lines: '[2]',
+    })).status, 400);
+
+    const bankActivity = textPdf([[
+      [[40, 'Apr 01, 2026 - Apr 30, 2026']],
+      [[40, 'Primary Checking'], [501, 'x3456']],
+      [[40, 'Date'], [110, 'Description'], [320, 'Transaction Type'], [500, 'Amount']],
+      [[505, '+$50.00']],
+      [[40, 'Apr 4'], [110, 'Employer payroll'], [320, 'ACH']],
+      [[505, '-$10.00']],
+      [[40, 'Apr 5'], [110, 'Pay Autosave'], [320, 'Pay Autosave']],
+      [[40, 'One Finance, Inc.']],
+    ]]);
+    const bankResponse = await upload('account-preview', bankActivity, 'bank.pdf', { ...fields, account_id: first, mapping: '{}' });
+    assert.equal(bankResponse.status, 200);
+    const bankRows = await bankResponse.json();
+    assert.equal(bankRows.rows[0].transaction.amount, '50.00');
+    assert.equal(bankRows.rows[1].previewActivity.amount, '-10.00');
+    const bankBatchResponse = await upload('account-import', bankActivity, 'bank.pdf', {
+      ...fields, account_id: first, mapping: '{}', selected_lines: JSON.stringify([bankRows.rows[0].line]),
+    });
+    assert.equal(bankBatchResponse.status, 201);
+    const bankBatch = await bankBatchResponse.json();
+    assert.deepEqual([bankBatch.imported, bankBatch.skipped, bankBatch.rejected], [1, 1, 0]);
+    assert.equal((await call(`/transactions-import/batches/${bankBatch.id}/undo`, 'POST')).status, 200);
+    await pg.query('DELETE FROM statement_import_batches WHERE id=$1', [bankBatch.id]);
+
     await migrate('067_add_paystub_imports.sql');
+    await migrate('069_link_paystub_deposits.sql');
     const payroll = textPdf([[
       [[350, 'Advice Date:'], [460, '04/04/2026']],
+      [[40, 'Earnings'], [190, 'This Period'], [250, 'Year-to-Date']],
+      [[40, 'Base Salary'], [190, '100.00'], [250, '800.00']],
+      [[40, 'Bonus'], [250, '100.00']],
       [[40, 'Total Earnings'], [190, '100.00'], [250, '800.00'], [350, 'Net Pay'], [435, '75.00'], [500, '600.00']],
+      [[40, 'Taxes']],
+      [[40, 'Federal Income Tax'], [190, '25.00-'], [250, '200.00-']],
       [[40, 'Total Taxes'], [190, '25.00-'], [250, '200.00-'], [350, 'Net Pay Distribution']],
+      [[40, 'Benefits']],
+      [[40, '*HSA EE Contribution'], [190, '5.00-'], [250, '15.00-']],
+      [[40, '401(k)'], [190, '10.00-'], [250, '20.00-']],
       [[350, 'XXXX3456'], [435, '50.00'], [500, 'Checking']],
       [[350, 'XXXX7654'], [435, '25.00'], [500, 'Savings']],
+      [[350, 'Net Pay'], [455, 'This Period'], [535, 'Year-to-Date']],
+      [[350, 'Other Benefits and Information']],
+      [[350, 'HSA ER Lump Sum'], [455, '3.00'], [535, '9.00']],
+      [[350, '401KEmployerMatch'], [535, '20.00']],
+      [[350, 'Imputed Life Ins'], [455, '4.00'], [535, '12.00']],
     ]]);
     const payPreview = await upload('paystubs/preview', payroll, 'sample.pdf');
     assert.equal(payPreview.status, 200);
     assert.deepEqual(await payPreview.json(), {
       pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00', deductions: [],
       deposits: [{ suffix: '3456', amount: '50.00' }, { suffix: '7654', amount: '25.00' }],
+      items: [
+        { kind: 'earnings', label: 'Base Salary', amount: '100.00' },
+        { kind: 'tax', label: 'Federal Income Tax', amount: '-25.00' },
+        { kind: 'employee_contribution', label: 'HSA EE Contribution', amount: '-5.00' },
+        { kind: 'employee_contribution', label: '401(k)', amount: '-10.00' },
+        { kind: 'employer_contribution', label: 'HSA ER Lump Sum', amount: '3.00' },
+      ],
     });
     const ledgerSize = async () => (await pg.query('SELECT count(*) FROM transactions WHERE user_id=$1', [user])).rows[0].count;
     const before = await ledgerSize();
-    assert.equal((await upload('paystubs/import', payroll, 'sample.pdf')).status, 201);
+    const savedPaystub = await upload('paystubs/import', payroll, 'sample.pdf');
+    assert.equal(savedPaystub.status, 201);
+    const { id: paystubId } = await savedPaystub.json();
     assert.equal((await upload('paystubs/import', payroll, 'renamed.pdf')).status, 409);
     assert.equal(await ledgerSize(), before);
     const historyPath = '/transactions-import/paystubs';
     assert.equal((await (await call(historyPath)).json()).length, 1);
+    assert.equal((await (await call(`${historyPath}?year=2026`)).json()).length, 1);
+    assert.deepEqual(await (await call(`${historyPath}?year=2025`)).json(), []);
+    assert.equal((await call(`${historyPath}?year=invalid`)).status, 400);
     assert.deepEqual(await (await call(historyPath, 'GET', null, other)).json(), []);
+    const matchPath = `${historyPath}/${paystubId}/deposits`;
+    const [salaryId, wrongOwner] = Array.from({ length: 2 }, () => randomUUID());
+    await pg.query(`INSERT INTO transactions (id, user_id, type, amount, category, transaction_date, currency)
+      VALUES ($1, $2, 'income', 50, 'Salary', '2026-04-04', 'USD'),
+        ($3, $4, 'income', 50, 'Salary', '2026-04-04', 'USD')`, [salaryId, user, wrongOwner, other]);
+    const matches = await (await call(matchPath)).json();
+    assert.deepEqual(matches[0].candidates.map(row => row.id), [salaryId]);
+    assert.equal((await call(matchPath, 'GET', null, other)).status, 404);
+    assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: wrongOwner })).status, 400);
+    assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: salaryId })).status, 204);
+    await pg.query(`UPDATE paystub_imports SET summary = summary - 'items' WHERE id = $1`, [paystubId]);
+    const refreshed = await upload('paystubs/import', payroll, 'sample.pdf');
+    assert.equal(refreshed.status, 201);
+    assert.equal((await refreshed.json()).id, paystubId);
+    assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
+    assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: null })).status, 204);
+    assert.equal((await (await call(matchPath)).json())[0].linked_id, null);
+    assert.equal(Number(await ledgerSize()), Number(before) + 1);
+    await pg.query('DELETE FROM transactions WHERE id = ANY($1::uuid[])', [[salaryId, wrongOwner]]);
     await pg.query(`DELETE FROM financial_accounts WHERE id=ANY($1::uuid[]) OR (user_id=$2 AND name='Other shared suffix')`,
       [[first, second, shared, foreign], user]);
   });

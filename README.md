@@ -509,6 +509,15 @@ Supported layouts include:
 - U.S. savings activity tables (including Apple Savings) with Date, Description,
   Amount, and Balance. The importer checks running balances; opening and closing
   balances and interest summaries are not imported as transactions.
+- OnePay checking and savings statements in **Combined statement** mode.
+  Primary Checking, Primary Savings, and Pay Autosave are matched by the
+  endings saved on active USD accounts. Review ACH entries before importing;
+  internal or unclassified activity is preview-only. Account summaries do
+  not create transactions or update account balances.
+- OnePay / DriveWealth investment statements in **Single account** mode.
+  The **Activity** table can be reviewed, but wallet transfers, trades, and
+  other investment activity cannot be posted. Valuation, holdings, sweep,
+  and allocation summaries are not imported.
 - Fidelity U.S. investment reports with an identifiable account and supported
   Deposits and Withdrawals tables. Only posted cash rows from those tables
   are previewed; trades, dividends, holdings, and totals are not included.
@@ -581,8 +590,20 @@ current-period earnings, withholding, deduction totals, and the net deposit
 split; it does not store the original PDF,
 full account numbers, or year-to-date amounts. Record or import the actual net
 deposits from your bank statement for cash flow. Saving a paystub does not add
-a second income transaction or deduct payroll taxes again. Apply migration
-`067_add_paystub_imports.sql` before deploying payroll history.
+a second income transaction or deduct payroll taxes again. **Finance → Payroll**
+shows gross pay, taxes withheld, and net pay totals for the selected pay year.
+The payroll CSV includes paystub totals, any readable current-period earnings,
+tax and deduction lines, and masked bank deposits. Readable current-period
+employee contributions (such as 401(k), HSA, FSA, or ESPP) and employer
+contributions (such as matching or employer HSA deposits) are shown separately
+and never create transactions. The CSV labels subtotals separately from detail rows. For an
+older entry, preview and save the original PDF again to add available detail
+without duplicating the paystub or changing its deposit links. In a saved paystub,
+**Match bank deposits** can link an existing USD income transaction with the same
+amount within three days of payday. When an account ending is saved, it must
+match the paystub deposit. Linking does not change cash flow or the ledger.
+Apply `067_add_paystub_imports.sql` and `069_link_paystub_deposits.sql` before
+deploying payroll history and deposit matching.
 
 ### Budget spending periods
 
