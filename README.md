@@ -184,6 +184,15 @@ later Finance changes do not overwrite it. A category may appear once per
 income or expense section. **Automatic figures** is the live reference, and
 **Budget worksheets** opens the workbook-style planning and tracker views.
 
+In a new monthly, quarterly, or yearly manual report, choose **Build from
+saved reviews** to copy totals from saved weekly, monthly, or quarterly
+reviews respectively, in the same currency. A week belongs to the month of
+its Monday. The draft identifies the saved periods it included; missing
+periods are not counted and notes are not copied. Review and edit the totals
+before saving. When editing an existing report, **Add missing categories from
+saved reviews** fills only absent categories, leaving existing amounts,
+groups, and notes unchanged. You can also add categories manually.
+
 Choose a weekly, monthly, quarterly, or yearly period and any date in it.
 Automatic figures show income, spending, net cash flow, and planned-versus-actual
 amounts in one currency. Weeks start Monday and use saved

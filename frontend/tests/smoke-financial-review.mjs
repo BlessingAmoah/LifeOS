@@ -28,6 +28,15 @@ try {
         if (request.method() === 'PUT') reports.set(key, { ...request.postDataJSON(), updated_at: '2026-11-05T12:00:00Z' });
         return route.fulfill({ json: reports.get(key) ?? null });
       }
+      if (path === '/budgets/review/manual/rollup') {
+        const entry = (category, amount, group_conflict = false) => ({ type: 'expense', category, amount, group: null, group_conflict });
+        const fixtures = {
+          'monthly:2026-11-01:USD': { source_dates: ['2026-11-02'], entries: [entry('groceries', '19.00'), entry('Utilities', '12.00')] },
+          'yearly:2026-01-01:USD': { source_dates: ['2026-10-01'], entries: [entry('Groceries', '22.00', true)] },
+        };
+        assert.ok(fixtures[key], `Unexpected rollup for ${key}`);
+        return route.fulfill({ json: fixtures[key] });
+      }
       if (path === '/budgets/planner' && request.method() === 'PUT') updated = true;
       const line = (category, actual, group = null, type = 'expense') => ({
         category, category_key: category.toLowerCase(), entry_type: type, actual, planned: null, spending_group: group,
@@ -73,6 +82,12 @@ try {
     await manual.getByRole('list').getByText('$8.00', { exact: true }).waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual']);
     await manual.getByRole('button', { name: 'Edit saved review' }).click();
+    await manual.getByRole('button', { name: 'Add missing categories from saved reviews' }).click();
+    const utilities = manual.getByRole('group', { name: 'Entry 4' });
+    await utilities.getByLabel('Category').waitFor();
+    assert.equal(await utilities.getByLabel('Category').inputValue(), 'Utilities');
+    assert.equal(await groceries.getByLabel('Amount (USD)').inputValue(), '8.00');
+    assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Review from my statement');
     await manual.getByLabel('Review notes').fill('Updated statement review');
     await manual.getByRole('button', { name: 'Save review' }).click();
     await manual.getByRole('button', { name: 'Edit saved review' }).waitFor();
@@ -84,11 +99,19 @@ try {
       await review.getByLabel('Review period').selectOption(period);
       await review.getByText(dates, { exact: false }).waitFor();
     }
-    await manual.getByRole('button', { name: 'Start blank report' }).click();
+    await manual.getByRole('button', { name: 'Build from saved quarterly reviews' }).click();
+    await manual.getByText('Categories with different groups', { exact: false }).waitFor();
+    assert.equal(await manual.getByRole('group', { name: 'Entry 1' }).getByLabel('Amount (USD)').inputValue(), '22.00');
+    await manual.getByRole('button', { name: 'Add entry' }).click();
+    const extra = manual.getByRole('group', { name: 'Entry 2' });
+    await extra.getByLabel('Category').fill('Car maintenance');
+    await extra.getByLabel('Amount (USD)').fill('13.50');
     await manual.getByLabel('Review notes').fill('Separate yearly report');
     await manual.getByRole('button', { name: 'Save review' }).click();
     await manual.getByRole('button', { name: 'Edit saved review' }).waitFor();
     await manual.getByText('Separate yearly report').waitFor();
+    assert.deepEqual(reports.get('yearly:2026-01-01:USD').entries.map(({ category, amount }) => [category, amount]),
+      [['Groceries', '22.00'], ['Car maintenance', '13.50']]);
     await mode.getByRole('button', { name: 'Budget worksheets' }).click();
     await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Housing planned expense' }).fill('10');
@@ -100,7 +123,7 @@ try {
     await manual.getByText('Separate yearly report').waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual', '/budgets/review/manual', '/budgets/review/manual', '/budgets/planner']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    console.log('Financial review smoke passed: manual-first hierarchy, copy without duplicates, independent save, and worksheet refresh.');
+    console.log('Financial review smoke passed: editable rollups, missing-category imports, independent saves, and worksheet refresh.');
   } finally {
     await browser.close();
   }
