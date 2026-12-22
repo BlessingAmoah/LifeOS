@@ -1,0 +1,63 @@
+.dashboard-card-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-card-list > li {
+  min-width: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+ol.dashboard-card-list {
+  list-style: decimal inside;
+}
+
+.dashboard-card-list > li > :is(button, .finance-actions) {
+  margin-top: 0.5rem;
+}
+
+.dashboard-card-list > .dashboard-card-action {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.dashboard-card-action > .finance-record {
+  height: 100%;
+}
+
+.dashboard-card-title,
+.dashboard-card-value {
+  display: block;
+}
+
+.dashboard-card-value {
+  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-metric-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0.5rem 0 0;
+}
+
+.dashboard-metric-pair dt {
+  color: var(--text-light);
+  font-size: 0.875rem;
+}
+
+.dashboard-metric-pair dd {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

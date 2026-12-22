@@ -255,14 +255,14 @@ const Habits = () => {
           <h2 id="habits-today-title">Today’s habits</h2>
           {habits?.length ? <>
             <p>{daily.length ? `${daily.length} daily ${daily.length === 1 ? 'habit' : 'habits'} to check in` : 'No daily habits left to check in.'}</p>
-            {daily.length > 0 && <ul className="daily-list">{daily.map(renderTodayRow)}</ul>}
+            {daily.length > 0 && <ul className="daily-list dashboard-card-list" role="list">{daily.map(renderTodayRow)}</ul>}
             {completed.length > 0 && <details>
               <summary>Done today ({completed.length})</summary>
-              <ul className="daily-list">{completed.map(renderTodayRow)}</ul>
+              <ul className="daily-list dashboard-card-list" role="list">{completed.map(renderTodayRow)}</ul>
             </details>}
             {other.length > 0 && <details>
               <summary>Other habits ({other.length})</summary>
-              <ul className="daily-list">{other.map(renderTodayRow)}</ul>
+              <ul className="daily-list dashboard-card-list" role="list">{other.map(renderTodayRow)}</ul>
             </details>}
           </> : <p>No habits yet. Choose New Habit to get started.</p>}
         </section>

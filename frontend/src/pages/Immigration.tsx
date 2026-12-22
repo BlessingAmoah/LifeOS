@@ -679,7 +679,7 @@ const Immigration = () => {
             <h2>Current Status</h2>
             {statusLoading ? <LoadingSpinner size="small" /> : statusError ?
               <ErrorMessage message="Could not load active statuses." onRetry={() => void refetchStatus()} /> :
-              active.length ? <ul className="immigration-status-summary">{active.map(status => <li key={status.id}>
+              active.length ? <ul className="immigration-status-summary dashboard-card-list" role="list">{active.map(status => <li key={status.id}>
                 <strong>{status.case_type}</strong>
                 <span>{status.end_date ? `Valid through ${calendarLabel(statusDate(status.end_date))}` : 'No end date recorded'}</span>
               </li>)}</ul> : <p>No active status recorded. Mark the appropriate entry Active in Status Timeline.</p>}
@@ -688,7 +688,7 @@ const Immigration = () => {
             <h2>Pending Cases</h2>
             {statusLoading ? <LoadingSpinner size="small" /> : statusError ?
               <ErrorMessage message="Could not load pending cases." onRetry={() => void refetchStatus()} /> :
-              pending.length ? <ul className="immigration-status-summary">{pending.map(status => <li key={status.id}>
+              pending.length ? <ul className="immigration-status-summary dashboard-card-list" role="list">{pending.map(status => <li key={status.id}>
                 <strong>{status.case_type}</strong><span>{status.current_status}</span>
               </li>)}</ul> : <p>No pending cases recorded.</p>}
           </div>

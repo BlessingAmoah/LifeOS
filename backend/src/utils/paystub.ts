@@ -1,11 +1,15 @@
-export type Paystub = {
-  pay_date: string;
+type PayAmounts = {
   gross: string;
   taxes: string;
   net: string;
   deductions: { label: string; amount: string }[];
-  deposits: { suffix: string; amount: string }[];
   items?: { kind: 'earnings' | 'tax' | 'deduction' | 'employee_contribution' | 'employer_contribution'; label: string; amount: string }[];
+};
+
+export type Paystub = PayAmounts & {
+  pay_date: string;
+  deposits: { suffix: string; amount: string }[];
+  ytd: PayAmounts;
 };
 
 const amountPattern = /^(?:-?\$?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}-?)$/;
@@ -15,17 +19,19 @@ const contributionPlan = /\b(?:40[13]\s*\(?[kb]\)?|457\s*\(?b\)?|hsa|dcfsa|fsa|e
 const employerLabel = /\bemployer\b|\bemployer(?=match|contribution)|\ber\b|\b(?:401k|403b|457b)employer/i;
 const contributionLabel = (label: string) => contributionPlan.test(label) || /match|contribution/i.test(label);
 
-function payrollItems(pages: { text: string; x: number }[][][]): NonNullable<Paystub['items']> {
+function payrollItems(pages: { text: string; x: number }[][][], yearToDate: boolean): NonNullable<Paystub['items']> {
   const items: NonNullable<Paystub['items']> = [];
   const periodColumns = (cells: { text: string; x: number }[]) => {
     const period = cells.find(cell => /^(?:this )?period$/i.test(cell.text));
-    const ytd = cells.find(cell => /^year[- ]to[- ]date$/i.test(cell.text));
+    const ytd = cells.find(cell => /^(?:year[- ]to[- ]date|ytd)$/i.test(cell.text));
     return period && ytd && period.x < ytd.x ? { start: period.x - 12, end: ytd.x - 12 } : undefined;
   };
   const itemAmount = (raw: string) => {
     const value = cents(raw);
     return value === 0n ? null : `${raw.startsWith('-') || raw.endsWith('-') ? '-' : ''}${decimal(value)}`;
   };
+  const columnAmounts = (cells: { text: string; x: number }[], { start, end }: NonNullable<ReturnType<typeof periodColumns>>) =>
+    cells.filter(cell => (yearToDate ? cell.x >= end : cell.x >= start && cell.x < end) && amountPattern.test(cell.text));
   for (const lines of pages) {
     let columns: ReturnType<typeof periodColumns>;
     let rightColumns: ReturnType<typeof periodColumns>;
@@ -38,9 +44,9 @@ function payrollItems(pages: { text: string; x: number }[][][]): NonNullable<Pay
       if (/^(?:other benefits(?: and information)?|employer contributions)$/i.test(rightLabel)) benefits = true;
       else if (/^(?:net pay|federal taxable wages|tax withholding)\b/i.test(rightLabel)) benefits = false;
       if (benefits && rightColumns) {
-        const { start, end } = rightColumns;
+        const { start } = rightColumns;
         const name = right.filter(cell => cell.x < start).map(cell => cell.text).join(' ').trim();
-        const amounts = right.filter(cell => cell.x >= start && cell.x < end && amountPattern.test(cell.text));
+        const amounts = columnAmounts(right, rightColumns);
         if (employerLabel.test(name) && contributionLabel(name) && amounts.length === 1) {
           const amount = itemAmount(amounts[0].text);
           if (amount) items.push({ kind: 'employer_contribution', label: name, amount });
@@ -62,8 +68,8 @@ function payrollItems(pages: { text: string; x: number }[][][]): NonNullable<Pay
         continue;
       }
       if (!kind || !columns) continue;
-      const { start, end } = columns;
-      const values = left.filter(cell => cell.x >= start && cell.x < end && amountPattern.test(cell.text));
+      const { start } = columns;
+      const values = columnAmounts(left, columns);
       if (values.length !== 1) continue;
       const name = left.filter(cell => cell.x < start).map(cell => cell.text.replace(/\bempty\s+cell\b/gi, '').trim())
         .filter(text => text && !amountPattern.test(text)).join(' ').replace(/^\*+\s*/, '');
@@ -93,7 +99,7 @@ export function extractPayroll(pages: { text: string; x: number }[][][]): Paystu
     if (index < 0) return [];
     const numbers = [cells[index].replace(heading, ''), ...cells.slice(index + 1)]
       .join(' ').split(/\s+/).filter(text => amountPattern.test(text));
-    return numbers.length === 2 ? [cents(numbers[0])] : [];
+    return numbers.length === 2 ? [numbers.map(cents)] : [];
   });
   const grossValues = amounts('total earnings', false);
   const taxValues = amounts('total taxes', false);
@@ -101,9 +107,9 @@ export function extractPayroll(pages: { text: string; x: number }[][][]): Paystu
   if ([grossValues, taxValues, netValues].some(values => values.length !== 1)) {
     return { error: 'Could not identify current-period earnings, taxes, and net pay. Use the original text PDF for one pay period, not a year-to-date summary.' };
   }
-  const [gross] = grossValues;
-  const [taxes] = taxValues;
-  const [net] = netValues;
+  const [[gross, ytdGross]] = grossValues;
+  const [[taxes, ytdTaxes]] = taxValues;
+  const [[net, ytdNet]] = netValues;
   const dates = lines.flatMap(line => {
     const match = /(?:^|\s)advice\s+date(?:\s*:\s*|\s+)(\d{1,2})\/(\d{1,2})\/(\d{4})(?=\s|$)/i
       .exec(line.map(cell => cell.text).join(' '));
@@ -130,11 +136,15 @@ export function extractPayroll(pages: { text: string; x: number }[][][]): Paystu
   if (total !== net) {
     return { error: 'The masked deposits do not add up to current-period net pay. Check that the PDF includes the full direct-deposit breakdown.' };
   }
-  const deductions = ['Retirement', 'Benefits', 'Other'].flatMap(label => {
+  const deductionTotals = ['Retirement', 'Benefits', 'Other'].flatMap(label => {
     const values = amounts(`total ${label.toLowerCase()}`, false);
-    return values.length === 1 ? [{ label, amount: decimal(values[0]) }] : [];
+    return values.length === 1 ? [{ label, amounts: values[0] }] : [];
   });
-  const items = payrollItems(pages);
-  return { pay_date: dates[0], gross: decimal(gross), taxes: decimal(taxes), net: decimal(net), deductions, deposits,
-    ...(items.length ? { items } : {}) };
+  const deductions = (column: number) => deductionTotals.map(({ label, amounts }) => ({ label, amount: decimal(amounts[column]) }));
+  const items = payrollItems(pages, false);
+  const ytdItems = payrollItems(pages, true);
+  return { pay_date: dates[0], gross: decimal(gross), taxes: decimal(taxes), net: decimal(net),
+    deductions: deductions(0), deposits, ...(items.length ? { items } : {}),
+    ytd: { gross: decimal(ytdGross), taxes: decimal(ytdTaxes), net: decimal(ytdNet), deductions: deductions(1),
+      ...(ytdItems.length ? { items: ytdItems } : {}) } };
 }

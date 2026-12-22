@@ -417,7 +417,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   <button className="btn-primary" disabled={record.isPending}>{record.isPending ? 'Recording...' : 'Record Balance'}</button>
                   </fieldset>
                 </form>}
-                <ul>{detail.data.balance_history.map(balance => <li key={balance.id}><time dateTime={balance.balance_as_of}>{balance.balance_as_of}</time>: {detail.data.account.currency} {balance.balance} (recorded {new Date(balance.recorded_at).toLocaleString()})
+                <ul className="dashboard-card-list" role="list">{detail.data.balance_history.map(balance => <li key={balance.id}>
+                  <time dateTime={balance.balance_as_of}>{balance.balance_as_of}</time>
+                  <strong className="dashboard-card-value">{detail.data.account.currency} {balance.balance}</strong>
+                  <small>Recorded {new Date(balance.recorded_at).toLocaleString()}</small>
                   {showUsd && detail.data.account.currency !== 'USD' && <p>{datedUsdEstimate(rates, balance.balance, detail.data.account.currency, balance.balance_as_of)}</p>}
                 </li>)}</ul>
                 </section>

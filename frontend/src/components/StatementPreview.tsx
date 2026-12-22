@@ -326,7 +326,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
           </select>
           {combinedHeader.unmatched.length > 0 && <details>
             <summary>{combinedHeader.unmatched.length} unmatched entries (will not import)</summary>
-            <ul>{combinedHeader.unmatched.map(item => <li key={item.line}>{sourceLabel(item)}{item.suffix && `, ending ${item.suffix}`}: {item.reason}</li>)}</ul>
+            <ul className="dashboard-card-list" role="list">{combinedHeader.unmatched.map(item => <li key={item.line}>
+              <strong className="dashboard-card-title">{sourceLabel(item)}{item.suffix && `, ending ${item.suffix}`}</strong>{item.reason}
+            </li>)}</ul>
           </details>}
         </>}
         <p>LifeOS automatically recognizes small changes to supported PDF headers and flags similar transaction descriptions. Nothing is imported automatically.</p>
@@ -389,8 +391,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     </form>
     {!isPdf && templates.length > 0 && <details>
       <summary>Manage saved CSV templates</summary>
-      <ul>{templates.map(template => <li key={template.id}>
-        {template.name}{' '}
+      <ul className="dashboard-card-list" role="list">{templates.map(template => <li key={template.id}>
+        <strong className="dashboard-card-title">{template.name}</strong>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void deleteTemplate(template); }}>
           Delete <span>{template.name}</span>
         </button>

@@ -271,19 +271,13 @@
   outline-offset: 3px;
 }
 
-.dashboard-reminders ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.dashboard-reminders .dashboard-card-list {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.dashboard-reminders li {
+.dashboard-reminders .dashboard-card-list > li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.35rem 0;
-  border-top: 1px solid var(--border);
+  gap: 0.25rem;
   font-size: 0.875rem;
 }
 

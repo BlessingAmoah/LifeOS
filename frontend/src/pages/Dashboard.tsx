@@ -261,10 +261,10 @@ const Dashboard = () => {
         {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
           <h2 id="dashboard-reminders-title">Due soon</h2>
           {reminders.length > 0 ? <>
-            <ul>{reminders.slice(0, visibleReminderCount).map(renderReminder)}</ul>
+            <ul className="dashboard-card-list" role="list">{reminders.slice(0, visibleReminderCount).map(renderReminder)}</ul>
             {extraReminders > 0 && <details>
               <summary>{extraReminders} more</summary>
-              <ul>{reminders.slice(visibleReminderCount).map(renderReminder)}</ul>
+              <ul className="dashboard-card-list" role="list">{reminders.slice(visibleReminderCount).map(renderReminder)}</ul>
             </details>}
           </> : deadlines.isSuccess && payments.isSuccess && <p>Nothing due in the next {reminderWindowDays} days.</p>}
           {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}

@@ -38,6 +38,7 @@ test('paystub preview reads grouped fields and PDF placeholders but rejects mism
   assert.deepEqual(await readPdfPaystub(payroll('75.00')), {
     pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00', deductions: [],
     deposits: [{ suffix: '3456', amount: '75.00' }],
+    ytd: { gross: '800.00', taxes: '200.00', net: '600.00', deductions: [] },
   });
   await assert.rejects(readPdfPaystub(payroll('74.99')), /masked deposits do not add up to current-period net pay/);
 });
@@ -1137,6 +1138,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       [[40, 'Benefits']],
       [[40, '*HSA EE Contribution'], [190, '5.00-'], [250, '15.00-']],
       [[40, '401(k)'], [190, '10.00-'], [250, '20.00-']],
+      [[40, 'Total Benefits'], [190, '15.00-'], [250, '35.00-']],
       [[350, 'XXXX3456'], [435, '50.00'], [500, 'Checking']],
       [[350, 'XXXX7654'], [435, '25.00'], [500, 'Savings']],
       [[350, 'Net Pay'], [455, 'This Period'], [535, 'Year-to-Date']],
@@ -1148,7 +1150,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const payPreview = await upload('paystubs/preview', payroll, 'sample.pdf');
     assert.equal(payPreview.status, 200);
     assert.deepEqual(await payPreview.json(), {
-      pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00', deductions: [],
+      pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00', deductions: [{ label: 'Benefits', amount: '15.00' }],
       deposits: [{ suffix: '3456', amount: '50.00' }, { suffix: '7654', amount: '25.00' }],
       items: [
         { kind: 'earnings', label: 'Base Salary', amount: '100.00' },
@@ -1157,12 +1159,25 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
         { kind: 'employee_contribution', label: '401(k)', amount: '-10.00' },
         { kind: 'employer_contribution', label: 'HSA ER Lump Sum', amount: '3.00' },
       ],
+      ytd: {
+        gross: '800.00', taxes: '200.00', net: '600.00', deductions: [{ label: 'Benefits', amount: '35.00' }],
+        items: [
+          { kind: 'earnings', label: 'Base Salary', amount: '800.00' },
+          { kind: 'earnings', label: 'Bonus', amount: '100.00' },
+          { kind: 'tax', label: 'Federal Income Tax', amount: '-200.00' },
+          { kind: 'employee_contribution', label: 'HSA EE Contribution', amount: '-15.00' },
+          { kind: 'employee_contribution', label: '401(k)', amount: '-20.00' },
+          { kind: 'employer_contribution', label: 'HSA ER Lump Sum', amount: '9.00' },
+          { kind: 'employer_contribution', label: '401KEmployerMatch', amount: '20.00' },
+        ],
+      },
     });
     const ledgerSize = async () => (await pg.query('SELECT count(*) FROM transactions WHERE user_id=$1', [user])).rows[0].count;
     const before = await ledgerSize();
     const savedPaystub = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(savedPaystub.status, 201);
-    const { id: paystubId } = await savedPaystub.json();
+    const savedPayroll = await savedPaystub.json();
+    const { id: paystubId } = savedPayroll;
     assert.equal((await upload('paystubs/import', payroll, 'renamed.pdf')).status, 409);
     assert.equal(await ledgerSize(), before);
     const historyPath = '/transactions-import/paystubs';
@@ -1181,6 +1196,11 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(matchPath, 'GET', null, other)).status, 404);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: wrongOwner })).status, 400);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: salaryId })).status, 204);
+    await pg.query(`UPDATE paystub_imports SET summary = summary - 'ytd' WHERE id = $1`, [paystubId]);
+    const backfilled = await upload('paystubs/import', payroll, 'sample.pdf');
+    assert.equal(backfilled.status, 201);
+    assert.deepEqual(await backfilled.json(), savedPayroll);
+    assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
     await pg.query(`UPDATE paystub_imports SET summary = summary - 'items' WHERE id = $1`, [paystubId]);
     const refreshed = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(refreshed.status, 201);

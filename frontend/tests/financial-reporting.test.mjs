@@ -133,7 +133,7 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   assert.match(html, /Mark as contributed: Emergency fund, due 2026-11-30/);
 });
 
-test('Payroll shows selected-year totals and exports itemized deductions separately from totals', async (t) => {
+test('Payroll compares the latest pay period to its reported YTD and exports both separately', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Payroll, payrollCsv } = await server.ssrLoadModule('/src/components/PaystubImport.tsx');
@@ -146,19 +146,27 @@ test('Payroll shows selected-year totals and exports itemized deductions separat
       { kind: 'employer_contribution', label: '401(k) match', amount: '10.00' },
     ],
     deposits: [{ suffix: '0123', amount: '75.00' }] };
-  client.setQueryData(['paystub-imports', { year: '2026' }], [stub]);
-  const html = renderToString(React.createElement(QueryClientProvider, { client },
+  const latest = { ...stub, ytd: { gross: '800.00', taxes: '200.00', net: '600.00', deductions: [],
+    items: [{ kind: 'employer_contribution', label: '401(k) match', amount: '80.00' }] } };
+  const key = ['paystub-imports', { year: '2026' }];
+  client.setQueryData(key, [latest, { ...stub, id: 'older', pay_date: '2026-03-04' }]);
+  const render = () => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(Payroll, { reportingDate: '2026-12-01' }))).replace(/<!--.*?-->/g, '');
-  assert.match(html, /2026 payroll totals/);
-  assert.match(html, /Taxes withheld<\/dt><dd>\$25\.00/);
-  assert.match(html, /HSA EE Contribution/);
-  assert.match(html, /Employer contributions<\/h4>.*401\(k\) match/);
-  const csv = payrollCsv([stub]);
+  const html = render();
+  assert.match(html, /Latest paystub for 2026.*Paystub totals as of <time[^>]*>2026-04-04<\/time>/);
+  assert.match(html, /Taxes withheld<\/strong>.*?<dt>Current pay period<\/dt><dd>\$25\.00<\/dd>.*?<dt>Year to date<\/dt><dd>\$200\.00<\/dd>/);
+  assert.doesNotMatch(html, /\$50\.00/);
+  assert.match(html, /<button[^>]*aria-haspopup="dialog"[^>]*><strong>Paystub: 2026-04-04<\/strong>.*?View paystub details.*?<\/button><dialog[^>]*aria-labelledby="([^"]+)"[^>]*>.*?<h3 id="\1">Paystub: 2026-04-04<\/h3>/);
+  const csv = payrollCsv([latest]);
   assert.match(csv, /"Paystub total","Taxes withheld","25\.00",""/);
   assert.match(csv, /"Deduction subtotal","Benefits","5\.00",""/);
   assert.match(csv, /"Employee contribution","HSA EE Contribution","-5\.00",""/);
   assert.match(csv, /"Employer contribution","401\(k\) match","10\.00",""/);
   assert.match(csv, /"Direct deposit","Net deposit","75\.00","0123"/);
+  assert.match(csv, /"YTD Paystub total","Taxes withheld","200\.00",""/);
+  assert.match(csv, /"YTD Employer contribution","401\(k\) match","80\.00",""/);
+  client.setQueryData(key, [stub]);
+  assert.match(render(), /Taxes withheld<\/strong>.*?<dt>Current pay period<\/dt><dd>\$25\.00<\/dd>.*?<dt>Year to date<\/dt><dd>Not available<\/dd>/);
 });
 
 test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
@@ -232,7 +240,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   client.setQueryData(paymentKey, [...cards, { ...card, id: 'tomorrow', name: 'Tomorrow card', payment_due_date: '2026-12-01' }]);
   const expandedList = renderReminders();
   assert.match(expandedList, /Tomorrow card<\/a><time[^>]*>Tomorrow<\/time>/);
-  assert.match(expandedList, /<details><summary>1 more<\/summary><ul><li><a[^>]*>Later deadline<\/a>/);
+  assert.match(expandedList, /<details><summary>1 more<\/summary><ul[^>]*><li><a[^>]*>Later deadline<\/a>/);
   client.setQueryData(paymentKey, cards);
   for (const [key, remaining, message] of [
     [paymentKey, 'Later deadline', 'Payments unavailable.'],
@@ -267,9 +275,9 @@ test('Investment price check shows live progress and keeps the dated results aft
   const finished = render('finished', 'not_found');
   assert.doesNotMatch(finished, /Checking closing prices/);
   assert.match(finished, /<summary>Price check for .*2026-11-30.*1 updated · 1 awaiting prices<\/summary>/);
-  assert.match(finished, /VOO<\/strong> — \$500\.00 closing price/);
-  assert.match(finished, /MISS<\/strong> — No close returned yet · Using close from .*2026-11-27/);
-  assert.match(render('provider_error', 'unavailable'), /MISS<\/strong> — Could not verify price/);
+  assert.match(finished, /VOO<\/strong><span[^>]*>\$500\.00 closing price/);
+  assert.match(finished, /MISS<\/strong><span[^>]*>No close returned yet · Using close from .*2026-11-27/);
+  assert.match(render('provider_error', 'unavailable'), /MISS<\/strong><span[^>]*>Could not verify price/);
 });
 
 test('Holdings group by manual account and distinguish missing, stale and dated native values', async (t) => {
@@ -426,7 +434,13 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   )).replace(/<!--.*?-->/g, '');
   client.setQueryData(dashboardKey, dashboard);
   const empty = render();
-  assert.match(empty, /aria-label="Overview views"/);
+  const financeNav = html => html.match(/<nav[^>]*aria-label="Finance views">.*?<\/nav>/s)?.[0] ?? '';
+  const overviewNav = financeNav(empty);
+  assert.match(overviewNav, /aria-pressed="true"[^>]*>Overview<\/button>/);
+  assert.equal((overviewNav.match(/aria-pressed="true"/g) ?? []).length, 1);
+  for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt Drafts', 'Income &amp; Spending', 'Budgets', 'Investments']) {
+    assert.ok(overviewNav.includes(`>${destination}</button>`), `${destination} should be visible from Overview`);
+  }
   assert.match(empty, />Review receipt drafts<\/button>/);
   assert.match(empty, /Cash-flow Surplus/);
   assert.match(empty, /not a savings account balance/);
@@ -440,13 +454,13 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   client.setQueryData(['gmail-receipt-connections', undefined], { available: true, connections: [] });
   client.setQueryData(['finance-receipt-drafts', undefined], []);
   const returned = render('/dashboard/finance?gmail=error');
-  assert.match(returned, /aria-label="Activity views"/);
-  assert.match(returned, /aria-pressed="true"[^>]*>Receipt drafts<\/button>/);
+  assert.match(financeNav(returned), /aria-pressed="true"[^>]*>Receipt Drafts<\/button>/);
   assert.match(returned, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
   assert.match(returned, /role="alert">Gmail was not connected/);
   assert.match(returned, /<details><summary>Paste manually<\/summary>/);
   assert.doesNotMatch(empty, /receipt-drafts-title/);
   const direct = render('/dashboard/finance?view=receipts');
+  assert.match(financeNav(direct), /aria-pressed="true"[^>]*>Receipt Drafts<\/button>/);
   assert.match(direct, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
   assert.doesNotMatch(direct, /Gmail was not connected/);
   const inbox = { id: 'one', mailbox: 'first@example.test', paused: false, autoDiscovery: false, hasReceiptLabel: false };

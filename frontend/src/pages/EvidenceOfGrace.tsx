@@ -163,7 +163,7 @@ function EvidenceOfGrace() {
         {isLoading ? <LoadingSpinner message="Loading grace entries..." /> : error ? (
           <ErrorMessage message="Could not load grace entries." onRetry={() => void refetch()} />
         ) : visible.length ? (
-          <ul className="grace-list">
+          <ul className="grace-list dashboard-card-list" role="list">
             {visible.map(entry => (
               <li key={entry.id} className="grace-panel">
                 <details>

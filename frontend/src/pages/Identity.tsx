@@ -76,7 +76,7 @@ export default function Identity() {
           </button>
         </div>
         {entries.length === 0 && !editor && <p>No {section.label.toLowerCase()} added yet.</p>}
-        {entries.length > 0 && <ul className="identity-items">{entries.map((item, index) => (
+        {entries.length > 0 && <ul className="identity-items dashboard-card-list" role="list">{entries.map((item, index) => (
           <li key={index}>
             <div className="identity-heading">
               <strong>{item.title || item.value}</strong>

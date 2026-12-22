@@ -166,8 +166,8 @@ function AuditWorkspace({ quarter, year }: { quarter: Quarter; year: number }) {
 
       <details className="audit-panel audit-next-steps">
         <summary>Saved next steps ({commitments.length})</summary>
-        {commitments.length > 0 ? <ul>{commitments.map(({ item, action }, position) =>
-          <li key={`${item.value}-${position}`}><strong>{item.label}:</strong> {action}</li>
+        {commitments.length > 0 ? <ul className="dashboard-card-list" role="list">{commitments.map(({ item, action }, position) =>
+          <li key={`${item.value}-${position}`}><strong className="dashboard-card-title">{item.label}</strong>{action}</li>
         )}</ul> : <p>Add next-quarter commitments in any pillar. Saved commitments appear here.</p>}
       </details>
 

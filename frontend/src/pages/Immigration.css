@@ -171,15 +171,6 @@
   min-width: 0;
 }
 
-.immigration-status-summary {
-  list-style: none;
-  padding: 0;
-}
-
-.immigration-status-summary li + li {
-  margin-top: 0.75rem;
-}
-
 .immigration-status-summary span {
   display: block;
   color: var(--text-light);

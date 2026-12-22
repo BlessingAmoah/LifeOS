@@ -20,9 +20,9 @@
 .grouped-views button {
   min-height: 2.75rem;
   padding: 0.45rem 0.75rem;
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
-  background: transparent;
+  background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 0.875rem;
@@ -45,6 +45,7 @@
 }
 
 .grouped-views-primary button[aria-pressed='true'] {
+  border-color: var(--primary);
   background: var(--primary);
   color: white;
 }
@@ -56,6 +57,40 @@
 
 .grouped-views button:disabled {
   cursor: default;
+}
+
+.grouped-views-category {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  padding-inline: 0.75rem;
+}
+
+.grouped-views-category + .grouped-views-category {
+  border-top: 1px solid var(--border);
+}
+
+.grouped-views-category-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.grouped-views-all .grouped-views-secondary {
+  border-top: 0;
+  padding-inline: 0;
+}
+
+.grouped-views-all button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+
+@media (max-width: 768px) {
+  .grouped-views-category {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 0.5rem;
+  }
 }
 
 .grouped-view-actions {

@@ -73,14 +73,14 @@ export function InvestmentPriceCheck({ report }: { report: InvestmentPriceCheckR
       <p className="finance-muted">Last attempt started <time dateTime={report.started_at}>{new Date(report.started_at).toLocaleString()}</time>.</p>
       {report.status === 'provider_error' && <p>The price provider did not return usable data for this attempt.</p>}
       {report.status === 'interrupted' && <p>The price check did not finish.</p>}
-      <ul>{report.tickers.map(ticker => <li key={ticker.symbol}>
-        <strong>{ticker.symbol}</strong>{' — '}
-        {ticker.status === 'updated' ? `${money('USD', ticker.close)} closing price` : <>
+      <ul className="dashboard-card-list" role="list">{report.tickers.map(ticker => <li key={ticker.symbol}>
+        <strong className="dashboard-card-title">{ticker.symbol}</strong>
+        <span className="dashboard-card-value">{ticker.status === 'updated' ? `${money('USD', ticker.close)} closing price` : <>
           {labels[ticker.status]}
           {ticker.older_close_date
             ? <> · Using close from <time dateTime={ticker.older_close_date}>{ticker.older_close_date}</time></>
             : ticker.has_manual_price ? ' · Saved manual price available' : ' · No saved price'}
-        </>}
+        </>}</span>
       </li>)}</ul>
     </details>
   </section>;

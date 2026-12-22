@@ -476,8 +476,12 @@ for (const stage of ['preview', 'import'] as const) {
       const { rows: [saved] } = await pool.query<{ id: string; summary: Paystub }>(`
         INSERT INTO paystub_imports (user_id, file_sha256, pay_date, summary) VALUES ($1,$2,$3,$4)
         ON CONFLICT (user_id, file_sha256) DO UPDATE
-          SET summary = jsonb_set(paystub_imports.summary, '{items}', EXCLUDED.summary->'items')
-          WHERE NOT (paystub_imports.summary ? 'items') AND EXCLUDED.summary ? 'items'
+          SET summary = paystub_imports.summary
+            || CASE WHEN NOT (paystub_imports.summary ? 'ytd') THEN jsonb_build_object('ytd', EXCLUDED.summary->'ytd') ELSE '{}'::jsonb END
+            || CASE WHEN NOT (paystub_imports.summary ? 'items') AND EXCLUDED.summary ? 'items'
+                    THEN jsonb_build_object('items', EXCLUDED.summary->'items') ELSE '{}'::jsonb END
+          WHERE NOT (paystub_imports.summary ? 'ytd')
+            OR (NOT (paystub_imports.summary ? 'items') AND EXCLUDED.summary ? 'items')
         RETURNING id, summary`,
       [req.userId, fileHash(req.file.buffer), summary.pay_date, summary]);
       if (!saved) return res.status(409).json({ error: 'This paystub is already saved.' });

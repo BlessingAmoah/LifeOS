@@ -165,8 +165,8 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
       {syncSummary.skipped > 0 && <details>
         <summary>Why emails were skipped ({syncSummary.skipped})</summary>
         <p>Examples are from this sync only. Subjects are shortened and common identifiers are masked.</p>
-        <ul>{skipReasonKeys.filter(reason => syncSummary.skipReasons[reason] > 0).map(reason =>
-          <li key={reason}>{skipLabels[reason]}: {syncSummary.skipReasons[reason]}
+        <ul className="dashboard-card-list" role="list">{skipReasonKeys.filter(reason => syncSummary.skipReasons[reason] > 0).map(reason =>
+          <li key={reason}><strong className="dashboard-card-title">{skipLabels[reason]}: {syncSummary.skipReasons[reason]}</strong>
             {!!syncSummary.skipExamples[reason]?.length && <ul>
               {syncSummary.skipExamples[reason]?.map(subject => <li key={subject}>{subject}</li>)}
             </ul>}

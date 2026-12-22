@@ -582,22 +582,35 @@ The legacy unlinked USD import API is unchanged. Apply `043_add_statement_import
 `044_add_statement_import_undo.sql` before deploying these features. Apply
 `045_add_statement_csv_templates.sql` before deploying saved CSV templates.
 
+On a phone, open **Sections** to switch between named dashboard areas. In
+**Finance**, choose a destination directly under **Balances**, **Activity**, or
+**Planning**. Use **Activity → Transactions** to import a bank statement and
+**Activity → Payroll** to view paystubs.
+Dashboard cards keep key information visible. Select cards labeled **View
+details** or **View paystub details** to open more information without leaving
+the current section.
+
 Choose **Import paystub** from the statement setup to review and save a supported
 text-based USD payroll advice. Use the full PDF for one pay period, including the
 Advice Date, current and year-to-date totals, and the masked direct-deposit
 breakdown. The deposits must add up to current-period net pay. LifeOS stores
-current-period earnings, withholding, deduction totals, and the net deposit
-split; it does not store the original PDF,
-full account numbers, or year-to-date amounts. Record or import the actual net
+current-period and year-to-date earnings, withholding, and deductions, plus
+the current net deposit split. It does not store the original PDF or full
+account numbers. Record or import the actual net
 deposits from your bank statement for cash flow. Saving a paystub does not add
 a second income transaction or deduct payroll taxes again. **Finance → Payroll**
-shows gross pay, taxes withheld, and net pay totals for the selected pay year.
-The payroll CSV includes paystub totals, any readable current-period earnings,
-tax and deduction lines, and masked bank deposits. Readable current-period
+compares current-period and year-to-date gross pay, taxes withheld, and net pay
+from the latest saved paystub for the selected pay year. YTD is the amount
+printed on that paystub, not a sum across uploads or employers. The payroll CSV
+labels YTD rows separately; these cumulative snapshots should not be added
+across pay dates. Select a saved paystub card to open its details and match bank
+deposits; use **Close details** or Escape to return. The CSV also includes
+readable earnings, tax and deduction lines,
+and masked current-period bank deposits. Readable
 employee contributions (such as 401(k), HSA, FSA, or ESPP) and employer
 contributions (such as matching or employer HSA deposits) are shown separately
 and never create transactions. The CSV labels subtotals separately from detail rows. For an
-older entry, preview and save the original PDF again to add available detail
+older entry, preview and save the original PDF again to add YTD and available detail
 without duplicating the paystub or changing its deposit links. In a saved paystub,
 **Match bank deposits** can link an existing USD income transaction with the same
 amount within three days of payday. When an account ending is saved, it must

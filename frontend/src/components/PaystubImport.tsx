@@ -1,18 +1,22 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents } from '../utils/finance';
+import { financeErrorMessage, financeMoney } from '../utils/finance';
 import { downloadBlob } from '../utils/exportUtils';
 import ErrorMessage from './ErrorMessage';
+import FinanceRecordCard from './FinanceRecordCard';
 
-type Summary = {
-  pay_date: string;
+type PayAmounts = {
   gross: string;
   taxes: string;
   net: string;
   deductions: { label: string; amount: string }[];
-  deposits: { suffix: string; amount: string }[];
   items?: { kind: keyof typeof itemLabels; label: string; amount: string }[];
+};
+type Summary = PayAmounts & {
+  pay_date: string;
+  deposits: { suffix: string; amount: string }[];
+  ytd?: PayAmounts;
 };
 type SavedPaystub = Summary & { id: string };
 type DepositMatch = {
@@ -35,10 +39,14 @@ export function payrollCsv(paystubs: SavedPaystub[]) {
   const rows = paystubs.flatMap(item => {
     const row = (type: string, label: string, amount: string, ending = '') =>
       [item.id, item.pay_date, 'USD', type, /^[\s]*[=+\-@]|^[\t\r\n]/.test(label) ? `'${label}` : label, amount, ending];
+    const amountRows = (amounts: PayAmounts, prefix: string) => [
+      ...totals.map(([key, label]) => row(`${prefix}Paystub total`, label, amounts[key])),
+      ...amounts.deductions.map(({ label, amount }) => row(`${prefix}Deduction subtotal`, label, amount)),
+      ...(amounts.items ?? []).map(({ kind, label, amount }) => row(`${prefix}${itemLabels[kind]}`, label, amount)),
+    ];
     return [
-      ...totals.map(([key, label]) => row('Paystub total', label, item[key])),
-      ...item.deductions.map(({ label, amount }) => row('Deduction subtotal', label, amount)),
-      ...(item.items ?? []).map(({ kind, label, amount }) => row(itemLabels[kind], label, amount)),
+      ...amountRows(item, ''),
+      ...(item.ytd ? amountRows(item.ytd, 'YTD ') : []),
       ...item.deposits.map(({ suffix, amount }) => row('Direct deposit', 'Net deposit', amount, suffix)),
     ];
   });
@@ -46,30 +54,52 @@ export function payrollCsv(paystubs: SavedPaystub[]) {
     .map(row => row.map(value => `"${value.replace(/"/g, '""')}"`).join(',')).join('\r\n');
 }
 
-function PayDetails({ summary }: { summary: Summary }) {
-  const items = summary.items ?? [];
-  const otherDetails = items.filter(item => item.kind !== 'employee_contribution' && item.kind !== 'employer_contribution');
+function PayTotals({ summary }: { summary: Summary }) {
   return <>
-    <dl className="finance-metrics">
-      <div><dt>Gross pay</dt><dd>{usd(summary.gross)}</dd></div>
-      <div><dt>Taxes withheld</dt><dd>{usd(summary.taxes)}</dd></div>
-      <div><dt>Net pay</dt><dd>{usd(summary.net)}</dd></div>
-    </dl>
-    <ul>
-      {summary.deductions.map(item => <li key={item.label}>{item.label} deduction: {usd(item.amount)}</li>)}
-      {summary.deposits.map((deposit, i) => <li key={i}>Deposit to account ending {deposit.suffix}: {usd(deposit.amount)}</li>)}
+    <p>Paystub totals as of <time dateTime={summary.pay_date}>{summary.pay_date}</time></p>
+    <ul className="dashboard-card-list" role="list">
+      {totals.map(([field, label]) => <li key={field}>
+        <strong className="dashboard-card-title">{label}</strong>
+        <dl className="dashboard-metric-pair">
+          <div><dt>Current pay period</dt><dd>{usd(summary[field])}</dd></div>
+          <div><dt>Year to date</dt><dd>{summary.ytd ? usd(summary.ytd[field]) : 'Not available'}</dd></div>
+        </dl>
+      </li>)}
     </ul>
-    {otherDetails.length > 0 && <ul>
-      {otherDetails.map((item, index) => <li key={index}>{itemLabels[item.kind]}: {item.label} · {usd(item.amount)}</li>)}
-    </ul>}
-    {(['employee_contribution', 'employer_contribution'] as const).map(kind => {
-      const contributions = items.filter(item => item.kind === kind);
-      return contributions.length > 0 && <div key={kind}>
-        <h4>{itemLabels[kind]}s</h4>
-        <ul>{contributions.map((item, index) => <li key={index}>{item.label} · {usd(item.amount)}</li>)}</ul>
-      </div>;
-    })}
-    {!items.length && <p className="finance-muted">No itemized payroll details were read. For older saved entries, preview and save the original PDF again to pick up any supported details.</p>}
+    {!summary.ytd && <p className="finance-muted">Year-to-date amounts were not saved for this paystub. Preview and save the original PDF again to add them.</p>}
+  </>;
+}
+
+function PayLineCards({ lines }: { lines: { label: string; caption: string; amount: string }[] }) {
+  return <ul className="dashboard-card-list" role="list">
+    {lines.map(({ label, caption, amount }, index) => <li key={index}>
+      <strong className="dashboard-card-title">{label}</strong>
+      <small>{caption}</small>
+      <span className="dashboard-card-value">{usd(amount)}</span>
+    </li>)}
+  </ul>;
+}
+
+function PayAmountDetails({ amounts }: { amounts: PayAmounts }) {
+  const lines = [
+    ...amounts.deductions.map(({ label, amount }) => ({ label, amount, caption: 'Deduction subtotal' })),
+    ...(amounts.items ?? []).map(({ kind, label, amount }) => ({ label, amount, caption: itemLabels[kind] })),
+  ];
+  return lines.length ? <PayLineCards lines={lines} />
+    : <p className="finance-muted">No itemized payroll details are available for this period.</p>;
+}
+
+function PayDetails({ summary }: { summary: Summary }) {
+  return <>
+    <PayTotals summary={summary} />
+    <h4>Current pay period details</h4>
+    <PayAmountDetails amounts={summary} />
+    {summary.deposits.length > 0 && <PayLineCards lines={summary.deposits.map(({ suffix, amount }) =>
+      ({ label: `Account ending ${suffix}`, caption: 'Direct deposit', amount }))} />}
+    {summary.ytd && <>
+      <h4>Year-to-date details</h4>
+      <PayAmountDetails amounts={summary.ytd} />
+    </>}
   </>;
 }
 
@@ -108,12 +138,13 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
 }
 
 function SavedPaystubDetails({ item }: { item: SavedPaystub }) {
-  const [open, setOpen] = useState(false);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{item.pay_date} · Net pay {usd(item.net)}</summary>
-    <PayDetails summary={item} />
-    {open && item.deposits.length > 0 && <DepositMatches item={item} />}
-  </details>;
+  return <FinanceRecordCard title={`Paystub: ${item.pay_date}`}
+    summary={<><span>Net pay for this period: {usd(item.net)}</span><span className="finance-muted">View paystub details</span></>}>
+    {() => <>
+      <PayDetails summary={item} />
+      {item.deposits.length > 0 && <DepositMatches item={item} />}
+    </>}
+  </FinanceRecordCard>;
 }
 
 type PaystubProps = { onBack: () => void; onClose: () => void; reportingDate?: never } |
@@ -128,6 +159,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate }: Paystu
     queryKey: year ? [...key, { year }] : key,
     queryFn: async () => (await api.get<SavedPaystub[]>(path, { params: year ? { year } : undefined })).data,
   });
+  const latest = history.data?.[0];
   const upload = <T,>(stage: 'preview' | 'import', source: File) => {
     const body = new FormData();
     body.append('file', source);
@@ -160,13 +192,12 @@ export default function PaystubImport({ onBack, onClose, reportingDate }: Paystu
           if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
         }}>Download payroll CSV</button>
       </form>
-      {!!history.data?.length && <dl className="finance-metrics" aria-label={`${year} payroll totals`}>
-        {totals.map(([field, label]) => <div key={field}><dt>{label}{field === 'net' ? ' (per paystub)' : ''}</dt>
-          <dd>{financeMoneyFromCents('USD', history.data.reduce((sum, item) => sum + financeCents(item[field]), 0n))}</dd></div>)}
-      </dl>}
-      <p className="finance-muted">Totals cover saved paystubs for {year}. Net pay is reported on the paystub; linked bank deposits verify receipt. CSV totals and itemized rows are separate to avoid counting the same amounts twice.</p>
+      {latest && <section aria-label={`Latest paystub for ${year}`}>
+        <PayTotals summary={latest} />
+        <p className="finance-muted">Figures are from the latest saved paystub for {year}. Year-to-date amounts are reported by payroll, not added across paystubs or employers. In the CSV, YTD rows are cumulative snapshots; do not sum them across pay dates.</p>
+      </section>}
     </>}
-    <p>Preview a supported USD PDF paystub. Only current-period amounts and masked deposit endings are saved, not the PDF or year-to-date amounts.</p>
+    <p>Preview a supported USD PDF paystub. Current and year-to-date amounts and current-period masked deposit endings are saved, not the PDF.</p>
     <p>Cash flow uses the net deposits from your bank statement. Saving pay details does not create another deposit or deduct taxes again.</p>
     <form className="financial-form" onSubmit={submit}>
       <label htmlFor="paystub-pdf">Paystub PDF</label>
@@ -188,6 +219,9 @@ export default function PaystubImport({ onBack, onClose, reportingDate }: Paystu
     <h3>Saved paystubs</h3>
     {history.isLoading && <p role="status">Loading paystubs…</p>}
     {history.error && <ErrorMessage message={financeErrorMessage(history.error)} onRetry={() => void history.refetch()} />}
-    {history.isSuccess && (!history.data.length ? <p>No saved paystubs.</p> : history.data.map(item => <SavedPaystubDetails key={item.id} item={item} />))}
+    {history.isSuccess && (!history.data.length ? <p>No saved paystubs.</p> :
+      <ul className="dashboard-card-list" role="list">
+        {history.data.map(item => <li key={item.id} className="dashboard-card-action"><SavedPaystubDetails item={item} /></li>)}
+      </ul>)}
   </section>;
 }

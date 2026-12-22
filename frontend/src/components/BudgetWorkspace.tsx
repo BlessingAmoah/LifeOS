@@ -64,9 +64,11 @@ function Transactions({ category, filters, onClose }: { category: CategoryChoice
     </div>
     {transactions.isLoading && <LoadingSpinner message="Loading transactions..." />}
     {transactions.error && <ErrorMessage message={financeErrorMessage(transactions.error)} onRetry={() => void transactions.refetch()} />}
-    {transactions.isSuccess && (!transactions.data.rows.length ? <p>No transactions on this page.</p> : <ul>
-      {transactions.data.rows.map(row => <li key={row.id}><time dateTime={row.transaction_date}>{row.transaction_date}</time>
-        {' · '}{row.description || category.category}{' · '}{financeMoney(filters.currency, row.amount)}</li>)}
+    {transactions.isSuccess && (!transactions.data.rows.length ? <p>No transactions on this page.</p> : <ul className="dashboard-card-list" role="list">
+      {transactions.data.rows.map(row => <li key={row.id}>
+        <strong className="dashboard-card-title">{row.description || category.category}</strong>
+        <time dateTime={row.transaction_date}>{row.transaction_date}</time>
+        <strong className="dashboard-card-value">{financeMoney(filters.currency, row.amount)}</strong></li>)}
     </ul>)}
     {transactions.isSuccess && transactions.data.total > drilldownSize && <nav aria-label="Budget transaction pages" className="budget-planner-controls">
       <button type="button" className="btn-secondary" disabled={!offset} onClick={() => setOffset(offset - drilldownSize)}>Previous</button>
@@ -173,8 +175,9 @@ function BudgetActivity({ view, filters, openFinance }: {
           .map(row => [row.category_key, row.category])).entries()].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
       {!tracked.length ? <p>No matching activity in this range and currency.</p> : <>
-        <ul>{tracked.map(row => <li key={`${row.type}:${row.category_key}`}>
-          {row.category}{view === 'loans' && ` (${row.type === 'income' ? 'received' : 'outgoing'})`}: {money(row.total)} {' '}{detailButton(row)}
+        <ul className="dashboard-card-list" role="list">{tracked.map(row => <li key={`${row.type}:${row.category_key}`}>
+          <strong className="dashboard-card-title">{row.category}{view === 'loans' && ` (${row.type === 'income' ? 'received' : 'outgoing'})`}</strong>
+          <span className="dashboard-card-value">{money(row.total)}</span>{detailButton(row)}
         </li>)}</ul>
         {view === 'loans'
           ? <p><strong>Total lent:</strong> {money(sum(tracked.filter(row => row.type === 'expense')))}{' · '}
@@ -226,8 +229,10 @@ function Portfolio({ ghana, today, openFinance }: { ghana: boolean; today: strin
     {investments.isLoading && <LoadingSpinner message="Loading holdings..." />}
     {investments.error && <ErrorMessage message={financeErrorMessage(investments.error)} onRetry={() => void investments.refetch()} />}
     {investments.isSuccess && (rows.length === 0 ? <p>No matching holdings recorded.</p> :
-      <ul>{rows.map(item => <li key={item.id}>{item.name}{item.account_name ? ` · ${item.account_name}` : ''}{' · '}
-        {financeMoney(item.currency, item.market_value, 'Awaiting price')}{item.valuation_stale && ' (stale valuation)'}</li>)}</ul>)}
+      <ul className="dashboard-card-list" role="list">{rows.map(item => <li key={item.id}>
+        <strong className="dashboard-card-title">{item.name}</strong>{item.account_name}
+        <span className="dashboard-card-value">{financeMoney(item.currency, item.market_value, 'Awaiting price')}
+          {item.valuation_stale && ' (stale valuation)'}</span></li>)}</ul>)}
   </section>;
 }
 
@@ -244,7 +249,7 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
     {view === 'limits' && children}
     {view === 'start' && <section aria-label="Getting started with budgets">
       <h3>Start with your current month</h3>
-      <ol>
+      <ol className="dashboard-card-list">
         <li>Pick a currency and enter your planned income and expenses in the planner.</li>
         <li>Record transactions once. Actuals, cash flow, and expense trackers use the same records.</li>
         <li>Use Needs &amp; Wants to group spending, and select linked cash accounts to reconcile statement balances.</li>

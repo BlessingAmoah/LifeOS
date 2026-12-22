@@ -124,8 +124,7 @@
 }
 
 .finance-panel-heading,
-.finance-card-footer,
-.finance-source-row {
+.finance-card-footer {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -223,6 +222,8 @@
 }
 
 .finance-sources {
+  display: grid;
+  gap: 0.75rem;
   padding: 0;
   list-style: none;
 }
@@ -274,7 +275,10 @@
 }
 
 .finance-source-row {
-  padding-bottom: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  overflow-wrap: anywhere;
 }
 
 .btn-primary,

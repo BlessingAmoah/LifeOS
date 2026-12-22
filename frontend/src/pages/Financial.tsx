@@ -30,17 +30,17 @@ import './Financial.css';
 type TransactionType = 'income' | 'expense' | 'transfer';
 const transactionPageSize = 25;
 const financeGroups = [
-  { label: 'Overview', items: [
-    { id: 'dashboard', label: 'Dashboard' },
+  { label: 'Balances', items: [
+    { id: 'dashboard', label: 'Overview' },
     { id: 'accounts', label: 'Accounts' },
     { id: 'networth', label: 'Net Worth' },
   ] },
   { label: 'Activity', items: [
     { id: 'transactions', label: 'Transactions' },
     { id: 'payroll', label: 'Payroll' },
-    { id: 'receipts', label: 'Receipt drafts' },
+    { id: 'receipts', label: 'Receipt Drafts' },
     { id: 'cashflow', label: 'Cash Flow' },
-    { id: 'summary', label: 'Summary' },
+    { id: 'summary', label: 'Income & Spending' },
   ] },
   { label: 'Planning', items: [
     { id: 'budgets', label: 'Budgets' },
@@ -1063,7 +1063,7 @@ const Financial = () => {
       <div className="page-header">
         <h1>Finance</h1>
       </div>
-      <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
+      <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView} showAll
         onChange={selectFinanceView} disabled={refundBusy} />
       <div className="grouped-view-actions">
           {viewMode === 'dashboard' && (
@@ -1521,8 +1521,9 @@ const Financial = () => {
                   <p>Category: {purchase.category}. Remaining refundable: <strong>{financeMoney(purchase.currency, remaining)}</strong>.</p>
                   {refunds.length > 0 && <>
                     <h3>Linked refunds</h3>
-                    <ul>{refunds.map(refund => <li key={refund.id}>
-                      <time dateTime={refund.transaction_date}>{refund.transaction_date}</time>{' · '}{transactionAmount(refund)}{' '}
+                    <ul className="dashboard-card-list" role="list">{refunds.map(refund => <li key={refund.id}>
+                      <time dateTime={refund.transaction_date}>{refund.transaction_date}</time>
+                      <strong className="dashboard-card-value">{transactionAmount(refund)}</strong>
                       <button type="button" className="btn-secondary" disabled={refundBusy}
                         onClick={() => {
                           if (confirm('Remove this refund? The original purchase will remain.')) {
