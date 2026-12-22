@@ -193,6 +193,12 @@ export default function Tasks() {
           manage.reset();
           setEditor({ ...task, period, date: anchor, mode: 'move' });
         }}>Move</button>
+        {period === 'daily' && date < today && !task.completed_at &&
+          <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title} to today`}
+            onClick={() => {
+              setEditor(undefined);
+              manage.mutate({ kind: 'edit', draft: { ...task, period, date: today, mode: 'move' } });
+            }}>Move to today</button>}
         <button type="button" className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`} onClick={() => {
           if (window.confirm(`Delete "${task.title}"? This cannot be undone.`)) manage.mutate({ kind: 'delete', id: task.id });
         }}>Delete</button>

@@ -262,6 +262,21 @@
   gap: 0.5rem;
 }
 
+.transaction-toolbar {
+  align-items: flex-start;
+}
+
+.transaction-more-actions > summary {
+  width: fit-content;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+.transaction-more-actions > .finance-actions {
+  margin-top: 0.4rem;
+}
+
 .finance-sources {
   display: grid;
   gap: 0.75rem;

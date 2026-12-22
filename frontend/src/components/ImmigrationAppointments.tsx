@@ -20,6 +20,18 @@ type Appointment = {
 };
 type Draft = Omit<Appointment, 'id'>;
 const appointmentKey = ['immigration-appointments'];
+export function useImmigrationAppointments(enabled = true) {
+  return useQuery({
+    queryKey: appointmentKey,
+    queryFn: async ({ signal }) => (await api.get<Appointment[]>('/immigration-appointments', { signal })).data,
+    enabled,
+  });
+}
+
+export function isUpcomingAppointment(item: Appointment, today: string) {
+  return item.status === 'scheduled' && item.appointment_date >= today;
+}
+
 const defaultDraft = (today: string): Draft => ({
   title: '', appointment_date: today, appointment_time: '', time_zone: '', location: '', notes: '', status: 'scheduled',
 });
@@ -29,10 +41,7 @@ export default function ImmigrationAppointments({ today }: { today: string }) {
   const [editor, setEditor] = useState<{ id?: string; draft: Draft } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  const appointments = useQuery({
-    queryKey: appointmentKey,
-    queryFn: async ({ signal }) => (await api.get<Appointment[]>('/immigration-appointments', { signal })).data,
-  });
+  const appointments = useImmigrationAppointments();
   const save = useMutation({
     mutationFn: async ({ id, draft }: { id?: string; draft: Draft }) => {
       const payload = { ...draft, title: draft.title.trim(), appointment_time: draft.appointment_time || null,
@@ -72,7 +81,7 @@ export default function ImmigrationAppointments({ today }: { today: string }) {
     if (editor && !save.isPending) save.mutate(editor);
   };
   const entries = appointments.data ?? [];
-  const isUpcoming = (item: Appointment) => item.status === 'scheduled' && item.appointment_date >= today;
+  const isUpcoming = (item: Appointment) => isUpcomingAppointment(item, today);
   const upcoming = entries.filter(isUpcoming);
   const year = useHistoryYear()?.year ?? null;
   const history = entries.filter(item => !isUpcoming(item) && isInHistoryYear(year, item.appointment_date)).reverse();

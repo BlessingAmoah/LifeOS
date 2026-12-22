@@ -356,9 +356,13 @@ const Financial = () => {
     current?.key === locationKey && current.panel === 'editor' ? null : current);
   const [receiptExpense, setReceiptExpense] = useState<ExpenseDraft | null>(null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
+  const moreTransactionActionsRef = useRef<HTMLElement>(null);
   const previousPanel = useRef(routedPanel);
   useEffect(() => {
-    if (previousPanel.current && !routedPanel && activeFinanceView === 'transactions') importStatementRef.current?.focus();
+    if (!routedPanel && activeFinanceView === 'transactions') {
+      if (previousPanel.current === 'history') moreTransactionActionsRef.current?.focus();
+      if (previousPanel.current === 'import') importStatementRef.current?.focus();
+    }
     previousPanel.current = routedPanel;
   }, [activeFinanceView, routedPanel]);
   const closeStatementImport = () => {
@@ -1168,36 +1172,29 @@ const Financial = () => {
             <button type="button" className="btn-secondary" onClick={() => selectFinanceView('receipts')}>Review receipt drafts</button>
           )}
           {activeFinanceView === 'transactions' && (
-            <div className="finance-actions">
+            <div className="finance-actions transaction-toolbar">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
                 + New Transaction
               </button>
-              <div className="finance-actions">
-                <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'import'}
-                  onClick={() => selectFinanceView('transactions', routedPanel === 'import' ? undefined : 'import')}>Import statement</button>
-                <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
-                  onClick={() => selectFinanceView('transactions', routedPanel === 'history' ? undefined : 'history')}>Import history</button>
-                {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal && (
-                  <>
-                    <button
-                      onClick={() => transactionExport.mutate({ format: 'csv', filters: transactionFilters })}
-                      disabled={transactionExport.isPending}
-                      className="btn-secondary"
-                      title="Export all matching transactions to CSV"
-                    >
-                      📤 Export CSV
-                    </button>
-                    <button
-                      onClick={() => transactionExport.mutate({ format: 'pdf', filters: transactionFilters })}
-                      disabled={transactionExport.isPending}
-                      className="btn-secondary"
-                      title="Export all matching transactions to PDF"
-                    >
-                      📄 Export PDF
-                    </button>
-                  </>
-                )}
-              </div>
+              <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'import'}
+                onClick={() => selectFinanceView('transactions', routedPanel === 'import' ? undefined : 'import')}>Import statement</button>
+              <details className="transaction-more-actions">
+                <summary ref={moreTransactionActionsRef} className="btn-secondary">More actions</summary>
+                <div className="finance-actions">
+                  <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
+                    onClick={event => {
+                      const details = event.currentTarget.closest('details');
+                      if (details) details.open = false;
+                      selectFinanceView('transactions', routedPanel === 'history' ? undefined : 'history');
+                    }}>Import history</button>
+                  {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal &&
+                    (['csv', 'pdf'] as const).map(format =>
+                      <button key={format} type="button" className="btn-secondary" disabled={transactionExport.isPending}
+                        onClick={() => transactionExport.mutate({ format, filters: transactionFilters })}>
+                        Export {format.toUpperCase()}
+                      </button>)}
+                </div>
+              </details>
             </div>
           )}
           {viewMode === 'goals' && (

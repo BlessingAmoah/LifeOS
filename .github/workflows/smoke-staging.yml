@@ -1,0 +1,33 @@
+name: Signed-in staging smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: lifeos-staging-smoke
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/smoke-signed-in.mjs
+        env:
+          LIFEOS_STAGING_URL: ${{ vars.LIFEOS_STAGING_URL }}
+          LIFEOS_SMOKE_ACCOUNT: ${{ vars.LIFEOS_SMOKE_ACCOUNT }}
+          LIFEOS_SMOKE_EMAIL: ${{ secrets.LIFEOS_SMOKE_EMAIL }}
+          LIFEOS_SMOKE_PASSWORD: ${{ secrets.LIFEOS_SMOKE_PASSWORD }}

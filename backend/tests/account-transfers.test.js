@@ -1228,6 +1228,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(await payPreview.json(), {
       pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00', deductions: [{ label: 'Benefits', amount: '15.00' }],
       deposits: [{ suffix: '3456', amount: '50.00' }, { suffix: '7654', amount: '25.00' }],
+      deposit_accounts: [
+        { account_match_count: 1, matched_account: 'Combined first' },
+        { account_match_count: 1, matched_account: 'Combined second' },
+      ],
       items: [
         { kind: 'earnings', label: 'Base Salary', amount: '100.00' },
         { kind: 'tax', label: 'Federal Income Tax', amount: '-25.00' },
@@ -1248,12 +1252,20 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
         ],
       },
     });
+    const [salaryId, wrongOwner, secondSalary, ambiguousSalary] = Array.from({ length: 4 }, () => randomUUID());
+    await pg.query(`INSERT INTO transactions (id, user_id, type, amount, category, transaction_date, currency, financial_account_id)
+      VALUES ($1, $5, 'income', 50, 'Salary', '2026-04-04', 'USD', $7),
+        ($2, $6, 'income', 50, 'Salary', '2026-04-04', 'USD', $8),
+        ($3, $5, 'income', 25, 'Salary', '2026-04-07', 'USD', $9),
+        ($4, $5, 'income', 25, 'Salary', '2026-04-03', 'USD', $9)`,
+    [salaryId, wrongOwner, secondSalary, ambiguousSalary, user, other, first, foreign, second]);
     const ledgerSize = async () => (await pg.query('SELECT count(*) FROM transactions WHERE user_id=$1', [user])).rows[0].count;
     const before = await ledgerSize();
     const savedPaystub = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(savedPaystub.status, 201);
     const savedPayroll = await savedPaystub.json();
     const { id: paystubId } = savedPayroll;
+    assert.equal(savedPayroll.auto_linked_deposits, 1);
     assert.equal((await upload('paystubs/import', payroll, 'renamed.pdf')).status, 409);
     assert.equal(await ledgerSize(), before);
     const historyPath = '/transactions-import/paystubs';
@@ -1265,20 +1277,22 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(`${historyPath}?year=invalid`)).status, 400);
     assert.deepEqual(await (await call(historyPath, 'GET', null, other)).json(), []);
     const matchPath = `${historyPath}/${paystubId}/deposits`;
-    const [salaryId, wrongOwner] = Array.from({ length: 2 }, () => randomUUID());
-    await pg.query(`INSERT INTO transactions (id, user_id, type, amount, category, transaction_date, currency)
-      VALUES ($1, $2, 'income', 50, 'Salary', '2026-04-04', 'USD'),
-        ($3, $4, 'income', 50, 'Salary', '2026-04-04', 'USD')`, [salaryId, user, wrongOwner, other]);
     const matches = await (await call(matchPath)).json();
     assert.deepEqual(matches[0].candidates.map(row => row.id), [salaryId]);
+    assert.equal(matches[0].linked_id, salaryId);
+    assert.equal(matches[0].matched_account, 'Combined first');
+    assert.equal(matches[1].linked_id, null);
+    assert.equal(matches[1].candidates.length, 2);
     assert.equal((await call(matchPath, 'GET', null, other)).status, 404);
+    assert.equal((await call(matchPath, 'POST', null, other)).status, 404);
+    assert.deepEqual(await (await call(matchPath, 'POST')).json(), { auto_linked_deposits: 0 });
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: wrongOwner })).status, 400);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: salaryId })).status, 204);
     assert.equal((await (await call(`${historyPath}?year=2026`)).json())[0].linked_deposits, 1);
     await pg.query(`UPDATE paystub_imports SET summary = summary - 'ytd' WHERE id = $1`, [paystubId]);
     const backfilled = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(backfilled.status, 201);
-    assert.deepEqual(await backfilled.json(), savedPayroll);
+    assert.deepEqual(await backfilled.json(), { ...savedPayroll, auto_linked_deposits: 0 });
     assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
     await pg.query(`UPDATE paystub_imports SET summary = summary - 'items' WHERE id = $1`, [paystubId]);
     const refreshed = await upload('paystubs/import', payroll, 'sample.pdf');
@@ -1288,8 +1302,15 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: null })).status, 204);
     assert.equal((await (await call(matchPath)).json())[0].linked_id, null);
     assert.equal((await (await call(`${historyPath}?year=2026`)).json())[0].linked_deposits, 0);
-    assert.equal(Number(await ledgerSize()), Number(before) + 1);
-    await pg.query('DELETE FROM transactions WHERE id = ANY($1::uuid[])', [[salaryId, wrongOwner]]);
+    assert.equal(await ledgerSize(), before);
+    await pg.query('DELETE FROM transactions WHERE id = $1', [ambiguousSalary]);
+    await pg.query(`UPDATE financial_accounts SET account_suffix='3456' WHERE id=$1`, [shared]);
+    assert.deepEqual(await (await call(matchPath, 'POST')).json(), { auto_linked_deposits: 1 });
+    const rechecked = await (await call(matchPath)).json();
+    assert.equal(rechecked[0].account_match_count, 2);
+    assert.equal(rechecked[0].linked_id, null);
+    assert.equal(rechecked[1].linked_id, secondSalary);
+    await pg.query('DELETE FROM transactions WHERE id = ANY($1::uuid[])', [[salaryId, wrongOwner, secondSalary]]);
     await pg.query(`DELETE FROM financial_accounts WHERE id=ANY($1::uuid[]) OR (user_id=$2 AND name='Other shared suffix')`,
       [[first, second, shared, foreign], user]);
   });

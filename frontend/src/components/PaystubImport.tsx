@@ -20,7 +20,8 @@ type Summary = PayAmounts & {
   ytd?: PayAmounts;
 };
 type SavedPaystub = Summary & { id: string; linked_deposits?: number };
-type DepositMatch = {
+type AccountMatch = { account_match_count: number; matched_account: string | null };
+type DepositMatch = AccountMatch & {
   index: number;
   linked_id: string | null;
   candidates: { id: string; date: string; description: string | null; account_name: string | null }[];
@@ -91,13 +92,19 @@ function PayAmountDetails({ amounts }: { amounts: PayAmounts }) {
     : <p className="finance-muted">No itemized payroll details are available for this period.</p>;
 }
 
-function PayDetails({ summary }: { summary: Summary }) {
+function accountMatchLabel({ matched_account, account_match_count }: AccountMatch) {
+  if (matched_account) return `Bank account: ${matched_account}`;
+  if (account_match_count > 1) return 'Multiple active USD accounts share this ending';
+  return 'No active USD checking or savings account with this ending';
+}
+
+function PayDetails({ summary, accounts }: { summary: Summary; accounts?: AccountMatch[] }) {
   return <>
     <PayTotals summary={summary} />
     <h4>Current pay period details</h4>
     <PayAmountDetails amounts={summary} />
-    {summary.deposits.length > 0 && <PayLineCards lines={summary.deposits.map(({ suffix, amount }) =>
-      ({ label: `Account ending ${suffix}`, caption: 'Direct deposit', amount }))} />}
+    {summary.deposits.length > 0 && <PayLineCards lines={summary.deposits.map(({ suffix, amount }, index) =>
+      ({ label: `Account ending ${suffix}`, caption: accounts?.[index] ? accountMatchLabel(accounts[index]) : 'Direct deposit', amount }))} />}
     {summary.ytd && <>
       <h4>Year-to-date details</h4>
       <PayAmountDetails amounts={summary.ytd} />
@@ -114,18 +121,31 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
     mutationFn: ({ index, id }: { index: number; id: string | null }) => api.put(`${url}/${index}`, { transaction_id: id }),
     onSuccess: () => client.invalidateQueries({ queryKey: key }),
   });
+  const autoMatch = useMutation({
+    mutationFn: () => api.post<{ auto_linked_deposits: number }>(url).then(result => result.data),
+    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+  });
+  const busy = save.isPending || autoMatch.isPending;
   return <section aria-label="Match bank deposits">
     <h4>Match bank deposits</h4>
-    <p>Link existing USD income transactions with the same amount within three days of payday. This never adds or edits a transaction.</p>
+    <p>LifeOS uses the last four digits saved under Finance → Accounts. It only auto-links a unique matching deposit already recorded in that account, within three days of payday.</p>
     {matches.isPending && <p role="status">Finding matching deposits…</p>}
     {matches.error && <ErrorMessage message={financeErrorMessage(matches.error)} onRetry={() => void matches.refetch()} />}
     {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
-    {matches.data?.map(({ index, linked_id, candidates }) => {
+    {autoMatch.error && <ErrorMessage message={financeErrorMessage(autoMatch.error)} />}
+    {matches.data?.some(row => !row.linked_id) && <button type="button" className="btn-secondary" disabled={busy}
+      onClick={() => autoMatch.mutate()}>{autoMatch.isPending ? 'Checking deposits…' : 'Check for new matches'}</button>}
+    {autoMatch.isSuccess && <p role="status">{autoMatch.data.auto_linked_deposits > 0
+      ? `${autoMatch.data.auto_linked_deposits} ${autoMatch.data.auto_linked_deposits === 1 ? 'deposit' : 'deposits'} linked.`
+      : 'No new unambiguous deposits found.'}</p>}
+    {matches.data?.map(({ index, linked_id, candidates, ...account }) => {
       const deposit = item.deposits[index];
       if (!deposit) return null;
       return <div key={index}>
+        <p>{accountMatchLabel(account)}{account.matched_account && !linked_id && !candidates.length
+          ? ' · Waiting for a recorded deposit' : ''}</p>
         <label>{usd(deposit.amount)} to account ending {deposit.suffix}{' '}
-          <select value={linked_id ?? ''} disabled={save.isPending || !candidates.length}
+          <select value={linked_id ?? ''} disabled={busy || !candidates.length}
             onChange={event => save.mutate({ index, id: event.target.value || null })}>
             <option value="">{candidates.length ? 'Not linked' : 'No matching transaction'}</option>
             {candidates.map(candidate => <option key={candidate.id} value={candidate.id}>
@@ -190,9 +210,9 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       headers: { 'Content-Type': 'multipart/form-data' },
     }).then(result => result.data);
   };
-  const preview = useMutation({ mutationFn: (source: File) => upload<Summary>('preview', source) });
+  const preview = useMutation({ mutationFn: (source: File) => upload<Summary & { deposit_accounts: AccountMatch[] }>('preview', source) });
   const save = useMutation({
-    mutationFn: (source: File) => upload<SavedPaystub>('import', source),
+    mutationFn: (source: File) => upload<SavedPaystub & { auto_linked_deposits: number }>('import', source),
     onSuccess: item => {
       if (currentYear) chooseYear(item.pay_date.slice(0, 4));
       return client.invalidateQueries({ queryKey: key });
@@ -226,7 +246,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       </section>}
     </>}
     <p>Preview a supported USD PDF paystub. Current and year-to-date amounts and current-period masked deposit endings are saved, not the PDF.</p>
-    <p>Cash flow uses the net deposits from your bank statement. Saving pay details does not create another deposit or deduct taxes again.</p>
+    <p>Saving links any unambiguous deposits already recorded in your matched bank accounts. It does not create transactions or deduct taxes again.</p>
     <form className="financial-form" onSubmit={submit}>
       <label htmlFor="paystub-pdf">Paystub PDF</label>
       <input id="paystub-pdf" ref={focusUpload ? focusFile : undefined} type="file" accept=".pdf,application/pdf" disabled={busy} required onChange={event => {
@@ -237,11 +257,14 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
     {preview.error && <ErrorMessage message={financeErrorMessage(preview.error)} />}
     {preview.data && <section aria-label="Paystub preview">
       <h3>Pay date: {preview.data.pay_date}</h3>
-      <PayDetails summary={preview.data} />
+      <PayDetails summary={preview.data} accounts={preview.data.deposit_accounts} />
       <button type="button" className="btn-primary" disabled={busy || save.isSuccess} onClick={() => { if (file) save.mutate(file); }}>
         {save.isPending ? 'Saving…' : 'Save paystub details'}
       </button>
-      {save.isSuccess && <p role="status">Paystub saved. No transactions were added.</p>}
+      {save.isSuccess && <p role="status">Paystub saved. {save.data.auto_linked_deposits > 0
+        ? `${save.data.auto_linked_deposits} of ${save.data.deposits.length} deposits automatically linked. `
+        : save.data.deposits.length > 0 ? 'No deposits were automatically linked. Open the saved paystub to review matches. ' : ''}
+        No transactions were added.</p>}
       {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
     </section>}
     <h3>Saved paystubs</h3>

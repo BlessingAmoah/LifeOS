@@ -387,17 +387,52 @@ const paystubMatch = `t.type = 'income' AND t.currency = 'USD'
  AND t.amount = (d.deposit->>'amount')::numeric
  AND t.transaction_date BETWEEN p.pay_date - 3 AND p.pay_date + 3
  AND (a.account_suffix IS NULL OR a.account_suffix = d.deposit->>'suffix')`;
+const payrollAccountMatch = `NOT a.is_archived AND a.currency = 'USD'
+ AND a.account_type IN ('checking', 'savings') AND a.account_suffix = d.deposit->>'suffix'`;
+
+const autoMatchPaystub = (source: 'saved' | 'target') => `
+  account_matches AS (
+    SELECT p.id AS paystub_id, d.ordinal, a.id AS account_id,
+      count(*) OVER (PARTITION BY p.id, d.ordinal) AS account_count
+    FROM ${source} p
+    CROSS JOIN LATERAL jsonb_array_elements(p.summary->'deposits') WITH ORDINALITY AS d(deposit, ordinal)
+    JOIN financial_accounts a ON a.user_id = p.user_id AND ${payrollAccountMatch}
+  ),
+  matches AS (
+    SELECT p.id AS paystub_id, d.ordinal - 1 AS deposit_index, t.id AS transaction_id,
+      count(*) OVER (PARTITION BY p.id, d.ordinal) AS deposit_matches,
+      count(*) OVER (PARTITION BY t.id) AS transaction_matches
+    FROM ${source} p
+    CROSS JOIN LATERAL jsonb_array_elements(p.summary->'deposits') WITH ORDINALITY AS d(deposit, ordinal)
+    JOIN account_matches m ON m.paystub_id = p.id AND m.ordinal = d.ordinal AND m.account_count = 1
+    JOIN financial_accounts a ON a.id = m.account_id
+    JOIN transactions t ON t.user_id = p.user_id AND t.financial_account_id = m.account_id AND ${paystubMatch}
+  ),
+  linked AS (
+    INSERT INTO paystub_deposit_links (paystub_id, deposit_index, transaction_id)
+    SELECT paystub_id, deposit_index, transaction_id FROM matches
+    WHERE deposit_matches = 1 AND transaction_matches = 1
+    ORDER BY transaction_id
+    ON CONFLICT DO NOTHING
+    RETURNING 1
+  )`;
 
 router.get('/paystubs/:id/deposits', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a saved paystub.' });
   try {
     const result = await pool.query(`
       SELECT COALESCE(json_agg(json_build_object(
-        'index', d.ordinal - 1, 'linked_id', l.transaction_id, 'candidates', candidates.items
+        'index', d.ordinal - 1, 'linked_id', l.transaction_id, 'candidates', candidates.items,
+        'account_match_count', accounts.match_count, 'matched_account', accounts.matched_account
       ) ORDER BY d.ordinal) FILTER (WHERE d.ordinal IS NOT NULL), '[]'::json) AS deposits
       FROM paystub_imports p
       LEFT JOIN LATERAL jsonb_array_elements(p.summary->'deposits') WITH ORDINALITY AS d(deposit, ordinal) ON TRUE
       LEFT JOIN paystub_deposit_links l ON l.paystub_id = p.id AND l.deposit_index = d.ordinal - 1
+      LEFT JOIN LATERAL (
+        SELECT count(*)::int AS match_count,
+          CASE WHEN count(*) = 1 THEN min(a.name) END AS matched_account
+        FROM financial_accounts a WHERE a.user_id = p.user_id AND ${payrollAccountMatch}
+      ) accounts ON TRUE
       LEFT JOIN LATERAL (
         SELECT COALESCE(json_agg(m ORDER BY m.linked DESC, m.date DESC, m.id), '[]'::json) AS items
         FROM (
@@ -416,6 +451,22 @@ router.get('/paystubs/:id/deposits', authenticate, param('id').isUUID(), async (
   } catch (error) {
     console.error('Paystub deposit matches failed:', error);
     res.status(500).json({ error: 'Could not load matching deposits.' });
+  }
+});
+
+router.post('/paystubs/:id/deposits', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a saved paystub.' });
+  try {
+    const { rows: [result] } = await pool.query<{ auto_linked_deposits: number }>(`
+      WITH target AS (
+        SELECT id, user_id, pay_date, summary FROM paystub_imports WHERE id = $1 AND user_id = $2
+      ), ${autoMatchPaystub('target')}
+      SELECT (SELECT count(*)::int FROM linked) AS auto_linked_deposits FROM target`, [req.params.id, req.userId]);
+    if (!result) return res.status(404).json({ error: 'Saved paystub not found.' });
+    return res.json(result);
+  } catch (error) {
+    console.error('Automatic paystub matching failed:', error instanceof Error ? error.name : 'Unknown error');
+    return res.status(500).json({ error: 'Could not check for matching deposits.' });
   }
 });
 
@@ -486,9 +537,18 @@ for (const stage of ['preview', 'import'] as const) {
     if (!req.file || !isPdf(req.file)) return res.status(400).json({ error: 'Choose one text-based PDF paystub.' });
     try {
       const summary = await readPdfPaystub(req.file.buffer);
-      if (stage === 'preview') return res.json(summary);
-      const { rows: [saved] } = await pool.query<{ id: string; summary: Paystub }>(`
-        INSERT INTO paystub_imports (user_id, file_sha256, pay_date, summary) VALUES ($1,$2,$3,$4)
+      if (stage === 'preview') {
+        const { rows: deposit_accounts } = await pool.query(`
+          SELECT count(a.id)::int AS account_match_count,
+            CASE WHEN count(a.id) = 1 THEN min(a.name) END AS matched_account
+          FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS d(deposit, ordinal)
+          LEFT JOIN financial_accounts a ON a.user_id = $1 AND ${payrollAccountMatch}
+          GROUP BY d.ordinal ORDER BY d.ordinal`, [req.userId, JSON.stringify(summary.deposits)]);
+        return res.json({ ...summary, deposit_accounts });
+      }
+      const { rows: [saved] } = await pool.query<{ id: string; summary: Paystub; auto_linked_deposits: number }>(`
+        WITH saved AS (
+          INSERT INTO paystub_imports (user_id, file_sha256, pay_date, summary) VALUES ($1,$2,$3,$4)
         ON CONFLICT (user_id, file_sha256) DO UPDATE
           SET summary = paystub_imports.summary
             || CASE WHEN NOT (paystub_imports.summary ? 'ytd') THEN jsonb_build_object('ytd', EXCLUDED.summary->'ytd') ELSE '{}'::jsonb END
@@ -496,10 +556,12 @@ for (const stage of ['preview', 'import'] as const) {
                     THEN jsonb_build_object('items', EXCLUDED.summary->'items') ELSE '{}'::jsonb END
           WHERE NOT (paystub_imports.summary ? 'ytd')
             OR (NOT (paystub_imports.summary ? 'items') AND EXCLUDED.summary ? 'items')
-        RETURNING id, summary`,
+          RETURNING id, user_id, pay_date, summary
+        ), ${autoMatchPaystub('saved')}
+        SELECT id, summary, (SELECT count(*)::int FROM linked) AS auto_linked_deposits FROM saved`,
       [req.userId, fileHash(req.file.buffer), summary.pay_date, summary]);
       if (!saved) return res.status(409).json({ error: 'This paystub is already saved.' });
-      return res.status(201).json({ id: saved.id, ...saved.summary });
+      return res.status(201).json({ id: saved.id, ...saved.summary, auto_linked_deposits: saved.auto_linked_deposits });
     } catch (error) {
       if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });
       console.error('Paystub processing failed:', error instanceof Error ? error.name : 'Unknown error');

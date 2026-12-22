@@ -251,7 +251,8 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
   const [year, setYear] = useState(initialDate.slice(0, 4));
   const [quarter, setQuarter] = useState(String(Math.ceil(Number(initialDate.slice(5, 7)) / 3)));
   const [currency, setCurrency] = useState<string>('USD');
-  const editable = period === 'weekly' || period === 'monthly';
+  const latestYear = Number(initialDate.slice(0, 4)) + 5;
+  const yearOptions = Array.from({ length: latestYear - 1899 }, (_, index) => latestYear - index);
   const validWeek = /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(week) && Number.isFinite(Date.parse(week));
   const date = period === 'weekly' ? validWeek ? monday(week) : ''
     : period === 'monthly' ? `${month}-01`
@@ -268,7 +269,12 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
     <div className="budget-planner-controls">
       {period === 'weekly' && <label>Pick a day in the week <input type="date" value={week} onChange={event => setWeek(event.target.value)} /></label>}
       {period === 'monthly' && <label>Budget month <input type="month" value={month} onChange={event => setMonth(event.target.value)} /></label>}
-      {!editable && <label>Budget year <input inputMode="numeric" maxLength={4} value={year} onChange={event => setYear(event.target.value)} /></label>}
+      {(period === 'quarterly' || period === 'yearly') && <label>
+        <span id="budget-year-label">Budget year</span>
+        <select aria-labelledby="budget-year-label" value={year} onChange={event => setYear(event.target.value)}>
+          {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
+        </select>
+      </label>}
       {period === 'quarterly' && <label>Quarter <select value={quarter} onChange={event => setQuarter(event.target.value)}>
         {['1', '2', '3', '4'].map(q => <option key={q} value={q}>Q{q}</option>)}
       </select></label>}

@@ -38,6 +38,20 @@
   color: #1f2937;
 }
 
+.immigration-next-up {
+  margin-block: 0.75rem 1rem;
+}
+
+.immigration-next-up h2,
+.immigration-next-up .dashboard-section > * + * {
+  margin-bottom: 0.45rem;
+}
+
+.immigration-next-up .dashboard-section h3 {
+  font-size: 1rem;
+  margin-bottom: 0.4rem;
+}
+
 .immigration-form {
   background: white;
   padding: 1.5rem;

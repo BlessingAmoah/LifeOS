@@ -339,9 +339,23 @@ Apply `070_add_planner_tasks.sql` before deploying the Tasks tab.
 
 Use **Edit** to update a task or resolution. Choose **Move**, pick a destination date or plan, and select **Move task**. Moving preserves completion status, never copies the task, and offers an **Open plan** link. Use **Delete** and confirm to remove it. The dashboard’s **Today** card shows up to three open daily tasks and links to the full plan. Task dates and History year selections are part of the current page URL. Global Search takes you to the matching task, document, transaction, habit, career goal, or skill.
 
+On a past Daily plan, choose **Move to today** to move an unfinished task directly
+to today's plan. Use **Move** for any other destination.
+
+Immigration's **Next up** summary shows the next appointment and deadline and
+previews overdue deadlines. The Appointments and Deadlines views hold full details.
+
+To verify signed-in workflows before promoting a release, run **Signed-in staging
+smoke** in GitHub Actions after deploying the candidate to staging. Configure the
+`staging` environment with `LIFEOS_STAGING_URL` and `LIFEOS_SMOKE_ACCOUNT` (the
+exact destination account label, including currency), and the secrets
+`LIFEOS_SMOKE_EMAIL` and `LIFEOS_SMOKE_PASSWORD` for a dedicated verified test user.
+Use staging data only. The test moves and deletes its own task, and previews the
+sample statement without importing it.
+
 In Receipt drafts, filter by merchant, receipt date, or type. Select drafts, then choose **Review selected** before archiving. **Undo last archive** remains available for ten minutes in the same browser tab, even after navigation or reload. It restores only drafts still archived by that batch.
 
-Transactions remembers type, category, account, and the date range for the selected history year in the current browser tab. **Reset filters** clears them. Description searches are not saved.
+Transactions remembers type, category, account, and the date range for the selected history year in the current browser tab. **Reset filters** clears them. Description searches are not saved. Find import history and CSV/PDF exports under **More actions**.
 
 Upcoming payments and receipt drafts use compact cards that sit side by side when space allows. Upcoming payments opens with the three earliest due items (or includes the reminder you linked to), with the rest under **Show more payments**. Holdings share one grid across accounts instead of stacking in separate account sections. Each card shows its account, name, and value; open it for pricing and other details.
 
@@ -651,15 +665,23 @@ and masked current-period bank deposits. Readable
 employee contributions (such as 401(k), HSA, FSA, or ESPP) and employer
 contributions (such as matching or employer HSA deposits) are shown separately
 and never create transactions. The CSV labels subtotals separately from detail rows. For an
-older entry, preview and save the original PDF again to add YTD and available detail
-without duplicating the paystub or changing its deposit links. In a saved paystub,
-**Match bank deposits** can link an existing USD income transaction with the same
-amount within three days of payday. When an account ending is saved, it must
-match the paystub deposit. Linking does not change cash flow or the ledger.
+older entry, preview and save the original PDF again to add YTD and available
+detail without duplicating the paystub or replacing existing deposit links.
+Payroll preview matches each masked ending to a unique active USD checking or
+savings account. Set **Last four digits** in **Finance → Accounts** if the
+account is missing from preview. On save, Payroll automatically links a unique
+existing income transaction in that account with the same amount within three
+days of payday. It leaves ambiguous matches for review and never creates a
+transaction. After importing a bank statement, open the saved paystub and choose
+**Check for new matches**, or use the manual transaction picker.
 Apply `067_add_paystub_imports.sql` and `069_link_paystub_deposits.sql` before
 deploying payroll history and deposit matching.
 
 ### Budget spending periods
+
+In **Budgets → Planner**, use the **Budget year** dropdown in Quarterly or
+Yearly view. It defaults to the current year and includes the next five years.
+Quarterly view also lets you choose the quarter.
 
 The Finance dashboard and Budgets tab use the same UTC calendar periods:
 Monday through Sunday, the calendar month, a calendar quarter starting in

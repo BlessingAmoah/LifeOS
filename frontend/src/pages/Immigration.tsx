@@ -7,7 +7,7 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import ErrorMessage from '../components/ErrorMessage';
-import ImmigrationAppointments from '../components/ImmigrationAppointments';
+import ImmigrationAppointments, { isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import { getImmigrationStatus, statusDate, statusExpirationWindow } from '../utils/immigrationStatus';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { useHistoryYear } from '../hooks/useHistoryYear';
@@ -149,6 +149,8 @@ const Immigration = () => {
   const highlightedDeadline = searchParams.get('deadline');
   const focusHighlighted = useCallback((element: HTMLElement | null) => element?.focus(), []);
   const viewMode = immigrationViews.find(view => view.id === searchParams.get('view'))?.id ?? 'deadlines';
+  const showNextUp = viewMode === 'dashboard' || (viewMode === 'deadlines' && !highlightedDeadline);
+  const appointments = useImmigrationAppointments(showNextUp);
   const setViewMode = (view: typeof immigrationViews[number]['id']) => {
     const next = new URLSearchParams(searchParams);
     next.set('view', view);
@@ -615,6 +617,8 @@ const Immigration = () => {
     ...expirations.map(expiration => ({ ...expiration, source: 'status' as const, critical: true })),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   const nextCriticalDeadline = upcoming.find(deadline => deadline.critical);
+  const nextDeadline = upcoming[0];
+  const nextAppointment = appointments.data?.find(item => isUpcomingAppointment(item, today));
   const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); };
 
   const renderExpiration = ({ id, date, title, status }: typeof expirations[number]) => (
@@ -683,6 +687,48 @@ const Immigration = () => {
 
       {viewMode === 'appointments' && <ImmigrationAppointments today={today} />}
 
+      {showNextUp && <section className="immigration-next-up" aria-labelledby="immigration-next-up">
+        <h2 id="immigration-next-up">Next up</h2>
+        <div className="immigration-dashboard">
+          <div className="dashboard-section">
+            <h3>Next appointment</h3>
+            {appointments.isError ? <ErrorMessage message="Could not load appointments." onRetry={() => void appointments.refetch()} />
+              : appointments.isPending ? <LoadingSpinner size="small" />
+              : nextAppointment ? <>
+                <strong>{nextAppointment.title}</strong>
+                <p><time dateTime={nextAppointment.appointment_date}>{calendarLabel(nextAppointment.appointment_date)}</time>
+                  {nextAppointment.appointment_time && ` · ${nextAppointment.appointment_time}${nextAppointment.time_zone ? ` ${nextAppointment.time_zone}` : ''}`}</p>
+              </> : <p>No upcoming appointments.</p>}
+            <button type="button" className="btn-secondary" onClick={() => setViewMode('appointments')}>View appointments</button>
+          </div>
+          <div className="dashboard-section">
+            <h3>Next deadline</h3>
+            {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
+            {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
+            {deadlinesLoading || statusLoading ? <LoadingSpinner size="small" /> : nextDeadline ? <>
+              <strong>{nextDeadline.title}</strong>
+              <p><time dateTime={nextDeadline.date}>{calendarLabel(nextDeadline.date)}</time>{nextDeadline.critical && ' · Critical'}</p>
+              {nextCriticalDeadline && nextCriticalDeadline !== nextDeadline &&
+                <p>Next critical: {nextCriticalDeadline.title} · {calendarLabel(nextCriticalDeadline.date)}</p>}
+            </> : !deadlinesError && !statusError && <p>No upcoming deadlines.</p>}
+            {viewMode === 'dashboard' && <button type="button" className="btn-secondary" onClick={() => setViewMode('deadlines')}>View deadlines</button>}
+          </div>
+          <div className="dashboard-section">
+            <h3>Overdue deadlines</h3>
+            {deadlinesError ? <p>Overdue deadlines are unavailable.</p> : deadlinesLoading ? <LoadingSpinner size="small" />
+              : deadlineGroups.overdue.length ? <>
+                <ul className="dashboard-card-list" role="list">
+                  {deadlineGroups.overdue.slice(0, 3).map(deadline => <li key={deadline.id}>
+                    <strong>{deadline.title}</strong>
+                    <time dateTime={deadlineDate(deadline)}>{deadlineLabel(deadline)}</time>
+                  </li>)}
+                </ul>
+                {deadlineGroups.overdue.length > 3 && <p>See Deadlines for the full list.</p>}
+              </> : <p>No overdue deadlines.</p>}
+          </div>
+        </div>
+      </section>}
+
       {/* Dashboard View */}
       {viewMode === 'dashboard' && (
         <div className="immigration-dashboard">
@@ -703,27 +749,6 @@ const Immigration = () => {
               pending.length ? <ul className="immigration-status-summary dashboard-card-list" role="list">{pending.map(status => <li key={status.id}>
                 <strong>{status.case_type}</strong><span>{status.current_status}</span>
               </li>)}</ul> : <p>No pending cases recorded.</p>}
-          </div>
-
-          {/* Next Critical Deadline */}
-          <div className="dashboard-section">
-            <h2>Next Critical Deadline</h2>
-            {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
-            {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
-            {(deadlinesLoading || statusLoading) && !nextCriticalDeadline ? (
-              <LoadingSpinner size="small" />
-            ) : nextCriticalDeadline ? (
-              <div style={{ padding: '0.75rem', background: '#fef3c7', borderRadius: '4px' }}>
-                <p style={{ fontSize: '0.875rem', fontWeight: 500, color: '#92400e' }}>
-                  ⚠ {nextCriticalDeadline.title}
-                </p>
-                <p style={{ fontSize: '0.75rem', color: '#78350f', marginTop: '0.25rem' }}>
-                  {calendarLabel(nextCriticalDeadline.date)}
-                </p>
-              </div>
-            ) : !deadlinesError && !statusError && (
-              <p style={{ color: '#999', fontStyle: 'italic' }}>No critical deadlines upcoming</p>
-            )}
           </div>
 
           {/* Document Checklist */}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
@@ -55,6 +55,8 @@ function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void
 }
 
 export default function StatementImportHistory({ onClose, onUndone }: { onClose: () => void; onUndone: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const history = useQuery({
@@ -64,7 +66,7 @@ export default function StatementImportHistory({ onClose, onUndone }: { onClose:
 
   return <section className="finance-panel" aria-label="Statement import history">
     <div className="finance-panel-heading">
-      <h2>Import history</h2>
+      <h2 ref={heading} tabIndex={-1}>Import history</h2>
       <button type="button" className="btn-secondary" onClick={onClose}>Close import history</button>
     </div>
     {selectedId ? <BatchDetails key={selectedId} id={selectedId} onBack={() => setSelectedId(null)} onUndone={onUndone} /> : <>
