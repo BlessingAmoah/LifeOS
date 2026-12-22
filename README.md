@@ -506,6 +506,9 @@ Supported layouts include:
   card payments and credits are not imported as income.
 - The single-account Capital One 360 activity table with Activity, Date,
   Amount, and Balance. Only transaction amounts are imported.
+- U.S. savings activity tables (including Apple Savings) with Date, Description,
+  Amount, and Balance. The importer checks running balances; opening and closing
+  balances and interest summaries are not imported as transactions.
 - Fidelity U.S. investment reports with an identifiable account and supported
   Deposits and Withdrawals tables. Only posted cash rows from those tables
   are previewed; trades, dividends, holdings, and totals are not included.

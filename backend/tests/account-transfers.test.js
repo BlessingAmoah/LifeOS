@@ -939,6 +939,28 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(balanceRows.rows.map(row => [row.transaction?.type, row.transaction?.amount]), [['income', '2.00'], ['expense', '25.00']]);
   assert.equal(balanceRows.rows[0].transaction.category, 'Interest');
 
+  const savingsLedger = [
+    [[48, 'Account Activity']],
+    [[48, 'Date'], [145, 'Description'], [435, 'Amount'], [520, 'Balance']],
+    [[48, '11/01/2026'], [145, 'Opening Balance'], [520, '$250.00']],
+    [[48, '11/06/2026'], [145, 'ACH Online transfer to bank'], [435, '- $25.00'], [520, '$225.00']],
+    [[48, '11/29/2026'], [145, 'Daily Cash Deposit'], [435, '$0.50'], [520, '$225.50']],
+    [[48, '11/30/2026'], [145, 'Unreconciled row'], [435, '- $2.00'], [520, '$224.50']],
+    [[48, '11/30/2026'], [145, 'Interest Paid'], [435, '$1.00'], [520, '$225.50']],
+    [[48, 'Closing Balance'], [520, '$225.50']],
+    [[48, 'Interest Paid this Period'], [520, '$1.00']],
+  ];
+  const savingsPreview = await pdfRequest(textPdf([savingsLedger, [[[48, 'Page 2 of 2']]]]), {}, undefined, checking);
+  const savingsRows = await savingsPreview.json();
+  assert.equal(savingsPreview.status, 200, JSON.stringify(savingsRows));
+  assert.deepEqual(savingsRows.rows.map(row => [row.transaction?.type, row.transaction?.amount, row.transaction?.date]), [
+    ['expense', '25.00', '2026-11-06'], ['income', '0.50', '2026-11-29'],
+    [undefined, undefined, undefined], ['income', '1.00', '2026-11-30'],
+  ]);
+  assert.match(savingsRows.rows[0].warning, /Possible transfer/);
+  assert.match(savingsRows.rows[2].issues[0], /running balance/);
+  assert.equal((await pdfRequest(textPdf([savingsLedger, savingsLedger]), {}, undefined, checking)).status, 400);
+
   const fuzzyHeaderPdf = textPdf([[[[48, 'Date'], [145, 'Descripton'], [335, 'Debit'], [410, 'Credit']],
     [[48, '2026-01-08'], [145, 'Fuzzy header test'], [335, '8.00']]]]);
   assert.equal((await pdfRequest(fuzzyHeaderPdf)).status, 400);

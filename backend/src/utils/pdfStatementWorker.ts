@@ -377,40 +377,59 @@ function detectLayout(pages: PageLines[], fuzzy: boolean): Layout | undefined {
 
 const isRunningLedger = (groups: TextGroup[]) => groups.length === 4 && headerText(groups) === 'date description amount balance';
 
-function readRunningLedger(pages: PageLines[], rowLimit: number): Records {
+function readRunningLedger(pages: PageLines[], rowLimit: number, singleAccount = false): Records {
   const records: Records = [];
   let previousBalance: bigint | undefined;
+  let opened = false;
+  let closed = false;
   const minor = (value: NonNullable<ReturnType<typeof signedDollars>>) =>
     BigInt(value.amount.replace(/[,.]/g, '')) * (value.sign === '-' ? -1n : 1n);
   for (const [index, lines] of pages.entries()) {
     const header = lines.findIndex(isRunningLedger);
     if (header < 0) continue;
-    const [, , amountColumn, balanceColumn] = lines[header];
+    if (singleAccount && (closed || lines.slice(header + 1).some(isRunningLedger))) {
+      throw new PdfInputError('This PDF contains more than one activity table. Use Combined statement or upload statements separately.');
+    }
+    const [dateColumn, , amountColumn, balanceColumn] = lines[header];
+    const onColumn = (group: TextGroup, column: TextGroup) =>
+      aligned(group.right, column.right) || aligned(group.x, column.x);
     for (const groups of lines.slice(header + 1)) {
       const text = textOf(groups);
-      if (/\b(?:closing|ending) balance\b/i.test(text)) break;
-      if (/\b(?:opening|beginning) balance\b/i.test(text)) {
-        const opening = signedDollars(groups.at(-1)?.text ?? '');
+      const label = datePattern.test(groups[0].text) ? groups[1]?.text ?? '' : groups[0].text;
+      if (/^(?:closing|ending) balance$/i.test(label)) {
+        closed = true;
+        break;
+      }
+      if (/^(?:opening|beginning) balance$/i.test(label)) {
+        if (singleAccount && (opened || records.length > 0)) {
+          throw new PdfInputError('This PDF contains more than one opening balance. Use Combined statement or upload statements separately.');
+        }
+        opened = true;
+        const openingGroup = groups[groups.length - 1];
+        const opening = onColumn(openingGroup, balanceColumn) && signedDollars(openingGroup.text);
         if (opening) previousBalance = minor(opening);
         continue;
       }
+      if (/^(?:interest|account summary)$/i.test(text)) break;
+      if (isRunningLedger(groups)) break;
       const [date, description, amountGroup, balanceGroup] = groups;
       const dateMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date.text);
       if (!dateMatch) continue;
       const amount = amountGroup && signedDollars(amountGroup.text.replace(/−/g, '-'));
-      const balance = balanceGroup && signedDollars(balanceGroup.text.replace(/−/g, '-'));
+      const balance = balanceGroup && onColumn(balanceGroup, balanceColumn) && signedDollars(balanceGroup.text.replace(/−/g, '-'));
       const delta = balance && previousBalance !== undefined ? minor(balance) - previousBalance : undefined;
       const amountMinor = amount && minor(amount);
       previousBalance = balance ? minor(balance) : undefined;
-      if (groups.length !== 4 || !aligned(amountGroup.right, amountColumn.right) && !aligned(amountGroup.x, amountColumn.x) ||
-        !aligned(balanceGroup.right, balanceColumn.right) && !aligned(balanceGroup.x, balanceColumn.x) ||
+      if (groups.length !== 4 || !aligned(date.x, dateColumn.x) || !onColumn(amountGroup, amountColumn) || !balance ||
         !amountMinor || (delta === undefined ? !amount.sign : delta !== amountMinor && (amount.sign || delta !== -amountMinor))) {
         addActivityRow(records, rowLimit, index + 1, [], 'Could not verify the amount and running balance on this PDF row.');
         continue;
       }
       const dateOnly = `${dateMatch[3]}-${dateMatch[1].padStart(2, '0')}-${dateMatch[2].padStart(2, '0')}`;
       const expense = (delta ?? amountMinor) < 0n;
-      addActivityRow(records, rowLimit, index + 1, [dateOnly, description.text, expense ? amount.amount : '', expense ? '' : amount.amount]);
+      const warning = /^(?:ach (?:online )?)?transfer\b/i.test(description.text) ? transferWarning : undefined;
+      addActivityRow(records, rowLimit, index + 1, [dateOnly, description.text, expense ? amount.amount : '', expense ? '' : amount.amount],
+        undefined, warning);
     }
   }
   return records;
@@ -537,6 +556,14 @@ async function extract({ data, rowLimit, fuzzy, combined, payroll }: {
       throw new PdfInputError('This is a combined investment report. Portfolio totals and holdings are not transactions. Use a single-account activity CSV export.');
     }
     const pdfLayout = detectLayout(pages, fuzzy);
+    if (pages.some(page => page.some(isRunningLedger))) {
+      if (pdfLayout || pages.some(page => page.some(line => isHeader(line, fuzzy)))) {
+        throw new PdfInputError('This PDF contains different transaction table layouts. Use Combined statement or upload statements separately.');
+      }
+      const records = readRunningLedger(pages, rowLimit, true);
+      if (!records.length) throw new PdfInputError('No transaction rows were found in this PDF.');
+      return { columns, records, pdfLayout: 'running-balance-activity' };
+    }
     if (pdfLayout) {
       const records = pdfLayout === 'activity-with-balance' ? readActivityWithBalance(pages, rowLimit, fuzzy)
         : readSectionedActivity(pages, rowLimit, pdfLayout === 'sectioned-card-activity', fuzzy);

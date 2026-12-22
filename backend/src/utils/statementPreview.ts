@@ -22,7 +22,7 @@ interface StatementRecord {
 export interface StatementDocument {
   columns: string[];
   records: StatementRecord[];
-  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'fidelity-cash-activity' | 'combined-activity';
+  pdfLayout?: 'sectioned-bank-activity' | 'sectioned-card-activity' | 'activity-with-balance' | 'running-balance-activity' | 'fidelity-cash-activity' | 'combined-activity';
 }
 
 export function statementAccountSuffix(value: string) {
