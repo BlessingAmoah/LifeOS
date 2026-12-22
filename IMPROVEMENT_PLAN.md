@@ -73,7 +73,7 @@ an info icon.**
   (thousands separators, no floating-point rounding). Add a unit test.
 - [ ] **P0.3 Habits calendar on phones.** At 390 px Friday and Saturday are
   off-screen in a sideways scroller; entries are cut to “M… —” and are
-  48 × 24 px (70 undersized targets). 192 inline styles hard-code colors.
+  48 × 24 px (70 undersized targets in the original audit).
   *Do:* on phones require a habit picker (default: first active habit) and
   show a 7-column month with ≥ 44 px day cells and a colored dot per state;
   tap a day to log it in a bottom sheet. Keep the multi-habit grid at ≥ 900 px.
@@ -98,12 +98,14 @@ an info icon.**
   and a ⋯ menu (Edit plan, Remove plan, View records). Put section totals in
   the section header; keep Net cash flow as a single footer row.
 - [ ] **P0.6 Replace native browser pop-ups.** `confirm()`/`alert()` calls:
-  Career 47, Finance 31, Immigration 30, Projects 10, Documents 8, Habits 4,
-  Vision 4, Profile 3, Health 2, Statement preview 2. They look different on
+  original audit found calls in Career, Finance, Immigration, Projects,
+  Documents, Habits, Vision, Profile, Health and Statement preview. They look different on
   every browser, cannot be styled for dark mode and errors disappear after
   dismissal. *Do:* one shared confirm dialog (title, consequence, destructive
   button, Cancel, Escape, focus return) and inline errors instead of `alert`.
   Prefer **Undo** for reversible actions, as Receipt archive already does.
+  Habit Today now uses inline confirmation; **All habits** still uses a
+  native confirmation.
 
 ### P1 — Compact, consistent cards
 
@@ -128,6 +130,17 @@ an info icon.**
   Identity Link” is always open. *Do:* auto-fill grid, delete inside ⋯, a
   seven-day strip and streak instead of the stats block, 44 px log button,
   filter behind a Filter button.
+- [x] **Habits Today.** Compact horizontal card grid with Daily, Weekly,
+  Monthly, Quarterly and Yearly sections, period-specific completion,
+  editable cards and inline delete confirmation. “Morning Devotion” is
+  available in the preset list. Implemented in `0c87667`; that commit did not
+  deploy because its frontend build failed. Covered by the
+  [workspace smoke test](frontend/tests/smoke-workspace-navigation.mjs) and
+  [habit status regression test](frontend/tests/daily-check-in.test.mjs).
+- [ ] **Habits across views.** Verify that the same weekly, monthly,
+  quarterly and yearly habit is easy to find in Today, All habits and
+  Calendar, with clear period status. Test period boundaries and ensure
+  historical check-ins stay visible after edits.
 - [ ] **Employment overview.** Six emoji headings (the only workspace besides
   Finance and Immigration that uses them); **Career Focus** puts Edit between
   the title and the value while other cards put the action at the bottom;
@@ -173,6 +186,8 @@ an info icon.**
   light and dark, card edge ≥ 1.25:1 and text ≥ 4.5:1 (3:1 large); also
   passed at 390 px. Remaining hex values are progress fills and white-text
   badges that meet contrast in both themes.
+- [x] **Quarterly budget rollup.** The sticky Category column now uses the
+  theme surface and text tokens; the contrast check includes the rollup.
 - [ ] Extend theme tokens to sign-in, landing, footer, charts and the legacy
   Projects and Vision pages, which are not in the card check.
 - [ ] Raise every disclosure summary to ≥ 44 px (Notes, Completed, What’s
@@ -209,6 +224,20 @@ an info icon.**
 - [ ] Audit the remaining history lists and counters for false-empty and
   unlabeled stale states. A failed request must not suggest recreating a record
   that may already exist.
+
+### Release regression prevention
+
+- [ ] **Build before pushing release changes.** Run `npm run build --prefix frontend`
+  and the affected tests before pushing. The `0c87667` release was blocked by
+  an ES2022 array method in an ES2020 TypeScript project. Treat a passing
+  browser suite as separate from a passing type check. Keep the existing
+  [release checks](.github/workflows/release-checks.yml) and confirm the
+  [deployment probe](.github/scripts/smoke-deployment.mjs) serves the new bundle;
+  a successful build or an HTTP 200 from the previous release is not enough.
+- [ ] **Triage dependency audit reports.** Review production and development
+  dependencies separately, prioritize applicable high and critical advisories,
+  and verify targeted upgrades through release checks. The install warnings
+  were not the cause of the failed frontend release.
 
 ### Performance and background work
 
@@ -254,8 +283,7 @@ an info icon.**
   removal, and distinguish support acknowledgements from resolution.
 - [ ] Reconcile public copy with actual storage, backup coverage, recovery,
   optional Gmail discovery, processors, analytics and retention. Avoid
-  absolute privacy claims. Replace the Terms page's changing “Last Updated”
-  date with an approved revision date.
+  absolute privacy claims.
 - [ ] Set up accountable support with confirmation and response expectations.
   Define verification, scope, timelines and status for full export and deletion,
   including files, derived drafts and backup expiry. Test with a synthetic
@@ -267,6 +295,12 @@ an info icon.**
 - [ ] Verify Gmail provider approvals, costs, reconnection and actual data
   removal with an authorized test account. Keep expansion into other modules
   off unless separately approved.
+- [ ] **Make failed Gmail sync recoverable.** On provider-confirmed expired
+  or revoked authorization, show **Reconnect** on the affected mailbox
+  instead of a generic sync failure. Keep saved drafts, distinguish temporary
+  provider failures from reauthorization, and verify another mailbox can sync
+  while one needs reconnecting. The reported 502s still need confirmation
+  with an authorized test mailbox.
 
 ## P2 — Finance accuracy and recovery
 

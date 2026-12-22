@@ -107,8 +107,9 @@ const Habits = () => {
     const from = format(group.start(now), 'yyyy-MM-dd');
     const logs = habit.calendarDataWithStatus ?? [];
     const todayStatus = logs.find(log => log.date === today)?.status;
-    const doneOn = logs.filter(log => log.status === 'completed' && log.date >= from && log.date <= today)
-      .map(log => log.date).sort().at(-1);
+    const completedDates = logs.filter(log => log.status === 'completed' && log.date >= from && log.date <= today)
+      .map(log => log.date).sort();
+    const doneOn = completedDates[completedDates.length - 1];
     const done = group.id === 'daily' ? todayStatus === 'completed' : Boolean(doneOn);
     return { group, todayStatus, done, doneOn, skipped: !done && todayStatus === 'not_today' };
   };

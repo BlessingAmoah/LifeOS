@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { format } from 'date-fns';
+import { addDays, format, subDays } from 'date-fns';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -33,12 +33,18 @@ test('Today groups habits by frequency with period status, skips and edit action
   const { default: Habits } = await server.ssrLoadModule('/src/pages/Habits.tsx');
   const client = new QueryClient();
   t.after(() => client.clear());
-  const today = format(new Date(), 'yyyy-MM-dd');
+  const now = new Date();
+  const today = format(now, 'yyyy-MM-dd');
   client.setQueryData(['habits', ''], [
     { id: 'walk', name: 'Walk', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'partial' }] },
     { id: 'read', name: 'Read', frequency: 'weekly', calendarDataWithStatus: [] },
     { id: 'rest', name: 'Rest', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'not_today' }] },
     { id: 'write', name: 'Write', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'completed' }] },
+    { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: [
+      { date: today, status: 'completed' },
+      { date: format(addDays(now, 1), 'yyyy-MM-dd'), status: 'completed' },
+      { date: format(subDays(now, 1), 'yyyy-MM-dd'), status: 'completed' },
+    ] },
   ]);
   const render = location => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location }, React.createElement(Habits))))
@@ -48,9 +54,10 @@ test('Today groups habits by frequency with period status, skips and edit action
   assert.match(html, /2 habits still to check in/);
   assert.match(section('daily'), /1 of 2 done today · 1 skipped.*Walk.*Partially complete today.*Mark Walk done.*Rest.*Skipped today.*Write.*Done today/);
   assert.match(section('weekly'), /0 of 1 done this week.*Read.*Not done this week.*Mark Read done/);
-  for (const name of ['monthly', 'quarterly', 'yearly']) assert.match(section(name), new RegExp(`No ${name} habits yet`));
+  assert.ok(section('quarterly').includes(`Done this quarter · ${format(now, 'MMM d')}`));
+  for (const name of ['monthly', 'yearly']) assert.match(section(name), new RegExp(`No ${name} habits yet`));
   assert.match(section('daily'), /aria-label="Edit Write".*aria-label="Delete Write"/);
-  assert.doesNotMatch(html, /Mark Write done/);
+  assert.doesNotMatch(html, /Mark (Write|Review goals) done/);
   assert.match(render('/dashboard/habits?view=list'), /aria-pressed="true"[^>]*>All habits<\/button>/);
 });
 
