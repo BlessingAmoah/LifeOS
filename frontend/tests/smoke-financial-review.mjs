@@ -48,7 +48,10 @@ try {
     const manual = review.getByRole('region', { name: 'Manual financial review' });
     const tabs = manual.getByRole('navigation', { name: 'Review sections' });
     const open = name => tabs.getByRole('button', { name: new RegExp(`^${name}`) }).click();
-    const add = () => manual.getByRole('button', { name: 'Add entry', exact: true }).click();
+    const add = async () => {
+      await manual.getByRole('button', { name: 'Add entry', exact: true }).click();
+      await manual.locator('input:focus').and(manual.getByLabel('Category', { exact: true })).waitFor();
+    };
     const entry = number => manual.getByRole('group', { name: `Entry ${number}`, exact: true });
     const save = manual.getByRole('button', { name: 'Save review' });
     const start = manual.getByRole('button', { name: 'Start blank report' });
