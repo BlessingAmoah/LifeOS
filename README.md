@@ -376,6 +376,11 @@ or live market data. A linked holding uses the account currency. New unlinked
 holdings default to USD; unlinking an existing holding retains its currency.
 Archiving preserves links, but archived accounts cannot receive new links.
 
+Under **Holdings**, use **Account** to show one account or holdings without an
+account. Use **Sort by** to rank holdings by market value, gain, or largest loss.
+Amounts are ranked within each currency, with missing amounts last. The portfolio
+overview still shows totals for all holdings.
+
 Enter an optional per-unit purchase price for cost basis and a manual valuation
 price with its UTC date. The summary keeps currencies separate and flags missing
 or stale valuations (older than 30 days). Legacy undated prices are retained, but

@@ -80,7 +80,8 @@
   text-align: center;
 }
 
-.btn-primary {
+.auth-container .btn-primary,
+.modal-content .btn-primary {
   width: 100%;
   padding: 0.75rem;
   background: var(--primary);
@@ -92,7 +93,8 @@
   transition: background-color 0.2s;
 }
 
-.btn-primary:hover {
+.auth-container .btn-primary:hover,
+.modal-content .btn-primary:hover {
   background: var(--primary-dark);
 }
 

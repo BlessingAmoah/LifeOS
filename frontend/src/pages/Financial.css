@@ -216,6 +216,29 @@
   font-size: 1.15rem;
 }
 
+.investment-holding-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.5rem;
+  max-width: 32rem;
+  margin-bottom: 0.75rem;
+}
+
+.investment-holding-controls > div {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.investment-holding-controls select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font: inherit;
+}
+
 .investment-overview-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));

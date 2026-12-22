@@ -363,6 +363,24 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
   assert.doesNotMatch(changes, /class="investment-loss"|Gain \/ loss:/);
 });
 
+test('Holdings sort by numeric amounts within currencies, keeping unpriced entries last', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { sortHoldings } = await server.ssrLoadModule('/src/components/InvestmentValuations.tsx');
+  const holdings = [
+    { id: 'missing', currency: 'USD', market_value: null, gain_loss: null },
+    { id: 'loss', currency: 'USD', market_value: '9.00', gain_loss: '-10.50' },
+    { id: 'cedi', currency: 'GHS', market_value: '2.00', gain_loss: '-1.00' },
+    { id: 'even', currency: 'USD', market_value: '0.00', gain_loss: '0.00' },
+    { id: 'gain', currency: 'USD', market_value: '100.00', gain_loss: '25.00' },
+  ];
+  const ids = sort => sortHoldings(holdings, sort).map(holding => holding.id);
+  assert.deepEqual(ids('market_value'), ['cedi', 'gain', 'loss', 'even', 'missing']);
+  assert.deepEqual(ids('gain_loss'), ['cedi', 'gain', 'even', 'loss', 'missing']);
+  assert.deepEqual(ids('largest_loss'), ['cedi', 'loss', 'even', 'gain', 'missing']);
+  assert.deepEqual(ids('account'), ['missing', 'loss', 'cedi', 'even', 'gain']);
+});
+
 test('Live net worth distinguishes counted investments from possible overlap and preserves currencies', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());

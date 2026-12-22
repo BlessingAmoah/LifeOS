@@ -82,7 +82,7 @@
   font-size: 0.9rem;
 }
 
-.btn {
+.modal-content .btn {
   width: 100%;
   padding: 0.75rem;
   margin-top: 1rem;
@@ -94,16 +94,16 @@
   transition: background 0.2s;
 }
 
-.btn-primary {
+.modal-content .btn-primary {
   background: #667eea;
   color: white;
 }
 
-.btn-primary:hover:not(:disabled) {
+.modal-content .btn-primary:hover:not(:disabled) {
   background: #5568d3;
 }
 
-.btn-primary:disabled {
+.modal-content .btn-primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }

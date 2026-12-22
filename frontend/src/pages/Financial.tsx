@@ -2646,9 +2646,9 @@ const Financial = () => {
       {/* Financial Planning View */}
       {viewMode === 'planning' && (
         <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <div className="grouped-view-actions">
             <h2>Financial Planning</h2>
-            <button onClick={() => { setShowPlanForm(true); setIsEditing(false); setSelectedPlan(null); }} className="btn-primary">
+            <button type="button" onClick={() => { setShowPlanForm(true); setIsEditing(false); setSelectedPlan(null); }} className="btn-primary">
               + New Plan
             </button>
           </div>

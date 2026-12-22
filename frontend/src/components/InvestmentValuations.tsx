@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { financeMoney as money } from '../utils/finance';
 import FinanceRecordCard from './FinanceRecordCard';
 import LoadingSpinner from './LoadingSpinner';
@@ -118,27 +119,82 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
   </section>;
 }
 
+const holdingSortOptions = [
+  { value: 'account', label: 'Account order' },
+  { value: 'market_value', label: 'Market value (highest first)' },
+  { value: 'gain_loss', label: 'Gain / loss (highest first)' },
+  { value: 'largest_loss', label: 'Gain / loss (largest loss first)' },
+] as const;
+type HoldingSort = typeof holdingSortOptions[number]['value'];
+
+export function sortHoldings(holdings: Investment[], sort: HoldingSort) {
+  if (sort === 'account') return holdings;
+  const field = sort === 'market_value' ? 'market_value' : 'gain_loss';
+  return [...holdings].sort((a, b) => {
+    const currencyOrder = a.currency.localeCompare(b.currency);
+    if (currencyOrder) return currencyOrder;
+    const left = a[field];
+    const right = b[field];
+    if (left === null || right === null) return Number(left === null) - Number(right === null);
+    return sort === 'largest_loss' ? Number(left) - Number(right) : Number(right) - Number(left);
+  });
+}
+
+function holdingAccountLabel(holding: Investment) {
+  return holding.financial_account_id
+    ? `${holding.account_name} (${holding.currency})${holding.account_archived ? ' — archived' : ''}`
+    : 'Holdings without an account';
+}
+
 export function InvestmentHoldings({ investments, onEdit, onDelete }: {
   investments: Investment[]; onEdit: (holding: Investment) => void; onDelete: (id: string) => void;
 }) {
-  const groups = new Map<string | null, Investment[]>();
+  const [account, setAccount] = useState('all');
+  const [sort, setSort] = useState<HoldingSort>('account');
+  const groups = new Map<string, Investment[]>();
   for (const holding of investments) {
-    const group = groups.get(holding.financial_account_id);
+    const key = holding.financial_account_id ?? 'unlinked';
+    const group = groups.get(key);
     if (group) group.push(holding);
-    else groups.set(holding.financial_account_id, [holding]);
+    else groups.set(key, [holding]);
   }
+  const visible = sortHoldings(account === 'all' ? Array.from(groups.values()).flat() : groups.get(account) ?? [], sort);
   return <section className="finance-holdings" aria-labelledby="investment-holdings-heading">
     <h2 id="investment-holdings-heading">Holdings</h2>
-    <div className="investments-list">{Array.from(groups.values()).flat().map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
+    <div className="investment-holding-controls">
+      <div>
+        <label htmlFor="holding-account">Account</label>
+        <select id="holding-account" value={account} onChange={event => setAccount(event.target.value)}>
+          <option value="all">All accounts</option>
+          {account !== 'all' && !groups.has(account) && <option value={account}>Selected account (no holdings)</option>}
+          {Array.from(groups, ([id, [holding]]) =>
+            <option key={id} value={id}>{holdingAccountLabel(holding)}</option>)}
+        </select>
+      </div>
+      <div>
+        <label htmlFor="holding-sort">Sort by</label>
+        <select id="holding-sort" value={sort} onChange={event => {
+          const option = holdingSortOptions.find(item => item.value === event.target.value);
+          if (option) setSort(option.value);
+        }}>
+          {holdingSortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </div>
+    </div>
+    {sort !== 'account' && new Set(visible.map(holding => holding.currency)).size > 1 &&
+      <p className="finance-muted">Amounts are sorted within each currency, without conversion.</p>}
+    {visible.length === 0 && <p role="status">No holdings match this account. Choose All accounts to see other holdings.</p>}
+    <div className="investments-list">{visible.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
       summary={<>
         <span>{money(holding.currency, holding.market_value, 'Awaiting price')}</span>
         <small>{[holding.symbol, holding.automatic_price_date
           ? holding.automatic_price_stale ? 'Older close' : 'Daily close'
           : holding.valuation_stale && holding.valuation_date ? 'Stale manual price' : holding.valuation_date ? 'Manual price' : null]
           .filter(Boolean).join(' · ') || holding.type.replace('_', ' ')}</small>
-        <small className="holding-account">{holding.financial_account_id
-          ? `${holding.account_name} (${holding.currency})${holding.account_archived ? ' — archived' : ''}`
-          : 'Holdings without an account'}</small>
+        <small className="holding-account">{holdingAccountLabel(holding)}</small>
+        {(sort === 'gain_loss' || sort === 'largest_loss') && <small>
+          Gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} fallback="Not available" />
+        </small>}
       </>}>{close => <article className="investment-card">
       <div className="finance-panel-heading">
         <div><h4>{holding.name}</h4>
