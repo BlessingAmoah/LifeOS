@@ -185,10 +185,11 @@ currencies. Neither treats holdings as income. No workbook data is imported.
 
 ### Download Finance data
 
-In **Profile → Privacy & data**, download a ZIP containing JSON files for your
-accounts (including archived ones), balance history, transactions, budgets, weekly and monthly plans,
-savings goals and allocations, and investment holdings. This is a partial
-Finance export, not a full LifeOS backup. It excludes other records, credentials
+In **Profile → Privacy & data**, the **Included** card summarizes what
+**Download Finance data** exports as JSON files in a ZIP: accounts (including
+archived ones), balance history, transactions, budgets, weekly and monthly
+plans, Needs & Wants assignments, savings goals and allocations, and holdings.
+This is not a full LifeOS backup. It excludes other records, credentials,
 and original uploads. LifeOS does not store a server copy of the archive.
 
 ### Session inactivity

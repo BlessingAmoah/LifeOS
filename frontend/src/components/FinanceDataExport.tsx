@@ -52,11 +52,20 @@ export default function FinanceDataExport() {
   return (
     <section aria-labelledby="finance-data-export-title">
       <h2 id="finance-data-export-title">Download my data</h2>
-      <p>Download a ZIP of your Finance accounts (including archived accounts), balance history, transactions,
-        budgets, saved weekly and monthly plans, Needs and Wants assignments, savings goals, goal allocations,
-        and investment holdings. The ZIP contains JSON files.</p>
-      <p>This is not a full LifeOS backup. Other Finance records, other sections, credentials, and original uploaded
-        files are not included. Keep the download somewhere private.</p>
+      <p>Export selected Finance records as JSON files in a ZIP.</p>
+      <ul className="dashboard-card-list" role="list">
+        <li>
+          <strong className="dashboard-card-title">Included</strong>
+          <p>Accounts (including archived), balance history, and transactions.</p>
+          <p>Budgets, weekly and monthly plans, and Needs &amp; Wants assignments.</p>
+          <p>Savings goals and allocations, and investment holdings.</p>
+        </li>
+        <li>
+          <strong className="dashboard-card-title">Not a full LifeOS backup</strong>
+          <p>Other records, credentials, and original uploads are not included.</p>
+          <p>Keep the ZIP somewhere private.</p>
+        </li>
+      </ul>
       <button type="button" className="btn-primary" disabled={download.isPending} onClick={() => download.mutate()}>
         {download.isPending ? 'Preparing download...' : 'Download Finance data'}
       </button>
