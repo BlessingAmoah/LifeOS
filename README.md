@@ -177,12 +177,15 @@ flow over a custom date range. **Needs, wants & debt** saves your expense catego
 assignments across currencies and dates; unclassified spending still counts.
 Open a category to see the transactions behind its total.
 
-**Finance → Financial Review** opens **Manual report** first. Start a blank
-report or copy recorded Finance figures once, then edit categories, amounts,
-spending groups, and notes. Save one separate report per period and currency;
-later Finance changes do not overwrite it. A category may appear once per
-income or expense section. **Automatic figures** is the live reference, and
-**Budget worksheets** opens the workbook-style planning and tracker views.
+**Finance → Financial Review** is a manual workspace with **Income**, **Needs**,
+**Wants**, **Debt**, **Savings & Investments**, and **Other** sections. Start
+blank and enter amounts yourself. Pick a workbook-based category suggestion
+or enter your own; no workbook amounts, bank transactions, or budget figures
+are imported. Use **Review section** to move an entry. One saved report holds
+all sections and notes for the selected period and currency. A category may
+appear once for income and once across all outflow sections. Savings and
+investment allocations reduce cash left but are shown separately from
+spending. The workbook-style planning and tracker views remain in **Budgets**.
 
 In a new monthly, quarterly, or yearly manual report, choose **Build from
 saved reviews** to copy totals from saved weekly, monthly, or quarterly
@@ -193,19 +196,9 @@ before saving. When editing an existing report, **Add missing categories from
 saved reviews** fills only absent categories, leaving existing amounts,
 groups, and notes unchanged. You can also add categories manually.
 
-Choose a weekly, monthly, quarterly, or yearly period and any date in it.
-Automatic figures show income, spending, net cash flow, and planned-versus-actual
-amounts in one currency. Weeks start Monday and use saved
-weekly plans; all other periods use monthly plans without counting weekly
-plans again. The review reuses the workbook-derived budget categories already
-in LifeOS and your own categories. Needs, Wants, Debt, and Unclassified are
-mutually exclusive. By default, the existing Debt tracker categories are
-grouped as Debt; use **Group expense categories** to override a category.
-The same records power the budget and transaction views, so edits, imports,
-refunds, and category changes refresh the review without re-entry. Account
-balances and holdings are not spending; transfers are excluded. This does
-not import or resync workbook files. Apply migrations 071 and 072 and deploy the
-backend before releasing the review frontend.
+Choose a weekly, monthly, quarterly, or yearly period and any date in it to
+open its report. Apply migrations 071 and 072 and deploy the backend before
+releasing the review frontend.
 
 The **Bills & obligations**, **Giving & support**, and **Savings & investments**
 groups reuse recorded transactions and link to Accounts, Goals, and Investments.

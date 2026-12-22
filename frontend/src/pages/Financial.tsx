@@ -272,10 +272,12 @@ const Financial = () => {
     next.delete('gmail');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
+  const requestedView = searchParams.get('view');
   const activeFinanceView = ['error', 'finish'].includes(searchParams.get('gmail') ?? '') ? 'receipts'
-    : financeViews.find(view => view.id === searchParams.get('view'))?.id ?? 'dashboard';
+    : requestedView === 'review' && searchParams.get('review_mode') === 'worksheets' ? 'budgets'
+      : financeViews.find(view => view.id === requestedView)?.id ?? 'dashboard';
   const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
-  const budgetWorkspaceVisible = viewMode === 'budgets' || (viewMode === 'review' && searchParams.get('review_mode') === 'worksheets');
+  const budgetWorkspaceVisible = viewMode === 'budgets';
   const recurringLimitsVisible = budgetWorkspaceVisible && searchParams.get('budget') === 'limits';
   const requestedPanel = searchParams.get('panel');
   const routedPanel = activeFinanceView === 'transactions' && (requestedPanel === 'import' || requestedPanel === 'history')
@@ -285,7 +287,8 @@ const Financial = () => {
     const next = new URLSearchParams(searchParams);
     next.set('view', view);
     next.delete('reminder');
-    if (view !== 'budgets' && view !== 'review') next.delete('budget');
+    next.delete('review_mode');
+    if (view !== 'budgets') next.delete('budget');
     if (panel) next.set('panel', panel);
     else next.delete('panel');
     setSearchParams(next);
