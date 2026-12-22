@@ -60,6 +60,11 @@ if (target === 'frontend') {
     assert.ok((await financeExport.json()).error === 'Authentication required',
       'Finance export did not return the application authentication error');
   });
+  await check('Saved review rollup requires sign-in', async () => {
+    const rollup = await request('/api/budgets/review/manual/rollup?period=monthly&date=2026-01-01&currency=USD');
+    assert.equal(rollup.status, 401, 'Signed-out rollup must return HTTP 401');
+    assert.equal((await rollup.json()).error, 'Authentication required');
+  });
 } else {
   throw new Error('Usage: smoke-deployment.mjs <frontend|backend> <origin>');
 }

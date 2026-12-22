@@ -299,7 +299,7 @@ export function RollupPlan({ selection, data }: { selection: BudgetSelection; da
         <thead><tr><th scope="col">Category</th>{months.map((month, i) =>
           <th key={month} scope="col">{monthLabels[i]}</th>)}
           <th scope="col">Total</th><th scope="col">Monthly average</th></tr></thead>
-        {groups.map(rows => <tbody key={rows.at(-1)?.key}>{rows.map(renderRow)}</tbody>)}
+        {groups.map(rows => <tbody key={rows[rows.length - 1].key}>{rows.map(renderRow)}</tbody>)}
         <tfoot>{renderRow(net)}</tfoot>
       </table>
     </div>
