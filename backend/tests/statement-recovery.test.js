@@ -10,6 +10,7 @@ const { Pool } = require('pg');
 require('tsx/cjs');
 
 test('concurrent statement retries and late deposits do not duplicate money', async t => {
+  const bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim();
   const dir = mkdtempSync(resolve('.statement-'));
   const pool = new Pool({ host: dir, database: 'postgres', user: 'postgres', port: 5432, ssl: false, max: 3 });
   let started = false;
@@ -17,11 +18,11 @@ test('concurrent statement retries and late deposits do not duplicate money', as
   t.after(async () => {
     if (server) await new Promise(resolve => server.close(resolve));
     await pool.end();
-    if (started) execFileSync('pg_ctl', ['-D', dir, '-m', 'fast', 'stop']);
+    if (started) execFileSync(resolve(bin, 'pg_ctl'), ['-D', dir, '-m', 'fast', 'stop']);
     rmSync(dir, { recursive: true });
   });
-  execFileSync('initdb', ['-D', dir, '-U', 'postgres', '-A', 'trust', '--no-sync']);
-  execFileSync('pg_ctl', ['-D', dir, '-l', `${dir}/log`, '-o', `-h '' -k '${dir}'`, 'start']);
+  execFileSync(resolve(bin, 'initdb'), ['-D', dir, '-U', 'postgres', '-A', 'trust', '--no-sync']);
+  execFileSync(resolve(bin, 'pg_ctl'), ['-D', dir, '-l', `${dir}/log`, '-o', `-h '' -k '${dir}'`, 'start']);
   started = true;
   const user = randomUUID(), account = randomUUID(), pay = randomUUID();
   await pool.query(`CREATE TABLE users(id uuid PRIMARY KEY);

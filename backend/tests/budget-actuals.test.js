@@ -10,17 +10,18 @@ require('tsx/cjs');
 
 test('planner actuals use scoped records ahead of manual amounts, independently of review', async t => {
   // Disposable PostgreSQL cluster with only a private Unix socket; never use DATABASE_URL.
+  const bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim();
   const dir = resolve(`.budget-${process.pid}`);
   mkdirSync(dir, { mode: 0o700 });
   let started = false;
   const db = new Client({ host: dir, user: 'postgres', database: 'postgres', port: 5432, ssl: false });
   t.after(async () => {
     await db.end();
-    if (started) execFileSync('pg_ctl', ['-D', dir, '-m', 'fast', 'stop']);
+    if (started) execFileSync(resolve(bin, 'pg_ctl'), ['-D', dir, '-m', 'fast', 'stop']);
     rmSync(dir, { recursive: true });
   });
-  execFileSync('initdb', ['-D', dir, '-U', 'postgres', '-A', 'trust', '--no-sync']);
-  execFileSync('pg_ctl', ['-D', dir, '-l', `${dir}/log`, '-o', `-h '' -k '${dir}'`, 'start']);
+  execFileSync(resolve(bin, 'initdb'), ['-D', dir, '-U', 'postgres', '-A', 'trust', '--no-sync']);
+  execFileSync(resolve(bin, 'pg_ctl'), ['-D', dir, '-l', `${dir}/log`, '-o', `-h '' -k '${dir}'`, 'start']);
   started = true;
   await db.connect();
   const user = randomUUID();
