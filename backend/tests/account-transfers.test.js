@@ -2572,6 +2572,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
    assert.deepEqual((await rollup('quarterly', '2027-06-20')).entries.map(row => row.amount), ['15.00']);
    assert.deepEqual((await rollup('yearly', '2027-06-20')).entries.map(row => row.amount), ['17.00']);
    assert.deepEqual(await rollup('monthly', '2027-07-20'), { entries: [], source_dates: [] });
+   await save('weekly', '2027-12-07', '12.30', { category: 'Weekly Savings', group: 'savings' });
+   const december = await rollup('monthly', '2027-12-07');
+   assert.deepEqual(december.entries, [{ type: 'expense', category: 'Weekly Savings', amount: '12.30',
+     group: 'savings', group_conflict: false }]);
    assert.equal((await call(path('weekly', '2027-06-02', 'USD', '/rollup'), 'GET', null, emptyOwner)).status, 400);
    const savedMay = await (await call(path('monthly', '2027-05-20'), 'GET', null, emptyOwner)).json();
    assert.equal(savedMay.entries[0].amount, '7.00');

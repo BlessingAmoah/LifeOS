@@ -103,7 +103,7 @@ const manualReviewFields = [
   body('entries.*.type').isIn(['income', 'expense']),
   body('entries.*.category').isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('entries.*.amount').custom(isDecimalAmount),
-  body('entries.*.group').custom(value => value === null || ['needs', 'wants', 'debt'].includes(value)),
+  body('entries.*.group').custom(value => value === null || ['needs', 'wants', 'debt', 'savings'].includes(value)),
   body('notes').isString().isLength({ max: 5000 }),
 ];
 
