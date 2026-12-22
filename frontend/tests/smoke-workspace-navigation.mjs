@@ -24,6 +24,7 @@ try {
     const task = { id: 'task', title: 'A task with a longer name to check wrapping', notes: '', completed_at: null };
     let overdue = true;
     let applications = [];
+    let transactionRows = [];
     const budgetWrites = [];
     const taskWrites = [];
     const reads = new Set();
@@ -44,7 +45,16 @@ try {
       if (path === '/planner-tasks' && request.method() === 'POST') taskWrites.push(request.postDataJSON());
       const fixtures = {
         '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
-        '/transactions': { rows: [], total: 0, categories: [] },
+        '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [] },
+        '/financial-dashboard': {
+          period: { start_date: '2026-11-01', end_date: '2026-11-30' },
+          overview: { income: 200, expenses: 75, savings: 0, net_cash_flow: 125, income_count: 1, expense_count: 1 },
+          recent_transactions: transactionRows,
+        },
+        '/financial-dashboard/cash-flow': [
+          { month: '2026-11', income: 200, expenses: 75, net: 125 },
+          { month: '2026-10', income: 125, expenses: 175, net: -50 },
+        ],
         '/transactions/summary': { income: 0, expense: 0, net: 0, income_count: 0, expense_count: 0 },
         '/transactions-import/paystubs/years': [2026, 2025],
         '/transactions-import/paystubs': [paystub],
@@ -242,7 +252,32 @@ try {
     assert.equal(await finance.getByRole('button').count(), 1);
     await allFinance.click();
     assert.equal(await finance.locator('details').getByRole('button').count(), 14);
-    console.log('Workspaces verified: mobile first-screen actions, Finance filters and Back, budget year isolation, quick-add, and record links.');
+    transactionRows = [
+      { id: 'txn-1', transaction_date: '2026-11-30', category: 'Salary', description: 'Example transfer description '.repeat(3), amount: '200.00', type: 'income', currency: 'USD' },
+      { id: 'txn-2', transaction_date: '2026-11-29', category: 'Groceries', description: 'Example grocery payment', amount: '75.00', type: 'expense', currency: 'USD' },
+    ];
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [view, selector] of [
+        ['dashboard', '.transactions-list .finance-record-trigger'],
+        ['transactions', '.transactions-list .finance-record-trigger'],
+        ['cashflow', '.monthly-comparison section'],
+      ]) {
+        await open(`finance?view=${view}`);
+        const cards = page.locator(selector);
+        await cards.nth(1).waitFor();
+        const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
+        assert.ok(first && second && first.y === second.y && first.x + first.width <= second.x,
+          `${view} should put the first two cards side by side at ${width}px`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `${view} should not overflow at ${width}px`);
+        if (view === 'transactions') {
+          await cards.nth(1).click();
+          await page.getByRole('dialog').getByRole('button', { name: 'Edit', exact: true }).waitFor();
+        }
+      }
+    }
+    console.log('Workspaces verified: navigation, first-screen actions, and responsive transaction and cash-flow grids.');
   } finally {
     await browser.close();
   }

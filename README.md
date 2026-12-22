@@ -131,6 +131,14 @@ and completed the required security assessment. Migration 059 restarts the
 history search for mailboxes that already approved it and preserves existing
 drafts and deduplication records. SMTP settings are unchanged.
 
+If Gmail sync stops, check **Google Auth Platform → Audience** in the project
+that owns the production OAuth client. For **External → Testing**, confirm that
+each mailbox is a test user, then use **Manage Gmail** in LifeOS to authorize the
+same mailbox again. This renews access without deleting existing drafts.
+If a freshly authorized mailbox still cannot sync, confirm that **Gmail API**
+is enabled in that project and that the web client's authorized redirect URI
+matches `GMAIL_REDIRECT_URI` exactly.
+
 ### Budget planner
 
 Open **Finance → Planning → Budgets** to plan income and expenses for a

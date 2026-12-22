@@ -51,7 +51,6 @@
   box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
 }
 
-.transactions-list,
 .budgets-list,
 .goals-list,
 .investments-list,
@@ -394,31 +393,53 @@
   block-size: 1.15rem;
 }
 
-.financial .transactions-list {
-  grid-template-columns: minmax(0, 1fr);
-  gap: .35rem;
+.financial .transactions-list,
+.monthly-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: .5rem;
 }
+
+@media (max-width: 600px) {
+  .financial .transactions-list,
+  .monthly-comparison {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.transactions-list > :is(p, nav) { grid-column: 1 / -1; }
 
 .transactions-list .finance-record-trigger {
-  grid-template-columns: minmax(0, 1fr) fit-content(48%);
   padding: .6rem .75rem;
-  column-gap: .5rem;
 }
 
-.transactions-list .finance-record-trigger small { grid-column: 1 / -1; }
-.transactions-list .finance-record-trigger span { font-variant-numeric: tabular-nums; }
-
-.monthly-comparison section {
-  border-bottom: 1px solid var(--border);
-  padding-block: .75rem;
+.transactions-list .finance-record-trigger > span {
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+.monthly-comparison {
+  margin-top: .75rem;
+}
+
+.monthly-comparison section {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: .6rem .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.monthly-comparison h3 { margin: 0; font-size: .95rem; }
 
 .monthly-comparison section > div {
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
+  column-gap: .4rem;
   margin-top: .45rem;
+  font-size: .875rem;
   overflow-wrap: anywhere;
 }
 
