@@ -80,17 +80,7 @@ test('Immigration separates pending cases and shows active expirations through d
 test('the navbar profile destination renders the profile without ending the session', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
-  const previousStorage = globalThis.localStorage;
-  const storedSession = JSON.stringify({
-    state: {
-      user: { id: 'test-user', email: 'test@example.com', is_verified: true },
-      token: 'test-token',
-      isAuthenticated: true,
-    },
-    version: 0,
-  });
-
-  test('Grace Log preserves the linked pillar and shows compact, labeled entries', async (t) => {
+  await t.test('Grace Log preserves the linked pillar and shows compact, labeled entries', async (t) => {
     const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
     t.after(() => server.close());
     const { default: EvidenceOfGrace } = await server.ssrLoadModule('/src/pages/EvidenceOfGrace.tsx');
@@ -110,7 +100,7 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.match(html, /<details><summary><strong>A timely call<\/strong>.*Christian Life.*<\/summary>.*I felt less alone/);
   });
 
-  test('Quarterly Audit resumes saved progress, counts only completed pillars, and honors deep links', async (t) => {
+  await t.test('Quarterly Audit resumes saved progress, counts only completed pillars, and honors deep links', async (t) => {
     const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
     t.after(() => server.close());
     const { default: QuarterlyAudit } = await server.ssrLoadModule('/src/pages/QuarterlyAudit.tsx');
@@ -138,7 +128,7 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.doesNotMatch(linked, /<textarea[^>]*>Build a buffer<\/textarea>/);
   });
 
-  test('Immigration defaults to active deadlines and uses the calendar date supplied by the API', async (t) => {
+  await t.test('Immigration defaults to active deadlines and uses the calendar date supplied by the API', async (t) => {
     const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
     t.after(() => server.close());
     const { default: Immigration } = await server.ssrLoadModule('/src/pages/Immigration.tsx');
@@ -159,7 +149,7 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.match(html, /<details[^>]+class="deadline-group completed-deadlines"><summary>Completed \(1\).*Paid fee/);
   });
 
-  test('Employment overview surfaces the oldest open application without treating closed entries as follow-ups', async (t) => {
+  await t.test('Employment overview surfaces the oldest open application without treating closed entries as follow-ups', async (t) => {
     const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
     t.after(() => server.close());
     const { default: Career } = await server.ssrLoadModule('/src/pages/Career.tsx');
@@ -176,15 +166,18 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.match(html, /Oldest open application: <strong>Developer at Open Company<\/strong>/);
     assert.doesNotMatch(html, /Closed Company|Later Company/);
   });
-  globalThis.localStorage = {
-    getItem: () => storedSession,
-    setItem() {},
-    removeItem() {},
-  };
-  t.after(() => { globalThis.localStorage = previousStorage; });
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true, value: { getItem: () => null, setItem() {}, removeItem() {} },
+  });
+  t.after(() => {
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+    else delete globalThis.localStorage;
+  });
   const { default: Navbar } = await server.ssrLoadModule('/src/components/Navbar.tsx');
   const { default: App, appRoutes } = await server.ssrLoadModule('/src/App.tsx');
   const { useAuthStore } = await server.ssrLoadModule('/src/context/AuthContext.tsx');
+  useAuthStore.getState().setAuth({ id: 'test-user', email: 'test@example.com', is_verified: true }, 'test-token');
   Object.assign(useAuthStore.getInitialState(), useAuthStore.getState());
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   t.after(() => client.clear());

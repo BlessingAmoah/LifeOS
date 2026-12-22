@@ -2540,4 +2540,40 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const exportResult = await (await call(exportPath, 'GET', null, emptyOwner)).json();
     assert.equal(exportResult.datasets.manual_financial_reviews[0].notes, report.notes);
   });
+
+ await t.test('manual review rollups use only saved child periods, with weeks assigned by Monday', async () => {
+   const path = (period, date, currency = 'USD', suffix = '') =>
+     `/budgets/review/manual${suffix}?period=${period}&date=${date}&currency=${currency}`;
+   const save = async (period, date, amount, { owner = emptyOwner, currency = 'USD', category = 'Travel', group = 'needs' } = {}) => {
+     const response = await call(path(period, date, currency), 'PUT', {
+       entries: [{ type: 'expense', category, amount, group }], notes: 'Do not copy this note',
+     }, owner);
+     assert.equal(response.status, 200);
+   };
+   const rollup = async (period, date) => {
+     const response = await call(path(period, date, 'USD', '/rollup'), 'GET', null, emptyOwner);
+     assert.equal(response.status, 200);
+     return response.json();
+   };
+   await save('weekly', '2027-05-04', '0.30');
+   await save('weekly', '2027-06-02', '-0.10', { category: 'travel', group: 'wants' });
+   await save('weekly', '2027-06-08', '99.00');
+   await save('weekly', '2027-05-18', '99.00', { currency: 'CAD' });
+   await save('weekly', '2027-05-25', '99.00', { owner: other });
+   await save('monthly', '2027-05-20', '7.00');
+   await save('monthly', '2027-06-20', '8.00');
+   await save('quarterly', '2027-05-20', '17.00');
+   const may = await rollup('monthly', '2027-05-20');
+   assert.deepEqual(may.source_dates, ['2027-05-03', '2027-05-31']);
+   assert.equal(may.entries.length, 1);
+   assert.deepEqual({ ...may.entries[0], category: may.entries[0].category.toLowerCase() },
+     { type: 'expense', category: 'travel', amount: '0.20', group: null, group_conflict: true });
+   assert.deepEqual((await rollup('monthly', '2027-06-20')).source_dates, ['2027-06-07']);
+   assert.deepEqual((await rollup('quarterly', '2027-06-20')).entries.map(row => row.amount), ['15.00']);
+   assert.deepEqual((await rollup('yearly', '2027-06-20')).entries.map(row => row.amount), ['17.00']);
+   assert.deepEqual(await rollup('monthly', '2027-07-20'), { entries: [], source_dates: [] });
+   assert.equal((await call(path('weekly', '2027-06-02', 'USD', '/rollup'), 'GET', null, emptyOwner)).status, 400);
+   const savedMay = await (await call(path('monthly', '2027-05-20'), 'GET', null, emptyOwner)).json();
+   assert.equal(savedMay.entries[0].amount, '7.00');
+ });
 });
