@@ -6,9 +6,9 @@ import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
 router.use(authenticate);
-const periods = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'resolution'];
+const periods = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'resolution', 'todo'];
 function periodStart(period: string, value: string) {
-  if (period === 'resolution') return null;
+  if (period === 'resolution' || period === 'todo') return null;
   if (period === 'weekly') {
     const date = new Date(`${value}T00:00:00Z`);
     date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
@@ -26,7 +26,7 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid task period and date.' });
   const { period, date } = req.query as { period: string; date: string };
   try {
-    const { rows } = await pool.query(`SELECT id, title, notes, completed_at FROM planner_tasks
+    const { rows } = await pool.query(`SELECT id, title, notes, completed_at${period === 'todo' ? ', due_on::text' : ''} FROM planner_tasks
       WHERE user_id = $1 AND period = $2 AND starts_on IS NOT DISTINCT FROM $3::date
       ORDER BY created_at, id`, [req.userId, period, periodStart(period, date)]);
     res.json(rows);
@@ -36,27 +36,31 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
 const taskPeriod = [body('period').isIn(periods), body('date').custom(isCalendarDate)];
 const taskFields = [
   ...taskPeriod,
+  body('due_on').optional({ values: 'null' }).custom((value, { req }) =>
+    req.body.period === 'todo' && isCalendarDate(value)),
   body('title').isString().bail().trim().isLength({ min: 1, max: 160 }),
   body('notes').isString().bail().trim().isLength({ max: 2000 }),
 ];
 router.post('/', taskFields, async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
-    return res.status(400).json({ error: 'Enter a task name and valid period.' });
+    return res.status(400).json({ error: 'Enter a task name, valid period, and valid due date if provided.' });
   }
-  const { period, date, title, notes } = req.body;
+  const { period, date, title, notes, due_on } = req.body;
   try {
-    await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes)
-      VALUES ($1, $2, $3, $4, $5)`, [req.userId, period, periodStart(period, date), title, notes]);
+    await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, due_on)
+      VALUES ($1, $2, $3, $4, $5, $6)`, [req.userId, period, periodStart(period, date), title, notes, due_on ?? null]);
     res.sendStatus(201);
   } catch (error) { next(error); }
 });
 
 router.put('/:id', [param('id').isUUID(), ...taskFields], async (req: AuthRequest, res, next) => {
-  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a task name and valid period.' });
-  const { period, date, title, notes } = req.body;
+  if (!validationResult(req).isEmpty()) {
+    return res.status(400).json({ error: 'Enter a task name, valid period, and valid due date if provided.' });
+  }
+  const { period, date, title, notes, due_on } = req.body;
   try {
-    const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6
-      WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id, period, periodStart(period, date), title, notes]);
+    const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6, due_on = $7
+      WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id, period, periodStart(period, date), title, notes, due_on ?? null]);
     if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }

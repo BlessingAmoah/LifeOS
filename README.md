@@ -367,7 +367,12 @@ through Sunday), **Monthly**, **Quarterly**, or **Yearly**, then choose the date
 for that plan. New tasks belong only to the selected period and don't repeat.
 Check a task to move it to **Completed** below open tasks; uncheck it to reopen
 it. Use **Resolutions** for longer-term commitments without a due date.
-Apply `070_add_planner_tasks.sql` before deploying the Tasks tab.
+Use **To-do** for one-off tasks with optional due dates. Dates end at local
+midnight. Incomplete to-dos due within 48 hours appear on the Tasks page;
+past-due items appear in **Overdue** until completed or rescheduled.
+
+Apply migrations `070_add_planner_tasks.sql` and `075_add_planner_todos.sql`
+before deploying the current Tasks backend.
 
 Use **Edit** to update a task or resolution. Choose **Move**, pick a destination date or plan, and select **Move task**. Moving preserves completion status, never copies the task, and offers an **Open plan** link. Use **Delete** and confirm to remove it. The dashboard’s **Today** card shows up to three open daily tasks and links to the full plan. Task dates and History year selections are part of the current page URL. Global Search takes you to the matching task, document, transaction, habit, career goal, or skill.
 

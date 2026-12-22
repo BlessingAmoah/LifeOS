@@ -13,13 +13,15 @@ import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/Dr
 import './DailyCheckIn.css';
 import './Tasks.css';
 
-const views = [
+const plans = [
   { id: 'daily', label: 'Daily', unit: 'day' }, { id: 'weekly', label: 'Weekly', unit: 'week' },
   { id: 'monthly', label: 'Monthly', unit: 'month' }, { id: 'quarterly', label: 'Quarterly', unit: 'quarter' },
   { id: 'yearly', label: 'Yearly', unit: 'year' }, { id: 'resolution', label: 'Resolutions', unit: '' },
 ] as const;
-type Period = (typeof views)[number]['id'];
-type Task = { id: string; title: string; notes: string; completed_at: string | null };
+const views = [...plans, { id: 'todo', label: 'To-do' }, { id: 'overdue', label: 'Overdue' }] as const;
+type Period = (typeof plans)[number]['id'] | 'todo';
+type Task = { id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null };
+const dueSoonMs = 48 * 60 * 60 * 1000;
 const path = '/planner-tasks';
 const calendarDate = (date: Date) => format(date, 'yyyy-MM-dd');
 const weekOptions = { weekStartsOn: 1 } as const;
@@ -57,7 +59,10 @@ function periodLabel(period: Period, start: Date) {
 }
 
 export default function Tasks() {
-  const [period, selectPeriod] = useUrlView(views, 'daily');
+  const [view, selectPeriod] = useUrlView(views, 'daily');
+  const overdueView = view === 'overdue';
+  const period = overdueView ? 'todo' : view;
+  const todo = period === 'todo';
   const scope = useHistoryYear();
   const year = scope?.year ?? null;
   const today = useLocalCalendarDate();
@@ -67,25 +72,40 @@ export default function Tasks() {
   const focusTask = useCallback((element: HTMLLIElement | null) => { element?.focus(); }, []);
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
-  const [editor, setEditor] = useState<{ mode: 'edit' | 'move'; id: string; title: string; notes: string; period: Period; date: string }>();
-  useEffect(() => { setEditor(undefined); }, [period, selectedDate, year]);
+  const [dueOn, setDueOn] = useState('');
+  const [now, setNow] = useState(Date.now);
+  const [editor, setEditor] = useState<{ mode: 'edit' | 'move'; id: string; title: string; notes: string; period: Period; date: string; due_on?: string | null }>();
+  useEffect(() => { setEditor(undefined); }, [view, selectedDate, year]);
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, []);
   const anchor = validDate(selectedDate) && (taskId || year === null || selectedDate.startsWith(String(year))) ? selectedDate
     : year !== null && !today.startsWith(String(year)) ? `${year}-01-01` : today;
   const start = periodDate(period, parseISO(anchor));
   const resolution = period === 'resolution';
-  const date = resolution ? today : calendarDate(start);
-  const unit = views.find(view => view.id === period)?.unit;
+  const date = resolution || todo ? today : calendarDate(start);
+  const unit = plans.find(plan => plan.id === period)?.unit;
   const key = ['planner-tasks', period, resolution ? null : date];
   const client = useQueryClient();
-  const list = useQuery({
+  const planList = useQuery({
     queryKey: key,
+    enabled: !todo,
     queryFn: ({ signal }) => api.get<Task[]>(path, { signal, params: { period, date } }).then(res => res.data),
   });
+  const todoList = useQuery({
+    queryKey: ['planner-tasks', 'todo'],
+    queryFn: ({ signal }) => api.get<Task[]>(path, { signal, params: { period: 'todo', date: today } }).then(res => res.data),
+  });
+  const list = todo ? todoList : planList;
   const create = useMutation({
-    mutationFn: () => api.post(path, { period, date, title: title.trim(), notes: notes.trim() }),
+    mutationFn: () => api.post(path, { period, date, title: title.trim(), notes: notes.trim(), ...(todo ? { due_on: dueOn || null } : {}) }),
     onSuccess: async () => {
       setTitle('');
       setNotes('');
+      setDueOn('');
       await client.invalidateQueries({ queryKey: ['planner-tasks'] });
     },
   });
@@ -115,10 +135,11 @@ export default function Tasks() {
   const busy = create.isPending || update.isPending || manage.isPending;
   const original = editor && list.data?.find(task => task.id === editor.id);
   const editorWarning = editor && (editor.period !== period || editor.date !== anchor
-    || editor.title !== original?.title || editor.notes !== (original?.notes ?? '')) ? 'Discard unsaved task edits?' : null;
+    || editor.title !== original?.title || editor.notes !== (original?.notes ?? '')
+    || (editor.due_on || null) !== (original?.due_on || null)) ? 'Discard unsaved task edits?' : null;
   const clearEditor = () => { manage.reset(); setEditor(undefined); };
-  useDraftNavigationWarning(title.trim() || notes.trim() || editorWarning ? 'Discard unsaved task changes?' : null, () => {
-    setTitle(''); setNotes(''); clearEditor(); create.reset(); update.reset();
+  useDraftNavigationWarning(title.trim() || notes.trim() || dueOn || editorWarning ? 'Discard unsaved task changes?' : null, () => {
+    setTitle(''); setNotes(''); setDueOn(''); clearEditor(); create.reset(); update.reset();
   });
   const moveTo = (next: string) => {
     if (!validDate(next)) return;
@@ -136,9 +157,14 @@ export default function Tasks() {
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (title.trim() && !busy) create.mutate();
+    if (title.trim() && !busy && (!todo || !dueOn || validDate(dueOn))) create.mutate();
   };
-  const open = list.data?.filter(task => !task.completed_at) ?? [];
+  const deadlines = (todoList.data ?? []).flatMap(task => task.completed_at || !task.due_on ? [] :
+    [{ task, boundary: addDays(parseISO(task.due_on), 1).getTime() }]).sort((a, b) => a.boundary - b.boundary);
+  const overdue = deadlines.filter(item => item.boundary <= now).map(item => item.task);
+  const dueSoon = deadlines.filter(item => item.boundary > now && item.boundary - now <= dueSoonMs).map(item => item.task);
+  const groupedIds = new Set([...overdue, ...dueSoon].map(task => task.id));
+  const open = list.data?.filter(task => !task.completed_at && (!todo || !groupedIds.has(task.id))) ?? [];
   const completed = list.data?.filter(task => task.completed_at) ?? [];
   const moved = manage.isSuccess && manage.variables.kind === 'edit' && manage.variables.draft.mode === 'move'
     ? manage.variables.draft : null;
@@ -148,8 +174,8 @@ export default function Tasks() {
     ...(moved.period === 'resolution' ? {} : { date: moved.date }),
   });
   const editorForm = (draft: NonNullable<typeof editor>) => {
-    const dated = draft.period !== 'resolution';
-    const valid = !dated || validDate(draft.date);
+    const dated = draft.period !== 'resolution' && draft.period !== 'todo';
+    const valid = (!dated || validDate(draft.date)) && (!draft.due_on || validDate(draft.due_on));
     const targetStart = dated && valid ? periodDate(draft.period, parseISO(draft.date)) : null;
     const samePlan = draft.period === period && (!dated || (targetStart && calendarDate(targetStart) === date));
     const moving = draft.mode === 'move';
@@ -162,9 +188,9 @@ export default function Tasks() {
       <h3>{moving ? `Move ${draft.title}` : 'Edit task'}</h3>
       {moving ? <>
         <label>Destination plan <select autoFocus value={draft.period} disabled={busy} onChange={event => {
-          const view = views.find(view => view.id === event.target.value);
+          const view = plans.find(view => view.id === event.target.value);
           if (view) setEditor({ ...draft, period: view.id });
-        }}>{views.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}</select></label>
+        }}>{plans.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}</select></label>
         {dated && <label>Destination date <input type="date" required min="1900-01-01" max="9998-12-31"
           value={draft.date} disabled={busy} onChange={event => setEditor({ ...draft, date: event.target.value })} /></label>}
         {samePlan ? <p>Choose a different date or plan.</p> : targetStart ? <p>Destination: {periodLabel(draft.period, targetStart)}</p> : null}
@@ -173,6 +199,8 @@ export default function Tasks() {
           onChange={event => setEditor({ ...draft, title: event.target.value })} /></label>
         <label>Notes <textarea rows={2} maxLength={2000} value={draft.notes} disabled={busy}
           onChange={event => setEditor({ ...draft, notes: event.target.value })} /></label>
+        {todo && <label>Due date (optional) <input type="date" min="1900-01-01" max="9998-12-31"
+          value={draft.due_on ?? ''} disabled={busy} onChange={event => setEditor({ ...draft, due_on: event.target.value || null })} /></label>}
       </>}
       {manage.isError && <ErrorMessage message={taskActionError} />}
       <div className="task-actions">
@@ -194,6 +222,7 @@ export default function Tasks() {
         <strong>{task.title}</strong>
       </label>
       {taskId === task.id && <small>Selected task</small>}
+      {task.due_on && <small>Due <time dateTime={task.due_on}>{format(parseISO(task.due_on), 'MMM d, yyyy')}</time></small>}
       {task.notes && <details open={taskId === task.id || undefined}><summary>Notes</summary><p>{task.notes}</p></details>}
       <div className="task-actions task-card-actions">
         <button type="button" className="btn-secondary" disabled={busy} aria-label={`Edit ${task.title}`} onClick={() => {
@@ -201,11 +230,11 @@ export default function Tasks() {
           manage.reset();
           setEditor({ ...task, period, date: anchor, mode: 'edit' });
         }}>Edit</button>
-        <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
+        {!todo && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
           if ((editor?.id === task.id && editor.mode === 'move') || !confirmDraftDiscard(editorWarning)) return;
           manage.reset();
           setEditor({ ...task, period, date: anchor, mode: 'move' });
-        }}>Move</button>
+        }}>Move</button>}
         {period === 'daily' && date < today && !task.completed_at &&
           <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title} to today`}
             onClick={() => {
@@ -225,19 +254,29 @@ export default function Tasks() {
 
   return <div className="tasks-page">
     <header><h1>Tasks</h1></header>
-    <nav className="daily-views task-periods" aria-label="Task periods">
-      {views.map(view => <button type="button" key={view.id} disabled={busy} aria-pressed={period === view.id}
+    <nav className="daily-views task-periods" aria-label="Task views">
+      {views.map(item => <button type="button" key={item.id} disabled={busy} aria-pressed={view === item.id}
         onClick={() => {
-          if (view.id === period) return;
-          if (taskId && view.id !== period) {
+          if (item.id === view) return;
+          if (taskId) {
             const next = new URLSearchParams(params);
             next.delete('task');
-            next.set('view', view.id);
+            next.set('view', item.id);
             setParams(next);
-          } else selectPeriod(view.id);
-        }}>{view.label}</button>)}
+          } else selectPeriod(item.id);
+        }}>{item.label}{item.id === 'overdue' && overdue.length > 0 ? ` (${overdue.length})` : ''}</button>)}
     </nav>
-    {resolution ? <p>Long-term commitments without a daily due date.</p> : <section aria-label="Plan date">
+    {!todo && todoList.isError && <ErrorMessage message="Could not load upcoming to-dos." onRetry={() => void todoList.refetch()} />}
+    {!todo && dueSoon.length > 0 && <section aria-labelledby="upcoming-todos">
+      <h2 id="upcoming-todos">To-dos due in the next 48 hours ({dueSoon.length})</h2>
+      <ul className="dashboard-card-list task-list" role="list">
+        {dueSoon.map(task => <li key={task.id}>
+          <Link to={{ search: new URLSearchParams({ view: 'todo', task: task.id }).toString() }}>{task.title}</Link>
+        </li>)}
+      </ul>
+    </section>}
+    {overdueView ? null : todo ? <p>One-off tasks. Dates are optional and due at the end of the selected day in your local time.</p>
+      : resolution ? <p>Long-term commitments without a daily due date.</p> : <section aria-label="Plan date">
       <h2>{periodLabel(period, start)}</h2>
       <div className="task-date-toolbar">
         <div className="daily-views task-date-actions">
@@ -252,18 +291,22 @@ export default function Tasks() {
           disabled={busy} onClick={() => moveTo(today)}>Current {unit}</button>}
       </div>
     </section>}
-    <form className="task-quick-add" onSubmit={submit}>
+    {!overdueView && <form className="task-quick-add" onSubmit={submit}>
       <div className="task-quick-add-row">
         <input aria-label={resolution ? 'New resolution' : 'New task'} placeholder={resolution ? 'New resolution' : 'New task'}
           type="text" required maxLength={160} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />
         <button type="submit" className="btn-primary" disabled={busy || !title.trim()}>{create.isPending ? 'Adding…' : resolution ? 'Add resolution' : 'Add task'}</button>
       </div>
+      {todo && <label className="task-due-date">Due date (optional)
+        <input type="date" min="1900-01-01" max="9998-12-31" value={dueOn} disabled={busy}
+          onChange={event => setDueOn(event.target.value)} />
+      </label>}
       <details>
         <summary>{notes ? 'Notes added' : 'Add notes'}</summary>
         <textarea aria-label="Notes (optional)" rows={2} maxLength={2000} value={notes} disabled={busy}
           onChange={event => setNotes(event.target.value)} />
       </details>
-    </form>
+    </form>}
     {create.isError && <ErrorMessage message={financeErrorMessage(create.error)} />}
     {update.isError && <ErrorMessage message={financeErrorMessage(update.error)} />}
     {manage.isError && (manage.variables.kind === 'delete' || !list.data?.some(task => task.id === editor?.id))
@@ -278,10 +321,17 @@ export default function Tasks() {
       list.isError ? <ErrorMessage message={financeErrorMessage(list.error)} onRetry={() => void list.refetch()} /> : <>
         {taskId && taskId !== removedTaskId && !list.data?.some(task => task.id === taskId) &&
           <p role="status">This task is no longer in this plan.</p>}
-        <section aria-labelledby="open-tasks"><h2 id="open-tasks">Open ({open.length})</h2>
-          {open.length ? renderTasks(open) : <p>{resolution ? 'No open resolutions.' : 'No open tasks in this period.'}</p>}
-        </section>
-        {completed.length > 0 && <details open={completed.some(task => task.id === taskId) || undefined}>
+        {overdueView ? <section aria-labelledby="overdue-tasks"><h2 id="overdue-tasks">Overdue to-dos ({overdue.length})</h2>
+          {overdue.length ? renderTasks(overdue) : <p>No overdue to-dos.</p>}
+        </section> : <>
+          {todo && <section aria-labelledby="due-soon-tasks"><h2 id="due-soon-tasks">Due in the next 48 hours ({dueSoon.length})</h2>
+            {dueSoon.length ? renderTasks(dueSoon) : <p>No to-dos due in the next 48 hours.</p>}
+          </section>}
+          <section aria-labelledby="open-tasks"><h2 id="open-tasks">{todo ? 'Other open to-dos' : 'Open'} ({open.length})</h2>
+            {open.length ? renderTasks(open) : <p>{todo ? 'No other open to-dos.' : resolution ? 'No open resolutions.' : 'No open tasks in this period.'}</p>}
+          </section>
+        </>}
+        {!overdueView && completed.length > 0 && <details open={completed.some(task => task.id === taskId) || undefined}>
           <summary>Completed ({completed.length})</summary>
           {renderTasks(completed)}
         </details>}

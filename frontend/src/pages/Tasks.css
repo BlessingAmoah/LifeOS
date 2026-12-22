@@ -56,6 +56,13 @@
   min-height: 2.75rem;
 }
 
+.task-due-date {
+  display: grid;
+  gap: .25rem;
+  max-width: 13rem;
+  margin-top: .5rem;
+}
+
 .task-date-actions > input,
 .task-quick-add :is(input, textarea) {
   min-width: 0;

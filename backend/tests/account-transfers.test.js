@@ -69,6 +69,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('018_add_financial_enhancements.sql');
   await migrate('020_add_career_enhancements.sql');
   await migrate('070_add_planner_tasks.sql');
+  await migrate('075_add_planner_todos.sql');
   await migrate('024_add_immigration_module.sql');
   await migrate('032_add_financial_accounts.sql');
   await migrate('033_add_insurance_policies.sql');
@@ -120,6 +121,18 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       assert.deepEqual(await getTasks(period, nextPeriod), []);
     }
     assert.equal((await call(planner, 'POST', { period: 'daily', date: '2026-02-30', title: 'Invalid', notes: '' })).status, 400);
+    const todo = { period: 'todo', date: '2026-12-21', title: 'Book appointment', notes: '', due_on: '2026-12-23' };
+    assert.equal((await call(planner, 'POST', { ...todo, due_on: '2026-02-30' })).status, 400);
+    assert.equal((await call(planner, 'POST', { ...todo, period: 'daily' })).status, 400);
+    assert.equal((await call(planner, 'POST', todo)).status, 201);
+    assert.equal((await call(planner, 'POST', { ...todo, title: 'Read book', due_on: null })).status, 201);
+    const todos = await getTasks('todo', '2027-01-01');
+    const appointment = todos.find(task => task.title === todo.title);
+    assert.equal(appointment.due_on, todo.due_on);
+    assert.equal(todos.find(task => task.title === 'Read book').due_on, null);
+    assert.deepEqual(await getTasks('todo', '2027-01-01', other), []);
+    assert.equal((await call(`${planner}/${appointment.id}`, 'PUT', { ...todo, due_on: null })).status, 204);
+    assert.equal((await getTasks('todo', todo.date)).find(task => task.id === appointment.id).due_on, null);
     assert.equal((await call(planner, 'POST', { period: 'resolution', date: '2026-12-31', title: 'Read more', notes: 'Long-term' })).status, 201);
     const [resolution] = await getTasks('resolution', '2027-06-01');
     assert.deepEqual([resolution.title, resolution.notes, resolution.completed_at], ['Read more', 'Long-term', null]);

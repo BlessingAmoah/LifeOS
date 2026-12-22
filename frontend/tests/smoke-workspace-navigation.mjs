@@ -25,6 +25,12 @@ try {
     let overdue = true;
     let applications = [];
     let transactionRows = [];
+    const todos = [
+      { id: 'deadline', title: 'Send a form', notes: '', due_on: '2026-12-22', completed_at: null },
+      { id: 'late', title: 'Return a book', notes: '', due_on: '2026-12-20', completed_at: null },
+      { id: 'later', title: 'Book a trip', notes: '', due_on: '2026-12-23', completed_at: null },
+      { id: 'done', title: 'Completed deadline', notes: '', due_on: '2026-12-21', completed_at: '2026-12-20T12:00:00Z' },
+    ];
     const budgetWrites = [];
     const taskWrites = [];
     const reads = new Set();
@@ -42,7 +48,19 @@ try {
           ...saved, category_key: saved.category.toLowerCase(), period_start: saved.date, actual: null,
         }] : [] });
       }
-      if (path === '/planner-tasks' && request.method() === 'POST') taskWrites.push(request.postDataJSON());
+      if (path === '/planner-tasks' && options.period === 'todo') return route.fulfill({ json: todos });
+      if (path === '/planner-tasks' && request.method() === 'POST') {
+        const draft = request.postDataJSON();
+        taskWrites.push(draft);
+        if (draft.period === 'todo') {
+          todos.push({ ...draft, id: 'new-todo', completed_at: null });
+          return route.fulfill({ status: 201, body: '' });
+        }
+      }
+      if (path === '/planner-tasks/late/completion') {
+        todos.find(task => task.id === 'late').completed_at = new Date().toISOString();
+        return route.fulfill({ status: 204 });
+      }
       const fixtures = {
         '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
         '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [] },
@@ -277,7 +295,22 @@ try {
         }
       }
     }
-    console.log('Workspaces verified: navigation, first-screen actions, and responsive transaction and cash-flow grids.');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(new Date('2026-12-21T00:00:00Z'));
+    await open('tasks');
+    await page.getByRole('link', { name: 'Send a form' }).click();
+    const dueSoon = page.getByRole('region', { name: 'Due in the next 48 hours (1)' });
+    await dueSoon.getByRole('checkbox', { name: 'Complete Send a form' }).waitFor();
+    assert.equal(await dueSoon.getByRole('checkbox').count(), 1);
+    await page.getByRole('region', { name: 'Other open to-dos (1)' }).getByText('Book a trip').waitFor();
+    await page.getByLabel('New task').fill('Buy light bulbs');
+    await page.getByLabel('Due date (optional)').fill('2026-12-21');
+    await page.getByRole('button', { name: 'Add task', exact: true }).click();
+    await page.getByRole('region', { name: 'Due in the next 48 hours (2)' }).getByText('Buy light bulbs').waitFor();
+    await page.getByRole('button', { name: 'Overdue (1)', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Complete Return a book' }).click();
+    await page.getByText('No overdue to-dos.').waitFor();
+    console.log('Workspaces verified: navigation, responsive Finance grids, and to-do deadlines.');
   } finally {
     await browser.close();
   }

@@ -24,6 +24,7 @@ const Layout = () => {
       (params.get('view') === 'transactions' && params.get('panel') === 'import'));
   const view = params.get('view');
   const currentOnly = (page === '/dashboard/health' && view !== 'logs') ||
+    (page === '/dashboard/tasks' && (view === 'todo' || view === 'overdue')) ||
     (page === '/dashboard/habits' && view !== 'list' && view !== 'calendar') ||
     (page === '/dashboard/employment' && (view === 'skills' || view === 'goals'));
   const showHistory = !currentFinanceView && !currentOnly &&
