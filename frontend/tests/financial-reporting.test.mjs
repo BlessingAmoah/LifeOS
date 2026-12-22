@@ -257,8 +257,9 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const renderReminders = () => renderDashboard().match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
   const dashboard = renderDashboard();
   const todayCard = dashboard.match(/<section[^>]*aria-labelledby="dashboard-today-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
-  assert.match(todayCard, /First task.*Second task.*Third task.*1 more open.*Open today/);
-  assert.doesNotMatch(todayCard, /Fourth task|Finished task/);
+  assert.ok(todayCard.includes(`<time dateTime="${today}">`));
+  assert.doesNotMatch(todayCard, /<ul|<a|First task|Finished task/);
+  assert.match(dashboard, /href="\/dashboard\/tasks\?view=daily&amp;date=[\d-]+">Plan tasks<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts">Review receipts<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import">Import statement<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload">Upload paystub<\/a>/);

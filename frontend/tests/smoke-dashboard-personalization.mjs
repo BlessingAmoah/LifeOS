@@ -58,7 +58,9 @@ try {
     ]) {
       const { page, calls } = await setup(timezone, instant);
       await page.goto(`${origin}/dashboard`);
-      await page.getByRole('link', { name: 'Task for 2026-12-31' }).waitFor();
+      const planLink = date => page.getByRole('link', { name: 'Plan tasks', exact: true })
+        .and(page.locator(`a[href="/dashboard/tasks?view=daily&date=${date}"]`));
+      await planLink('2026-12-31').waitFor();
       await page.getByRole('heading', { name: 'Q4 2026' }).waitFor();
       await page.getByText('Last day of the quarter').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
@@ -69,7 +71,8 @@ try {
       assert.equal(await dueDate('Due soon', '2027-01-01').textContent(), 'Tomorrow');
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
       await page.clock.runFor(21000);
-      await page.getByRole('link', { name: 'Task for 2027-01-01' }).waitFor();
+      await planLink('2027-01-01').waitFor();
+      assert.ok(!calls.some(([path]) => path === '/planner-tasks'));
       await page.getByRole('heading', { name: 'Q1 2027' }).waitFor();
       await page.getByText('89 days remaining').waitFor();
       assert.equal(await dueDate('Needs attention', '2026-12-31').textContent(), '1 day overdue');
@@ -81,7 +84,7 @@ try {
 
     const utc = await setup('Asia/Tokyo', '2026-12-31T23:59:40Z');
     await utc.page.goto(`${origin}/dashboard`);
-    await utc.page.getByRole('link', { name: 'Task for 2027-01-01' }).waitFor();
+    await utc.page.getByRole('region', { name: 'Today' }).locator('time[datetime="2027-01-01"]').waitFor();
     await Promise.all([
       utc.page.waitForRequest(request => {
         const { pathname, searchParams } = new URL(request.url());
@@ -89,7 +92,7 @@ try {
       }),
       utc.page.clock.runFor(21000),
     ]);
-    await utc.page.getByRole('link', { name: 'Task for 2027-01-01' }).waitFor();
+    await utc.page.getByRole('region', { name: 'Today' }).locator('time[datetime="2027-01-01"]').waitFor();
     await utc.page.close();
 
     const { page, calls } = await setup('America/Los_Angeles', '2026-10-19T06:59:40Z',

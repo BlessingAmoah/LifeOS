@@ -39,12 +39,6 @@ const Dashboard = () => {
   const gettingStartedToggle = useRef<HTMLElement>(null);
   const today = useLocalCalendarDate();
   const planPath = `/dashboard/tasks?view=daily&date=${today}`;
-  const dailyPlan = useQuery({
-    queryKey: ['planner-tasks', 'daily', today],
-    queryFn: ({ signal }) => api.get<{ id: string; title: string; completed_at: string | null }[]>('/planner-tasks',
-      { signal, params: { period: 'daily', date: today } }).then(response => response.data),
-  });
-  const openToday = dailyPlan.data?.filter(task => !task.completed_at) ?? [];
   // Profile data
   const { data: profile, isLoading: profileLoading, error: profileError } = useQuery({
     queryKey: ['profile'],
@@ -250,15 +244,6 @@ const Dashboard = () => {
           <section className="dashboard-quick-actions" aria-labelledby="dashboard-today-title">
             <h1 id="dashboard-today-title">Today</h1>
             <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time>
-            {dailyPlan.isPending ? <p role="status">Loading today’s plan…</p>
-              : dailyPlan.isError ? <ErrorMessage message="Could not load today’s plan." onRetry={() => void dailyPlan.refetch()} />
-              : openToday.length ? <>
-                <ul>{openToday.slice(0, 3).map(task => <li key={task.id}>
-                  <Link to={`${planPath}&task=${task.id}`}>{task.title}</Link>
-                </li>)}</ul>
-                {openToday.length > 3 && <p>{openToday.length - 3} more open</p>}
-              </> : <p>No open tasks today.</p>}
-            <Link to={planPath}>Open today’s plan</Link>
           </section>
           {profile && <>
           {deadlines.isError && <p className="dashboard-reminder-notice">Manual deadlines could not be refreshed.
