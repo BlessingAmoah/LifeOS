@@ -125,7 +125,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
     </div>
     {mailboxes.some(mailbox => mailbox.backfilling && !mailbox.paused) && <p role="status">Checking older Gmail receipts in the background. New drafts appear here automatically.</p>}
     {needsHistoryAccess && !managing && <p>Some Gmail accounts need to be reconnected in Manage Gmail before older emails can be checked.</p>}
-    {managing && <>
+    {managing && mailboxes.length > 0 && <>
       <ul className="finance-sources">{mailboxes.map(mailbox => (
       <li key={mailbox.id} className="finance-source-row">
         <div><strong>{mailbox.mailbox}</strong>
@@ -177,7 +177,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
     {operation.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(operation.error)} /></div>}
     {confirm && <div className="finance-actions">
       <p>{confirm.action === 'connect'
-        ? 'LifeOS looks for likely receipts and payment notices across your Gmail history, including inbox and archives. It skips Spam and Trash, saves drafts for review, and never posts transactions.'
+        ? 'Google grants read-only access to your mailbox, not just receipts. LifeOS looks for likely receipts and payment notices across your Gmail history, including inbox and archives. It skips Spam and Trash, saves drafts for review, and never posts transactions.'
         : confirm.action === 'disconnect' ? `Disconnect ${confirm.mailbox.mailbox}? Existing drafts will stay.` : 'Delete all Gmail drafts? Manual drafts and transactions will stay.'}</p>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => operation.mutate(confirm)}>Confirm</button>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => setConfirm(null)}>Cancel</button>

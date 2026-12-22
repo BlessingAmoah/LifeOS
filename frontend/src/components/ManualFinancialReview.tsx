@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { budgetCategories } from '../data/budgetCategories';
 import type { SpendingGroup } from '../hooks/useBudgetCategoryGroup';
@@ -36,6 +36,36 @@ const categoryKey = (entry: ManualEntry) => `${entry.type}:${entry.category.trim
 const makeDraft = (report: Report): Draft => ({
   ...report, entries: report.entries.map(entry => ({ ...entry, id: crypto.randomUUID() })),
 });
+function sourceDates(date: string, period: string) {
+  const cursor = new Date(date);
+  const month = cursor.getUTCMonth();
+  const dates: string[] = [];
+  if (period === 'monthly') cursor.setUTCDate(1 + (8 - cursor.getUTCDay()) % 7);
+  const year = cursor.getUTCFullYear();
+  while (cursor.getUTCFullYear() === year && cursor.getUTCMonth() < month + (period === 'monthly' ? 1 : period === 'quarterly' ? 3 : 12)) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    if (period === 'monthly') cursor.setUTCDate(cursor.getUTCDate() + 7);
+    else cursor.setUTCMonth(cursor.getUTCMonth() + (period === 'quarterly' ? 1 : 3));
+  }
+  return dates;
+}
+
+type Field = 'category' | 'amount';
+function validate(entries: Draft['entries']) {
+  const issues: { row: Draft['entries'][number]; field: Field; message: string; index: number }[] = [];
+  const counts = new Map<string, number>();
+  for (const row of entries) counts.set(categoryKey(row), (counts.get(categoryKey(row)) ?? 0) + 1);
+  entries.forEach((row, index) => {
+    const category = row.category.trim();
+    if (!category || category.length > 100 || category.toLowerCase() === 'uncategorized')
+      issues.push({ row, index, field: 'category', message: 'Enter a specific category (1–100 characters).' });
+    else if (counts.get(categoryKey(row))! > 1)
+      issues.push({ row, index, field: 'category', message: `Duplicate “${category}”. Combine or rename this ${row.type} category.` });
+    if (!validAmount.test(row.amount))
+      issues.push({ row, index, field: 'amount', message: 'Use up to 16 digits and two decimal places, e.g. 12.50.' });
+  });
+  return issues;
+}
 
 export default function ManualFinancialReview({ selection }: {
   selection: { period: string; date: string; currency: string };
@@ -47,8 +77,23 @@ export default function ManualFinancialReview({ selection }: {
     queryFn: async ({ signal }) => (await api.get<SavedReport | null>('/budgets/review/manual', { params: selection, signal })).data,
   });
   const [draft, setDraft] = useState<Draft | null>(null);
+  const dirty = draft !== null;
   const [sectionKey, setSectionKey] = useState<ReviewSection>('income');
-  const [validation, setValidation] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [coverage, setCoverage] = useState<{ dates: string[]; conflicts: string[] } | null>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const adjust = () => toolbar.current?.style.setProperty('--review-offset', `${viewport.offsetTop}px`);
+    adjust();
+    viewport.addEventListener('scroll', adjust);
+    viewport.addEventListener('resize', adjust);
+    return () => {
+      viewport.removeEventListener('scroll', adjust);
+      viewport.removeEventListener('resize', adjust);
+    };
+  }, [dirty]);
   const section = sections.find(item => item.key === sectionKey) ?? sections[0];
   const categoryId = useId();
   const save = useMutation({
@@ -72,125 +117,172 @@ export default function ManualFinancialReview({ selection }: {
       return {
         draft: { entries: [...(target?.entries ?? []), ...added.entries], notes: target?.notes ?? '' },
         dates: data.source_dates,
-        conflict: additions.some(entry => entry.group_conflict),
+        conflicts: added.entries.filter((_, index) => additions[index].group_conflict).map(row => row.id),
       };
     },
     onSuccess: (result, target) => {
       setDraft(result.draft);
+      setCoverage(previous => ({ dates: result.dates, conflicts: [...(previous?.conflicts ?? []), ...result.conflicts] }));
       if (!target && result.draft.entries.length) setSectionKey(entrySection(result.draft.entries[0]));
     },
   });
   const busy = save.isPending || rollup.isPending;
-  const dirty = draft !== null;
-  useDraftNavigationWarning(dirty ? 'Discard this unsaved financial review?' : null, () => { setDraft(null); setValidation(''); });
+  const resetDraft = () => {
+    setDraft(null);
+    setSubmitted(false);
+    setCoverage(null);
+    rollup.reset();
+    save.reset();
+  };
+  useDraftNavigationWarning(dirty ? 'Discard this unsaved financial review?' : null, resetDraft);
   if (saved.isLoading) return <LoadingSpinner message="Loading manual financial review..." />;
-  if (saved.error && !saved.data) return <ErrorMessage message={financeErrorMessage(saved.error)} onRetry={() => void saved.refetch()} />;
+  if (saved.error && !saved.data && !draft) return <ErrorMessage message={financeErrorMessage(saved.error)} onRetry={() => void saved.refetch()} />;
   const report = draft ?? saved.data;
-  const categoryKeys = draft?.entries.filter(entry => entry.category.trim()).map(categoryKey) ?? [];
-  const duplicate = new Set(categoryKeys).size !== categoryKeys.length;
+  const issues = validate(draft?.entries ?? []);
+  const visible = issues.filter(issue => submitted || issue.row[issue.field] !== '');
+  const missing = coverage ? sourceDates(selection.date, period).filter(date => !coverage.dates.includes(date)) : [];
+  const conflicts = draft?.entries.filter(row => coverage?.conflicts.includes(row.id) && entrySection(row) === 'other') ?? [];
   const { currency } = selection;
   const totals = (matches: (row: ManualEntry) => boolean) => (report?.entries ?? [])
     .filter(row => matches(row) && validAmount.test(row.amount))
     .reduce((total, row) => total + financeCents(row.amount), 0n);
   const income = totals(row => row.type === 'income');
-  const savings = totals(row => row.group === 'savings');
+  const savings = totals(row => entrySection(row) === 'savings');
   const spending = totals(row => row.type === 'expense' && row.group !== 'savings');
   const money = (value: bigint) => financeMoneyFromCents(currency, value);
   const change = (id: string, patch: Partial<ManualEntry>) => {
-    setValidation('');
     setDraft(previous => previous && ({
       ...previous, entries: previous.entries.map(row => row.id === id ? { ...row, ...patch } : row),
     }));
   };
-  const saveDraft = (value: Draft) => {
-    const invalid = value.entries.find(row => !row.category.trim() || row.category.trim().length > 100
-      || row.category.trim().toLowerCase() === 'uncategorized' || !validAmount.test(row.amount));
-    if (invalid) {
-      setSectionKey(entrySection(invalid));
-      setValidation('Enter a specific category and a valid amount (up to two decimal places) for every entry.');
+  const focusRow = (row: Draft['entries'][number], field: Field) => {
+    setSectionKey(entrySection(row));
+    requestAnimationFrame(() => {
+      const input = document.getElementById(`${row.id}-${field}`);
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: 'center' });
+    });
+  };
+  const saveDraft = () => {
+    if (!draft || busy) return;
+    setSubmitted(true);
+    if (issues.length) {
+      focusRow(issues[0].row, issues[0].field);
       return;
     }
-    setValidation('');
-    save.mutate({ notes: value.notes, entries: value.entries.map(({ id: _id, ...entry }) => entry) });
+    save.mutate({ notes: draft.notes, entries: draft.entries.map(({ id: _id, ...entry }) => ({ ...entry, category: entry.category.trim() })) });
   };
-  return <section aria-label="Manual financial review">
-    <p>Enter your own categories and amounts. This review does not pull from or change transactions or budgets.</p>
-    {source && <p>Use saved {source} reviews in this currency to build a draft. Review and save it when ready.
-      {period === 'monthly' && ' A week belongs to the month containing its Monday.'}</p>}
-    <nav className="daily-actions" aria-label="Review sections">
-      {sections.map(item => <button key={item.key} type="button" className="btn-secondary"
-        aria-pressed={section.key === item.key} onClick={() => setSectionKey(item.key)}>{item.label}</button>)}
-    </nav>
-    <h3>{section.label}</h3>
-    {!report ? <div className="daily-actions">
-      <button type="button" className="btn-primary" disabled={busy} onClick={() => { rollup.reset(); setDraft({ entries: [], notes: '' }); }}>Start blank report</button>
+  const cash = income - spending - savings;
+  const full = draft?.entries.length === reportLimit;
+  const fieldProps = (id: string, field: Field) => {
+    const invalid = visible.some(issue => issue.row.id === id && issue.field === field);
+    return { id: `${id}-${field}`, 'aria-invalid': invalid, 'aria-describedby': invalid ? `${id}-${field}-error` : undefined };
+  };
+  return <section aria-label="Manual financial review" onKeyDown={event => {
+    if (draft && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (!event.repeat) saveDraft();
+    }
+  }}>
+    {saved.error && <ErrorMessage message="Could not refresh this review. The displayed data may be out of date." onRetry={() => void saved.refetch()} />}
+    {!report ? <div className="review-actions">
+      <button type="button" className="btn-primary" disabled={busy} onClick={() => { resetDraft(); setSectionKey('income'); setDraft({ entries: [], notes: '' }); }}>Start blank report</button>
       {source && <button type="button" className="btn-secondary" disabled={busy} onClick={() => rollup.mutate(null)}>
-        {rollup.isPending ? 'Loading saved reviews…' : `Build from saved ${source} reviews`}</button>}
+        {rollup.isPending ? 'Loading saved reviews…' : 'Build from saved reviews'}</button>}
     </div> : <>
-      {!duplicate && <dl className="finance-metrics" aria-label="Manual report totals">
+      {draft ? <div className="review-actions review-toolbar" ref={toolbar}>
+        <span role="status">{save.isPending ? 'Saving…' : save.error ? 'Save failed · Draft kept' : 'Unsaved draft'}</span>
+        <button type="button" className="btn-primary" disabled={busy} aria-keyshortcuts="Control+s Meta+s" onClick={saveDraft}>Save review</button>
+      </div> : <button type="button" className="btn-primary" onClick={() => { resetDraft(); setDraft(makeDraft(report)); }}>Edit saved review</button>}
+      {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
+      {save.isSuccess && !draft && <p role="status">Financial review saved.</p>}
+      {coverage && draft && <div role="status">
+        <p>Included {coverage.dates.length} saved {source} {coverage.dates.length === 1 ? 'review' : 'reviews'}.
+          {!!missing.length && ` Missing ${source} periods starting: ${missing.join(', ')}.`}</p>
+        {!!conflicts.length && <p>Group conflicts in Other: {conflicts.map(row => row.category).join(', ')}. Use Move entry to reassign.</p>}
+      </div>}
+      {!!visible.length && <div role="alert">
+        {visible.map(({ row, field, index, message }) => <button type="button" key={`${row.id}-${field}`}
+          className="review-error" onClick={() => focusRow(row, field)}>
+          {sections.find(item => item.key === entrySection(row))?.label} · Entry {index + 1} · {field}:
+          <span id={`${row.id}-${field}-error`}> {message}</span>
+        </button>)}
+      </div>}
+      {issues.length ? <p>Complete or correct entries to see totals.</p> : <dl className="review-equation" aria-label="Manual report totals">
         <div><dt>Income</dt><dd>{money(income)}</dd></div>
-        <div><dt>Spending</dt><dd>{money(spending)}</dd></div>
-        <div><dt>Savings &amp; investments</dt><dd>{money(savings)}</dd></div>
-        <div><dt>Cash left after allocations</dt><dd>{money(income - spending - savings)}</dd></div>
-        {!['income', 'savings'].includes(section.key) && <div><dt>{section.label}</dt>
-          <dd>{money(totals(row => entrySection(row) === section.key))}</dd></div>}
+        <div><dt>− Spending</dt><dd>{money(spending)}</dd></div>
+        <div><dt>− Savings &amp; Investments</dt><dd>{money(savings)}</dd></div>
+        <div><dt>= Cash left</dt><dd>{money(cash)}{cash < 0n && ' (shortfall)'}</dd></div>
       </dl>}
-      {draft ? <form noValidate onSubmit={event => {
-        event.preventDefault();
-        if (!busy && !duplicate) saveDraft(draft);
-      }}>
-        {rollup.data && <div role="status">
-          <p>Included {rollup.data.dates.length} saved {source} {rollup.data.dates.length === 1 ? 'review' : 'reviews'}.
-            Periods without a saved review were not counted.</p>
-          <details><summary>Included period start dates</summary><p>{rollup.data.dates.join(', ')}</p></details>
-          {rollup.data.conflict && <p>Categories with different groups across reviews were added under Other. Move them to the correct section if needed.</p>}
-        </div>}
+      <nav className="review-cards" aria-label="Review sections">
+        {sections.map(item => {
+          const matches = (row: ManualEntry) => entrySection(row) === item.key;
+          const count = report.entries.filter(matches).length;
+          const invalid = issues.some(issue => matches(issue.row));
+          return <button key={item.key} type="button" aria-pressed={section.key === item.key}
+            onClick={() => setSectionKey(item.key)}>
+            <span>{item.label}</span>
+            <strong>{!count ? '—' : invalid ? 'Check entries' : money(totals(matches))}</strong>
+            <small>{count} {count === 1 ? 'entry' : 'entries'}</small>
+          </button>;
+        })}
+      </nav>
+      <div className="review-actions">
+        <h3>{section.label}</h3>
+        {draft && <button type="button" className="btn-secondary" disabled={busy || full} onClick={() => {
+          const row = { id: crypto.randomUUID(), ...sectionFields(section.key), category: '', amount: '' };
+          setDraft({ ...draft, entries: [...draft.entries, row] });
+          focusRow(row, 'category');
+        }}>Add entry</button>}
+      </div>
+      {!report.entries.some(row => entrySection(row) === section.key) && <p>No entries in this section.</p>}
+      {draft ? <>
         <datalist id={categoryId}>{section.categories.map(category =>
           <option key={category} value={category} />)}</datalist>
-        {draft.entries.map((row, i) => entrySection(row) === section.key && <fieldset className="budget-planner-controls" key={row.id} disabled={busy}>
+        {draft.entries.map((row, i) => entrySection(row) === section.key && <fieldset key={row.id} disabled={busy}>
           <legend>Entry {i + 1}</legend>
+          <label>Category <input {...fieldProps(row.id, 'category')} required maxLength={100} list={categoryId} value={row.category}
+            onChange={event => change(row.id, { category: event.target.value })} /></label>
+          <label>Amount ({currency}) <input {...fieldProps(row.id, 'amount')} required inputMode="decimal" pattern={amountPattern} value={row.amount}
+            onChange={event => change(row.id, { amount: event.target.value })} /></label>
+          <details><summary>Move entry</summary>
           <label>Review section <select value={section.key} onChange={event => {
             const next = sections.find(item => item.key === event.target.value);
-            if (next) { change(row.id, sectionFields(next.key)); setSectionKey(next.key); }
+            if (next) {
+              const fields = sectionFields(next.key);
+              change(row.id, fields);
+              focusRow({ ...row, ...fields }, 'category');
+            }
           }}>
             {sections.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </select></label>
-          <label>Category <input required maxLength={100} pattern={'.*\\S.*'} list={categoryId} value={row.category}
-            onChange={event => change(row.id, { category: event.target.value })} /></label>
-          <label>Amount ({currency}) <input required inputMode="decimal" pattern={amountPattern} value={row.amount}
-            onChange={event => change(row.id, { amount: event.target.value })} /></label>
-          <button type="button" className="btn-secondary" onClick={() => { setValidation(''); setDraft(previous => previous && ({
-            ...previous, entries: previous.entries.filter(item => item.id !== row.id),
-          })); }}>Remove entry {i + 1}</button>
+          </select></label></details>
+          <button type="button" className="btn-secondary" onClick={() => setDraft({
+            ...draft, entries: draft.entries.filter(item => item.id !== row.id),
+          })}>Remove entry {i + 1}</button>
         </fieldset>)}
-        <div className="form-group">
+        <details key="draft-notes"><summary>{draft.notes ? 'Notes added' : 'Add notes'}</summary>
           <label htmlFor={`${categoryId}-notes`}>Review notes</label>
-          <textarea id={`${categoryId}-notes`} maxLength={5000} rows={5} disabled={busy}
+          <textarea id={`${categoryId}-notes`} maxLength={5000} rows={3} disabled={busy}
             value={draft.notes} onChange={event => setDraft({ ...draft, notes: event.target.value })} />
-        </div>
-        {draft.entries.length === reportLimit && <p>This review has reached its 200-entry limit.</p>}
-        {duplicate && <p role="alert">Use each category only once per income or expense section. Combine duplicate amounts before saving.</p>}
-        {validation && <p role="alert">{validation}</p>}
-        <div className="daily-actions">
-          <button type="button" className="btn-secondary" disabled={busy || draft.entries.length >= reportLimit}
-            onClick={() => setDraft(previous => previous && ({ ...previous, entries: [...previous.entries,
-              { id: crypto.randomUUID(), ...sectionFields(section.key), category: '', amount: '' }] }))}>Add entry</button>
-          {source && <button type="button" className="btn-secondary" disabled={busy || draft.entries.length >= reportLimit}
+        </details>
+        {full && <p>This review has reached its 200-entry limit.</p>}
+        {source && <button type="button" className="btn-secondary" disabled={busy || full}
             onClick={() => rollup.mutate(draft)}>{rollup.isPending ? 'Loading saved reviews…' : 'Add missing categories from saved reviews'}</button>}
-          <button type="submit" className="btn-primary" disabled={busy || duplicate}>{save.isPending ? 'Saving…' : 'Save review'}</button>
-        </div>
-        {source && <p>Adding missing categories keeps your existing amounts, groups, and notes unchanged.</p>}
-      </form> : <>
-        {report.entries.some(entry => entrySection(entry) === section.key) ? <ul className="dashboard-card-list" role="list">
+      </> : <>
+        {report.entries.some(entry => entrySection(entry) === section.key) && <ul className="dashboard-card-list" role="list">
           {report.entries.map((entry, index) => entrySection(entry) === section.key && <li key={index}><strong>{entry.category}</strong>
             <span className="dashboard-card-value">{money(financeCents(entry.amount))}</span></li>)}
-        </ul> : <p>No entries in this section.</p>}
-        {!!report.notes && <p className="financial-review-notes">{report.notes}</p>}
-        <button type="button" className="btn-primary" onClick={() => { save.reset(); rollup.reset(); setDraft(makeDraft(report)); }}>Edit saved review</button>
+        </ul>}
+        {!!report.notes && <details key="saved-notes"><summary>Notes added</summary><p className="financial-review-notes">{report.notes}</p></details>}
       </>}
     </>}
     {rollup.error && <ErrorMessage message={financeErrorMessage(rollup.error)} />}
-    {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
-    {save.isSuccess && !draft && <p role="status">Financial review saved.</p>}
+    <details><summary>How periods combine</summary>
+      <p>Only saved reviews in {currency} count. Weeks combine into months, months into quarters and quarters into years.
+        A week belongs to the month containing its Monday. For example, the week starting Monday, Nov 30, 2026 counts toward November, not December.</p>
+      {source && <p>Expected {source} starts: {sourceDates(selection.date, period).join(', ')}.
+        Adding missing categories keeps your amounts, sections and notes.</p>}
+      {draft && coverage && <p>Included starts: {coverage.dates.join(', ')}.</p>}
+    </details>
   </section>;
 }

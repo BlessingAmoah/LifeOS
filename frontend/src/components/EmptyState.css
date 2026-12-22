@@ -5,7 +5,7 @@
   justify-content: center;
   padding: 3rem 2rem;
   text-align: center;
-  color: #666;
+  color: var(--text-light);
   min-height: 300px;
 }
 
@@ -18,13 +18,13 @@
 .empty-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--text);
   margin: 0 0 0.5rem 0;
 }
 
 .empty-message {
   font-size: 0.95rem;
-  color: #6b7280;
+  color: var(--text-light);
   margin: 0 0 1.5rem 0;
   max-width: 400px;
   line-height: 1.5;

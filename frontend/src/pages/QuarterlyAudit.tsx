@@ -91,6 +91,7 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [drafts, setDrafts] = useState<Partial<Record<Pillar, FormFields>>>({});
+  const [sections, setSections] = useState<Partial<Record<Pillar, 'Reflect' | 'Plan'>>>({});
   const [notice, setNotice] = useState('');
   const path = (pillar: Pillar) => `/stewardship/quarterly-audit/${pillar}/${quarter}/${year}`;
   const key = (pillar: Pillar) => ['quarterly-audit', pillar, quarter, year] as const;
@@ -111,6 +112,7 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
   const completed = audits.filter(query => query.data?.completed_at).length;
   const dirty = drafts[pillar.value] !== undefined;
   const fields = drafts[pillar.value] ?? formFromAudit(audit);
+  const section = sections[pillar.value] ?? (actionFields.some(([, key]) => audit?.[key]?.length) ? 'Plan' : 'Reflect');
   const hasDrafts = pillars.some(({ value }) => drafts[value] !== undefined);
   useDraftNavigationWarning(hasDrafts ? 'Discard unsaved quarterly review changes?' : null, () => setDrafts({}), 'pillar');
 
@@ -156,6 +158,7 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
     save.mutate({ value: pillar.value, form: fields, intent });
   };
   const update = (field: keyof FormFields, value: string) => {
+    setNotice('');
     const updated = { ...fields, [field]: value };
     const original = formFromAudit(audit);
     const changed = (Object.keys(original) as (keyof FormFields)[]).some(key => updated[key] !== original[key]);
@@ -180,7 +183,7 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
           Back to {requested >= 0 ? pillar.label : 'Dashboard'}
         </Link>
         <h1>Quarterly Audit</h1>
-        <p>{formatQuarter(quarter, year)} · {readOnly ? 'Saved audit, read-only.' : 'Compare what you planned with what happened, then choose what to do next.'}</p>
+        <p>{formatQuarter(quarter, year)}{readOnly && ' · Saved audit, read-only.'}</p>
         <div className="audit-progress">
           <progress aria-label="Pillars completed" value={completed} max={pillars.length} />
           <span>{completed} of {pillars.length} pillars completed</span>
@@ -197,6 +200,17 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
       </details>
 
       <div className="audit-workspace">
+        <label className="audit-picker">Current pillar
+          <select value={pillar.value} disabled={save.isPending} onChange={event => {
+            save.reset();
+            setNotice('');
+            selectPillar(event.target.value as Pillar);
+          }}>
+            {pillars.map((item, i) => <option key={item.value} value={item.value}>
+              {item.label} · {status(item.value, i)}
+            </option>)}
+          </select>
+        </label>
         <nav className="audit-pillars" aria-label="Audit pillars">
           {pillars.map((item, position) => (
             <button type="button" key={item.value} aria-current={position === index ? 'step' : undefined}
@@ -210,7 +224,15 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
           {audits[index].isError ? <p>This pillar’s review isn’t available. Retry above before editing it.</p> : (
             <>
               <p>{status(pillar.value, index)}</p>
-              <fieldset disabled={save.isPending} key={pillar.value}>
+              <div className="audit-actions">
+                {(['Reflect', 'Plan'] as const).map(name => (
+                  <button key={name} type="button" className={section === name ? 'btn-primary' : 'btn-secondary'}
+                    aria-pressed={section === name} onClick={() => setSections({ ...sections, [pillar.value]: name })}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <fieldset hidden={section !== 'Reflect'} disabled={save.isPending} key={pillar.value}>
                 <legend>1. Reflect</legend>
                 <div className="audit-fields">{reflectionFields.map(([field, , label, prompt]) => (
                   <label key={field}>{label}
@@ -218,7 +240,7 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
                   </label>
                 ))}</div>
               </fieldset>
-              <fieldset disabled={save.isPending}>
+              <fieldset hidden={section !== 'Plan'} disabled={save.isPending}>
                 <legend>2. Plan your next steps</legend>
                 {!readOnly && <p>Write one action per line. Leave any list blank if it doesn’t apply.</p>}
                 <div className="audit-fields">{actionFields.map(([field, , label, prompt]) => (
@@ -227,17 +249,19 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
                   </label>
                 ))}</div>
               </fieldset>
-              {save.isError && save.variables?.value === pillar.value && <ErrorMessage message={save.error.message} />}
-              {!readOnly && <div className="audit-actions">
-                <button type="button" className="btn-secondary" disabled={!dirty || save.isPending} onClick={() => submit('save')}>Save progress</button>
+              {!readOnly && <div className="audit-save">
+                {save.isError && save.variables?.value === pillar.value && <ErrorMessage message={save.error.message} />}
+                <button type="button" className="btn-primary" disabled={!dirty || save.isPending} onClick={() => submit('save')}>Save progress</button>
+                <p role="status">{save.isPending ? 'Saving…' : notice}</p>
+              </div>}
+              {!readOnly && section === 'Plan' && <div className="audit-actions">
                 {dirty && !audit?.completed_at && <button type="button" className="btn-secondary" disabled={save.isPending}
                   onClick={() => submit('continue')}>Save and continue</button>}
-                {!audit?.completed_at && <button type="button" className="btn-primary" disabled={save.isPending}
+                {!audit?.completed_at && <button type="button" className="btn-secondary" disabled={save.isPending}
                   onClick={() => submit('complete')}>Mark pillar complete</button>}
               </div>}
             </>
           )}
-          <p role="status">{save.isPending ? 'Saving…' : notice}</p>
           {completed === pillars.length && <Link to="/dashboard">Back to dashboard</Link>}
         </section>
       </div>

@@ -23,7 +23,7 @@
 .insurance-policies .insurance-card {
   padding: 1.25rem;
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   overflow-wrap: anywhere;
   margin-bottom: 1rem;
@@ -62,7 +62,7 @@
 }
 
 .insurance-policies .insurance-details dt {
-  color: #4b5563;
+  color: var(--text-light);
   font-weight: 600;
 }
 
@@ -71,8 +71,8 @@
 }
 
 .insurance-policies .insurance-renewal {
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--caution-bg);
+  color: var(--caution);
   padding: 0.75rem;
   border-radius: 4px;
 }

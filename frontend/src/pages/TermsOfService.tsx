@@ -11,7 +11,7 @@ const TermsOfService = () => {
           ← Back
         </button>
         <h1>Terms of Service</h1>
-        <p className="last-updated">Last Updated: {new Date().toLocaleDateString()}</p>
+        <p className="last-updated">Last Updated: <time dateTime="2026-12-22">December 22, 2026</time></p>
 
         <section>
           <h2>1. Acceptance of Terms</h2>

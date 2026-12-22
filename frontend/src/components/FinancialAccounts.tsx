@@ -245,7 +245,9 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         {!isFirstAccount && <button ref={addAccountRef} type="button" className="btn-primary" disabled={save.isPending} onClick={() => openForm(null)}>Add Account</button>}
         <label><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} /> Include archived accounts</label>
       </div>
-      <p>Recorded balances feed Live Net Worth. Transactions don’t change these balances; record a new observation when your bank balance changes.</p>
+      <p>Recorded balance · Not updated by transactions
+        <ShortHelp term="recorded balance">Live Net Worth uses the latest dated balance. If you record $100 and then $120 for the same date, only $120 counts.</ShortHelp>
+      </p>
       {!selectedId && <p role="status">{notice}</p>}
       {showForm && (
         <form className="financial-form" onSubmit={submit}>
@@ -450,3 +452,4 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     </section>
   );
 }
+import ShortHelp from './ShortHelp';

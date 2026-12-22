@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { build, preview } from 'vite';
+
+const outDir = `.vite-usability-${process.pid}`;
+let server, browser;
+try {
+  await build({ build: { outDir }, logLevel: 'error' });
+  server = await preview({ build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
+  browser = await chromium.launch();
+  for (const width of [320, 390, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 768 });
+    page.setDefaultTimeout(5000);
+    await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
+      state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
+        lastActivityAt: Date.now() }, version: 0,
+    })));
+    let attempts = 0;
+    const posts = [];
+    const file = { id: 'remote', file_name: 'Outside PDF', created_at: '2026-12-01', document_type: 'file' };
+    await page.route('**/api/**', route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/profiles' && req.method() === 'PUT' && !attempts++) return route.fulfill({ status: 503, json: {} });
+      if (path.startsWith('/stewardship/quarterly-audit/')) {
+        if (req.method() === 'POST') {
+          posts.push(req.postDataJSON());
+          return route.fulfill({ json: { vision: 'Hope', start_items: ['Walk'] } });
+        }
+        return route.fulfill({ json: null });
+      }
+      const fixtures = {
+        '/profiles': { fullName: attempts > 1 ? 'Edited' : 'Original', email: 'test@example.test' },
+        '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
+        '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'records', name: 'Records' }] : [],
+        '/documents': [{ id: 'note', file_name: 'Local note', document_type: 'text', content: 'Saved text', created_at: file.created_at }],
+        '/search': { results: { documents: [{ id: file.id, name: file.file_name, created_at: file.created_at }] } },
+        '/documents/remote': file,
+        '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
+      };
+      return route.fulfill({ json: fixtures[path] ?? [] });
+    });
+    const open = path => page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dashboard/${path}`);
+    const button = name => page.getByRole('button', { name, exact: true });
+    const fits = async locator => {
+      const box = await locator.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= 845, `${width}: ${locator} ${JSON.stringify(box)}`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    };
+    await open('profile');
+    const name = page.getByLabel('Full Name', { exact: true });
+    await name.waitFor();
+    assert.equal(await button('Save Changes').count(), 0);
+    await name.fill('Edited');
+    await page.getByText('Changed: Full name').waitFor();
+    await fits(button('Save Changes'));
+    await button('Save Changes').click();
+    await page.getByText(/Could not save your profile/).waitFor();
+    assert.equal(await name.inputValue(), 'Edited');
+    await button('Save Changes').click();
+    await page.getByText('Profile updated.').waitFor();
+
+    await open('quarterly-audit?pillar=identity');
+    await button('Reflect').waitFor();
+    await fits(button('Save progress'));
+    await page.getByLabel('Vision', { exact: true }).fill('Hope');
+    if (width < 768) await button('Plan').tap();
+    else await button('Plan').click();
+    const start = page.getByRole('textbox', { name: 'Start', exact: true });
+    await start.fill('Walk');
+    if (width < 768) {
+      const picker = page.getByRole('combobox', { name: 'Current pillar' });
+      await picker.selectOption('employment');
+      await picker.selectOption('identity');
+      assert.equal(await start.inputValue(), 'Walk');
+    }
+    await button('Save progress').click();
+    await page.getByText('Progress saved.').waitFor();
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].vision, 'Hope');
+    assert.deepEqual(posts[0].startItems, ['Walk']);
+
+    await open('documents');
+    await button('Records').click();
+    await button('Local note').click();
+    await page.getByText('Saved text').waitFor();
+    await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
+    await page.locator('.document-card:focus').waitFor();
+    const search = page.getByLabel('Search documents', { exact: true });
+    await search.fill('Outside');
+    await page.getByLabel('Search scope').selectOption('all');
+    const tile = button('Outside PDF');
+    await tile.press('Enter');
+    await page.getByRole('link', { name: /Open preview/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.document-card:focus[aria-current=true]').waitFor();
+    assert.equal(await search.inputValue(), 'Outside');
+    assert.equal(await button('Records').getAttribute('aria-current'), 'location');
+    await fits(tile);
+    await tile.click();
+    await page.getByRole('heading', { name: 'Outside PDF' }).waitFor();
+    await page.goBack();
+    await page.locator('.document-card:focus').waitFor();
+    await page.close();
+    console.log(`Passed at ${width}px`);
+  }
+} finally {
+  await browser?.close();
+  server?.httpServer.close();
+  await rm(outDir, { recursive: true, force: true });
+}

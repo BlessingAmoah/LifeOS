@@ -76,10 +76,9 @@ const Dashboard = () => {
   const deadlines = useQuery({
     queryKey: ['deadlines-reminders', 'incomplete'],
     queryFn: ({ signal }) => api.get<DashboardDeadline[]>('/deadlines-reminders?completed=false', { signal }).then(res => res.data),
-    enabled: !!profile,
   });
   const payments = usePaymentReminders(!!profile);
-  const appointments = useImmigrationAppointments(!!profile);
+  const appointments = useImmigrationAppointments(true);
 
   // Evidence of Grace (recent)
   const historyYear = useHistoryYear()?.year ?? null;
@@ -209,7 +208,7 @@ const Dashboard = () => {
       name: 'Immigration',
       icon: '🛂',
       path: priorityDeadline ? immigrationDeadlinePath(priorityDeadline.id) : '/dashboard/immigration',
-      color: '#e74c3c',
+      color: 'var(--negative)',
       currentFocus: priorityDeadline?.title ?? (deadlines.isError ? 'Manual deadlines unavailable' :
         deadlines.isPending ? 'Loading manual deadlines…' : 'No open manual deadlines'),
       status: deadlines.isError ? 'unavailable' : deadlines.isPending ? 'loading'
@@ -313,12 +312,15 @@ const Dashboard = () => {
             <h2 id="dashboard-actions-title">Quick actions</h2>
             <div>
               <Link to={planPath}>Plan tasks</Link>
-              <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
-              <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
-              <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
               <Link to="/dashboard/habits">View habits</Link>
               <Link to={gracePath}>Grace log</Link>
               <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
+              <details>
+                <summary>More · Finance</summary>
+                <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
+                <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
+                <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
+              </details>
             </div>
           </nav>
           <section className="dashboard-quick-actions dashboard-quarter" aria-labelledby="dashboard-quarter-title">
@@ -369,7 +371,7 @@ const Dashboard = () => {
               <div key={evidence.id} className="evidence-item">
                 <span className="evidence-pillar">{evidence.pillar}</span>
                 <strong>{evidence.title}</strong>
-                <p>{evidence.description}</p>
+                <details><summary>Read entry</summary><p>{evidence.description}</p></details>
               </div>
             ))}
           </div>

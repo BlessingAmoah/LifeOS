@@ -12,7 +12,7 @@
 }
 
 .analytics-card {
-  background: white;
+  background: var(--surface);
   border: 1px solid #e0e0e0;
   border-radius: 12px;
   padding: 1.5rem;
@@ -22,7 +22,7 @@
 .analytics-card h2 {
   margin: 0 0 1rem 0;
   font-size: 1.25rem;
-  color: #333;
+  color: var(--text);
 }
 
 .stat-row {
@@ -38,11 +38,11 @@
 }
 
 .stat-row span {
-  color: #666;
+  color: var(--text-light);
   font-size: 0.95rem;
 }
 
 .stat-row strong {
-  color: #333;
+  color: var(--text);
   font-size: 1.1rem;
 }

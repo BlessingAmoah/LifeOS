@@ -10,7 +10,7 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   padding: 0.75rem;
-  background: #f8f9fa;
+  background: var(--background);
   border-bottom: 1px solid var(--border);
   align-items: center;
 }
@@ -25,7 +25,7 @@
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: white;
+  background: var(--surface);
   cursor: pointer;
   font-size: 0.875rem;
   transition: all 0.2s;
@@ -36,19 +36,19 @@
 }
 
 .toolbar-btn:hover {
-  background: #e9ecef;
+  background: var(--border);
   border-color: #667eea;
 }
 
 .toolbar-btn:active {
-  background: #dee2e6;
+  background: var(--border);
 }
 
 .toolbar-select {
   padding: 0.5rem;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: white;
+  background: var(--surface);
   cursor: pointer;
   font-size: 0.875rem;
 }
@@ -84,7 +84,7 @@
 
 .editor-content[data-placeholder]:empty:before {
   content: attr(data-placeholder);
-  color: #999;
+  color: var(--text-light);
   font-style: italic;
 }
 

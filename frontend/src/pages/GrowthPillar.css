@@ -1,244 +1,47 @@
 .growth-pillar {
-  --growth-accent: #385649;
-  --growth-tint: #eaf3ed;
-  --growth-hero: #f2f7f3;
-  max-width: 1080px;
-  margin: 0 auto;
-  color: var(--text);
+  --growth-accent: var(--positive);
+  max-width: 68rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
 }
-
-.growth-pillar-personal {
-  --growth-accent: #43388b;
-  --growth-tint: #eeebfc;
-  --growth-hero: #f5f3fc;
+.growth-pillar-personal { --growth-accent: light-dark(#43388b, #cfc2ff); }
+.growth-pillar h2 { margin: 1rem 0 .5rem; font-size: 1.1rem; }
+.growth-pillar h3 { font-size: 1rem; color: var(--growth-accent); }
+.growth-pillar summary { cursor: pointer; padding-block: .6rem; }
+.growth-grid, .growth-related > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem;
 }
-
-.growth-hero,
-.growth-scripture,
-.growth-sections,
-.growth-editor,
-.growth-related a {
+.growth-card, .growth-related a {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  padding: .9rem;
+  min-width: 0;
+  border-radius: .75rem;
   border: 1px solid var(--border);
-  border-radius: 1rem;
   background: var(--surface);
 }
-
-.growth-hero {
-  padding: clamp(1.25rem, 3vw, 2.5rem);
-  background: linear-gradient(120deg, var(--growth-tint), var(--surface));
-}
-
-.growth-eyebrow,
-.growth-sections h2 {
-  color: var(--growth-accent);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.growth-hero h1 {
-  margin: 0.25rem 0 0.5rem;
-  font-size: clamp(1.85rem, 4vw, 2.8rem);
-  line-height: 1.15;
-  letter-spacing: -0.035em;
-}
-
-.growth-hero p:last-child,
-.growth-scripture p:not(.growth-eyebrow),
-.growth-editor-body > p {
-  max-width: 64ch;
-  color: var(--text-light);
-  line-height: 1.6;
-}
-
-.growth-scripture {
-  margin-top: 1rem;
-  padding: 1rem 1.25rem;
-  border-inline-start: 4px solid var(--growth-accent);
-  background: var(--growth-hero);
-}
-
-.growth-scripture p:not(.growth-eyebrow) {
-  margin: 0.25rem 0;
-  color: var(--text);
-}
-
-.growth-scripture strong {
-  color: var(--growth-accent);
-  font-size: 0.8rem;
-}
-
-.growth-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
-  align-items: start;
-  gap: 1rem;
-  margin-top: 1.25rem;
-}
-
-.growth-sections {
-  padding: 0.6rem;
-}
-
-.growth-sections section + section {
-  margin-top: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--border);
-}
-
-.growth-sections h2 {
-  padding: 0.55rem 0.65rem;
-}
-
-.growth-sections ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.growth-sections button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+.growth-card > p { font-size: .9rem; color: var(--text-light); }
+.growth-card:has(form, details[open]) { grid-column: 1 / -1; }
+.growth-card details p { white-space: pre-wrap; }
+.growth-card form { display: grid; justify-items: start; gap: .6rem; }
+.growth-card textarea {
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.65rem;
-  border: 0;
-  border-radius: 0.55rem;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.875rem;
-  text-align: start;
-  cursor: pointer;
-}
-
-.growth-sections button:hover,
-.growth-sections button[aria-current] {
-  background: var(--growth-tint);
-  color: var(--growth-accent);
-}
-
-.growth-sections button[aria-current] {
-  box-shadow: inset 3px 0 var(--growth-accent);
-}
-
-.growth-sections small {
-  font-size: 0.7rem;
-  color: var(--growth-accent);
-}
-
-.growth-section-picker {
-  display: none;
-}
-
-.growth-editor-body {
-  padding: clamp(1rem, 2.5vw, 1.5rem);
-}
-
-.growth-editor-body h2,
-.growth-related h2 {
-  font-size: 1.2rem;
-  line-height: 1.3;
-}
-
-.growth-editor-body > p {
-  margin: 0.35rem 0 1rem;
-}
-
-.growth-editor textarea,
-.growth-section-picker select {
-  width: 100%;
-  padding: 0.8rem;
-  border: 1px solid var(--text-light);
-  border-radius: 0.6rem;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-}
-
-.growth-editor textarea {
-  display: block;
-  line-height: 1.6;
+  min-width: 0;
+  padding: .75rem;
   resize: vertical;
-}
-
-.growth-pillar :is(textarea, select, button, a):focus-visible {
-  outline: 2px solid var(--growth-accent);
-  outline-offset: 3px;
-}
-
-.growth-save {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 1rem clamp(1rem, 2.5vw, 1.5rem);
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 1rem 1rem;
-  background: var(--growth-hero);
-}
-
-.growth-save small {
-  display: block;
-  color: var(--text-light);
-}
-
-.growth-save button {
-  min-height: 2.75rem;
-  padding: 0.55rem 1rem;
-  border: 0;
-  border-radius: 0.6rem;
-  background: var(--growth-accent);
-  color: white;
+  border-radius: .5rem;
+  border: 1px solid var(--text-light);
   font: inherit;
-  font-weight: 600;
-  cursor: pointer;
+  scroll-margin-top: calc(var(--dashboard-header-height, 4rem) + 6rem);
 }
-
-.growth-save button:disabled {
-  background: var(--growth-tint);
-  color: var(--growth-accent);
-  cursor: default;
-}
-
-.growth-related {
-  margin-top: 1.5rem;
-}
-
-.growth-related > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 0.75rem;
-  margin-top: 0.65rem;
-}
-
-.growth-related a {
-  display: grid;
-  gap: 0.25rem;
-  padding: 1rem 1.15rem;
-  color: var(--growth-accent);
-  text-decoration: none;
-}
-
-.growth-related a:hover {
-  background: var(--growth-hero);
-}
-
-.growth-related a:hover strong {
-  text-decoration: underline;
-}
-
-.growth-related span {
-  color: var(--text-light);
-  font-size: 0.875rem;
-}
-
-@media (max-width: 960px) {
-  .growth-workspace { grid-template-columns: minmax(0, 1fr); }
-  .growth-sections { display: none; }
-  .growth-section-picker { display: grid; gap: 0.35rem; font-weight: 600; }
+.growth-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; }
+.growth-actions button { min-height: 44px; }
+.growth-related a { color: var(--growth-accent); }
+.growth-card:focus-within, .growth-related a:hover { border-color: var(--growth-accent); }
+@media (min-width: 310px) and (max-width: 768px) {
+  .growth-grid, .growth-related > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .growth-card, .growth-related a { padding: .65rem; }
 }

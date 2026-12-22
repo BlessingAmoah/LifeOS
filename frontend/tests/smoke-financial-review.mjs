@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
-const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+const server = await preview({ build: { outDir: process.env.REVIEW_OUT_DIR ?? 'dist' }, preview: { host: '127.0.0.1', port: 0 } });
 try {
   const browser = await chromium.launch();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC' });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC', hasTouch: true });
     page.setDefaultTimeout(5000);
     await page.clock.setFixedTime(new Date('2026-11-05T12:00:00Z'));
     await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
@@ -18,6 +18,7 @@ try {
     const reports = new Map();
     const writes = [];
     let ledgerReads = 0;
+    let failSave = false;
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -25,13 +26,14 @@ try {
       const key = `${url.searchParams.get('period')}:${url.searchParams.get('date')}:${url.searchParams.get('currency')}`;
       if (request.method() === 'PUT') writes.push(path);
       if (path === '/budgets/review/manual') {
+        if (failSave && request.method() === 'PUT') return route.fulfill({ status: 503, json: { error: 'Try later' } });
         if (request.method() === 'PUT') reports.set(key, { ...request.postDataJSON(), updated_at: '2026-11-05T12:00:00Z' });
         return route.fulfill({ json: reports.get(key) ?? null });
       }
       if (path === '/budgets/review/manual/rollup') {
         const entry = (category, amount, group = null, group_conflict = false) => ({ type: 'expense', category, amount, group, group_conflict });
         const fixtures = {
-          'monthly:2026-11-01:USD': { source_dates: ['2026-11-02'], entries: [entry('groceries', '19.00', 'needs'), entry('Utilities', '12.00', 'needs')] },
+          'monthly:2026-11-01:USD': { source_dates: ['2026-11-02'], entries: [entry('groceries', '19.00', 'wants'), entry('Utilities', '12.00', 'needs')] },
           'yearly:2026-01-01:USD': { source_dates: ['2026-10-01'], entries: [entry('Groceries', '22.00', null, true)] },
         };
         assert.ok(fixtures[key], `Unexpected rollup for ${key}`);
@@ -45,17 +47,34 @@ try {
     const review = page.getByRole('region', { name: 'Financial Review', exact: true });
     const manual = review.getByRole('region', { name: 'Manual financial review' });
     const tabs = manual.getByRole('navigation', { name: 'Review sections' });
-    const open = name => tabs.getByRole('button', { name, exact: true }).click();
+    const open = name => tabs.getByRole('button', { name: new RegExp(`^${name}`) }).click();
     const add = () => manual.getByRole('button', { name: 'Add entry', exact: true }).click();
     const entry = number => manual.getByRole('group', { name: `Entry ${number}`, exact: true });
     const save = manual.getByRole('button', { name: 'Save review' });
-    await manual.getByRole('button', { name: 'Start blank report' }).click();
-    assert.deepEqual(await tabs.getByRole('button').allTextContents(), ['Income', 'Needs', 'Wants', 'Debt', 'Savings & Investments', 'Other']);
+    const start = manual.getByRole('button', { name: 'Start blank report' });
+    const checkReachable = async button => {
+      await button.waitFor();
+      const box = await button.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, JSON.stringify(box));
+      assert.ok(await button.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    };
+    for (const width of [320, 1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkReachable(start);
+      assert.equal(await tabs.count(), 0);
+    }
+    await start.tap();
+    assert.deepEqual(await tabs.locator('button span').allTextContents(), ['Income', 'Needs', 'Wants', 'Debt', 'Savings & Investments', 'Other']);
     await add();
     assert.equal(await entry(1).getByLabel('Category').inputValue(), '');
     assert.equal(await manual.locator('datalist option[value="Salary"]').count(), 1);
     await entry(1).getByLabel('Category').fill('Uncategorized');
     await entry(1).getByLabel('Amount (USD)').fill('100.00');
+    await manual.getByText('Add notes', { exact: true }).click();
     await manual.getByLabel('Review notes').fill('Review from my statement');
     await open('Needs');
     await add();
@@ -67,8 +86,9 @@ try {
     await open('Wants');
     await add();
     await entry(3).getByLabel('Category').fill(' groceries ');
-    await manual.getByText('Use each category only once', { exact: false }).waitFor();
-    assert.equal(await save.isDisabled(), true);
+    await manual.getByRole('button', { name: /Needs .*Duplicate/ }).click();
+    await groceries.locator('input:focus[aria-invalid=true]').waitFor();
+    await manual.getByRole('button', { name: /Wants .*Duplicate/ }).click();
     await entry(3).getByRole('button', { name: 'Remove entry 3' }).click();
     await open('Savings & Investments');
     await add();
@@ -80,46 +100,74 @@ try {
     assert.equal(writes.length, 0);
     await entry(1).getByLabel('Category').fill('Salary');
     assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Review from my statement');
-    await save.click();
+    failSave = true;
+    await entry(1).getByLabel('Category').press('Control+s');
+    await manual.getByText(/Save failed/).first().waitFor();
+    assert.equal(await entry(1).getByLabel('Category').inputValue(), 'Salary');
+    assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Review from my statement');
+    assert.equal(reports.size, 0);
+    assert.deepEqual(writes.splice(0), ['/budgets/review/manual']);
+    failSave = false;
+    await save.tap();
     await manual.getByText('Financial review saved.').waitFor();
     await page.reload();
+    await manual.getByText('Notes added').click();
     await manual.getByText('Review from my statement').waitFor();
     await manual.getByRole('list').getByText('Salary').waitFor();
     const totals = manual.locator('dl[aria-label="Manual report totals"]');
-    assert.match(await totals.innerText(), /Spending\s+\$8\.00\s+Savings & investments\s+\$25\.00\s+Cash left after allocations\s+\$67\.00/);
+    assert.deepEqual(await totals.locator('dd').allTextContents(), ['$100.00', '$8.00', '$25.00', '$67.00']);
     await open('Needs');
     await manual.getByRole('list').getByText('$8.00', { exact: true }).waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual']);
     await manual.getByRole('button', { name: 'Edit saved review' }).click();
+    for (const width of [320, 1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => scrollTo(0, 0));
+      await checkReachable(save);
+    }
+    await manual.getByText('Notes added').click();
     await manual.getByRole('button', { name: 'Add missing categories from saved reviews' }).click();
     const utilities = entry(4);
     await utilities.getByLabel('Category').waitFor();
+    await manual.getByText(/Missing weekly periods starting: 2026-11-09, 2026-11-16, 2026-11-23, 2026-11-30/).waitFor();
     assert.equal(await utilities.getByLabel('Category').inputValue(), 'Utilities');
     assert.equal(await groceries.getByLabel('Amount (USD)').inputValue(), '8.00');
+    page.once('dialog', dialog => dialog.dismiss());
+    await review.getByLabel('Review currency').selectOption('CAD');
+    assert.equal(await review.getByLabel('Review currency').inputValue(), 'USD');
+    assert.equal(await utilities.getByLabel('Category').inputValue(), 'Utilities');
     assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Review from my statement');
     await manual.getByLabel('Review notes').fill('Updated statement review');
+    await page.setViewportSize({ width: 320, height: 420 });
+    await manual.getByLabel('Review notes').scrollIntoViewIfNeeded();
+    await checkReachable(save);
     await save.click();
+    await page.setViewportSize({ width: 390, height: 844 });
     await manual.getByRole('button', { name: 'Edit saved review' }).waitFor();
+    await manual.getByText('Notes added').click();
     await manual.getByText('Updated statement review').waitFor();
 
     for (const [period, dates] of [['weekly', '2026-11-02 through 2026-11-08'],
       ['monthly', '2026-11-01 through 2026-11-30'], ['quarterly', '2026-10-01 through 2026-12-31'],
       ['yearly', '2026-01-01 through 2026-12-31']]) {
       await review.getByLabel('Review period').selectOption(period);
-      await review.getByText(dates, { exact: false }).waitFor();
+      assert.deepEqual(await review.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)), dates.split(' through '));
     }
-    await manual.getByRole('button', { name: 'Build from saved quarterly reviews' }).click();
-    await manual.getByText('Categories with different groups', { exact: false }).waitFor();
+    await manual.getByRole('button', { name: 'Build from saved reviews' }).click();
+    await manual.getByText('Group conflicts in Other: Groceries', { exact: false }).waitFor();
     assert.equal(await entry(1).getByLabel('Amount (USD)').inputValue(), '22.00');
+    await entry(1).getByText('Move entry', { exact: true }).click();
     await entry(1).getByLabel('Review section').selectOption('needs');
     assert.equal(await tabs.getByRole('button', { name: 'Needs' }).getAttribute('aria-pressed'), 'true');
     await add();
     const extra = entry(2);
     await extra.getByLabel('Category').fill('Car maintenance');
     await extra.getByLabel('Amount (USD)').fill('13.50');
+    await manual.getByText('Add notes', { exact: true }).click();
     await manual.getByLabel('Review notes').fill('Separate yearly report');
     await save.click();
     await manual.getByRole('button', { name: 'Edit saved review' }).waitFor();
+    await manual.getByText('Notes added').click();
     await manual.getByText('Separate yearly report').waitFor();
     assert.deepEqual(reports.get('yearly:2026-01-01:USD').entries.map(({ category, amount }) => [category, amount]),
       [['Groceries', '22.00'], ['Car maintenance', '13.50']]);
@@ -128,8 +176,36 @@ try {
     await page.goto(`${origin}/dashboard/finance?view=review&review_mode=worksheets&review_period=yearly`);
     await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Financial Review', exact: true }).click();
+    await manual.getByText('Notes added').click();
     await manual.getByText('Separate yearly report').waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual', '/budgets/review/manual', '/budgets/review/manual']);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await review.getByLabel('Review currency').selectOption('GHS');
+    await start.click();
+    await open('Needs');
+    await add();
+    await entry(1).getByLabel('Category').fill('X'.repeat(100));
+    const amount = entry(1).getByLabel('Amount (GHS)');
+    await amount.fill('0.001');
+    await amount.press('Enter');
+    await open('Debt');
+    await save.click();
+    await entry(1).locator('input:focus[aria-invalid=true]').waitFor();
+    await amount.fill('0');
+    await tabs.getByRole('button', { name: /Needs GHS 0.00 1 entry/ }).waitFor();
+    await tabs.getByRole('button', { name: /Debt — 0 entries/ }).waitFor();
+    await amount.fill('9999999999999999.99');
+    await add();
+    await entry(2).getByLabel('Category').fill('Rent');
+    await entry(2).getByLabel('Amount (GHS)').fill('0.02');
+    await page.setViewportSize({ width: 320, height: 844 });
+    await checkReachable(save);
+    assert.equal(writes.length, 3);
+    await save.tap();
+    await manual.getByText('Financial review saved.').waitFor();
+    await page.reload();
+    await totals.getByText('-GHS 10,000,000,000,000,000.01 (shortfall)', { exact: true }).waitFor();
+    await open('Needs');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     console.log('Financial review smoke passed: workbook sections, manual-only entry, editable rollups, and legacy budget links.');
   } finally {

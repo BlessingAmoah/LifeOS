@@ -189,7 +189,7 @@ test('the navbar profile destination renders the profile without ending the sess
   const navbar = renderToString(wrap(
     React.createElement(MemoryRouter, { initialEntries: ['/dashboard'] }, React.createElement(Navbar))
   ));
-  const profileLink = navbar.match(/<a\b[^>]*class="navbar-avatar-link"[^>]*>/)?.[0];
+  const profileLink = navbar.match(/<a\b[^>]*>Profile<\/a>/)?.[0];
   const destination = profileLink?.match(/href="([^"]+)"/)?.[1];
   assert.equal(destination, '/dashboard/profile', navbar);
 
@@ -234,10 +234,11 @@ test('the navbar profile destination renders the profile without ending the sess
     const page = await renderApp(path);
     assert.ok(page.includes(heading), `${path} must render the intended page`);
     assert.match(page, /Saved reflection/);
-    assert.equal((page.match(/<textarea\b/g) ?? []).length, 1, `${path} should show only the selected editor`);
-    assert.match(page, /aria-current="true"[^>]*><span>(Upward|Learning Themes)<\/span>/);
-    assert.match(page, /All changes saved/);
-    assert.match(page, /<button type="submit" disabled="">Save reflections<\/button>/);
+    assert.doesNotMatch(page, /<textarea\b|History year/);
+    assert.match(page, /Saved · Read reflection/);
+    assert.match(page, /aria-label="Edit (Upward|Learning Themes)"/);
+    assert.match(page, /aria-label="Delete (Upward|Learning Themes)"/);
+    assert.match(page, /aria-label="Create (Inward|Book Archive)"/);
     assert.ok(page.includes(`quarterly-audit?pillar=${pillar}`));
     if (pillar === 'christian_life') {
       assert.match(page, /Isaiah 43:19 \(WEB\)/);

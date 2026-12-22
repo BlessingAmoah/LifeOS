@@ -108,8 +108,13 @@ export default function InsurancePolicies() {
         <h2>Insurance</h2>
         <button className="btn-primary" disabled={save.isPending || archive.isPending} onClick={() => openForm(null)}>Add Policy</button>
       </div>
-      <p>Manually recorded policies. Cash values on active, unarchived life policies count toward Live Net Worth. Premiums and coverage amounts do not.</p>
-      <p>Statuses are manually maintained. Renewal indicators use UTC calendar dates and do not confirm coverage or send notifications.</p>
+      <p>Manual tracking · Coverage not verified · Renewal dates in UTC, no alerts</p>
+      <details>
+        <summary>What counts toward net worth?</summary>
+        <p>Only the cash value of active, unarchived life policies counts. For example,
+          a policy with $50,000 coverage and $2,000 cash value adds $2,000, not $50,000.
+          Premiums do not count. Do not enter cash value already included in Accounts.</p>
+      </details>
       <div className="insurance-filters">
         <div className="form-group"><label htmlFor="policy-type-filter">Filter by policy type</label><select id="policy-type-filter" value={filterType} onChange={event => setFilterType(event.target.value as PolicyType | 'all')}><option value="all">All types</option>{policyTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
         <div className="form-group"><label htmlFor="policy-status-filter">Filter by status</label><select id="policy-status-filter" value={filterStatus} onChange={event => setFilterStatus(event.target.value as PolicyStatus | 'all')}><option value="all">All statuses</option>{policyStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>

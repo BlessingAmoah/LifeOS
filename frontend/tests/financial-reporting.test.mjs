@@ -23,11 +23,12 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   assert.match(html, /Actual income<\/dt><dd><strong>\$80\.01<\/strong><small>Planned \$100\.00/);
   assert.match(html, /Spent <strong>\$24\.01<\/strong>.*Planned <strong>\$20\.00<\/strong>.*<strong>\$4\.01<\/strong> over budget/);
   assert.match(html, /Actual cash left<\/dt><dd><strong>\$56\.00<\/strong><small>Planned \$80\.00/);
-  assert.match(html, /Total income<\/th><td>\$100\.00<\/td><td>\$80\.01<\/td><td><span[^>]*>-\$19\.99/);
-  assert.match(html, /Total expenses<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>-\$4\.01/);
-  assert.match(html, /Net cash flow<\/th><td>\$80\.00<\/td><td>\$56\.00<\/td><td><span[^>]*>-\$24\.00/);
+  assert.match(html, /Total income<\/th><td>\$100\.00<\/td><td>\$80\.01<\/td><td><span[^>]*>\$19\.99 below plan/);
+  assert.match(html, /Total expenses<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>\$4\.01 over plan/);
+  assert.match(html, /Net cash flow<\/th><td>\$80\.00<\/td><td>\$56\.00<\/td><td><span[^>]*>\$24\.00 below plan/);
   assert.match(html, /<th scope="row">Offering<\/th>.*?-\$1\.02.*?\$1\.02/);
-  assert.match(html, /<th scope="row">Tax Payments<\/th>.*?aria-label="Tax Payments planned expense".*?placeholder="Not planned"/);
+  assert.doesNotMatch(html, /<th scope="row">Tax Payments<\/th>/);
+  assert.match(html, /Show all categories/);
 });
 
 test('Budget rollups skip blanks, count recorded zeros, and round signed averages to cents', async (t) => {

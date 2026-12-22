@@ -4,7 +4,7 @@
   padding: 1.5rem;
   max-width: 1600px;
   margin: 0 auto;
-  background: #f5f7fa;
+  background: var(--background);
   min-height: calc(100vh - 80px);
 }
 
@@ -17,7 +17,7 @@
 }
 
 .pillar-tile {
-  background: white;
+  background: var(--surface);
   border-radius: 12px;
   padding: 1.5rem;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
@@ -55,7 +55,7 @@
   margin: 0;
   font-size: 1.2rem;
   font-weight: 600;
-  color: #2c3e50;
+  color: var(--text);
 }
 
 .pillar-content {
@@ -67,19 +67,24 @@
 
 .pillar-focus {
   font-size: 0.9rem;
-  color: #34495e;
+  color: var(--text);
 }
 
 .pillar-focus strong {
   display: block;
   margin-bottom: 0.25rem;
-  color: #2c3e50;
+  color: var(--text);
   font-size: 0.85rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .pillar-focus p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   margin: 0;
   line-height: 1.5;
 }
@@ -89,7 +94,7 @@
   align-items: center;
   gap: 0.5rem;
   font-size: 0.85rem;
-  color: #7f8c8d;
+  color: var(--text-light);
   padding-top: 0.75rem;
   border-top: 1px solid #ecf0f1;
 }
@@ -123,7 +128,7 @@
 }
 
 .status-text {
-  color: #7f8c8d;
+  color: var(--text-light);
 }
 
 .dashboard-start {
@@ -231,14 +236,20 @@
   padding: 0.35rem 0.65rem;
   border: 1px solid var(--border);
   border-radius: 0.55rem;
-  color: var(--primary);
+  color: var(--link);
   font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
 }
 
-.dashboard-quick-actions a:hover {
-  background: #eaf1ff;
+.dashboard-quick-actions summary, .evidence-item summary {
+  cursor: pointer;
+  padding-block: .6rem;
+  color: var(--link);
+}
+.dashboard-quick-actions details a { display: flex; }
+.dashboard-quick-actions a:is(:hover, :focus-visible) {
+  background: var(--info-bg);
 }
 
 .stewardship-dashboard :is(a, summary, button):focus-visible {
@@ -257,7 +268,7 @@
 }
 
 .dashboard-reminders li a {
-  color: var(--primary);
+  color: var(--link);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -268,7 +279,7 @@
 }
 
 .dashboard-reminders time.dashboard-due-today {
-  color: #9a3412;
+  color: var(--caution);
   font-weight: 700;
 }
 
@@ -282,7 +293,7 @@
   width: fit-content;
   min-height: 2rem;
   padding-top: 0.25rem;
-  color: var(--primary);
+  color: var(--link);
   cursor: pointer;
 }
 
@@ -293,7 +304,7 @@
 .dashboard-reminder-notice button {
   border: 0;
   background: transparent;
-  color: var(--primary);
+  color: var(--link);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -307,7 +318,7 @@
 
 .evidence-item {
   padding: 1rem;
-  background: #f8f9fa;
+  background: var(--background);
   border-radius: 8px;
   border-left: 4px solid #27ae60;
 }
@@ -327,12 +338,12 @@
 .evidence-item strong {
   display: block;
   margin-bottom: 0.25rem;
-  color: #2c3e50;
+  color: var(--text);
 }
 
 .evidence-item p {
   margin: 0;
-  color: #7f8c8d;
+  color: var(--text-light);
   font-size: 0.9rem;
 }
 

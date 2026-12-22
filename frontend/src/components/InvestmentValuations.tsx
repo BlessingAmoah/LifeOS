@@ -103,6 +103,12 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
   if (!totals.length) return null;
   return <section className="finance-panel finance-panel-compact">
     <h2>Portfolio overview</h2>
+    <details>
+      <summary>How to read gain / loss</summary>
+      <p>Gain / loss compares a holding’s value with its recorded cost, not total return.
+        Contributions and withdrawals move cash; they are not price gains or losses.
+        Dividends and brokerage cash are separate from price changes.</p>
+    </details>
     <div className="finance-tile-grid investment-currency-grid">
       {totals.map(total => <section key={total.currency} className="finance-source-row">
       <h3>{total.currency} <span className="finance-muted">· {total.total_investments} {total.total_investments === 1 ? 'holding' : 'holdings'}</span></h3>
@@ -111,10 +117,13 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
           <dd>{money(total.currency, total.market_value, 'Awaiting prices')}</dd></div>
         <div><dt>{total.missing_cost_basis && total.cost_basis !== null ? 'Known amount invested' : 'Amount invested'}</dt>
           <dd>{money(total.currency, total.cost_basis, 'Not recorded')}</dd></div>
-        <div><dt>Gain / loss</dt><dd><GainLossAmount currency={total.currency} value={total.gain_loss} fallback="—" /></dd></div>
+        <div><dt>Gain / loss</dt><dd><GainLossAmount currency={total.currency} value={total.gain_loss} fallback="Not available" /></dd></div>
       </dl>
       {total.missing_valuations > 0 && <p className="finance-muted">
         {total.missing_valuations === 1 ? '1 holding is' : `${total.missing_valuations} holdings are`} waiting for a price.
+      </p>}
+      {total.missing_cost_basis > 0 && <p className="finance-muted">
+        Missing purchase cost: {total.missing_cost_basis} of {total.total_investments} holdings.
       </p>}
       {total.stale_valuations > 0 && <p className="finance-muted">Older prices: {total.stale_valuations}</p>}
       {total.manual_fallbacks > 0 && <p className="finance-muted">Using saved manual prices: {total.manual_fallbacks}</p>}

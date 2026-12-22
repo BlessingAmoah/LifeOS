@@ -25,7 +25,7 @@ const Contact = () => {
               <a href="mailto:blessingamoah2@gmail.com">blessingamoah2@gmail.com</a>
             </p>
             <p className="contact-note">
-              We typically respond within 24-48 hours.
+              We aim to acknowledge requests within 24–48 hours. This is not a completion deadline.
             </p>
           </section>
 
@@ -47,8 +47,15 @@ const Contact = () => {
             <p>
               For account deletion, other data export or access requests, or help with your account, email
               support with the email address associated with your account. Do not send passwords,
-              verification codes, or financial documents.
+              verification codes, or sensitive attachments.
             </p>
+            <details>
+              <summary>Request an export or deletion</summary>
+              <p>Use “Data export” or “Account deletion” as the subject. Specify whether you
+                need your entire account, including uploads and receipt drafts, or selected
+                records. Ask for verification instructions, a completion estimate and confirmation
+                of what remains in backups. Reply in the same thread for status updates.</p>
+            </details>
           </section>
 
           <section className="contact-section">

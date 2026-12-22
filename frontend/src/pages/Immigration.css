@@ -6,13 +6,13 @@
 
 .immigration-dashboard {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: .75rem;
 }
 
 .immigration-dashboard .dashboard-section {
-  background: white;
-  padding: 1.5rem;
+  background: var(--surface);
+  padding: .85rem;
   border-radius: 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
@@ -20,7 +20,7 @@
 .immigration-dashboard .dashboard-section h2 {
   margin: 0 0 1rem 0;
   font-size: 1.25rem;
-  color: #1f2937;
+  color: var(--text);
 }
 
 .immigration-next-up {
@@ -50,7 +50,7 @@
 }
 
 .immigration-form {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
@@ -60,7 +60,7 @@
 .immigration-form h3 {
   margin: 0 0 1.5rem 0;
   font-size: 1.25rem;
-  color: #1f2937;
+  color: var(--text);
 }
 
 .immigration-form .form-group {
@@ -71,7 +71,7 @@
   display: block;
   margin-bottom: 0.5rem;
   font-weight: 500;
-  color: #374151;
+  color: var(--text);
   font-size: 0.875rem;
 }
 
@@ -91,31 +91,30 @@
   min-height: 100px;
 }
 
-.status-timeline-list,
-.documents-list,
-.deadlines-list,
-.notes-list,
-.uploads-list,
-.milestones-list {
+.immigration :is(.status-timeline-list, .documents-list, .deadlines-list, .notes-list, .uploads-list, .milestones-list) {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+  gap: .75rem;
 }
 
-.status-card,
-.document-card,
-.deadline-card,
-.note-card,
-.upload-card,
-.milestone-card {
-  background: white;
-  padding: 1.5rem;
+.immigration :is(.status-card, .document-card, .deadline-card, .note-card, .upload-card, .milestone-card) {
+  background: var(--surface);
+  padding: .85rem;
+  min-width: 0;
+  max-width: 23rem;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
-.deadline-card.critical {
+.immigration :is(.status-card, .document-card, .deadline-card, .note-card, .upload-card, .milestone-card) > div {
+  flex-wrap: wrap;
+}
+.immigration summary { cursor: pointer; padding-block: .4rem; }
+.immigration .deadline-card.critical {
   border-left: 4px solid #dc2626;
-  padding-left: 1.25rem;
 }
 
 .deadline-card.completed {
@@ -154,8 +153,8 @@
 }
 
 .deadline-critical-label {
-  color: #991b1b;
-  background: #fee2e2;
+  color: var(--negative);
+  background: var(--negative-bg);
   padding: 0.25rem 0.5rem;
   border-radius: 0.375rem;
   font-size: 0.75rem;
@@ -196,7 +195,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--primary);
+  color: var(--link);
   font: inherit;
   text-decoration: underline;
 }
@@ -221,7 +220,7 @@
 .milestone-header h3 {
   margin: 0;
   font-size: 1.125rem;
-  color: #1f2937;
+  color: var(--text);
 }
 
 .note-card p,

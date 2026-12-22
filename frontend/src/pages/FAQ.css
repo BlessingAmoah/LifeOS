@@ -32,7 +32,7 @@
 .back-button:hover {
   background: var(--surface);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--link);
   transform: translateX(-2px);
 }
 
@@ -52,7 +52,7 @@
 }
 
 .faq-intro a {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: none;
   font-weight: 500;
 }
@@ -68,7 +68,7 @@
 .faq-category h2 {
   font-size: 1.8rem;
   margin-bottom: 1.5rem;
-  color: var(--primary);
+  color: var(--link);
   border-bottom: 2px solid var(--border);
   padding-bottom: 0.5rem;
 }

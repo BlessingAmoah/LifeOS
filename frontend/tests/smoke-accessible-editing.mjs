@@ -17,7 +17,9 @@ try {
     })));
     let profile = { fullName: 'Saved profile', email: 'example@example.test' };
     let failSave = true;
+    let growth = { content: { book_archive: 'Keep this book' } };
     const writes = [];
+    const healthReads = [];
     const task = { id: 'task', title: 'Saved task', notes: '', completed_at: null };
     const document = { id: 'remote-file', file_name: 'Outside folder PDF', document_type: 'file', created_at: '2026-12-20' };
     const category = 'A long editable category for a December reimbursement and supplementary tracking';
@@ -27,6 +29,7 @@ try {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/health' && request.method() === 'GET') healthReads.push(url.search);
       if (request.method() === 'PUT') {
         writes.push([path, request.postDataJSON()]);
         if (failSave) {
@@ -34,12 +37,14 @@ try {
           return;
         }
         if (path === '/profiles') profile = { ...profile, fullName: request.postDataJSON().full_name };
+        if (path === '/stewardship/growth/personal_growth') growth = request.postDataJSON();
       }
       const fixtures = {
         '/profiles': profile,
         '/planner-tasks': [task],
         '/budgets/planner': [budget],
-        '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null }],
+        '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
+          nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note' }],
         '/habits': [{ id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] }],
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'folder', name: 'Records' }] : [],
         '/documents': [{ id: 'local', file_name: 'Local note', document_type: 'text', created_at: '2026-12-20' }],
@@ -47,7 +52,7 @@ try {
         '/documents/remote-file/access': { access_url: `${origin}/example.pdf`, previewable: true },
         '/search': { total_results: 1, results: { documents: [{ ...document, name: document.file_name, type: 'document' }] } },
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
-        '/stewardship/growth/personal_growth': { content: {} },
+        '/stewardship/growth/personal_growth': growth,
       };
       await route.fulfill({ json: path.startsWith('/stewardship/quarterly-audit/') ? null : fixtures[path] ?? [] });
     });
@@ -107,11 +112,12 @@ try {
 
     await open('finance?view=budgets');
     const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: category }) });
-    const planned = row.getByRole('textbox', { name: /planned expense/ });
-    const save = row.getByRole('button', { name: /Save.*planned expense/ });
+    const planned = page.getByRole('textbox', { name: /planned expense/ });
+    const save = page.getByRole('button', { name: 'Save changes', exact: true });
     await row.scrollIntoViewIfNeeded();
     await noOverflow();
-    assert.equal(await row.getByRole('cell').nth(1).textContent(), 'Actual-$1,234,567,890.12');
+    await row.getByRole('cell').nth(1).getByRole('button', { name: /-\$1,234,567,890\.12/ }).waitFor();
+    await row.getByRole('button', { name: /Edit/ }).click();
     await planned.fill('200');
     const saveBox = await save.boundingBox();
     assert.ok(saveBox.x >= 0 && saveBox.x + saveBox.width <= 321 && saveBox.height >= 44, JSON.stringify(saveBox));
@@ -138,9 +144,9 @@ try {
     assert.equal(await planned.inputValue(), '200');
     await confirm(() => page.getByLabel('History year').selectOption('2025'), true, /unsaved budget/);
     await page.waitForURL(url => url.searchParams.get('year') === '2025');
-    await page.waitForFunction(label => [...document.querySelectorAll('input')].find(input =>
-      input.getAttribute('aria-label') === label)?.value === '100.00', `${category} planned expense`);
+    await row.getByRole('button', { name: /Edit/ }).click();
     assert.equal(await planned.inputValue(), '100.00');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(writes.filter(([path]) => path === '/budgets/planner').length, 1);
     await yearly.click();
     const rollup = page.locator('.budget-rollup-details').getByText(category, { exact: true });
@@ -151,9 +157,32 @@ try {
     await noOverflow();
     failSave = false;
 
-    await open('health?view=logs');
+    await open('health?view=goals&year=2025');
+    await page.getByRole('button', { name: 'New Goal' }).waitFor();
+    assert.equal(await page.getByLabel('History year').count(), 0);
+    assert.deepEqual(healthReads, []);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    assert.equal(await page.getByLabel('History year').inputValue(), '2025');
+    await page.getByLabel('History year').selectOption('');
     await page.getByText('Sleep: 0 h', { exact: true }).waitFor();
     await page.getByText('Energy: Not logged', { exact: true }).waitFor();
+    for (const colorScheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme });
+      const ratios = await page.locator('.health-section').evaluateAll(sections => {
+        const luminance = rgb => {
+          const [r, g, b] = rgb.match(/\d+/g).map(Number).map(v => v / 255)
+            .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+          return .2126 * r + .7152 * g + .0722 * b;
+        };
+        return sections.map(section => {
+          const style = getComputedStyle(section);
+          const a = luminance(style.color), b = luminance(style.backgroundColor);
+          return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        });
+      });
+      assert.equal(ratios.length, 3);
+      assert.ok(ratios.every(ratio => ratio >= 4.5), `${colorScheme} health history: ${ratios}`);
+    }
     await page.getByRole('button', { name: 'Edit log' }).click();
     const sleep = page.getByLabel('Sleep (hours)', { exact: true });
     await sleep.fill('7');
@@ -162,6 +191,7 @@ try {
     await sleep.fill('0');
     await page.getByRole('button', { name: 'Today', exact: true }).click();
     await page.getByRole('button', { name: 'Log today', exact: true }).waitFor();
+    assert.equal(await page.getByLabel('History year').count(), 0);
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await page.getByRole('button', { name: 'New Goal' }).click();
     await page.getByLabel('Title *').fill('Draft health goal');
@@ -170,28 +200,51 @@ try {
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved health goal/);
 
     await open('personal');
+    await page.getByRole('button', { name: 'Create Learning Themes' }).click();
     const reflection = page.getByRole('textbox').first();
     await reflection.fill('Remember this reflection');
-    await confirm(() => page.getByLabel('History year').selectOption('2025'), false, /unsaved reflections/);
+    await confirm(() => page.getByRole('button', { name: 'Edit Book Archive' }).click(), false, /unsaved reflections/);
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
-    await confirm(() => page.getByLabel('History year').selectOption('2025'), true, /unsaved reflections/);
-    await page.waitForURL(url => url.searchParams.get('year') === '2025');
-    assert.equal(await reflection.inputValue(), '');
+    const saveReflection = page.getByRole('button', { name: 'Save reflection' });
+    failSave = true;
+    await saveReflection.click();
+    await page.getByText(/Not saved. Your draft/).waitFor();
+    assert.equal(await reflection.inputValue(), 'Remember this reflection');
+    failSave = false;
+    await saveReflection.click();
+    await page.getByText('Reflection saved.').waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: 'Edit Learning Themes' }).click();
+    assert.equal(await reflection.inputValue(), 'Remember this reflection');
+    await reflection.fill('Updated reflection');
+    await saveReflection.click();
+    await page.getByText('Reflection saved.').waitFor();
+    assert.equal(growth.content.learning_themes, 'Updated reflection');
+    const remove = page.getByRole('button', { name: 'Delete Learning Themes' });
+    await confirm(() => remove.click(), false, /Delete the saved Learning Themes/);
+    assert.equal(growth.content.learning_themes, 'Updated reflection');
+    await confirm(() => remove.click(), true, /Delete the saved Learning Themes/);
+    await page.getByText('Reflection deleted.').waitFor();
+    assert.deepEqual(growth.content, { book_archive: 'Keep this book' });
 
     await open('quarterly-audit?pillar=identity');
     const gap = page.getByRole('textbox', { name: 'Gap', exact: true });
     await gap.fill('Keep this quarterly draft');
-    const pillars = page.getByRole('navigation', { name: 'Audit pillars' });
-    await pillars.getByRole('button', { name: /Employment/ }).click();
+    const pillars = page.getByRole('combobox', { name: 'Current pillar' });
+    await pillars.selectOption('employment');
     assert.equal(await gap.inputValue(), '');
-    await pillars.getByRole('button', { name: /Identity/ }).click();
+    await pillars.selectOption('identity');
     assert.equal(await gap.inputValue(), 'Keep this quarterly draft');
     await confirm(() => page.getByLabel('History year').selectOption('2025'), false, /unsaved quarterly/);
     await gap.fill('');
     await page.getByLabel('History year').selectOption('2025');
     await page.waitForURL(url => url.searchParams.get('year') === '2025');
 
-    await open('habits?view=calendar');
+    await open('habits');
+    await page.getByRole('heading', { name: 'Today’s habits' }).waitFor();
+    assert.equal(await page.getByLabel('History year').count(), 0);
+    await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+    await page.getByLabel('History year').waitFor();
     const habit = page.getByRole('button', { name: 'Walk outside, December 21, 2026: Not logged' });
     await habit.focus();
     await page.keyboard.press('Enter');
@@ -206,17 +259,16 @@ try {
 
     await open('documents');
     await page.getByRole('button', { name: 'Records', exact: true }).click();
-    const folderFilter = page.getByLabel('Search this folder');
+    const folderFilter = page.getByLabel('Search documents', { exact: true });
     await folderFilter.fill('Local');
-    const searchAll = page.getByRole('button', { name: 'Search all folders' });
-    await searchAll.click();
-    await page.getByRole('textbox', { name: 'Search all documents' }).fill('Outside');
+    await page.getByRole('button', { name: 'Local note', exact: true }).waitFor();
+    await page.getByLabel('Search scope').selectOption('all');
+    await folderFilter.fill('Outside');
     await page.getByRole('button', { name: /Outside folder PDF/ }).click();
     await page.getByRole('link', { name: 'Open preview (new tab)' }).waitFor();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
-    assert.equal(await folderFilter.inputValue(), 'Local');
-    await page.getByRole('button', { name: 'Local note', exact: true }).waitFor();
-    assert.ok(await searchAll.evaluate(element => element === document.activeElement));
+    assert.equal(await folderFilter.inputValue(), 'Outside');
+    await page.locator('.document-card:focus[aria-current=true]').waitFor();
     await noOverflow();
 
     await open('identity');

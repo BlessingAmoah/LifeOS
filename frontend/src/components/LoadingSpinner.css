@@ -45,7 +45,7 @@
 
 .loading-message {
   margin-top: 1rem;
-  color: #666;
+  color: var(--text-light);
   font-size: 0.9rem;
 }
 

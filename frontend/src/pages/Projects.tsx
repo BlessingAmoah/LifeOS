@@ -499,7 +499,7 @@ const Projects = () => {
                       />
                       {uploadingImage ? 'Uploading...' : '+ Upload Image/Diagram'}
                     </label>
-                    <p style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
+                    <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.5rem' }}>
                       Upload a diagram, screenshot, or image (max 10MB)
                     </p>
                   </div>

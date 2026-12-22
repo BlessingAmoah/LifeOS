@@ -11,7 +11,7 @@ const PrivacyPolicy = () => {
           ← Back
         </button>
         <h1>Privacy Policy</h1>
-        <p className="last-updated">Last Updated: <time dateTime="2026-11-29">November 29, 2026</time></p>
+        <p className="last-updated">Last Updated: <time dateTime="2026-12-22">December 22, 2026</time></p>
 
         <section>
           <h2>1. Introduction</h2>
@@ -32,7 +32,14 @@ const PrivacyPolicy = () => {
             <li>Financial data, career information, and other personal data you choose to store</li>
           </ul>
 
-          <h3>2.2 Automatically Collected Information</h3>
+          <h3>2.2 Optional Gmail receipt discovery</h3>
+          <p>Connecting Gmail grants read-only mailbox access, not just access to receipts.
+            LifeOS searches for likely receipts and payment notices, including earlier inbox
+            and archived messages, excluding Spam and Trash. Matching messages are processed
+            to create review drafts, not posted expenses. In Finance → Receipts you can pause
+            discovery or disconnect. Disconnecting does not remove existing drafts. Delete
+            Gmail drafts separately; this does not remove transactions or change your email.</p>
+          <h3>2.3 Automatically Collected Information</h3>
           <p>We may automatically collect certain information when you use our service:</p>
           <ul>
             <li>Device information (browser type, operating system)</li>
@@ -58,7 +65,7 @@ const PrivacyPolicy = () => {
           <h2>4. Data Storage and Security</h2>
           <h3>4.1 Data Storage</h3>
           <p>
-            Your data is stored securely on Microsoft Azure infrastructure:
+            LifeOS uses Microsoft Azure infrastructure:
           </p>
           <ul>
             <li><strong>Database:</strong> Azure PostgreSQL Flexible Server with SSL encryption</li>
@@ -81,7 +88,7 @@ const PrivacyPolicy = () => {
           <h2>5. Data Sharing and Disclosure</h2>
           <p>We do not sell, trade, or rent your personal information to third parties. We may share your information only in the following circumstances:</p>
           <ul>
-            <li><strong>Service Providers:</strong> With trusted third-party service providers who assist us in operating our service (e.g., Azure hosting, email services)</li>
+            <li><strong>Service Providers:</strong> Microsoft Azure for hosting and storage, email delivery providers, and Google when you connect Gmail.</li>
             <li><strong>Legal Requirements:</strong> When required by law or to protect our rights and safety</li>
             <li><strong>Business Transfers:</strong> In connection with a merger, acquisition, or sale of assets</li>
           </ul>

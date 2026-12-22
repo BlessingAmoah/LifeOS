@@ -18,7 +18,7 @@
 .breadcrumb-item {
   background: none;
   border: none;
-  color: #667eea;
+  color: var(--link);
   cursor: pointer;
   font-size: 0.9rem;
   padding: 0.25rem 0.5rem;
@@ -27,7 +27,7 @@
 }
 
 .breadcrumb-item:hover {
-  background: #f0f0f0;
+  background: var(--border);
 }
 
 .breadcrumb-separator {
@@ -196,8 +196,7 @@
   outline-offset: 3px;
 }
 
-.documents button.folder-name,
-.documents button.document-name {
+.documents button.folder-name {
   background: transparent;
   border: 0;
   font: inherit;
@@ -249,7 +248,7 @@
   right: 0.5rem;
   background: rgba(231, 76, 60, 0.1);
   border: 1px solid rgba(231, 76, 60, 0.3);
-  color: #e74c3c;
+  color: var(--negative);
   padding: 0.25rem 0.5rem;
   border-radius: 6px;
   cursor: pointer;
@@ -263,7 +262,11 @@
   border-color: #e74c3c;
 }
 
-.document-card {
+.documents .document-card {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -274,20 +277,20 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 150px;
+  min-height: 76px;
   position: relative;
 }
 
-.document-card:hover {
-  transform: translateY(-5px);
+.documents .document-card:is(:hover, [aria-current]) {
   box-shadow: var(--shadow-lg);
   border-color: var(--primary);
 }
 
-.document-icon {
-  font-size: 3rem;
-  margin-bottom: 0.5rem;
-}
+.documents .document-card[aria-current] { box-shadow: inset 0 0 0 2px var(--primary); }
+.documents .document-viewer { padding: 1rem; overflow-wrap: anywhere; }
+.documents .document-content { overflow: auto; }
+.documents .documents-search select { max-width: 100%; }
+.documents .document-meta { color: var(--text-light); }
 
 .document-name {
   font-weight: 600;
@@ -298,31 +301,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.document-actions {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  display: flex;
-  gap: 0.25rem;
-}
-
-.action-btn {
-  background: rgba(102, 126, 234, 0.1);
-  border: 1px solid rgba(102, 126, 234, 0.3);
-  color: #667eea;
-  padding: 0.25rem 0.5rem;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  transition: all 0.2s;
-}
-
-.action-btn:hover {
-  background: #667eea;
-  color: white;
-  border-color: #667eea;
 }
 
 .empty-state {

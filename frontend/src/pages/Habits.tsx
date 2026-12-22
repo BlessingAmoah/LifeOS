@@ -147,7 +147,7 @@ const Habits = () => {
 
       {/* Identity Filter */}
       {viewMode === 'list' && (
-        <div style={{ marginBottom: '1.5rem', padding: '1rem', background: '#f9f9f9', borderRadius: '8px' }}>
+        <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'var(--background)', borderRadius: '8px' }}>
           <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500' }}>
             Filter by Identity Link:
           </label>
@@ -171,7 +171,7 @@ const Habits = () => {
                 onClick={() => setFilterIdentity('')}
                 style={{
                   padding: '0.5rem 1rem',
-                  background: '#f0f0f0',
+                  background: 'var(--border)',
                   border: 'none',
                   borderRadius: '4px',
                   cursor: 'pointer',
@@ -378,15 +378,15 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
   const getStatusColor = (status: string | null) => {
     switch (status) {
       case 'completed':
-        return { bg: '#dcfce7', color: '#166534', code: 'Yes' };
+        return { bg: '#dcfce7', color: 'var(--positive)', code: 'Yes' };
       case 'not_completed':
-        return { bg: '#fee2e2', color: '#991b1b', code: 'No' };
+        return { bg: '#fee2e2', color: 'var(--negative)', code: 'No' };
       case 'partial':
-        return { bg: '#fef3c7', color: '#78350f', code: 'Part' };
+        return { bg: '#fef3c7', color: 'var(--caution)', code: 'Part' };
       case 'not_today':
-        return { bg: '#e5e7eb', color: '#374151', code: 'Skip' };
+        return { bg: '#e5e7eb', color: 'var(--text)', code: 'Skip' };
       default:
-        return { bg: '#f8fafc', color: '#475569', code: '—' };
+        return { bg: '#f8fafc', color: 'var(--text-light)', code: '—' };
     }
   };
 
@@ -439,7 +439,7 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
       <div className="habit-calendar-scroll" role="region" aria-label="Habit calendar dates" tabIndex={0}>
       <div className="calendar-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '0.5rem' }}>
         {dayNames.map(day => (
-          <div key={day} style={{ textAlign: 'center', fontWeight: 600, padding: '0.5rem', color: '#666' }}>
+          <div key={day} style={{ textAlign: 'center', fontWeight: 600, padding: '0.5rem', color: 'var(--text-light)' }}>
             {day}
           </div>
         ))}
@@ -528,8 +528,8 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
         </dialog>
       )}
 
-      <div style={{ marginTop: '1.5rem', padding: '1rem', background: '#f8f9fa', borderRadius: '8px', fontSize: '0.875rem' }}>
-        <p style={{ margin: 0, color: '#666' }}>
+      <div style={{ marginTop: '1.5rem', padding: '1rem', background: 'var(--background)', borderRadius: '8px', fontSize: '0.875rem' }}>
+        <p style={{ margin: 0, color: 'var(--text-light)' }}>
           <strong>Legend:</strong> Yes = completed, No = not completed, Part = partially complete, Skip = not scheduled, — = not logged. Select an entry to log it.
         </p>
       </div>

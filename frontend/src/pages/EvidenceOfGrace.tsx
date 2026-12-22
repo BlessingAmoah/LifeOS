@@ -108,15 +108,14 @@ function EvidenceOfGrace() {
         <div>
           <Link to={returnTo.path}>Back to {returnTo.label}</Link>
           <h1>Grace Log</h1>
-          <p>Record moments of grace and return to them when you need encouragement.</p>
         </div>
         <button ref={newEntry} type="button" className="btn-primary" aria-expanded={!!draft}
           onClick={() => { if (draft) titleField.current?.focus(); else openEditor(); }}>New entry</button>
       </header>
-      <aside className="grace-scripture" aria-label="Scripture anchor">
+      <details className="grace-scripture">
+        <summary>Isaiah 43:19 (WEB)</summary>
         <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
-        <strong>Isaiah 43:19 (WEB)</strong>
-      </aside>
+      </details>
       <p role="status">{notice}</p>
 
       {draft && (

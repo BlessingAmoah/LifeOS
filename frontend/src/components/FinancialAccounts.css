@@ -17,7 +17,7 @@
 .financial-accounts .account-detail {
   padding: 1.25rem;
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   overflow-wrap: anywhere;
   margin-bottom: 1rem;
@@ -28,7 +28,7 @@
   justify-items: start;
   gap: 0.35rem;
   border: 1px solid #cbd5e1;
-  color: #0f172a;
+  color: var(--text);
   font: inherit;
   margin-bottom: 0;
   text-align: left;
@@ -46,9 +46,9 @@
 
 .financial-accounts .account-card-over-target,
 .financial-accounts .account-card-over-target:hover {
-  background: #fee2e2;
+  background: var(--negative-bg);
   border-color: #b91c1c;
-  color: #7f1d1d;
+  color: var(--negative);
 }
 
 .financial-accounts .account-detail {
@@ -79,8 +79,8 @@
 }
 
 .financial-accounts .account-utilization-warning {
-  color: #991b1b;
-  background: #fef2f2;
+  color: var(--negative);
+  background: var(--negative-bg);
   border: 1px solid #fca5a5;
   border-radius: 4px;
   padding: 0.75rem;

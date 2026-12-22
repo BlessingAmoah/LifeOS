@@ -1,6 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { skipToken, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import GlobalSearch from '../components/GlobalSearch';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
@@ -42,20 +41,13 @@ const Documents = () => {
   const [folderPath, setFolderPath] = useState<Folder[]>([]);
   const [search, setSearch] = useState('');
   const [searchAll, setSearchAll] = useState(false);
-  const searchAllTrigger = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [lastSelected, setLastSelected] = useState('');
   const [documentType, setDocumentType] = useState<'all' | 'file' | 'text'>('all');
   const selectedFolder = folderPath[folderPath.length - 1]?.id ?? null;
-  const [localDocument, setLocalDocument] = useState<Document | null>(null);
   const [params, setParams] = useSearchParams();
   const documentId = params.get('document');
-  const linkedDocument = useQuery({
-    queryKey: ['linked-document', documentId],
-    queryFn: documentId ? ({ signal }) => api.get<Document>(`/documents/${encodeURIComponent(documentId)}`, { signal })
-      .then(response => response.data) : skipToken,
-  });
-  const selectedDocument = documentId ? linkedDocument.data : localDocument;
-  const setSelectedDocument = (doc: Document | null) => {
-    setLocalDocument(doc);
+  const clearPreview = () => {
     if (documentId) {
       const next = new URLSearchParams(params);
       next.delete('document');
@@ -65,6 +57,13 @@ const Documents = () => {
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
   const viewerTrigger = useRef<HTMLButtonElement | null>(null);
   const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!documentId && viewerTrigger.current) {
+      if (viewerTrigger.current.isConnected) viewerTrigger.current.focus();
+      else searchInput.current?.focus();
+      viewerTrigger.current = null;
+    }
+  }, [documentId]);
 
   const { data: folders, isLoading: foldersLoading, error: foldersError } = useQuery<Folder[]>({
     queryKey: ['folders', selectedFolder],
@@ -92,6 +91,13 @@ const Documents = () => {
     },
   });
 
+  const localDocument = documents?.find(doc => doc.id === documentId);
+  const linkedDocument = useQuery({
+    queryKey: ['linked-document', documentId],
+    queryFn: documentId && !localDocument ? ({ signal }) => api.get<Document>(`/documents/${encodeURIComponent(documentId)}`, { signal })
+      .then(response => response.data) : skipToken,
+  });
+  const selectedDocument = localDocument ?? linkedDocument.data;
   const selectedFile = selectedDocument?.document_type === 'file' ? selectedDocument : null;
   const fileAccess = useQuery({
     queryKey: ['document-access', selectedFile?.id],
@@ -144,7 +150,7 @@ const Documents = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       setEditingDocument(null);
-      setSelectedDocument(null);
+      clearPreview();
     },
     onError: (err: any) => {
       const errorMessage = err?.response?.data?.error || 'Failed to update document';
@@ -168,7 +174,7 @@ const Documents = () => {
     mutationFn: (id: string) => api.delete(`/documents/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
-      setSelectedDocument(null);
+      clearPreview();
     },
     onError: (err: any) => {
       const errorMessage = err?.response?.data?.error || 'Failed to delete document';
@@ -228,36 +234,55 @@ const Documents = () => {
       setDocValue('file_name', doc.file_name);
       setDocValue('content', doc.content || '');
       setShowTextEditor(true);
-      setSelectedDocument(null);
+      viewerTrigger.current = null;
+      clearPreview();
     }
   };
 
-  const handleViewDocument = (doc: Document) => {
-    setSelectedDocument(doc);
-    setShowTextEditor(false);
-    setEditingDocument(null);
-  };
   const closeViewer = () => {
-    setSelectedDocument(null);
-    viewerTrigger.current?.focus();
+    if (!viewerTrigger.current) searchInput.current?.focus();
+    clearPreview();
   };
 
   const navigateToFolder = (path: Folder[]) => {
     setFolderPath(path);
     setSearch('');
-    setSelectedDocument(null);
+    setSearchAll(false);
+    setLastSelected('');
+    clearPreview();
   };
 
   const keyword = search.trim().toLowerCase();
-  const visibleFolders = (folders ?? []).filter(folder => folder.name.toLowerCase().includes(keyword));
-  const visibleDocuments = (documents ?? []).filter(doc =>
+  const needsQuery = searchAll && keyword.length < 2;
+  const acrossFolders = useQuery({
+    queryKey: ['documents', 'search', keyword, documentType, year],
+    enabled: searchAll && !needsQuery,
+    queryFn: async ({ signal }) => {
+      // Search returns at most ten summaries, without document_type.
+      type Hit = { id: string; name: string; created_at: string };
+      const { data } = await api.get<{ results: { documents: Hit[] } }>('/search', {
+        params: { q: keyword, modules: 'documents' }, signal,
+      });
+      const hits = data.results.documents.filter(hit => isInHistoryYear(year, hit.created_at));
+      if (documentType === 'all') return hits.map(hit => ({ id: hit.id, file_name: hit.name }));
+      const details = await Promise.all(hits.map(hit =>
+        api.get<Document>(`/documents/${encodeURIComponent(hit.id)}`, { signal }).then(res => res.data)));
+      return details.filter(doc => doc.document_type === documentType);
+    },
+  });
+  const visibleFolders = searchAll ? [] : (folders ?? []).filter(folder => folder.name.toLowerCase().includes(keyword));
+  const visibleDocuments: Pick<Document, 'id' | 'file_name'>[] = searchAll ? acrossFolders.data ?? [] : (documents ?? []).filter(doc =>
     isInHistoryYear(year, doc.created_at)
     && (documentType === 'all' || doc.document_type === documentType) && doc.file_name.toLowerCase().includes(keyword));
   const resultCount = visibleFolders.length + visibleDocuments.length;
+  const loading = searchAll ? acrossFolders.isLoading : foldersLoading || documentsLoading;
+  const failed = searchAll ? acrossFolders.isError : foldersError || documentsError;
   const noMatches = (year !== null || keyword || documentType !== 'all') && visibleDocuments.length === 0;
 
   return (
-    <div className="documents">
+    <div className="documents" onKeyDown={event => {
+      if (event.key === 'Escape' && documentId) closeViewer();
+    }}>
       <div className="page-header">
         <h1>Documents</h1>
         <div className="documents-toolbar">
@@ -292,25 +317,17 @@ const Documents = () => {
         ))}
       </nav>
       <div className="documents-search">
-        <label htmlFor="folder-search">Search this folder</label>
+        <label htmlFor="folder-search">Search documents</label>
         <div className="documents-toolbar">
-          <input id="folder-search" type="search" value={search} placeholder="File, document, or folder name"
+          <input id="folder-search" ref={searchInput} type="search" value={search} placeholder={searchAll ? 'Name or saved text' : 'File, document, or folder name'}
             onChange={event => setSearch(event.target.value)} />
           {search && <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>}
-          <button type="button" ref={searchAllTrigger} className="btn-secondary" aria-haspopup="dialog"
-            onClick={() => setSearchAll(true)}>Search all folders</button>
         </div>
-        {searchAll && <GlobalSearch onClose={() => {
-          setSearchAll(false);
-          searchAllTrigger.current?.focus();
-        }} onDocumentSelect={id => {
-          viewerTrigger.current = searchAllTrigger.current;
-          setSearchAll(false);
-          setLocalDocument(null);
-          const next = new URLSearchParams(params);
-          next.set('document', id);
-          setParams(next);
-        }} />}
+        <label htmlFor="document-scope">Search scope</label>
+        <select id="document-scope" value={searchAll ? 'all' : 'folder'} onChange={e => setSearchAll(e.target.value === 'all')}>
+          <option value="folder">This folder</option>
+          <option value="all">All folders</option>
+        </select>
         <label htmlFor="document-type-filter">Document type</label>
         <select id="document-type-filter" value={documentType} onChange={event => {
           if (event.target.value === 'all' || event.target.value === 'file' || event.target.value === 'text') setDocumentType(event.target.value);
@@ -319,7 +336,8 @@ const Documents = () => {
           <option value="file">Uploaded files</option>
           <option value="text">Text documents</option>
         </select>
-        <p role="status">{(keyword || documentType !== 'all') && !foldersLoading && !documentsLoading && !foldersError && !documentsError
+        {searchAll && <p>Filters apply to the 10 most recent search results.</p>}
+        <p role="status">{needsQuery ? 'Enter at least two characters.' : (keyword || documentType !== 'all') && !loading && !failed
           ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}` : ''}</p>
       </div>
 
@@ -340,10 +358,16 @@ const Documents = () => {
           </div>
         </form>
       )}
+      {selectedDocument && <p className="document-meta">
+        {selectedFile ? 'Uploaded file' : 'Text document'} · Created {new Date(selectedDocument.created_at).toLocaleDateString()}
+      </p>}
       {selectedFile && (
         <section className="document-viewer" aria-label="Uploaded file">
           <div className="viewer-header">
             <h2 key={selectedFile.id} tabIndex={-1} ref={focusTitle}>{selectedFile.file_name}</h2>
+            <button type="button" className="btn-danger" onClick={() => {
+              if (confirm('Delete this document?')) deleteMutation.mutate(selectedFile.id);
+            }}>Delete</button>
             <button type="button" className="btn-secondary" onClick={closeViewer}>Close</button>
           </div>
           {fileAccess.isPending || fileAccess.isFetching ? <LoadingSpinner message="Preparing secure file link..." />
@@ -366,6 +390,7 @@ const Documents = () => {
           <h3>{editingDocument ? 'Edit Document' : 'Create New Document'}</h3>
           <input
             type="text"
+            autoFocus
             placeholder="Document title"
             {...registerDoc('file_name', { required: true })}
             className="doc-title-input"
@@ -395,15 +420,17 @@ const Documents = () => {
       )}
 
       {/* Document Viewer */}
-      {documentId && linkedDocument.isPending && <LoadingSpinner message="Opening document…" />}
-      {documentId && linkedDocument.isError && <ErrorMessage message="Could not open this document."
-        onRetry={() => void linkedDocument.refetch()} />}
+      {documentId && !localDocument && linkedDocument.isPending && <LoadingSpinner message="Opening document…" />}
+      {documentId && !localDocument && linkedDocument.isError && <>
+        <ErrorMessage message="Could not open this document." onRetry={() => void linkedDocument.refetch()} />
+        <button type="button" className="btn-secondary" onClick={closeViewer}>Close</button>
+      </>}
       {selectedDocument && selectedDocument.document_type === 'text' && (
         <div className="document-viewer">
           <div className="viewer-header">
             <h2 key={selectedDocument.id} tabIndex={-1} ref={focusTitle}>{selectedDocument.file_name}</h2>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button onClick={() => handleEditDocument(selectedDocument)} className="btn-secondary">
+            <div className="documents-toolbar">
+              <button disabled={showTextEditor} onClick={() => handleEditDocument(selectedDocument)} className="btn-secondary">
                 ✏️ Edit
               </button>
               <button
@@ -459,51 +486,31 @@ const Documents = () => {
         {visibleDocuments.length > 0 && (
           <>
             {visibleDocuments.map((doc) => (
-              <div key={doc.id} className="document-card">
-                <div className="document-icon" aria-hidden="true">
-                  {doc.document_type === 'text' ? '📄' : '📎'}
-                </div>
-                <button type="button" className="document-name" onClick={event => {
+              <button key={doc.id} type="button" className="document-card document-name"
+                aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
                   viewerTrigger.current = event.currentTarget;
-                  handleViewDocument(doc);
+                  setLastSelected(doc.id);
+                  const next = new URLSearchParams(params);
+                  next.set('document', doc.id);
+                  setParams(next, { replace: !!documentId });
                 }}>{doc.file_name}</button>
-                <div className="document-actions">
-                  {doc.document_type === 'text' && (
-                    <button onClick={() => handleEditDocument(doc)} className="action-btn" aria-label={`Edit ${doc.file_name}`}>
-                      ✏️
-                    </button>
-                  )}
-                  <button
-                    onClick={() => {
-                      if (confirm('Delete this document?')) {
-                        deleteMutation.mutate(doc.id);
-                      }
-                    }}
-                    className="action-btn"
-                    aria-label={`Delete ${doc.file_name}`}
-                  >
-                    🗑️
-                  </button>
-                </div>
-              </div>
             ))}
           </>
         )}
 
-        {foldersLoading || documentsLoading ? (
+        {needsQuery ? null : loading ? (
           <LoadingSpinner message="Loading documents..." size="medium" />
-        ) : (foldersError || documentsError) ? (
+        ) : failed ? (
           <ErrorMessage
-            message={(foldersError || documentsError) instanceof Error 
-              ? (foldersError || documentsError)?.message || 'Failed to load documents'
-              : 'Failed to load documents'}
+            message={searchAll ? 'Could not search all folders.' : 'Failed to load documents'}
             onRetry={() => {
+              if (searchAll) return void acrossFolders.refetch();
               queryClient.invalidateQueries({ queryKey: ['folders'] });
               queryClient.invalidateQueries({ queryKey: ['documents'] });
             }}
           />
         ) : noMatches && (resultCount === 0 || documentType !== 'all') ? (
-          <EmptyState icon="🔎" title={resultCount ? 'No matching documents' : 'No matches in this folder'}
+          <EmptyState icon="🔎" title={resultCount || searchAll ? 'No matching documents' : 'No matches in this folder'}
             message="Try a different name or document type." />
         ) : resultCount === 0 && !showFolderForm && !showTextEditor && (
           <EmptyState

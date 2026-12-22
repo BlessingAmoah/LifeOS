@@ -2,7 +2,7 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(145deg, #eff6ff, var(--background) 65%);
+  background: linear-gradient(145deg, var(--info-bg), var(--background) 65%);
 }
 
 .auth-container {
@@ -33,7 +33,7 @@
 
 .auth-brand {
   display: block;
-  color: var(--primary-dark);
+  color: var(--link);
   text-align: center;
   font-weight: 900;
   text-decoration: none;
@@ -84,7 +84,7 @@
 
 .auth-field-error,
 .auth-error {
-  color: #991b1b;
+  color: var(--negative);
 }
 
 .auth-error,
@@ -95,11 +95,11 @@
 }
 
 .auth-error {
-  background: #fef2f2;
+  background: var(--negative-bg);
 }
 
 .auth-notice {
-  background: #eff6ff;
+  background: var(--info-bg);
 }
 
 .auth-card :focus-visible,
@@ -135,7 +135,7 @@
 .auth-link-button {
   background: transparent;
   border: 0;
-  color: var(--primary-dark);
+  color: var(--link);
   min-height: 2.75rem;
   font: inherit;
   font-size: 0.9rem;
@@ -156,7 +156,7 @@
 }
 
 .auth-link a {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: none;
   font-weight: 500;
 }

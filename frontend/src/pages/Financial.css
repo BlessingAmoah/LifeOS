@@ -9,7 +9,7 @@
 }
 
 .financial-form {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
@@ -19,7 +19,7 @@
 .financial-form h3 {
   margin-top: 0;
   margin-bottom: 1.5rem;
-  color: #333;
+  color: var(--text);
 }
 
 .financial-form .form-group {
@@ -30,7 +30,7 @@
   display: block;
   margin-bottom: 0.5rem;
   font-weight: 500;
-  color: #374151;
+  color: var(--text);
 }
 
 .financial-form input,
@@ -67,7 +67,7 @@
 .goal-card,
 .investment-card,
 .networth-card {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -100,11 +100,11 @@
 .networth-header h3 {
   margin: 0 0 0.25rem 0;
   font-size: 1.1rem;
-  color: #333;
+  color: var(--text);
 }
 
 .financial-summary {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
@@ -114,7 +114,7 @@
 .financial-summary h2 {
   margin-top: 0;
   margin-bottom: 1.5rem;
-  color: #333;
+  color: var(--text);
 }
 
 .finance-panel {
@@ -122,7 +122,7 @@
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  background: #fff;
+  background: var(--surface);
 }
 
 .finance-panel-heading,
@@ -141,17 +141,17 @@
 }
 
 .finance-muted {
-  color: #475569;
+  color: var(--text-light);
   font-size: 0.9rem;
 }
 
 .investment-gain {
-  color: #166534;
+  color: var(--positive);
   font-weight: 600;
 }
 
 .investment-loss {
-  color: #b91c1c;
+  color: var(--negative);
   font-weight: 600;
 }
 
@@ -168,13 +168,13 @@
 
 .finance-metrics > div {
   padding: 0.8rem 1rem;
-  background: #f1f5f9;
+  background: var(--background);
   border-radius: 8px;
 }
 
 .finance-value small,
 .finance-metrics dt {
-  color: #475569;
+  color: var(--text-light);
 }
 
 .finance-value strong,
@@ -202,8 +202,8 @@
   display: inline-block;
   border-radius: 999px;
   padding: 0.2rem 0.55rem;
-  background: #e0e7ff;
-  color: #3730a3;
+  background: var(--info-bg);
+  color: var(--link);
   font-size: 0.8rem;
 }
 
@@ -394,6 +394,67 @@
   block-size: 1.15rem;
 }
 
+.financial .transactions-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: .35rem;
+}
+
+.transactions-list .finance-record-trigger {
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
+  padding: .6rem .75rem;
+  column-gap: .5rem;
+}
+
+.transactions-list .finance-record-trigger small { grid-column: 1 / -1; }
+.transactions-list .finance-record-trigger span { font-variant-numeric: tabular-nums; }
+
+.monthly-comparison section {
+  border-bottom: 1px solid var(--border);
+  padding-block: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.monthly-comparison section > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: .45rem;
+  overflow-wrap: anywhere;
+}
+
+.monthly-comparison section > div::after {
+  content: '';
+  width: 100%;
+  order: 1;
+}
+
+.monthly-comparison span {
+  order: 2;
+  height: .5rem;
+  border-radius: .25rem;
+  background: #087868;
+}
+.monthly-comparison .expenses { background: #b45309; }
+
+.statement-import { overflow-wrap: anywhere; }
+.statement-import .finance-panel-heading h2 { font-size: 1.15rem; flex: 1; }
+.statement-import .financial-form { padding: 0; margin: .5rem 0; box-shadow: none; }
+.statement-import .financial-form .form-group { margin-bottom: .5rem; }
+.statement-import .financial-form label { margin-bottom: .25rem; }
+.statement-import .statement-fields input[type="checkbox"] { width: auto; }
+.statement-import :is(select, input, button, summary) { max-width: 100%; }
+.statement-import :is(select, button, summary) { min-height: 44px; }
+.statement-import summary { padding-block: .6rem; cursor: pointer; }
+.statement-import code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.statement-steps { font-size: .875rem; margin-block: .5rem; }
+.statement-steps [aria-current] { font-weight: 700; text-decoration: underline; }
+
+@media (max-width: 768px) {
+  .financial:has(.statement-import) .page-header { margin-bottom: .35rem; }
+  .financial:has(.statement-import) .grouped-views { margin-bottom: .5rem; }
+  .financial .statement-import { padding: .65rem; }
+}
+
 .statement-fields {
   border: 0;
   margin: 0;
@@ -428,7 +489,6 @@
 }
 
 .statement-review-filter {
-  display: block;
   margin: 0.75rem 0;
 }
 
@@ -496,7 +556,7 @@
 }
 
 .dashboard-section {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -505,7 +565,7 @@
 .dashboard-section h2 {
   margin-top: 0;
   margin-bottom: 1.5rem;
-  color: #333;
+  color: var(--text);
 }
 
 .financial-dashboard .dashboard-section > p,
@@ -526,7 +586,7 @@
 }
 
 .cashflow-card {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -538,7 +598,7 @@
 
 .cashflow-header h3 {
   margin: 0;
-  color: #333;
+  color: var(--text);
 }
 .transaction-filters {
   margin-block: 0.35rem 0.75rem;

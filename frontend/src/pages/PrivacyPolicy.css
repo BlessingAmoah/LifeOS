@@ -32,7 +32,7 @@
 .back-button:hover {
   background: var(--surface);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--link);
   transform: translateX(-2px);
 }
 
@@ -57,7 +57,7 @@
   font-size: 1.8rem;
   margin-top: 2rem;
   margin-bottom: 1rem;
-  color: var(--primary);
+  color: var(--link);
   border-bottom: 2px solid var(--border);
   padding-bottom: 0.5rem;
 }
@@ -87,7 +87,7 @@
 }
 
 .legal-container section a {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: none;
 }
 

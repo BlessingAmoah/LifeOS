@@ -124,12 +124,33 @@
   margin-bottom: 0.5rem;
 }
 
+.audit-picker { display: none; }
+.audit-editor button, .audit-picker select { min-height: 44px; }
+.audit-save {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding-block: .5rem;
+  border-top: 1px solid var(--border);
+}
+.audit-fields textarea { scroll-margin-bottom: 7rem; }
+
 @media (max-width: 768px) {
   .audit-workspace {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .audit-pillars {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  .audit-pillars { display: none; }
+  .audit-picker { display: grid; gap: .25rem; }
+  .audit-picker select {
+    width: 100%;
+    min-width: 0;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
   }
+  .quarterly-audit-page { padding: 0; }
+  .audit-editor h2 { margin: 0; }
+  .audit-editor fieldset { margin-block: .5rem; }
+  .audit-actions button { padding-inline: .65rem; }
 }

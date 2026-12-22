@@ -14,7 +14,7 @@
 }
 
 .notifications-modal {
-  background: white;
+  background: var(--surface);
   border-radius: 12px;
   width: 100%;
   max-width: 600px;
@@ -53,7 +53,7 @@
   background: none;
   border: none;
   font-size: 2rem;
-  color: #666;
+  color: var(--text-light);
   cursor: pointer;
   padding: 0;
   width: 32px;
@@ -65,7 +65,7 @@
 }
 
 .close-button:hover {
-  background: #f0f0f0;
+  background: var(--border);
 }
 
 .notifications-filters {
@@ -80,7 +80,7 @@
 }
 
 .notification-item {
-  background: white;
+  background: var(--surface);
   border: 1px solid #e0e0e0;
   border-radius: 8px;
   padding: 1rem;
@@ -93,7 +93,7 @@
 }
 
 .notification-item.unread {
-  background: #f8f9fa;
+  background: var(--background);
   border-left-width: 4px;
 }
 
@@ -114,7 +114,7 @@
 
 .notification-title {
   flex: 1;
-  color: #333;
+  color: var(--text);
 }
 
 .unread-dot {
@@ -126,7 +126,7 @@
 
 .notification-message {
   margin: 0.5rem 0;
-  color: #666;
+  color: var(--text-light);
   font-size: 0.875rem;
 }
 
@@ -134,7 +134,7 @@
   display: flex;
   gap: 1rem;
   font-size: 0.75rem;
-  color: #999;
+  color: var(--text-light);
   margin-top: 0.5rem;
 }
 

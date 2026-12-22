@@ -18,12 +18,12 @@
 .page-header-section h1 {
   margin: 0 0 0.5rem 0;
   font-size: 2rem;
-  color: #333;
+  color: var(--text);
 }
 
 .last-updated {
   margin: 0;
-  color: #666;
+  color: var(--text-light);
   font-size: 0.9rem;
   font-style: italic;
 }
@@ -43,16 +43,16 @@
   cursor: pointer;
   font-size: 1rem;
   font-weight: 500;
-  color: #666;
+  color: var(--text-light);
   transition: all 0.2s;
 }
 
 .vision-tabs .tab:hover {
-  color: #667eea;
+  color: var(--link);
 }
 
 .vision-tabs .tab.active {
-  color: #667eea;
+  color: var(--link);
   border-bottom-color: #667eea;
 }
 
@@ -61,19 +61,19 @@
   border-radius: 12px;
   padding: 1.5rem;
   margin-bottom: 2rem;
-  background: #fafafa;
+  background: var(--background);
 }
 
 .profile-fieldset legend {
   font-size: 1.2rem;
   font-weight: 600;
-  color: #667eea;
+  color: var(--link);
   padding: 0 1rem;
 }
 
 .fieldset-description {
   margin: 0.5rem 0 1.5rem 0;
-  color: #666;
+  color: var(--text-light);
   font-size: 0.9rem;
   font-style: italic;
 }
@@ -86,7 +86,7 @@
   padding: 0.75rem;
   border: 1px solid #ddd;
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   min-height: 50px;
 }
 
@@ -176,7 +176,7 @@
 
 .avatar-upload-label {
   position: relative;
-  background: white;
+  background: var(--surface);
   border: 2px solid #667eea;
   border-radius: 8px;
   padding: 0.75rem 1rem;
@@ -220,13 +220,13 @@
 }
 
 .profile-email {
-  color: #666;
+  color: var(--text-light);
   margin: 0.25rem 0;
 }
 
 .profile-location,
 .profile-timezone {
-  color: #666;
+  color: var(--text-light);
   margin: 0.25rem 0;
   font-size: 0.9rem;
 }
@@ -246,16 +246,16 @@
   cursor: pointer;
   font-size: 1rem;
   font-weight: 500;
-  color: #666;
+  color: var(--text-light);
   transition: all 0.2s;
 }
 
 .tab:hover {
-  color: #667eea;
+  color: var(--link);
 }
 
 .tab.active {
-  color: #667eea;
+  color: var(--link);
   border-bottom-color: #667eea;
 }
 
@@ -270,7 +270,7 @@
 }
 
 .profile-form input.read-only {
-  background: #f5f5f5;
+  background: var(--background);
   cursor: not-allowed;
 }
 
@@ -288,7 +288,7 @@
 .add-button {
   padding: 0.5rem 1rem;
   border: 1px solid #ddd;
-  background: white;
+  background: var(--surface);
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.9rem;
@@ -296,15 +296,15 @@
 }
 
 .remove-button:hover {
-  background: #fee;
+  background: var(--negative-bg);
   border-color: #e74c3c;
-  color: #e74c3c;
+  color: var(--negative);
 }
 
 .add-button:hover {
-  background: #eef;
+  background: var(--info-bg);
   border-color: #667eea;
-  color: #667eea;
+  color: var(--link);
 }
 
 .core-values-list {
@@ -361,6 +361,15 @@
 
 .profile-edit-fields { border: 0; min-inline-size: 0; }
 .profile-edit-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.profile-save {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+.profile-save p:not(:empty) { margin: .4rem 0; }
+.profile-edit-actions button { min-height: 44px; padding-inline: .5rem; }
+.profile-edit-fields :is(input, select, button) { scroll-margin-bottom: 10rem; }
 
 .logout-section {
   margin-top: 2rem;
@@ -371,7 +380,7 @@
 .link-button {
   background: none;
   border: none;
-  color: #667eea;
+  color: var(--link);
   cursor: pointer;
   text-decoration: underline;
   font-size: 0.9rem;
@@ -380,11 +389,11 @@
 }
 
 .link-button:hover {
-  color: #5568d3;
+  color: var(--link);
 }
 
 .modal-warning {
-  color: #b91c1c;
+  color: var(--negative);
   font-size: 0.9rem;
   margin: 1rem 0;
 }

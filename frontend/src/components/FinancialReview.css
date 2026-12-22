@@ -1,0 +1,66 @@
+.financial-review { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.financial-review p, .financial-review h3 { margin-block: .5rem; }
+.review-controls, .review-cards, .review-equation, .financial-review fieldset {
+  display: grid;
+  gap: .5rem;
+  margin: .65rem 0;
+}
+.review-controls { grid-template-columns: minmax(0, 8rem) minmax(0, 11rem) minmax(0, 7rem); }
+.financial-review label { display: grid; gap: .2rem; min-width: 0; }
+.financial-review :is(input, select, textarea) { width: 100%; min-width: 0; padding: .4rem; font-size: 1rem; }
+.financial-review :is(button, summary, input, select, textarea) {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  scroll-margin-block: calc(var(--dashboard-header-height, 4rem) + 5rem) 2rem;
+}
+.financial-review summary { cursor: pointer; padding-block: .65rem; }
+.financial-review :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.review-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.review-toolbar {
+  position: sticky;
+  top: max(var(--dashboard-header-height, 4rem), var(--review-offset, 0px));
+  z-index: 5;
+  background: var(--surface);
+  padding-block: .35rem;
+  border-bottom: 1px solid var(--border);
+}
+.review-toolbar span { flex: 1; font-size: .875rem; }
+.review-error { display: block; text-align: left; text-decoration: underline; background: none; border: none; color: var(--negative); }
+.financial-review [aria-invalid="true"] { border-color: var(--negative); }
+.review-equation { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.review-equation dd { margin: 0; font-weight: 700; }
+.review-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.review-cards button {
+  display: grid;
+  gap: .2rem;
+  padding: .5rem;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  text-align: left;
+  font-size: .9rem;
+}
+.review-cards [aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 -3px var(--primary); }
+.financial-review fieldset {
+  min-width: 0;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto auto;
+  align-items: end;
+  padding: .5rem;
+  border: 1px solid var(--border);
+}
+.financial-review-notes { white-space: pre-wrap; }
+@media (max-width: 1050px) {
+  .review-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .financial-review fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .review-equation, .review-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .financial-review fieldset label { grid-column: 1 / -1; }
+  .financial-review fieldset button { padding-inline: .25rem; }
+}
+@media (max-width: 410px) {
+  .review-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .review-controls label:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+}

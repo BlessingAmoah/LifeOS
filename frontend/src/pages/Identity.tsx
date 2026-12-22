@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
@@ -25,12 +25,16 @@ type Patch = Partial<Record<Section['field'], Item[]>> & { identity_statement?: 
 
 export default function Identity() {
   const client = useQueryClient();
-  const { state } = useLocation();
+  const { state, hash } = useLocation();
   const { data: profile, isLoading, error, refetch } = useQuery({
     queryKey: ['profile'],
     queryFn: () => api.get<Profile>('/profiles').then(response => response.data),
   });
   const statement = profile?.identityStatement ?? profile?.identity_statement ?? '';
+  useEffect(() => {
+    if (!isLoading && hash.startsWith('#identity-') && !state?.editStatement)
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'nearest' });
+  }, [hash, isLoading, state]);
   const [draft, setStatementDraft] = useState<string | null | undefined>(() => state?.editStatement ? undefined : null);
   const statementDraft = draft === undefined ? statement : draft;
   const [editing, setEditing] = useState<Edit | null>(null);
@@ -88,8 +92,9 @@ export default function Identity() {
             Add {section.singular}
           </button>
         </div>
-        {entries.length === 0 && !editor && <p>No {section.label.toLowerCase()} added yet.</p>}
-        {entries.length > 0 && <ul className="identity-items dashboard-card-list" role="list">{entries.map((item, index) => (
+        {entries.length > 0 && <details>
+          <summary>{entries.length} saved · {entries[0].title || entries[0].value}</summary>
+          <ul className="identity-items dashboard-card-list" role="list">{entries.map((item, index) => (
           <li key={index}>
             <div className="identity-heading">
               <strong>{item.title || item.value}</strong>
@@ -107,7 +112,7 @@ export default function Identity() {
             {item.title && item.title !== item.value && <p>{item.value}</p>}
             {item.description && <p>{item.description}</p>}
           </li>
-        ))}</ul>}
+        ))}</ul></details>}
         {editor && (
           <form onSubmit={event => saveItem(event, section)} aria-label={`${editor.index < 0 ? 'Add' : 'Edit'} ${section.singular}`}>
             <fieldset disabled={save.isPending} className="identity-fields">
@@ -132,18 +137,19 @@ export default function Identity() {
     <div className="identity-workspace">
       <header>
         <h1>Core Identity</h1>
-        <p>Keep what guides you close and update each section when it changes.</p>
       </header>
       <div className="identity-feedback" role="status">{save.isPending ? 'Saving changes…' : notice}</div>
       {save.isError && <ErrorMessage message="Could not save your identity changes."
         onRetry={editing || statementDraft !== null ? undefined : () => { if (save.variables) submit(save.variables); }} />}
+      <div className="identity-grid">
       <section className="identity-panel" aria-labelledby="identity-statement">
         <div className="identity-heading">
           <h2 id="identity-statement">Identity statement</h2>
           {statementDraft === null && <button type="button" className="btn-secondary" disabled={!!editing || save.isPending}
             onClick={() => { begin(); setStatementDraft(statement); }}>Edit statement</button>}
         </div>
-        {statementDraft === null ? <p className="identity-statement">{statement || 'No identity statement yet.'}</p> : (
+        {statementDraft === null ? (statement && <details><summary>Read statement</summary>
+          <p className="identity-statement">{statement}</p></details>) : (
           <form onSubmit={event => { event.preventDefault(); submit({ identity_statement: statementDraft.trim() }); }}>
             <fieldset disabled={save.isPending} className="identity-fields">
               <label>Statement <textarea autoFocus rows={4} value={statementDraft} placeholder="I am the kind of person who…"
@@ -156,11 +162,8 @@ export default function Identity() {
           </form>
         )}
       </section>
-      {renderSection(sections[0])}
-      <nav className="identity-actions" aria-label="More identity sections">
-        {sections.slice(1).map(section => <a key={section.field} href={`#identity-${section.field}`}>{section.label}</a>)}
-      </nav>
-      {sections.slice(1).map(renderSection)}
+      {sections.map(renderSection)}
+      </div>
     </div>
   );
 }

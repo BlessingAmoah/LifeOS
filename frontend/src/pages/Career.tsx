@@ -352,13 +352,13 @@ const Career = () => {
   });
 
   // Dashboard queries - need all data
-  const { data: dashboardRoles } = useQuery<Role[]>({
+  const { data: dashboardRoles, isLoading: overviewRolesLoading, error: overviewRolesError } = useQuery<Role[]>({
     queryKey: ['roles'],
     queryFn: () => api.get('/roles').then(res => res.data),
     enabled: viewMode === 'dashboard',
   });
 
-  const { data: dashboardSkills } = useQuery<Skill[]>({
+  const { data: dashboardSkills, isLoading: overviewSkillsLoading, error: overviewSkillsError } = useQuery<Skill[]>({
     queryKey: ['skills'],
     queryFn: () => api.get('/skills').then(res => res.data),
     enabled: viewMode === 'dashboard',
@@ -1217,8 +1217,7 @@ const Career = () => {
               ) : oldestOpenApplication ? (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
                   {' '}({oldestOpenApplication.stage}, applied {oldestOpenApplication.application_date.slice(0, 10)}).</p>
-              ) : <p>{!profileLoading && !profileError && !profile?.current_theme && !profile?.current_focus
-                ? 'Choose a career focus or log an application.' : 'Add an application when you’re ready to track a follow-up.'}</p>}
+              ) : null}
             </div>
             <div className="grouped-view-actions">
               {oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
@@ -1227,8 +1226,6 @@ const Career = () => {
                 addApplication();
                 setViewMode('applications');
               }}>Add application</button>}
-              {!profileLoading && !profileError && !profile?.current_theme && !profile?.current_focus &&
-                <button type="button" className="btn-secondary" aria-expanded={showProfileForm} onClick={editFocus}>Set career focus</button>}
             </div>
           </section>
           {showProfileForm && (
@@ -1241,7 +1238,7 @@ const Career = () => {
               <h3>Career Focus</h3>
               <div className="form-group">
                 <label>Current Theme</label>
-                <input type="text" {...registerProfile('current_theme')} placeholder="e.g., Interview readiness" />
+                <input autoFocus type="text" {...registerProfile('current_theme')} placeholder="e.g., Interview readiness" />
               </div>
               <div className="form-group">
                 <label>Current Focus</label>
@@ -1254,7 +1251,7 @@ const Career = () => {
             </form>
           )}
 
-          {profileLoading || goalsLoading || rolesLoading || skillsLoading || impactLoading || milestonesLoading ? (
+          {profileLoading || goalsLoading || overviewRolesLoading || overviewSkillsLoading || interviewsLoading || impactLoading || milestonesLoading ? (
             <LoadingSpinner message="Loading dashboard..." size="large" />
           ) : (
             <div className="career-dashboard">
@@ -1264,18 +1261,19 @@ const Career = () => {
                 {profile && (profile.current_theme || profile.current_focus) ? (
                   <div>
                     {profile.current_theme && <p style={{ fontSize: '1.1rem', fontWeight: 500, marginBottom: '0.5rem' }}>{profile.current_theme}</p>}
-                    {profile.current_focus && <p style={{ color: '#666' }}>{profile.current_focus}</p>}
+                    {profile.current_focus && <details><summary>View focus</summary><p>{profile.current_focus}</p></details>}
                   </div>
                 ) : (
-                  <p style={{ color: '#999', fontStyle: 'italic' }}>Set your career focus to guide your progress</p>
+                  profileError ? <ErrorMessage message="Career focus unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-profile'] })} /> :
+                    <button type="button" className="btn-secondary" aria-expanded={showProfileForm} onClick={editFocus}>Set career focus</button>
                 )}
               </div>
 
               {/* Role Trajectory */}
-              <div className="dashboard-section">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <div className={`dashboard-section${showQuickRoleForm ? ' career-role-open' : ''}`}>
+                <div className="career-role-heading">
                   <h2>🧭 Role Trajectory</h2>
-                  <button 
+                  {overviewRolesError ? <ErrorMessage message="Roles unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['roles'] })} /> : <button
                     onClick={() => { 
                       setShowQuickRoleForm(!showQuickRoleForm);
                       const currentRole = dashboardRoles?.find(r => r.role_type === 'current');
@@ -1287,22 +1285,23 @@ const Career = () => {
                         setQuickRoleCompany('');
                       }
                     }} 
-                    className="btn-primary"
-                    style={{ fontSize: '0.875rem', padding: '0.5rem 1rem' }}
+                    className="btn-secondary"
                   >
                     {dashboardRoles?.some(r => r.role_type === 'current') ? 'Update Current Role' : 'Set Current Role'}
-                  </button>
+                  </button>}
                 </div>
 
                 {/* Quick Role Form */}
                 {showQuickRoleForm && (
                   <div style={{ padding: '1rem', background: '#f9fafb', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #e5e7eb' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                    <div className="career-role-fields">
                       <div>
                         <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 500, marginBottom: '0.25rem' }}>
                           Role Title *
                         </label>
                         <input
+                          autoFocus
+                          aria-label="Role title"
                           type="text"
                           value={quickRoleTitle}
                           onChange={(e) => setQuickRoleTitle(e.target.value)}
@@ -1315,6 +1314,7 @@ const Career = () => {
                           Company (optional)
                         </label>
                         <input
+                          aria-label="Company"
                           type="text"
                           value={quickRoleCompany}
                           onChange={(e) => setQuickRoleCompany(e.target.value)}
@@ -1323,7 +1323,7 @@ const Career = () => {
                         />
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <button
                         onClick={quickCreateCurrentRole}
                         className="btn-primary"
@@ -1360,13 +1360,14 @@ const Career = () => {
                   </div>
                 )}
 
-                {dashboardRoles && dashboardRoles.length > 0 ? (
+                {!overviewRolesError && dashboardRoles && dashboardRoles.length > 0 ? (
+                  <details><summary>View roles ({dashboardRoles.length})</summary>
                   <div style={{ display: 'grid', gap: '1rem' }}>
                     {dashboardRoles.filter(r => r.role_type === 'current').length > 0 ? (
                       dashboardRoles.filter(r => r.role_type === 'current').map(role => (
-                        <div key={role.id} style={{ padding: '1rem', background: '#f0f9ff', borderRadius: '8px', border: '2px solid #667eea' }}>
+                        <div key={role.id} style={{ padding: '1rem', background: 'var(--info-bg)', borderRadius: '8px', border: '2px solid #667eea' }}>
                           <strong>Current:</strong> {role.title} {role.company && `at ${role.company}`}
-                          {role.location && <span style={{ color: '#666', marginLeft: '0.5rem' }}>• {role.location}</span>}
+                          {role.location && <span style={{ color: 'var(--text-light)', marginLeft: '0.5rem' }}>• {role.location}</span>}
                           <button 
                             onClick={() => { 
                               setShowQuickRoleForm(true);
@@ -1392,7 +1393,7 @@ const Career = () => {
                       ))
                     ) : (
                       !showQuickRoleForm && (
-                        <p style={{ color: '#999', fontStyle: 'italic', padding: '1rem', background: '#f9fafb', borderRadius: '8px' }}>
+                        <p style={{ color: 'var(--text-light)', fontStyle: 'italic', padding: '1rem', background: '#f9fafb', borderRadius: '8px' }}>
                           No current role set. Click "Set Current Role" to add one.
                         </p>
                       )
@@ -1404,21 +1405,17 @@ const Career = () => {
                       <div key={role.id}><strong>Dream:</strong> {role.title} {role.company && `at ${role.company}`}</div>
                     ))}
                   </div>
-                ) : (
-                  !showQuickRoleForm && (
-                    <div style={{ padding: '1rem', background: '#f9fafb', borderRadius: '8px' }}>
-                      <p style={{ color: '#999', fontStyle: 'italic', marginBottom: '0.5rem' }}>No roles tracked yet</p>
-                    </div>
-                  )
-                )}
+                  </details>
+                ) : null}
               </div>
 
               {/* Skills Roadmap */}
               <div className="dashboard-section">
                 <h2>🛠 Skills Roadmap</h2>
-                {dashboardSkills && dashboardSkills.length > 0 ? (
+                {overviewSkillsError ? <ErrorMessage message="Skills unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['skills'] })} /> :
+                  dashboardSkills && dashboardSkills.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
-                    {dashboardSkills.slice(0, 5).map(skill => {
+                    {dashboardSkills.slice(0, 1).map(skill => {
                       const levels = ['beginner', 'intermediate', 'advanced', 'expert'];
                       const currentLevel = levels.indexOf(skill.proficiency_level);
                       const targetLevel = skill.target_level ? levels.indexOf(skill.target_level) : currentLevel;
@@ -1427,68 +1424,63 @@ const Career = () => {
                         <div key={skill.id}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
                             <span>{skill.name}</span>
-                            <span style={{ fontSize: '0.875rem', color: '#666' }}>{Math.round(progress)}%</span>
+                            <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{Math.round(progress)}%</span>
                           </div>
-                          <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
                             <div style={{ width: `${progress}%`, height: '100%', background: '#667eea', transition: 'width 0.3s' }} />
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                ) : (
-                  <p style={{ color: '#999', fontStyle: 'italic' }}>No skills tracked yet</p>
-                )}
+                ) : null}
+                <button type="button" className="btn-secondary" onClick={() => setViewMode('skills')}>View skills</button>
               </div>
 
               {/* Recent Career Wins */}
               <div className="dashboard-section">
                 <h2>🏆 Recent Career Wins</h2>
-                {impactNotes && impactNotes.length > 0 ? (
+                {impactError ? <p role="alert">Wins unavailable.</p> : impactNotes && impactNotes.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
-                    {impactNotes.slice(0, 3).map(impact => (
-                      <div key={impact.id} style={{ padding: '0.75rem', background: '#f0f9ff', borderRadius: '4px' }}>
+                    {impactNotes.slice(0, 1).map(impact => (
+                      <div key={impact.id} style={{ padding: '0.75rem', background: 'var(--info-bg)', borderRadius: '4px' }}>
                         <strong>✔ {impact.title}</strong>
-                        {impact.metrics && <span style={{ marginLeft: '0.5rem', color: '#666' }}>({impact.metrics})</span>}
+                        {impact.metrics && <span style={{ marginLeft: '0.5rem', color: 'var(--text-light)' }}>({impact.metrics})</span>}
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p style={{ color: '#999', fontStyle: 'italic' }}>No impact notes yet</p>
-                )}
+                ) : null}
+                <button type="button" className="btn-secondary" onClick={() => setViewMode('impact')}>View wins</button>
               </div>
 
               {/* Interview & Prep Notes */}
               <div className="dashboard-section">
                 <h2>📝 Interview & Prep Notes</h2>
-                {interviews && interviews.length > 0 ? (
+                {interviewsError ? <p role="alert">Interviews unavailable.</p> : interviews && interviews.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
-                    {interviews.slice(0, 2).map(interview => (
-                      <div key={interview.id} style={{ fontSize: '0.875rem', color: '#666' }}>
+                    {interviews.slice(0, 1).map(interview => (
+                      <div key={interview.id} style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         • {interview.company} - {interview.role} ({interview.outcome})
-                        {interview.feedback && <div style={{ marginTop: '0.25rem', paddingLeft: '1rem', fontStyle: 'italic' }}>{interview.feedback.substring(0, 100)}...</div>}
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p style={{ color: '#999', fontStyle: 'italic' }}>No interview prep yet</p>
-                )}
+                ) : null}
+                <button type="button" className="btn-secondary" onClick={() => setViewMode('interviews')}>View interviews</button>
               </div>
 
               {/* Milestones */}
               <div className="dashboard-section">
                 <h2>🚀 Milestones</h2>
-                {milestones && milestones.length > 0 ? (
+                {milestonesError ? <p role="alert">Milestones unavailable.</p> : milestones && milestones.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
-                    {milestones.slice(0, 3).map(milestone => (
+                    {milestones.slice(0, 1).map(milestone => (
                       <div key={milestone.id} style={{ fontSize: '0.875rem' }}>
                         ☐ {milestone.title} ({new Date(milestone.achieved_date).toLocaleDateString()})
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p style={{ color: '#999', fontStyle: 'italic' }}>No milestones yet</p>
-                )}
+                ) : null}
+                <button type="button" className="btn-secondary" onClick={() => setViewMode('milestones')}>View milestones</button>
               </div>
             </div>
           )}
@@ -1558,17 +1550,17 @@ const Career = () => {
                     <div>
                       <h3 tabIndex={resultId === goal.id ? -1 : undefined}
                         ref={resultId === goal.id ? focusCareerRecord : undefined}>{goal.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {goal.category && `${goal.category} • `}
                         Priority: {goal.priority} • Status: {goal.status}
                         {goal.target_date && ` • Target: ${new Date(goal.target_date).toLocaleDateString()}`}
                       </span>
                     </div>
                   </div>
-                  {goal.description && <p style={{ marginTop: '0.5rem', color: '#666' }}>{goal.description}</p>}
+                  {goal.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{goal.description}</p>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditGoal(goal)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteGoalMutation.mutate(goal.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteGoalMutation.mutate(goal.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -1633,7 +1625,7 @@ const Career = () => {
 
           {/* Skill Gap Analysis & Progress Charts */}
           {skills && skills.length > 0 && (
-            <div style={{ background: 'white', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid #e0e0e0' }}>
+            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid #e0e0e0' }}>
               <h3>Competency Tracking</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
                 {skills.map((skill) => {
@@ -1644,14 +1636,14 @@ const Career = () => {
                   const progress = skill.target_level ? ((currentIndex + 1) / (targetIndex + 1)) * 100 : 100;
                   
                   return (
-                    <div key={skill.id} style={{ background: '#f8f9fa', padding: '1rem', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                    <div key={skill.id} style={{ background: 'var(--background)', padding: '1rem', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
                       <h4 style={{ margin: '0 0 0.5rem 0' }}>{skill.name}</h4>
                       <div style={{ marginBottom: '0.75rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.25rem' }}>
                           <span>Current: <strong>{skill.proficiency_level}</strong></span>
                           {skill.target_level && <span>Target: <strong>{skill.target_level}</strong></span>}
                         </div>
-                        <div style={{ background: '#e0e0e0', borderRadius: '4px', height: '8px', marginBottom: '0.5rem' }}>
+                        <div style={{ background: 'var(--border)', borderRadius: '4px', height: '8px', marginBottom: '0.5rem' }}>
                           <div style={{ background: gap > 0 ? '#f59e0b' : '#10b981', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                         </div>
                         {gap > 0 && (
@@ -1692,7 +1684,7 @@ const Career = () => {
                       <div>
                         <h3 tabIndex={resultId === skill.id ? -1 : undefined}
                           ref={resultId === skill.id ? focusCareerRecord : undefined}>{skill.name}</h3>
-                        <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                        <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                           {skill.category && `${skill.category} • `}
                           Current: {skill.proficiency_level}
                           {skill.target_level && ` → Target: ${skill.target_level}`}
@@ -1705,7 +1697,7 @@ const Career = () => {
                           <span>Progress to target</span>
                           <span>{progress.toFixed(0)}%</span>
                         </div>
-                        <div style={{ background: '#e0e0e0', borderRadius: '4px', height: '6px' }}>
+                        <div style={{ background: 'var(--border)', borderRadius: '4px', height: '6px' }}>
                           <div style={{ background: gap > 0 ? '#f59e0b' : '#10b981', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                         </div>
                         {gap > 0 && (
@@ -1715,15 +1707,15 @@ const Career = () => {
                         )}
                       </div>
                     )}
-                    {skill.notes && <p style={{ marginTop: '0.5rem', color: '#666' }}>{skill.notes}</p>}
+                    {skill.notes && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{skill.notes}</p>}
                     {skill.resources && skill.resources.length > 0 && (
-                      <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                      <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         <strong>Resources:</strong> {skill.resources.join(', ')}
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                       <button onClick={() => handleEditSkill(skill)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                      <button onClick={() => { if (confirm('Are you sure?')) deleteSkillMutation.mutate(skill.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                      <button onClick={() => { if (confirm('Are you sure?')) deleteSkillMutation.mutate(skill.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                     </div>
                   </div>
                 );
@@ -1811,7 +1803,7 @@ const Career = () => {
                   <div className="role-header">
                     <div>
                       <h3>{role.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666', textTransform: 'capitalize' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
                         {role.role_type} Role
                         {role.company && ` • ${role.company}`}
                         {role.location && ` • ${role.location}`}
@@ -1819,20 +1811,20 @@ const Career = () => {
                       </span>
                     </div>
                   </div>
-                  {role.description && <p style={{ marginTop: '0.5rem', color: '#666' }}>{role.description}</p>}
+                  {role.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{role.description}</p>}
                   {role.requirements && role.requirements.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Requirements:</strong> {role.requirements.join(', ')}
                     </div>
                   )}
                   {role.salary_range && (
-                    <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Salary:</strong> {role.salary_range}
                     </p>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditRole(role)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteRoleMutation.mutate(role.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteRoleMutation.mutate(role.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -1901,25 +1893,25 @@ const Career = () => {
                   <div className="feedback-header">
                     <div>
                       <h3>{feedback.source}</h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666', textTransform: 'capitalize' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
                         {feedback.feedback_type} • {new Date(feedback.received_date).toLocaleDateString()}
                       </span>
                     </div>
                   </div>
-                  <p style={{ marginTop: '0.5rem', color: '#666' }}>{feedback.content}</p>
+                  <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{feedback.content}</p>
                   {feedback.action_items && feedback.action_items.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Action Items:</strong> {feedback.action_items.join(', ')}
                     </div>
                   )}
                   {feedback.tags && feedback.tags.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Tags:</strong> {feedback.tags.join(', ')}
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditFeedback(feedback)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteFeedbackMutation.mutate(feedback.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteFeedbackMutation.mutate(feedback.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -1987,22 +1979,22 @@ const Career = () => {
                         {resume.version_name}
                         {resume.is_current && <span style={{ marginLeft: '0.5rem', color: '#10b981' }}>✓ Current</span>}
                       </h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {resume.target_role && `${resume.target_role} • `}
                         Updated: {new Date(resume.last_updated).toLocaleDateString()}
                       </span>
                     </div>
                   </div>
-                  {resume.description && <p style={{ marginTop: '0.5rem', color: '#666' }}>{resume.description}</p>}
+                  {resume.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{resume.description}</p>}
                   {resume.file_url && (
-                    <a href={resume.file_url} target="_blank" rel="noopener noreferrer" style={{ marginTop: '0.5rem', display: 'inline-block', color: '#667eea' }}>
+                    <a href={resume.file_url} target="_blank" rel="noopener noreferrer" style={{ marginTop: '0.5rem', display: 'inline-block', color: 'var(--link)' }}>
                       View Resume →
                     </a>
                   )}
-                  {resume.notes && <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>{resume.notes}</p>}
+                  {resume.notes && <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>{resume.notes}</p>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditResume(resume)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteResumeMutation.mutate(resume.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteResumeMutation.mutate(resume.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -2100,7 +2092,7 @@ const Career = () => {
                   <div className="interview-header">
                     <div>
                       <h3>{interview.company} - {interview.role}</h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {interview.interview_type && `${interview.interview_type} • `}
                         {interview.stage && `${interview.stage} • `}
                         {interview.interview_date && `${new Date(interview.interview_date).toLocaleDateString()} • `}
@@ -2108,25 +2100,25 @@ const Career = () => {
                       </span>
                     </div>
                   </div>
-                  {interview.preparation_notes && <p style={{ marginTop: '0.5rem', color: '#666' }}>{interview.preparation_notes}</p>}
+                  {interview.preparation_notes && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{interview.preparation_notes}</p>}
                   {interview.feedback && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: '#f0f9ff', borderRadius: '4px' }}>
+                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--info-bg)', borderRadius: '4px' }}>
                       <strong>Feedback:</strong> {interview.feedback}
                     </div>
                   )}
                   {interview.questions_prepared && interview.questions_prepared.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Questions:</strong> {interview.questions_prepared.length} prepared
                     </div>
                   )}
                   {interview.follow_up_actions && interview.follow_up_actions.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Follow-up:</strong> {interview.follow_up_actions.join(', ')}
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditInterview(interview)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteInterviewMutation.mutate(interview.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteInterviewMutation.mutate(interview.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -2201,30 +2193,30 @@ const Career = () => {
                   <div className="milestone-header">
                     <div>
                       <h3>{milestone.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666', textTransform: 'capitalize' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
                         {milestone.milestone_type.replace('_', ' ')} • {new Date(milestone.achieved_date).toLocaleDateString()}
                       </span>
                     </div>
                   </div>
-                  {milestone.description && <p style={{ marginTop: '0.5rem', color: '#666' }}>{milestone.description}</p>}
+                  {milestone.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{milestone.description}</p>}
                   {milestone.impact && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: '#d1fae5', borderRadius: '4px' }}>
+                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--positive-bg)', borderRadius: '4px' }}>
                       <strong>Impact:</strong> {milestone.impact}
                     </div>
                   )}
                   {milestone.skills_gained && milestone.skills_gained.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Skills Gained:</strong> {milestone.skills_gained.join(', ')}
                     </div>
                   )}
                   {milestone.recognition && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Recognition:</strong> {milestone.recognition}
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditMilestone(milestone)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteMilestoneMutation.mutate(milestone.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteMilestoneMutation.mutate(milestone.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -2298,30 +2290,30 @@ const Career = () => {
                   <div className="impact-header">
                     <div>
                       <h3>{impact.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666', textTransform: 'capitalize' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
                         {impact.impact_type.replace('_', ' ')} • {new Date(impact.date_achieved).toLocaleDateString()}
                       </span>
                     </div>
                   </div>
-                  <p style={{ marginTop: '0.5rem', color: '#666' }}>{impact.description}</p>
+                  <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{impact.description}</p>
                   {impact.metrics && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: '#d1fae5', borderRadius: '4px' }}>
+                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--positive-bg)', borderRadius: '4px' }}>
                       <strong>Metrics:</strong> {impact.metrics}
                     </div>
                   )}
                   {impact.skills_demonstrated && impact.skills_demonstrated.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Skills:</strong> {impact.skills_demonstrated.join(', ')}
                     </div>
                   )}
                   {impact.tags && impact.tags.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Tags:</strong> {impact.tags.join(', ')}
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditImpact(impact)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteImpactMutation.mutate(impact.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteImpactMutation.mutate(impact.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -2403,26 +2395,26 @@ const Career = () => {
                     <div>
                       <h3 tabIndex={resultId === application.id ? -1 : undefined}
                         ref={resultId === application.id ? focusCareerRecord : undefined}>{application.company} - {application.role}</h3>
-                      <span style={{ fontSize: '0.875rem', color: '#666', textTransform: 'capitalize' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
                         {application.stage} • {new Date(application.application_date).toLocaleDateString()}
                         {application.location && ` • ${application.location}`}
                       </span>
                     </div>
                   </div>
                   {application.salary_range && (
-                    <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                    <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Salary:</strong> {application.salary_range}
                     </p>
                   )}
-                  {application.notes && <p style={{ marginTop: '0.5rem', color: '#666' }}>{application.notes}</p>}
+                  {application.notes && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{application.notes}</p>}
                   {application.job_url && (
-                    <a href={application.job_url} target="_blank" rel="noopener noreferrer" style={{ marginTop: '0.5rem', display: 'inline-block', color: '#667eea' }}>
+                    <a href={application.job_url} target="_blank" rel="noopener noreferrer" style={{ marginTop: '0.5rem', display: 'inline-block', color: 'var(--link)' }}>
                       View Job Posting →
                     </a>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditApplication(application)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteApplicationMutation.mutate(application.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteApplicationMutation.mutate(application.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}

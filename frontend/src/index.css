@@ -11,11 +11,19 @@
   --success: #10b981;
   --danger: #ef4444;
   --warning: #f59e0b;
-  --background: #f8fafc;
-  --surface: #ffffff;
-  --text: #1e293b;
-  --text-light: #64748b;
-  --border: #e2e8f0;
+  --background: light-dark(#f8fafc, #0b1220);
+  --surface: light-dark(#ffffff, #172338);
+  --text: light-dark(#1e293b, #edf3ff);
+  --text-light: light-dark(#53637a, #bbcae0);
+  --border: light-dark(#e2e8f0, #455873);
+  --link: light-dark(#1e40af, #a5caff);
+  --negative: light-dark(#991b1b, #ffb4b4);
+  --positive: light-dark(#065f46, #92ebc7);
+  --caution: light-dark(#78350f, #ffdb93);
+  --info-bg: light-dark(#eff6ff, #203956);
+  --negative-bg: light-dark(#fee2e2, #502532);
+  --positive-bg: light-dark(#d1fae5, #164639);
+  --caution-bg: light-dark(#fef3c7, #48351c);
   --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
@@ -43,6 +51,36 @@ button {
 
 input, textarea, select {
   font-family: inherit;
+  color: var(--text);
+  background-color: var(--surface);
+}
+
+a { color: var(--link); }
+.short-help > button {
+  width: 44px;
+  min-height: 44px;
+  font-size: 1.25rem;
+  background: transparent;
+  color: var(--link);
+  border: 0;
+}
+.short-help > [role="tooltip"]:not([hidden]) {
+  display: block;
+  padding: .6rem;
+  font-size: .9rem;
+  font-weight: 400;
+  background: var(--info-bg);
+  color: var(--text);
+  border-radius: .5rem;
+}
+dialog { background: var(--surface); color: var(--text); }
+::placeholder { color: var(--text-light); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 :where(.btn-primary, .btn-secondary, .btn-danger) {
@@ -62,14 +100,14 @@ input, textarea, select {
 
 .btn-primary { background: var(--primary); color: white; }
 .btn-primary:hover:not(:disabled) { background: var(--primary-dark); color: white; }
-.btn-secondary { background: #f3f4f6; color: #374151; border-color: #64748b; }
-.btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
+.btn-secondary { background: var(--background); color: var(--text); border-color: #64748b; }
+.btn-secondary:hover:not(:disabled) { background: var(--border); }
 .btn-danger { background: #b91c1c; color: white; }
 .btn-danger:hover:not(:disabled) { background: #991b1b; }
 :where(.btn-primary, .btn-secondary, .btn-danger):disabled { opacity: .6; cursor: not-allowed; }
 
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid #1e40af;
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 

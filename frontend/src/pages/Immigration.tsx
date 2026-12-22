@@ -774,7 +774,7 @@ const Immigration = () => {
                 {missingDocuments > 0 && ` · ${missingDocuments} missing`}
               </p>
             ) : checklistQuery.isSuccess && (
-              <p style={{ color: '#999', fontStyle: 'italic' }}>No documents in checklist yet</p>
+              <p style={{ color: 'var(--text-light)', fontStyle: 'italic' }}>No documents in checklist yet</p>
             )}
             <Link to={viewSearch('documents')}>Open checklist</Link>
           </div>
@@ -872,17 +872,17 @@ const Immigration = () => {
                   <div className="status-header">
                     <div>
                       <h3>{status.case_type}</h3>
-                      <p style={{ fontSize: '0.875rem', color: '#666' }}>Status: {status.current_status}</p>
-                      <span style={{ fontSize: '0.75rem', color: '#999' }}>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Status: {status.current_status}</p>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>
                         {calendarLabel(statusDate(status.start_date))}
                         {status.end_date && ` – ${calendarLabel(statusDate(status.end_date))}`}
                       </span>
                     </div>
                   </div>
-                  {status.notes && <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{status.notes}</p>}
+                  {status.notes && <details><summary>Notes</summary><p>{status.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditStatus(status)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteStatusMutation.mutate(status.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteStatusMutation.mutate(status.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -896,8 +896,7 @@ const Immigration = () => {
       {/* Document Checklist View */}
       {viewMode === 'documents' && (
         <>
-          <p className="immigration-view-hint">Check requirements here. <Link to={viewSearch('uploads')}>Open uploaded files</Link> to find the documents you’ve saved.</p>
-          <p className="immigration-view-hint">Track what you need and what you’ve submitted. To upload or view files, open <button type="button" className="immigration-text-button" onClick={() => setViewMode('uploads')}>Uploaded Files</button>.</p>
+          <p className="immigration-view-hint"><Link to={viewSearch('uploads')}>Open uploaded files</Link></p>
           {showDocumentForm && (
             <form onSubmit={handleDocumentSubmit(onDocumentSubmit)} className="immigration-form">
               <h3>{isEditing ? 'Edit Document' : 'Add Document to Checklist'}</h3>
@@ -946,21 +945,21 @@ const Immigration = () => {
                   <div className="document-header">
                     <div>
                       <h3>{doc.document_name}</h3>
-                      <span style={{ fontSize: '0.75rem', color: '#999', padding: '0.25rem 0.5rem', background: doc.status === 'submitted' ? '#d1fae5' : doc.status === 'uploaded' ? '#dbeafe' : '#fee2e2', borderRadius: '4px' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', padding: '0.25rem 0.5rem', background: doc.status === 'submitted' ? '#d1fae5' : doc.status === 'uploaded' ? '#dbeafe' : '#fee2e2', borderRadius: '4px' }}>
                         {doc.status}
                       </span>
-                      {doc.required_for_stage && <span style={{ fontSize: '0.75rem', color: '#999', marginLeft: '0.5rem' }}>• {doc.required_for_stage}</span>}
+                      {doc.required_for_stage && <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginLeft: '0.5rem' }}>• {doc.required_for_stage}</span>}
                     </div>
                   </div>
                   {doc.expiry_date && (
-                    <p style={{ fontSize: '0.75rem', color: '#dc2626', marginTop: '0.5rem' }}>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--negative)', marginTop: '0.5rem' }}>
                       Expires: {new Date(doc.expiry_date).toLocaleDateString()}
                     </p>
                   )}
-                  {doc.notes && <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{doc.notes}</p>}
+                  {doc.notes && <details><summary>Notes</summary><p>{doc.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditDocument(doc)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteDocumentMutation.mutate(doc.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteDocumentMutation.mutate(doc.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -1012,7 +1011,9 @@ const Immigration = () => {
             </form>
           )}
 
-          <p className="immigration-view-hint">End dates from active statuses appear automatically when due in the next {statusExpirationWindow} calendar days, including today. Add other deadlines manually.</p>
+          <details className="immigration-view-hint"><summary>Which deadlines appear here?</summary>
+            Active status expirations appear automatically within {statusExpirationWindow} calendar days, including today. Add other deadlines manually.
+          </details>
           {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
           {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
           {(deadlinesLoading || statusLoading) && <LoadingSpinner message="Loading deadlines..." size="small" />}
@@ -1087,21 +1088,21 @@ const Immigration = () => {
                   <div className="note-header">
                     <div>
                       {note.title && <h3>{note.title}</h3>}
-                      <span style={{ fontSize: '0.75rem', color: '#999' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>
                         {new Date(note.note_date).toLocaleDateString()}
                         {note.note_type && ` • ${note.note_type}`}
                       </span>
                     </div>
                   </div>
-                  <p style={{ marginTop: '0.5rem', color: '#666' }}>{note.content}</p>
+                  <details><summary>Read note</summary><p className="immigration-note-preview">{note.content}</p></details>
                   {note.tags && note.tags.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: '#999' }}>
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: 'var(--text-light)' }}>
                       <strong>Tags:</strong> {note.tags.join(', ')}
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditNote(note)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteNoteMutation.mutate(note.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteNoteMutation.mutate(note.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -1115,7 +1116,7 @@ const Immigration = () => {
       {/* Uploaded Documents View */}
       {viewMode === 'uploads' && (
         <>
-          <p className="immigration-view-hint">Upload and view files for your case. To track requirements, open the <button type="button" className="immigration-text-button" onClick={() => setViewMode('documents')}>Document Checklist</button>.</p>
+          <p className="immigration-view-hint"><button type="button" className="immigration-text-button" onClick={() => setViewMode('documents')}>Document Checklist</button></p>
           {showUploadForm && (
             <form ref={uploadFormRef} onSubmit={onUploadSubmit} className="immigration-form">
               <h3>Upload Document</h3>
@@ -1164,21 +1165,21 @@ const Immigration = () => {
                   <div className="upload-header">
                     <div>
                       <h3>{doc.document_type}</h3>
-                      <p style={{ fontSize: '0.875rem', color: '#666' }}>{doc.file_name}</p>
-                      {doc.linked_stage && <span style={{ fontSize: '0.75rem', color: '#999' }}>• {doc.linked_stage}</span>}
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{doc.file_name}</p>
+                      {doc.linked_stage && <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>• {doc.linked_stage}</span>}
                       {doc.expiry_date && (
-                        <p style={{ fontSize: '0.75rem', color: '#dc2626', marginTop: '0.25rem' }}>
+                        <p style={{ fontSize: '0.75rem', color: 'var(--negative)', marginTop: '0.25rem' }}>
                           Expires: {new Date(doc.expiry_date).toLocaleDateString()}
                         </p>
                       )}
                     </div>
                   </div>
-                  {doc.notes && <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{doc.notes}</p>}
+                  {doc.notes && <details><summary>Notes</summary><p>{doc.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     {doc.access_url && (
                       <a href={doc.access_url} target="_blank" rel="noopener noreferrer" className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', textDecoration: 'none' }}>View</a>
                     )}
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteUploadMutation.mutate(doc.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteUploadMutation.mutate(doc.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -1248,25 +1249,27 @@ const Immigration = () => {
                   <div className="milestone-header">
                     <div>
                       <h3>{milestone.title}</h3>
-                      <p style={{ fontSize: '0.875rem', color: '#666' }}>{milestone.milestone_type}</p>
-                      <span style={{ fontSize: '0.75rem', color: '#999' }}>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{milestone.milestone_type}</p>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>
                         {new Date(milestone.milestone_date).toLocaleDateString()}
                       </span>
-                      <span style={{ fontSize: '0.75rem', color: '#999', marginLeft: '0.5rem', padding: '0.25rem 0.5rem', background: milestone.status === 'completed' ? '#d1fae5' : milestone.status === 'cancelled' ? '#fee2e2' : '#dbeafe', borderRadius: '4px' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginLeft: '0.5rem', padding: '0.25rem 0.5rem', background: milestone.status === 'completed' ? '#d1fae5' : milestone.status === 'cancelled' ? '#fee2e2' : '#dbeafe', borderRadius: '4px' }}>
                         {milestone.status}
                       </span>
                     </div>
                   </div>
-                  {milestone.description && <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{milestone.description}</p>}
                   {milestone.next_steps && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: '#f0f9ff', borderRadius: '4px' }}>
+                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--info-bg)', borderRadius: '4px' }}>
                       <strong>Next Steps:</strong> {milestone.next_steps}
                     </div>
                   )}
-                  {milestone.notes && <p style={{ marginTop: '0.5rem', color: '#999', fontSize: '0.75rem' }}>{milestone.notes}</p>}
+                  {(milestone.description || milestone.notes) && <details><summary>Details</summary>
+                    {milestone.description && <p>{milestone.description}</p>}
+                    {milestone.notes && <p>{milestone.notes}</p>}
+                  </details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditMilestone(milestone)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteMilestoneMutation.mutate(milestone.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>Delete</button>
+                    <button onClick={() => { if (confirm('Are you sure?')) deleteMilestoneMutation.mutate(milestone.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
                   </div>
                 </div>
               ))}

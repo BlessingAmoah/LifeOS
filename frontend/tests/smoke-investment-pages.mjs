@@ -43,7 +43,7 @@ try {
         await route.fulfill({ json: { message: 'Deleted' } });
       } else if (pathname === '/api/investments/summary') {
         await route.fulfill({ json: [{ currency: 'USD', total_investments: holdings.length,
-          market_value: '1500.00', cost_basis: null, gain_loss: null }] });
+          market_value: '1500.00', cost_basis: null, gain_loss: null, missing_cost_basis: holdings.length }] });
       } else if (pathname === '/api/investments/price-check') {
         await route.fulfill({ json: null });
       } else {
@@ -54,6 +54,8 @@ try {
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dashboard/finance?view=investments`);
     const range = (start, end, total) => page.getByText(`Showing ${start}–${end} of ${total} matching holdings`, { exact: true });
     await range(1, 25, 101).waitFor();
+    await page.getByText('Missing purchase cost: 101 of 101 holdings.').waitFor();
+    await page.locator('.investment-currency-grid').getByText('Not available', { exact: true }).waitFor();
     const accountFilter = page.getByLabel('Account', { exact: true });
     const largestCard = page.getByRole('button', { name: /Largest holding/ });
     assert.equal(await largestCard.count(), 0);

@@ -11,6 +11,7 @@ const Navbar = ({ sectionsToggle }: { sectionsToggle: ReactNode }) => {
   const { isAuthenticated, user, logout } = useAuthStore();
   const location = useLocation();
   const [showSearch, setShowSearch] = useState(false);
+  const [storageError, setStorageError] = useState(false);
   const [accountLocation, setAccountLocation] = useState<string | null>(null);
   const accountOpen = accountLocation === location.key;
   const accountToggle = useRef<HTMLButtonElement>(null);
@@ -70,12 +71,6 @@ const Navbar = ({ sectionsToggle }: { sectionsToggle: ReactNode }) => {
           <span className="navbar-welcome">
             Welcome back, {displayName}
           </span>
-          <Link to="/dashboard/profile" className="navbar-avatar-link" aria-label="Profile">
-            {avatar}
-          </Link>
-          <button onClick={logout} className="navbar-link navbar-link-logout">
-            Logout
-          </button>
           <div className="navbar-account" onKeyDown={event => {
             if (event.key === 'Escape' && accountOpen) {
               setAccountLocation(null);
@@ -92,6 +87,23 @@ const Navbar = ({ sectionsToggle }: { sectionsToggle: ReactNode }) => {
             <div className="navbar-account-options" id="navbar-account-options" hidden={!accountOpen}>
               <span>Welcome back, {displayName}</span>
               <Link to="/dashboard/profile" onClick={() => setAccountLocation(null)}>Profile</Link>
+              <label>Appearance
+                <select defaultValue={globalThis.document?.documentElement?.dataset.appearance ?? 'system'}
+                  onChange={({ currentTarget: { value } }) => {
+                    document.documentElement.dataset.appearance = value;
+                    try {
+                      localStorage.setItem('lifeos-appearance', value);
+                      setStorageError(false);
+                    } catch {
+                      setStorageError(true);
+                    }
+                  }}>
+                  <option value="system">Use device setting</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              {storageError && <small role="alert">Appearance changed for this tab only. Browser storage unavailable.</small>}
               <button type="button" onClick={logout}>Logout</button>
             </div>
           </div>

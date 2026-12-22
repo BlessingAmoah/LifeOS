@@ -149,7 +149,7 @@ const Notifications = ({ onClose }: { onClose: () => void }) => {
                   <button
                     onClick={() => { if (confirm('Delete this notification?')) deleteMutation.mutate(notification.id); }}
                     className="btn-secondary"
-                    style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', background: '#fee2e2', color: '#dc2626' }}
+                    style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}
                   >
                     Delete
                   </button>

@@ -14,7 +14,7 @@
   background: transparent;
   border: none;
   border-bottom: 3px solid transparent;
-  color: #666;
+  color: var(--text-light);
   font-size: 0.95rem;
   font-weight: 500;
   cursor: pointer;
@@ -23,8 +23,8 @@
 }
 
 .tab-button:hover {
-  color: #667eea;
-  background: #f8f9fa;
+  color: var(--link);
+  background: var(--background);
 }
 
 .tab-button.active {

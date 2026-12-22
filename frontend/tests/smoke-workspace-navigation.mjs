@@ -35,6 +35,11 @@ try {
       if (request.method() === 'GET') reads.add(path);
       if (path === '/budgets/planner') {
         if (request.method() === 'PUT') budgetWrites.push({ ...options, ...request.postDataJSON() });
+        const saved = budgetWrites.filter(item => item.date === options.date && item.currency === options.currency
+          && item.period === options.period).slice(-1)[0];
+        return route.fulfill({ json: saved && saved.planned !== null ? [{
+          ...saved, category_key: saved.category.toLowerCase(), period_start: saved.date, actual: null,
+        }] : [] });
       }
       if (path === '/planner-tasks' && request.method() === 'POST') taskWrites.push(request.postDataJSON());
       const fixtures = {
@@ -106,10 +111,27 @@ try {
     assert.equal(budgetWrites.length, 0);
     await page.getByRole('button', { name: 'Monthly', exact: true }).click();
     assert.equal(await page.getByLabel('Budget month').inputValue(), month);
+    await page.getByRole('button', { name: '+ Plan income', exact: true }).click();
+    await page.getByPlaceholder('Choose or type a category').fill('Salary');
     await page.getByLabel('Salary planned income', { exact: true }).fill('100');
-    await page.getByRole('button', { name: 'Save Salary planned income', exact: true }).click();
+    await page.getByRole('button', { name: 'Save plan', exact: true }).click();
     await page.getByText('Salary: plan saved.', { exact: true }).waitFor();
     assert.deepEqual(budgetWrites.map(({ period, date, currency }) => [period, date, currency]), [['monthly', `${month}-01`, currency]]);
+    const salaryRow = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Salary' }) });
+    await salaryRow.getByRole('cell').filter({ hasText: /No activity/ }).waitFor();
+    assert.doesNotMatch(await page.locator('.budget-planner-editable').innerText(), /below plan|above plan|over plan/);
+    await page.getByRole('button', { name: '+ Plan income' }).click();
+    await page.getByPlaceholder('Choose or type a category').fill('salary');
+    await page.getByRole('button', { name: 'Edit Salary · $100.00' }).click();
+    assert.equal(await page.getByLabel('Salary planned income').inputValue(), '100');
+    await page.getByLabel('Salary planned income').fill('0');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await salaryRow.getByText('$0.00', { exact: false }).waitFor();
+    await salaryRow.getByRole('button', { name: 'Edit Salary income' }).click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Remove plan' }).click();
+    await page.getByText('Salary: plan cleared.').waitFor();
+    assert.deepEqual(budgetWrites.map(item => item.planned), ['100', '0', null]);
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'The planner should not load unrelated reports or recurring limits');
     await open('finance?view=budgets&budget=limits');
     await page.getByRole('heading', { name: 'No budgets yet' }).waitFor();
@@ -120,6 +142,30 @@ try {
     await page.getByRole('heading', { name: 'No savings goals' }).waitFor();
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), scopedReads);
 
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const [path, selector] of [['employment', '.career-dashboard > .dashboard-section'], ['identity', '.identity-grid > section']]) {
+        await open(path);
+        const cards = page.locator(selector);
+        await cards.last().waitFor();
+        const boxes = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+        assert.equal(boxes.length, 6);
+        assert.equal(boxes.filter(box => box.top === boxes[0].top).length, width === 1280 ? 3 : 2, `${path} at ${width}`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} overflow at ${width}`);
+        if (path === 'employment') {
+          await page.getByRole('button', { name: 'Set Current Role' }).click();
+          await inFirstScreen(page.getByRole('textbox', { name: 'Role title' }));
+          await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        } else {
+          await page.getByRole('button', { name: 'Add value' }).click();
+          await inFirstScreen(page.getByRole('textbox', { name: 'Name', exact: true }));
+          await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        }
+      }
+      await open('finance?view=budgets');
+      for (const name of ['+ Plan income', '+ Plan expense']) await inFirstScreen(page.getByRole('button', { name, exact: true }));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await open('tasks?view=daily');
     await inFirstScreen(page.getByRole('checkbox', { name: /Complete A task/ }));
     await page.setViewportSize({ width: 320, height: 844 });
@@ -159,6 +205,19 @@ try {
     await page.getByRole('link', { name: 'Open uploaded files' }).click();
     await page.waitForURL('**/dashboard/immigration?view=uploads');
 
+    await open('employment?year=2025');
+    const employmentMenu = page.getByText('All Employment views', { exact: true });
+    await employmentMenu.click();
+    await page.getByRole('button', { name: 'Skills Roadmap', exact: true }).click();
+    await page.getByRole('button', { name: /Add Skill/ }).first().waitFor();
+    assert.equal(await page.getByLabel('History year').count(), 0);
+    await employmentMenu.click();
+    await page.getByRole('button', { name: 'Goals', exact: true }).click();
+    await page.getByRole('button', { name: /New Goal/ }).waitFor();
+    assert.equal(await page.getByLabel('History year').count(), 0);
+    await employmentMenu.click();
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    assert.equal(await page.getByLabel('History year').inputValue(), '2025');
     await open('employment');
     await inFirstScreen(page.getByRole('button', { name: 'Set career focus' }));
     await page.getByRole('button', { name: 'Add application', exact: true }).click();
@@ -180,7 +239,9 @@ try {
     await page.setViewportSize({ width: 1280, height: 844 });
     await open('finance?view=transactions');
     await page.getByRole('heading', { name: 'Finance', exact: true }).waitFor();
-    assert.equal(await finance.getByRole('button').count(), 14);
+    assert.equal(await finance.getByRole('button').count(), 1);
+    await allFinance.click();
+    assert.equal(await finance.locator('details').getByRole('button').count(), 14);
     console.log('Workspaces verified: mobile first-screen actions, Finance filters and Back, budget year isolation, quick-add, and record links.');
   } finally {
     await browser.close();

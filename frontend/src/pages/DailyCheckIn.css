@@ -72,7 +72,7 @@
 .daily-health-details summary {
   min-height: 2.5rem;
   padding-block: 0.45rem;
-  color: var(--primary);
+  color: var(--link);
   font-weight: 600;
   cursor: pointer;
 }

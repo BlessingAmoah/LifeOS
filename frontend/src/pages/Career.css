@@ -22,7 +22,7 @@
 }
 
 .career-form {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
@@ -32,7 +32,7 @@
 .career-form h3 {
   margin-top: 0;
   margin-bottom: 1.5rem;
-  color: #333;
+  color: var(--text);
 }
 
 .career-form .form-group {
@@ -43,7 +43,7 @@
   display: block;
   margin-bottom: 0.5rem;
   font-weight: 500;
-  color: #374151;
+  color: var(--text);
 }
 
 .career-form input,
@@ -66,8 +66,8 @@
 
 .view-mode-btn {
   padding: 0.5rem 1rem;
-  background: #f0f0f0;
-  color: #333;
+  background: var(--border);
+  color: var(--text);
   border: none;
   border-radius: 4px;
   cursor: pointer;
@@ -75,7 +75,7 @@
 }
 
 .view-mode-btn:hover {
-  background: #e5e7eb;
+  background: var(--border);
 }
 
 .view-mode-btn.active {
@@ -101,7 +101,7 @@
 .resume-card,
 .interview-card,
 .milestone-card {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -140,16 +140,60 @@
 .milestone-header h3 {
   margin: 0 0 0.25rem 0;
   font-size: 1.1rem;
-  color: #333;
+  color: var(--text);
 }
 
 .career-dashboard {
   display: grid;
-  gap: 2rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+}
+.career-dashboard > .dashboard-section, .career .career-follow-up {
+  min-width: 0;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.career-dashboard > .dashboard-section, .career-role-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .65rem;
+}
+.career .career-dashboard h2, .career .career-follow-up h2 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+.career-dashboard button {
+  max-width: 100%;
+  white-space: normal;
+}
+.career-dashboard > .dashboard-section > button, .career-role-heading > button {
+  align-self: start;
+  margin-top: auto;
+}
+.career-role-heading { flex: 1; }
+.career-role-open, .career-dashboard > .dashboard-section:has(details[open]) { grid-column: 1 / -1; }
+.career-dashboard summary { cursor: pointer; padding-block: .5rem; }
+.career-role-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .75rem;
+  margin-bottom: .75rem;
+}
+@media (max-width: 1050px) {
+  .career-dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .career-dashboard > .dashboard-section { padding: .6rem; }
+  .career-dashboard button { padding-inline: .35rem; }
+  .career .career-dashboard h2 { font-size: 1rem; }
+}
+@media (max-width: 300px) {
+  .career-dashboard { grid-template-columns: minmax(0, 1fr); }
 }
 
 .dashboard-section {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -158,7 +202,7 @@
 .dashboard-section h2 {
   margin-top: 0;
   margin-bottom: 1rem;
-  color: #333;
+  color: var(--text);
   font-size: 1.25rem;
 }
 
@@ -170,7 +214,7 @@
 
 .impact-card,
 .application-card {
-  background: white;
+  background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
@@ -194,5 +238,5 @@
 .application-header h3 {
   margin: 0 0 0.25rem 0;
   font-size: 1.1rem;
-  color: #333;
+  color: var(--text);
 }

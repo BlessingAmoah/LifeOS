@@ -231,7 +231,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
     }
 
     return (
-      <div className="goal-card" style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
+      <div className="goal-card" style={{ padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
           <h3>{goal.title}</h3>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -253,7 +253,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
             </button>
           </div>
         </div>
-        {goal.description && <p style={{ marginBottom: '1rem', color: '#666' }}>{goal.description}</p>}
+        {goal.description && <p style={{ marginBottom: '1rem', color: 'var(--text-light)' }}>{goal.description}</p>}
         {deleteMutation.isError && <ErrorMessage message="Could not delete the health goal." />}
         {Number(goal.target_value) > 0 && (
           <div style={{ marginTop: '1rem' }}>
@@ -261,7 +261,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
               <span>Progress:</span>
               <span><strong>{goal.current_value ?? 'Not logged'} / {goal.target_value} {goal.unit || ''}</strong></span>
             </div>
-            {goal.current_value != null && <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
+            {goal.current_value != null && <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
               <div
                 style={{
                   width: `${Math.min(Number(goal.current_value) / Number(goal.target_value) * 100, 100)}%`,
@@ -275,7 +275,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
           {goal.target_date && (
-            <p style={{ fontSize: '0.875rem', color: '#666', margin: 0 }}>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', margin: 0 }}>
               Target: {format(parseISO(goal.target_date.slice(0, 10)), 'P')}
             </p>
           )}
@@ -310,6 +310,7 @@ const Health = () => {
   const { data: healthLogs, isLoading, error } = useQuery({
     queryKey: logYear === null ? ['health'] : ['health', logYear],
     queryFn: ({ signal }) => fetchHistory<HealthLog>('/health', logYear, signal),
+    enabled: viewMode !== 'goals',
   });
 
   const { data: healthGoals, isLoading: goalsLoading, error: goalsError } = useQuery({
@@ -444,7 +445,7 @@ const Health = () => {
       {statsView && isLoading && <LoadingSpinner message="Loading health logs..." />}
       {statsView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
       {viewMode === 'trends' && !isLoading && !error && (
-        <div className="trends-view" style={{ marginBottom: '2rem', padding: '1.5rem', background: '#f9f9f9', borderRadius: '8px' }}>
+        <div className="trends-view" style={{ marginBottom: '2rem', padding: '1.5rem', background: 'var(--background)', borderRadius: '8px' }}>
           <h2>Health Trends</h2>
           <p>Last 7 calendar days: {weekLabel}</p>
           {weekLogs.length ? (
@@ -467,7 +468,7 @@ const Health = () => {
       )}
 
       {viewMode === 'summary' && !isLoading && !error && (
-        <div className="weekly-summary-view" style={{ marginBottom: '2rem', padding: '1.5rem', background: '#f9f9f9', borderRadius: '8px' }}>
+        <div className="weekly-summary-view" style={{ marginBottom: '2rem', padding: '1.5rem', background: 'var(--background)', borderRadius: '8px' }}>
           <h2>Weekly Health Summary</h2>
           <p>Last 7 calendar days: {weekLabel}</p>
           {weekLogs.length > 0 ? (
@@ -483,53 +484,53 @@ const Health = () => {
               
               return (
                 <div className="health-week-grid">
-                  <div style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-                    <h3 style={{ marginTop: 0, color: '#667eea' }}>Average Sleep</h3>
-                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#333' }}>
+                  <div style={{ padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+                    <h3 style={{ marginTop: 0, color: 'var(--link)' }}>Average Sleep</h3>
+                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--text)' }}>
                       {avgSleep === null ? 'Not logged' : `${avgSleep} hours`}
                     </div>
-                    <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.5rem' }}>
                       From days with sleep logged
                     </div>
                   </div>
                   
-                  <div style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-                    <h3 style={{ marginTop: 0, color: '#667eea' }}>Average Energy</h3>
-                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#333' }}>
+                  <div style={{ padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+                    <h3 style={{ marginTop: 0, color: 'var(--link)' }}>Average Energy</h3>
+                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--text)' }}>
                       {avgEnergy === null ? 'Not logged' : `${avgEnergy}/10`}
                     </div>
-                    <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.5rem' }}>
                       From days with energy logged
                     </div>
                   </div>
                   
-                  <div style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-                    <h3 style={{ marginTop: 0, color: '#667eea' }}>Exercise Days</h3>
-                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#333' }}>
+                  <div style={{ padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+                    <h3 style={{ marginTop: 0, color: 'var(--link)' }}>Exercise Days</h3>
+                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--text)' }}>
                       {exerciseDays}/7
                     </div>
-                    <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.5rem' }}>
                       Days with exercise logged
                     </div>
                   </div>
                   
-                  <div style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-                    <h3 style={{ marginTop: 0, color: '#667eea' }}>Days Logged</h3>
-                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: '#333' }}>
+                  <div style={{ padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+                    <h3 style={{ marginTop: 0, color: 'var(--link)' }}>Days Logged</h3>
+                    <div style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--text)' }}>
                       {weekLogs.length}/7
                     </div>
-                    <div style={{ fontSize: '0.875rem', color: '#666', marginTop: '0.5rem' }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.5rem' }}>
                       Days with health logs
                     </div>
                   </div>
                   
-                  <div style={{ gridColumn: '1 / -1', padding: '1.5rem', background: 'white', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-                    <h3 style={{ marginTop: 0, color: '#667eea' }}>Recent Notes</h3>
+                  <div style={{ gridColumn: '1 / -1', padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+                    <h3 style={{ marginTop: 0, color: 'var(--link)' }}>Recent Notes</h3>
                     {notes.length > 0 ? (
                       <div style={{ marginTop: '1rem' }}>
                         {notes.map(log => (
-                          <div key={log.id} style={{ marginBottom: '1rem', padding: '1rem', background: '#f9f9f9', borderRadius: '4px' }}>
-                            <div style={{ fontSize: '0.875rem', color: '#666', marginBottom: '0.5rem' }}>
+                          <div key={log.id} style={{ marginBottom: '1rem', padding: '1rem', background: 'var(--background)', borderRadius: '4px' }}>
+                            <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginBottom: '0.5rem' }}>
                               {format(parseISO(log.logged_on.slice(0, 10)), 'P')}
                             </div>
                             <div>{log.notes}</div>
@@ -537,14 +538,14 @@ const Health = () => {
                         ))}
                       </div>
                     ) : (
-                      <p style={{ color: '#999', fontStyle: 'italic' }}>No notes logged this week</p>
+                      <p style={{ color: 'var(--text-light)', fontStyle: 'italic' }}>No notes logged this week</p>
                     )}
                   </div>
                 </div>
               );
             })()
           ) : (
-            <p style={{ color: '#666', textAlign: 'center', padding: '2rem' }}>No health data available for weekly summary</p>
+            <p style={{ color: 'var(--text-light)', textAlign: 'center', padding: '2rem' }}>No health data available for weekly summary</p>
           )}
         </div>
       )}
@@ -669,7 +670,7 @@ const Health = () => {
 
           {/* Weight & Vitals */}
           <div style={{ borderTop: '2px solid #e0e0e0', paddingTop: '1rem', marginTop: '1rem' }}>
-            <h4 style={{ marginBottom: '1rem', color: '#667eea' }}>Weight & Vitals</h4>
+            <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Weight & Vitals</h4>
             <div className="form-row">
               <div className="form-group">
                 <label htmlFor="health-log-weight">Weight</label>
@@ -721,7 +722,7 @@ const Health = () => {
 
           {/* Mental Health */}
           <div style={{ borderTop: '2px solid #e0e0e0', paddingTop: '1rem', marginTop: '1rem' }}>
-            <h4 style={{ marginBottom: '1rem', color: '#667eea' }}>Mental Health Check-in</h4>
+            <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Mental Health Check-in</h4>
             <div className="form-row">
               <div className="form-group">
                 <label htmlFor="health-log-mental-score">Mental Health Score (1-10)</label>
@@ -807,12 +808,12 @@ const Health = () => {
                   </div>
                 )}
                 {log.nutrition_notes && (
-                  <div className="health-section" style={{ background: '#e8f5e9', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
+                  <div className="health-section" style={{ background: 'var(--positive-bg)', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
                     <strong>🍎 Nutrition:</strong> {log.nutrition_notes}
                   </div>
                 )}
                 {(log.weight != null || log.blood_pressure_systolic != null || log.blood_pressure_diastolic != null || log.heart_rate != null) && (
-                  <div className="health-section" style={{ background: '#e3f2fd', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
+                  <div className="health-section" style={{ background: 'var(--info-bg)', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
                     <strong>📊 Vitals:</strong>
                     {log.weight != null && <span style={{ marginLeft: '0.5rem' }}>Weight: {log.weight} (unit not stored)</span>}
                     {(log.blood_pressure_systolic != null || log.blood_pressure_diastolic != null) && (
@@ -824,7 +825,7 @@ const Health = () => {
                   </div>
                 )}
                 {(log.mental_health_score || log.mood || log.stress_level || log.mental_health_notes) && (
-                  <div className="health-section" style={{ background: '#f3e5f5', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
+                  <div className="health-section" style={{ background: 'var(--background)', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
                     <strong>🧠 Mental Health:</strong>
                     {log.mental_health_score && <span style={{ marginLeft: '0.5rem' }}>Score: {log.mental_health_score}/10</span>}
                     {log.mood && <span style={{ marginLeft: '0.5rem' }}>Mood: {log.mood}</span>}

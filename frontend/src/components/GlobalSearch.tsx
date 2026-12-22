@@ -155,7 +155,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
 
         {onDocumentSelect ? <p className="global-search-input-container">Search document names and saved text across all folders and years.</p>
         : <div className="global-search-filters">
-          <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Filter by module:</p>
+          <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Filter by module:</p>
           <div className="module-filters">
             {modules.map(module => (
               <button

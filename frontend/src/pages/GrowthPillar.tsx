@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -48,111 +48,108 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const client = useQueryClient();
   const queryKey = ['growth-content', pillar];
   const groups = sectionGroups[pillar];
-  const firstSection = groups[0].sections[0];
-  const [selectedKey, setSelectedKey] = useState(firstSection.key);
-  const [draft, setDraft] = useState<Record<string, string> | null>(null);
+  const [editor, setEditor] = useState<{ key: string; value: string } | null>(null);
   const { data, isLoading, error, refetch } = useQuery<GrowthContent>({
     queryKey,
     queryFn: () => api.get(`/stewardship/growth/${pillar}`).then(response => response.data),
   });
   const save = useMutation({
-    mutationFn: (content: Record<string, string>) =>
-      api.put<GrowthContent>(`/stewardship/growth/${pillar}`, { content }).then(response => response.data),
-    onSuccess: (saved) => {
+    mutationFn: async ({ key, value }: { key: string; value: string | null }) => {
+      const content = { ...savedContent };
+      if (value === null) delete content[key];
+      else content[key] = value;
+      return (await api.put<GrowthContent>(`/stewardship/growth/${pillar}`, { content })).data;
+    },
+    onSuccess: (saved, { key }) => {
       client.setQueryData(queryKey, saved);
-      setDraft(null);
+      setEditor(null);
+      requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
     },
   });
 
   const savedContent = data?.content ?? {};
-  const content = draft ?? savedContent;
-  const section = groups.flatMap(group => group.sections).find(item => item.key === selectedKey) ?? firstSection;
-  const value = content[section.key] ?? '';
-  const isEdited = (key: string) => (content[key] ?? '') !== (savedContent[key] ?? '');
-  const hasChanges = groups.some(group => group.sections.some(item => isEdited(item.key)));
-  useDraftNavigationWarning(hasChanges ? 'Discard unsaved reflections?' : null, () => { setDraft(null); save.reset(); });
+  const hasChanges = editor && editor.value !== (savedContent[editor.key] ?? '');
+  const warning = hasChanges ? 'Discard unsaved reflections?' : null;
+  const discard = () => { setEditor(null); save.reset(); };
+  useDraftNavigationWarning(warning, discard);
   if (isLoading) return <LoadingSpinner message={`Loading ${title}...`} />;
   if (error && !hasChanges) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
-  const saveStatus = save.isPending ? 'Saving reflections...' : hasChanges ? 'Unsaved changes' :
-    save.isSuccess ? 'Reflections saved.' : data?.updated_at ? 'All changes saved' : 'No unsaved changes';
   return (
     <div className={`growth-pillar ${christian ? 'growth-pillar-christian' : 'growth-pillar-personal'}`}>
       <header className="growth-hero">
-        <p className="growth-eyebrow">{christian ? 'Faith & formation' : 'Learning & character'}</p>
         <h1>{title}</h1>
       </header>
       {christian && (
-        <aside className="growth-scripture" aria-label="Scripture anchor">
-          <p className="growth-eyebrow">Scripture anchor</p>
+        <details className="growth-scripture">
+          <summary>Isaiah 43:19 (WEB)</summary>
           <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
-          <strong>Isaiah 43:19 (WEB)</strong>
-        </aside>
+        </details>
       )}
-      <div className="growth-workspace">
-        <nav className="growth-sections" aria-label="Reflection sections">
-          {groups.map(group => <section key={group.title}>
-            <h2>{group.title}</h2>
-            <ul>{group.sections.map(item => <li key={item.key}>
-              <button type="button" aria-current={section.key === item.key ? 'true' : undefined}
-                aria-controls="growth-editor" onClick={() => setSelectedKey(item.key)}>
-                <span>{item.title}</span>
-                {isEdited(item.key) ? <small>Edited</small> : savedContent[item.key]?.trim() && <small>Written</small>}
-              </button>
-            </li>)}</ul>
-          </section>)}
-        </nav>
-        <div className="growth-section-picker">
-          <label htmlFor="growth-section-select">Reflection section</label>
-          <select id="growth-section-select" value={section.key} onChange={event => setSelectedKey(event.target.value)}>
-            {groups.map(group => <optgroup key={group.title} label={group.title}>
-              {group.sections.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
-            </optgroup>)}
-          </select>
-        </div>
-        <form id="growth-editor" className="growth-editor" onSubmit={event => {
-          event.preventDefault();
-          if (hasChanges && !save.isPending) save.mutate(content);
-        }}>
-          <div className="growth-editor-body">
-            <h2><label htmlFor="growth-reflection">{section.title}</label></h2>
-            <p id="growth-prompt">{section.prompt}</p>
-            <DetailPanel title="Example reflection" trigger="See an example">{() => <>
-              <p><strong>Fictional example · {christian ? 'Rule of Life' : 'Growth reflections'}</strong></p>
-              <p>{christian
-                ? 'I usually rush into Monday. This week I left ten minutes before my first meeting to sit quietly and pray. Next Monday I will try it before opening my inbox.'
-                : 'I said yes to an extra task before checking my workload. Next time I will ask when it is due and take five minutes to check my calendar before deciding.'}</p>
-            </>}</DetailPanel>
-            <textarea id="growth-reflection" aria-describedby="growth-prompt" value={value}
-              key={section.key} rows={8} maxLength={5000} disabled={save.isPending} placeholder="Write your reflection here..."
-              onChange={event => {
-                const nextValue = event.target.value;
-                save.reset();
-                setDraft(previous => ({ ...(previous ?? savedContent), [section.key]: nextValue }));
-              }} />
-            {value.length >= 4750 && <small>{value.length.toLocaleString()} / 5,000 characters</small>}
-            {save.isError && <ErrorMessage message="Unable to save your reflections. Your edits are still here; please retry." />}
-          </div>
-          <div className="growth-save">
-            <div>
-              <span role="status">{saveStatus}</span>
-              {data?.updated_at && <small>Last saved: <time dateTime={data.updated_at}>{new Date(data.updated_at).toLocaleString()}</time></small>}
-            </div>
-            <button type="submit" disabled={!hasChanges || save.isPending}>
-              {save.isPending ? 'Saving...' : 'Save reflections'}
-            </button>
-          </div>
-        </form>
-      </div>
+      {groups.map(group => <section className="growth-group" key={group.title}>
+        <h2>{group.title}</h2>
+        <div className="growth-grid">{group.sections.map(({ key, title, prompt }) => {
+          const text = savedContent[key] ?? '';
+          const written = !!text.trim();
+          const editing = editor?.key === key;
+          const action = written ? 'Edit' : 'Create';
+          const deleting = save.variables?.key === key && save.variables.value === null;
+          return <article key={key} className="growth-card" aria-labelledby={`title-${key}`}>
+            <h3 id={`title-${key}`}>{title}</h3>
+            <p id={`prompt-${key}`}>{prompt}</p>
+            {editing ? <form onSubmit={event => {
+              event.preventDefault();
+              if (hasChanges && editor.value.trim() && !save.isPending) save.mutate(editor);
+            }}>
+              <DetailPanel title="Example reflection" trigger="See an example">{() => <>
+                <strong>Fictional example</strong>
+                <p>{christian ? 'This week I made time to pray before my first meeting.'
+                  : 'Next time I will check my calendar before taking on another task.'}</p>
+              </>}</DetailPanel>
+              <textarea autoFocus aria-labelledby={`title-${key}`} aria-describedby={`prompt-${key}`}
+                rows={5} maxLength={5000} required disabled={save.isPending} value={editor.value}
+                onChange={event => { save.reset(); setEditor({ key, value: event.target.value }); }} />
+              <div role="status">{save.isPending ? 'Saving…' : hasChanges ? 'Unsaved changes' : written ? 'Saved' : 'Not saved yet'}</div>
+              {editor.value.length >= 4750 && <small>{editor.value.length.toLocaleString()} / 5,000 characters</small>}
+              {hasChanges && !editor.value.trim() && <p>Enter a reflection to save.</p>}
+              <div className="growth-actions">
+                <button type="submit" className="btn-primary" disabled={!hasChanges || !editor.value.trim() || save.isPending}>Save reflection</button>
+                <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => {
+                  if (!confirmDraftDiscard(warning)) return;
+                  discard();
+                  requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
+                }}>Cancel</button>
+              </div>
+            </form> : <>
+              {written && <details><summary>Saved · Read reflection</summary><p>{text}</p></details>}
+              <div className="growth-actions">
+                <button type="button" className="btn-secondary" id={`reflection-${key}`} aria-label={`${action} ${title}`}
+                  disabled={save.isPending} onClick={() => {
+                    if (!confirmDraftDiscard(warning)) return;
+                    save.reset();
+                    setEditor({ key, value: text });
+                  }}>{action}</button>
+                {written && <button type="button" className="btn-secondary" aria-label={`Delete ${title}`}
+                  disabled={!!editor || save.isPending} onClick={() => {
+                    if (window.confirm(`Delete the saved ${title} reflection? Other sections will not change.`))
+                      save.mutate({ key, value: null });
+                  }}>Delete</button>}
+              </div>
+              {save.variables?.key === key && <span role="status">{save.isPending ? 'Deleting…' :
+                save.isSuccess && (deleting ? 'Reflection deleted.' : 'Reflection saved.')}</span>}
+            </>}
+            {save.isError && save.variables.key === key && <ErrorMessage message={deleting
+              ? 'Could not delete this reflection. Try again.' : 'Not saved. Your draft is still here. Try again.'} />}
+          </article>;
+        })}</div>
+      </section>)}
       <nav className="growth-related" aria-labelledby="growth-related-title">
         <h2 id="growth-related-title">Keep reflecting</h2>
         <div>
           <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}>
             <strong>{christian ? 'Quarterly Spiritual Audit' : 'Quarterly Growth Audit'}</strong>
-            <span>{christian ? 'Pause for the Selah Questions and look back on this season.' : 'Look back on what you learned this quarter.'}</span>
           </Link>
           <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}>
             <strong>{christian ? 'Grace Log' : 'Evidence of Grace'}</strong>
-            <span>Record moments you want to remember.</span>
           </Link>
         </div>
       </nav>

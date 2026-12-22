@@ -17,12 +17,16 @@ try {
         version: 0,
       })));
       const writes = [];
+      let payrollUnavailable = false;
       const paystub = { id: 'pay', pay_date: '2026-12-10', gross: '100.00', taxes: '20.00', net: '80.00', deductions: [],
         deposits: [{ suffix: '0123', amount: '80.00' }], matched_accounts: 1, linked_deposits: 0 };
       await page.route('**/api/**', async route => {
         const request = route.request();
         const url = new URL(request.url());
         const path = url.pathname.replace(/^\/api/, '');
+        if (payrollUnavailable && path === '/transactions-import/paystubs') {
+          return route.fulfill({ status: 503, json: { error: 'Payroll unavailable' } });
+        }
         if (request.method() !== 'GET') writes.push(path);
         const currency = url.searchParams.get('currency');
         const fixtures = {
@@ -87,9 +91,11 @@ try {
       await budgetCurrency.selectOption('GHS');
       await spending.getByText('No budget set.').waitFor();
       await budgetCurrency.selectOption('EUR');
-      await spending.getByText('remaining', { exact: false }).waitFor();
+      await spending.getByText('No activity', { exact: true }).waitFor();
+      assert.doesNotMatch(await spending.innerText(), /remaining/);
       assert.doesNotMatch(await spending.innerText(), /No budget set/);
       await budgetCurrency.selectOption('USD');
+      await page.getByRole('button', { name: 'Edit Groceries expense' }).click();
       const planned = page.getByRole('textbox', { name: 'Groceries planned expense' });
       await planned.fill('15.00');
       await checkPanel(page.getByRole('button', { name: 'View breakdown' }), 'Budget breakdown', async panel => {
@@ -118,7 +124,38 @@ try {
         await panel.getByText('How matching works', { exact: true }).click();
         await panel.getByText('It never adds a transaction', { exact: false }).waitFor();
       });
+      payrollUnavailable = true;
+      await page.getByLabel('Pay year', { exact: true }).selectOption('2025');
+      await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+      assert.equal(await page.getByText(/No saved paystubs/).count(), 0);
+      assert.ok(await page.getByRole('button', { name: 'Download payroll CSV' }).isDisabled());
+      await page.getByLabel('Pay year', { exact: true }).selectOption('2026');
+      await page.getByText(/Could not refresh payroll/).waitFor();
+      assert.ok(await page.getByRole('button', { name: 'Download payroll CSV' }).isDisabled());
+      assert.equal(await page.getByRole('region', { name: /Latest paystub/ }).count(), 0);
+      payrollUnavailable = false;
+      await page.getByRole('button', { name: 'Retry', exact: true }).click();
+      await page.getByText('Transactions linked: 0 of 1').waitFor();
 
+      await open('finance?view=accounts&year=2025');
+      const help = page.getByRole('button', { name: 'About recorded balance' });
+      await help.hover();
+      const hint = page.getByRole('tooltip');
+      await hint.waitFor();
+      await hint.hover();
+      assert.ok(await hint.isVisible());
+      await help.focus();
+      await help.press('Enter');
+      await page.mouse.move(0, 0);
+      assert.ok(await hint.isVisible());
+      await help.press('Escape');
+      await hint.waitFor({ state: 'hidden' });
+      await help.click();
+      await hint.waitFor();
+      await page.getByRole('heading', { name: 'Finance', exact: true }).click();
+      await hint.waitFor({ state: 'hidden' });
+      assert.equal(await page.getByLabel('History year').count(), 0);
+      assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
       await open('finance?view=insurance');
       await page.getByRole('button', { name: 'Add Policy' }).click();
       await page.getByRole('combobox', { name: 'Policy type', exact: true }).selectOption('life');
@@ -136,14 +173,80 @@ try {
         await panel.getByText('Full fictional notes from the call.').waitFor();
       });
 
+      await open('immigration?view=appointments');
+      const visit = page.getByRole('article').filter({ hasText: 'Case interview' });
+      await visit.waitFor();
+      const visitBox = await visit.boundingBox();
+      assert.ok(visitBox.width <= 368 && visitBox.x + visitBox.width <= width);
       await open('personal');
-      const reflection = page.getByLabel('Learning Themes', { exact: true });
+      const cards = page.locator('.growth-card');
+      await cards.first().waitFor();
+      assert.equal(await cards.count(), 4);
+      assert.equal((await cards.first().boundingBox()).y, (await cards.nth(1).boundingBox()).y);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.getByRole('button', { name: 'Create Learning Themes' }).click();
+      const reflection = page.getByRole('textbox', { name: 'Learning Themes', exact: true });
       await reflection.fill('Keep this draft');
+      const account = page.getByRole('button', { name: 'Account options' });
+      const appearance = page.getByLabel('Appearance');
+      const background = () => page.locator('body').evaluate(node => getComputedStyle(node).backgroundColor);
+      await account.click();
+      await appearance.selectOption('dark');
+      const dark = await background();
+      await page.emulateMedia({ colorScheme: 'light' });
+      assert.equal(await background(), dark);
+      await appearance.selectOption('light');
+      const light = await background();
+      assert.notEqual(light, dark);
+      await appearance.selectOption('dark');
+      await appearance.press('Escape');
+      assert.equal(await reflection.inputValue(), 'Keep this draft');
       await checkPanel(page.getByRole('button', { name: 'See an example' }), 'Example reflection', async panel => {
         await panel.getByText(/Fictional example/).waitFor();
       }, false);
       assert.equal(await reflection.inputValue(), 'Keep this draft');
       assert.deepEqual(writes, []);
+      const mailbox = { id: 'fixture', mailbox: 'fixture@example.test', paused: false, autoDiscovery: true, fullHistory: true };
+      let connected = true;
+      await page.route('**/api/integrations/gmail**', async route => {
+        const request = route.request();
+        if (request.method() === 'POST') {
+          const action = new URL(request.url()).pathname.split('/').at(-1);
+          writes.push(action);
+          if (action === 'pause' || action === 'resume') mailbox.paused = action === 'pause';
+          if (action === 'disconnect') connected = false;
+          return route.fulfill({ json: {} });
+        }
+        await route.fulfill({ json: { available: true, connections: connected ? [mailbox] : [] } });
+      });
+      await open('finance?view=receipts');
+      const gmail = page.getByRole('region', { name: 'Gmail receipt connections' });
+      const gmailButton = name => gmail.getByRole('button', { name, exact: true });
+      await gmailButton('Manage Gmail (1)').click();
+      await gmailButton('Pause').click();
+      await gmailButton('Resume').waitFor();
+      assert.ok(await gmailButton('Sync now').isDisabled());
+      await gmailButton('Resume').click();
+      await gmailButton('Pause').waitFor();
+      await gmailButton('Disconnect').click();
+      await gmail.getByText(/Existing drafts will stay/).waitFor();
+      await gmailButton('Confirm').click();
+      await gmailButton('Connect Gmail').waitFor();
+      await gmail.getByText('Gmail draft settings').click();
+      await gmailButton('Delete Gmail drafts').click();
+      await gmail.getByText(/Manual drafts and transactions will stay/).waitFor();
+      await gmailButton('Confirm').click();
+      await gmailButton('Confirm').waitFor({ state: 'hidden' });
+      assert.deepEqual(writes, ['pause', 'resume', 'disconnect', 'delete-drafts']);
+      await page.goto(`${origin}/login`);
+      assert.equal(await background(), dark);
+      await open('personal');
+      await account.click();
+      assert.equal(await appearance.inputValue(), 'dark');
+      await appearance.selectOption('system');
+      assert.equal(await background(), light);
+      await page.emulateMedia({ colorScheme: 'dark' });
+      assert.equal(await background(), dark);
       await page.close();
     }
     console.log('Result-first smoke passed at 320, 390 and 1280 px.');

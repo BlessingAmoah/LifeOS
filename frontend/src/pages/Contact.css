@@ -32,7 +32,7 @@
 .back-button:hover {
   background: var(--surface);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--link);
   transform: translateX(-2px);
 }
 
@@ -67,7 +67,7 @@
 .contact-section h2 {
   font-size: 1.5rem;
   margin-bottom: 1rem;
-  color: var(--primary);
+  color: var(--link);
 }
 
 .contact-section p {
@@ -82,7 +82,7 @@
 }
 
 .contact-email a {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: none;
   font-weight: 600;
 }
@@ -108,7 +108,7 @@
 }
 
 .legal-links a {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: none;
   font-weight: 500;
 }

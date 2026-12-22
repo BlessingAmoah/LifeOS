@@ -332,7 +332,11 @@ const AccountSection = ({
   updateMutation: ProfileUpdate;
   onEmailChange: () => void;
 }) => {
-  const { register, handleSubmit, reset, formState: { isDirty } } = useForm({ defaultValues: profileFormValues(profile) });
+  const { register, handleSubmit, reset, formState: { isDirty, dirtyFields } } = useForm({ defaultValues: profileFormValues(profile) });
+  const changes = [
+    dirtyFields.fullName && 'Full name', dirtyFields.preferredName && 'Preferred name',
+    dirtyFields.location && 'Location', dirtyFields.timezone && 'Timezone',
+  ].filter(Boolean).join(', ');
   useEffect(() => {
     if (!isDirty) reset(profileFormValues(profile));
   }, [profile, reset, isDirty]);
@@ -341,7 +345,9 @@ const AccountSection = ({
   useDraftNavigationWarning(warning, discard);
 
   return (
-    <form onSubmit={handleSubmit(data => updateMutation.mutate(data, { onSuccess: saved => reset(profileFormValues(saved)) }))}
+    <form onSubmit={handleSubmit(data => {
+      if (isDirty && !updateMutation.isPending) updateMutation.mutate(data, { onSuccess: saved => reset(profileFormValues(saved)) });
+    })}
       className="profile-form">
       <fieldset disabled={updateMutation.isPending} className="profile-edit-fields">
       <div className="form-group">
@@ -382,8 +388,8 @@ const AccountSection = ({
         </select>
       </div>
 
-      <ProfileSave mutation={updateMutation} dirty={isDirty} discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
       </fieldset>
+      <ProfileSave mutation={updateMutation} changes={isDirty ? changes : ''} discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
     </form>
   );
 };
@@ -397,15 +403,15 @@ function profileFormValues(profile?: ProfileData) {
   };
 }
 
-function ProfileSave({ mutation, dirty, discard }: { mutation: ProfileUpdate; dirty: boolean; discard: () => void }) {
-  return <>
-    {mutation.isError && <ErrorMessage message="Could not save your profile. Your changes are still here; try again." />}
-    <div className="profile-edit-actions">
-      <button type="submit" className="btn-primary" disabled={!dirty || mutation.isPending}>Save Changes</button>
-      {dirty && <button type="button" className="btn-secondary" onClick={discard}>Discard edits</button>}
-    </div>
-    <p role="status">{mutation.isPending ? 'Saving profile…' : !dirty && mutation.isSuccess ? 'Profile updated.' : ''}</p>
-  </>;
+function ProfileSave({ mutation, changes, discard }: { mutation: ProfileUpdate; changes: string; discard: () => void }) {
+  return <div className="profile-save">
+    {changes && mutation.isError && <ErrorMessage message="Could not save your profile. Your changes are still here; try again." />}
+    <p role="status">{mutation.isPending ? 'Saving profile…' : changes ? `Changed: ${changes}` : mutation.isSuccess ? 'Profile updated.' : ''}</p>
+    {changes && <div className="profile-edit-actions">
+      <button type="submit" className="btn-primary" disabled={mutation.isPending}>Save Changes</button>
+      <button type="button" className="btn-secondary" disabled={mutation.isPending} onClick={discard}>Discard edits</button>
+    </div>}
+  </div>;
 }
 
 // Contact Section Component
@@ -427,6 +433,7 @@ const ContactSection = ({
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!dirty || updateMutation.isPending) return;
     updateMutation.mutate({ phoneNumbers: enteredPhones }, { onSuccess: () => setPhoneNumbers(null) });
   };
 
@@ -472,8 +479,9 @@ const ContactSection = ({
         </button>
       </div>
 
-      <ProfileSave mutation={updateMutation} dirty={dirty} discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
       </fieldset>
+      <ProfileSave mutation={updateMutation} changes={dirty ? `Phone numbers (${enteredPhones.length})` : ''}
+        discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
     </form>
   );
 };
@@ -488,7 +496,7 @@ const PasswordSection = ({
     <div className="profile-form">
       <div className="form-group">
         <h3>Password Reset</h3>
-        <p>To reset your password, click the button below. You will receive a verification code via email.</p>
+        <p>We’ll email you a verification code.</p>
       </div>
       <button type="button" className="btn-primary" onClick={onPasswordReset}>
         Reset Password

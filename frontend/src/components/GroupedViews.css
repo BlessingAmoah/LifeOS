@@ -102,7 +102,7 @@
   min-height: 2rem;
   padding-block: 0.35rem;
   cursor: pointer;
-  color: var(--primary-dark);
+  color: var(--link);
 }
 
 .grouped-views-compact summary:focus-visible {

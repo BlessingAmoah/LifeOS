@@ -97,11 +97,13 @@ export default function ImmigrationAppointments({ today, highlightedId }: { toda
         <p className="deadline-meta"><time dateTime={item.appointment_date}>
           {format(parseISO(item.appointment_date), 'MMM d, yyyy')}</time>
           {item.appointment_time && ` · ${item.appointment_time}${item.time_zone ? ` ${item.time_zone}` : ''}`}</p>
-        {item.location && <p>{item.location}</p>}
       </div>
       <span>{item.status === 'scheduled' && item.appointment_date < today ? 'Past · scheduled' : item.status}</span>
     </header>
-    {item.notes && <p className="deadline-meta">{item.notes}</p>}
+    {(item.location || item.notes) && <details><summary>{item.location ? 'Location and details' : 'Notes'}</summary>
+      {item.location && <p>{item.location}</p>}
+      {item.notes && <p>{item.notes}</p>}
+    </details>}
     <div className="daily-actions deadline-actions">
       <button type="button" className="btn-secondary" disabled={save.isPending || remove.isPending} onClick={() => open(item)}>Edit</button>
       {confirmDelete === item.id ? <>
@@ -122,9 +124,9 @@ export default function ImmigrationAppointments({ today, highlightedId }: { toda
     <div className="daily-actions">
       <button type="button" className="btn-primary" disabled={!!editor || remove.isPending} onClick={() => open()}>Add appointment</button>
     </div>
-    <p className="immigration-view-hint">Track biometrics, interviews, and other visits. Enter the time and time zone as shown on your appointment notice.</p>
     {editor && <form className="immigration-form" onSubmit={submit}>
       <h3>{editor.id ? 'Edit appointment' : 'New appointment'}</h3>
+      <p className="immigration-view-hint">Use the time and time zone on your notice.</p>
       <fieldset className="deadline-form-grid appointment-fields" disabled={save.isPending}>
         <label className="form-group">Title <input required maxLength={160} value={editor.draft.title}
           onChange={event => change('title', event.target.value)} placeholder="e.g., Biometrics appointment" /></label>

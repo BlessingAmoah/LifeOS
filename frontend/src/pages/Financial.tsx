@@ -157,6 +157,32 @@ const transactionAmount = (transaction: Transaction) => {
   return `${sign}${currency === 'USD' ? '$' : `${currency} `}${Number(transaction.amount).toFixed(2)}`;
 };
 
+function TransactionSummary({ transaction }: { transaction: Transaction }) {
+  return <>
+    <span>{transactionAmount(transaction)}</span>
+    <small>{transaction.transaction_date.slice(0, 10)} · {transaction.category} · {transaction.refund_of_id ? 'Refund' : transaction.type} · {transaction.currency || 'USD'}</small>
+  </>;
+}
+
+type CashMonth = { month: string; income: number; expenses: number; net: number; currency?: string };
+
+function MonthlyComparison({ months }: { months: CashMonth[] }) {
+  const maximum = Math.max(...months.flatMap(row => [row.income, row.expenses]));
+  const compare = months.length > 1 && maximum > 0 && months.every(row =>
+    (!row.currency || row.currency === 'USD') && row.income >= 0 && row.expenses >= 0);
+  return <div className="monthly-comparison">
+    {months.map(row => <section key={row.month}>
+      <h3>{new Date(`${row.month}-01`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h3>
+      {(['income', 'expenses'] as const).map(key => <div key={key}>
+        {key === 'income' ? 'Income' : 'Expenses'}
+        <strong>{financeMoney(row.currency || 'USD', row[key].toFixed(2))}</strong>
+        {compare && <span aria-hidden="true" className={key} style={{ width: `${100 * row[key] / maximum}%` }} />}
+      </div>)}
+      <div>Net cash flow <strong>{row.net >= 0 ? '+' : ''}{financeMoney(row.currency || 'USD', row.net.toFixed(2))}</strong></div>
+    </section>)}
+  </div>;
+}
+
 const accountLabel = (account: TransactionAccount) =>
   `${account.name} (${[account.institution_name, account.currency, account.is_archived && 'archived'].filter(Boolean).join(', ')})`;
 
@@ -552,7 +578,7 @@ const Financial = () => {
   );
 
   // Cash flow query
-  const { data: cashFlow, isLoading: cashFlowLoading, error: cashFlowError } = useQuery({
+  const { data: cashFlow, isLoading: cashFlowLoading, error: cashFlowError } = useQuery<CashMonth[]>({
     queryKey: yearRange ? ['cash-flow', yearRange] : ['cash-flow'],
     queryFn: () => api.get('/financial-dashboard/cash-flow', { params: yearRange }).then(res => res.data),
     enabled: viewMode === 'cashflow',
@@ -718,6 +744,7 @@ const Financial = () => {
       api.put(`/transactions/${id}`, transactionPayload(data)),
     onSuccess: () => {
       invalidateTransactionReports();
+      if (linkedTransactionId) void queryClient.invalidateQueries({ queryKey: ['linked-transaction', linkedTransactionId] });
       resetTransaction();
       closeEditor();
       setIsEditing(false);
@@ -1160,22 +1187,26 @@ const Financial = () => {
           <h2>{linkedTransaction.data.description || linkedTransaction.data.category}</h2>
           <p>{transactionAmount(linkedTransaction.data)}</p>
           <p>{linkedTransaction.data.transaction_date.slice(0, 10)} · {linkedTransaction.data.type} · {linkedTransaction.data.category}</p>
+          {activeFinanceView === 'transactions' && !transactionPanel && linkedTransaction.isSuccess &&
+            !linkedTransaction.data.refund_of_id && !linkedTransaction.data.has_refunds &&
+            <button type="button" className="btn-secondary" disabled={refundBusy || linkedTransaction.isFetching}
+              onClick={() => { if (linkedTransaction.data) handleEditTransaction(linkedTransaction.data); }}>Edit saved transaction</button>}
         </div>}
       </section>}
-      <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView} showAll
-        compact={{ label: 'All Finance views', shortcuts: ['transactions', 'review'] }}
+      <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
+        compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'] }}
         onChange={selectFinanceView} disabled={refundBusy} />
       <div className="grouped-view-actions">
           {viewMode === 'dashboard' && (
             <button type="button" className="btn-secondary" onClick={() => selectFinanceView('receipts')}>Review receipt drafts</button>
           )}
-          {activeFinanceView === 'transactions' && (
+          {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
                 + New Transaction
               </button>
-              <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'import'}
-                onClick={() => selectFinanceView('transactions', routedPanel === 'import' ? undefined : 'import')}>Import statement</button>
+              <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy}
+                onClick={() => selectFinanceView('transactions', 'import')}>Import statement</button>
               <details className="transaction-more-actions">
                 <summary ref={moreTransactionActionsRef} className="btn-secondary">More actions</summary>
                 <div className="finance-actions">
@@ -1260,8 +1291,10 @@ const Financial = () => {
                 <p>
                   Reporting period: {scopedOverviewMonth ? 'Selected month' : historyYear !== null ? `${historyYear} activity` : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses'} (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
                   {' through '}<time dateTime={dashboardData.period.end_date}>{dashboardData.period.end_date}</time>.
-                  {' Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.'}
                 </p>
+                <details><summary>Recorded transactions · Separate currencies</summary>
+                  Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.
+                </details>
                 {currencyOverviews.length > 0 && <label>Overview currency <select value={currencyOverview?.currency}
                   onChange={event => setOverviewCurrency(event.target.value)}>
                   {currencyOverviews.map(row => <option key={row.currency}>{row.currency}</option>)}
@@ -1270,33 +1303,33 @@ const Financial = () => {
                   <p role="status">No income or expense transactions recorded for this period. Zero totals reflect no recorded activity.</p>
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                  <div style={{ background: '#e0f2fe', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Income</h3>
+                  <div style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income</h3>
                     <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
                       {overviewMoney(overview.income)}
                     </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>{overview.income_count} transactions</p>
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>{overview.income_count} transactions</p>
                   </div>
-                  <div style={{ background: '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Expenses</h3>
+                  <div style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Expenses</h3>
                     <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#ef4444' }}>
                       {overviewMoney(overview.expenses)}
                     </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>{overview.expense_count} transactions</p>
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>{overview.expense_count} transactions</p>
                   </div>
-                  <div style={{ background: '#d1fae5', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Cash-flow Surplus</h3>
+                  <div style={{ background: 'var(--positive-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Cash-flow Surplus</h3>
                     <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
                       {overviewMoney(overview.savings)}
                     </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>Income minus expenses, floored at zero; not a savings account balance.</p>
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income minus expenses, floored at zero; not a savings account balance.</p>
                   </div>
                   <div style={{ background: overview.net_cash_flow >= 0 ? '#d1fae5' : '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Net Cash Flow</h3>
+                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Net Cash Flow</h3>
                     <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: overview.net_cash_flow >= 0 ? '#10b981' : '#ef4444' }}>
                       {overview.net_cash_flow >= 0 ? '+' : ''}{overviewMoney(overview.net_cash_flow)}
                     </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>Income minus expenses, including deficits.</p>
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income minus expenses, including deficits.</p>
                   </div>
                 </div>
               </div>
@@ -1306,21 +1339,21 @@ const Financial = () => {
                 <div className="dashboard-section">
                   <h2>📊 Financial Health</h2>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                    <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '8px' }}>
-                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Cash-flow Surplus Rate</h3>
-                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#667eea' }}>
+                    <div style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
+                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Cash-flow Surplus Rate</h3>
+                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
                         {overview.income > 0 ? `${(100 * overview.savings / overview.income).toFixed(1)}%` : 'N/A'}
                       </p>
                     </div>
-                    <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '8px' }}>
-                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Expense-to-Income</h3>
-                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#667eea' }}>
+                    <div style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
+                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Expense-to-Income</h3>
+                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
                         {overview.income > 0 ? `${(100 * overview.expenses / overview.income).toFixed(1)}%` : 'N/A'}
                       </p>
                     </div>
-                    <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '8px' }}>
-                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Budget Adherence</h3>
-                      <p title={dashboardData.budgets.length > 0 ? undefined : 'No active budgets'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#667eea' }}>
+                    <div style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
+                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Budget Adherence</h3>
+                      <p title={dashboardData.budgets.length > 0 ? undefined : 'No active budgets'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
                         {dashboardData.budgets.length > 0 ? `${dashboardData.health_indicators.budget_adherence.toFixed(1)}%` : 'N/A'}
                       </p>
                     </div>
@@ -1341,7 +1374,7 @@ const Financial = () => {
                           <div className="budget-header">
                             <div>
                               <h3>{budget.category}</h3>
-                              <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                              <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                                 {budget.period} • {budgetSpendingDates(budget)}
                               </span>
                             </div>
@@ -1354,7 +1387,7 @@ const Financial = () => {
                               </span>
                             </div>
                           </div>
-                          <div style={{ marginTop: '0.5rem', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ marginTop: '0.5rem', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
                             <div
                               style={{
                                 height: '100%',
@@ -1393,7 +1426,7 @@ const Financial = () => {
                               <span>Progress:</span>
                               <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
                             </div>
-                            <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
+                            <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
                               <div
                                 style={{
                                   width: `${Math.min(progress, 100)}%`,
@@ -1403,7 +1436,7 @@ const Financial = () => {
                                 }}
                               />
                             </div>
-                            <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                            <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                               {progress.toFixed(1)}% complete
                             </p>
                           </div>
@@ -1420,10 +1453,8 @@ const Financial = () => {
                   <h2>🧾 Recent Transactions</h2>
                   <div className="transactions-list">
                     {dashboardData.recent_transactions.slice(0, 10).map((transaction: Transaction) => (
-                      <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category} summary={<>
-                        <span>{transactionAmount(transaction)}</span>
-                        <small>{transaction.refund_of_id ? 'Refund' : transaction.type} · {transaction.transaction_date}</small>
-                      </>}>{() => (
+                      <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
+                        summary={<TransactionSummary transaction={transaction} />}>{() => (
                       <div
                         className="transaction-card"
                         style={{
@@ -1433,9 +1464,9 @@ const Financial = () => {
                         <div className="transaction-header">
                           <div>
                             <h3>{transaction.refund_of_id ? `Refund: ${transaction.category}` : transaction.category}</h3>
-                            <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                            <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                               {new Date(transaction.transaction_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
-                              {transaction.is_recurring && <span style={{ marginLeft: '0.5rem', color: '#667eea' }}>🔄</span>}
+                              {transaction.is_recurring && <span style={{ marginLeft: '0.5rem', color: 'var(--link)' }}>🔄</span>}
                             </span>
                           </div>
                           <div style={{ textAlign: 'right' }}>
@@ -1454,7 +1485,7 @@ const Financial = () => {
                           <p>{datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), transaction.currency, transaction.transaction_date)}</p>
                         )}
                         {transaction.description && (
-                          <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{transaction.description}</p>
+                          <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{transaction.description}</p>
                         )}
                       </div>
                       )}</FinanceRecordCard>
@@ -1493,36 +1524,10 @@ const Financial = () => {
           ) : cashFlow && cashFlow.length > 0 ? (
             <div className="cashflow-view">
               <h2>Cash Flow Overview</h2>
-              <p>Reporting period: All recorded transaction dates, grouped by calendar month. USD income and expenses only; transfers are excluded.</p>
-              <div className="cashflow-list">
-                {cashFlow.map((month: any, index: number) => (
-                  <div key={index} className="cashflow-card">
-                    <div className="cashflow-header">
-                      <h3>{new Date(month.month + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h3>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem', marginTop: '1rem' }}>
-                      <div style={{ background: '#e0f2fe', padding: '1rem', borderRadius: '4px' }}>
-                        <strong style={{ fontSize: '0.875rem', color: '#666' }}>Income</strong>
-                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.5rem', fontWeight: 'bold', color: '#10b981' }}>
-                          ${month.income.toFixed(2)}
-                        </p>
-                      </div>
-                      <div style={{ background: '#fee2e2', padding: '1rem', borderRadius: '4px' }}>
-                        <strong style={{ fontSize: '0.875rem', color: '#666' }}>Expenses</strong>
-                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.5rem', fontWeight: 'bold', color: '#ef4444' }}>
-                          ${month.expenses.toFixed(2)}
-                        </p>
-                      </div>
-                      <div style={{ background: month.net >= 0 ? '#d1fae5' : '#fee2e2', padding: '1rem', borderRadius: '4px' }}>
-                        <strong style={{ fontSize: '0.875rem', color: '#666' }}>Net Cash Flow</strong>
-                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.5rem', fontWeight: 'bold', color: month.net >= 0 ? '#10b981' : '#ef4444' }}>
-                          {month.net >= 0 ? '+' : ''}${month.net.toFixed(2)}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <details><summary>{historyYear ?? 'All dates'} · Monthly · USD income and expenses</summary>
+                Transfers and non-USD transactions are excluded. No conversion is applied.
+              </details>
+              <MonthlyComparison months={cashFlow} />
             </div>
           ) : (
             <EmptyState
@@ -1540,7 +1545,9 @@ const Financial = () => {
       {viewMode === 'summary' && (
         <div className="financial-summary">
           <h2>{historyYear === null ? 'All-time Financial Summary' : `${historyYear} Financial Summary`}</h2>
-          <p>Reporting period: All time. Includes all recorded transaction dates and categories. USD income and expenses only; transfers are excluded.</p>
+          <details><summary>All categories · USD income and expenses</summary>
+            Transfers and non-USD transactions are excluded. No conversion is applied.
+          </details>
           {summaryLoading ? (
             <LoadingSpinner message="Loading financial summary..." size="large" />
           ) : summaryError ? (
@@ -1554,26 +1561,26 @@ const Financial = () => {
                 <p role="status">No income or expense transactions recorded. Zero totals reflect no recorded activity.</p>
               )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                <div style={{ background: '#e0f2fe', padding: '1.5rem', borderRadius: '8px' }}>
+                <div style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                   <h3>Total Income</h3>
                   <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
                     ${summary.income.toFixed(2)}
                   </p>
-                  <p style={{ fontSize: '0.875rem', color: '#666' }}>{summary.income_count} transactions</p>
+                  <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{summary.income_count} transactions</p>
                 </div>
-                <div style={{ background: '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
+                <div style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                   <h3>Total Expenses</h3>
                   <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#ef4444' }}>
                     ${summary.expense.toFixed(2)}
                   </p>
-                  <p style={{ fontSize: '0.875rem', color: '#666' }}>{summary.expense_count} transactions</p>
+                  <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{summary.expense_count} transactions</p>
                 </div>
                 <div style={{ background: summary.net >= 0 ? '#d1fae5' : '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
                   <h3>Net</h3>
                   <p style={{ fontSize: '2rem', fontWeight: 'bold', color: summary.net >= 0 ? '#10b981' : '#ef4444' }}>
                     ${summary.net.toFixed(2)}
                   </p>
-                  <p style={{ fontSize: '0.875rem', color: '#666' }}>
+                  <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                     {summary.net >= 0 ? 'Surplus' : 'Deficit'}
                   </p>
                 </div>
@@ -1892,10 +1899,8 @@ const Financial = () => {
                 Showing {transactionOffset + 1}-{transactionOffset + transactions.length} of {transactionTotal} matching transactions
               </p>
               {transactions.map((transaction) => (
-                <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category} summary={<>
-                  <span>{transactionAmount(transaction)}</span>
-                  <small>{transaction.refund_of_id ? 'Refund' : transaction.type} · {transaction.transaction_date}</small>
-                </>}>{close => (
+                <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
+                  summary={<TransactionSummary transaction={transaction} />}>{close => (
                 <div
                   className="transaction-card"
                   style={{
@@ -1920,9 +1925,9 @@ const Financial = () => {
                     <p>{datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), transaction.currency, transaction.transaction_date)}</p>
                   )}
                   {transaction.description && (
-                    <p style={{ marginTop: '0.5rem', color: '#666' }}>{transaction.description}</p>
+                    <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{transaction.description}</p>
                   )}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                     {transaction.payment_method && (
                       <span>💳 {transaction.payment_method}</span>
                     )}
@@ -1962,7 +1967,7 @@ const Financial = () => {
                         }
                       }}
                       className="btn-secondary"
-                      style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}
+                      style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}
                     >
                       {transaction.refund_of_id ? 'Remove refund' : 'Delete'}
                     </button>}
@@ -2096,7 +2101,7 @@ const Financial = () => {
                     <div className="budget-header">
                       <div>
                         <h3>{budget.category}</h3>
-                        <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                        <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                           {budget.period} • {budgetSpendingDates(budget)}
                         </span>
                       </div>
@@ -2109,7 +2114,7 @@ const Financial = () => {
                         </span>
                       </div>
                     </div>
-                    <div style={{ marginTop: '0.5rem', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ marginTop: '0.5rem', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
                       <div
                         style={{
                           height: '100%',
@@ -2120,7 +2125,7 @@ const Financial = () => {
                       />
                     </div>
                     {budget.description && (
-                      <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{budget.description}</p>
+                      <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{budget.description}</p>
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                       <button
@@ -2137,7 +2142,7 @@ const Financial = () => {
                           }
                         }}
                         className="btn-secondary"
-                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}
+                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}
                       >
                         Delete
                       </button>
@@ -2269,7 +2274,7 @@ const Financial = () => {
                       <div>
                         <h3>{goal.name}</h3>
                         {goal.target_date && (
-                          <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                          <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                             Target: {new Date(goal.target_date).toLocaleDateString()}
                           </span>
                         )}
@@ -2292,7 +2297,7 @@ const Financial = () => {
                         <span>Manual progress:</span>
                         <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
                       </div>
-                      <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
+                      <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
                         <div
                           style={{
                             width: `${Math.min(progress, 100)}%`,
@@ -2302,12 +2307,12 @@ const Financial = () => {
                           }}
                         />
                       </div>
-                      <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: '#666' }}>
+                      <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {progress.toFixed(1)}% complete
                       </p>
                     </div>
                     {goal.description && (
-                      <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{goal.description}</p>
+                      <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{goal.description}</p>
                     )}
                     <GoalAllocations goalId={goal.id} currency={goal.currency || 'USD'} reportingDate={reportingDate} />
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
@@ -2325,7 +2330,7 @@ const Financial = () => {
                           }
                         }}
                         className="btn-secondary"
-                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}
+                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}
                       >
                         Delete
                       </button>
@@ -2491,7 +2496,7 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['latest-net-worth'] })}
             />
           ) : latestNetWorthDisplay ? (
-            <div style={{ background: 'white', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
+            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
               <h3 style={{ marginTop: 0 }}>Latest manual snapshot</h3>
               {latestNetWorthDisplay.hasUnavailableValues && (
                 <ErrorMessage
@@ -2500,13 +2505,13 @@ const Financial = () => {
                 />
               )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                <div style={{ background: '#d1fae5', padding: '1rem', borderRadius: '4px' }}>
+                <div style={{ background: 'var(--positive-bg)', padding: '1rem', borderRadius: '4px' }}>
                   <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Assets</h4>
                   <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#10b981' }}>
                     {latestNetWorthDisplay.assets}
                   </p>
                 </div>
-                <div style={{ background: '#fee2e2', padding: '1rem', borderRadius: '4px' }}>
+                <div style={{ background: 'var(--negative-bg)', padding: '1rem', borderRadius: '4px' }}>
                   <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Liabilities</h4>
                   <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#ef4444' }}>
                     {latestNetWorthDisplay.liabilities}
@@ -2517,7 +2522,7 @@ const Financial = () => {
                   <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: latestNetWorthDisplay.netWorthValue === null ? '#6b7280' : latestNetWorthDisplay.netWorthValue >= 0 ? '#10b981' : '#ef4444' }}>
                     {latestNetWorthDisplay.netWorth}
                   </p>
-                  <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#666' }}>
+                  <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                     As of {latestNetWorthDisplay.date}
                   </p>
                 </div>
@@ -2545,7 +2550,7 @@ const Financial = () => {
                     <div className="networth-header">
                       <div>
                         <h3>Net Worth Snapshot</h3>
-                        <span style={{ fontSize: '0.875rem', color: '#666' }}>
+                        <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                           {display.date}
                         </span>
                       </div>
@@ -2562,27 +2567,27 @@ const Financial = () => {
                       />
                     )}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', marginTop: '0.75rem' }}>
-                      <div style={{ background: '#d1fae5', padding: '0.75rem', borderRadius: '4px' }}>
-                        <strong style={{ fontSize: '0.875rem', color: '#666' }}>Assets</strong>
+                      <div style={{ background: 'var(--positive-bg)', padding: '0.75rem', borderRadius: '4px' }}>
+                        <strong style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Assets</strong>
                         <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: '#10b981' }}>
                           {display.assets}
                         </p>
                       </div>
-                      <div style={{ background: '#fee2e2', padding: '0.75rem', borderRadius: '4px' }}>
-                        <strong style={{ fontSize: '0.875rem', color: '#666' }}>Liabilities</strong>
+                      <div style={{ background: 'var(--negative-bg)', padding: '0.75rem', borderRadius: '4px' }}>
+                        <strong style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Liabilities</strong>
                         <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: '#ef4444' }}>
                           {display.liabilities}
                         </p>
                       </div>
                     </div>
                     {snapshot.notes && (
-                      <p style={{ marginTop: '0.5rem', color: '#666', fontSize: '0.875rem' }}>{snapshot.notes}</p>
+                      <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{snapshot.notes}</p>
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                       <button onClick={() => { close(); handleEditNetWorth(snapshot); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
                         Edit
                       </button>
-                      <button onClick={() => { if (confirm('Are you sure?')) deleteNetWorthMutation.mutate(snapshot.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>
+                      <button onClick={() => { if (confirm('Are you sure?')) deleteNetWorthMutation.mutate(snapshot.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>
                         Delete
                       </button>
                     </div>
@@ -2613,7 +2618,7 @@ const Financial = () => {
           </div>
 
           {showPlanForm && (
-            <div style={{ background: 'white', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid #e0e0e0' }}>
+            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid #e0e0e0' }}>
               <h3>{isEditing ? 'Edit Financial Plan' : 'Create Financial Plan'}</h3>
               <form onSubmit={(e) => {
                 e.preventDefault();
@@ -2732,40 +2737,40 @@ const Financial = () => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '1rem' }}>
                       <div>
                         <h3>{plan.title}</h3>
-                        <span style={{ fontSize: '0.875rem', color: '#666', background: '#f0f0f0', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
+                        <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', background: 'var(--border)', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
                           {plan.plan_type.replace('_', ' ')}
                         </span>
                         {plan.priority && (
-                          <span style={{ fontSize: '0.875rem', color: '#666', marginLeft: '0.5rem', background: plan.priority === 'high' ? '#fee2e2' : plan.priority === 'medium' ? '#fef3c7' : '#d1fae5', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
+                          <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginLeft: '0.5rem', background: plan.priority === 'high' ? '#fee2e2' : plan.priority === 'medium' ? '#fef3c7' : '#d1fae5', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
                             {plan.priority}
                           </span>
                         )}
                       </div>
                       <div style={{ textAlign: 'right' }}>
-                        <p style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#667eea' }}>
+                        <p style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--link)' }}>
                           ${parseFloat(plan.current_amount).toFixed(2)} / ${parseFloat(plan.target_amount).toFixed(2)}
                         </p>
-                        <p style={{ fontSize: '0.875rem', color: '#666' }}>
+                        <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                           {progress.toFixed(1)}% complete
                         </p>
                       </div>
                     </div>
-                    <div style={{ background: '#f0f0f0', borderRadius: '4px', height: '8px', marginBottom: '1rem' }}>
+                    <div style={{ background: 'var(--border)', borderRadius: '4px', height: '8px', marginBottom: '1rem' }}>
                       <div style={{ background: '#667eea', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                     </div>
-                    {plan.description && <p style={{ marginBottom: '0.5rem', color: '#666' }}>{plan.description}</p>}
+                    {plan.description && <p style={{ marginBottom: '0.5rem', color: 'var(--text-light)' }}>{plan.description}</p>}
                     {plan.target_date && (
-                      <p style={{ fontSize: '0.875rem', color: '#666', marginBottom: '0.5rem' }}>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginBottom: '0.5rem' }}>
                         Target Date: {new Date(plan.target_date).toLocaleDateString()}
                       </p>
                     )}
                     {plan.monthly_contribution && (
-                      <p style={{ fontSize: '0.875rem', color: '#666', marginBottom: '0.5rem' }}>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginBottom: '0.5rem' }}>
                         Monthly Contribution: ${parseFloat(plan.monthly_contribution).toFixed(2)}
                       </p>
                     )}
                     {plan.interest_rate > 0 && (
-                      <p style={{ fontSize: '0.875rem', color: '#666', marginBottom: '0.5rem' }}>
+                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginBottom: '0.5rem' }}>
                         Interest Rate: {parseFloat(plan.interest_rate).toFixed(2)}%
                       </p>
                     )}
@@ -2773,7 +2778,7 @@ const Financial = () => {
                       <button onClick={() => { close(); setSelectedPlan(plan); setIsEditing(true); setShowPlanForm(true); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
                         Edit
                       </button>
-                      <button onClick={() => { if (confirm('Are you sure?')) deletePlanMutation.mutate(plan.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: '#fee2e2', color: '#dc2626' }}>
+                      <button onClick={() => { if (confirm('Are you sure?')) deletePlanMutation.mutate(plan.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>
                         Delete
                       </button>
                     </div>

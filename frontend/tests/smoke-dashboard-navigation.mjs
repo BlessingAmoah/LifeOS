@@ -53,12 +53,11 @@ try {
         await sectionToggle.press('Enter');
       }
       await sections.getByRole('link', { name: 'Tasks' }).click();
-      if (mobile) {
-        assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
-        await account.click();
-      }
+      if (mobile) assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
       profileReady();
+      if (mobile) await account.click();
       await page.getByText(`Welcome back, ${preferredName}`, { exact: true }).filter({ visible: true }).waitFor();
+      if (!mobile) await account.click();
       if (mobile) {
         await page.keyboard.press('Tab');
         assert.ok(await profile.evaluate(element => element === document.activeElement));
@@ -67,7 +66,7 @@ try {
         await profile.click();
       }
       await page.waitForURL('**/dashboard/profile');
-      if (mobile) await account.click();
+      await account.click();
       await page.getByRole('button', { name: 'Logout', exact: true }).click();
       await page.waitForURL(url => url.pathname === '/login');
       await page.close();

@@ -463,7 +463,7 @@ const VisionSection = ({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="profile-form">
-      <h3 style={{ marginBottom: '1.5rem', color: '#667eea' }}>Short-Term Vision (30-90 days)</h3>
+      <h3 style={{ marginBottom: '1.5rem', color: 'var(--link)' }}>Short-Term Vision (30-90 days)</h3>
 
       <div className="form-group">
         <label>Current Focus Theme</label>
@@ -524,7 +524,7 @@ const VisionSection = ({
         />
       </div>
 
-      <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem', color: '#667eea' }}>Long-Term Vision (1-5 years)</h3>
+      <h3 style={{ marginTop: '2rem', marginBottom: '1.5rem', color: 'var(--link)' }}>Long-Term Vision (1-5 years)</h3>
 
       <div className="form-group">
         <label>Life Vision Statement</label>

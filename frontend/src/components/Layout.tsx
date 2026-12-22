@@ -18,6 +18,16 @@ const Layout = () => {
   const yearOptions = Array.from({ length: maxYear - 1899 }, (_, index) => maxYear - index);
   const canCompare = selectedYear !== null && selectedYear > 1900;
   const year = canCompare && previous ? selectedYear - 1 : selectedYear;
+  const page = location.pathname.replace(/\/$/, '');
+  const currentFinanceView = page === '/dashboard/finance' &&
+    (['accounts', 'insurance', 'receipts', 'investments', 'goals'].includes(params.get('view') ?? '') ||
+      (params.get('view') === 'transactions' && params.get('panel') === 'import'));
+  const view = params.get('view');
+  const currentOnly = (page === '/dashboard/health' && view !== 'logs') ||
+    (page === '/dashboard/habits' && view !== 'list' && view !== 'calendar') ||
+    (page === '/dashboard/employment' && (view === 'skills' || view === 'goals'));
+  const showHistory = !currentFinanceView && !currentOnly &&
+    !['/dashboard/identity', '/dashboard/profile', '/dashboard/christian-life', '/dashboard/personal'].includes(page);
   const selectYear = (next: number | null) => {
     const updated = new URLSearchParams(params);
     if (next === null) updated.delete('year');
@@ -131,6 +141,7 @@ const Layout = () => {
         </aside>
         <main className="main-content" ref={mainContent} tabIndex={-1}>
           <HistoryYearContext.Provider value={{ year, selectedYear, selectYear }}>
+            {showHistory &&
             <section className="history-year-bar" aria-label="History period">
               <label htmlFor="dashboard-history-year">History year</label>
               <select id="dashboard-history-year" value={selectedYear ?? ''} aria-describedby="history-year-scope"
@@ -147,8 +158,8 @@ const Layout = () => {
                   if (location.pathname.replace(/\/$/, '') === '/dashboard/tasks') updated.delete('date');
                   setParams(updated);
                 }}>Previous year ({selectedYear - 1})</button>}
-              <small id="history-year-scope">{year !== null ? `Showing ${year} history. ` : ''}Live records and reminders stay current.</small>
-            </section>
+              <small id="history-year-scope">{year !== null ? `${year} history · Live reminders unchanged` : 'Live reminders unchanged'}</small>
+            </section>}
             <Suspense fallback={<p role="status">Loading section…</p>}>
               <Outlet />
             </Suspense>

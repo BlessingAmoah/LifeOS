@@ -92,7 +92,7 @@ const Analytics = () => {
                 </div>
               </div>
             ) : (
-              <p style={{ color: '#999' }}>No career data available</p>
+              <p style={{ color: 'var(--text-light)' }}>No career data available</p>
             )}
           </div>
 
@@ -121,7 +121,7 @@ const Analytics = () => {
                 </div>
               </div>
             ) : (
-              <p style={{ color: '#999' }}>No financial data available</p>
+              <p style={{ color: 'var(--text-light)' }}>No financial data available</p>
             )}
           </div>
 
@@ -148,7 +148,7 @@ const Analytics = () => {
                 </div>
               </div>
             ) : (
-              <p style={{ color: '#999' }}>No health data available</p>
+              <p style={{ color: 'var(--text-light)' }}>No health data available</p>
             )}
           </div>
 
@@ -175,7 +175,7 @@ const Analytics = () => {
                 </div>
               </div>
             ) : (
-              <p style={{ color: '#999' }}>No technical growth data available</p>
+              <p style={{ color: 'var(--text-light)' }}>No technical growth data available</p>
             )}
           </div>
         </div>

@@ -137,11 +137,13 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
     mutationFn: () => api.post<{ auto_linked_deposits: number }>(url).then(result => result.data),
     onSuccess: () => client.invalidateQueries({ queryKey: key }),
   });
-  const busy = save.isPending || autoMatch.isPending;
+  const busy = save.isPending || autoMatch.isPending || matches.isFetching || matches.isError;
   return <section aria-label="Match bank deposits">
     <h4>Match bank deposits</h4>
     {matches.isPending && <p role="status">Finding matching deposits…</p>}
-    {matches.error && <ErrorMessage message={financeErrorMessage(matches.error)} onRetry={() => void matches.refetch()} />}
+    {matches.error && <ErrorMessage message={matches.data
+      ? 'Could not refresh deposit links. Showing previous matches. Retry before editing.'
+      : financeErrorMessage(matches.error)} onRetry={() => void matches.refetch()} retrying={matches.isFetching} />}
     {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
     {autoMatch.error && <ErrorMessage message={financeErrorMessage(autoMatch.error)} />}
     {matches.data?.some(row => !row.linked_id) && <button type="button" className="btn-secondary" disabled={busy}
@@ -157,7 +159,7 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
         {accountMatchHint(account) && <p className="finance-muted">{accountMatchHint(account)}</p>}
         {!linked_id && candidates.length > 1 && <p className="finance-muted">Compare the candidates below before linking a transaction.</p>}
         {!linked_id && account.matched_account && !candidates.length &&
-          <p>Import or record the bank deposit, then check for new matches.</p>}
+          <p>Your paystub is saved. Import or record the bank deposit, then check for new matches.</p>}
         <label>{usd(deposit.amount)} to account ending {deposit.suffix}{' '}
           <select value={linked_id ?? ''} disabled={busy || !candidates.length}
             onChange={event => save.mutate({ index, id: event.target.value || null })}>
@@ -289,7 +291,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
           onChange={event => chooseYear(event.target.value)}>
           {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
-        <button className="btn-secondary" type="button" disabled={!history.data?.length} onClick={() => {
+        <button className="btn-secondary" type="button" disabled={!history.isSuccess || !history.data.length} onClick={() => {
           if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
         }}>Download payroll CSV</button>
       </div>
@@ -299,15 +301,17 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       </p>}
       {years.isError && <ErrorMessage message="Could not load other payroll years." onRetry={() => void years.refetch()} />}
       {history.isFetching && <p role="status">Loading {year} paystubs…</p>}
-      {latest && <section aria-label={`Latest paystub for ${year}`}>
+      {latest && history.isSuccess && <section aria-label={`Latest paystub for ${year}`}>
         <PayTotals summary={latest} />
         <details><summary>About year-to-date totals</summary>
           <p>Figures are from the latest saved paystub for {year}. Year-to-date amounts are reported by payroll, not added across paystubs or employers. CSV YTD rows are cumulative snapshots; do not sum them across pay dates.</p>
         </details>
       </section>}
     </>}
-    {history.isLoading && <p role="status">Loading paystubs…</p>}
-    {history.error && <ErrorMessage message={financeErrorMessage(history.error)} onRetry={() => void history.refetch()} />}
+    {!currentYear && history.isLoading && <p role="status">Loading paystubs…</p>}
+    {history.error && <ErrorMessage message={history.isRefetchError
+      ? 'Could not refresh payroll. Retry to see current paystubs and deposit links.'
+      : financeErrorMessage(history.error)} onRetry={() => void history.refetch()} retrying={history.isFetching} />}
     {history.isSuccess && (!history.data.length ? <p>{year ? `No saved paystubs for ${year}. Choose another year or upload a paystub.` : 'No saved paystubs.'}</p> :
       <ul className="dashboard-card-list" role="list">
         {history.data.map(item => <li key={item.id} className="dashboard-card-action"><SavedPaystubDetails item={item} /></li>)}
