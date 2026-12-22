@@ -247,6 +247,13 @@ const Financial = () => {
   const yearStart = yearRange?.start_date ?? '';
   const yearEnd = yearRange?.end_date ?? '';
   const [searchParams, setSearchParams] = useSearchParams();
+  const linkedTransactionId = searchParams.get('transaction');
+  const linkedTransaction = useQuery({
+    queryKey: ['linked-transaction', linkedTransactionId],
+    enabled: Boolean(linkedTransactionId),
+    queryFn: ({ signal }) => api.get<Transaction>(`/transactions/${encodeURIComponent(linkedTransactionId ?? '')}`, { signal })
+      .then(response => response.data),
+  });
   const { hash, key: locationKey } = useLocation();
   const [gmailResult, setGmailResult] = useState<'connected' | 'error' | 'finish' | undefined>(() => {
     const result = searchParams.get('gmail');
@@ -1099,6 +1106,21 @@ const Financial = () => {
       <div className="page-header">
         <h1>Finance</h1>
       </div>
+      {linkedTransactionId && <section className="dashboard-card" aria-label="Transaction from search">
+        <button type="button" className="btn-secondary" onClick={() => {
+          const next = new URLSearchParams(searchParams);
+          next.delete('transaction');
+          setSearchParams(next, { replace: true });
+        }}>Close search result</button>
+        {linkedTransaction.isPending && <p role="status">Opening transaction…</p>}
+        {linkedTransaction.isError && <ErrorMessage message={financeErrorMessage(linkedTransaction.error)}
+          onRetry={() => void linkedTransaction.refetch()} />}
+        {linkedTransaction.data && <div>
+          <h2>{linkedTransaction.data.description || linkedTransaction.data.category}</h2>
+          <p>{transactionAmount(linkedTransaction.data)}</p>
+          <p>{linkedTransaction.data.transaction_date.slice(0, 10)} · {linkedTransaction.data.type} · {linkedTransaction.data.category}</p>
+        </div>}
+      </section>}
       <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView} showAll
         onChange={selectFinanceView} disabled={refundBusy} />
       <div className="grouped-view-actions">

@@ -48,9 +48,9 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     // Search Tasks
     if (moduleList.length === 0 || moduleList.includes('tasks')) {
       const tasksResult = await pool.query(
-        `SELECT id, title, description, status, created_at, 'task' as type 
-         FROM tasks 
-         WHERE user_id = $1 AND (title ILIKE $2 OR description ILIKE $2)
+        `SELECT id, title, notes AS description, period, starts_on::text AS starts_on, created_at, 'task' as type
+         FROM planner_tasks
+         WHERE user_id = $1 AND (title ILIKE $2 OR notes ILIKE $2)
          ORDER BY created_at DESC LIMIT 10`,
         [userId, searchTerm]
       );
@@ -84,9 +84,9 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     // Search Documents
     if (moduleList.length === 0 || moduleList.includes('documents')) {
       const documentsResult = await pool.query(
-        `SELECT id, name, content, created_at, 'document' as type 
+        `SELECT id, file_name AS name, created_at, 'document' as type
          FROM documents 
-         WHERE user_id = $1 AND (name ILIKE $2 OR content ILIKE $2)
+         WHERE user_id = $1 AND (file_name ILIKE $2 OR content ILIKE $2)
          ORDER BY created_at DESC LIMIT 10`,
         [userId, searchTerm]
       );
@@ -108,7 +108,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     // Search Financial Transactions
     if (moduleList.length === 0 || moduleList.includes('financial')) {
       const financialResult = await pool.query(
-        `SELECT id, description, category, type, transaction_date as created_at, 'transaction' as type 
+        `SELECT id, COALESCE(NULLIF(description, ''), category) AS title, transaction_date as created_at, 'transaction' as type
          FROM transactions 
          WHERE user_id = $1 AND (description ILIKE $2 OR category ILIKE $2)
          ORDER BY transaction_date DESC LIMIT 10`,

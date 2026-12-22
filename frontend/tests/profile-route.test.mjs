@@ -6,6 +6,36 @@ import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, createMemoryRouter } from 'react-router-dom';
 
+test('sign-in keeps dashboard view context without forwarding private or external destinations', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { signInDestination, signInUrl } = await server.ssrLoadModule('/src/utils/signInDestination.ts');
+  const date = '2027-04-03';
+  const login = new URL(signInUrl('/dashboard/tasks', `?view=weekly&date=${date}&year=2027&notes=private`), 'https://app.example');
+  assert.equal(login.searchParams.get('next'), `/dashboard/tasks?view=weekly&date=${date}&year=2027`);
+  assert.equal(signInDestination('//external.example', '?view=weekly'), '/dashboard');
+  assert.equal(signInDestination('/dashboard/unknown', ''), '/dashboard');
+  assert.equal(signInDestination('/dashboard/finance', '?view=transactions&panel=import&gmail=private'),
+    '/dashboard/finance?view=transactions&panel=import');
+});
+
+test('a task link restores its dated plan and shows a delete action for open and completed tasks', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Tasks } = await server.ssrLoadModule('/src/pages/Tasks.tsx');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(['planner-tasks', 'weekly', '2027-05-31'], [
+    { id: 'target', title: 'Call the office', notes: 'Bring the form', completed_at: null },
+    { id: 'done', title: 'Book the appointment', notes: '', completed_at: '2027-05-31T12:00:00Z' },
+  ]);
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(MemoryRouter, { initialEntries: ['/dashboard/tasks?view=weekly&date=2027-06-03&task=target'] },
+      React.createElement(Tasks)))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /Selected task.*<details open="">.*Bring the form/);
+  assert.match(html, /aria-label="Delete Call the office">Delete<\/button>.*Completed \(1\).*aria-label="Delete Book the appointment">Delete<\/button>/);
+});
+
 test('Immigration separates pending cases and shows active expirations through day 60', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());

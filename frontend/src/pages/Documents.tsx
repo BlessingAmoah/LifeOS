@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { skipToken, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -41,7 +42,23 @@ const Documents = () => {
   const [search, setSearch] = useState('');
   const [documentType, setDocumentType] = useState<'all' | 'file' | 'text'>('all');
   const selectedFolder = folderPath[folderPath.length - 1]?.id ?? null;
-  const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
+  const [localDocument, setLocalDocument] = useState<Document | null>(null);
+  const [params, setParams] = useSearchParams();
+  const documentId = params.get('document');
+  const linkedDocument = useQuery({
+    queryKey: ['linked-document', documentId],
+    queryFn: documentId ? ({ signal }) => api.get<Document>(`/documents/${encodeURIComponent(documentId)}`, { signal })
+      .then(response => response.data) : skipToken,
+  });
+  const selectedDocument = documentId ? linkedDocument.data : localDocument;
+  const setSelectedDocument = (doc: Document | null) => {
+    setLocalDocument(doc);
+    if (documentId) {
+      const next = new URLSearchParams(params);
+      next.delete('document');
+      setParams(next, { replace: true });
+    }
+  };
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
   const viewerTrigger = useRef<HTMLButtonElement | null>(null);
   const queryClient = useQueryClient();
@@ -362,6 +379,9 @@ const Documents = () => {
       )}
 
       {/* Document Viewer */}
+      {documentId && linkedDocument.isPending && <LoadingSpinner message="Opening document…" />}
+      {documentId && linkedDocument.isError && <ErrorMessage message="Could not open this document."
+        onRetry={() => void linkedDocument.refetch()} />}
       {selectedDocument && selectedDocument.document_type === 'text' && (
         <div className="document-viewer">
           <div className="viewer-header">

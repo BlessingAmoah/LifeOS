@@ -316,8 +316,8 @@ original day when available and the last day in shorter months. Change the
 next date or turn off the reminder in the account editor. No money moves,
 transactions are posted, or balances are updated by the schedule.
 
-The main Dashboard shows compact **Needs attention** and **Due soon** counts
-beside quick actions. Open a count to see overdue items or upcoming payment
+The main Dashboard shows compact **Needs attention** and **Due soon** sections
+beside quick actions. Open a section to see overdue items or upcoming payment
 and immigration deadlines within seven days (UTC). Follow a reminder to open
 its record, or expand **more** for the rest.
 Finance Overview also keeps past payment and contribution dates available for
@@ -336,6 +336,8 @@ for that plan. New tasks belong only to the selected period and don't repeat.
 Check a task to move it to **Completed** below open tasks; uncheck it to reopen
 it. Use **Resolutions** for longer-term commitments without a due date.
 Apply `070_add_planner_tasks.sql` before deploying the Tasks tab.
+
+Use **Edit or move** to update a task or resolution or move it to one other period. Moving preserves its completion status. Use **Delete** and confirm to remove it. The dashboard’s **Today** card shows up to three open daily tasks and links to the full plan. Task dates and History year selections are part of the current page URL. Global Search opens matching tasks, documents, and transactions directly; habit and career results link to their section.
 
 Institution and account type are independent: one bank or app can have separate
 checking, savings, credit-card, and investment entries, each with its own history.

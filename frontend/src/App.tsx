@@ -1,4 +1,4 @@
-import { createRoutesFromElements, RouterProvider, Route, Navigate, type createBrowserRouter } from 'react-router-dom';
+import { createRoutesFromElements, RouterProvider, Route, Navigate, useLocation, type createBrowserRouter } from 'react-router-dom';
 import { useAuthStore } from './context/AuthContext';
 import { SEOHead } from './components/SEOHead';
 import Landing from './pages/Landing';
@@ -24,10 +24,12 @@ import FAQ from './pages/FAQ';
 import Layout from './components/Layout';
 import IdleSessionWarning from './components/IdleSessionWarning';
 import DraftNavigationGuard from './components/DraftNavigationGuard';
+import { signInUrl } from './utils/signInDestination';
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
+  const { pathname, search } = useLocation();
+  return isAuthenticated ? <>{children}</> : <Navigate to={signInUrl(pathname, search)} replace />;
 }
 
 export const appRoutes = createRoutesFromElements(

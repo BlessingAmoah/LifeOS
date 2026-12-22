@@ -34,11 +34,12 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
 });
 
 const taskPeriod = [body('period').isIn(periods), body('date').custom(isCalendarDate)];
-router.post('/', [
+const taskFields = [
   ...taskPeriod,
   body('title').isString().bail().trim().isLength({ min: 1, max: 160 }),
   body('notes').isString().bail().trim().isLength({ max: 2000 }),
-], async (req: AuthRequest, res, next) => {
+];
+router.post('/', taskFields, async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json({ error: 'Enter a task name and valid period.' });
   }
@@ -47,6 +48,26 @@ router.post('/', [
     await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes)
       VALUES ($1, $2, $3, $4, $5)`, [req.userId, period, periodStart(period, date), title, notes]);
     res.sendStatus(201);
+  } catch (error) { next(error); }
+});
+
+router.put('/:id', [param('id').isUUID(), ...taskFields], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a task name and valid period.' });
+  const { period, date, title, notes } = req.body;
+  try {
+    const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6
+      WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id, period, periodStart(period, date), title, notes]);
+    if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+
+router.delete('/:id', param('id').isUUID(), async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid task.' });
+  try {
+    const { rowCount } = await pool.query('DELETE FROM planner_tasks WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
+    if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
+    res.sendStatus(204);
   } catch (error) { next(error); }
 });
 

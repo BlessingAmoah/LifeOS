@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Outlet, Link, useLocation } from 'react-router-dom';
+import { Outlet, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { HistoryYearContext } from '../hooks/useHistoryYear';
 import Navbar from './Navbar';
 import Footer from './Footer';
@@ -8,17 +8,27 @@ import './DashboardCards.css';
 
 const Layout = () => {
   const location = useLocation();
-  const [selectedYear, setSelectedYear] = useState<number | null>(null);
-  const [previous, setPrevious] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const rawYear = params.get('year') ?? '';
+  const selectedYear = /^\d{4}$/.test(rawYear) && Number(rawYear) >= 1900 && Number(rawYear) <= 9998 ? Number(rawYear) : null;
+  const previous = params.get('previous') === '1';
   const currentYear = new Date().getFullYear();
   const maxYear = Math.max(currentYear + 1, selectedYear ?? 0);
   const yearOptions = Array.from({ length: maxYear - 1899 }, (_, index) => maxYear - index);
   const canCompare = selectedYear !== null && selectedYear > 1900;
   const year = canCompare && previous ? selectedYear - 1 : selectedYear;
   const selectYear = (next: number | null) => {
-    setSelectedYear(next);
-    setPrevious(false);
+    const updated = new URLSearchParams(params);
+    if (next === null) updated.delete('year');
+    else updated.set('year', String(next));
+    updated.delete('previous');
+    updated.delete('task');
+    if (location.pathname.replace(/\/$/, '') === '/dashboard/tasks') updated.delete('date');
+    setParams(updated);
   };
+  const historySearch = new URLSearchParams();
+  if (selectedYear !== null) historySearch.set('year', String(selectedYear));
+  if (canCompare && previous) historySearch.set('previous', '1');
   const [openLocationKey, setOpenLocationKey] = useState<string | null>(null);
   const menuOpen = openLocationKey === location.key;
   const menuToggle = useRef<HTMLButtonElement>(null);
@@ -65,7 +75,7 @@ const Layout = () => {
               return (
                 <Link
                   key={item.path || 'dashboard'}
-                  to={item.path}
+                  to={{ pathname: item.path, search: historySearch.toString() }}
                   className={`nav-item ${isActive ? 'active' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
                   title={item.label}
@@ -92,7 +102,14 @@ const Layout = () => {
                 {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
               </select>
               {canCompare && <button type="button" className="btn-secondary" aria-pressed={previous}
-                onClick={() => setPrevious(value => !value)}>Previous year ({selectedYear - 1})</button>}
+                onClick={() => {
+                  const updated = new URLSearchParams(params);
+                  if (previous) updated.delete('previous');
+                  else updated.set('previous', '1');
+                  updated.delete('task');
+                  if (location.pathname.replace(/\/$/, '') === '/dashboard/tasks') updated.delete('date');
+                  setParams(updated);
+                }}>Previous year ({selectedYear - 1})</button>}
               <small id="history-year-scope">{year !== null ? `Showing ${year} history. ` : ''}Live records and reminders stay current.</small>
             </section>
             <Outlet />

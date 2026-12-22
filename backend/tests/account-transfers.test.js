@@ -130,6 +130,28 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.ok((await getTasks('resolution', '2027-06-01'))[0].completed_at);
     assert.equal((await call(completion, 'PATCH', { completed: false })).status, 204);
     assert.equal((await getTasks('resolution', '2027-06-01'))[0].completed_at, null);
+    const taskUrl = `${planner}/${resolution.id}`;
+    const moved = { period: 'weekly', date: '2027-06-03', title: 'Read weekly', notes: 'Moved from resolutions' };
+    assert.equal((await call(taskUrl, 'PUT', moved, other)).status, 404);
+    assert.equal((await call(taskUrl, 'PUT', { ...moved, date: '2027-02-29' })).status, 400);
+    assert.equal((await call(completion, 'PATCH', { completed: true })).status, 204);
+    const completedAt = (await getTasks('resolution', moved.date))[0].completed_at;
+    assert.equal((await call(taskUrl, 'PUT', moved)).status, 204);
+    assert.deepEqual(await getTasks('resolution', moved.date), []);
+    assert.deepEqual(await getTasks('weekly', '2027-05-31'), [{
+      id: resolution.id, title: moved.title, notes: moved.notes, completed_at: completedAt,
+    }]);
+    const searchPath = '/search?q=Read%20weekly&modules=tasks';
+    const search = await call(searchPath);
+    assert.equal(search.status, 200);
+    const { results } = await search.json();
+    assert.deepEqual(results.tasks.map(({ id, period, starts_on }) => [id, period, starts_on]), [
+      [resolution.id, 'weekly', '2027-05-31'],
+    ]);
+    assert.equal((await (await call(searchPath, 'GET', null, other)).json()).total_results, 0);
+    assert.equal((await call(taskUrl, 'DELETE', null, other)).status, 404);
+    assert.equal((await call(taskUrl, 'DELETE')).status, 204);
+    assert.deepEqual(await getTasks('weekly', moved.date), []);
   });
   await pg.query(`INSERT INTO applications (user_id, company, role, application_date) VALUES
     ($1, 'Outside range', 'Tester', '2027-01-01'), ($1, 'Last day', 'Tester', '2026-12-31'),

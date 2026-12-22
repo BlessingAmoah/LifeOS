@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import Footer from '../components/Footer';
+import { signInDestination } from '../utils/signInDestination';
 import './Auth.css';
 
 interface LoginForm {
@@ -13,6 +14,7 @@ interface LoginForm {
 
 const Login = () => {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const { setAuth } = useAuthStore();
   const { register, handleSubmit, formState: { errors } } = useForm<LoginForm>();
   const [error, setError] = useState('');
@@ -23,7 +25,8 @@ const Login = () => {
       setError('');
       const response = await api.post('/auth/login', data);
       setAuth(response.data.user, response.data.token);
-      navigate('/dashboard');
+      const [pathname, search = ''] = (params.get('next') ?? '').split('?');
+      navigate(signInDestination(pathname, search), { replace: true });
     } catch (err: any) {
       const errorMessage = err.response?.data?.error || 'Login failed';
       setError(errorMessage);

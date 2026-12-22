@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { format } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -27,6 +28,14 @@ const financePath = '/dashboard/finance';
 const visibleReminderCount = 3;
 
 const Dashboard = () => {
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const planPath = `/dashboard/tasks?view=daily&date=${today}`;
+  const dailyPlan = useQuery({
+    queryKey: ['planner-tasks', 'daily', today],
+    queryFn: ({ signal }) => api.get<{ id: string; title: string; completed_at: string | null }[]>('/planner-tasks',
+      { signal, params: { period: 'daily', date: today } }).then(response => response.data),
+  });
+  const openToday = dailyPlan.data?.filter(task => !task.completed_at) ?? [];
   // Current quarter info
   const { data: quarterInfo, isLoading: quarterLoading } = useCurrentQuarter();
 
@@ -265,7 +274,7 @@ const Dashboard = () => {
         <nav className="dashboard-quick-actions" aria-labelledby="dashboard-actions-title">
           <h2 id="dashboard-actions-title">Quick actions</h2>
           <div>
-            <Link to="/dashboard/tasks">Plan tasks</Link>
+            <Link to={planPath}>Plan tasks</Link>
             <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
             <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
             <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
@@ -274,7 +283,20 @@ const Dashboard = () => {
             {isGapWindow && <Link to="/dashboard/quarterly-audit">Start gap analysis</Link>}
           </div>
         </nav>
-        {profile && <div className="dashboard-reminder-stack">
+        <div className="dashboard-reminder-stack">
+          <section className="dashboard-quick-actions" aria-labelledby="dashboard-today-title">
+            <h2 id="dashboard-today-title">Today</h2>
+            {dailyPlan.isPending ? <p role="status">Loading today’s plan…</p>
+              : dailyPlan.isError ? <ErrorMessage message="Could not load today’s plan." onRetry={() => void dailyPlan.refetch()} />
+              : openToday.length ? <>
+                <ul>{openToday.slice(0, 3).map(task => <li key={task.id}>
+                  <Link to={`${planPath}&task=${task.id}`}>{task.title}</Link>
+                </li>)}</ul>
+                {openToday.length > 3 && <p>{openToday.length - 3} more open</p>}
+              </> : <p>No open tasks today.</p>}
+            <Link to={planPath}>Open today’s plan</Link>
+          </section>
+          {profile && <>
           {overdue.length > 0 && <section aria-labelledby="dashboard-overdue-title">
             <details className="dashboard-reminders">
               <summary id="dashboard-overdue-title">Needs attention <span>{overdue.length}</span></summary>
@@ -283,10 +305,7 @@ const Dashboard = () => {
           </section>}
           <section aria-labelledby="dashboard-reminders-title">
             <details className="dashboard-reminders">
-              <summary id="dashboard-reminders-title">Due soon <span>{
-                deadlines.isError || payments.isError ? 'Check status' :
-                  deadlines.isPending || payments.isPending ? 'Checking…' : upcoming.length
-              }</span></summary>
+              <summary id="dashboard-reminders-title">Due soon</summary>
               {upcoming.length > 0 ? renderReminderList(upcoming)
                 : deadlines.isSuccess && payments.isSuccess && <p>Nothing due in the next {reminderWindowDays} days.</p>}
               {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
@@ -298,7 +317,8 @@ const Dashboard = () => {
               </p>}
             </details>
           </section>
-        </div>}
+          </>}
+        </div>
       </div>
 
       <div className="stewardship-grid">

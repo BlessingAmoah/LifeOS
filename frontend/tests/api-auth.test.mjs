@@ -8,7 +8,8 @@ test('login errors stay on the form while protected 401 responses end the sessio
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const { useAuthStore } = await server.ssrLoadModule('/src/context/AuthContext.tsx');
   const originalWindow = globalThis.window;
-  globalThis.window = { location: { href: '' } };
+  const location = { pathname: '/', search: '', href: '', replace(url) { this.href = url; } };
+  globalThis.window = { location };
   t.after(() => { globalThis.window = originalWindow; });
 
   useAuthStore.getState().setAuth(
@@ -27,7 +28,7 @@ test('login errors stay on the form while protected 401 responses end the sessio
   assert.equal(globalThis.window.location.href, '');
   assert.equal(useAuthStore.getState().isAuthenticated, true);
 
-  await assert.rejects(api.get('/profiles'));
+  await assert.rejects(api.get('/profiles'), error => error.response?.status === 401);
   assert.equal(globalThis.window.location.href, '/login');
   assert.equal(useAuthStore.getState().isAuthenticated, false);
 });

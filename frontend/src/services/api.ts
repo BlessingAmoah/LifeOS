@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { useAuthStore } from '../context/AuthContext';
+import { signInUrl } from '../utils/signInDestination';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
@@ -21,9 +22,13 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && error.config?.url !== '/auth/login') {
-      useAuthStore.getState().logout();
-      window.location.href = '/login';
+    const auth = useAuthStore.getState();
+    if (error.response?.status === 401 && error.config?.url !== '/auth/login' && auth.isAuthenticated
+      && error.config?.headers?.Authorization === `Bearer ${auth.token}`) {
+      auth.logout();
+      if (!window.location.pathname.startsWith('/dashboard')) {
+        window.location.replace(signInUrl(window.location.pathname, window.location.search));
+      }
     }
     return Promise.reject(error);
   }

@@ -131,6 +131,10 @@
 
 .search-result-item {
   display: flex;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
   gap: 1rem;
   padding: 1rem;
   background: #f8f9fa;
@@ -150,6 +154,11 @@
 
 .result-icon {
   font-size: 1.5rem;
+}
+
+.result-snippet,
+.result-meta {
+  display: block;
 }
 
 .result-content {

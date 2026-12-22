@@ -238,10 +238,17 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     { ...card, id: 'next', name: 'Car loan', account_type: 'loan', payment_due_date: '2026-12-07' },
     { ...card, id: 'future', name: 'Outside window contribution', account_type: 'savings', payment_due_date: '2026-12-08' }];
   client.setQueryData(paymentKey, cards);
+  const { format } = await import('date-fns');
+  const today = format(new Date(), 'yyyy-MM-dd');
+  client.setQueryData(['planner-tasks', 'daily', today], ['First task', 'Second task', 'Third task', 'Fourth task', 'Finished task']
+    .map((title, index) => ({ id: String(index), title, completed_at: index === 4 ? `${today}T12:00:00Z` : null })));
   const renderDashboard = () => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard)))).replace(/<!--.*?-->/g, '');
   const renderReminders = () => renderDashboard().match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
   const dashboard = renderDashboard();
+  const todayCard = dashboard.match(/<section[^>]*aria-labelledby="dashboard-today-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
+  assert.match(todayCard, /First task.*Second task.*Third task.*1 more open.*Open today/);
+  assert.doesNotMatch(todayCard, /Fourth task|Finished task/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts">Review receipts<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import">Import statement<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload">Upload paystub<\/a>/);
@@ -249,7 +256,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   assert.match(attention, /Earlier deadline.*5 days overdue.*Past card.*1 day overdue/);
   assert.doesNotMatch(attention, /Test card|Completed deadline|Private case notes/);
   assert.match(attention, /<details class="dashboard-reminders"><summary[^>]*>Needs attention <span>2<\/span>/);
-  assert.match(dashboard, /<details class="dashboard-reminders"><summary id="dashboard-reminders-title">Due soon <span>3<\/span>[\s\S]*class="stewardship-grid"/);
+  assert.match(dashboard, /<details class="dashboard-reminders"><summary id="dashboard-reminders-title">Due soon<\/summary>[\s\S]*class="stewardship-grid"/);
   const combined = renderReminders();
   assert.match(combined, /Test card[\s\S]*Car loan[\s\S]*Later deadline/);
   assert.match(combined, /href="\/dashboard\/finance\?reminder=one">Test card<\/a><time datetime="2026-11-30"[^>]*>Today<\/time>/i);

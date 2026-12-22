@@ -56,3 +56,12 @@
 .task-list details p {
   white-space: pre-wrap;
 }
+
+.task-card-actions {
+  margin-top: 0.4rem;
+}
+
+.task-card-actions > button {
+  padding: 0.3rem 0.65rem;
+  min-height: 2rem;
+}
