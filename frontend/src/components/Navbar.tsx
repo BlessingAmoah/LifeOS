@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
@@ -7,10 +7,14 @@ import GlobalSearch from './GlobalSearch';
 // Notifications removed per design doc - only immigration deadlines are kept (handled in Immigration module)
 import './Navbar.css';
 
-const Navbar = () => {
+const Navbar = ({ sectionsToggle }: { sectionsToggle: ReactNode }) => {
   const { isAuthenticated, user, logout } = useAuthStore();
   const location = useLocation();
   const [showSearch, setShowSearch] = useState(false);
+  const [accountLocation, setAccountLocation] = useState<string | null>(null);
+  const accountOpen = accountLocation === location.key;
+  const accountToggle = useRef<HTMLButtonElement>(null);
+  const searchToggle = useRef<HTMLButtonElement>(null);
   // Notifications removed per design doc - only immigration deadlines are kept (handled in Immigration module)
 
   // Fetch profile to get name and avatar
@@ -43,35 +47,60 @@ const Navbar = () => {
 
   const displayName = profile?.preferredName || profile?.preferred_name || profile?.fullName || profile?.full_name || user?.email || 'User';
   const avatarUrl = profile?.profileImageUrl || profile?.profile_image_url;
+  const avatar = avatarUrl ? (
+    <img src={avatarUrl} alt="" className="navbar-avatar" />
+  ) : (
+    <span aria-hidden="true" className="navbar-avatar-placeholder">
+      {displayName[0]?.toUpperCase() || 'U'}
+    </span>
+  );
 
   return (
-    <nav className="navbar">
+    <nav className="navbar navbar-dashboard" aria-label="Dashboard header">
       <div className="navbar-container">
         <Link to="/dashboard" className="navbar-brand">
           <strong>LifeOS</strong>
         </Link>
         <div className="navbar-links">
-          <button onClick={() => setShowSearch(true)} className="navbar-search-btn" title="Global Search">
-            🔍
+          <button ref={searchToggle} type="button" onClick={() => setShowSearch(true)}
+            className="navbar-search-btn" aria-label="Global Search">
+            <span aria-hidden="true">🔍</span>
           </button>
+          {sectionsToggle}
           <span className="navbar-welcome">
             Welcome back, {displayName}
           </span>
-          <Link to="/dashboard/profile" className="navbar-avatar-link">
-            {avatarUrl ? (
-              <img src={avatarUrl} alt="Profile" className="navbar-avatar" />
-            ) : (
-              <div className="navbar-avatar-placeholder">
-                {displayName[0]?.toUpperCase() || 'U'}
-              </div>
-            )}
+          <Link to="/dashboard/profile" className="navbar-avatar-link" aria-label="Profile">
+            {avatar}
           </Link>
           <button onClick={logout} className="navbar-link navbar-link-logout">
             Logout
           </button>
+          <div className="navbar-account" onKeyDown={event => {
+            if (event.key === 'Escape' && accountOpen) {
+              setAccountLocation(null);
+              accountToggle.current?.focus();
+            }
+          }} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setAccountLocation(null);
+          }}>
+            <button type="button" ref={accountToggle} className="navbar-account-toggle"
+              aria-label="Account options" aria-expanded={accountOpen} aria-controls="navbar-account-options"
+              onClick={() => setAccountLocation(accountOpen ? null : location.key)}>
+              {avatar}
+            </button>
+            <div className="navbar-account-options" id="navbar-account-options" hidden={!accountOpen}>
+              <span>Welcome back, {displayName}</span>
+              <Link to="/dashboard/profile" onClick={() => setAccountLocation(null)}>Profile</Link>
+              <button type="button" onClick={logout}>Logout</button>
+            </div>
+          </div>
         </div>
       </div>
-      {showSearch && <GlobalSearch onClose={() => setShowSearch(false)} />}
+      {showSearch && <GlobalSearch onClose={() => {
+        setShowSearch(false);
+        searchToggle.current?.focus();
+      }} />}
     </nav>
   );
 };

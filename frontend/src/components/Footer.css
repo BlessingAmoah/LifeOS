@@ -5,6 +5,27 @@
   margin-top: auto;
 }
 
+.footer-compact {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 0.35rem 1rem;
+}
+
+.footer-compact-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 1rem;
+}
+
+.footer-compact-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text-light);
+  font-size: 0.875rem;
+}
+
 .footer-container {
   max-width: 1200px;
   margin: 0 auto;

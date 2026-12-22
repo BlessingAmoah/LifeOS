@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { HistoryYearContext } from '../hooks/useHistoryYear';
+import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import './Layout.css';
@@ -12,7 +13,7 @@ const Layout = () => {
   const rawYear = params.get('year') ?? '';
   const selectedYear = /^\d{4}$/.test(rawYear) && Number(rawYear) >= 1900 && Number(rawYear) <= 9998 ? Number(rawYear) : null;
   const previous = params.get('previous') === '1';
-  const currentYear = new Date().getFullYear();
+  const currentYear = Number(useLocalCalendarDate().slice(0, 4));
   const maxYear = Math.max(currentYear + 1, selectedYear ?? 0);
   const yearOptions = Array.from({ length: maxYear - 1899 }, (_, index) => maxYear - index);
   const canCompare = selectedYear !== null && selectedYear > 1900;
@@ -32,7 +33,26 @@ const Layout = () => {
   const [openLocationKey, setOpenLocationKey] = useState<string | null>(null);
   const menuOpen = openLocationKey === location.key;
   const menuToggle = useRef<HTMLButtonElement>(null);
+  const mobileSections = useRef<HTMLElement>(null);
   const mainContent = useRef<HTMLElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const element = header.current;
+    const layout = element?.parentElement;
+    if (!element || !layout) return;
+    const update = () => layout.style.setProperty('--dashboard-header-height', `${element.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (menuOpen && menuToggle.current?.getClientRects().length) {
+      mobileSections.current?.querySelector('a')?.focus();
+    }
+  }, [menuOpen]);
 
   const navItems = [
     { path: '', label: 'Dashboard', icon: '📊' },
@@ -49,47 +69,64 @@ const Layout = () => {
   ];
 
   const activeSection = navItems.find(item => `/dashboard${item.path ? `/${item.path}` : ''}` === location.pathname.replace(/\/$/, ''));
+  const closeSections = () => {
+    setOpenLocationKey(null);
+    menuToggle.current?.focus();
+  };
+  const sectionLinks = (mobile: boolean) => navItems.map(item => {
+    const isActive = item === activeSection;
+    return (
+      <Link
+        key={item.path || 'dashboard'}
+        to={{ pathname: item.path, search: historySearch.toString() }}
+        className={`nav-item ${isActive ? 'active' : ''}`}
+        aria-current={isActive ? 'page' : undefined}
+        title={item.label}
+        onClick={event => {
+          if (!mobile || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+          setOpenLocationKey(null);
+          mainContent.current?.focus();
+        }}
+      >
+        <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+        <span className="nav-label">{item.label}</span>
+      </Link>
+    );
+  });
 
   return (
     <div className="layout">
-      <Navbar />
+      <div className="layout-header" ref={header}>
+        <Navbar sectionsToggle={
+          <button ref={menuToggle} type="button" className="mobile-section-toggle"
+            aria-controls="dashboard-sections" aria-expanded={menuOpen}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && menuOpen) closeSections();
+            }}
+            onClick={() => setOpenLocationKey(menuOpen ? null : location.key)}>
+            Sections <span aria-hidden="true">{menuOpen ? '-' : '+'}</span>
+          </button>
+        } />
+        <nav ref={mobileSections} id="dashboard-sections" className="mobile-sections"
+          aria-label="Dashboard sections" hidden={!menuOpen}
+          onKeyDown={event => {
+            if (event.key === 'Escape') closeSections();
+          }}
+          onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== menuToggle.current) {
+              setOpenLocationKey(null);
+            }
+          }}>
+          {sectionLinks(true)}
+        </nav>
+      </div>
       <div className="layout-body">
-        <aside className="sidebar" onKeyDown={event => {
-          if (event.key === 'Escape' && menuOpen && menuToggle.current?.getClientRects().length) {
-            setOpenLocationKey(null);
-            menuToggle.current.focus();
-          }
-        }}>
+        <aside className="sidebar">
           <div className="sidebar-header">
             <h1><strong>LifeOS</strong></h1>
           </div>
-          <button ref={menuToggle} type="button" className="mobile-section-toggle"
-            aria-controls="dashboard-sections" aria-expanded={menuOpen}
-            onClick={() => setOpenLocationKey(menuOpen ? null : location.key)}>
-            <span>Sections{activeSection && <strong>: {activeSection.label}</strong>}</span>
-            <span aria-hidden="true">{menuOpen ? '-' : '+'}</span>
-          </button>
-          <nav id="dashboard-sections" className={`sidebar-nav${menuOpen ? ' is-open' : ''}`} aria-label="Dashboard sections">
-            {navItems.map((item) => {
-              const isActive = item === activeSection;
-              return (
-                <Link
-                  key={item.path || 'dashboard'}
-                  to={{ pathname: item.path, search: historySearch.toString() }}
-                  className={`nav-item ${isActive ? 'active' : ''}`}
-                  aria-current={isActive ? 'page' : undefined}
-                  title={item.label}
-                  onClick={event => {
-                    if (!menuOpen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-                    setOpenLocationKey(null);
-                    if (menuToggle.current?.getClientRects().length) mainContent.current?.focus();
-                  }}
-                >
-                  <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-                  <span className="nav-label">{item.label}</span>
-                </Link>
-              );
-            })}
+          <nav className="sidebar-nav" aria-label="Dashboard sections">
+            {sectionLinks(false)}
           </nav>
         </aside>
         <main className="main-content" ref={mainContent} tabIndex={-1}>
@@ -116,7 +153,7 @@ const Layout = () => {
           </HistoryYearContext.Provider>
         </main>
       </div>
-      <Footer />
+      <Footer compact />
     </div>
   );
 };

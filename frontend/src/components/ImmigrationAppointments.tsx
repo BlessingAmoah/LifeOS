@@ -36,7 +36,9 @@ const defaultDraft = (today: string): Draft => ({
   title: '', appointment_date: today, appointment_time: '', time_zone: '', location: '', notes: '', status: 'scheduled',
 });
 
-export default function ImmigrationAppointments({ today }: { today: string }) {
+const focusAppointment = (element: HTMLElement | null) => element?.focus();
+
+export default function ImmigrationAppointments({ today, highlightedId }: { today: string; highlightedId?: string | null }) {
   const client = useQueryClient();
   const [editor, setEditor] = useState<{ id?: string; draft: Draft } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -85,7 +87,10 @@ export default function ImmigrationAppointments({ today }: { today: string }) {
   const upcoming = entries.filter(isUpcoming);
   const year = useHistoryYear()?.year ?? null;
   const history = entries.filter(item => !isUpcoming(item) && isInHistoryYear(year, item.appointment_date)).reverse();
-  const render = (item: Appointment) => <article key={item.id} className="deadline-card">
+  const render = (item: Appointment) => <article key={item.id} className="deadline-card"
+    tabIndex={item.id === highlightedId ? -1 : undefined}
+    ref={item.id === highlightedId ? focusAppointment : undefined}
+    data-highlighted={item.id === highlightedId || undefined}>
     <header className="deadline-header">
       <div>
         <h3>{item.title}</h3>

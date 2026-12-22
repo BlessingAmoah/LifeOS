@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { skipToken, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import GlobalSearch from '../components/GlobalSearch';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
@@ -40,6 +41,8 @@ const Documents = () => {
   const [showTextEditor, setShowTextEditor] = useState(false);
   const [folderPath, setFolderPath] = useState<Folder[]>([]);
   const [search, setSearch] = useState('');
+  const [searchAll, setSearchAll] = useState(false);
+  const searchAllTrigger = useRef<HTMLButtonElement>(null);
   const [documentType, setDocumentType] = useState<'all' | 'file' | 'text'>('all');
   const selectedFolder = folderPath[folderPath.length - 1]?.id ?? null;
   const [localDocument, setLocalDocument] = useState<Document | null>(null);
@@ -294,7 +297,20 @@ const Documents = () => {
           <input id="folder-search" type="search" value={search} placeholder="File, document, or folder name"
             onChange={event => setSearch(event.target.value)} />
           {search && <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>}
+          <button type="button" ref={searchAllTrigger} className="btn-secondary" aria-haspopup="dialog"
+            onClick={() => setSearchAll(true)}>Search all folders</button>
         </div>
+        {searchAll && <GlobalSearch onClose={() => {
+          setSearchAll(false);
+          searchAllTrigger.current?.focus();
+        }} onDocumentSelect={id => {
+          viewerTrigger.current = searchAllTrigger.current;
+          setSearchAll(false);
+          setLocalDocument(null);
+          const next = new URLSearchParams(params);
+          next.set('document', id);
+          setParams(next);
+        }} />}
         <label htmlFor="document-type-filter">Document type</label>
         <select id="document-type-filter" value={documentType} onChange={event => {
           if (event.target.value === 'all' || event.target.value === 'file' || event.target.value === 'text') setDocumentType(event.target.value);

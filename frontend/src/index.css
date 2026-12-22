@@ -44,3 +44,76 @@ button {
 input, textarea, select {
   font-family: inherit;
 }
+
+:where(.btn-primary, .btn-secondary, .btn-danger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2rem;
+  padding: .4rem .8rem;
+  border: 1px solid transparent;
+  border-radius: .45rem;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.btn-primary { background: var(--primary); color: white; }
+.btn-primary:hover:not(:disabled) { background: var(--primary-dark); color: white; }
+.btn-secondary { background: #f3f4f6; color: #374151; border-color: #64748b; }
+.btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
+.btn-danger { background: #b91c1c; color: white; }
+.btn-danger:hover:not(:disabled) { background: #991b1b; }
+:where(.btn-primary, .btn-secondary, .btn-danger):disabled { opacity: .6; cursor: not-allowed; }
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #1e40af;
+  outline-offset: 2px;
+}
+
+.layout :where(.page-header) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  margin-bottom: 1rem;
+}
+
+.layout :where(.page-header) h1 {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.layout :where(.form-group) {
+  display: grid;
+  gap: .35rem;
+  margin-bottom: .85rem;
+}
+
+.layout :where(.form-group) > label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.layout :where(.form-group, .budget-planner, .transaction-filters) :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+  min-inline-size: 0;
+  min-block-size: 2.25rem;
+  max-inline-size: 100%;
+  padding: .4rem .55rem;
+  border: 1px solid #64748b;
+  border-radius: .4rem;
+  color: var(--text);
+  background: var(--surface);
+}
+
+@media (pointer: coarse) {
+  :where(.btn-primary, .btn-secondary, .btn-danger) { min-block-size: 2.75rem; }
+  .layout :where(.form-group, .budget-planner, .transaction-filters) :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+    min-block-size: 2.75rem;
+    font-size: 1rem;
+  }
+}

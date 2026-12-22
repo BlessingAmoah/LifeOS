@@ -1,0 +1,31 @@
+import { useId, useRef, useState, type ReactNode } from 'react';
+import './DetailPanel.css';
+
+export default function DetailPanel({ title, trigger, triggerClassName = 'btn-secondary', centered = false, children }: {
+  title: string;
+  trigger: ReactNode;
+  triggerClassName?: string;
+  centered?: boolean;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const close = () => dialog.current?.close();
+
+  return <>
+    <button type="button" className={triggerClassName} aria-haspopup="dialog" onClick={event => {
+      event.currentTarget.focus({ preventScroll: true });
+      dialog.current?.showModal();
+      setOpen(true);
+    }}>{trigger}</button>
+    <dialog ref={dialog} className={`detail-panel${centered ? ' detail-panel-centered' : ''}`} aria-labelledby={titleId}
+      onClose={event => { if (!event.currentTarget.open) setOpen(false); }}>
+      <header className="detail-panel-heading">
+        <h3 id={titleId}>{title}</h3>
+        <button type="button" className="btn-secondary" onClick={close}>Close details</button>
+      </header>
+      {open && <div className="detail-panel-content">{children(close)}</div>}
+    </dialog>
+  </>;
+}

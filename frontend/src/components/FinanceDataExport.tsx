@@ -6,7 +6,7 @@ import ErrorMessage from './ErrorMessage';
 
 const datasetNames = ['accounts', 'balance_history', 'transactions', 'budgets',
   'savings_goals', 'goal_allocations', 'holdings'] as const;
-const optionalDatasets = ['budget_plans', 'budget_category_groups'] as const;
+const optionalDatasets = ['budget_plans', 'budget_category_groups', 'manual_financial_reviews'] as const;
 
 interface FinanceExport {
   version: number;
@@ -57,7 +57,7 @@ export default function FinanceDataExport() {
         <li>
           <strong className="dashboard-card-title">Included</strong>
           <p>Accounts (including archived), balance history, and transactions.</p>
-          <p>Budgets, weekly and monthly plans, and Needs &amp; Wants assignments.</p>
+          <p>Budgets, weekly and monthly plans, spending groups, and saved manual financial reviews.</p>
           <p>Savings goals and allocations, and investment holdings.</p>
         </li>
         <li>

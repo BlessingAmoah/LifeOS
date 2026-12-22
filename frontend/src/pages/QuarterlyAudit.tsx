@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -110,6 +111,8 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
   const completed = audits.filter(query => query.data?.completed_at).length;
   const dirty = drafts[pillar.value] !== undefined;
   const fields = drafts[pillar.value] ?? formFromAudit(audit);
+  const hasDrafts = pillars.some(({ value }) => drafts[value] !== undefined);
+  useDraftNavigationWarning(hasDrafts ? 'Discard unsaved quarterly review changes?' : null, () => setDrafts({}), 'pillar');
 
   const selectPillar = (value: Pillar, replace = false) => {
     const params = new URLSearchParams(searchParams);
@@ -153,7 +156,10 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
     save.mutate({ value: pillar.value, form: fields, intent });
   };
   const update = (field: keyof FormFields, value: string) => {
-    setDrafts(previous => ({ ...previous, [pillar.value]: { ...fields, [field]: value } }));
+    const updated = { ...fields, [field]: value };
+    const original = formFromAudit(audit);
+    const changed = (Object.keys(original) as (keyof FormFields)[]).some(key => updated[key] !== original[key]);
+    setDrafts(previous => ({ ...previous, [pillar.value]: changed ? updated : undefined }));
   };
   const status = (item: Pillar, position: number) => {
     const query = audits[position];
@@ -174,7 +180,7 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
           Back to {requested >= 0 ? pillar.label : 'Dashboard'}
         </Link>
         <h1>Quarterly Audit</h1>
-        <p>{formatQuarter(quarter, year)} · {readOnly ? 'Saved audit, read-only.' : 'Reflect on what happened and decide what to do next.'}</p>
+        <p>{formatQuarter(quarter, year)} · {readOnly ? 'Saved audit, read-only.' : 'Compare what you planned with what happened, then choose what to do next.'}</p>
         <div className="audit-progress">
           <progress aria-label="Pillars completed" value={completed} max={pillars.length} />
           <span>{completed} of {pillars.length} pillars completed</span>

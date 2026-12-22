@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+try {
+  const browser = await chromium.launch();
+  try {
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC' });
+    page.setDefaultTimeout(5000);
+    await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'));
+    await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
+      state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
+        lastActivityAt: Date.now() },
+      version: 0,
+    })));
+    const due = { id: 'overdue', title: 'Send paperwork', deadline_calendar_date: '2026-12-20', completed: false };
+    const appointment = { id: 'visit', title: 'Synthetic appointment', appointment_date: '2026-12-24', status: 'scheduled' };
+    const status = { id: 'status', case_type: 'Example', current_status: 'Active',
+      start_date: '2026-01-01', end_date: '2026-12-28' };
+    const paystub = { id: 'pay', pay_date: '2026-12-10', gross: '100.00', taxes: '20.00', net: '80.00', deductions: [],
+      deposits: [{ suffix: '0123', amount: '80.00' }], matched_accounts: 1, linked_deposits: 0 };
+    const task = { id: 'task', title: 'A task with a longer name to check wrapping', notes: '', completed_at: null };
+    let overdue = true;
+    let applications = [];
+    const budgetWrites = [];
+    const taskWrites = [];
+    const reads = new Set();
+    await page.route('**/api/**', async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const path = url.pathname.replace(/^\/api/, '');
+      const options = Object.fromEntries(url.searchParams);
+      if (request.method() === 'GET') reads.add(path);
+      if (path === '/budgets/planner') {
+        if (request.method() === 'PUT') budgetWrites.push({ ...options, ...request.postDataJSON() });
+      }
+      if (path === '/planner-tasks' && request.method() === 'POST') taskWrites.push(request.postDataJSON());
+      const fixtures = {
+        '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
+        '/transactions': { rows: [], total: 0, categories: [] },
+        '/transactions/summary': { income: 0, expense: 0, net: 0, income_count: 0, expense_count: 0 },
+        '/transactions-import/paystubs/years': [2026, 2025],
+        '/transactions-import/paystubs': [paystub],
+        '/planner-tasks': [task],
+        '/deadlines-reminders': overdue ? [due] : [],
+        '/immigration-appointments': [appointment],
+        '/status-timeline': [status],
+        '/career-profile': {},
+        '/applications': applications,
+      };
+      await route.fulfill({ json: fixtures[path] ?? [] });
+    });
+
+    const open = path => page.goto(`${origin}/dashboard/${path}`);
+    const inFirstScreen = async locator => {
+      await locator.waitFor();
+      const box = await locator.boundingBox();
+      const viewport = page.viewportSize();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width + 1
+        && box.y >= 0 && box.y + box.height <= viewport.height, `Expected first-screen content: ${locator} (${JSON.stringify(box)})`);
+      return box;
+    };
+
+    await open('finance?view=transactions');
+    await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
+    await inFirstScreen(page.getByRole('heading', { name: 'No transactions yet' }));
+    const finance = page.getByRole('navigation', { name: 'Finance views' });
+    assert.equal(await finance.getByRole('button').count(), 1);
+    await page.getByText('Filter transactions', { exact: true }).click();
+    await page.getByLabel('Filter by transaction type').selectOption('expense');
+    const allFinance = finance.getByText('All Finance views', { exact: true });
+    await allFinance.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await finance.locator('details').getByRole('button').count(), 14);
+    await finance.getByRole('button', { name: 'Payroll', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    assert.ok(await allFinance.evaluate(element => element === document.activeElement));
+    assert.equal(await finance.locator('details').getByRole('button').count(), 0);
+    await allFinance.click();
+    await finance.getByRole('button', { name: 'Payroll', exact: true }).click();
+    await inFirstScreen(page.getByRole('button', { name: 'Preview paystub' }));
+    await page.getByText('Bank accounts matched: 1 of 1 deposits').waitFor();
+    await page.getByText('Transactions linked: 0 of 1').waitFor();
+    const scopedReads = ['/transactions/summary', '/budgets', '/budgets/summary', '/savings-goals'];
+    assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'Unrelated Finance requests should not run in Transactions or Payroll');
+    await page.goBack();
+    await page.getByText('Filter transactions · Active').click();
+    assert.equal(await page.getByLabel('Filter by transaction type').inputValue(), 'expense');
+
+    await open('finance?view=budgets');
+    const budgetTotals = page.getByLabel('Budget period totals');
+    await inFirstScreen(budgetTotals);
+    const month = await page.getByLabel('Budget month').inputValue();
+    const currency = await page.getByRole('combobox', { name: /Budget currency/ }).inputValue();
+    await page.getByRole('button', { name: 'Yearly', exact: true }).click();
+    await Promise.all([
+      page.waitForResponse(response => {
+        const { pathname, searchParams } = new URL(response.url());
+        return pathname.endsWith('/budgets/planner') && searchParams.get('period') === 'yearly'
+          && searchParams.get('date') === '2025-01-01';
+      }),
+      page.getByLabel('Budget year').selectOption('2025'),
+    ]);
+    assert.equal(budgetWrites.length, 0);
+    await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+    assert.equal(await page.getByLabel('Budget month').inputValue(), month);
+    await page.getByLabel('Salary planned income', { exact: true }).fill('100');
+    await page.getByRole('button', { name: 'Save Salary planned income', exact: true }).click();
+    await page.getByText('Salary: plan saved.', { exact: true }).waitFor();
+    assert.deepEqual(budgetWrites.map(({ period, date, currency }) => [period, date, currency]), [['monthly', `${month}-01`, currency]]);
+    assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'The planner should not load unrelated reports or recurring limits');
+    await open('finance?view=budgets&budget=limits');
+    await page.getByRole('heading', { name: 'No budgets yet' }).waitFor();
+    assert.deepEqual(scopedReads.filter(path => reads.has(path)), ['/budgets', '/budgets/summary']);
+    await open('finance?view=summary');
+    await page.getByRole('heading', { name: 'Total Income' }).waitFor();
+    await open('finance?view=goals');
+    await page.getByRole('heading', { name: 'No savings goals' }).waitFor();
+    assert.deepEqual(scopedReads.filter(path => reads.has(path)), scopedReads);
+
+    await open('tasks?view=daily');
+    await inFirstScreen(page.getByRole('checkbox', { name: /Complete A task/ }));
+    await page.setViewportSize({ width: 320, height: 844 });
+    const date = await inFirstScreen(page.getByLabel('Go to date'));
+    for (const label of ['Previous day', 'Next day']) {
+      const arrow = await inFirstScreen(page.getByRole('button', { name: label }));
+      assert.ok(Math.abs(arrow.y - date.y) < 3, 'Date and both arrows should be in one row.');
+    }
+    const title = page.getByLabel('New task', { exact: true });
+    await inFirstScreen(title);
+    await title.focus();
+    await page.setViewportSize({ width: 320, height: 510 });
+    await title.fill('Quick-add fixture');
+    await page.getByText('Add notes', { exact: true }).click();
+    await page.getByLabel('Notes (optional)', { exact: true }).fill('Keep this note.');
+    await page.getByRole('button', { name: 'Add task', exact: true }).click();
+    await page.getByText('Added.', { exact: true }).waitFor();
+    assert.deepEqual(taskWrites, [{ period: 'daily', date: '2026-12-21', title: 'Quick-add fixture', notes: 'Keep this note.' }]);
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await open('immigration?view=dashboard');
+    const overdueLink = page.getByRole('link', { name: due.title });
+    const appointmentLink = page.getByRole('link', { name: appointment.title });
+    assert.ok((await inFirstScreen(overdueLink)).y < (await appointmentLink.boundingBox()).y);
+    await overdueLink.click();
+    await page.locator('[data-highlighted="true"]').getByRole('heading', { name: due.title }).waitFor();
+    await page.goBack();
+    await appointmentLink.click();
+    await page.locator('[data-highlighted="true"]').getByRole('heading', { name: appointment.title }).waitFor();
+    overdue = false;
+    await open('immigration?view=dashboard');
+    await page.getByText('No overdue manual deadlines.', { exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Example status expires', exact: true }).click();
+    await page.locator('[data-highlighted="true"]').waitFor();
+    await page.getByText('All Immigration views', { exact: true }).click();
+    await page.getByRole('button', { name: 'Document Checklist', exact: true }).click();
+    await page.getByRole('link', { name: 'Open uploaded files' }).click();
+    await page.waitForURL('**/dashboard/immigration?view=uploads');
+
+    await open('employment');
+    await inFirstScreen(page.getByRole('button', { name: 'Set career focus' }));
+    await page.getByRole('button', { name: 'Add application', exact: true }).click();
+    await page.getByRole('heading', { name: /Add Application/i }).waitFor();
+    applications = [{ id: 'app', company: 'Example company', role: 'Example engineer', stage: 'applied', application_date: '2026-12-01' }];
+    await open('employment');
+    await page.getByRole('link', { name: 'Open application' }).click();
+    const application = page.getByRole('heading', { name: 'Example company - Example engineer' });
+    await application.waitFor();
+    assert.ok(await application.evaluate(element => element === document.activeElement));
+    await page.goBack();
+    await page.getByRole('link', { name: 'Open application' }).waitFor();
+
+    await page.setViewportSize({ width: 320, height: 844 });
+    await open('finance?view=transactions');
+    await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
+    await inFirstScreen(finance.getByText('All Finance views', { exact: true }));
+
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await open('finance?view=transactions');
+    assert.equal(await finance.getByRole('button').count(), 14);
+    console.log('Workspaces verified: mobile first-screen actions, Finance filters and Back, budget year isolation, quick-add, and record links.');
+  } finally {
+    await browser.close();
+  }
+} finally {
+  await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
+}

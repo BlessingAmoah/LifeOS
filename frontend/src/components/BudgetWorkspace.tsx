@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { categoryGroup, debtCategories, spendingGroups, useBudgetCategoryGroup, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import api from '../services/api';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
 import BudgetPlanner from './BudgetPlanner';
@@ -13,7 +14,7 @@ import type { Investment } from './InvestmentValuations';
 
 const groups = [
   { label: 'Planning', items: [{ id: 'planner', label: 'Budget planner' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
-  { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'needs', label: 'Needs & wants' }] },
+  { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'needs', label: 'Needs, wants & debt' }] },
   { label: 'Bills & obligations', items: [{ id: 'debt', label: 'Debt' }, { id: 'rent', label: 'Rent & utilities' },
     { id: 'car', label: 'Car maintenance' }, { id: 'tax', label: 'Tax Payments' }] },
   { label: 'Giving & support', items: [{ id: 'giving', label: 'Tithe & offering' }, { id: 'family', label: 'Family support' }, { id: 'loans', label: 'Money lent' }] },
@@ -24,7 +25,6 @@ type View = typeof groups[number]['items'][number]['id'];
 const budgetViews = groups.flatMap<{ id: View }>(group => group.items);
 type Destination = 'accounts' | 'transactions' | 'goals' | 'investments';
 type Filters = { start_date: string; end_date: string; currency: string };
-type SpendingGroup = 'needs' | 'wants';
 type Activity = {
   month: string;
   type: 'income' | 'expense';
@@ -37,7 +37,7 @@ type CategoryChoice = Pick<Activity, 'type' | 'category_key' | 'category'>;
 type CategoryTotal = CategoryChoice & Pick<Activity, 'spending_group'> & { total: bigint };
 
 const trackers = {
-  debt: { title: 'Debt payments', keys: ['debt', 'debt payment', 'loan payment', 'interest'], destination: 'accounts', link: 'Open debt accounts' },
+  debt: { title: 'Debt payments', keys: debtCategories, destination: 'accounts', link: 'Open debt accounts' },
   rent: { title: 'Rent & utilities', keys: ['rent', 'utilities', 'rent & utilities', 'rent and utilities', 'electricity', 'water', 'gas bill', 'internet'], destination: 'transactions', link: 'Open transactions' },
   car: { title: 'Car maintenance', keys: ['car maintenance', 'car maintainance', 'vehicle maintenance', 'auto maintenance', 'car repairs', 'auto repair'], destination: 'transactions', link: 'Open transactions' },
   tax: { title: 'Tax Payments', keys: ['tax payments', 'taxes', 'tax payment', 'estimated taxes', 'estimated tax payment'], destination: 'transactions', link: 'Open transactions' },
@@ -126,16 +126,11 @@ function BudgetActivity({ view, filters, openFinance }: {
 }) {
   const [detail, setDetail] = useState<CategoryChoice | null>(null);
   const [customCategory, setCustomCategory] = useState('');
-  const client = useQueryClient();
   const analysis = useQuery({
     queryKey: ['budget-activity', filters],
     queryFn: async ({ signal }) => (await api.get<Activity[]>('/budgets/report', { params: filters, signal })).data,
   });
-  const classify = useMutation({
-    mutationFn: ({ category, spending_group }: { category: string; spending_group: SpendingGroup | null }) =>
-      api.put('/budgets/report/classification', { category, spending_group }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['budget-activity'] }),
-  });
+  const classify = useBudgetCategoryGroup();
   if (analysis.isLoading) return <LoadingSpinner message="Loading spending activity..." />;
   if (analysis.error) return <ErrorMessage message={financeErrorMessage(analysis.error)} onRetry={() => void analysis.refetch()} />;
   if (!analysis.data) return null;
@@ -154,9 +149,7 @@ function BudgetActivity({ view, filters, openFinance }: {
   const expense = entries.filter(row => row.type === 'expense');
   const detailButton = (row: CategoryChoice) => <button type="button" className="btn-secondary"
     aria-label={`View ${row.category} ${row.type} transactions`} onClick={() => setDetail(row)}>View transactions</button>;
-  const classifications = [
-    { label: 'Needs', key: 'needs' }, { label: 'Wants', key: 'wants' }, { label: 'Unclassified', key: null },
-  ] as const;
+  const classifications = [...spendingGroups, { label: 'Unclassified', key: null }] as const;
   const tracker = view === 'needs' ? null : trackers[view];
   const aliases = new Set<string>(tracker?.keys);
   const tracked = entries.filter(row => (view === 'loans' || row.type === 'expense') &&
@@ -188,8 +181,8 @@ function BudgetActivity({ view, filters, openFinance }: {
             <strong>Total repayments:</strong> {money(sum(tracked.filter(row => row.type === 'income')))}</p>
           : <p><strong>Total:</strong> {money(sum(tracked))}</p>}
       </>}
-    </section> : <section aria-label="Needs and wants">
-      <h4>Needs & wants</h4>
+    </section> : <section aria-label="Needs, wants and debt">
+      <h4>Needs, wants & debt</h4>
       <p>Classify expense categories across all dates and currencies. Unclassified activity stays visible and counts in total spending.</p>
       <dl className="finance-metrics">
         {classifications.map(group => <div key={group.label}><dt>{group.label}</dt>
@@ -203,8 +196,7 @@ function BudgetActivity({ view, filters, openFinance }: {
             <tbody>{expense.map(row => <tr key={row.category_key}><th scope="row">{row.category}</th><td>{money(row.total)}</td>
               <td>{row.category_key ? <select aria-label={`${row.category} spending group`} value={row.spending_group ?? ''}
                 disabled={classify.isPending} onChange={event => {
-                  const key = event.target.value;
-                  classify.mutate({ category: row.category, spending_group: key === 'needs' || key === 'wants' ? key : null });
+                  classify.mutate({ category: row.category, spending_group: categoryGroup(event.target.value) });
                 }}>
                 {classifications.map(group => <option key={group.label} value={group.key ?? ''}>{group.label}</option>)}
               </select> : 'Unclassified'}</td><td>{detailButton(row)}</td></tr>)}</tbody>
@@ -257,7 +249,8 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
   const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
   return <section aria-label="Budget workspace">
-    <GroupedViews label="Budget workspace views" groups={groups} active={view} onChange={setView} />
+    <GroupedViews label="Budget workspace views" groups={groups} active={view} onChange={setView}
+      compact={{ label: 'Budget reports and tools', shortcuts: ['planner'], always: true }} />
     <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} /></div>
     {view === 'limits' && children}
     {view === 'start' && <section aria-label="Getting started with budgets">
@@ -265,7 +258,7 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
       <ol className="dashboard-card-list">
         <li>Pick a currency and enter your planned income and expenses in the planner.</li>
         <li>Record transactions once. Actuals, cash flow, and expense trackers use the same records.</li>
-        <li>Use Needs &amp; Wants to group spending, and select linked cash accounts to reconcile statement balances.</li>
+        <li>Group spending under Needs, wants &amp; debt, and select linked cash accounts to reconcile statement balances.</li>
       </ol>
       <button type="button" className="btn-primary" onClick={() => setView('planner')}>Open budget planner</button>
     </section>}

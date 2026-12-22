@@ -1,5 +1,9 @@
 import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import api from '../services/api';
 import { financeMoney as money } from '../utils/finance';
+import EmptyState from './EmptyState';
+import ErrorMessage from './ErrorMessage';
 import FinanceRecordCard from './FinanceRecordCard';
 import LoadingSpinner from './LoadingSpinner';
 
@@ -120,24 +124,25 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
 }
 
 const holdingSortOptions = [
-  { value: 'account', label: 'Account order' },
+  { value: 'account', label: 'Account name' },
   { value: 'market_value', label: 'Market value (highest first)' },
   { value: 'gain_loss', label: 'Gain / loss (highest first)' },
   { value: 'largest_loss', label: 'Gain / loss (largest loss first)' },
 ] as const;
 type HoldingSort = typeof holdingSortOptions[number]['value'];
+const holdingTypes = [
+  { value: 'all', label: 'All holdings' }, { value: 'stock', label: 'Stock' },
+  { value: 'bond', label: 'Bond' }, { value: 'mutual_fund', label: 'Mutual Fund' },
+  { value: 'etf', label: 'ETF' }, { value: 'crypto', label: 'Cryptocurrency' },
+  { value: 'real_estate', label: 'Real Estate' }, { value: 'other', label: 'Other' },
+] as const;
+const holdingsPerPage = 25;
 
-export function sortHoldings(holdings: Investment[], sort: HoldingSort) {
-  if (sort === 'account') return holdings;
-  const field = sort === 'market_value' ? 'market_value' : 'gain_loss';
-  return [...holdings].sort((a, b) => {
-    const currencyOrder = a.currency.localeCompare(b.currency);
-    if (currencyOrder) return currencyOrder;
-    const left = a[field];
-    const right = b[field];
-    if (left === null || right === null) return Number(left === null) - Number(right === null);
-    return sort === 'largest_loss' ? Number(left) - Number(right) : Number(right) - Number(left);
-  });
+interface InvestmentPage {
+  holdings: Investment[];
+  total: number;
+  offset: number;
+  accounts: { id: string; name: string | null; currency: string | null; is_archived: boolean | null }[];
 }
 
 function holdingAccountLabel(holding: Investment) {
@@ -146,45 +151,95 @@ function holdingAccountLabel(holding: Investment) {
     : 'Holdings without an account';
 }
 
-export function InvestmentHoldings({ investments, onEdit, onDelete }: {
-  investments: Investment[]; onEdit: (holding: Investment) => void; onDelete: (id: string) => void;
+type HoldingActions = {
+  onEdit: (holding: Investment) => void; onDelete: (id: string) => void;
+};
+
+export function InvestmentBrowser({ reportingDate, onAdd, onEdit, onDelete }: HoldingActions & {
+  reportingDate: string; onAdd: () => void;
 }) {
+  const [type, setType] = useState<typeof holdingTypes[number]['value']>('all');
   const [account, setAccount] = useState('all');
   const [sort, setSort] = useState<HoldingSort>('account');
-  const groups = new Map<string, Investment[]>();
-  for (const holding of investments) {
-    const key = holding.financial_account_id ?? 'unlinked';
-    const group = groups.get(key);
-    if (group) group.push(holding);
-    else groups.set(key, [holding]);
-  }
-  const visible = sortHoldings(account === 'all' ? Array.from(groups.values()).flat() : groups.get(account) ?? [], sort);
+  const [offset, setOffset] = useState(0);
+  const page = useQuery<InvestmentPage>({
+    queryKey: ['investments', type, account, sort, offset, reportingDate],
+    queryFn: ({ signal }) => api.get<InvestmentPage>('/investments/page', {
+      signal,
+      params: { type: type === 'all' ? undefined : type, account: account === 'all' ? undefined : account,
+        sort, offset, limit: holdingsPerPage },
+    }).then(response => response.data),
+    placeholderData: keepPreviousData,
+    refetchInterval: 5 * 60 * 1000,
+  });
+  const loading = page.isPending || page.isPlaceholderData;
+  const data = page.data;
+  const accountOptions = data?.accounts ?? [];
+  const clearFilters = () => { setType('all'); setAccount('all'); setOffset(0); };
   return <section className="finance-holdings" aria-labelledby="investment-holdings-heading">
     <h2 id="investment-holdings-heading">Holdings</h2>
     <div className="investment-holding-controls">
       <div>
-        <label htmlFor="holding-account">Account</label>
-        <select id="holding-account" value={account} onChange={event => setAccount(event.target.value)}>
+        <label htmlFor="investment-type-filter">Show</label>
+        <select id="investment-type-filter" value={type} onChange={event => {
+          const option = holdingTypes.find(item => item.value === event.target.value);
+          if (option) { setType(option.value); setOffset(0); }
+        }}>
+          {holdingTypes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </div>
+      <div>
+        <label htmlFor="holding-account-filter">Account</label>
+        <select id="holding-account-filter" value={account} onChange={event => { setAccount(event.target.value); setOffset(0); }}
+          disabled={loading}>
           <option value="all">All accounts</option>
-          {account !== 'all' && !groups.has(account) && <option value={account}>Selected account (no holdings)</option>}
-          {Array.from(groups, ([id, [holding]]) =>
-            <option key={id} value={id}>{holdingAccountLabel(holding)}</option>)}
+          {account !== 'all' && !accountOptions.some(option => option.id === account) &&
+            <option value={account}>Selected account (no matching holdings)</option>}
+          {accountOptions.map(option =>
+            <option key={option.id} value={option.id}>{option.id === 'unlinked' ? 'Holdings without an account'
+              : `${option.name} (${option.currency})${option.is_archived ? ' — archived' : ''}`}</option>)}
         </select>
       </div>
       <div>
         <label htmlFor="holding-sort">Sort by</label>
         <select id="holding-sort" value={sort} onChange={event => {
           const option = holdingSortOptions.find(item => item.value === event.target.value);
-          if (option) setSort(option.value);
+          if (option) { setSort(option.value); setOffset(0); }
         }}>
           {holdingSortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       </div>
+      {(type !== 'all' || account !== 'all') &&
+        <button type="button" className="btn-secondary" onClick={clearFilters}>Clear filters</button>}
     </div>
-    {sort !== 'account' && new Set(visible.map(holding => holding.currency)).size > 1 &&
-      <p className="finance-muted">Amounts are sorted within each currency, without conversion.</p>}
-    {visible.length === 0 && <p role="status">No holdings match this account. Choose All accounts to see other holdings.</p>}
-    <div className="investments-list">{visible.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
+    {sort !== 'account' && <p className="finance-muted">Amounts are sorted within each currency, without conversion.</p>}
+    {page.isError && <ErrorMessage message={data
+      ? 'Could not refresh investment holdings. Showing the last loaded results.' : 'Could not load investment holdings.'}
+      onRetry={() => void page.refetch()} retrying={page.isFetching} />}
+    {data && data.total > 0 && <div className="finance-actions">
+      {!loading && <p role="status">Showing {data.offset + 1}–{data.offset + data.holdings.length} of {data.total} matching holdings</p>}
+      {data.total > holdingsPerPage && <nav aria-label="Holdings pages" className="finance-actions">
+        <button type="button" className="btn-secondary" disabled={data.offset === 0}
+          aria-disabled={loading || data.offset === 0}
+          onClick={() => { if (!loading) setOffset(Math.max(0, data.offset - holdingsPerPage)); }}>Previous</button>
+        <button type="button" className="btn-secondary" disabled={data.offset + data.holdings.length >= data.total}
+          aria-disabled={loading || data.offset + data.holdings.length >= data.total}
+          onClick={() => { if (!loading) setOffset(data.offset + holdingsPerPage); }}>Next</button>
+      </nav>}
+    </div>}
+    {loading ? <LoadingSpinner message="Loading investments..." size="large" />
+      : data && data.total > 0 ? <InvestmentHoldings investments={data.holdings} sort={sort} onEdit={onEdit} onDelete={onDelete} />
+      : page.isSuccess && (type !== 'all' || account !== 'all'
+        ? <p role="status">No holdings match these filters.</p>
+        : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio."
+            actionLabel="Add Investment" onAction={onAdd} />)}
+  </section>;
+}
+
+export function InvestmentHoldings({ investments, sort = 'account', onEdit, onDelete }: HoldingActions & {
+  investments: Investment[]; sort?: HoldingSort;
+}) {
+  return <div className="investments-list">{investments.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
       summary={<>
         <span>{money(holding.currency, holding.market_value, 'Awaiting price')}</span>
         <small>{[holding.symbol, holding.automatic_price_date
@@ -231,6 +286,5 @@ export function InvestmentHoldings({ investments, onEdit, onDelete }: {
           <button onClick={() => onDelete(holding.id)} className="btn-secondary" aria-label={`Delete ${holding.name}`}>Delete</button>
         </div>
       </div>
-    </article>}</FinanceRecordCard>)}</div>
-  </section>;
+    </article>}</FinanceRecordCard>)}</div>;
 }

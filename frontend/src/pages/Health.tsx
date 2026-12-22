@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { useForm, useWatch } from 'react-hook-form';
 import { format, parseISO, subDays } from 'date-fns';
 import { isAxiosError } from 'axios';
 import api from '../services/api';
@@ -37,6 +38,8 @@ type HealthLog = {
     : string | null;
 } & { id: string };
 const logNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
+const normalizedLogField = (value: string | number | undefined) => typeof value === 'string' ? value.trim()
+  : Number.isFinite(value) ? value : '';
 const healthViews = [
   { id: 'today', label: 'Today' }, { id: 'logs', label: 'History' }, { id: 'trends', label: 'Trends' },
   { id: 'goals', label: 'Goals' }, { id: 'summary', label: 'Weekly Summary' },
@@ -50,6 +53,246 @@ interface HealthGoalForm {
   unit?: string;
   target_date?: string;
   status: 'active' | 'completed' | 'paused';
+}
+
+function HealthGoalForm({ onSuccess, onCancel }: { onSuccess: () => void; onCancel: () => void }) {
+    const formId = useId();
+    const { register, handleSubmit, reset, formState: { isDirty } } = useForm<HealthGoalForm>({
+      defaultValues: { status: 'active', current_value: 0 },
+    });
+    const warning = isDirty ? 'Discard unsaved health goal changes?' : null;
+    useDraftNavigationWarning(warning, onCancel);
+
+    const createGoalMutation = useMutation({
+      mutationFn: (data: HealthGoalForm) => api.post('/health-goals', data),
+      onSuccess: () => {
+        reset();
+        onSuccess();
+      },
+    });
+
+    return (
+      <form onSubmit={handleSubmit((data) => createGoalMutation.mutate(data))} className="health-form" style={{ marginBottom: '2rem' }}>
+        <h3>Create Health Goal</h3>
+        <div className="form-group">
+          <label htmlFor="create-health-goal-title">Title *</label>
+          <input id="create-health-goal-title" type="text" {...register('title', { required: true })} placeholder="e.g., Walk regularly" />
+        </div>
+        <div className="form-group">
+          <label htmlFor="create-health-goal-description">Description</label>
+          <textarea id="create-health-goal-description" rows={3} {...register('description')} placeholder="Optional description..." />
+        </div>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor={`${formId}-current`}>Current Value</label>
+            <input id={`${formId}-current`} type="number" step="0.1" {...register('current_value', { valueAsNumber: true })} placeholder="0" />
+          </div>
+          <div className="form-group">
+            <label htmlFor={`${formId}-target`}>Target Value</label>
+            <input id={`${formId}-target`} type="number" step="0.1" {...register('target_value', { valueAsNumber: true })} placeholder="e.g., 10" />
+          </div>
+          <div className="form-group">
+            <label htmlFor={`${formId}-unit`}>Unit</label>
+            <input id={`${formId}-unit`} type="text" {...register('unit')} placeholder="e.g., lbs, kg, hours" />
+          </div>
+        </div>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor={`${formId}-date`}>Target Date</label>
+            <input id={`${formId}-date`} type="date" {...register('target_date')} />
+          </div>
+          <div className="form-group">
+            <label htmlFor={`${formId}-status`}>Status</label>
+            <select id={`${formId}-status`} {...register('status')}>
+              <option value="active">Active</option>
+              <option value="paused">Paused</option>
+              <option value="completed">Completed</option>
+            </select>
+          </div>
+        </div>
+        {createGoalMutation.isError && <ErrorMessage message="Could not create the health goal. Your changes are still here." />}
+        <div className="daily-actions">
+          <button type="submit" className="btn-primary" disabled={createGoalMutation.isPending}>
+            Create Goal
+          </button>
+          <button type="button" onClick={() => { if (confirmDraftDiscard(warning)) onCancel(); }} className="btn-secondary"
+            disabled={createGoalMutation.isPending}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    );
+}
+
+type HealthGoal = Omit<HealthGoalForm, 'target_value' | 'current_value'> & {
+  id: string; target_value?: number | string | null; current_value?: number | string | null;
+};
+
+const goalFormValues = (goal: HealthGoal): HealthGoalForm => ({
+  title: goal.title,
+  description: goal.description ?? '',
+  target_value: logNumber(goal.target_value),
+  current_value: logNumber(goal.current_value),
+  unit: goal.unit ?? '',
+  target_date: goal.target_date?.slice(0, 10) ?? '',
+  status: goal.status,
+});
+
+function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpdate: () => void; onDelete: () => void }) {
+    const formId = useId();
+    const [isEditing, setIsEditing] = useState(false);
+    const { register, handleSubmit, reset, formState: { isDirty } } = useForm<HealthGoalForm>({
+      defaultValues: goalFormValues(goal),
+    });
+    const warning = isEditing && isDirty ? 'Discard unsaved health goal changes?' : null;
+    const discard = () => { setIsEditing(false); reset(); };
+    useDraftNavigationWarning(warning, discard);
+
+    const updateMutation = useMutation({
+      mutationFn: (data: Partial<HealthGoalForm>) => api.put(`/health-goals/${goal.id}`, data),
+      onSuccess: () => {
+        setIsEditing(false);
+        onUpdate();
+      },
+    });
+
+    const deleteMutation = useMutation({
+      mutationFn: () => api.delete(`/health-goals/${goal.id}`),
+      onSuccess: () => {
+        onDelete();
+      },
+    });
+
+    if (isEditing) {
+      return (
+        <form onSubmit={handleSubmit((data) => updateMutation.mutate(data))} className="health-form" style={{ marginBottom: '1rem' }}>
+          <div className="form-group">
+            <label htmlFor={`goal-title-${goal.id}`}>Title *</label>
+            <input id={`goal-title-${goal.id}`} type="text" {...register('title', { required: true })} />
+          </div>
+          <div className="form-group">
+            <label htmlFor={`${formId}-description`}>Description</label>
+            <textarea id={`${formId}-description`} rows={2} {...register('description')} />
+          </div>
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor={`${formId}-current`}>Current Value</label>
+              <input id={`${formId}-current`} type="number" step="0.1" {...register('current_value', { valueAsNumber: true })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor={`${formId}-target`}>Target Value</label>
+              <input id={`${formId}-target`} type="number" step="0.1" {...register('target_value', { valueAsNumber: true })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor={`${formId}-unit`}>Unit</label>
+              <input id={`${formId}-unit`} type="text" {...register('unit')} />
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor={`${formId}-date`}>Target Date</label>
+              <input id={`${formId}-date`} type="date" {...register('target_date')} />
+            </div>
+            <div className="form-group">
+              <label htmlFor={`${formId}-status`}>Status</label>
+              <select id={`${formId}-status`} {...register('status')}>
+                <option value="active">Active</option>
+                <option value="paused">Paused</option>
+                <option value="completed">Completed</option>
+              </select>
+            </div>
+          </div>
+          {updateMutation.isError && <ErrorMessage message="Could not save your health goal. Your changes are still here." />}
+          {deleteMutation.isError && <ErrorMessage message="Could not delete the health goal." />}
+          <div className="daily-actions">
+            <button type="submit" className="btn-primary" disabled={updateMutation.isPending}>
+              Update
+            </button>
+            <button type="button" onClick={() => { if (confirmDraftDiscard(warning)) discard(); }} className="btn-secondary"
+              disabled={updateMutation.isPending}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm('Are you sure you want to delete this goal?')) {
+                  deleteMutation.mutate();
+                }
+              }}
+              className="btn-danger"
+              aria-label={`Delete ${goal.title}`}
+              disabled={deleteMutation.isPending}
+            >
+              Delete
+            </button>
+          </div>
+        </form>
+      );
+    }
+
+    return (
+      <div className="goal-card" style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+          <h3>{goal.title}</h3>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button onClick={() => { reset(goalFormValues(goal)); setIsEditing(true); }}
+              className="btn-secondary" aria-label={`Edit ${goal.title}`} style={{ padding: '0.25rem 0.75rem', fontSize: '0.875rem' }}>
+              ✏️ Edit
+            </button>
+            <button
+              onClick={() => {
+                if (confirm('Are you sure you want to delete this goal?')) {
+                  deleteMutation.mutate();
+                }
+              }}
+              className="btn-danger"
+              style={{ padding: '0.25rem 0.75rem', fontSize: '0.875rem' }}
+              disabled={deleteMutation.isPending}
+            >
+              🗑️
+            </button>
+          </div>
+        </div>
+        {goal.description && <p style={{ marginBottom: '1rem', color: '#666' }}>{goal.description}</p>}
+        {deleteMutation.isError && <ErrorMessage message="Could not delete the health goal." />}
+        {Number(goal.target_value) > 0 && (
+          <div style={{ marginTop: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+              <span>Progress:</span>
+              <span><strong>{goal.current_value ?? 'Not logged'} / {goal.target_value} {goal.unit || ''}</strong></span>
+            </div>
+            {goal.current_value != null && <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: `${Math.min(Number(goal.current_value) / Number(goal.target_value) * 100, 100)}%`,
+                  height: '100%',
+                  background: goal.status === 'completed' ? '#10b981' : '#667eea',
+                  transition: 'width 0.3s'
+                }}
+              />
+            </div>}
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
+          {goal.target_date && (
+            <p style={{ fontSize: '0.875rem', color: '#666', margin: 0 }}>
+              Target: {format(parseISO(goal.target_date.slice(0, 10)), 'P')}
+            </p>
+          )}
+          <span style={{
+            display: 'inline-block',
+            padding: '0.25rem 0.75rem',
+            background: goal.status === 'completed' ? '#10b981' : goal.status === 'paused' ? '#f59e0b' : '#667eea',
+            color: 'white',
+            borderRadius: '1rem',
+            fontSize: '0.875rem',
+            textTransform: 'capitalize'
+          }}>
+            {goal.status}
+          </span>
+        </div>
+      </div>
+    );
 }
 
 const Health = () => {
@@ -71,13 +314,19 @@ const Health = () => {
 
   const { data: healthGoals, isLoading: goalsLoading, error: goalsError } = useQuery({
     queryKey: ['health-goals'],
-    queryFn: () => api.get('/health-goals').then(res => res.data),
+    queryFn: () => api.get<HealthGoal[]>('/health-goals').then(res => res.data),
     enabled: viewMode === 'goals',
   });
 
   const todayLog = healthLogs?.find(log => log.logged_on.slice(0, 10) === today);
   const showForm = formView === viewMode;
-  const { register, handleSubmit, reset } = useForm<HealthLogForm>();
+  const { register, handleSubmit, reset, control } = useForm<HealthLogForm>();
+  const initialLog = useRef<HealthLogForm>();
+  const editedLog = useWatch({ control });
+  const logWarning = showForm && initialLog.current && (Object.keys(initialLog.current) as (keyof HealthLogForm)[]).some(key =>
+    normalizedLogField(editedLog[key]) !== normalizedLogField(initialLog.current?.[key])) ? 'Discard unsaved health log changes?' : null;
+  const discardLog = () => { reset(); setFormView(null); };
+  useDraftNavigationWarning(logWarning, discardLog);
 
   const createMutation = useMutation({
     mutationFn: (data: HealthLogForm) => api.post<HealthLog>('/health', {
@@ -100,7 +349,7 @@ const Health = () => {
     setSavedLog(false);
     setDateConflict(false);
     setEditingLog(!!log);
-    reset({
+    initialLog.current = {
       logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
       exercise: log?.exercise ?? '', sleep_hours: logNumber(log?.sleep_hours),
       energy_level: logNumber(log?.energy_level), notes: log?.notes ?? '',
@@ -110,229 +359,9 @@ const Health = () => {
       heart_rate: logNumber(log?.heart_rate), mental_health_score: logNumber(log?.mental_health_score),
       mental_health_notes: log?.mental_health_notes ?? '', mood: log?.mood ?? '',
       stress_level: logNumber(log?.stress_level),
-    });
+    };
+    reset(initialLog.current);
     setFormView(view);
-  };
-
-  // Health Goal Form Component
-  const HealthGoalForm = ({ onSuccess, onCancel }: { onSuccess: () => void; onCancel: () => void }) => {
-    const { register, handleSubmit, reset } = useForm<HealthGoalForm>({
-      defaultValues: { status: 'active', current_value: 0 },
-    });
-
-    const createGoalMutation = useMutation({
-      mutationFn: (data: HealthGoalForm) => api.post('/health-goals', data),
-      onSuccess: () => {
-        reset();
-        onSuccess();
-      },
-    });
-
-    return (
-      <form onSubmit={handleSubmit((data) => createGoalMutation.mutate(data))} className="health-form" style={{ marginBottom: '2rem' }}>
-        <h3>Create Health Goal</h3>
-        <div className="form-group">
-          <label>Title *</label>
-          <input type="text" {...register('title', { required: true })} placeholder="e.g., Lose 10 pounds" />
-        </div>
-        <div className="form-group">
-          <label>Description</label>
-          <textarea rows={3} {...register('description')} placeholder="Optional description..." />
-        </div>
-        <div className="form-row">
-          <div className="form-group">
-            <label>Current Value</label>
-            <input type="number" step="0.1" {...register('current_value', { valueAsNumber: true })} placeholder="0" />
-          </div>
-          <div className="form-group">
-            <label>Target Value</label>
-            <input type="number" step="0.1" {...register('target_value', { valueAsNumber: true })} placeholder="e.g., 10" />
-          </div>
-          <div className="form-group">
-            <label>Unit</label>
-            <input type="text" {...register('unit')} placeholder="e.g., lbs, kg, hours" />
-          </div>
-        </div>
-        <div className="form-row">
-          <div className="form-group">
-            <label>Target Date</label>
-            <input type="date" {...register('target_date')} />
-          </div>
-          <div className="form-group">
-            <label>Status</label>
-            <select {...register('status')}>
-              <option value="active">Active</option>
-              <option value="paused">Paused</option>
-              <option value="completed">Completed</option>
-            </select>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: '1rem' }}>
-          <button type="submit" className="btn-primary" disabled={createGoalMutation.isPending}>
-            Create Goal
-          </button>
-          <button type="button" onClick={onCancel} className="btn-secondary">
-            Cancel
-          </button>
-        </div>
-      </form>
-    );
-  };
-
-  // Health Goal Card Component
-  const HealthGoalCard = ({ goal, onUpdate, onDelete }: { goal: any; onUpdate: () => void; onDelete: () => void }) => {
-    const [isEditing, setIsEditing] = useState(false);
-    const { register, handleSubmit, reset } = useForm<HealthGoalForm>({
-      defaultValues: {
-        title: goal.title,
-        description: goal.description || '',
-        target_value: goal.target_value,
-        current_value: goal.current_value || 0,
-        unit: goal.unit || '',
-        target_date: goal.target_date ? new Date(goal.target_date).toISOString().split('T')[0] : '',
-        status: goal.status,
-      },
-    });
-
-    const updateMutation = useMutation({
-      mutationFn: (data: Partial<HealthGoalForm>) => api.put(`/health-goals/${goal.id}`, data),
-      onSuccess: () => {
-        setIsEditing(false);
-        onUpdate();
-      },
-    });
-
-    const deleteMutation = useMutation({
-      mutationFn: () => api.delete(`/health-goals/${goal.id}`),
-      onSuccess: () => {
-        onDelete();
-      },
-    });
-
-    if (isEditing) {
-      return (
-        <form onSubmit={handleSubmit((data) => updateMutation.mutate(data))} className="health-form" style={{ marginBottom: '1rem' }}>
-          <div className="form-group">
-            <label>Title *</label>
-            <input type="text" {...register('title', { required: true })} />
-          </div>
-          <div className="form-group">
-            <label>Description</label>
-            <textarea rows={2} {...register('description')} />
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label>Current Value</label>
-              <input type="number" step="0.1" {...register('current_value', { valueAsNumber: true })} />
-            </div>
-            <div className="form-group">
-              <label>Target Value</label>
-              <input type="number" step="0.1" {...register('target_value', { valueAsNumber: true })} />
-            </div>
-            <div className="form-group">
-              <label>Unit</label>
-              <input type="text" {...register('unit')} />
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label>Target Date</label>
-              <input type="date" {...register('target_date')} />
-            </div>
-            <div className="form-group">
-              <label>Status</label>
-              <select {...register('status')}>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-                <option value="completed">Completed</option>
-              </select>
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <button type="submit" className="btn-primary" disabled={updateMutation.isPending}>
-              Update
-            </button>
-            <button type="button" onClick={() => { setIsEditing(false); reset(); }} className="btn-secondary">
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (confirm('Are you sure you want to delete this goal?')) {
-                  deleteMutation.mutate();
-                }
-              }}
-              className="btn-danger"
-              disabled={deleteMutation.isPending}
-            >
-              Delete
-            </button>
-          </div>
-        </form>
-      );
-    }
-
-    return (
-      <div className="goal-card" style={{ padding: '1.5rem', background: 'white', borderRadius: '8px', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-          <h3>{goal.title}</h3>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button onClick={() => setIsEditing(true)} className="btn-secondary" style={{ padding: '0.25rem 0.75rem', fontSize: '0.875rem' }}>
-              ✏️ Edit
-            </button>
-            <button
-              onClick={() => {
-                if (confirm('Are you sure you want to delete this goal?')) {
-                  deleteMutation.mutate();
-                }
-              }}
-              className="btn-danger"
-              style={{ padding: '0.25rem 0.75rem', fontSize: '0.875rem' }}
-              disabled={deleteMutation.isPending}
-            >
-              🗑️
-            </button>
-          </div>
-        </div>
-        {goal.description && <p style={{ marginBottom: '1rem', color: '#666' }}>{goal.description}</p>}
-        {goal.target_value && (
-          <div style={{ marginTop: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-              <span>Progress:</span>
-              <span><strong>{goal.current_value || 0} / {goal.target_value} {goal.unit || ''}</strong></span>
-            </div>
-            <div style={{ width: '100%', height: '8px', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden' }}>
-              <div
-                style={{
-                  width: `${Math.min((goal.current_value || 0) / goal.target_value * 100, 100)}%`,
-                  height: '100%',
-                  background: goal.status === 'completed' ? '#10b981' : '#667eea',
-                  transition: 'width 0.3s'
-                }}
-              />
-            </div>
-          </div>
-        )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
-          {goal.target_date && (
-            <p style={{ fontSize: '0.875rem', color: '#666', margin: 0 }}>
-              Target: {new Date(goal.target_date).toLocaleDateString()}
-            </p>
-          )}
-          <span style={{
-            display: 'inline-block',
-            padding: '0.25rem 0.75rem',
-            background: goal.status === 'completed' ? '#10b981' : goal.status === 'paused' ? '#f59e0b' : '#667eea',
-            color: 'white',
-            borderRadius: '1rem',
-            fontSize: '0.875rem',
-            textTransform: 'capitalize'
-          }}>
-            {goal.status}
-          </span>
-        </div>
-      </div>
-    );
   };
 
   const logView = viewMode === 'today' || viewMode === 'logs';
@@ -389,11 +418,8 @@ const Health = () => {
               )}
             </>
           )}
-          {viewMode === 'goals' && (
-            <button onClick={() => setShowGoals(!showGoals)} className="btn-primary">
-              {showGoals ? 'Cancel' : 'New Goal'}
-            </button>
-          )}
+          {viewMode === 'goals' && !showGoals &&
+            <button type="button" onClick={() => setShowGoals(true)} className="btn-primary">New Goal</button>}
       </div>
 
       {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
@@ -538,7 +564,7 @@ const Health = () => {
             <LoadingSpinner message="Loading goals..." size="medium" />
           ) : healthGoals && healthGoals.length > 0 ? (
             <div className="goals-list">
-              {healthGoals.map((goal: any) => (
+              {healthGoals.map(goal => (
                 <HealthGoalCard
                   key={goal.id}
                   goal={goal}
@@ -652,12 +678,13 @@ const Health = () => {
                   type="number"
                   step="0.1"
                   min="0"
-                  placeholder="kg or lbs"
+                  aria-describedby="health-weight-unit"
                   {...register('weight', { valueAsNumber: true })}
                 />
+                <small id="health-weight-unit">Use the same unit each time. This log does not store a weight unit.</small>
               </div>
               <div className="form-group">
-                <label htmlFor="health-log-systolic">Blood Pressure (Systolic)</label>
+                <label htmlFor="health-log-systolic">Systolic blood pressure (mmHg)</label>
                 <input
                   id="health-log-systolic"
                   type="number"
@@ -668,7 +695,7 @@ const Health = () => {
                 />
               </div>
               <div className="form-group">
-                <label htmlFor="health-log-diastolic">Blood Pressure (Diastolic)</label>
+                <label htmlFor="health-log-diastolic">Diastolic blood pressure (mmHg)</label>
                 <input
                   id="health-log-diastolic"
                   type="number"
@@ -753,7 +780,8 @@ const Health = () => {
           } />}
           <div className="daily-actions">
             <button type="submit" className="btn-primary" disabled={createMutation.isPending}>{createMutation.isPending ? 'Saving...' : 'Save log'}</button>
-            <button type="button" className="btn-secondary" disabled={createMutation.isPending} onClick={() => setFormView(null)}>Cancel</button>
+            <button type="button" className="btn-secondary" disabled={createMutation.isPending}
+              onClick={() => { if (confirmDraftDiscard(logWarning)) discardLog(); }}>Cancel</button>
           </div>
         </form>
       )}
@@ -765,12 +793,8 @@ const Health = () => {
               <div key={log.id} className="health-card">
                 <div className="health-header">
                   <h3>{format(parseISO(log.logged_on.slice(0, 10)), 'P')}</h3>
-                  {log.sleep_hours && (
-                    <span className="health-sleep">💤 {log.sleep_hours}h</span>
-                  )}
-                  {log.energy_level && (
-                    <span className="health-energy">⚡ {log.energy_level}/10</span>
-                  )}
+                  <span className="health-sleep">Sleep: {log.sleep_hours == null ? 'Not logged' : `${log.sleep_hours} h`}</span>
+                  <span className="health-energy">Energy: {log.energy_level == null ? 'Not logged' : `${log.energy_level}/10`}</span>
                 </div>
                 {log.exercise && (
                   <div className="health-section">
@@ -787,16 +811,16 @@ const Health = () => {
                     <strong>🍎 Nutrition:</strong> {log.nutrition_notes}
                   </div>
                 )}
-                {(log.weight || log.blood_pressure_systolic || log.heart_rate) && (
+                {(log.weight != null || log.blood_pressure_systolic != null || log.blood_pressure_diastolic != null || log.heart_rate != null) && (
                   <div className="health-section" style={{ background: '#e3f2fd', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
                     <strong>📊 Vitals:</strong>
-                    {log.weight && <span style={{ marginLeft: '0.5rem' }}>Weight: {log.weight}</span>}
-                    {log.blood_pressure_systolic && log.blood_pressure_diastolic && (
+                    {log.weight != null && <span style={{ marginLeft: '0.5rem' }}>Weight: {log.weight} (unit not stored)</span>}
+                    {(log.blood_pressure_systolic != null || log.blood_pressure_diastolic != null) && (
                       <span style={{ marginLeft: '0.5rem' }}>
-                        BP: {log.blood_pressure_systolic}/{log.blood_pressure_diastolic}
+                        BP: {log.blood_pressure_systolic ?? 'not logged'}/{log.blood_pressure_diastolic ?? 'not logged'} mmHg
                       </span>
                     )}
-                    {log.heart_rate && <span style={{ marginLeft: '0.5rem' }}>HR: {log.heart_rate} bpm</span>}
+                    {log.heart_rate != null && <span style={{ marginLeft: '0.5rem' }}>HR: {log.heart_rate} bpm</span>}
                   </div>
                 )}
                 {(log.mental_health_score || log.mood || log.stress_level || log.mental_health_notes) && (

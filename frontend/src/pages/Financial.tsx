@@ -8,6 +8,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
+import FinancialReview from '../components/FinancialReview';
 import FinancialAccounts from '../components/FinancialAccounts';
 import FinanceRecordCard from '../components/FinanceRecordCard';
 import UpcomingPayments from '../components/UpcomingPayments';
@@ -15,7 +16,7 @@ import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
 import BudgetWorkspace from '../components/BudgetWorkspace';
-import { InvestmentHoldings, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
+import { InvestmentBrowser, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import PaystubImport from '../components/PaystubImport';
@@ -46,6 +47,7 @@ const financeGroups = [
     { id: 'summary', label: 'Income & Spending' },
   ] },
   { label: 'Planning', items: [
+    { id: 'review', label: 'Financial Review' },
     { id: 'budgets', label: 'Budgets' },
     { id: 'goals', label: 'Savings Goals' },
     { id: 'investments', label: 'Investments' },
@@ -273,6 +275,8 @@ const Financial = () => {
   const activeFinanceView = ['error', 'finish'].includes(searchParams.get('gmail') ?? '') ? 'receipts'
     : financeViews.find(view => view.id === searchParams.get('view'))?.id ?? 'dashboard';
   const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
+  const budgetWorkspaceVisible = viewMode === 'budgets' || (viewMode === 'review' && searchParams.get('review_mode') === 'worksheets');
+  const recurringLimitsVisible = budgetWorkspaceVisible && searchParams.get('budget') === 'limits';
   const requestedPanel = searchParams.get('panel');
   const routedPanel = activeFinanceView === 'transactions' && (requestedPanel === 'import' || requestedPanel === 'history')
     ? requestedPanel : null;
@@ -281,7 +285,7 @@ const Financial = () => {
     const next = new URLSearchParams(searchParams);
     next.set('view', view);
     next.delete('reminder');
-    if (view !== 'budgets') next.delete('budget');
+    if (view !== 'budgets' && view !== 'review') next.delete('budget');
     if (panel) next.set('panel', panel);
     else next.delete('panel');
     setSearchParams(next);
@@ -324,7 +328,6 @@ const Financial = () => {
   const [descriptionInput, setDescriptionInput] = useState('');
   const [filterDescription, setFilterDescription] = useState('');
   const [transactionPage, setTransactionPage] = useState(0);
-  const [filterInvestmentType, setFilterInvestmentType] = useState<'all' | 'stock' | 'bond' | 'mutual_fund' | 'etf' | 'crypto' | 'real_estate' | 'other'>('all');
   const queryClient = useQueryClient();
   useEffect(() => {
     if (gmailResult !== 'finish' || finishingGmail.current) return;
@@ -515,7 +518,8 @@ const Financial = () => {
   // Transaction summary query
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useQuery({
     queryKey: yearRange ? ['transaction-summary', yearRange] : ['transaction-summary'],
-    queryFn: () => api.get('/transactions/summary', { params: yearRange }).then(res => res.data),
+    queryFn: ({ signal }) => api.get('/transactions/summary', { params: yearRange, signal }).then(res => res.data),
+    enabled: viewMode === 'summary',
   });
 
   // Financial dashboard query
@@ -554,20 +558,22 @@ const Financial = () => {
   // Budgets query
   const { data: budgets, isLoading: budgetsLoading, error: budgetsError } = useQuery<Budget[]>({
     queryKey: ['budgets'],
-    queryFn: () => api.get('/budgets').then(res => res.data),
+    queryFn: ({ signal }) => api.get('/budgets', { signal }).then(res => res.data),
+    enabled: recurringLimitsVisible,
   });
 
   // Budget summary query (with spending)
   const { data: budgetSummary, isLoading: budgetSummaryLoading, error: budgetSummaryError } = useQuery<BudgetSpending[]>({
     queryKey: ['budget-summary', reportingDate],
-    queryFn: () => api.get('/budgets/summary').then(res => res.data),
-    enabled: viewMode === 'budgets',
+    queryFn: ({ signal }) => api.get('/budgets/summary', { signal }).then(res => res.data),
+    enabled: recurringLimitsVisible,
   });
 
   // Savings goals query
   const { data: savingsGoals, isLoading: goalsLoading, error: goalsError } = useQuery<SavingsGoal[]>({
     queryKey: ['savings-goals'],
-    queryFn: () => api.get('/savings-goals').then(res => res.data),
+    queryFn: ({ signal }) => api.get('/savings-goals', { signal }).then(res => res.data),
+    enabled: viewMode === 'goals',
   });
 
   // Financial plans query
@@ -575,18 +581,6 @@ const Financial = () => {
     queryKey: ['financial-plans'],
     queryFn: () => api.get('/financial-plans').then(res => res.data),
     enabled: viewMode === 'planning',
-  });
-
-  // Investments query
-  const { data: investments, isLoading: investmentsLoading, error: investmentsError } = useQuery<Investment[]>({
-    queryKey: ['investments', filterInvestmentType, reportingDate],
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (filterInvestmentType !== 'all') params.append('type', filterInvestmentType);
-      return api.get(`/investments?${params.toString()}`).then(res => res.data);
-    },
-    enabled: viewMode === 'investments',
-    refetchInterval: viewMode === 'investments' ? 5 * 60 * 1000 : false,
   });
 
   // Investment summary query
@@ -1166,6 +1160,7 @@ const Financial = () => {
         </div>}
       </section>}
       <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView} showAll
+        compact={{ label: 'All Finance views', shortcuts: ['transactions', 'review'] }}
         onChange={selectFinanceView} disabled={refundBusy} />
       <div className="grouped-view-actions">
           {viewMode === 'dashboard' && (
@@ -1478,6 +1473,7 @@ const Financial = () => {
       )}
 
       {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}
+      {viewMode === 'review' && <FinancialReview initialDate={financialHistoryDate} />}
       {viewMode === 'payroll' && <PaystubImport reportingDate={reportingDate} focusUpload={requestedPanel === 'upload'} />}
       {viewMode === 'insurance' && <InsurancePolicies />}
 
@@ -1812,12 +1808,10 @@ const Financial = () => {
           )}
 
           {!transactionPanel && <div>
-          <div className="finance-panel">
-            <h2>Transactions</h2>
-            <p className="finance-muted">Income and expenses update your reports and budgets. Transfers move money between accounts without counting as spending. Recorded account balances are separate.</p>
-          </div>
-          {/* Filters */}
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+          <h2>Transactions</h2>
+          <details className="transaction-filters">
+            <summary>Filter transactions{hasTransactionFilters && ' · Active'}</summary>
+            <div className="finance-actions">
             <select
               aria-label="Filter by transaction type"
               value={filterType}
@@ -1872,7 +1866,9 @@ const Financial = () => {
             {(hasTransactionFilters || descriptionInput) && (
               <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Reset filters</button>
             )}
-          </div>
+            </div>
+            <p className="finance-muted">Transfers move money between accounts without counting as spending.</p>
+          </details>
           {filterStorageFailed && <p role="status">This browser tab couldn’t remember your transaction filters.</p>}
           {accountQuery.isError && <ErrorMessage message={`Could not load accounts: ${financeErrorMessage(accountQuery.error)}`}
             onRetry={() => void accountQuery.refetch()} />}
@@ -1996,7 +1992,7 @@ const Financial = () => {
       )}
 
       {/* Budgets View */}
-      {viewMode === 'budgets' && (
+      {budgetWorkspaceVisible && (
         <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView}>
           <h3>Existing budget limits</h3>
           <p>Budgets reset on Mondays, the first of each month, the first of each calendar quarter, or January 1 (UTC). Only USD expenses count; transfers are excluded.</p>
@@ -2444,45 +2440,8 @@ const Financial = () => {
               : priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
           </div>
 
-          {/* Filters */}
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
-            <label htmlFor="investment-type-filter">Show</label>
-            <select id="investment-type-filter" value={filterInvestmentType} onChange={(e) => setFilterInvestmentType(e.target.value as typeof filterInvestmentType)} style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}>
-              <option value="all">All holdings</option>
-              <option value="stock">Stock</option>
-              <option value="bond">Bond</option>
-              <option value="mutual_fund">Mutual Fund</option>
-              <option value="etf">ETF</option>
-              <option value="crypto">Cryptocurrency</option>
-              <option value="real_estate">Real Estate</option>
-              <option value="other">Other</option>
-            </select>
-            {filterInvestmentType !== 'all' && (
-              <button onClick={() => setFilterInvestmentType('all')} className="btn-secondary">
-                Clear Filter
-              </button>
-            )}
-          </div>
-
-          {investmentsLoading ? (
-            <LoadingSpinner message="Loading investments..." size="large" />
-          ) : investmentsError ? (
-            <ErrorMessage
-              message={investmentsError instanceof Error ? investmentsError.message : 'Failed to load investments'}
-              onRetry={() => queryClient.invalidateQueries({ queryKey: ['investments'] })}
-            />
-          ) : investments && investments.length > 0 ? (
-            <InvestmentHoldings investments={investments} onEdit={handleEditInvestment}
-              onDelete={id => { if (confirm('Are you sure you want to delete this holding?')) deleteInvestmentMutation.mutate(id); }} />
-          ) : (
-            <EmptyState
-              icon="📈"
-              title="No investments yet"
-              message="Start tracking your investment portfolio."
-              actionLabel="Add Investment"
-              onAction={handleCreateInvestment}
-            />
-          )}
+          <InvestmentBrowser reportingDate={reportingDate} onAdd={handleCreateInvestment} onEdit={handleEditInvestment}
+            onDelete={id => { if (confirm('Are you sure you want to delete this holding?')) deleteInvestmentMutation.mutate(id); }} />
         </>
       )}
 

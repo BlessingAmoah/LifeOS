@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useUrlView } from '../hooks/useUrlView';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import VerificationModal from '../components/VerificationModal';
 import GroupedViews from '../components/GroupedViews';
 import ErrorMessage from '../components/ErrorMessage';
+import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import AuthDialog from '../components/AuthDialog';
 import FinanceDataExport from '../components/FinanceDataExport';
 import './Profile.css';
 
@@ -60,6 +62,7 @@ const settings = [
   { label: 'Privacy & data', items: [{ id: 'privacy', label: 'Data Export' }] },
 ] as const;
 type ProfileView = typeof settings[number]['items'][number]['id'];
+type ProfileUpdate = UseMutationResult<ProfileData, Error, Partial<ProfileData>>;
 const profileViews = settings.flatMap<{ id: ProfileView }>(group => group.items);
 
 const Profile = () => {
@@ -101,11 +104,10 @@ const Profile = () => {
       if (data.visionFinancial !== undefined) backendData.vision_financial = data.visionFinancial;
       if (data.visionSpiritual !== undefined) backendData.vision_spiritual = data.visionSpiritual;
       if (data.coreValues !== undefined) backendData.core_values = data.coreValues;
-      return api.put('/profiles', backendData);
+      return api.put<ProfileData>('/profiles', backendData).then(response => response.data);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['profile'] });
-      alert('Profile updated successfully!');
+    onSuccess: saved => {
+      queryClient.setQueryData(['profile'], saved);
     },
   });
 
@@ -210,7 +212,7 @@ const Profile = () => {
   };
 
   if (isLoading) return <div className="profile-loading">Loading profile...</div>;
-  if (error) {
+  if (error && !profile) {
     return <ErrorMessage message="Failed to load profile" onRetry={() => { void refetch(); }} />;
   }
 
@@ -271,17 +273,19 @@ const Profile = () => {
         )}
       </div>
 
-      {showEmailChange && (
+      {showEmailChange && emailChangeStep === 'request' && (
         <EmailChangeModal
           onClose={() => {
             setShowEmailChange(false);
             setNewEmail('');
             setEmailChangeStep('request');
+            emailChangeRequestMutation.reset();
           }}
           onSubmit={handleEmailChangeRequest}
           newEmail={newEmail}
           setNewEmail={setNewEmail}
-          step={emailChangeStep}
+          pending={emailChangeRequestMutation.isPending}
+          failed={emailChangeRequestMutation.isError}
         />
       )}
 
@@ -289,8 +293,12 @@ const Profile = () => {
         isOpen={showVerificationModal}
         onClose={() => {
           setShowVerificationModal(false);
+          if (verificationType === 'email') setEmailChangeStep('request');
         }}
         email={verificationType === 'password' ? profile?.email || '' : newEmail}
+        onResendCode={() => verificationType === 'password'
+          ? api.post('/auth/password-reset/request', { email: profile?.email })
+          : api.post('/auth/email-change/request', { newEmail })}
         onSuccess={(token, code) => handleVerificationSuccess(token, code)}
         onSubmitCode={
           verificationType === 'password'
@@ -321,66 +329,47 @@ const AccountSection = ({
   onEmailChange,
 }: {
   profile: ProfileData | undefined;
-  updateMutation: any;
+  updateMutation: ProfileUpdate;
   onEmailChange: () => void;
 }) => {
-  const { register, handleSubmit, reset } = useForm({
-    defaultValues: {
-      fullName: profile?.fullName || profile?.full_name || '',
-      preferredName: profile?.preferredName || profile?.preferred_name || '',
-      location: profile?.location || '',
-      timezone: profile?.timezone || '',
-    },
-  });
-
+  const { register, handleSubmit, reset, formState: { isDirty } } = useForm({ defaultValues: profileFormValues(profile) });
   useEffect(() => {
-    if (profile) {
-      reset({
-        fullName: profile.fullName || profile.full_name || '',
-        preferredName: profile.preferredName || profile.preferred_name || '',
-        location: profile.location || '',
-        timezone: profile.timezone || '',
-      });
-    }
-  }, [profile, reset]);
-
-  const onSubmit = (data: any) => {
-    updateMutation.mutate({
-      fullName: data.fullName,
-      preferredName: data.preferredName,
-      location: data.location,
-      timezone: data.timezone,
-    });
-  };
+    if (!isDirty) reset(profileFormValues(profile));
+  }, [profile, reset, isDirty]);
+  const warning = isDirty ? 'Discard unsaved account changes?' : null;
+  const discard = () => { reset(profileFormValues(profile)); updateMutation.reset(); };
+  useDraftNavigationWarning(warning, discard);
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="profile-form">
+    <form onSubmit={handleSubmit(data => updateMutation.mutate(data, { onSuccess: saved => reset(profileFormValues(saved)) }))}
+      className="profile-form">
+      <fieldset disabled={updateMutation.isPending} className="profile-edit-fields">
       <div className="form-group">
-        <label>Full Name</label>
-        <input type="text" {...register('fullName')} />
+        <label htmlFor="profile-full-name">Full Name</label>
+        <input id="profile-full-name" type="text" {...register('fullName')} />
       </div>
 
       <div className="form-group">
-        <label>Preferred Name</label>
-        <input type="text" {...register('preferredName')} placeholder="Name you prefer to be called" />
+        <label htmlFor="profile-preferred-name">Preferred Name</label>
+        <input id="profile-preferred-name" type="text" {...register('preferredName')} placeholder="Name you prefer to be called" />
       </div>
 
       <div className="form-group">
-        <label>Email</label>
-        <input type="email" value={profile?.email || ''} disabled className="read-only" />
+        <label htmlFor="profile-email">Email</label>
+        <input id="profile-email" type="email" value={profile?.email || ''} disabled className="read-only" />
         <button type="button" className="link-button" onClick={onEmailChange}>
           Change Email
         </button>
       </div>
 
       <div className="form-group">
-        <label>Location</label>
-        <input type="text" {...register('location')} placeholder="City, Country" />
+        <label htmlFor="profile-location">Location</label>
+        <input id="profile-location" type="text" {...register('location')} placeholder="City, Country" />
       </div>
 
       <div className="form-group">
-        <label>Timezone</label>
-        <select {...register('timezone')}>
+        <label htmlFor="profile-timezone">Timezone</label>
+        <select id="profile-timezone" {...register('timezone')}>
           <option value="">Select timezone</option>
           <option value="America/New_York">Eastern Time (ET)</option>
           <option value="America/Chicago">Central Time (CT)</option>
@@ -393,12 +382,31 @@ const AccountSection = ({
         </select>
       </div>
 
-      <button type="submit" className="btn-primary">
-        Save Changes
-      </button>
+      <ProfileSave mutation={updateMutation} dirty={isDirty} discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
+      </fieldset>
     </form>
   );
 };
+
+function profileFormValues(profile?: ProfileData) {
+  return {
+    fullName: profile?.fullName ?? profile?.full_name ?? '',
+    preferredName: profile?.preferredName ?? profile?.preferred_name ?? '',
+    location: profile?.location ?? '',
+    timezone: profile?.timezone ?? '',
+  };
+}
+
+function ProfileSave({ mutation, dirty, discard }: { mutation: ProfileUpdate; dirty: boolean; discard: () => void }) {
+  return <>
+    {mutation.isError && <ErrorMessage message="Could not save your profile. Your changes are still here; try again." />}
+    <div className="profile-edit-actions">
+      <button type="submit" className="btn-primary" disabled={!dirty || mutation.isPending}>Save Changes</button>
+      {dirty && <button type="button" className="btn-secondary" onClick={discard}>Discard edits</button>}
+    </div>
+    <p role="status">{mutation.isPending ? 'Saving profile…' : !dirty && mutation.isSuccess ? 'Profile updated.' : ''}</p>
+  </>;
+}
 
 // Contact Section Component
 const ContactSection = ({
@@ -406,21 +414,20 @@ const ContactSection = ({
   updateMutation,
 }: {
   profile: ProfileData | undefined;
-  updateMutation: any;
+  updateMutation: ProfileUpdate;
 }) => {
-  const [phoneNumbers, setPhoneNumbers] = useState<string[]>(
-    profile?.phoneNumbers || profile?.phone_numbers || []
-  );
-
-  useEffect(() => {
-    if (profile) {
-      setPhoneNumbers(profile.phoneNumbers || profile.phone_numbers || []);
-    }
-  }, [profile]);
+  const savedPhones = profile?.phoneNumbers ?? profile?.phone_numbers ?? [];
+  const [draftPhones, setPhoneNumbers] = useState<string[] | null>(null);
+  const phoneNumbers = draftPhones ?? savedPhones;
+  const enteredPhones = phoneNumbers.map(phone => phone.trim()).filter(Boolean);
+  const dirty = JSON.stringify(enteredPhones) !== JSON.stringify(savedPhones);
+  const warning = dirty ? 'Discard unsaved contact changes?' : null;
+  const discard = () => { setPhoneNumbers(null); updateMutation.reset(); };
+  useDraftNavigationWarning(warning, discard);
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateMutation.mutate({ phoneNumbers });
+    updateMutation.mutate({ phoneNumbers: enteredPhones }, { onSuccess: () => setPhoneNumbers(null) });
   };
 
   const addPhoneNumber = () => {
@@ -439,12 +446,14 @@ const ContactSection = ({
 
   return (
     <form onSubmit={onSubmit} className="profile-form">
+      <fieldset disabled={updateMutation.isPending} className="profile-edit-fields">
       <div className="form-group">
-        <label>Phone Numbers</label>
+        <strong>Phone Numbers</strong>
         {phoneNumbers.map((phone, index) => (
           <div key={index} className="phone-number-row">
             <input
               type="tel"
+              aria-label={`Phone number ${index + 1}`}
               value={phone}
               onChange={(e) => updatePhoneNumber(index, e.target.value)}
               placeholder="+1-234-567-8900"
@@ -463,9 +472,8 @@ const ContactSection = ({
         </button>
       </div>
 
-      <button type="submit" className="btn-primary">
-        Save Changes
-      </button>
+      <ProfileSave mutation={updateMutation} dirty={dirty} discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
+      </fieldset>
     </form>
   );
 };
@@ -537,40 +545,41 @@ const EmailChangeModal = ({
   onSubmit,
   newEmail,
   setNewEmail,
-  step,
+  pending,
+  failed,
 }: {
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
   newEmail: string;
   setNewEmail: (email: string) => void;
-  step: 'request' | 'confirm';
+  pending: boolean;
+  failed: boolean;
 }) => {
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close" onClick={onClose}>×</button>
-        <h2>Change Email</h2>
-        {step === 'request' && (
+    <AuthDialog title="Change Email" onClose={() => {
+      if (!pending && confirmDraftDiscard(newEmail.trim() ? 'Discard the new email address?' : null)) onClose();
+    }}>
           <form onSubmit={onSubmit}>
             <div className="form-group">
-              <label>New Email Address</label>
+              <label htmlFor="profile-new-email">New Email Address</label>
               <input
+                id="profile-new-email"
                 type="email"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
                 required
+                disabled={pending}
               />
             </div>
             <p className="modal-warning">
               After changing your email, you will be logged out on all devices for security.
             </p>
-            <button type="submit" className="btn btn-primary">
-              Send Verification Code
+            {failed && <ErrorMessage message="Could not send the verification code. Check the email address and try again." />}
+            <button type="submit" className="btn-primary" disabled={pending}>
+              {pending ? 'Sending…' : 'Send Verification Code'}
             </button>
           </form>
-        )}
-      </div>
-    </div>
+    </AuthDialog>
   );
 };
 

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import VerificationModal from '../components/VerificationModal';
 import Footer from '../components/Footer';
+import { authEmailRules, authRequestError } from '../utils/authForm';
 import './Auth.css';
 
 interface RegisterForm {
@@ -16,176 +17,98 @@ interface RegisterForm {
 const Register = () => {
   const navigate = useNavigate();
   const { setAuth } = useAuthStore();
-  const { register, handleSubmit, formState: { errors }, watch, getValues } = useForm<RegisterForm>();
+  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<RegisterForm>();
   const [error, setError] = useState('');
-  const [showVerificationModal, setShowVerificationModal] = useState(false);
+  const [showVerification, setShowVerification] = useState(false);
   const [registeredEmail, setRegisteredEmail] = useState('');
-  const password = watch('password');
+  const verificationButton = useRef<HTMLButtonElement>(null);
 
-  const [resendingCode, setResendingCode] = useState(false);
+  const openVerification = (email: string) => {
+    reset();
+    setRegisteredEmail(email);
+    setShowVerification(true);
+  };
 
-  const onSubmit = async (data: RegisterForm) => {
+  const onSubmit = async ({ email, password }: RegisterForm) => {
+    setError('');
     try {
-      setError('');
-      
-      if (data.password !== data.confirmPassword) {
-        setError('Passwords do not match');
-        return;
-      }
-
-      // Set email first so it's available for error handling
-      setRegisteredEmail(data.email);
-
-      await api.post('/auth/register', {
-        email: data.email,
-        password: data.password,
-      });
-
-      // Show verification modal instead of logging in
-      setShowVerificationModal(true);
-    } catch (err: any) {
-      const errorMessage = err.response?.data?.error || 'Registration failed';
-      setError(errorMessage);
-      
-      // If error mentions resend, show verification modal with resend option
-      const lowerError = errorMessage.toLowerCase();
-      if (lowerError.includes('resend') || lowerError.includes('already sent') || lowerError.includes('verification code already')) {
-        // Email is already set above, just open modal
-        setShowVerificationModal(true);
+      await api.post('/auth/register', { email, password });
+      openVerification(email);
+    } catch (error) {
+      const message = authRequestError(error, 'Could not create your account.');
+      if (message.toLowerCase().includes('verification code already sent')) {
+        openVerification(email);
+      } else {
+        setError(message);
       }
     }
   };
 
-  const handleVerificationSuccess = (token?: string) => {
-    if (token) {
-      setAuth({ id: '', email: registeredEmail, is_verified: true }, token);
-      navigate('/dashboard');
-    } else {
-      // Just close modal, user can login
-      setShowVerificationModal(false);
-      navigate('/login');
-    }
-  };
-
-  return (
-    <>
-      <div className="auth-container">
-        <div className="auth-card">
-          <h1><strong>LifeOS</strong></h1>
-          <h2>Create Account</h2>
-          {error && (
-            <div className="error-message">
-              {error}
-              {(() => {
-                const lowerError = error.toLowerCase();
-                return lowerError.includes('resend') || lowerError.includes('already sent') || lowerError.includes('verification code already');
-              })() && (
-                <div style={{ marginTop: '0.5rem' }}>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const email = registeredEmail || getValues('email');
-                      if (email) {
-                        setRegisteredEmail(email);
-                        setResendingCode(true);
-                        try {
-                          await api.post('/auth/resend-verification', { email });
-                          setError('');
-                          alert('Verification code resent! Please check your email.');
-                          setShowVerificationModal(true);
-                        } catch (err: any) {
-                          setError(err.response?.data?.error || 'Failed to resend verification code');
-                        } finally {
-                          setResendingCode(false);
-                        }
-                      }
-                    }}
-                    disabled={resendingCode}
-                    style={{
-                      padding: '0.5rem 1rem',
-                      background: '#667eea',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: resendingCode ? 'not-allowed' : 'pointer',
-                      fontSize: '0.9rem',
-                      marginRight: '0.5rem'
-                    }}
-                  >
-                    {resendingCode ? 'Sending...' : 'Resend Code'}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-          <form onSubmit={handleSubmit(onSubmit)}>
-            <div className="form-group">
-              <label htmlFor="email">Email</label>
-              <input
-                type="email"
-                id="email"
-                {...register('email', { 
-                  required: 'Email is required',
-                  pattern: {
-                    value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-                    message: 'Invalid email address'
-                  }
-                })}
-              />
-              {errors.email && <span className="error-text">{errors.email.message}</span>}
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="password">Password</label>
-              <input
-                type="password"
-                id="password"
-                {...register('password', { 
-                  required: 'Password is required',
-                  minLength: {
-                    value: 8,
-                    message: 'Password must be at least 8 characters'
-                  }
-                })}
-              />
-              {errors.password && <span className="error-text">{errors.password.message}</span>}
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="confirmPassword">Confirm Password</label>
-              <input
-                type="password"
-                id="confirmPassword"
-                {...register('confirmPassword', { 
-                  required: 'Please confirm your password',
-                  validate: value => value === password || 'Passwords do not match'
-                })}
-              />
-              {errors.confirmPassword && <span className="error-text">{errors.confirmPassword.message}</span>}
-            </div>
-
-            <button type="submit" className="auth-button">
-              Sign Up
-            </button>
-          </form>
-
-          <p className="auth-link">
-            Already have an account? <Link to="/login">Sign in</Link>
-          </p>
-        </div>
+  return <div className="auth-page">
+    <main className="auth-container">
+      <div className="auth-card">
+        <Link to="/" className="auth-brand">LifeOS</Link>
+        <h1>Create account</h1>
+        <p className="auth-intro">Start with one task. You can set up the rest later.</p>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        {registeredEmail ? <>
+          <p>Finish verifying <strong className="auth-email">{registeredEmail}</strong> to get started.</p>
+          <button ref={verificationButton} type="button" className="auth-submit"
+            onClick={() => setShowVerification(true)}>Enter verification code</button>
+          <button type="button" className="auth-link-button" onClick={() => setRegisteredEmail('')}>Use a different email</button>
+        </> : <form onSubmit={handleSubmit(onSubmit)} noValidate>
+          <div className="form-group">
+            <label htmlFor="signup-email">Email</label>
+            <input id="signup-email" type="email" autoComplete="email" required
+              aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? 'signup-email-error' : undefined}
+              {...register('email', authEmailRules)} />
+            {errors.email && <span id="signup-email-error" className="auth-field-error">{errors.email.message}</span>}
+          </div>
+          <div className="form-group">
+            <label htmlFor="signup-password">Password</label>
+            <input id="signup-password" type="password" autoComplete="new-password" required
+              aria-invalid={Boolean(errors.password)} aria-describedby="signup-password-help"
+              {...register('password', {
+                required: 'Enter a password.',
+                minLength: { value: 8, message: 'Use at least eight characters.' },
+              })} />
+            <span id="signup-password-help" className={errors.password ? 'auth-field-error' : 'auth-help'}>
+              {errors.password?.message ?? 'Use at least eight characters.'}
+            </span>
+          </div>
+          <div className="form-group">
+            <label htmlFor="signup-confirm">Confirm password</label>
+            <input id="signup-confirm" type="password" autoComplete="new-password" required
+              aria-invalid={Boolean(errors.confirmPassword)}
+              aria-describedby={errors.confirmPassword ? 'signup-confirm-error' : undefined}
+              {...register('confirmPassword', {
+                required: 'Confirm your password.',
+                validate: (value, { password }) => value === password || 'Passwords do not match.',
+              })} />
+            {errors.confirmPassword &&
+              <span id="signup-confirm-error" className="auth-field-error">{errors.confirmPassword.message}</span>}
+          </div>
+          <button type="submit" className="auth-submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Creating account…' : 'Sign Up'}
+          </button>
+        </form>}
+        <p className="auth-link">Already have an account? <Link to="/login">Sign in</Link></p>
       </div>
+      <VerificationModal isOpen={showVerification} onClose={() => {
+        setShowVerification(false);
+        requestAnimationFrame(() => verificationButton.current?.focus());
+      }}
+        email={registeredEmail} onSuccess={token => {
+          if (token) {
+            setAuth({ id: '', email: registeredEmail, is_verified: true }, token);
+            navigate('/dashboard', { replace: true, state: { gettingStarted: true } });
+          } else {
+            navigate('/login', { replace: true, state: { gettingStarted: true } });
+          }
+        }} />
+    </main>
+    <Footer compact />
+  </div>;
+};
 
-      <VerificationModal
-        isOpen={showVerificationModal}
-        onClose={() => setShowVerificationModal(false)}
-        email={registeredEmail}
-        onSuccess={handleVerificationSuccess}
-        title="Verify Your Email"
-        message="We've sent a 6-digit verification code to your email. Please enter it below to complete your registration."
-          />
-          <Footer />
-        </>
-      );
-    };
-    
-    export default Register;
+export default Register;

@@ -1,15 +1,17 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useRef, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import GroupedViews from '../components/GroupedViews';
 import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import ErrorMessage from '../components/ErrorMessage';
 import ImmigrationAppointments, { isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
+import DetailPanel from '../components/DetailPanel';
 import { getImmigrationStatus, statusDate, statusExpirationWindow } from '../utils/immigrationStatus';
-import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
+import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
 import './Immigration.css';
@@ -149,13 +151,16 @@ const Immigration = () => {
   const highlightedDeadline = searchParams.get('deadline');
   const focusHighlighted = useCallback((element: HTMLElement | null) => element?.focus(), []);
   const viewMode = immigrationViews.find(view => view.id === searchParams.get('view'))?.id ?? 'deadlines';
-  const showNextUp = viewMode === 'dashboard' || (viewMode === 'deadlines' && !highlightedDeadline);
+  const showNextUp = viewMode === 'dashboard';
   const appointments = useImmigrationAppointments(showNextUp);
-  const setViewMode = (view: typeof immigrationViews[number]['id']) => {
+  const viewSearch = (view: typeof immigrationViews[number]['id'], record?: { key: string; id: string }) => {
     const next = new URLSearchParams(searchParams);
     next.set('view', view);
-    setSearchParams(next);
+    for (const key of ['deadline', 'appointment', 'status']) next.delete(key);
+    if (record) next.set(record.key, record.id);
+    return `?${next.toString()}`;
   };
+  const setViewMode = (view: typeof immigrationViews[number]['id']) => setSearchParams(viewSearch(view));
   const [showStatusForm, setShowStatusForm] = useState(false);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
@@ -170,8 +175,7 @@ const Immigration = () => {
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
   const uploadFormRef = useRef<HTMLFormElement>(null);
-  const [today, setToday] = useState(getReportingDate);
-  useEffect(() => subscribeToReportingDate(setToday), []);
+  const today = useLocalCalendarDate();
 
   // Queries
   const { data: statusTimeline, isLoading: statusLoading, error: statusError, refetch: refetchStatus } = useQuery<StatusTimeline[]>({
@@ -180,11 +184,12 @@ const Immigration = () => {
     enabled: viewMode === 'status' || viewMode === 'dashboard' || viewMode === 'deadlines',
   });
 
-  const { data: documents, isLoading: documentsLoading } = useQuery<DocumentChecklist[]>({
+  const checklistQuery = useQuery<DocumentChecklist[]>({
     queryKey: ['document-checklist'],
     queryFn: () => api.get('/document-checklist').then(res => res.data),
     enabled: viewMode === 'documents' || viewMode === 'dashboard',
   });
+  const { data: documents, isPending: documentsLoading } = checklistQuery;
 
   const { data: allDeadlines, isLoading: deadlinesLoading, error: deadlinesError, refetch: refetchDeadlines } = useQuery<Deadline[]>({
     queryKey: ['deadlines-reminders'],
@@ -192,23 +197,33 @@ const Immigration = () => {
     enabled: viewMode === 'deadlines' || viewMode === 'dashboard',
   });
 
-  const { data: caseNotes, isLoading: notesLoading } = useQuery<CaseNote[]>({
+  const notesQuery = useQuery<CaseNote[]>({
     queryKey: ['case-notes'],
     queryFn: () => api.get('/case-notes').then(res => res.data),
     enabled: viewMode === 'notes' || viewMode === 'dashboard',
   });
+  const { data: caseNotes, isPending: notesLoading } = notesQuery;
 
-  const { data: uploadedDocs, isLoading: uploadsLoading } = useQuery<UploadedDocument[]>({
+  const uploadsQuery = useQuery<UploadedDocument[]>({
     queryKey: ['uploaded-documents'],
     queryFn: () => api.get('/uploaded-documents').then(res => res.data),
     enabled: viewMode === 'uploads' || viewMode === 'dashboard',
   });
+  const { data: uploadedDocs, isPending: uploadsLoading } = uploadsQuery;
 
-  const { data: milestones, isLoading: milestonesLoading } = useQuery<VisaMilestone[]>({
+  const milestonesQuery = useQuery<VisaMilestone[]>({
     queryKey: ['visa-milestones'],
     queryFn: () => api.get('/visa-milestones').then(res => res.data),
     enabled: viewMode === 'milestones' || viewMode === 'dashboard',
   });
+  const { data: milestones, isPending: milestonesLoading } = milestonesQuery;
+
+  const readError = (query: typeof checklistQuery | typeof notesQuery | typeof uploadsQuery | typeof milestonesQuery, label: string) => {
+    if (!query.isError && !(query.isPending && query.failureCount > 0)) return null;
+    const cached = query.dataUpdatedAt ? ` Last checked ${new Date(query.dataUpdatedAt).toLocaleString()}.` : '';
+    return <ErrorMessage message={`Could not load ${label}.${cached}`}
+      onRetry={() => void query.refetch()} retrying={query.isFetching} />;
+  };
 
   // Forms
   const { register: registerStatus, handleSubmit: handleStatusSubmit, reset: resetStatus, setValue: setStatusValue } = useForm<StatusTimelineForm>({
@@ -619,6 +634,25 @@ const Immigration = () => {
   const nextCriticalDeadline = upcoming.find(deadline => deadline.critical);
   const nextDeadline = upcoming[0];
   const nextAppointment = appointments.data?.find(item => isUpcomingAppointment(item, today));
+  const deadlineLink = (deadline: typeof upcoming[number]) => deadline.source === 'manual'
+    ? viewSearch('deadlines', { key: 'deadline', id: deadline.deadline.id })
+    : viewSearch('status', { key: 'status', id: deadline.status.id });
+  const nextEvents = [
+    ...deadlineGroups.overdue.slice(0, 3).map(deadline => ({
+      id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
+      type: 'Deadline', urgency: deadline.is_critical ? 'Overdue · Critical' : 'Overdue', time: '',
+      to: viewSearch('deadlines', { key: 'deadline', id: deadline.id }),
+    })),
+    ...[nextDeadline, nextCriticalDeadline].flatMap((deadline, index) => deadline && (index === 0 || deadline !== nextDeadline) ? [{
+      id: deadline.id, date: deadline.date, title: deadline.title, type: deadline.source === 'status' ? 'Status expiration' : 'Deadline',
+      urgency: deadline.critical ? 'Critical' : '', time: '', to: deadlineLink(deadline),
+    }] : []),
+    ...(nextAppointment ? [{
+      id: `appointment-${nextAppointment.id}`, date: nextAppointment.appointment_date, title: nextAppointment.title,
+      type: 'Appointment', urgency: '', time: [nextAppointment.appointment_time, nextAppointment.time_zone].filter(Boolean).join(' '),
+      to: viewSearch('appointments', { key: 'appointment', id: nextAppointment.id }),
+    }] : []),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); };
 
   const renderExpiration = ({ id, date, title, status }: typeof expirations[number]) => (
@@ -661,9 +695,7 @@ const Immigration = () => {
     </article>
   );
 
-  const missingDocuments = useMemo(() => {
-    return documents?.filter(d => d.status === 'missing').length || 0;
-  }, [documents]);
+  const missingDocuments = documents?.filter(d => d.status === 'missing').length ?? 0;
 
   const recentNotes = visibleNotes?.slice(0, 3) ?? [];
 
@@ -672,60 +704,40 @@ const Immigration = () => {
       <div className="page-header">
         <h1>🌍 Immigration</h1>
       </div>
-      <nav className="daily-views" aria-label="Immigration views">
-        {immigrationViews.map(view => <button key={view.id} type="button" aria-pressed={view.id === viewMode}
-          onClick={() => setViewMode(view.id)}>{view.label}</button>)}
-      </nav>
+      <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
+        active={viewMode} onChange={setViewMode} showAll
+        compact={{ label: 'All Immigration views', shortcuts: ['deadlines', 'dashboard'] }} />
       <div className="daily-actions">
           {viewMode === 'status' && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
-          {viewMode === 'documents' && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
+          {viewMode === 'documents' && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
           {viewMode === 'deadlines' && <button onClick={startDeadline} className="btn-primary">Add deadline</button>}
-          {viewMode === 'notes' && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
-          {viewMode === 'uploads' && <button onClick={() => { setShowUploadForm(true); setIsEditing(false); resetUpload(); }} className="btn-primary">+ Upload Document</button>}
-          {viewMode === 'milestones' && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
+          {viewMode === 'notes' && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
+          {viewMode === 'uploads' && !uploadsQuery.isError && !uploadsQuery.failureCount && <button onClick={() => { setShowUploadForm(true); setIsEditing(false); resetUpload(); }} className="btn-primary">+ Upload Document</button>}
+          {viewMode === 'milestones' && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
-      {viewMode === 'appointments' && <ImmigrationAppointments today={today} />}
+      {viewMode === 'appointments' && <ImmigrationAppointments today={today} highlightedId={searchParams.get('appointment')} />}
 
       {showNextUp && <section className="immigration-next-up" aria-labelledby="immigration-next-up">
         <h2 id="immigration-next-up">Next up</h2>
-        <div className="immigration-dashboard">
-          <div className="dashboard-section">
-            <h3>Next appointment</h3>
-            {appointments.isError ? <ErrorMessage message="Could not load appointments." onRetry={() => void appointments.refetch()} />
-              : appointments.isPending ? <LoadingSpinner size="small" />
-              : nextAppointment ? <>
-                <strong>{nextAppointment.title}</strong>
-                <p><time dateTime={nextAppointment.appointment_date}>{calendarLabel(nextAppointment.appointment_date)}</time>
-                  {nextAppointment.appointment_time && ` · ${nextAppointment.appointment_time}${nextAppointment.time_zone ? ` ${nextAppointment.time_zone}` : ''}`}</p>
-              </> : <p>No upcoming appointments.</p>}
-            <button type="button" className="btn-secondary" onClick={() => setViewMode('appointments')}>View appointments</button>
-          </div>
-          <div className="dashboard-section">
-            <h3>Next deadline</h3>
-            {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
-            {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
-            {deadlinesLoading || statusLoading ? <LoadingSpinner size="small" /> : nextDeadline ? <>
-              <strong>{nextDeadline.title}</strong>
-              <p><time dateTime={nextDeadline.date}>{calendarLabel(nextDeadline.date)}</time>{nextDeadline.critical && ' · Critical'}</p>
-              {nextCriticalDeadline && nextCriticalDeadline !== nextDeadline &&
-                <p>Next critical: {nextCriticalDeadline.title} · {calendarLabel(nextCriticalDeadline.date)}</p>}
-            </> : !deadlinesError && !statusError && <p>No upcoming deadlines.</p>}
-            {viewMode === 'dashboard' && <button type="button" className="btn-secondary" onClick={() => setViewMode('deadlines')}>View deadlines</button>}
-          </div>
-          <div className="dashboard-section">
-            <h3>Overdue deadlines</h3>
-            {deadlinesError ? <p>Overdue deadlines are unavailable.</p> : deadlinesLoading ? <LoadingSpinner size="small" />
-              : deadlineGroups.overdue.length ? <>
-                <ul className="dashboard-card-list" role="list">
-                  {deadlineGroups.overdue.slice(0, 3).map(deadline => <li key={deadline.id}>
-                    <strong>{deadline.title}</strong>
-                    <time dateTime={deadlineDate(deadline)}>{deadlineLabel(deadline)}</time>
-                  </li>)}
-                </ul>
-                {deadlineGroups.overdue.length > 3 && <p>See Deadlines for the full list.</p>}
-              </> : <p>No overdue deadlines.</p>}
-          </div>
+        {!deadlinesError && !deadlinesLoading && deadlineGroups.overdue.length === 0 &&
+          <p className="immigration-view-hint">No overdue manual deadlines.</p>}
+        {deadlinesError && <ErrorMessage message={`Could not load manual deadlines.${allDeadlines ? ' Showing last loaded deadlines.' : ''}`} onRetry={() => void refetchDeadlines()} />}
+        {statusError && <ErrorMessage message={`Could not check status expirations.${statusTimeline ? ' Showing last loaded expirations.' : ''}`} onRetry={() => void refetchStatus()} />}
+        {appointments.isError && <ErrorMessage message={`Could not load appointments.${appointments.data ? ' Showing last loaded appointments.' : ''}`} onRetry={() => void appointments.refetch()} />}
+        {(deadlinesLoading || statusLoading || appointments.isPending) && <LoadingSpinner size="small" />}
+        {nextEvents.length > 0 && <ol className="dashboard-card-list immigration-event-list" role="list">
+          {nextEvents.map(event => <li key={event.id}>
+            <Link to={event.to}>{event.title}</Link>
+            <p>{event.type} · <time dateTime={event.date}>{calendarLabel(event.date)}</time>
+              {event.time && ` · ${event.time}`}{event.urgency && <> · <strong>{event.urgency}</strong></>}</p>
+          </li>)}
+        </ol>}
+        {!appointments.isPending && !appointments.isError && !nextAppointment && <p>No upcoming appointments.</p>}
+        {!deadlinesLoading && !statusLoading && !deadlinesError && !statusError && !nextDeadline && <p>No upcoming deadlines.</p>}
+        <div className="daily-actions">
+          <Link className="btn-secondary" to={viewSearch('appointments')}>View appointments</Link>
+          <Link className="btn-secondary" to={viewSearch('deadlines')}>{deadlineGroups.overdue.length > 3 ? 'See all overdue deadlines' : 'View deadlines'}</Link>
         </div>
       </section>}
 
@@ -754,45 +766,56 @@ const Immigration = () => {
           {/* Document Checklist */}
           <div className="dashboard-section">
             <h2>Document Checklist</h2>
+            {readError(checklistQuery, 'the document checklist')}
             {documentsLoading ? (
               <LoadingSpinner size="small" />
             ) : documents && documents.length > 0 ? (
-              <div style={{ display: 'grid', gap: '0.5rem' }}>
-                {documents.slice(0, 5).map((doc) => (
-                  <div key={doc.id} style={{ fontSize: '0.875rem', color: '#666', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    {doc.status === 'submitted' ? '✔' : doc.status === 'uploaded' ? '📄' : '☐'} {doc.document_name}
-                  </div>
-                ))}
-                {missingDocuments > 0 && (
-                  <p style={{ fontSize: '0.75rem', color: '#dc2626', marginTop: '0.5rem' }}>
-                    {missingDocuments} missing document{missingDocuments !== 1 ? 's' : ''}
-                  </p>
-                )}
-              </div>
-            ) : (
+              <p><strong>{documents.filter(doc => doc.status === 'submitted').length} of {documents.length} complete</strong>
+                {missingDocuments > 0 && ` · ${missingDocuments} missing`}
+              </p>
+            ) : checklistQuery.isSuccess && (
               <p style={{ color: '#999', fontStyle: 'italic' }}>No documents in checklist yet</p>
             )}
+            <Link to={viewSearch('documents')}>Open checklist</Link>
           </div>
 
-          {/* Recent Case Notes */}
           <div className="dashboard-section">
-            <h2>Recent Case Notes</h2>
-            {notesLoading ? (
-              <LoadingSpinner size="small" />
-            ) : recentNotes.length > 0 ? (
-              <div style={{ display: 'grid', gap: '0.75rem' }}>
-                {recentNotes.map((note) => (
-                  <div key={note.id} style={{ fontSize: '0.875rem', color: '#666' }}>
-                    • {note.title || note.content.substring(0, 50)}...
-                    <span style={{ fontSize: '0.75rem', color: '#999', marginLeft: '0.5rem' }}>
-                      ({new Date(note.note_date).toLocaleDateString()})
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p style={{ color: '#999', fontStyle: 'italic' }}>No case notes yet</p>
-            )}
+            <h2>Case Details</h2>
+            {readError(notesQuery, 'case notes')}
+            {readError(uploadsQuery, 'uploaded documents')}
+            <DetailPanel title="Immigration case details" trigger="View case details">{close => <>
+              <h4>Recent case notes</h4>
+              {readError(notesQuery, 'case notes')}
+              {notesLoading && <LoadingSpinner size="small" />}
+              {recentNotes.length > 0 ? <ul className="dashboard-card-list" role="list">
+                {recentNotes.map(note => <li key={note.id}>
+                  <strong>{note.title || 'Case note'}</strong> · {calendarLabel(statusDate(note.note_date))}
+                  <p className="immigration-note-preview">{note.content}</p>
+                </li>)}
+              </ul> : notesQuery.isSuccess && <p>No case notes yet for this view.</p>}
+              <Link to={viewSearch('notes')} onClick={close}>Open all case notes</Link>
+              <h4>Uploaded documents</h4>
+              {readError(uploadsQuery, 'uploaded documents')}
+              {uploadsLoading && <LoadingSpinner size="small" />}
+              {visibleUploads?.length ? <ul className="dashboard-card-list" role="list">
+                {visibleUploads.slice(0, 5).map(doc => <li key={doc.id}>
+                  {doc.access_url ? <a href={doc.access_url} target="_blank" rel="noopener noreferrer">{doc.file_name} (opens in a new tab)</a> : doc.file_name}
+                  {doc.linked_stage && ` · ${doc.linked_stage}`}
+                </li>)}
+              </ul> : uploadsQuery.isSuccess && <p>No uploaded documents for this view.</p>}
+              <Link to={viewSearch('uploads')} onClick={close}>Open all uploaded documents</Link>
+              <h4>Status history</h4>
+              {statusError && <ErrorMessage message="Could not load status history." onRetry={() => void refetchStatus()} />}
+              {statusLoading && <LoadingSpinner size="small" />}
+              {visibleStatuses?.length ? <ul className="dashboard-card-list" role="list">
+                {visibleStatuses.slice(0, 5).map(status => <li key={status.id}>
+                  <Link to={viewSearch('status', { key: 'status', id: status.id })} onClick={close}>{status.case_type}</Link>
+                  {' · '}{status.current_status} · {calendarLabel(statusDate(status.start_date))}
+                  {status.end_date && ` to ${calendarLabel(statusDate(status.end_date))}`}
+                </li>)}
+              </ul> : !statusLoading && !statusError && <p>No status records for this view.</p>}
+              <Link to={viewSearch('status')} onClick={close}>Open Status Timeline</Link>
+            </>}</DetailPanel>
           </div>
         </div>
       )}
@@ -843,7 +866,9 @@ const Immigration = () => {
           ) : visibleStatuses && visibleStatuses.length > 0 ? (
             <div className="status-timeline-list">
               {visibleStatuses.map((status) => (
-                <div key={status.id} className="status-card">
+                <div key={status.id} className="status-card" tabIndex={status.id === searchParams.get('status') ? -1 : undefined}
+                  ref={status.id === searchParams.get('status') ? focusHighlighted : undefined}
+                  data-highlighted={status.id === searchParams.get('status') || undefined}>
                   <div className="status-header">
                     <div>
                       <h3>{status.case_type}</h3>
@@ -871,6 +896,7 @@ const Immigration = () => {
       {/* Document Checklist View */}
       {viewMode === 'documents' && (
         <>
+          <p className="immigration-view-hint">Check requirements here. <Link to={viewSearch('uploads')}>Open uploaded files</Link> to find the documents you’ve saved.</p>
           <p className="immigration-view-hint">Track what you need and what you’ve submitted. To upload or view files, open <button type="button" className="immigration-text-button" onClick={() => setViewMode('uploads')}>Uploaded Files</button>.</p>
           {showDocumentForm && (
             <form onSubmit={handleDocumentSubmit(onDocumentSubmit)} className="immigration-form">
@@ -910,6 +936,7 @@ const Immigration = () => {
             </form>
           )}
 
+          {readError(checklistQuery, 'the document checklist')}
           {documentsLoading ? (
             <LoadingSpinner message="Loading document checklist..." size="large" />
           ) : documents && documents.length > 0 ? (
@@ -938,7 +965,7 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : checklistQuery.isSuccess && (
             <EmptyState icon="📋" title="No documents in checklist yet" message="Add documents you need for your immigration process." actionLabel="Add Document" onAction={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} />
           )}
         </>
@@ -1050,6 +1077,7 @@ const Immigration = () => {
             </form>
           )}
 
+          {readError(notesQuery, 'case notes')}
           {notesLoading ? (
             <LoadingSpinner message="Loading case notes..." size="large" />
           ) : visibleNotes && visibleNotes.length > 0 ? (
@@ -1078,7 +1106,7 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : notesQuery.isSuccess && (
             <EmptyState icon="📝" title="No case notes yet" message="Record lawyer advice, phone calls, USCIS updates, and personal observations." actionLabel="Add Note" onAction={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} />
           )}
         </>
@@ -1126,6 +1154,7 @@ const Immigration = () => {
             </form>
           )}
 
+          {readError(uploadsQuery, 'uploaded documents')}
           {uploadsLoading ? (
             <LoadingSpinner message="Loading uploaded documents..." size="large" />
           ) : visibleUploads && visibleUploads.length > 0 ? (
@@ -1154,7 +1183,7 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : uploadsQuery.isSuccess && (
             <EmptyState icon="📎" title="No uploaded documents yet" message="Upload passports, I-20, I-94, receipts, and approval notices." actionLabel="Upload Document" onAction={() => { setShowUploadForm(true); resetUpload(); }} />
           )}
         </>
@@ -1209,6 +1238,7 @@ const Immigration = () => {
             </form>
           )}
 
+          {readError(milestonesQuery, 'milestones')}
           {milestonesLoading ? (
             <LoadingSpinner message="Loading milestones..." size="large" />
           ) : visibleMilestones && visibleMilestones.length > 0 ? (
@@ -1241,7 +1271,7 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : milestonesQuery.isSuccess && (
             <EmptyState icon="🎯" title="No milestones yet" message="Track visa/application milestones (filed, received, approved, etc.)." actionLabel="Add Milestone" onAction={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} />
           )}
         </>

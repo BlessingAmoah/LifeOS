@@ -19,7 +19,7 @@ type Summary = PayAmounts & {
   deposits: { suffix: string; amount: string }[];
   ytd?: PayAmounts;
 };
-type SavedPaystub = Summary & { id: string; linked_deposits?: number };
+type SavedPaystub = Summary & { id: string; linked_deposits?: number; matched_accounts?: number };
 type AccountMatch = { account_match_count: number; matched_account: string | null };
 type DepositMatch = AccountMatch & {
   index: number;
@@ -98,13 +98,25 @@ function accountMatchLabel({ matched_account, account_match_count }: AccountMatc
   return 'No active USD checking or savings account with this ending';
 }
 
-function PayDetails({ summary, accounts }: { summary: Summary; accounts?: AccountMatch[] }) {
+function accountMatchHint({ account_match_count }: AccountMatch) {
+  return account_match_count > 1 ? 'Check for duplicate account endings in Finance → Accounts.'
+    : account_match_count === 0 ? 'Add or check the last four digits on your active bank account in Finance → Accounts.'
+    : '';
+}
+
+function MatchingHelp() {
+  return <details>
+    <summary>How matching works</summary>
+    <p>LifeOS uses the last four digits to find one active USD checking or savings account. It only auto-links one
+      recorded income deposit with the exact amount in that account within three days before or after payday.
+      It never adds a transaction or replaces an existing link.</p>
+  </details>;
+}
+
+function PayDetails({ summary }: { summary: Summary }) {
   return <>
-    <PayTotals summary={summary} />
     <h4>Current pay period details</h4>
     <PayAmountDetails amounts={summary} />
-    {summary.deposits.length > 0 && <PayLineCards lines={summary.deposits.map(({ suffix, amount }, index) =>
-      ({ label: `Account ending ${suffix}`, caption: accounts?.[index] ? accountMatchLabel(accounts[index]) : 'Direct deposit', amount }))} />}
     {summary.ytd && <>
       <h4>Year-to-date details</h4>
       <PayAmountDetails amounts={summary.ytd} />
@@ -128,7 +140,6 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
   const busy = save.isPending || autoMatch.isPending;
   return <section aria-label="Match bank deposits">
     <h4>Match bank deposits</h4>
-    <p>LifeOS uses the last four digits saved under Finance → Accounts. It only auto-links a unique matching deposit already recorded in that account, within three days of payday.</p>
     {matches.isPending && <p role="status">Finding matching deposits…</p>}
     {matches.error && <ErrorMessage message={financeErrorMessage(matches.error)} onRetry={() => void matches.refetch()} />}
     {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
@@ -142,8 +153,11 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
       const deposit = item.deposits[index];
       if (!deposit) return null;
       return <div key={index}>
-        <p>{accountMatchLabel(account)}{account.matched_account && !linked_id && !candidates.length
-          ? ' · Waiting for a recorded deposit' : ''}</p>
+        <p>{accountMatchLabel(account)} · <strong>{linked_id ? 'Transaction linked' : 'Transaction not linked'}</strong></p>
+        {accountMatchHint(account) && <p className="finance-muted">{accountMatchHint(account)}</p>}
+        {!linked_id && candidates.length > 1 && <p className="finance-muted">Compare the candidates below before linking a transaction.</p>}
+        {!linked_id && account.matched_account && !candidates.length &&
+          <p>Import or record the bank deposit, then check for new matches.</p>}
         <label>{usd(deposit.amount)} to account ending {deposit.suffix}{' '}
           <select value={linked_id ?? ''} disabled={busy || !candidates.length}
             onChange={event => save.mutate({ index, id: event.target.value || null })}>
@@ -156,20 +170,24 @@ function DepositMatches({ item }: { item: SavedPaystub }) {
         </label>
       </div>;
     })}
+    <MatchingHelp />
   </section>;
 }
 
 function SavedPaystubDetails({ item }: { item: SavedPaystub }) {
   const total = item.deposits.length;
   const linked = item.linked_deposits;
-  const matchStatus = total === 0 ? 'No deposits to match' : linked === undefined ? 'Match status unavailable'
-    : linked === 0 ? 'Not matched' : linked < total ? `Partially matched (${linked} of ${total})` : 'Matched';
-  return <FinanceRecordCard title={`Paystub: ${item.pay_date}`}
-    summary={<><span>Reported net pay: {usd(item.net)}</span><span className="finance-badge">{matchStatus}</span>
-      <span className="finance-muted">View paystub details</span></>}>
+  const linkStatus = total === 0 ? 'No direct deposits' : linked === undefined ? 'Transaction links unavailable'
+    : `Transactions linked: ${linked} of ${total}`;
+  return <FinanceRecordCard title={`Paystub: ${item.pay_date}`} panel
+    summary={<><span>Reported net pay: {usd(item.net)}</span>
+      {total > 0 && item.matched_accounts !== undefined && <span>Bank accounts matched: {item.matched_accounts} of {total} deposits</span>}
+      <span className="finance-badge">{linkStatus}</span>
+      <span className="finance-muted">{linked !== undefined && linked < total ? 'Review deposit matches' : 'View paystub details'}</span></>}>
     {() => <>
-      <PayDetails summary={item} />
       {item.deposits.length > 0 && <DepositMatches item={item} />}
+      <PayTotals summary={item} />
+      <details><summary>Pay breakdown</summary><PayDetails summary={item} /></details>
     </>}
   </FinanceRecordCard>;
 }
@@ -228,25 +246,6 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       {onBack && <button type="button" className="btn-secondary" disabled={busy} onClick={onBack}>Back to statement import</button>}
       {onClose && <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close import</button>}
     </div>
-    {reportingDate && <>
-      <div className="finance-actions">
-        <label htmlFor="payroll-year">Pay year</label>
-        <select id="payroll-year" value={year} onChange={event => chooseYear(event.target.value)}>
-          {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
-        </select>
-        <button className="btn-secondary" type="button" disabled={!history.data?.length} onClick={() => {
-          if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
-        }}>Download payroll CSV</button>
-      </div>
-      {years.isError && <ErrorMessage message="Could not load other payroll years." onRetry={() => void years.refetch()} />}
-      {history.isFetching && <p role="status">Loading {year} paystubs…</p>}
-      {latest && <section aria-label={`Latest paystub for ${year}`}>
-        <PayTotals summary={latest} />
-        <p className="finance-muted">Figures are from the latest saved paystub for {year}. Year-to-date amounts are reported by payroll, not added across paystubs or employers. In the CSV, YTD rows are cumulative snapshots; do not sum them across pay dates.</p>
-      </section>}
-    </>}
-    <p>Preview a supported USD PDF paystub. Current and year-to-date amounts and current-period masked deposit endings are saved, not the PDF.</p>
-    <p>Saving links any unambiguous deposits already recorded in your matched bank accounts. It does not create transactions or deduct taxes again.</p>
     <form className="financial-form" onSubmit={submit}>
       <label htmlFor="paystub-pdf">Paystub PDF</label>
       <input id="paystub-pdf" ref={focusUpload ? focusFile : undefined} type="file" accept=".pdf,application/pdf" disabled={busy} required onChange={event => {
@@ -254,10 +253,24 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       }} />
       <button type="submit" className="btn-primary" disabled={busy || !file}>{preview.isPending ? 'Reading…' : 'Preview paystub'}</button>
     </form>
+    <p className="finance-muted">USD paystub PDFs only. The PDF is not saved and no transactions are created.</p>
+    <details>
+      <summary>What is saved?</summary>
+      <p>Current and year-to-date amounts and masked deposit endings. Saving links any unambiguous deposits already recorded in your matched accounts. Taxes are not deducted again.</p>
+    </details>
     {preview.error && <ErrorMessage message={financeErrorMessage(preview.error)} />}
     {preview.data && <section aria-label="Paystub preview">
       <h3>Pay date: {preview.data.pay_date}</h3>
-      <PayDetails summary={preview.data} accounts={preview.data.deposit_accounts} />
+      <p>Reported net pay: <strong>{usd(preview.data.net)}</strong></p>
+      {preview.data.deposits.length > 0 && <>
+        <PayLineCards lines={preview.data.deposits.map(({ suffix, amount }, index) => {
+          const account = preview.data?.deposit_accounts[index];
+          return { label: `Account ending ${suffix}`, amount,
+            caption: account ? [accountMatchLabel(account), 'Transaction links checked on save', accountMatchHint(account)].filter(Boolean).join(' · ')
+              : 'Bank account check unavailable' };
+        })} />
+        <MatchingHelp />
+      </>}
       <button type="button" className="btn-primary" disabled={busy || save.isSuccess} onClick={() => { if (file) save.mutate(file); }}>
         {save.isPending ? 'Saving…' : 'Save paystub details'}
       </button>
@@ -266,8 +279,33 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
         : save.data.deposits.length > 0 ? 'No deposits were automatically linked. Open the saved paystub to review matches. ' : ''}
         No transactions were added.</p>}
       {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
+      <details><summary>Pay breakdown</summary><PayTotals summary={preview.data} /><PayDetails summary={preview.data} /></details>
     </section>}
     <h3>Saved paystubs</h3>
+    {reportingDate && <>
+      <div className="finance-actions">
+        <label htmlFor="payroll-year">Pay year</label>
+        <select id="payroll-year" value={year} aria-describedby={historyYear ? 'payroll-year-scope' : undefined}
+          onChange={event => chooseYear(event.target.value)}>
+          {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
+        </select>
+        <button className="btn-secondary" type="button" disabled={!history.data?.length} onClick={() => {
+          if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
+        }}>Download payroll CSV</button>
+      </div>
+      {historyYear && <p className="finance-muted" id="payroll-year-scope">
+        {historyYear.year === null ? 'Payroll defaults to the current year when History year is All years. ' : ''}
+        Changing Pay year also sets History year.
+      </p>}
+      {years.isError && <ErrorMessage message="Could not load other payroll years." onRetry={() => void years.refetch()} />}
+      {history.isFetching && <p role="status">Loading {year} paystubs…</p>}
+      {latest && <section aria-label={`Latest paystub for ${year}`}>
+        <PayTotals summary={latest} />
+        <details><summary>About year-to-date totals</summary>
+          <p>Figures are from the latest saved paystub for {year}. Year-to-date amounts are reported by payroll, not added across paystubs or employers. CSV YTD rows are cumulative snapshots; do not sum them across pay dates.</p>
+        </details>
+      </section>}
+    </>}
     {history.isLoading && <p role="status">Loading paystubs…</p>}
     {history.error && <ErrorMessage message={financeErrorMessage(history.error)} onRetry={() => void history.refetch()} />}
     {history.isSuccess && (!history.data.length ? <p>{year ? `No saved paystubs for ${year}. Choose another year or upload a paystub.` : 'No saved paystubs.'}</p> :

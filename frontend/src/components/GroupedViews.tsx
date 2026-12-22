@@ -6,37 +6,60 @@ type ViewGroup<View extends string> = {
   items: readonly [{ id: View; label: string }, ...{ id: View; label: string }[]];
 };
 
-export default function GroupedViews<View extends string>({ label, groups, active, onChange, disabled, showAll = false }: {
+export default function GroupedViews<View extends string>({ label, groups, active, onChange, disabled, showAll = false, compact }: {
   label: string;
   groups: readonly [ViewGroup<View>, ...ViewGroup<View>[]];
   active: View;
   onChange: (view: View) => void;
   disabled?: boolean;
   showAll?: boolean;
+  compact?: { label: string; shortcuts?: readonly View[]; always?: boolean };
 }) {
   const selected = groups.find(group => group.items.some(item => item.id === active)) ?? groups[0];
   const lastView = useRef(new Map<string, View>());
-  const renderItems = (group: ViewGroup<View>) => group.items.map(item => (
-    <button key={item.id} type="button" aria-pressed={item.id === active}
-      disabled={disabled} onClick={() => { if (item.id !== active) onChange(item.id); }}>
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const toggle = useRef<HTMLElement>(null);
+  const renderItem = (item: { id: View; label: string }, inDisclosure = false) => (
+    <button key={item.id} type="button" aria-pressed={item.id === active} disabled={disabled}
+      onClick={() => {
+        if (inDisclosure && disclosure.current) {
+          disclosure.current.open = false;
+          toggle.current?.focus();
+        }
+        if (item.id !== active) onChange(item.id);
+      }}>
       {item.label}
     </button>
+  );
+  const renderGroups = (inDisclosure = false) => groups.map(group => (
+    <div className="grouped-views-category" key={group.label} role="group" aria-label={group.label}>
+      <span className="grouped-views-category-label" aria-hidden="true">{group.label}</span>
+      <div className="grouped-views-secondary">{group.items.map(item => renderItem(item, inDisclosure))}</div>
+    </div>
   ));
-  if (showAll) {
-    return (
-      <nav className="grouped-views grouped-views-all" aria-label={label}>
-        {groups.map(group => (
-          <div className="grouped-views-category" key={group.label} role="group" aria-label={group.label}>
-            <span className="grouped-views-category-label" aria-hidden="true">{group.label}</span>
-            <div className="grouped-views-secondary">{renderItems(group)}</div>
-          </div>
-        ))}
-      </nav>
-    );
-  }
-
-  return (
-    <nav className="grouped-views" aria-label={label}>
+  const items = groups.flatMap(group => [...group.items]);
+  return <nav className="grouped-views" aria-label={label}>
+    {compact && <div className={`grouped-views-compact${compact.always ? ' is-always' : ''}`}>
+      <div className="grouped-views-shortcuts">
+        <strong>{items.find(item => item.id === active)?.label}</strong>
+        {compact.shortcuts?.filter(id => id !== active).map(id => {
+          const item = items.find(option => option.id === id);
+          return item && renderItem(item);
+        })}
+      </div>
+      <details ref={disclosure} onKeyDown={event => {
+        if (event.key === 'Escape' && event.currentTarget.open) {
+          event.currentTarget.open = false;
+          toggle.current?.focus();
+        }
+      }}>
+        <summary ref={toggle}>{compact.label}</summary>
+        <div className="grouped-views-all">{renderGroups(true)}</div>
+      </details>
+    </div>}
+    {!compact?.always && (showAll
+      ? <div className={`grouped-views-all${compact ? ' grouped-views-wide' : ''}`}>{renderGroups()}</div>
+      : <div className={compact ? 'grouped-views-wide' : undefined}>
       <div className="grouped-views-primary" role="group" aria-label="View groups">
         {groups.map(group => <button key={group.label} type="button" aria-pressed={group === selected}
           disabled={disabled} onClick={() => {
@@ -48,8 +71,8 @@ export default function GroupedViews<View extends string>({ label, groups, activ
         </button>)}
       </div>
       <div className="grouped-views-secondary" role="group" aria-label={`${selected.label} views`}>
-        {renderItems(selected)}
+        {selected.items.map(item => renderItem(item))}
       </div>
-    </nav>
-  );
+    </div>)}
+  </nav>;
 }

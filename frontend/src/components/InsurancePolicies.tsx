@@ -134,8 +134,12 @@ export default function InsurancePolicies() {
               {form.policy_type === 'life' && <>
                 <div className="form-group">
                   <label htmlFor="policy-cash-value">Cash value (optional)</label>
-                  <input id="policy-cash-value" type="number" min="0" step="0.01" required={form.cash_value_as_of !== ''} value={form.cash_value} onChange={event => setForm({ ...form, cash_value: event.target.value })} />
-                  <p>Use the cash value shown on your policy statement, not the cash surrender value or death benefit. Leave blank if you already count it in an account balance.</p>
+                  <input id="policy-cash-value" aria-describedby="policy-cash-value-warning" type="number" min="0" step="0.01" required={form.cash_value_as_of !== ''} value={form.cash_value} onChange={event => setForm({ ...form, cash_value: event.target.value })} />
+                  <p id="policy-cash-value-warning">Leave blank if already counted in Accounts.</p>
+                  <details>
+                    <summary>Which value?</summary>
+                    <p>Example: If your statement shows a cash value of 10,000, a surrender value of 8,000 and a death benefit of 100,000, enter 10,000 in the policy currency. Surrender value is what you would receive if you canceled, and the death benefit is what the policy pays to beneficiaries.</p>
+                  </details>
                 </div>
                 <div className="form-group">
                   <label htmlFor="policy-cash-date">Cash value as of</label>

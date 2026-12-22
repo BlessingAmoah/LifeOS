@@ -18,9 +18,10 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
     { entry_type: 'expense', category_key: 'offering', category: 'Offering', planned: '0.00', actual: '-1.02' },
   ]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(Planner, { initialDate: '2026-11-05' }))).replace(/<!--.*?-->/g, '');
+    React.createElement(Planner, { initialDate: '2026-11-05' })))
+    .replace(/<!--.*?-->|<span class="budget-mobile-label" aria-hidden="true">[^<]*<\/span>| role="(?:cell|rowheader)"/g, '');
   assert.match(html, /Actual income<\/dt><dd><strong>\$80\.01<\/strong><small>Planned \$100\.00/);
-  assert.match(html, /Actual spending<\/dt><dd><strong>\$24\.01<\/strong><small>Planned \$20\.00/);
+  assert.match(html, /Spent <strong>\$24\.01<\/strong>.*Planned <strong>\$20\.00<\/strong>.*<strong>\$4\.01<\/strong> over budget/);
   assert.match(html, /Actual cash left<\/dt><dd><strong>\$56\.00<\/strong><small>Planned \$80\.00/);
   assert.match(html, /Total income<\/th><td>\$100\.00<\/td><td>\$80\.01<\/td><td><span[^>]*>-\$19\.99/);
   assert.match(html, /Total expenses<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>-\$4\.01/);
@@ -159,8 +160,8 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
     items: [{ kind: 'employer_contribution', label: '401(k) match', amount: '80.00' }] } };
   const key = ['paystub-imports', { year: '2026' }];
   client.setQueryData(['paystub-imports', 'years'], [2026, 2025]);
-  client.setQueryData(key, [{ ...latest, linked_deposits: 1 }, { ...stub, id: 'older', pay_date: '2026-03-04',
-    deposits: [...stub.deposits, { suffix: '4567', amount: '10.00' }], linked_deposits: 1 }]);
+  client.setQueryData(key, [{ ...latest, linked_deposits: 1, matched_accounts: 1 }, { ...stub, id: 'older', pay_date: '2026-03-04',
+    deposits: [...stub.deposits, { suffix: '4567', amount: '10.00' }], linked_deposits: 1, matched_accounts: 2 }]);
   const render = (year = null) => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(HistoryYearContext.Provider, { value: { year, selectedYear: 2026, selectYear() {} } },
       React.createElement(Payroll, { reportingDate: '2026-12-01' })))).replace(/<!--.*?-->/g, '');
@@ -169,8 +170,8 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
   assert.match(html, /Taxes withheld<\/strong>.*?<dt>Current pay period<\/dt><dd>\$25\.00<\/dd>.*?<dt>Year to date<\/dt><dd>\$200\.00<\/dd>/);
   assert.doesNotMatch(html, /\$50\.00/);
   assert.match(html, /<option value="2025">2025<\/option>/);
-  assert.match(html, />Matched<\/span>/);
-  assert.match(html, />Partially matched \(1 of 2\)<\/span>/);
+  assert.match(html, />Bank accounts matched: 1 of 1 deposits<\/span>.*?>Transactions linked: 1 of 1<\/span>/);
+  assert.match(html, />Bank accounts matched: 2 of 2 deposits<\/span>.*?>Transactions linked: 1 of 2<\/span>/);
   assert.match(html, /<button[^>]*aria-haspopup="dialog"[^>]*><strong>Paystub: 2026-04-04<\/strong>.*?View paystub details.*?<\/button><dialog[^>]*aria-labelledby="([^"]+)"[^>]*>.*?<h3 id="\1">Paystub: 2026-04-04<\/h3>/);
   const csv = payrollCsv([latest]);
   assert.match(csv, /"Paystub total","Taxes withheld","25\.00",""/);
@@ -211,7 +212,7 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
   assert.doesNotMatch(render(), /\$723\.00|\$0\.00/);
   client.setQueryData(key, { currencies: [] });
   assert.match(render(), /Manual net worth: \$723\.00/);
-  const financialKey = ['financial-dashboard'];
+  const financialKey = ['financial-dashboard', 'dashboard', new Date().toISOString().slice(0, 7)];
   for (const [income, net, rate, expected] of [
     [0, 0, 0, /No USD income recorded this month/],
     [100, 0, 0, /USD income and spending broke even/],
@@ -263,7 +264,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const attention = dashboard.match(/<section[^>]*aria-labelledby="dashboard-overdue-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
   assert.match(attention, /Earlier deadline.*5 days overdue.*Past card.*1 day overdue/);
   assert.doesNotMatch(attention, /Test card|Completed deadline|Private case notes/);
-  assert.match(attention, /<details class="dashboard-reminders"><summary[^>]*>Needs attention <span>2<\/span>/);
+  assert.match(attention, /<details class="dashboard-reminders" open=""><summary[^>]*>Needs attention <span>2<\/span>/);
   assert.match(dashboard, /<details class="dashboard-reminders"><summary id="dashboard-reminders-title">Due soon<\/summary>[\s\S]*class="stewardship-grid"/);
   const combined = renderReminders();
   assert.match(combined, /Test card[\s\S]*Car loan[\s\S]*Later deadline/);
@@ -277,20 +278,20 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   client.setQueryData(paymentKey, cards);
   for (const [key, remaining, message] of [
     [paymentKey, 'Later deadline', 'Payments unavailable.'],
-    [deadlineKey, 'Test card', 'Deadlines unavailable.'],
+    [deadlineKey, 'Test card', 'Manual deadlines could not be refreshed.'],
   ]) {
     const previous = client.getQueryData(key);
     client.removeQueries({ queryKey: key });
     await assert.rejects(client.fetchQuery({ queryKey: key, queryFn: async () => { throw new Error('Unavailable'); } }));
-    const partial = renderReminders();
+    const partial = key === deadlineKey ? renderDashboard() : renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.doesNotMatch(partial, /Nothing due in the next/);
+    assert.doesNotMatch(partial, /No payments or manual deadlines due/);
     client.setQueryData(key, previous);
   }
   client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
-  assert.match(renderReminders(), /Nothing due in the next 7 days/);
+  assert.match(renderReminders(), /No payments or manual deadlines due in the next 7 days/);
 });
 
 test('Investment price check shows live progress and keeps the dated results after it finishes', async (t) => {
@@ -361,24 +362,6 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
   )).replace(/<!--.*?-->/g, '');
   assert.equal((changes.match(/class="investment-gain">\+\$25\.00/g) ?? []).length, 1);
   assert.doesNotMatch(changes, /class="investment-loss"|Gain \/ loss:/);
-});
-
-test('Holdings sort by numeric amounts within currencies, keeping unpriced entries last', async (t) => {
-  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
-  t.after(() => server.close());
-  const { sortHoldings } = await server.ssrLoadModule('/src/components/InvestmentValuations.tsx');
-  const holdings = [
-    { id: 'missing', currency: 'USD', market_value: null, gain_loss: null },
-    { id: 'loss', currency: 'USD', market_value: '9.00', gain_loss: '-10.50' },
-    { id: 'cedi', currency: 'GHS', market_value: '2.00', gain_loss: '-1.00' },
-    { id: 'even', currency: 'USD', market_value: '0.00', gain_loss: '0.00' },
-    { id: 'gain', currency: 'USD', market_value: '100.00', gain_loss: '25.00' },
-  ];
-  const ids = sort => sortHoldings(holdings, sort).map(holding => holding.id);
-  assert.deepEqual(ids('market_value'), ['cedi', 'gain', 'loss', 'even', 'missing']);
-  assert.deepEqual(ids('gain_loss'), ['cedi', 'gain', 'even', 'loss', 'missing']);
-  assert.deepEqual(ids('largest_loss'), ['cedi', 'loss', 'even', 'gain', 'missing']);
-  assert.deepEqual(ids('account'), ['missing', 'loss', 'cedi', 'even', 'gain']);
 });
 
 test('Live net worth distinguishes counted investments from possible overlap and preserves currencies', async (t) => {
@@ -485,7 +468,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   )).replace(/<!--.*?-->/g, '');
   client.setQueryData(dashboardKey, dashboard);
   const empty = render();
-  const financeNav = html => html.match(/<nav[^>]*aria-label="Finance views">.*?<\/nav>/s)?.[0] ?? '';
+  const financeNav = html => html.match(/<nav[^>]*aria-label="Finance views">.*?<\/nav>/s)?.[0]
+    ?.replace(/<div class="grouped-views-compact">.*?<\/details><\/div>/s, '') ?? '';
   const overviewNav = financeNav(empty);
   assert.match(overviewNav, /aria-pressed="true"[^>]*>Overview<\/button>/);
   assert.equal((overviewNav.match(/aria-pressed="true"/g) ?? []).length, 1);

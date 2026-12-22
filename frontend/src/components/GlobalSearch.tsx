@@ -35,7 +35,7 @@ const modules = [
   { id: 'career', label: 'Career', icon: '💼' },
 ];
 
-const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
+const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDocumentSelect?: (id: string) => void }) => {
   const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -47,11 +47,11 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
   const [selectedModules, setSelectedModules] = useState<string[]>([]);
 
   const { data: searchResults, isLoading, isError, refetch } = useQuery<{ query: string; total_results: number; results: SearchResults }>({
-    queryKey: ['global-search', searchQuery, selectedModules],
+    queryKey: ['global-search', searchQuery, onDocumentSelect ? ['documents'] : selectedModules],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams();
       params.append('q', searchQuery);
-      params.append('modules', (selectedModules.length ? selectedModules : modules.map(module => module.id)).join(','));
+      params.append('modules', onDocumentSelect ? 'documents' : (selectedModules.length ? selectedModules : modules.map(module => module.id)).join(','));
       return api.get(`/search?${params.toString()}`, { signal }).then(res => res.data);
     },
     enabled: searchQuery.trim().length >= 2,
@@ -100,6 +100,10 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
   };
 
   const handleResultClick = (module: string, result: SearchResult) => {
+    if (module === 'documents' && onDocumentSelect) {
+      onDocumentSelect(result.id);
+      return;
+    }
     const routeMap: { [key: string]: string } = {
       tasks: '/dashboard/tasks',
       habits: '/dashboard/habits',
@@ -133,7 +137,7 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="global-search-content">
         <div className="global-search-header">
-          <h2 id="global-search-title">🔍 Global Search</h2>
+          <h2 id="global-search-title">{onDocumentSelect ? 'Search all folders' : 'Global Search'}</h2>
           <button type="button" onClick={onClose} className="close-button" aria-label="Close search">×</button>
         </div>
 
@@ -141,15 +145,16 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
           <input
             type="text"
             className="global-search-input"
-            aria-label="Search LifeOS"
-            placeholder="Search tasks, documents, and more..."
+            aria-label={onDocumentSelect ? 'Search all documents' : 'Search LifeOS'}
+            placeholder={onDocumentSelect ? 'Document name or text' : 'Search tasks, documents, and more...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoFocus
           />
         </div>
 
-        <div className="global-search-filters">
+        {onDocumentSelect ? <p className="global-search-input-container">Search document names and saved text across all folders and years.</p>
+        : <div className="global-search-filters">
           <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#666' }}>Filter by module:</p>
           <div className="module-filters">
             {modules.map(module => (
@@ -164,7 +169,7 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
 
         {searchQuery.trim().length >= 2 && (
           <div className="global-search-results">
@@ -173,7 +178,7 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
             ) : isError ? <ErrorMessage message="Search failed. Please try again." onRetry={() => void refetch()} />
             : searchResults && searchResults.total_results > 0 ? (
               <>
-                <p className="results-count">
+                <p className="results-count" role="status">
                   Found {searchResults.total_results} result{searchResults.total_results !== 1 ? 's' : ''}
                 </p>
                 <div className="search-results-list">

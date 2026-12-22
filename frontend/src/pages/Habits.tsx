@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -93,7 +93,7 @@ const Habits = () => {
     <li key={habit.id} className="daily-row">
       <div>
         <strong>{habit.name}</strong>
-        <small>{status ? HABIT_STATUS_OPTIONS.find(option => option.value === status)?.label : habit.frequency}</small>
+        <small>{status ? HABIT_STATUS_OPTIONS.find(option => option.value === status)?.label : `Not logged · ${habit.frequency}`}</small>
       </div>
       {status !== 'completed' && <button type="button" className="btn-secondary"
         aria-label={`Mark ${habit.name} done`} disabled={logMutation.isPending}
@@ -281,6 +281,7 @@ const Habits = () => {
               <HabitCard
                 key={habit.id}
                 habit={habit}
+                year={year}
                 selected={resultId === habit.id}
                 onLog={(status: string) => logMutation.mutate({ habitId: habit.id, status, completedOn: today })}
                 onDelete={() => {
@@ -324,13 +325,21 @@ const Habits = () => {
 // Calendar View Component
 const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogHabit }: {
   year: number | null;
-  habits: any[];
+  habits: Habit[];
   selectedHabit: string | null;
   onSelectHabit: (id: string | null) => void;
   onLogHabit: (id: string, status: string, completedOn?: string) => void;
 }) => {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedHabitForLog, setSelectedHabitForLog] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const selected = !!(selectedDate && selectedHabitForLog);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!selected || !element) return;
+    element.showModal();
+    return () => { if (element.open) element.close(); };
+  }, [selected]);
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date();
     return year === null || year === now.getFullYear() ? now : new Date(year, 0, 1);
@@ -362,22 +371,22 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     const dateStr = `${year}-${month}-${day}`;
-    const log = habit.calendarDataWithStatus.find((l: any) => l.date === dateStr);
+    const log = habit.calendarDataWithStatus.find(item => item.date === dateStr);
     return log ? log.status : null;
   };
 
   const getStatusColor = (status: string | null) => {
     switch (status) {
       case 'completed':
-        return { bg: '#10b981', color: 'white' };
+        return { bg: '#dcfce7', color: '#166534', code: 'Yes' };
       case 'not_completed':
-        return { bg: '#ef4444', color: 'white' };
+        return { bg: '#fee2e2', color: '#991b1b', code: 'No' };
       case 'partial':
-        return { bg: '#f59e0b', color: 'white' };
+        return { bg: '#fef3c7', color: '#78350f', code: 'Part' };
       case 'not_today':
-        return { bg: '#9ca3af', color: 'white' };
+        return { bg: '#e5e7eb', color: '#374151', code: 'Skip' };
       default:
-        return { bg: '#e5e7eb', color: '#666' };
+        return { bg: '#f8fafc', color: '#475569', code: '—' };
     }
   };
 
@@ -413,8 +422,9 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
       </div>
 
       <div style={{ marginBottom: '1.5rem' }}>
-        <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>Select Habit:</label>
+        <label htmlFor="calendar-habit" style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>Select Habit:</label>
         <select
+          id="calendar-habit"
           value={selectedHabit || ''}
           onChange={(e) => onSelectHabit(e.target.value || null)}
           style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid #ddd', width: '100%', maxWidth: '300px' }}
@@ -426,7 +436,8 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
         </select>
       </div>
 
-      <div className="calendar-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.5rem' }}>
+      <div className="habit-calendar-scroll" role="region" aria-label="Habit calendar dates" tabIndex={0}>
+      <div className="calendar-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '0.5rem' }}>
         {dayNames.map(day => (
           <div key={day} style={{ textAlign: 'center', fontWeight: 600, padding: '0.5rem', color: '#666' }}>
             {day}
@@ -459,19 +470,17 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
                 {displayHabits.map(habit => {
                   const status = getCompletionStatus(habit.id, date);
                   const colors = getStatusColor(status);
+                  const label = `${habit.name}, ${format(date, 'MMMM d, yyyy')}: ${HABIT_STATUS_OPTIONS.find(option => option.value === status)?.label ?? 'Not logged'}`;
                   return (
-                    <div
+                    <button
                       key={habit.id}
+                      type="button"
+                      className="habit-calendar-entry"
+                      aria-label={label}
+                      aria-haspopup="dialog"
                       style={{
-                        fontSize: '0.75rem',
-                        padding: '0.125rem 0.25rem',
-                        borderRadius: '3px',
                         background: colors.bg,
                         color: colors.color,
-                        cursor: 'pointer',
-                        textOverflow: 'ellipsis',
-                        overflow: 'hidden',
-                        whiteSpace: 'nowrap',
                       }}
                       onClick={() => {
                         // Format date as YYYY-MM-DD in local timezone
@@ -481,10 +490,10 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
                         setSelectedDate(`${year}-${month}-${day}`);
                         setSelectedHabitForLog(habit.id);
                       }}
-                      title={status ? `${habit.name} - ${HABIT_STATUS_OPTIONS.find(o => o.value === status)?.label || status}` : `${habit.name} - Click to log`}
+                      title={label}
                     >
-                      {habit.name.substring(0, 8)}
-                    </div>
+                      <span>{habit.name}</span> <strong>{colors.code}</strong>
+                    </button>
                   );
                 })}
               </div>
@@ -492,14 +501,15 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
           );
         })}
       </div>
+      </div>
 
       {/* Status Selection Modal */}
       {selectedDate && selectedHabitForLog && (
-        <div className="status-modal-overlay" onClick={() => { setSelectedDate(null); setSelectedHabitForLog(null); }}>
-          <div className="status-modal" onClick={(e) => e.stopPropagation()}>
+        <dialog ref={dialog} className="status-modal" aria-labelledby="habit-status-title"
+          onClose={() => { setSelectedDate(null); setSelectedHabitForLog(null); }}>
             <div className="status-modal-header">
-              <h3>Log Habit Status</h3>
-              <button onClick={() => { setSelectedDate(null); setSelectedHabitForLog(null); }} className="close-status-menu">×</button>
+              <h3 id="habit-status-title">Log Habit Status</h3>
+              <button type="button" onClick={() => dialog.current?.close()} className="btn-secondary">Close</button>
             </div>
             <div className="status-options">
               {HABIT_STATUS_OPTIONS.map((option) => (
@@ -507,8 +517,7 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
                   key={option.value}
                   onClick={() => {
                     onLogHabit(selectedHabitForLog, option.value, selectedDate || undefined);
-                    setSelectedDate(null);
-                    setSelectedHabitForLog(null);
+                    dialog.current?.close();
                   }}
                   className={`status-btn status-${option.value}`}
                 >
@@ -516,13 +525,12 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
                 </button>
               ))}
             </div>
-          </div>
-        </div>
+        </dialog>
       )}
 
       <div style={{ marginTop: '1.5rem', padding: '1rem', background: '#f8f9fa', borderRadius: '8px', fontSize: '0.875rem' }}>
         <p style={{ margin: 0, color: '#666' }}>
-          <strong>Legend:</strong> Green = Yes, Red = No, Yellow = Partially complete, Gray = Not today's task. Click on today's date to log a habit.
+          <strong>Legend:</strong> Yes = completed, No = not completed, Part = partially complete, Skip = not scheduled, — = not logged. Select an entry to log it.
         </p>
       </div>
     </div>
@@ -537,14 +545,19 @@ const HabitCard = ({
   onDelete,
   isLogging,
   selected,
+  year,
 }: {
-  habit: any;
+  habit: Habit;
   onLog: (status: string) => void;
   onDelete: () => void;
   isLogging: boolean;
   selected: boolean;
+  year: number | null;
 }) => {
   const [showStatusMenu, setShowStatusMenu] = useState(false);
+  const logs = (habit.calendarDataWithStatus ?? []).filter(log => year === null || log.date.startsWith(`${year}-`));
+  const completedCount = logs.filter(log => log.status === 'completed').length;
+  const missedCount = logs.filter(log => log.status === 'not_completed').length;
 
   return (
     <div className="habit-card">
@@ -571,20 +584,16 @@ const HabitCard = ({
       )}
                 <div className="habit-stats">
                   <div className="stat-item">
-                    <span className="stat-label">Success Rate:</span>
-                    <span className="stat-value">{habit.weeklySuccessRate || 0}%</span>
+                    <span className="stat-label">{year ?? 'All time'}:</span>
+                    <span className="stat-value">{logs.length ? `${logs.length} logged` : 'Not logged'}</span>
                   </div>
                   <div className="stat-item">
                     <span className="stat-label">Completed:</span>
-                    <span className="stat-value" style={{ color: '#10b981' }}>{habit.totalCompletions || 0}</span>
+                    <span className="stat-value">{logs.length ? completedCount : '—'}</span>
                   </div>
                   <div className="stat-item">
                     <span className="stat-label">Not Completed:</span>
-                    <span className="stat-value" style={{ color: '#ef4444' }}>{habit.totalNotCompleted || 0}</span>
-                  </div>
-                  <div className="stat-item">
-                    <span className="stat-label">Total Tracked:</span>
-                    <span className="stat-value">{habit.totalTracked || 0}</span>
+                    <span className="stat-value">{logs.length ? missedCount : '—'}</span>
                   </div>
                 </div>
       <div className="habit-log-section">

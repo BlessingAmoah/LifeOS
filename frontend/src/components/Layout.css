@@ -11,7 +11,12 @@
 .layout-body {
   display: flex;
   flex: 1;
-  margin-top: 60px; /* Account for fixed navbar */
+}
+
+.layout-header {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
 }
 
 .sidebar {
@@ -20,10 +25,10 @@
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 60px);
+  height: calc(100dvh - var(--dashboard-header-height, 0px));
   overflow-y: auto;
   position: sticky;
-  top: 60px;
+  top: var(--dashboard-header-height, 0px);
 }
 
 .sidebar-header {
@@ -47,7 +52,8 @@
   padding: 1rem 0;
 }
 
-.mobile-section-toggle {
+.mobile-section-toggle,
+.mobile-sections {
   display: none;
 }
 
@@ -142,14 +148,6 @@
   }
 
   .sidebar {
-    position: static;
-    width: 100%;
-    height: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .sidebar-header {
     display: none;
   }
 
@@ -157,9 +155,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.35rem;
     min-height: 2.75rem;
-    padding: 0.5rem 1rem;
+    padding: 0.5rem;
     border: 0;
     background: var(--surface);
     color: var(--text);
@@ -169,22 +167,24 @@
   }
 
   .mobile-section-toggle:focus-visible,
-  .sidebar-nav .nav-item:focus-visible {
+  .mobile-sections .nav-item:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
 
-  .sidebar-nav {
-    display: none;
-    padding: 0;
-  }
-
-  .sidebar-nav.is-open {
+  .mobile-sections:not([hidden]) {
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    max-height: calc(100dvh - var(--dashboard-header-height, 0px));
+    overflow-y: auto;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     gap: 0.5rem;
     padding: 0.5rem;
-    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
   }
 
   .main-content {
@@ -192,18 +192,18 @@
     min-width: 0;
   }
 
-  .sidebar-nav .nav-item {
+  .mobile-sections .nav-item {
     min-height: 2.75rem;
     padding: 0.5rem 1rem;
     border: 1px solid var(--border);
     border-radius: 0.625rem;
   }
 
-  .sidebar-nav .nav-item.active {
+  .mobile-sections .nav-item.active {
     border-color: var(--primary);
   }
 
-  .sidebar-nav .nav-item.active:focus-visible {
+  .mobile-sections .nav-item.active:focus-visible {
     outline-color: var(--primary);
   }
 }

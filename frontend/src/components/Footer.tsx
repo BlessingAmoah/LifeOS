@@ -1,7 +1,20 @@
 import { Link } from 'react-router-dom';
 import './Footer.css';
 
-const Footer = () => {
+const Footer = ({ compact = false }: { compact?: boolean }) => {
+  const supportLinks = <>
+    <Link to="/privacy-policy">Privacy Policy</Link>
+    <Link to="/terms-of-service">Terms of Service</Link>
+    <Link to="/faq">FAQ</Link>
+    <Link to="/contact">Contact</Link>
+  </>;
+
+  if (compact) return (
+    <footer className="footer-compact">
+      <nav aria-label="Help and legal" className="footer-compact-links">{supportLinks}</nav>
+    </footer>
+  );
+
   return (
     <footer className="footer">
       <div className="footer-container">

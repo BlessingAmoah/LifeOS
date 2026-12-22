@@ -1,3 +1,5 @@
+import { differenceInCalendarDays, parseISO } from 'date-fns';
+
 /**
  * Quarterly Stewardship Utilities (Frontend)
  * Handles quarter calculation and formatting
@@ -17,8 +19,7 @@ export interface QuarterInfo {
 /**
  * Get the current quarter and year
  */
-export function getCurrentQuarter(): QuarterInfo {
-  const now = new Date();
+export function getCurrentQuarter(now = new Date()): QuarterInfo {
   const month = now.getMonth() + 1; // 1-12
   const year = now.getFullYear();
 
@@ -58,35 +59,10 @@ export function formatQuarter(quarter: Quarter, year: number): string {
   return `${quarter} ${year}`;
 }
 
-/**
- * Check if we're in the last 14 days of the quarter (Gap Analysis window)
- */
-export function isGapAnalysisWindow(): boolean {
-  const current = getCurrentQuarter();
-  const now = new Date();
-  const daysUntilEnd = Math.ceil((current.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-  
-  return daysUntilEnd <= 14 && daysUntilEnd >= 0;
-}
-
-/**
- * Get quarter progress percentage (0-100)
- */
-export function getQuarterProgress(): number {
-  const current = getCurrentQuarter();
-  const now = new Date();
-  const totalDays = current.endDate.getTime() - current.startDate.getTime();
-  const elapsedDays = now.getTime() - current.startDate.getTime();
-  const progress = Math.max(0, Math.min(100, (elapsedDays / totalDays) * 100));
-  return Math.round(progress);
-}
-
-/**
- * Get days until quarter ends
- */
-export function getDaysUntilQuarterEnd(): number {
-  const current = getCurrentQuarter();
-  const now = new Date();
-  const daysUntilEnd = Math.ceil((current.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-  return Math.max(0, daysUntilEnd);
+export function getCalendarQuarter(date: string) {
+  const today = parseISO(date);
+  const { quarter, year, startDate, endDate } = getCurrentQuarter(today);
+  const daysUntilEnd = differenceInCalendarDays(endDate, today);
+  const quarterDays = differenceInCalendarDays(endDate, startDate) + 1;
+  return { quarter, year, daysUntilEnd, progress: Math.round(100 * (quarterDays - daysUntilEnd) / quarterDays) };
 }

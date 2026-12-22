@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
+import DetailPanel from '../components/DetailPanel';
 import './GrowthPillar.css';
 
 type Pillar = 'christian_life' | 'personal_growth';
@@ -62,15 +64,15 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
     },
   });
 
-  if (isLoading) return <LoadingSpinner message={`Loading ${title}...`} />;
-  if (error) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
-
   const savedContent = data?.content ?? {};
   const content = draft ?? savedContent;
   const section = groups.flatMap(group => group.sections).find(item => item.key === selectedKey) ?? firstSection;
   const value = content[section.key] ?? '';
   const isEdited = (key: string) => (content[key] ?? '') !== (savedContent[key] ?? '');
   const hasChanges = groups.some(group => group.sections.some(item => isEdited(item.key)));
+  useDraftNavigationWarning(hasChanges ? 'Discard unsaved reflections?' : null, () => { setDraft(null); save.reset(); });
+  if (isLoading) return <LoadingSpinner message={`Loading ${title}...`} />;
+  if (error && !hasChanges) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
   const saveStatus = save.isPending ? 'Saving reflections...' : hasChanges ? 'Unsaved changes' :
     save.isSuccess ? 'Reflections saved.' : data?.updated_at ? 'All changes saved' : 'No unsaved changes';
   return (
@@ -78,9 +80,6 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
       <header className="growth-hero">
         <p className="growth-eyebrow">{christian ? 'Faith & formation' : 'Learning & character'}</p>
         <h1>{title}</h1>
-        <p>{christian
-          ? 'Make space to reflect on faith and daily life. This is about formation and faithfulness, not performance.'
-          : "Make time to reflect on what you're learning and who you're becoming, beyond your career."}</p>
       </header>
       {christian && (
         <aside className="growth-scripture" aria-label="Scripture anchor">
@@ -117,6 +116,12 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
           <div className="growth-editor-body">
             <h2><label htmlFor="growth-reflection">{section.title}</label></h2>
             <p id="growth-prompt">{section.prompt}</p>
+            <DetailPanel title="Example reflection" trigger="See an example">{() => <>
+              <p><strong>Fictional example · {christian ? 'Rule of Life' : 'Growth reflections'}</strong></p>
+              <p>{christian
+                ? 'I usually rush into Monday. This week I left ten minutes before my first meeting to sit quietly and pray. Next Monday I will try it before opening my inbox.'
+                : 'I said yes to an extra task before checking my workload. Next time I will ask when it is due and take five minutes to check my calendar before deciding.'}</p>
+            </>}</DetailPanel>
             <textarea id="growth-reflection" aria-describedby="growth-prompt" value={value}
               key={section.key} rows={8} maxLength={5000} disabled={save.isPending} placeholder="Write your reflection here..."
               onChange={event => {

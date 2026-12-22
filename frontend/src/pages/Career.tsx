@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { fetchHistory } from '../utils/history';
@@ -333,7 +333,7 @@ const Career = () => {
     enabled: viewMode === 'milestones' || viewMode === 'dashboard',
   });
 
-  const { data: profile, isLoading: profileLoading } = useQuery<CareerProfile>({
+  const { data: profile, isLoading: profileLoading, isError: profileError } = useQuery<CareerProfile>({
     queryKey: ['career-profile'],
     queryFn: () => api.get('/career-profile').then(res => res.data),
     enabled: viewMode === 'dashboard',
@@ -1169,6 +1169,20 @@ const Career = () => {
   const oldestOpenApplication = viewMode === 'dashboard' ? applications
     ?.filter(application => application.stage !== 'rejected' && application.stage !== 'withdrawn')
     .sort((a, b) => a.application_date.localeCompare(b.application_date) || a.id.localeCompare(b.id))[0] : undefined;
+  const addApplication = () => {
+    setShowApplicationForm(true);
+    setIsEditing(false);
+    setSelectedApplication(null);
+    resetApplication();
+  };
+  const editFocus = () => {
+    setProfileValue('current_theme', profile?.current_theme || '');
+    setProfileValue('current_focus', profile?.current_focus || '');
+    setShowProfileForm(true);
+  };
+  const applicationSearch = new URLSearchParams(params);
+  applicationSearch.set('view', 'applications');
+  if (oldestOpenApplication) applicationSearch.set('record', oldestOpenApplication.id);
 
   return (
     <div className="career">
@@ -1176,7 +1190,8 @@ const Career = () => {
         <h1>Employment</h1>
       </div>
 
-      <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode} />
+      <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode}
+        compact={{ label: 'All Employment views', shortcuts: ['applications'] }} />
 
       <div className="grouped-view-actions">
         {viewMode === 'goals' && <button onClick={handleCreateGoal} className="btn-primary">+ New Goal</button>}
@@ -1187,7 +1202,7 @@ const Career = () => {
         {viewMode === 'interviews' && <button onClick={handleCreateInterview} className="btn-primary">+ New Interview</button>}
         {viewMode === 'milestones' && <button onClick={handleCreateMilestone} className="btn-primary">+ Add Milestone</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
-        {viewMode === 'applications' && <button onClick={() => { setShowApplicationForm(true); setIsEditing(false); setSelectedApplication(null); resetApplication(); }} className="btn-primary">+ Add Application</button>}
+        {viewMode === 'applications' && <button onClick={addApplication} className="btn-primary">+ Add Application</button>}
       </div>
 
       {/* Dashboard View */}
@@ -1195,16 +1210,26 @@ const Career = () => {
         <>
           <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
             <div>
-              <h2 id="career-follow-up-title">Application follow-up</h2>
+              <h2 id="career-follow-up-title">{oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
               {applicationsLoading ? <p role="status">Loading applications...</p> : applicationsError ? (
                 <ErrorMessage message="Could not load applications."
                   onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />
               ) : oldestOpenApplication ? (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
                   {' '}({oldestOpenApplication.stage}, applied {oldestOpenApplication.application_date.slice(0, 10)}).</p>
-              ) : <p>No open applications to review.</p>}
+              ) : <p>{!profileLoading && !profileError && !profile?.current_theme && !profile?.current_focus
+                ? 'Choose a career focus or log an application.' : 'Add an application when you’re ready to track a follow-up.'}</p>}
             </div>
-            <button type="button" className="btn-secondary" onClick={() => setViewMode('applications')}>View applications</button>
+            <div className="grouped-view-actions">
+              {oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
+                Open application
+              </Link> : !applicationsLoading && !applicationsError && <button type="button" className="btn-primary" onClick={() => {
+                addApplication();
+                setViewMode('applications');
+              }}>Add application</button>}
+              {!profileLoading && !profileError && !profile?.current_theme && !profile?.current_focus &&
+                <button type="button" className="btn-secondary" aria-expanded={showProfileForm} onClick={editFocus}>Set career focus</button>}
+            </div>
           </section>
           {showProfileForm && (
             <form onSubmit={handleProfileSubmit((data) => {
@@ -1235,7 +1260,7 @@ const Career = () => {
             <div className="career-dashboard">
               {/* Career Focus */}
               <div className="dashboard-section">
-                <h2>🎯 Career Focus {profile && (profile.current_theme || profile.current_focus) && <button onClick={() => { setShowProfileForm(true); setProfileValue('current_theme', profile.current_theme || ''); setProfileValue('current_focus', profile.current_focus || ''); }} style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', marginLeft: '1rem' }} className="btn-secondary">Edit</button>}</h2>
+                <h2>🎯 Career Focus {profile && (profile.current_theme || profile.current_focus) && <button onClick={editFocus} style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', marginLeft: '1rem' }} className="btn-secondary">Edit</button>}</h2>
                 {profile && (profile.current_theme || profile.current_focus) ? (
                   <div>
                     {profile.current_theme && <p style={{ fontSize: '1.1rem', fontWeight: 500, marginBottom: '0.5rem' }}>{profile.current_theme}</p>}
@@ -2370,11 +2395,14 @@ const Career = () => {
             <ErrorMessage message={applicationsError instanceof Error ? applicationsError.message : 'Failed to load applications'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />
           ) : applications && applications.length > 0 ? (
             <div className="applications-list">
+              {resultId && !applications.some(application => application.id === resultId) &&
+                <p role="status">The application isn’t available in this list.</p>}
               {applications.map((application) => (
                 <div key={application.id} className="application-card">
                   <div className="application-header">
                     <div>
-                      <h3>{application.company} - {application.role}</h3>
+                      <h3 tabIndex={resultId === application.id ? -1 : undefined}
+                        ref={resultId === application.id ? focusCareerRecord : undefined}>{application.company} - {application.role}</h3>
                       <span style={{ fontSize: '0.875rem', color: '#666', textTransform: 'capitalize' }}>
                         {application.stage} • {new Date(application.application_date).toLocaleDateString()}
                         {application.location && ` • ${application.location}`}

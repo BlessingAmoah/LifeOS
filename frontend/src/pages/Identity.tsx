@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
+import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './Identity.css';
 
 const sections = [
@@ -23,11 +25,14 @@ type Patch = Partial<Record<Section['field'], Item[]>> & { identity_statement?: 
 
 export default function Identity() {
   const client = useQueryClient();
+  const { state } = useLocation();
   const { data: profile, isLoading, error, refetch } = useQuery({
     queryKey: ['profile'],
     queryFn: () => api.get<Profile>('/profiles').then(response => response.data),
   });
-  const [statementDraft, setStatementDraft] = useState<string | null>(null);
+  const statement = profile?.identityStatement ?? profile?.identity_statement ?? '';
+  const [draft, setStatementDraft] = useState<string | null | undefined>(() => state?.editStatement ? undefined : null);
+  const statementDraft = draft === undefined ? statement : draft;
   const [editing, setEditing] = useState<Edit | null>(null);
   const [notice, setNotice] = useState('');
   const save = useMutation({
@@ -42,7 +47,15 @@ export default function Identity() {
   const begin = () => { save.reset(); setNotice(''); };
   const items = (section: Section) => (profile?.[section.alias] ?? profile?.[section.field] ?? [])
     .map(item => typeof item === 'string' ? { value: item } : item);
-  const statement = profile?.identityStatement ?? profile?.identity_statement ?? '';
+  const editedSection = editing && sections.find(section => section.field === editing.field);
+  const originalItem = editedSection && items(editedSection)[editing.index];
+  const itemChanged = editing && (['value', 'title', 'description'] as const).some(field =>
+    (editing.item[field] ?? '').trim() !== (originalItem?.[field] ?? '').trim());
+  const warning = (statementDraft !== null && statementDraft.trim() !== statement.trim()) || itemChanged
+    ? 'Discard unsaved identity changes?' : null;
+  const discard = () => { begin(); setStatementDraft(null); setEditing(null); };
+  useDraftNavigationWarning(warning, discard);
+  const cancel = () => { if (confirmDraftDiscard(warning)) discard(); };
   const submit = (patch: Patch) => {
     if (save.isPending) return;
     setNotice('');
@@ -106,7 +119,7 @@ export default function Identity() {
                 onChange={event => setEditing({ ...editor, item: { ...editor.item, description: event.target.value } })} /></label>
               <div className="identity-actions">
                 <button type="submit" className="btn-primary" disabled={!editor.item.value.trim()}>Save {section.singular}</button>
-                <button type="button" className="btn-secondary" onClick={() => { begin(); setEditing(null); }}>Cancel</button>
+                <button type="button" className="btn-secondary" onClick={cancel}>Cancel</button>
               </div>
             </fieldset>
           </form>
@@ -137,7 +150,7 @@ export default function Identity() {
                 onChange={event => setStatementDraft(event.target.value)} /></label>
               <div className="identity-actions">
                 <button type="submit" className="btn-primary">Save statement</button>
-                <button type="button" className="btn-secondary" onClick={() => { begin(); setStatementDraft(null); }}>Cancel</button>
+                <button type="button" className="btn-secondary" onClick={cancel}>Cancel</button>
               </div>
             </fieldset>
           </form>

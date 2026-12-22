@@ -173,9 +173,30 @@ balance for each selected account on the same closing date; missing opening
 information is never treated as zero.
 
 Use **Reports → Spending & cash flow** for monthly income, expenses, and net cash
-flow over a custom date range. **Needs & wants** saves your expense category
+flow over a custom date range. **Needs, wants & debt** saves your expense category
 assignments across currencies and dates; unclassified spending still counts.
 Open a category to see the transactions behind its total.
+
+**Finance → Financial Review** opens **Manual report** first. Start a blank
+report or copy recorded Finance figures once, then edit categories, amounts,
+spending groups, and notes. Save one separate report per period and currency;
+later Finance changes do not overwrite it. A category may appear once per
+income or expense section. **Automatic figures** is the live reference, and
+**Budget worksheets** opens the workbook-style planning and tracker views.
+
+Choose a weekly, monthly, quarterly, or yearly period and any date in it.
+Automatic figures show income, spending, net cash flow, and planned-versus-actual
+amounts in one currency. Weeks start Monday and use saved
+weekly plans; all other periods use monthly plans without counting weekly
+plans again. The review reuses the workbook-derived budget categories already
+in LifeOS and your own categories. Needs, Wants, Debt, and Unclassified are
+mutually exclusive. By default, the existing Debt tracker categories are
+grouped as Debt; use **Group expense categories** to override a category.
+The same records power the budget and transaction views, so edits, imports,
+refunds, and category changes refresh the review without re-entry. Account
+balances and holdings are not spending; transfers are excluded. This does
+not import or resync workbook files. Apply migrations 071 and 072 and deploy the
+backend before releasing the review frontend.
 
 The **Bills & obligations**, **Giving & support**, and **Savings & investments**
 groups reuse recorded transactions and link to Accounts, Goals, and Investments.
@@ -189,7 +210,8 @@ currencies. Neither treats holdings as income. No workbook data is imported.
 In **Profile → Privacy & data**, the **Included** card summarizes what
 **Download Finance data** exports as JSON files in a ZIP: accounts (including
 archived ones), balance history, transactions, budgets, weekly and monthly
-plans, Needs & Wants assignments, savings goals and allocations, and holdings.
+plans, spending-group assignments, manual financial reviews, savings goals and
+allocations, and holdings.
 This is not a full LifeOS backup. It excludes other records, credentials,
 and original uploads. LifeOS does not store a server copy of the archive.
 
@@ -1099,14 +1121,48 @@ Both workflows use Azure OIDC with the repository secrets `AZURE_CLIENT_ID`,
 `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`. They build and package the
 applications on the runner; no local deployment ZIP is required.
 
-The frontend regression suite and PostgreSQL-backed Finance integration tests
-must pass before their respective deployments. The integration suite uses a
-disposable local PostgreSQL cluster, not production. After deployment, bounded
-smoke checks verify that `/login` serves the new frontend build, the backend
-`/health` reports liveness, and `/api/finance-export` rejects signed-out
-requests. These checks do not sign in, modify production data, or apply
-migrations. A failed smoke check marks the workflow failed after deployment;
-it does not roll back the release.
+Both deployments require the shared [release checks](.github/workflows/release-checks.yml):
+full frontend and backend suites, mobile and error-recovery browser checks,
+and real sign-in, task move/delete, and statement preview on an isolated
+candidate built from the same commit with a disposable PostgreSQL database.
+The check also applies the full migration history to that database. No
+production credentials or records are used by the candidate.
+
+After deployment, the frontend smoke verifies that `/login` serves the expected
+bundle. The backend smoke checks `/health` (process liveness), `/ready`
+(PostgreSQL reachable, bounded to 1.5 seconds per probe, and not draining),
+and signed-out Finance export rejection. Point traffic health checks at
+`/ready`, not `/health`, if the platform supports readiness-based routing.
+Production smoke does not sign in, modify data, or run migrations. A failed
+post-deployment check flags the deployment; it does not roll it back.
+
+### Release and recovery checklist
+
+1. Assign an incident owner and backup. Record the current frontend and backend
+   commits, the intended database, and the agreed recovery time and data-loss
+   targets before deploying.
+2. With the intended database connection supplied securely in `DATABASE_URL`,
+   run `npm --prefix database run migrate -- --check`. This reads migration
+   history and exits nonzero if it is missing or differs from this commit. If
+   the differences are expected pending migrations, review them and apply them
+   separately, then repeat the check. This checks history, not schema integrity.
+3. Before promotion, rehearse both rollout orders with the prior release and
+   candidate, including the old client, a failed migration, and redeploying the
+   last known-good artifacts. If only one order is compatible, record and
+   enforce it. For rollback, prefer redeploying compatible old application
+   artifacts; do not automatically reverse database migrations.
+4. Restore the database and document storage to separate non-production
+   destinations from the same recovery window. Confirm a synthetic user can
+   sign in and open a restored document. Record the recovery point, elapsed
+   time, any mismatched or missing files, and whether both targets were met.
+5. In staging, exercise request 5xx and latency by route, nonzero
+   `dbPoolWaiting`, upload/processing errors, backlog, and email delivery
+   failures. Confirm notifications reach the owner and record recovery evidence.
+   The backend emits `http_request` with a route template, status, duration,
+   pool wait count and `X-Request-ID`. Email and scheduled job failures emit
+   content-free event labels. Do not copy raw URLs, request bodies, account or
+   document names, or personal content into alert payloads. Hosted alert rules
+   and backlog dashboards are operator tasks, not installed by CI.
 
 ### Manual Setup
 
@@ -1258,6 +1314,7 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 - `GET /api/savings-goals` - List savings goals
 - `POST /api/savings-goals` - Create savings goal
 - `GET /api/investments` - List investments
+- `GET /api/investments/page` - Browse holdings by `type`, `account` (account ID or `unlinked`), and `sort` (`account`, `market_value`, `gain_loss`, or `largest_loss`). Returns `holdings`, the filtered `total`, the effective `offset`, and complete account choices for the selected type. Amount sorts compare values only within the same currency. Deploy this backend endpoint before the frontend that uses it.
 - `POST /api/investments` - Create investment
 - `GET /api/net-worth` - List net worth snapshots
 - `GET /api/net-worth/latest` - Get latest net worth snapshot

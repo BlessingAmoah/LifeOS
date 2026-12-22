@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, addWeeks, addYears, endOfWeek, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
@@ -6,8 +6,10 @@ import api from '../services/api';
 import { isAxiosError } from 'axios';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
+import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './DailyCheckIn.css';
 import './Tasks.css';
 
@@ -58,7 +60,7 @@ export default function Tasks() {
   const [period, selectPeriod] = useUrlView(views, 'daily');
   const scope = useHistoryYear();
   const year = scope?.year ?? null;
-  const today = calendarDate(new Date());
+  const today = useLocalCalendarDate();
   const [params, setParams] = useSearchParams();
   const selectedDate = params.get('date') ?? '';
   const taskId = params.get('task');
@@ -66,6 +68,7 @@ export default function Tasks() {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [editor, setEditor] = useState<{ mode: 'edit' | 'move'; id: string; title: string; notes: string; period: Period; date: string }>();
+  useEffect(() => { setEditor(undefined); }, [period, selectedDate, year]);
   const anchor = validDate(selectedDate) && (taskId || year === null || selectedDate.startsWith(String(year))) ? selectedDate
     : year !== null && !today.startsWith(String(year)) ? `${year}-01-01` : today;
   const start = periodDate(period, parseISO(anchor));
@@ -110,6 +113,13 @@ export default function Tasks() {
       : 'The task action is not available on the server. Try again after refreshing the app.'
     : financeErrorMessage(manage.error);
   const busy = create.isPending || update.isPending || manage.isPending;
+  const original = editor && list.data?.find(task => task.id === editor.id);
+  const editorWarning = editor && (editor.period !== period || editor.date !== anchor
+    || editor.title !== original?.title || editor.notes !== (original?.notes ?? '')) ? 'Discard unsaved task edits?' : null;
+  const clearEditor = () => { manage.reset(); setEditor(undefined); };
+  useDraftNavigationWarning(title.trim() || notes.trim() || editorWarning ? 'Discard unsaved task changes?' : null, () => {
+    setTitle(''); setNotes(''); clearEditor(); create.reset(); update.reset();
+  });
   const moveTo = (next: string) => {
     if (!validDate(next)) return;
     const nextYear = Number(next.slice(0, 4));
@@ -169,7 +179,8 @@ export default function Tasks() {
         <button type="submit" className="btn-primary" disabled={busy || !valid || !draft.title.trim() || Boolean(moving && samePlan)}>
           {moving ? 'Move task' : 'Save changes'}
         </button>
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => { manage.reset(); setEditor(undefined); }}>Cancel</button>
+        <button type="button" className="btn-secondary" disabled={busy}
+          onClick={() => { if (confirmDraftDiscard(editorWarning)) clearEditor(); }}>Cancel</button>
       </div>
     </form>;
   };
@@ -186,21 +197,26 @@ export default function Tasks() {
       {task.notes && <details open={taskId === task.id || undefined}><summary>Notes</summary><p>{task.notes}</p></details>}
       <div className="task-actions task-card-actions">
         <button type="button" className="btn-secondary" disabled={busy} aria-label={`Edit ${task.title}`} onClick={() => {
+          if ((editor?.id === task.id && editor.mode === 'edit') || !confirmDraftDiscard(editorWarning)) return;
           manage.reset();
           setEditor({ ...task, period, date: anchor, mode: 'edit' });
         }}>Edit</button>
         <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
+          if ((editor?.id === task.id && editor.mode === 'move') || !confirmDraftDiscard(editorWarning)) return;
           manage.reset();
           setEditor({ ...task, period, date: anchor, mode: 'move' });
         }}>Move</button>
         {period === 'daily' && date < today && !task.completed_at &&
           <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title} to today`}
             onClick={() => {
+              if (!confirmDraftDiscard(editorWarning)) return;
               setEditor(undefined);
               manage.mutate({ kind: 'edit', draft: { ...task, period, date: today, mode: 'move' } });
             }}>Move to today</button>}
         <button type="button" className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`} onClick={() => {
-          if (window.confirm(`Delete "${task.title}"? This cannot be undone.`)) manage.mutate({ kind: 'delete', id: task.id });
+          if (confirmDraftDiscard(editorWarning) && window.confirm(`Delete "${task.title}"? This cannot be undone.`)) {
+            manage.mutate({ kind: 'delete', id: task.id });
+          }
         }}>Delete</button>
       </div>
       {editor?.id === task.id && editorForm(editor)}
@@ -208,11 +224,11 @@ export default function Tasks() {
   </ul>;
 
   return <div className="tasks-page">
-    <header><h1>Tasks</h1><p>Plan your next steps and check them off as you go.</p></header>
+    <header><h1>Tasks</h1></header>
     <nav className="daily-views task-periods" aria-label="Task periods">
       {views.map(view => <button type="button" key={view.id} disabled={busy} aria-pressed={period === view.id}
         onClick={() => {
-          create.reset(); update.reset(); manage.reset(); setEditor(undefined);
+          if (view.id === period) return;
           if (taskId && view.id !== period) {
             const next = new URLSearchParams(params);
             next.delete('task');
@@ -223,25 +239,30 @@ export default function Tasks() {
     </nav>
     {resolution ? <p>Long-term commitments without a daily due date.</p> : <section aria-label="Plan date">
       <h2>{periodLabel(period, start)}</h2>
-      <div className="daily-views task-date-actions">
-        <button type="button" disabled={busy}
-          onClick={() => moveTo(calendarDate(shiftPeriod(period, start, -1)))}>Previous {unit}</button>
-        <label>Go to date <input type="date" min="1900-01-01" max="9998-12-31" disabled={busy} value={anchor}
-          onChange={event => { if (event.target.validity.valid) moveTo(event.target.value); }} /></label>
-        <button type="button" disabled={busy}
-          onClick={() => moveTo(calendarDate(shiftPeriod(period, start, 1)))}>Next {unit}</button>
-        {calendarDate(periodDate(period, parseISO(today))) !== date && <button type="button"
+      <div className="task-date-toolbar">
+        <div className="daily-views task-date-actions">
+          <button type="button" disabled={busy} aria-label={`Previous ${unit}`} title={`Previous ${unit}`}
+            onClick={() => moveTo(calendarDate(shiftPeriod(period, start, -1)))}>‹</button>
+          <input type="date" min="1900-01-01" max="9998-12-31" disabled={busy} value={anchor} aria-label="Go to date"
+            onChange={event => { if (event.target.validity.valid) moveTo(event.target.value); }} />
+          <button type="button" disabled={busy} aria-label={`Next ${unit}`} title={`Next ${unit}`}
+            onClick={() => moveTo(calendarDate(shiftPeriod(period, start, 1)))}>›</button>
+        </div>
+        {calendarDate(periodDate(period, parseISO(today))) !== date && <button type="button" className="btn-secondary"
           disabled={busy} onClick={() => moveTo(today)}>Current {unit}</button>}
       </div>
     </section>}
-    <form className="task-form" onSubmit={submit}>
-      <label>{resolution ? 'New resolution' : 'New task'}
-        <input type="text" required maxLength={160} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />
-      </label>
-      <label>Notes (optional)
-        <textarea rows={2} maxLength={2000} value={notes} disabled={busy} onChange={event => setNotes(event.target.value)} />
-      </label>
-      <button type="submit" className="btn-primary" disabled={busy || !title.trim()}>{create.isPending ? 'Adding…' : resolution ? 'Add resolution' : 'Add task'}</button>
+    <form className="task-quick-add" onSubmit={submit}>
+      <div className="task-quick-add-row">
+        <input aria-label={resolution ? 'New resolution' : 'New task'} placeholder={resolution ? 'New resolution' : 'New task'}
+          type="text" required maxLength={160} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />
+        <button type="submit" className="btn-primary" disabled={busy || !title.trim()}>{create.isPending ? 'Adding…' : resolution ? 'Add resolution' : 'Add task'}</button>
+      </div>
+      <details>
+        <summary>{notes ? 'Notes added' : 'Add notes'}</summary>
+        <textarea aria-label="Notes (optional)" rows={2} maxLength={2000} value={notes} disabled={busy}
+          onChange={event => setNotes(event.target.value)} />
+      </details>
     </form>
     {create.isError && <ErrorMessage message={financeErrorMessage(create.error)} />}
     {update.isError && <ErrorMessage message={financeErrorMessage(update.error)} />}
