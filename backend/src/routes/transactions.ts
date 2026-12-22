@@ -155,7 +155,8 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      'SELECT * FROM transactions WHERE id = $1 AND user_id = $2',
+      `SELECT t.*, EXISTS (SELECT 1 FROM transactions r WHERE r.user_id=t.user_id AND r.refund_of_id=t.id) AS has_refunds
+       FROM transactions t WHERE t.id = $1 AND t.user_id = $2`,
       [id, req.userId]
     );
     if (result.rows.length === 0) {

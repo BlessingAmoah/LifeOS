@@ -206,6 +206,7 @@ function statementAmount(input: string, currency: string) {
 }
 
 interface NormalizedStatementRow {
+  reversalCredit?: boolean;
   line: number;
   page?: number;
   issues: string[];
@@ -215,6 +216,10 @@ interface NormalizedStatementRow {
 }
 
 export function normalizeStatement({ records, columns }: StatementDocument, mapping: Mapping, currency: string) {
+  const statusFields = columns.flatMap((name, index) =>
+    /^(?:(?:transaction|posting|payment)[ _-]*)?status$/i.test(name.trim()) ? [index] : []);
+  const typeFields = columns.flatMap((name, index) =>
+    /^(?:transaction[ _-]*)?type$/i.test(name.trim()) ? [index] : []);
   const rows = records.map<NormalizedStatementRow>(({ cells, line, page, error, warning, previewActivity }) => {
     const source = { line, ...(page === undefined ? {} : { page }), ...(warning ? { warning } : {}) };
     const issues: string[] = [];
@@ -223,6 +228,10 @@ export function normalizeStatement({ records, columns }: StatementDocument, mapp
     else if (!cells.some(cell => cell.trim())) issues.push('Blank row.');
     else if (cells.length !== columns.length) issues.push('Column count does not match the header.');
     if (issues.length) return { ...source, issues };
+
+    const statuses = statusFields.map(index => cells[index].trim().toLowerCase());
+    if (statuses.includes('pending')) return { ...source, issues: ['Pending: wait for the posted transaction.'] };
+    if (statuses.includes('reversed')) return { ...source, issues: ['Reversed: the bank cancelled this transaction.'] };
 
     const date = statementDate(cells[mapping.date], mapping.dateFormat);
     const description = cells[mapping.description].trim();
@@ -251,6 +260,10 @@ export function normalizeStatement({ records, columns }: StatementDocument, mapp
       }
     }
     if (issues.length || !date || !amount || !type) return { ...source, issues };
+    if (type === 'income' && [description, ...statuses, ...typeFields.map(index => cells[index])]
+      .some(value => /\b(?:reversal|reversed)\b/i.test(value))) {
+      return { ...source, transaction: { date, description, category, amount, type }, issues, reversalCredit: true };
+    }
     return { ...source, transaction: { date, description, category, amount, type }, issues };
   });
   const valid = rows.filter(row => row.transaction).length;

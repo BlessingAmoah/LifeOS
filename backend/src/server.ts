@@ -60,7 +60,10 @@ server.listen(port, process.env.HOST || '0.0.0.0', () => {
   console.log(JSON.stringify({ event: 'server_listening', port: typeof address === 'object' ? address?.port : port }));
   if (config.database.url.trim()) {
     schedule('unverified_user_cleanup', 2 * 60_000, cleanupUnverifiedUsers);
-    schedule('notification_generation', 60 * 60_000, generateNotifications);
+    // Dashboard reminders read source records directly. Only legacy inbox clients need this job.
+    if (process.env.ENABLE_LEGACY_NOTIFICATION_JOB === 'true') {
+      schedule('notification_generation', 60 * 60_000, generateNotifications);
+    }
     if (massiveKey()) schedule('market_prices', 30 * 60_000, syncUsMarketPrices);
     schedule('gmail_receipt_sync', 60_000, runScheduledGmailReceiptSync, false);
   }

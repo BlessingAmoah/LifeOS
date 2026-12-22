@@ -105,8 +105,34 @@ const parseMappedStatement = (statement: StatementDocument, mapping: string, cur
       transaction.category = suggestStatementCategory(description, type);
     }
   }
-  return result;
+  const bankIds = new Map<number, string>();
+  if (!pdf) {
+    const indices = statement.columns.flatMap((name, index) =>
+      /^(?:fitid|(?:bank[ _-]*)?transaction[ _-]*id)$/i.test(name.trim()) ? [index] : []);
+    if (indices.length > 1) throw new StatementPreviewError('Keep only one FITID or Transaction ID column.');
+    if (indices.length) {
+      for (const record of statement.records) {
+        const value = record.cells[indices[0]]?.trim();
+        if (value) bankIds.set(record.line, createHash('sha256').update(value).digest('hex'));
+      }
+    }
+  }
+  return { result, bankIds };
 };
+
+async function bankMatches(bankIds: Map<number, string>, accountId: string, userId: string | undefined) {
+  type Saved = { hash: string; id: string; amount: string; date: string; type: string; currency: string; description: string | null };
+  const matches = new Map<string, Omit<Saved, 'hash'>>();
+  if (!bankIds.size) return matches;
+  const { rows } = await pool.query<Saved>(`
+    SELECT b.bank_id_hash AS hash, t.id, t.amount::text AS amount, t.type, t.currency, t.description,
+           to_char(t.transaction_date, 'YYYY-MM-DD') AS date
+      FROM statement_bank_ids b JOIN transactions t ON t.id=b.transaction_id AND t.user_id=b.user_id
+     WHERE b.user_id=$1 AND b.account_id=$2 AND b.bank_id_hash=ANY($3::char(64)[])`,
+  [userId, accountId, [...bankIds.values()]]);
+  for (const { hash, ...saved } of rows) matches.set(hash, saved);
+  return matches;
+}
 
 function categoryOverrides(input: unknown, selected: Set<number>) {
   const overrides = new Map<number, string>();
@@ -205,22 +231,37 @@ router.post('/account-preview', authenticate, uploadStatement,
         WHERE user_id = $1 AND account_id = $2 ORDER BY lower(name), id`, [req.userId, account.id]);
       return res.json({ account, columns: statement.columns, header_signature: headerSignature(statement.columns), templates });
     }
-    const result = parseMappedStatement(statement, mapping, account.currency, pdf, combined === 'true');
+    const { result, bankIds } = parseMappedStatement(statement, mapping, account.currency, pdf, combined === 'true');
     const transferCandidates = result.rows.flatMap(({ line, transaction }) =>
       transaction && isExplicitStatementTransfer(transaction.description)
         ? [{ line, date: transaction.date, type: transaction.type, amount: transaction.amount }] : []);
-    const [similar, existing, transferMatches] = await Promise.all([
+    const [similar, existing, transferMatches, saved] = await Promise.all([
       findSimilarRows(result, account, req.userId, fuzzy === 'true'),
       pool.query<{ id: string }>(`SELECT id FROM statement_import_batches
         WHERE user_id=$1 AND account_id=$2 AND file_sha256=$3`, [req.userId, account.id, fileHash(req.file.buffer)]),
       findStatementTransferMatches(req.userId, account, transferCandidates),
+      bankMatches(bankIds, account.id, req.userId),
     ]);
-    res.json({ account, ...result, existingBatchId: existing.rows[0]?.id ?? null,
+    const firstLine = new Map<string, number>();
+    const repeated = new Set<string>();
+    let blocked = 0;
+    for (const row of result.rows) {
+      const hash = bankIds.get(row.line);
+      if (!row.transaction || !hash) continue;
+      if (saved.has(hash)) blocked++;
+      if (firstLine.has(hash)) repeated.add(hash);
+      else firstLine.set(hash, row.line);
+    }
+    res.json({ account, ...result, valid: result.valid - blocked, blocked, existingBatchId: existing.rows[0]?.id ?? null,
       rows: result.rows.map(row => {
+        const hash = row.transaction && bankIds.get(row.line);
+        const bankMatch = hash && saved.get(hash);
+        if (bankMatch) return { ...row, bankMatch, similar: true };
+        const repeatedIdLine = hash && repeated.has(hash) ? firstLine.get(hash) : undefined;
         const exact = similar.exact.has(row.line);
         const near = similar.descriptions.has(row.line);
         const transferMatch = transferMatches.get(row.line);
-        return { ...row, similar: exact || near, ...(!exact && near ? { similarDescription: true } : {}),
+        return { ...row, repeatedIdLine, similar: exact || near || !!repeatedIdLine, ...(!exact && near ? { similarDescription: true } : {}),
           ...(transferMatch ? { transferMatch } : {}) };
       }) });
   } catch (error) {
@@ -331,7 +372,7 @@ router.post('/account-import', authenticate, uploadStatement,
       const account = { id: destinationId, name, currency };
       const routed = combined === 'true' ? routeCombinedStatement(document, accounts).assigned.get(accountId) : document.records;
       if (!routed?.length) throw new StatementPreviewError('No rows uniquely match this destination account.');
-      const result = parseMappedStatement({ ...document, records: routed }, mapping, account.currency, pdf, combined === 'true');
+      const { result, bankIds } = parseMappedStatement({ ...document, records: routed }, mapping, account.currency, pdf, combined === 'true');
       const toSave = result.rows.flatMap(({ line, transaction }) =>
         transaction && selected.has(line) ? [{
           id: randomUUID(), line, ...transaction,
@@ -362,6 +403,20 @@ router.post('/account-import', authenticate, uploadStatement,
         SELECT r.id,$1,r.type,r.amount,COALESCE(r.category,'Uncategorized'),r.description,r.date,$2,$3,$4,r.line
         FROM jsonb_to_recordset($5::jsonb) AS r(id uuid, line integer, type text, amount numeric,
           category text, description text, date date)`, [req.userId, account.currency, account.id, id, JSON.stringify(toSave)]);
+      const keys = toSave.flatMap(row => {
+        const hash = bankIds.get(row.line);
+        return hash ? [{ hash, id: row.id }] : [];
+      });
+      if (keys.length) {
+        const inserted = await client.query(`
+          INSERT INTO statement_bank_ids (user_id, account_id, currency, bank_id_hash, transaction_id)
+          SELECT $1,$2,$3,r.hash,r.id FROM jsonb_to_recordset($4::jsonb) AS r(hash text, id uuid)
+          ORDER BY r.hash ON CONFLICT (user_id, account_id, bank_id_hash) DO NOTHING`,
+        [req.userId, account.id, account.currency, JSON.stringify(keys)]);
+        if (inserted.rowCount !== keys.length) {
+          throw new StatementPreviewError('A bank transaction ID is repeated or already saved. No rows were imported. Preview again and select only new rows.', 409);
+        }
+      }
       await client.query('COMMIT');
       res.status(201).json({ id, created_at, undone_at: null, account, reconciliation_supported: supportsReconciliation(account_type), ...report });
     } catch (error) {

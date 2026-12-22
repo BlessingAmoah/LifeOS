@@ -1,0 +1,83 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { mkdirSync, rmSync, readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { Client } = require('pg');
+const express = require('express');
+require('tsx/cjs');
+
+test('planner actuals use scoped records ahead of manual amounts, independently of review', async t => {
+  // Disposable PostgreSQL cluster with only a private Unix socket; never use DATABASE_URL.
+  const dir = resolve(`.budget-${process.pid}`);
+  mkdirSync(dir, { mode: 0o700 });
+  let started = false;
+  const db = new Client({ host: dir, user: 'postgres', database: 'postgres', port: 5432, ssl: false });
+  t.after(async () => {
+    await db.end();
+    if (started) execFileSync('pg_ctl', ['-D', dir, '-m', 'fast', 'stop']);
+    rmSync(dir, { recursive: true });
+  });
+  execFileSync('initdb', ['-D', dir, '-U', 'postgres', '-A', 'trust', '--no-sync']);
+  execFileSync('pg_ctl', ['-D', dir, '-l', `${dir}/log`, '-o', `-h '' -k '${dir}'`, 'start']);
+  started = true;
+  await db.connect();
+  const user = randomUUID();
+  await db.query(`CREATE TABLE users(id uuid PRIMARY KEY);
+    CREATE TABLE transactions(id uuid DEFAULT gen_random_uuid(), user_id uuid, transaction_date date,
+      currency varchar(3), type varchar(20), category varchar(100), amount numeric(12,2),
+      description text, statement_import_batch_id uuid, refund_of_id uuid)`);
+  await db.query('INSERT INTO users VALUES ($1)', [user]);
+  for (const migration of ['064_add_budget_plans', '065_add_budget_category_groups', '073_add_budget_manual_actuals']) {
+    await db.query(readFileSync(resolve(__dirname, '../../database/migrations', `${migration}.sql`), 'utf8'));
+  }
+  for (const [path, exports] of [
+    ['../src/config/db', db],
+    ['../src/middleware/auth.middleware', { authenticate(req, res, next) { req.userId = user; next(); } }],
+  ]) require.cache[require.resolve(path)] = { exports, loaded: true };
+  const app = express().use(express.json()).use(require('../src/routes/budgets').default);
+  const server = app.listen(0, '127.0.0.1');
+  await require('node:events').once(server, 'listening');
+  t.after(() => server.close());
+  const url = (path, period) => `http://127.0.0.1:${server.address().port}/${path}?date=2026-12-16&currency=USD&period=${period}`;
+  const get = async (period = 'monthly', path = 'planner') => {
+    const response = await fetch(url(path, period));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const put = async (amount, status = 204, period = 'monthly') => {
+    const response = await fetch(url('planner/actual', period), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entry_type: 'expense', category: ' Food ', amount }),
+    });
+    assert.equal(response.status, status);
+  };
+  for (const bad of ['-1', '1.222', 0, '']) await put(bad, 400);
+  await put('3', 400, 'yearly');
+  await db.query(`INSERT INTO transactions(user_id,transaction_date,currency,type,category,amount) VALUES
+    ($1,'2027-01-01','USD','expense','Food',10), ($1,'2026-12-01','EUR','expense','Food',10),
+    ($1,'2026-12-01','USD','transfer','Food',10), (gen_random_uuid(),'2026-12-01','USD','expense','Food',10)`, [user]);
+  await put('0');
+  assert.equal((await get())[0].actual, '0.00');
+  await put('12.34');
+  await put('20', 204, 'weekly');
+  assert.deepEqual((await get('quarterly')).map(row => row.actual), ['12.34']);
+  assert.deepEqual(await get('monthly', 'review'), []);
+  assert.equal((await get('weekly'))[0].period_start, '2026-12-14');
+  await db.query(`INSERT INTO transactions(user_id,transaction_date,currency,type,category,amount,statement_import_batch_id,refund_of_id)
+    VALUES ($1,'2026-12-01','USD','expense',' FOOD ',5,gen_random_uuid(),null),
+           ($1,'2026-12-31','USD','expense','food',-5,null,gen_random_uuid())`, [user]);
+  await put('99', 409);
+  const [row] = await get();
+  assert.equal(row.actual, '0.00');
+  assert.equal(row.manual_actual, '12.34');
+  assert.deepEqual(row.records.map(r => [r.date, r.source, r.amount, r.currency]),
+    [['2026-12-01', 'Statement import', '5.00', 'USD'], ['2026-12-31', 'Refund', '-5.00', 'USD']]);
+  await put(null);
+  assert.equal((await get())[0].manual_actual, null);
+  assert.deepEqual((await get())[0].records, row.records);
+  assert.equal((await get('weekly'))[0].actual, '20.00');
+  await put(null, 204, 'weekly');
+  assert.deepEqual(await get('weekly'), []);
+});

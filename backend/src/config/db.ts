@@ -7,6 +7,11 @@ if (!config.database.url || config.database.url.trim() === '') {
   console.error('⚠️  Database operations will fail until DATABASE_URL is set');
 }
 
+const poolSize = Number(process.env.DB_POOL_MAX ?? 20);
+if (!Number.isSafeInteger(poolSize) || poolSize < 2 || poolSize > 20) {
+  throw new Error('DB_POOL_MAX must be an integer from 2 to 20');
+}
+
 // Create pool with error handling
 // Always create the pool, even if connection string is invalid
 // This allows the app to start and fail gracefully on first query
@@ -16,7 +21,7 @@ const pool = new Pool({
     rejectUnauthorized: false, // Required for Azure PostgreSQL
   } : undefined,
   // Connection pool settings for Azure
-  max: 20, // Maximum number of clients in the pool
+  max: poolSize,
   idleTimeoutMillis: 30000, // Close idle clients after 30 seconds
   connectionTimeoutMillis: 10000, // Return an error after 10 seconds if connection cannot be established
 });

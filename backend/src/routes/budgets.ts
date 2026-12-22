@@ -168,36 +168,85 @@ router.put(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), manualR
   }
 });
 
+const recordedActivity = `FROM transactions CROSS JOIN bounds
+  WHERE user_id = $1 AND currency = $3 AND type IN ('income', 'expense')
+    AND transaction_date >= start_date AND transaction_date < start_date + duration`;
+
+router.put('/planner/actual', authenticate, [
+  ...plannerPeriod(['weekly', 'monthly']),
+  body('entry_type').isString().isIn(['income', 'expense']),
+  body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
+  body('amount').custom(value => value === null || (isDecimalAmount(value) && !value.startsWith('-'))),
+], async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  const { entry_type, category, amount } = req.body;
+  const key = [req.userId, req.query.date, req.query.currency, req.query.period, entry_type, category];
+  try {
+    if (amount === null) {
+      await pool.query(`WITH bounds AS (${budgetPeriodBounds})
+        DELETE FROM budget_manual_actuals USING bounds
+        WHERE user_id = $1 AND period_start = start_date AND currency = $3 AND period = $4
+          AND entry_type = $5 AND category_key = LOWER(BTRIM($6))`, key);
+    } else {
+      const result = await pool.query(`WITH bounds AS (${budgetPeriodBounds})
+        INSERT INTO budget_manual_actuals (user_id, period_start, currency, period, entry_type, category, amount)
+        SELECT $1::uuid, start_date, $3::text, $4::text, $5::text, $6::text, $7::numeric FROM bounds
+        WHERE NOT EXISTS (SELECT 1 ${recordedActivity}
+          AND type = $5 AND LOWER(BTRIM(category)) = LOWER(BTRIM($6)))
+        ON CONFLICT (user_id, period, currency, period_start, entry_type, category_key)
+        DO UPDATE SET amount = EXCLUDED.amount`, [...key, amount]);
+      if (!result.rowCount) return res.status(409).json({ error: 'Matching transactions now determine this actual. Review the recorded activity.' });
+    }
+    return res.sendStatus(204);
+  } catch (error) {
+    console.error('Save budget actual error:', error);
+    return res.status(500).json({ error: 'Could not save the manual actual.' });
+  }
+});
+
 router.get(['/planner', '/review'], authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
   try {
     const review = req.path === '/review';
+    const periodFilter = `WHERE user_id = $1 AND currency = $3
+      AND period = CASE WHEN $4 = 'weekly' THEN 'weekly' ELSE 'monthly' END
+      AND period_start >= start_date AND period_start < start_date + duration`;
     const { rows } = await pool.query(
       `WITH bounds AS (${budgetPeriodBounds}), plan AS (
          SELECT period_start, entry_type, category, category_key, planned
          FROM budget_plans CROSS JOIN bounds
-         WHERE user_id = $1 AND currency = $3
-           AND period = CASE WHEN $4 = 'weekly' THEN 'weekly' ELSE 'monthly' END
-           AND period_start >= start_date AND period_start < start_date + duration
+         ${periodFilter}
        ), actual AS (
          SELECT CASE WHEN $4 = 'weekly' THEN start_date
            ELSE DATE_TRUNC('month', transaction_date::timestamp)::date END AS period_start,
            type AS entry_type, MIN(BTRIM(category)) AS category,
            LOWER(BTRIM(category)) AS category_key, SUM(amount) AS actual
-         FROM transactions CROSS JOIN bounds
-         WHERE user_id = $1 AND currency = $3 AND type IN ('income', 'expense')
-           AND transaction_date >= start_date AND transaction_date < start_date + duration
+           ${review ? '' : `, JSON_AGG(JSON_BUILD_OBJECT(
+             'id', id, 'date', TO_CHAR(transaction_date, 'YYYY-MM-DD'), 'currency', currency,
+             'amount', amount::text, 'description', description,
+             'source', CASE WHEN statement_import_batch_id IS NOT NULL THEN 'Statement import'
+               WHEN refund_of_id IS NOT NULL THEN 'Refund' ELSE 'Recorded transaction' END
+           ) ORDER BY transaction_date, id) AS records`}
+         ${recordedActivity}
          GROUP BY 1, type, LOWER(BTRIM(category))
        )
-       SELECT TO_CHAR(COALESCE(plan.period_start, actual.period_start), 'YYYY-MM-DD') AS period_start,
-         entry_type, category_key, COALESCE(plan.category, actual.category) AS category,
-         planned::text, actual.actual::text${review ? ', classification.spending_group' : ''}
+       ${review ? '' : `, manual AS (
+         SELECT period_start, entry_type, category, category_key, amount
+         FROM budget_manual_actuals CROSS JOIN bounds ${periodFilter}
+       )`}
+       SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start,
+         entry_type, category_key, COALESCE(plan.category, actual.category${review ? '' : ', manual.category'}) AS category,
+         planned::text, ${review ? 'actual.actual::text, classification.spending_group' : `
+           COALESCE(actual.actual, manual.amount)::text AS actual, manual.amount::text AS manual_actual,
+           COALESCE(actual.records, '[]'::json) AS records`}
        FROM plan FULL JOIN actual USING (period_start, entry_type, category_key)
        ${review ? `LEFT JOIN (
          SELECT category_key AS group_key, spending_group FROM budget_category_groups WHERE user_id = $1
-       ) classification ON entry_type = 'expense' AND classification.group_key = category_key` : ''}
+       ) classification ON entry_type = 'expense' AND classification.group_key = category_key`
+        : 'FULL JOIN manual USING (period_start, entry_type, category_key)'}
        ORDER BY period_start, entry_type, category_key`,
       [req.userId, req.query.date, req.query.currency, req.query.period],
     );
