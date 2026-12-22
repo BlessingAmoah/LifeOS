@@ -120,6 +120,35 @@ router.get(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), async (
   }
 });
 
+router.get(`${manualReviewPath}/rollup`, authenticate, plannerPeriod(['monthly', 'quarterly', 'yearly']), async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  try {
+    const { rows } = await pool.query(`WITH bounds AS (${budgetPeriodBounds}), reports AS (
+      SELECT period_start, entries
+      FROM manual_financial_reviews CROSS JOIN bounds
+      WHERE user_id = $1 AND currency = $3
+        AND period = CASE $4 WHEN 'monthly' THEN 'weekly' WHEN 'quarterly' THEN 'monthly' ELSE 'quarterly' END
+        AND period_start >= start_date AND period_start < start_date + duration
+    ), totals AS (
+      SELECT entry->>'type' AS type, MIN(BTRIM(entry->>'category')) AS category,
+        SUM((entry->>'amount')::numeric)::text AS amount,
+        CASE WHEN COUNT(DISTINCT COALESCE(entry->>'group', '')) = 1 THEN MIN(entry->>'group') END AS "group",
+        COUNT(DISTINCT COALESCE(entry->>'group', '')) > 1 AS group_conflict
+      FROM reports CROSS JOIN LATERAL jsonb_array_elements(entries) AS items(entry)
+      GROUP BY entry->>'type', LOWER(BTRIM(entry->>'category'))
+    )
+    SELECT
+      (SELECT COALESCE(jsonb_agg(TO_CHAR(period_start, 'YYYY-MM-DD') ORDER BY period_start), '[]'::jsonb) FROM reports) AS source_dates,
+      (SELECT COALESCE(jsonb_agg(totals ORDER BY type, category), '[]'::jsonb) FROM totals) AS entries`,
+    [req.userId, req.query.date, req.query.currency, req.query.period]);
+    return res.set('Cache-Control', 'no-store').json(rows[0]);
+  } catch {
+    console.error('Roll up manual financial reviews failed');
+    return res.status(500).json({ error: 'Could not load the saved reviews for this rollup.' });
+  }
+});
+
 router.put(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), manualReviewFields, async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array().map(error => ({ msg: error.msg })) });
