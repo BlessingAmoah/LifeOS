@@ -1,0 +1,50 @@
+import { addDays, addMonths, format, getDaysInMonth, parseISO, setDate, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
+
+export type HabitFrequency = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+export type HabitSchedule = { frequency: HabitFrequency | null; recurring?: boolean; scheduled_on?: string | null };
+export type HabitLog = { date: string; status: 'completed' | 'not_completed' | 'partial' | 'not_today' };
+
+export function habitOccurrence(habit: HabitSchedule, day: Date) {
+  const date = format(day, 'yyyy-MM-dd');
+  const anchorKey = habit.scheduled_on;
+  const frequency = habit.frequency ?? 'daily';
+  if (anchorKey && date < anchorKey) return null;
+  if (habit.recurring === false && date !== anchorKey) return null;
+  if (habit.recurring === false || frequency === 'daily') {
+    return { dueOn: date, from: date, until: format(addDays(day, 1), 'yyyy-MM-dd') };
+  }
+
+  const anchor = anchorKey ? parseISO(anchorKey) : undefined;
+  let start: Date;
+  let end: Date;
+  let due: Date;
+  if (frequency === 'weekly') {
+    start = startOfWeek(day, { weekStartsOn: 1 });
+    end = addDays(start, 7);
+    due = addDays(start, anchor ? (anchor.getDay() + 6) % 7 : 0);
+  } else {
+    start = frequency === 'monthly' ? startOfMonth(day)
+      : frequency === 'quarterly' ? startOfQuarter(day) : startOfYear(day);
+    end = addMonths(start, frequency === 'monthly' ? 1 : frequency === 'quarterly' ? 3 : 12);
+    const offset = !anchor || frequency === 'monthly' ? 0
+      : frequency === 'quarterly' ? anchor.getMonth() % 3 : anchor.getMonth();
+    const month = addMonths(start, offset);
+    due = setDate(month, Math.min(anchor?.getDate() ?? 1, getDaysInMonth(month)));
+  }
+
+  const from = format(start, 'yyyy-MM-dd');
+  return {
+    dueOn: format(due, 'yyyy-MM-dd'),
+    from: anchorKey && anchorKey > from ? anchorKey : from,
+    until: format(end, 'yyyy-MM-dd'),
+  };
+}
+
+export function habitOccurrenceLog(logs: HabitLog[], occurrence: NonNullable<ReturnType<typeof habitOccurrence>>, through?: string) {
+  return logs.reduce<HabitLog | undefined>((latest, log) => {
+    if (log.date < occurrence.from || log.date >= occurrence.until || (through && log.date > through)) return latest;
+    if (!latest || (log.status === 'completed' && latest.status !== 'completed')
+      || ((log.status === 'completed') === (latest.status === 'completed') && log.date > latest.date)) return log;
+    return latest;
+  }, undefined);
+}

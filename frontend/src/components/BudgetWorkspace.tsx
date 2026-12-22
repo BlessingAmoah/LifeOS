@@ -237,15 +237,13 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
 }) {
   const [view, setView] = useUrlView(budgetViews, 'planner', 'budget');
   const year = useHistoryYear()?.year ?? null;
-  const bounds = historyDateRange(year);
   const [filters, setFilters] = useState<{ year: number | null; range: Filters }>();
   const range = filters?.year === year ? filters.range : {
-    ...(bounds ?? { start_date: `${today.slice(0, 4)}-01-01`, end_date: today }),
+    ...(historyDateRange(year) ?? { start_date: `${today.slice(0, 4)}-01-01`, end_date: today }),
     currency: filters?.range.currency ?? 'USD',
   };
   const setRange = (next: Filters) => setFilters({ year, range: next });
-  const validRange = range.start_date && range.end_date && range.start_date <= range.end_date
-    && (!bounds || (range.start_date >= bounds.start_date && range.end_date <= bounds.end_date));
+  const validRange = range.start_date && range.end_date && range.start_date <= range.end_date;
   const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
   return <section aria-label="Budget workspace">
@@ -264,8 +262,8 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
     </section>}
     {report && <div className="budget-planner budget-workspace-report">
       <div className="budget-planner-controls">
-        <label>From <input type="date" min={bounds?.start_date} max={bounds?.end_date} value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
-        <label>Through <input type="date" min={bounds?.start_date} max={bounds?.end_date} value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
+        <label>From <input type="date" value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
+        <label>Through <input type="date" value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
         <label>Report currency <select value={range.currency} onChange={e => setRange({ ...range, currency: e.target.value })}>
           {financialCurrencies.map(code => <option key={code}>{code}</option>)}
         </select></label>

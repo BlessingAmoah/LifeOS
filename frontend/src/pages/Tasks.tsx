@@ -82,7 +82,7 @@ export default function Tasks() {
     window.addEventListener('focus', refresh);
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, []);
-  const anchor = validDate(selectedDate) && (taskId || year === null || selectedDate.startsWith(String(year))) ? selectedDate
+  const anchor = validDate(selectedDate) ? selectedDate
     : year !== null && !today.startsWith(String(year)) ? `${year}-01-01` : today;
   const start = periodDate(period, parseISO(anchor));
   const resolution = period === 'resolution';
@@ -143,15 +143,12 @@ export default function Tasks() {
   });
   const moveTo = (next: string) => {
     if (!validDate(next)) return;
-    const nextYear = Number(next.slice(0, 4));
     setParams(previous => {
       const current = new URLSearchParams(previous);
       current.set('date', next);
       current.delete('task');
-      if (year !== null && year !== nextYear) {
-        current.set('year', String(nextYear));
-        current.delete('previous');
-      }
+      current.delete('year');
+      current.delete('previous');
       return current;
     });
   };

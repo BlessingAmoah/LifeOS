@@ -101,6 +101,7 @@ try {
     });
 
     const open = path => page.goto(`${origin}/dashboard/${path}`);
+    const historyYear = page.getByLabel('Year', { exact: true });
     const inFirstScreen = async locator => {
       await locator.waitFor();
       const box = await locator.boundingBox();
@@ -114,6 +115,15 @@ try {
     await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
     await inFirstScreen(page.getByRole('heading', { name: 'No transactions yet' }));
     const finance = page.getByRole('navigation', { name: 'Finance views' });
+    await Promise.all([
+      page.waitForRequest(request => {
+        const { pathname, searchParams } = new URL(request.url());
+        return pathname.endsWith('/transactions') && searchParams.get('start_date') === '2025-01-01'
+          && searchParams.get('end_date') === '2025-12-31';
+      }),
+      historyYear.selectOption('2025'),
+    ]);
+    assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
     assert.equal(await finance.getByRole('button').count(), 1);
     await page.getByText('Filter transactions', { exact: true }).click();
     await page.getByLabel('Filter by transaction type').selectOption('expense');
@@ -128,13 +138,31 @@ try {
     await allFinance.click();
     await finance.getByRole('button', { name: 'Payroll', exact: true }).click();
     await inFirstScreen(page.getByRole('button', { name: 'Preview paystub' }));
+    assert.equal(await historyYear.count(), 0);
+    assert.equal(await page.getByLabel('Pay year').inputValue(), '2026');
     await page.getByText('Bank accounts matched: 1 of 1 deposits').waitFor();
     await page.getByText('Transactions linked: 0 of 1').waitFor();
     const scopedReads = ['/transactions/summary', '/budgets', '/budgets/summary', '/savings-goals'];
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'Unrelated Finance requests should not run in Transactions or Payroll');
     await page.goBack();
+    assert.equal(await historyYear.inputValue(), '2025');
     await page.getByText('Filter transactions · Active').click();
     assert.equal(await page.getByLabel('Filter by transaction type').inputValue(), 'expense');
+
+    await open('finance?year=2025&view=dashboard');
+    const overviewMonth = page.getByLabel('Overview month');
+    await overviewMonth.waitFor();
+    assert.equal(await historyYear.count(), 0);
+    await Promise.all([
+      page.waitForRequest(request => {
+        const { pathname, searchParams } = new URL(request.url());
+        return pathname.endsWith('/financial-dashboard') && searchParams.get('year') === '2026'
+          && searchParams.get('month') === '10';
+      }),
+      overviewMonth.fill('2026-10'),
+    ]);
+    await page.getByRole('button', { name: 'Use current or latest active month' }).click();
+    await page.waitForURL(url => !url.searchParams.has('year'));
 
     await open('finance?view=budgets');
     const budgetTotals = page.getByLabel('Budget period totals');
@@ -252,14 +280,17 @@ try {
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Skills Roadmap', exact: true }).click();
     await page.getByRole('button', { name: /Add Skill/ }).first().waitFor();
-    assert.equal(await page.getByLabel('History year').count(), 0);
+    assert.equal(await historyYear.count(), 0);
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await page.getByRole('button', { name: /New Goal/ }).waitFor();
-    assert.equal(await page.getByLabel('History year').count(), 0);
+    assert.equal(await historyYear.count(), 0);
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
-    assert.equal(await page.getByLabel('History year').inputValue(), '2025');
+    assert.equal(await historyYear.count(), 0);
+    await employmentMenu.click();
+    await page.getByRole('group', { name: 'Job Search' }).getByRole('button', { name: 'Applications', exact: true }).click();
+    assert.equal(await historyYear.inputValue(), '2025');
     await open('employment');
     await inFirstScreen(page.getByRole('button', { name: 'Set career focus' }));
     await page.getByRole('button', { name: 'Add application', exact: true }).click();
@@ -351,7 +382,7 @@ try {
     await open('habits?view=today');
     const section = name => page.getByRole('region', { name, exact: true });
     await section('Daily').getByText('1 of 2 done today').waitFor();
-    await section('Weekly').getByText('Not done this week').waitFor();
+    await section('Weekly').getByText('Not done today').waitFor();
     await section('Monthly').getByText('Done this month · Dec 5').waitFor();
     await section('Yearly').getByText('0 of 1 done this year').waitFor();
     await section('Quarterly').getByText('No quarterly habits yet.').waitFor();
@@ -375,10 +406,13 @@ try {
     const habitForm = page.getByRole('form', { name: 'Edit Evening walk' });
     assert.equal(await habitForm.getByPlaceholder('Or type custom habit name').inputValue(), 'Evening walk');
     await habitForm.getByLabel('Frequency *').selectOption('weekly');
+    await habitForm.getByLabel('Start date (optional)').fill('2026-12-21');
     await habitForm.getByRole('button', { name: 'Save changes' }).click();
     await section('Weekly').getByText('Evening walk').waitFor();
     assert.deepEqual(habitWrites.at(-1).slice(0, 2), ['PUT', 'h2']);
     assert.equal(habitWrites.at(-1)[2].frequency, 'weekly');
+    assert.equal(habitWrites.at(-1)[2].scheduled_on, '2026-12-21');
+    assert.equal(habitWrites.at(-1)[2].recurring, true);
     await page.getByRole('button', { name: 'Delete Call parents' }).click();
     await page.getByRole('group', { name: 'Delete Call parents' }).getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByRole('status').getByText('Deleted Call parents.').waitFor();

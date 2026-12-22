@@ -127,6 +127,7 @@ try {
       payrollUnavailable = true;
       await page.getByLabel('Pay year', { exact: true }).selectOption('2025');
       await page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.has('year'), false);
       assert.equal(await page.getByText(/No saved paystubs/).count(), 0);
       assert.ok(await page.getByRole('button', { name: 'Download payroll CSV' }).isDisabled());
       await page.getByLabel('Pay year', { exact: true }).selectOption('2026');
@@ -154,7 +155,7 @@ try {
       await hint.waitFor();
       await page.getByRole('heading', { name: 'Finance', exact: true }).click();
       await hint.waitFor({ state: 'hidden' });
-      assert.equal(await page.getByLabel('History year').count(), 0);
+      assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
       assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
       await open('finance?view=insurance');
       await page.getByRole('button', { name: 'Add Policy' }).click();

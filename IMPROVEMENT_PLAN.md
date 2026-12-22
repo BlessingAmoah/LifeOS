@@ -14,8 +14,9 @@ The remaining theme, history, import, reconciliation, performance and
 job-recovery work also needs engineering and automated tests; it is not
 blocked entirely on manual review.
 
-Production database: migrations 001–075 are applied and verified, including
-073 (manual budget actuals), 074 (statement bank IDs) and 075 (to-do due dates).
+Production database: migrations 001–076 are applied and verified, including
+073 (manual budget actuals), 074 (statement bank IDs), 075 (to-do due dates)
+and 076 (habit schedules).
 
 ## Daily-use audit — December 22, 2026 (after release `1fdc0ba`)
 
@@ -50,35 +51,31 @@ an info icon.**
   | --- | --- |
   | Finance Overview | “Reporting period: Current month (UTC), … through …”; each card’s formula (“Income minus expenses, floored at zero…”); “Next 7 days and past dates to verify.” |
   | Budget tools | “Budgets reset on Mondays, the first of each month…”; “Income minus expenses gives net cash flow. Refunds reduce expenses…” |
-  | Payroll | “USD paystub PDFs only. The PDF is not saved…”; “Payroll defaults to the current year when History year is All years…” |
+  | Payroll | “USD paystub PDFs only. The PDF is not saved…” |
   | Cash Flow / Summary | “All dates · Monthly · USD income and expenses” disclosure → scope chip + ⓘ |
   | Net Worth, Insurance, Immigration deadlines | “What’s counted”, “What counts toward net worth?”, “Which deadlines appear here?” disclosures → ⓘ |
   | Habits calendar | Legend paragraph → small legend chips with ⓘ |
-  | Every page header | “Live reminders unchanged” note (see P0.1) |
 
 ### P0 — Fix before adding features
 
-- [ ] **P0.1 One date scope per screen.** The global **History year** bar sits
-  above every page title, including Dashboard, Tasks, Immigration and Documents,
-  with the unclear note “Live reminders unchanged”. Finance then adds
-  **Overview month**, and Payroll a **Pay year** that also changes History year.
-  *Do:* remove the global bar. Show a compact **Year: All ▾** chip next to the
-  title only on history views (Transactions, Cash Flow, Income & Spending,
-  Health History, Habits list/calendar, Grace Log). Finance Overview keeps its
-  month picker only; Payroll keeps Pay year without changing other pages.
-  Tasks keeps its date navigator. Keep the URL year working.
-- [ ] **P0.2 Transaction amounts.** Transaction cards show `+$3200.00` while
-  Overview shows `$3,200.00`; [transactionAmount](frontend/src/pages/Financial.tsx)
-  uses `Number(...).toFixed(2)`. *Do:* use `financeMoney` for every amount
-  (thousands separators, no floating-point rounding). Add a unit test.
-- [ ] **P0.3 Habits calendar on phones.** At 390 px Friday and Saturday are
-  off-screen in a sideways scroller; entries are cut to “M… —” and are
-  48 × 24 px (70 undersized targets in the original audit).
-  *Do:* on phones require a habit picker (default: first active habit) and
-  show a 7-column month with ≥ 44 px day cells and a colored dot per state;
-  tap a day to log it in a bottom sheet. Keep the multi-habit grid at ≥ 900 px.
-  *Fixed:* day cells and status entries now follow the theme (they stayed
-  white in dark mode); covered by the card contrast check.
+- [x] **P0.1 One date scope per screen.** Removed the global year bar.
+  Transactions, Cash Flow, Income & Spending, Health History, Habits
+  list/calendar, Employment history and Grace Log have a compact year picker.
+  Quarterly Audit keeps its archive controls together. Finance Overview uses
+  its month picker, Payroll has an independent pay year, and Tasks uses its
+  date navigator. Existing year links (including previous-year links) still
+  work; the sidebar no longer carries an unrelated workspace's year forward.
+- [x] **P0.2 Transaction amounts.** Transaction cards use `financeMoney`
+  on the original decimal string, without floating-point conversion.
+  The [reporting regression test](frontend/tests/financial-reporting.test.mjs)
+  covers grouped amounts, currencies, and signs for income, expenses,
+  transfers and refunds.
+- [x] **P0.3 Habits calendar on phones.** The habit picker defaults to the
+  first habit. All seven weekdays fit at 320 and 390 px with day targets
+  at least 44 × 44 px. Day status uses a theme-colored label, with the
+  legend behind ⓘ. Tapping a date opens a bottom sheet for that habit and
+  date. The multi-habit grid remains available at widths of 900 px and up.
+  Covered by the [accessible editing browser check](frontend/tests/smoke-accessible-editing.mjs).
 - [ ] **P0.4 Finance Overview is 2,800 px tall on a phone** with six
   transactions. Before any data appear: Review receipt drafts button, Show USD
   estimates, an empty Upcoming payments card, Overview month and “Use current
@@ -137,6 +134,14 @@ an info icon.**
   deploy because its frontend build failed. Covered by the
   [workspace smoke test](frontend/tests/smoke-workspace-navigation.mjs) and
   [habit status regression test](frontend/tests/daily-check-in.test.mjs).
+- [x] **Scheduled habit check-ins.** Daily habits appear each day; weekly,
+  monthly, quarterly and yearly habits appear only on scheduled dates.
+  Defaults are Monday, the first of the month or quarter, and January 1.
+  A custom start date anchors the repeat pattern; a shorter month uses its
+  last day. One-time habits require a date. Overdue recurring habits remain
+  in Today through the current period; late check-ins show on their scheduled
+  calendar date without changing stored history. Migration 076 was applied
+  and verified in production before the updated API was pushed.
 - [ ] **Habits across views.** Verify that the same weekly, monthly,
   quarterly and yearly habit is easy to find in Today, All habits and
   Calendar, with clear period status. Test period boundaries and ensure

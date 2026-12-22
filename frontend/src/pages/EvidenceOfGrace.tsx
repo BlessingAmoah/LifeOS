@@ -6,6 +6,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import HistoryYearPicker from '../components/HistoryYearPicker';
 import './EvidenceOfGrace.css';
 
 const pillars = [
@@ -107,7 +108,7 @@ function EvidenceOfGrace() {
       <header className="grace-header">
         <div>
           <Link to={returnTo.path}>Back to {returnTo.label}</Link>
-          <h1>Grace Log</h1>
+          <div className="history-heading"><h1>Grace Log</h1><HistoryYearPicker /></div>
         </div>
         <button ref={newEntry} type="button" className="btn-primary" aria-expanded={!!draft}
           onClick={() => { if (draft) titleField.current?.focus(); else openEditor(); }}>New entry</button>

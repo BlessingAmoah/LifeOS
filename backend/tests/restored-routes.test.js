@@ -103,6 +103,43 @@ test('a new health check-in cannot replace an existing log unless using the orig
   assert.equal((await upsert.json()).sleep_hours, 8);
 });
 
+test('habit scheduling validates calendar dates and preserves the exact date of a one-time check-in', async (t) => {
+  const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';
+  const habitId = '7ecba582-49a6-4402-8629-729372106ec3';
+  const schedule = { id: habitId, recurring: false, scheduled_on: '2027-01-01' };
+  const calls = [];
+  t.mock.method(db, 'query', async (sql, params) => {
+    calls.push({ sql, params });
+    if (sql.includes('INSERT INTO habit_logs')) return { rows: [{ completed_on: params[1] }] };
+    return { rows: [schedule] };
+  });
+  const server = await new Promise(resolve => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  t.after(() => server.close());
+  const send = (path, method, body) => fetch(`http://127.0.0.1:${server.address().port}/api/habits${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${generateToken({ userId })}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const base = { name: 'One check-in', frequency: 'daily', recurring: false };
+  assert.equal((await send('', 'POST', base)).status, 400);
+  assert.equal((await send('', 'POST', { ...base, scheduled_on: '2027-02-29' })).status, 400);
+  assert.equal(calls.length, 0);
+  const created = await send('', 'POST', { ...base, scheduled_on: schedule.scheduled_on });
+  assert.equal(created.status, 201);
+  assert.deepEqual((await created.json()), schedule);
+  assert.deepEqual(calls.at(-1).params.slice(5), [false, '2027-01-01']);
+  const updated = await send(`/${habitId}`, 'PUT', { recurring: true, scheduled_on: null });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(calls.at(-1).params.slice(4), [true, true, null, habitId, userId]);
+  assert.equal((await send(`/${habitId}/logs`, 'POST', { completed_on: '2027-01-02' })).status, 400);
+  assert.ok(calls.every(call => !call.sql.includes('INSERT INTO habit_logs')));
+  const logged = await send(`/${habitId}/logs`, 'POST', { completed_on: '2027-01-01' });
+  assert.equal(logged.status, 201);
+  assert.equal((await logged.json()).completed_on, '2027-01-01');
+});
+
 test('Career and Budget endpoints are registered and use the authenticated user', async (t) => {
   const userId = 'c512d442-1b14-4a2d-bab5-ff62a9cfce15';
   const calls = [];

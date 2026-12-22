@@ -189,6 +189,13 @@ try {
         const problems = await auditPage(page, appearance);
         for (const problem of problems) failures.push(`${appearance} /dashboard/${name}: ${problem}`);
       }
+      if (target === 'habits?view=calendar') {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('.habit-calendar-day').first().waitFor();
+        const problems = await auditPage(page, appearance);
+        for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (phone): ${problem}`);
+        await page.setViewportSize({ width: 1280, height: 900 });
+      }
     }
     await context.close();
   }

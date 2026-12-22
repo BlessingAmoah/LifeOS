@@ -209,13 +209,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
     queryFn: async () => (await api.get<number[]>(`${path}/years`)).data,
     enabled: Boolean(currentYear),
   });
-  const year = currentYear && historyYear?.year ? String(historyYear.year) : selectedYear ?? currentYear;
-  const chooseYear = (value: string) => {
-    if (historyYear) {
-      setYear(undefined);
-      historyYear.selectYear(Number(value));
-    } else setYear(value);
-  };
+  const year = selectedYear ?? (currentYear && historyYear?.year ? String(historyYear.year) : currentYear);
   const yearOptions = [...new Set([currentYear, currentYear ? String(Number(currentYear) + 1) : undefined, year, ...(years.data ?? []).map(String)])]
     .filter((value): value is string => value !== undefined).sort((a, b) => Number(b) - Number(a));
   const history = useQuery({
@@ -234,7 +228,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
   const save = useMutation({
     mutationFn: (source: File) => upload<SavedPaystub & { auto_linked_deposits: number }>('import', source),
     onSuccess: item => {
-      if (currentYear) chooseYear(item.pay_date.slice(0, 4));
+      if (currentYear) setYear(item.pay_date.slice(0, 4));
       return client.invalidateQueries({ queryKey: key });
     },
   });
@@ -287,18 +281,13 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
     {reportingDate && <>
       <div className="finance-actions">
         <label htmlFor="payroll-year">Pay year</label>
-        <select id="payroll-year" value={year} aria-describedby={historyYear ? 'payroll-year-scope' : undefined}
-          onChange={event => chooseYear(event.target.value)}>
+        <select id="payroll-year" value={year} onChange={event => setYear(event.target.value)}>
           {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
         <button className="btn-secondary" type="button" disabled={!history.isSuccess || !history.data.length} onClick={() => {
           if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
         }}>Download payroll CSV</button>
       </div>
-      {historyYear && <p className="finance-muted" id="payroll-year-scope">
-        {historyYear.year === null ? 'Payroll defaults to the current year when History year is All years. ' : ''}
-        Changing Pay year also sets History year.
-      </p>}
       {years.isError && <ErrorMessage message="Could not load other payroll years." onRetry={() => void years.refetch()} />}
       {history.isFetching && <p role="status">Loading {year} paystubs…</p>}
       {latest && history.isSuccess && <section aria-label={`Latest paystub for ${year}`}>

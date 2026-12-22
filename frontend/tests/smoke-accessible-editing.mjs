@@ -20,6 +20,7 @@ try {
     let growth = { content: { book_archive: 'Keep this book' } };
     const writes = [];
     const healthReads = [];
+    const habitLogs = [];
     const task = { id: 'task', title: 'Saved task', notes: '', completed_at: null };
     const document = { id: 'remote-file', file_name: 'Outside folder PDF', document_type: 'file', created_at: '2026-12-20' };
     const category = 'A long editable category for a December reimbursement and supplementary tracking';
@@ -30,6 +31,12 @@ try {
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
       if (path === '/health' && request.method() === 'GET') healthReads.push(url.search);
+      if (path === '/habits/review/logs' && request.method() === 'POST') {
+        const { completed_on, status } = request.postDataJSON();
+        habitLogs.push({ date: completed_on, status });
+        await route.fulfill({ json: {} });
+        return;
+      }
       if (request.method() === 'PUT') {
         writes.push([path, request.postDataJSON()]);
         if (failSave) {
@@ -45,7 +52,10 @@ try {
         '/budgets/planner': [budget],
         '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
           nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note' }],
-        '/habits': [{ id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] }],
+        '/habits': [
+          { id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] },
+          { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: habitLogs },
+        ],
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'folder', name: 'Records' }] : [],
         '/documents': [{ id: 'local', file_name: 'Local note', document_type: 'text', created_at: '2026-12-20' }],
         '/documents/remote-file': document,
@@ -142,8 +152,8 @@ try {
     await save.click();
     await page.getByRole('alert').getByText('Fixture save failed').waitFor();
     assert.equal(await planned.inputValue(), '200');
-    await confirm(() => page.getByLabel('History year').selectOption('2025'), true, /unsaved budget/);
-    await page.waitForURL(url => url.searchParams.get('year') === '2025');
+    assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
+    await confirm(() => page.getByLabel('Budget month').fill('2025-12'), true, /unsaved budget/);
     await row.getByRole('button', { name: /Edit/ }).click();
     assert.equal(await planned.inputValue(), '100.00');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -159,11 +169,12 @@ try {
 
     await open('health?view=goals&year=2025');
     await page.getByRole('button', { name: 'New Goal' }).waitFor();
-    assert.equal(await page.getByLabel('History year').count(), 0);
+    const historyYear = page.getByLabel('Year', { exact: true });
+    assert.equal(await historyYear.count(), 0);
     assert.deepEqual(healthReads, []);
     await page.getByRole('button', { name: 'History', exact: true }).click();
-    assert.equal(await page.getByLabel('History year').inputValue(), '2025');
-    await page.getByLabel('History year').selectOption('');
+    assert.equal(await historyYear.inputValue(), '2025');
+    await historyYear.selectOption('');
     await page.getByText('Sleep: 0 h', { exact: true }).waitFor();
     await page.getByText('Energy: Not logged', { exact: true }).waitFor();
     for (const colorScheme of ['dark', 'light']) {
@@ -191,7 +202,7 @@ try {
     await sleep.fill('0');
     await page.getByRole('button', { name: 'Today', exact: true }).click();
     await page.getByRole('button', { name: 'Log today', exact: true }).waitFor();
-    assert.equal(await page.getByLabel('History year').count(), 0);
+    assert.equal(await historyYear.count(), 0);
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await page.getByRole('button', { name: 'New Goal' }).click();
     await page.getByLabel('Title *').fill('Draft health goal');
@@ -235,26 +246,62 @@ try {
     assert.equal(await gap.inputValue(), '');
     await pillars.selectOption('identity');
     assert.equal(await gap.inputValue(), 'Keep this quarterly draft');
-    await confirm(() => page.getByLabel('History year').selectOption('2025'), false, /unsaved quarterly/);
+    await confirm(() => page.getByLabel('Audit year').selectOption('2025'), false, /unsaved quarterly/);
     await gap.fill('');
-    await page.getByLabel('History year').selectOption('2025');
+    await page.getByLabel('Audit year').selectOption('2025');
     await page.waitForURL(url => url.searchParams.get('year') === '2025');
 
     await open('habits');
     await page.getByRole('heading', { name: 'Today’s habits' }).waitFor();
-    assert.equal(await page.getByLabel('History year').count(), 0);
+    assert.equal(await historyYear.count(), 0);
     await page.getByRole('button', { name: 'Calendar', exact: true }).click();
-    await page.getByLabel('History year').waitFor();
+    await historyYear.waitFor();
+    const calendar = page.getByRole('region', { name: 'Habit calendar dates' });
+    const picker = page.getByLabel('Select Habit:');
+    assert.equal(await picker.inputValue(), 'habit');
+    assert.equal(await calendar.getByRole('button', { name: /^Review goals/ }).count(), 0);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.deepEqual(await calendar.locator('.habit-calendar-weekday').allTextContents(), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+      const firstWeek = await calendar.getByRole('button').evaluateAll(elements => elements.slice(0, 7).map(element => {
+        const { left, right, width, height } = element.getBoundingClientRect();
+        return { left, right, width, height };
+      }));
+      assert.equal(firstWeek.length, 7);
+      assert.ok(firstWeek.every(day => day.left >= 0 && day.right <= width && day.width >= 44 && day.height >= 44));
+      assert.equal(await calendar.evaluate(region => region.scrollWidth > region.clientWidth), false);
+      await noOverflow();
+    }
     const habit = page.getByRole('button', { name: 'Walk outside, December 21, 2026: Not logged' });
     await habit.focus();
     await page.keyboard.press('Enter');
     const habitDialog = page.getByRole('dialog', { name: 'Log Habit Status' });
     await habitDialog.waitFor();
+    const sheet = await habitDialog.boundingBox();
+    assert.ok(sheet && sheet.y + sheet.height >= 843 && sheet.width === 390, JSON.stringify(sheet));
     await page.keyboard.press('Tab');
     assert.ok(await habitDialog.evaluate(element => element.contains(document.activeElement)));
     await page.keyboard.press('Escape');
     await habitDialog.waitFor({ state: 'hidden' });
     assert.ok(await habit.evaluate(element => element === document.activeElement));
+    await picker.selectOption('review');
+    assert.equal(await calendar.getByRole('button', { name: /^Walk outside/ }).count(), 0);
+    assert.equal(await calendar.getByRole('button', { name: /^Review goals/ }).count(), 0);
+    await page.getByRole('button', { name: 'Next month' }).click();
+    const quarterly = calendar.getByRole('button', { name: /^Review goals/ });
+    await quarterly.waitFor();
+    assert.equal(await quarterly.count(), 1);
+    await calendar.getByRole('button', { name: 'Review goals, January 1, 2027: Not logged' }).tap();
+    await habitDialog.getByText('Review goals · Jan 1, 2027').waitFor();
+    await habitDialog.getByRole('button', { name: 'Yes', exact: true }).click();
+    await calendar.getByRole('button', { name: 'Review goals, January 1, 2027: Yes' }).waitFor();
+    assert.deepEqual(habitLogs, [{ date: '2027-01-01', status: 'completed' }]);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await picker.selectOption('');
+    await calendar.getByRole('button', { name: 'Walk outside, January 2, 2027: Not logged' }).waitFor();
+    await calendar.getByRole('button', { name: 'Review goals, January 1, 2027: Yes' }).waitFor();
+    assert.equal(await quarterly.count(), 1);
+    await page.setViewportSize({ width: 320, height: 844 });
     await noOverflow();
 
     await open('documents');

@@ -2,7 +2,6 @@ import { createContext, useContext } from 'react';
 
 type HistoryYear = {
   year: number | null;
-  selectedYear: number | null;
   selectYear: (year: number | null) => void;
 };
 

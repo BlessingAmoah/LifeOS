@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory } from '../utils/history';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -1186,8 +1187,9 @@ const Career = () => {
 
   return (
     <div className="career">
-      <div className="page-header">
+      <div className="page-header history-heading">
         <h1>Employment</h1>
+        {viewMode !== 'dashboard' && viewMode !== 'skills' && viewMode !== 'goals' && <HistoryYearPicker />}
       </div>
 
       <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode}

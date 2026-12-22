@@ -4,12 +4,19 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = express.Router();
+const scheduleFields = [
+  body('recurring').optional().custom(value => typeof value === 'boolean').withMessage('Recurring must be true or false.'),
+  body('scheduled_on').optional({ values: 'null' }).isString().bail()
+    .matches(/^(?!0000|9999)\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true })
+    .withMessage('Enter a valid calendar date (YYYY-MM-DD).'),
+];
+const missingScheduleDate = 'Choose a date for a one-time habit.';
 
 // Get all habits with stats (streak, success rate)
 router.get('/', authenticate, async (req: AuthRequest, res) => {
   try {
     const { identity_link } = req.query;
-    let query = 'SELECT * FROM habits WHERE user_id = $1';
+    let query = 'SELECT *, scheduled_on::text AS scheduled_on FROM habits WHERE user_id = $1';
     const params: any[] = [req.userId];
     
     if (identity_link) {
@@ -26,21 +33,12 @@ router.get('/', authenticate, async (req: AuthRequest, res) => {
       habitsResult.rows.map(async (habit) => {
         // Get all logs for this habit
         const logsResult = await pool.query(
-          'SELECT completed_on, status FROM habit_logs WHERE habit_id = $1 ORDER BY completed_on DESC',
+          'SELECT completed_on::text AS completed_on, status FROM habit_logs WHERE habit_id = $1 ORDER BY completed_on DESC',
           [habit.id]
         );
 
-        // Helper function to format date as YYYY-MM-DD in local timezone
-        const formatDateLocal = (date: Date | string): string => {
-          const d = typeof date === 'string' ? new Date(date) : date;
-          const year = d.getFullYear();
-          const month = String(d.getMonth() + 1).padStart(2, '0');
-          const day = String(d.getDate()).padStart(2, '0');
-          return `${year}-${month}-${day}`;
-        };
-
         const allLogs = logsResult.rows.map((row: any) => ({
-          date: formatDateLocal(row.completed_on),
+          date: row.completed_on,
           status: row.status || 'completed',
         }));
 
@@ -63,7 +61,7 @@ router.get('/', authenticate, async (req: AuthRequest, res) => {
 router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const habitResult = await pool.query(
-      'SELECT * FROM habits WHERE id = $1 AND user_id = $2',
+      'SELECT *, scheduled_on::text AS scheduled_on FROM habits WHERE id = $1 AND user_id = $2',
       [req.params.id, req.userId]
     );
 
@@ -95,6 +93,7 @@ router.post(
     body('category').optional().isString(),
     body('frequency').isIn(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']),
     body('identity_link').optional().isString(),
+    ...scheduleFields,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -103,13 +102,14 @@ router.post(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { name, category, frequency, identity_link } = req.body;
+      const { name, category, frequency, identity_link, recurring = true, scheduled_on = null } = req.body;
+      if (!recurring && scheduled_on === null) return res.status(400).json({ error: missingScheduleDate });
 
       const result = await pool.query(
-        `INSERT INTO habits (user_id, name, category, frequency, identity_link)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING *`,
-        [req.userId, name, category, frequency, identity_link]
+        `INSERT INTO habits (user_id, name, category, frequency, identity_link, recurring, scheduled_on)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING *, scheduled_on::text AS scheduled_on`,
+        [req.userId, name, category, frequency, identity_link, recurring, scheduled_on]
       );
 
       res.status(201).json(result.rows[0]);
@@ -129,6 +129,7 @@ router.put(
     body('category').optional().isString(),
     body('frequency').optional().isIn(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']),
     body('identity_link').optional().isString(),
+    ...scheduleFields,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -137,17 +138,19 @@ router.put(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { name, category, frequency, identity_link } = req.body;
+      const { name, category, frequency, identity_link, recurring, scheduled_on } = req.body;
 
       const result = await pool.query(
         `UPDATE habits 
          SET name = COALESCE($1, name),
              category = COALESCE($2, category),
              frequency = COALESCE($3, frequency),
-             identity_link = COALESCE($4, identity_link)
-         WHERE id = $5 AND user_id = $6
-         RETURNING *`,
-        [name, category, frequency, identity_link, req.params.id, req.userId]
+             identity_link = COALESCE($4, identity_link),
+             recurring = COALESCE($5, recurring),
+             scheduled_on = CASE WHEN $6 THEN $7::date ELSE scheduled_on END
+         WHERE id = $8 AND user_id = $9
+         RETURNING *, scheduled_on::text AS scheduled_on`,
+        [name, category, frequency, identity_link, recurring, scheduled_on !== undefined, scheduled_on, req.params.id, req.userId]
       );
 
       if (result.rows.length === 0) {
@@ -156,6 +159,9 @@ router.put(
 
       res.json(result.rows[0]);
     } catch (error: any) {
+      if (error.code === '23514' && error.constraint === 'habits_one_time_date_required') {
+        return res.status(400).json({ error: missingScheduleDate });
+      }
       console.error('Update habit error:', error);
       res.status(500).json({ error: 'Failed to update habit' });
     }
@@ -186,7 +192,7 @@ router.post(
   '/:id/logs',
   authenticate,
   [
-    body('completed_on').optional().isISO8601().toDate(),
+    body('completed_on').optional().isString().bail().matches(/^\d{4}-\d{2}-\d{2}(?:T|$)/).bail().isISO8601({ strict: true }),
     body('status').optional().isIn(['completed', 'not_completed', 'partial', 'not_today']),
   ],
   async (req: AuthRequest, res) => {
@@ -198,7 +204,7 @@ router.post(
 
       // Verify habit belongs to user
       const habitCheck = await pool.query(
-        'SELECT id FROM habits WHERE id = $1 AND user_id = $2',
+        'SELECT recurring, scheduled_on::text AS scheduled_on FROM habits WHERE id = $1 AND user_id = $2',
         [req.params.id, req.userId]
       );
 
@@ -214,11 +220,11 @@ router.post(
         return `${year}-${month}-${day}`;
       };
       
-      const completedOn = req.body.completed_on 
-        ? (typeof req.body.completed_on === 'string' 
-            ? req.body.completed_on.split('T')[0] 
-            : formatDateLocal(new Date(req.body.completed_on)))
-        : formatDateLocal(new Date());
+      const completedOn = req.body.completed_on?.slice(0, 10) ?? formatDateLocal(new Date());
+      const habit = habitCheck.rows[0];
+      if (!habit.recurring && completedOn !== habit.scheduled_on) {
+        return res.status(400).json({ error: 'Log this one-time habit on its scheduled date.' });
+      }
       const status = req.body.status || 'completed';
 
       const result = await pool.query(

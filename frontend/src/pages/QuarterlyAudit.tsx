@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -7,6 +7,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import { useCurrentQuarter } from '../hooks/useQuarterly';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import HistoryYearPicker from '../components/HistoryYearPicker';
 import { formatQuarter, type Quarter } from '../utils/quarterly';
 import './QuarterlyAudit.css';
 
@@ -70,7 +71,8 @@ function QuarterlyAudit() {
   }
   const quarter = selectedQuarter ?? (year === period.year ? period.quarter : 'Q4');
   const showLive = year === null || (year === period.year && quarter === period.quarter);
-  return <>
+  const periodControls = <div className="audit-period-controls" role="group" aria-label="Audit period">
+    <HistoryYearPicker label="Audit year" allYears="Current quarter" />
     {year !== null && <label>Audit quarter{' '}
       <select value={quarter} onChange={event => {
         const next = event.target.value;
@@ -79,14 +81,20 @@ function QuarterlyAudit() {
         <option>Q1</option><option>Q2</option><option>Q3</option><option>Q4</option>
       </select>
     </label>}
+  </div>;
+  return <>
     <div hidden={!showLive}>
-      <AuditWorkspace key={`${period.quarter}-${period.year}`} quarter={period.quarter} year={period.year} />
+      <AuditWorkspace key={`${period.quarter}-${period.year}`} quarter={period.quarter} year={period.year}
+        periodControls={showLive ? periodControls : undefined} />
     </div>
-    {!showLive && year !== null && <AuditWorkspace key={`${quarter}-${year}`} quarter={quarter} year={year} readOnly />}
+    {!showLive && year !== null && <AuditWorkspace key={`${quarter}-${year}`} quarter={quarter} year={year} readOnly
+      periodControls={periodControls} />}
   </>;
 }
 
-function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter; year: number; readOnly?: boolean }) {
+function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
+  quarter: Quarter; year: number; readOnly?: boolean; periodControls?: ReactNode;
+}) {
   const headingId = useId();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -183,6 +191,7 @@ function AuditWorkspace({ quarter, year, readOnly = false }: { quarter: Quarter;
           Back to {requested >= 0 ? pillar.label : 'Dashboard'}
         </Link>
         <h1>Quarterly Audit</h1>
+        {periodControls}
         <p>{formatQuarter(quarter, year)}{readOnly && ' · Saved audit, read-only.'}</p>
         <div className="audit-progress">
           <progress aria-label="Pillars completed" value={completed} max={pillars.length} />

@@ -28,6 +28,7 @@ import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { financeErrorMessage, financeMoney, financialCurrencies, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
 
@@ -152,9 +153,8 @@ const transactionColor = (transaction: Transaction) =>
 
 const transactionAmount = (transaction: Transaction) => {
   const currency = transaction.currency || 'USD';
-  if (transaction.refund_of_id) return `+${financeMoney(currency, transaction.amount.replace(/^-/, ''))}`;
-  const sign = transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : '';
-  return `${sign}${currency === 'USD' ? '$' : `${currency} `}${Number(transaction.amount).toFixed(2)}`;
+  const sign = transaction.refund_of_id || transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : '';
+  return `${sign}${financeMoney(currency, transaction.amount.replace(/^-/, ''))}`;
 };
 
 function TransactionSummary({ transaction }: { transaction: Transaction }) {
@@ -314,6 +314,10 @@ const Financial = () => {
     next.set('view', view);
     next.delete('reminder');
     next.delete('review_mode');
+    if (view !== activeFinanceView && (view === 'dashboard' || view === 'payroll')) {
+      next.delete('year');
+      next.delete('previous');
+    }
     if (view !== 'budgets') next.delete('budget');
     if (panel) next.set('panel', panel);
     else next.delete('panel');
@@ -552,13 +556,11 @@ const Financial = () => {
   });
 
   // Financial dashboard query
-  const scopedOverviewMonth = historyYear === null || overviewMonth.startsWith(String(historyYear))
-    ? overviewMonth : '';
   const { data: dashboardData, isLoading: dashboardLoading, error: dashboardError } = useQuery({
-    queryKey: historyYear === null ? ['financial-dashboard', reportingDate, scopedOverviewMonth]
-      : ['financial-dashboard', reportingDate, scopedOverviewMonth, historyYear],
+    queryKey: historyYear === null ? ['financial-dashboard', reportingDate, overviewMonth]
+      : ['financial-dashboard', reportingDate, overviewMonth, historyYear],
     queryFn: () => api.get('/financial-dashboard', {
-      params: scopedOverviewMonth ? { year: Number(scopedOverviewMonth.slice(0, 4)), month: Number(scopedOverviewMonth.slice(5)) }
+      params: overviewMonth ? { year: Number(overviewMonth.slice(0, 4)), month: Number(overviewMonth.slice(5)) }
         : { latest_if_empty: 'true', year: historyYear ?? undefined },
     }).then(res => res.data),
     enabled: viewMode === 'dashboard',
@@ -1171,8 +1173,10 @@ const Financial = () => {
   const categories = transactionData?.categories ?? [];
   return (
     <div className="financial">
-      <div className="page-header">
+      <div className="page-header history-heading">
         <h1>Finance</h1>
+        {((activeFinanceView === 'transactions' && !transactionPanel)
+          || activeFinanceView === 'cashflow' || activeFinanceView === 'summary') && <HistoryYearPicker />}
       </div>
       {linkedTransactionId && <section className="dashboard-card" aria-label="Transaction from search">
         <button type="button" className="btn-secondary" onClick={() => {
@@ -1268,11 +1272,19 @@ const Financial = () => {
       {viewMode === 'dashboard' && (
         <>
           <div className="finance-actions">
-            <label>Overview month <input type="month" min={historyYear === null ? '1900-01' : `${historyYear}-01`} max={historyYear === null ? '9998-12' : `${historyYear}-12`}
-              value={scopedOverviewMonth || effectiveMonth} onChange={event => {
+            <label>Overview month <input type="month" min="1900-01" max="9998-12"
+              value={overviewMonth || effectiveMonth} onChange={event => {
                 if (!event.target.value || event.target.validity.valid) setOverviewMonth(event.target.value);
               }} /></label>
-            <button type="button" className="btn-secondary" disabled={!overviewMonth} onClick={() => setOverviewMonth('')}>
+            <button type="button" className="btn-secondary" disabled={!overviewMonth && historyYear === null} onClick={() => {
+              setOverviewMonth('');
+              if (historyYear !== null) {
+                const next = new URLSearchParams(searchParams);
+                next.delete('year');
+                next.delete('previous');
+                setSearchParams(next);
+              }
+            }}>
               Use current or latest active month
             </button>
           </div>
@@ -1289,7 +1301,7 @@ const Financial = () => {
               <div className="dashboard-section">
                 <h2>💰 Financial Overview</h2>
                 <p>
-                  Reporting period: {scopedOverviewMonth ? 'Selected month' : historyYear !== null ? `${historyYear} activity` : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses'} (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
+                  Reporting period: {overviewMonth ? 'Selected month' : historyYear !== null ? `${historyYear} activity` : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses'} (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
                   {' through '}<time dateTime={dashboardData.period.end_date}>{dashboardData.period.end_date}</time>.
                 </p>
                 <details><summary>Recorded transactions · Separate currencies</summary>

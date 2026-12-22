@@ -28,6 +28,7 @@ test('Tasks place completed records below open tasks and show resolutions separa
 });
 
 test('Today groups habits by frequency with period status, skips and edit actions', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 12) });
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Habits } = await server.ssrLoadModule('/src/pages/Habits.tsx');
@@ -38,6 +39,9 @@ test('Today groups habits by frequency with period status, skips and edit action
   client.setQueryData(['habits', ''], [
     { id: 'walk', name: 'Walk', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'partial' }] },
     { id: 'read', name: 'Read', frequency: 'weekly', calendarDataWithStatus: [] },
+    { id: 'future', name: 'Call on Friday', frequency: 'weekly', scheduled_on: '2026-12-25', calendarDataWithStatus: [] },
+    { id: 'once', name: 'One-time appointment', frequency: 'daily', recurring: false, scheduled_on: today, calendarDataWithStatus: [] },
+    { id: 'past', name: 'Past one-time appointment', frequency: 'daily', recurring: false, scheduled_on: '2026-12-21', calendarDataWithStatus: [] },
     { id: 'rest', name: 'Rest', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'not_today' }] },
     { id: 'write', name: 'Write', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'completed' }] },
     { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: [
@@ -51,14 +55,36 @@ test('Today groups habits by frequency with period status, skips and edit action
     .replace(/<!--.*?-->/g, '');
   const html = render('/dashboard/habits');
   const section = name => html.match(new RegExp(`<section[^>]*habits-${name}-title[^>]*>.*?</section>`))?.[0] ?? '';
-  assert.match(html, /2 habits still to check in/);
+  assert.match(html, /3 habits still to check in/);
   assert.match(section('daily'), /1 of 2 done today · 1 skipped.*Walk.*Partially complete today.*Mark Walk done.*Rest.*Skipped today.*Write.*Done today/);
-  assert.match(section('weekly'), /0 of 1 done this week.*Read.*Not done this week.*Mark Read done/);
+  assert.match(section('weekly'), /0 of 1 done this week.*Read.*Overdue · Dec 21.*Mark Read done/);
+  assert.match(section('once'), /Mark One-time appointment done/);
+  assert.doesNotMatch(html, /Call on Friday|Past one-time appointment/);
   assert.ok(section('quarterly').includes(`Done this quarter · ${format(now, 'MMM d')}`));
   for (const name of ['monthly', 'yearly']) assert.match(section(name), new RegExp(`No ${name} habits yet`));
   assert.match(section('daily'), /aria-label="Edit Write".*aria-label="Delete Write"/);
   assert.doesNotMatch(html, /Mark (Write|Review goals) done/);
   assert.match(render('/dashboard/habits?view=list'), /aria-pressed="true"[^>]*>All habits<\/button>/);
+});
+
+test('Habit dates follow calendar periods, custom anchors, and short-month boundaries', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { habitOccurrence, habitOccurrenceLog } = await server.ssrLoadModule('/src/utils/habitSchedule.ts');
+  const occurrence = (frequency, day, scheduled_on = null, recurring = true) =>
+    habitOccurrence({ frequency, recurring, scheduled_on }, new Date(`${day}T12:00:00`));
+  assert.equal(occurrence('weekly', '2027-01-03').dueOn, '2026-12-28');
+  assert.equal(occurrence('weekly', '2027-01-09', '2026-12-31').dueOn, '2027-01-07');
+  assert.equal(occurrence('quarterly', '2027-06-30').dueOn, '2027-04-01');
+  assert.equal(occurrence('quarterly', '2027-06-30', '2027-02-20').dueOn, '2027-05-20');
+  assert.equal(occurrence('monthly', '2027-02-28', '2027-01-31').dueOn, '2027-02-28');
+  assert.equal(occurrence('monthly', '2027-03-31', '2027-01-31').dueOn, '2027-03-31');
+  assert.equal(occurrence('yearly', '2029-03-01', '2028-02-29').dueOn, '2029-02-28');
+  assert.equal(occurrence('daily', '2027-02-27', '2027-02-28'), null);
+  assert.equal(occurrence('daily', '2027-03-01', '2027-02-28', false), null);
+  assert.deepEqual(habitOccurrenceLog([
+    { date: '2027-01-10', status: 'completed' }, { date: '2027-01-11', status: 'completed' },
+  ], occurrence('weekly', '2027-01-05')), { date: '2027-01-10', status: 'completed' });
 });
 
 test('Health Today offers a new log or an edit based on the local calendar date', async (t) => {

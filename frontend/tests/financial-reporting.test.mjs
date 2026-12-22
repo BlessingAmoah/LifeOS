@@ -6,6 +6,27 @@ import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StaticRouter } from 'react-router-dom/server.js';
 
+test('Transaction cards group exact amounts and preserve currency and transaction direction', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const rows = [
+    { type: 'income', amount: '3200.00', currency: 'USD' },
+    { type: 'expense', amount: '4250.51', currency: 'GHS' },
+    { type: 'transfer', amount: '1100.07', currency: 'USD' },
+    { type: 'expense', amount: '-1200.01', currency: 'USD', refund_of_id: 'purchase' },
+  ].map((row, id) => ({ id: String(id), category: 'Sample', transaction_date: '2026-12-01', ...row }));
+  client.setQueryData(['transactions', {}, 0], { rows, total: rows.length, categories: ['Sample'] });
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(StaticRouter, { location: '/dashboard/finance?view=transactions' }, React.createElement(Financial))))
+    .replace(/<!--.*?-->/g, '');
+  for (const amount of ['+$3,200.00', '-GHS 4,250.51', '$1,100.07', '+$1,200.01']) {
+    assert.ok(html.includes(`>${amount}<`), `Missing amount: ${amount}`);
+  }
+});
+
 test('Monthly budget renders exact subtotals, refunds, and signed income and spending differences', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
@@ -164,7 +185,7 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
   client.setQueryData(key, [{ ...latest, linked_deposits: 1, matched_accounts: 1 }, { ...stub, id: 'older', pay_date: '2026-03-04',
     deposits: [...stub.deposits, { suffix: '4567', amount: '10.00' }], linked_deposits: 1, matched_accounts: 2 }]);
   const render = (year = null) => renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(HistoryYearContext.Provider, { value: { year, selectedYear: 2026, selectYear() {} } },
+    React.createElement(HistoryYearContext.Provider, { value: { year, selectYear() {} } },
       React.createElement(Payroll, { reportingDate: '2026-12-01' })))).replace(/<!--.*?-->/g, '');
   const html = render();
   assert.match(html, /Latest paystub for 2026.*Paystub totals as of <time[^>]*>2026-04-04<\/time>/);

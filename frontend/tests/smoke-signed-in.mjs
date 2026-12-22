@@ -33,6 +33,33 @@ try {
     await page.getByRole('button', { name: LIFEOS_SMOKE_RESTORED_DOCUMENT, exact: true }).click();
     await page.getByText(LIFEOS_SMOKE_RESTORED_CONTENT, { exact: true }).waitFor();
     console.log('Restored text document matches its backup, not the later edit.');
+
+    await open('/dashboard/habits');
+    const habitName = `Scheduled smoke habit ${randomUUID()}`;
+    const today = new Date().toISOString().slice(0, 10);
+    await page.getByRole('button', { name: 'New Habit', exact: true }).click();
+    const createHabit = page.getByRole('form', { name: 'New habit' });
+    await createHabit.getByLabel('Habit name').fill(habitName);
+    await createHabit.getByLabel('Recurring', { exact: true }).uncheck();
+    await createHabit.getByLabel('Scheduled date *').fill(today);
+    await createHabit.getByRole('button', { name: 'Create Habit' }).click();
+    await page.getByText('Habit saved.', { exact: true }).waitFor();
+    await page.reload();
+    const once = page.getByRole('region', { name: 'One-time', exact: true });
+    await once.getByRole('button', { name: `Mark ${habitName} done` }).click();
+    await once.getByText(/Done today$/).waitFor();
+    await once.getByRole('button', { name: `Edit ${habitName}` }).click();
+    const editHabit = page.getByRole('form', { name: `Edit ${habitName}` });
+    assert.equal(await editHabit.getByLabel('Scheduled date *').inputValue(), today);
+    await editHabit.getByLabel('Recurring', { exact: true }).check();
+    await editHabit.getByLabel('Frequency *').selectOption('quarterly');
+    await editHabit.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByText('Habit saved.', { exact: true }).waitFor();
+    await page.reload();
+    const quarterly = page.getByRole('region', { name: 'Quarterly', exact: true });
+    await quarterly.getByText(habitName, { exact: true }).waitFor();
+    await quarterly.getByText(/Done this quarter/).waitFor();
+    console.log('Scheduled habit and its existing check-in persisted through a schedule change.');
   }
 
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);

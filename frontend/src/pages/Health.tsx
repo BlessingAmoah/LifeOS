@@ -11,6 +11,7 @@ import EmptyState from '../components/EmptyState';
 import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory } from '../utils/history';
 import './Health.css';
 import './DailyCheckIn.css';
@@ -376,8 +377,9 @@ const Health = () => {
 
   return (
     <div className="health">
-      <div className="page-header">
+      <div className="page-header history-heading">
         <h1>Health</h1>
+        {viewMode === 'logs' && <HistoryYearPicker />}
       </div>
       <nav className="daily-views" aria-label="Health views">
         {healthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}

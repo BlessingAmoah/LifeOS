@@ -25,7 +25,7 @@ try {
       const entries = [
         ...[1, 2, 3].map(id => ({ id, year: 2026, title: `Newer entry ${id}` })),
         { id: 4, year: 2024, title: 'Older entry in selected year' },
-      ];
+      ].map(entry => ({ ...entry, created_at: `${entry.year}-12-01T00:00:00Z`, pillar: 'identity', quarter: 'Q4' }));
       await page.route('**/api/**', async route => {
         const request = route.request();
         const url = new URL(request.url());
@@ -78,7 +78,10 @@ try {
       assert.equal(await dueDate('Needs attention', '2026-12-31').textContent(), '1 day overdue');
       assert.equal(await dueDate(next, '2027-01-01').textContent(), 'Today');
       assert.ok(calls.filter(([path]) => path === '/financial-dashboard').every(([, query]) => query.month === afterFinanceMonth));
-      assert.equal(await page.getByLabel('History year').locator('option[value="2028"]').count(), 1);
+      assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
+      await page.getByRole('link', { name: 'Grace log', exact: true }).click();
+      await page.getByLabel('Year', { exact: true }).waitFor();
+      assert.equal(await page.getByLabel('Year', { exact: true }).locator('option[value="2028"]').count(), 1);
       await page.close();
     }
 
@@ -107,13 +110,21 @@ try {
     const nextAppointment = page.getByRole('region', { name: 'Next commitment' }).getByRole('link', { name: 'Synthetic appointment' });
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
     await page.getByText('Newer entry 3').waitFor();
-    await page.getByLabel('History year').selectOption('2024');
+    assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
+    await page.goto(`${origin}/dashboard?year=2025&previous=1`);
     await page.getByText('Older entry in selected year').waitFor();
     assert.equal(await page.getByText('Newer entry 3').count(), 0);
     assert.ok(calls.some(([path, query]) => path === '/stewardship/evidence-of-grace' && query.year === '2024' && query.limit === '3'));
     await page.getByRole('link', { name: 'Grace log', exact: true }).click();
-    await page.waitForURL('**/dashboard/evidence-of-grace?year=2024');
-    await page.goBack();
+    await page.waitForURL('**/dashboard/evidence-of-grace?year=2025&previous=1');
+    const graceYear = page.getByLabel('Year', { exact: true });
+    assert.equal(await graceYear.inputValue(), '2024');
+    await graceYear.selectOption('2026');
+    await page.waitForURL('**/dashboard/evidence-of-grace?year=2026');
+    await page.getByText('Newer entry 3').waitFor();
+    await page.getByRole('button', { name: 'Sections', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await page.waitForURL('**/dashboard');
 
     const modules = page.getByRole('region', { name: 'Your modules' });
     const tiles = modules.locator('.pillar-tile h3');

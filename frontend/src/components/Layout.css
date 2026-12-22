@@ -125,21 +125,23 @@
   outline-offset: 2px;
 }
 
-.history-year-bar {
+.history-heading, .audit-period-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.45rem 0.75rem;
-  margin-bottom: 0.75rem;
+  gap: 0.5rem 0.75rem;
 }
 
-.history-year-bar :is(button, select) {
-  min-height: 2.5rem;
-  padding: 0.35rem 0.65rem;
+.history-year-picker, .audit-period-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  font-size: .875rem;
 }
 
-.history-year-bar small {
-  color: var(--text-light);
+.history-year-picker select, .audit-period-controls select {
+  min-height: 44px;
+  padding: .35rem .65rem;
 }
 
 @media (max-width: 768px) {
