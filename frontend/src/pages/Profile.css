@@ -12,7 +12,7 @@
 .page-header-section {
   margin-bottom: 2rem;
   padding-bottom: 1rem;
-  border-bottom: 2px solid #eee;
+  border-bottom: 2px solid var(--border);
 }
 
 .page-header-section h1 {
@@ -31,7 +31,7 @@
 .vision-tabs {
   display: flex;
   gap: 1rem;
-  border-bottom: 2px solid #eee;
+  border-bottom: 2px solid var(--border);
   margin-bottom: 2rem;
 }
 
@@ -53,11 +53,11 @@
 
 .vision-tabs .tab.active {
   color: var(--link);
-  border-bottom-color: #667eea;
+  border-bottom-color: var(--primary);
 }
 
 .profile-fieldset {
-  border: 1px solid #e0e0e0;
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 1.5rem;
   margin-bottom: 2rem;
@@ -84,7 +84,7 @@
   gap: 0.5rem;
   margin-bottom: 0.5rem;
   padding: 0.75rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
   min-height: 50px;
@@ -94,7 +94,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: #667eea;
+  background: var(--primary);
   color: white;
   padding: 0.5rem 1rem;
   border-radius: 20px;
@@ -158,7 +158,7 @@
 }
 
 .profile-picture-placeholder {
-  background: #667eea;
+  background: var(--primary);
   color: white;
   display: flex;
   align-items: center;
@@ -177,7 +177,7 @@
 .avatar-upload-label {
   position: relative;
   background: var(--surface);
-  border: 2px solid #667eea;
+  border: 2px solid var(--primary);
   border-radius: 8px;
   padding: 0.75rem 1rem;
   display: flex;
@@ -191,7 +191,7 @@
 
 .avatar-upload-label:hover,
 .avatar-upload-label:focus-within {
-  background: #667eea;
+  background: var(--primary);
   color: white;
 }
 
@@ -234,7 +234,7 @@
 .profile-tabs {
   display: flex;
   gap: 1rem;
-  border-bottom: 2px solid #eee;
+  border-bottom: 2px solid var(--border);
   margin-bottom: 2rem;
 }
 
@@ -256,7 +256,7 @@
 
 .tab.active {
   color: var(--link);
-  border-bottom-color: #667eea;
+  border-bottom-color: var(--primary);
 }
 
 .profile-content {
@@ -287,7 +287,7 @@
 .remove-button,
 .add-button {
   padding: 0.5rem 1rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--border);
   background: var(--surface);
   border-radius: 6px;
   cursor: pointer;
@@ -297,13 +297,13 @@
 
 .remove-button:hover {
   background: var(--negative-bg);
-  border-color: #e74c3c;
+  border-color: #b91c1c;
   color: var(--negative);
 }
 
 .add-button:hover {
   background: var(--info-bg);
-  border-color: #667eea;
+  border-color: var(--primary);
   color: var(--link);
 }
 
@@ -318,7 +318,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: #667eea;
+  background: var(--primary);
   color: white;
   padding: 0.5rem 1rem;
   border-radius: 20px;
@@ -374,7 +374,7 @@
 .logout-section {
   margin-top: 2rem;
   padding-top: 2rem;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--border);
 }
 
 .link-button {

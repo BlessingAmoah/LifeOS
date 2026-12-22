@@ -1,6 +1,7 @@
 export const PREDEFINED_HABITS = [
   'Sleep 6.5 - 7 hours',
   'Daily Devotion',
+  'Morning Devotion',
   'Spiritual Life',
   'Eat healthy',
   'Social Media < 90 minutes',

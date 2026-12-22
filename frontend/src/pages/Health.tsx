@@ -266,7 +266,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
                 style={{
                   width: `${Math.min(Number(goal.current_value) / Number(goal.target_value) * 100, 100)}%`,
                   height: '100%',
-                  background: goal.status === 'completed' ? '#10b981' : '#667eea',
+                  background: goal.status === 'completed' ? '#047857' : 'var(--primary)',
                   transition: 'width 0.3s'
                 }}
               />
@@ -282,7 +282,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
           <span style={{
             display: 'inline-block',
             padding: '0.25rem 0.75rem',
-            background: goal.status === 'completed' ? '#10b981' : goal.status === 'paused' ? '#f59e0b' : '#667eea',
+            background: goal.status === 'completed' ? '#047857' : goal.status === 'paused' ? '#b45309' : 'var(--primary)',
             color: 'white',
             borderRadius: '1rem',
             fontSize: '0.875rem',
@@ -669,7 +669,7 @@ const Health = () => {
           </div>
 
           {/* Weight & Vitals */}
-          <div style={{ borderTop: '2px solid #e0e0e0', paddingTop: '1rem', marginTop: '1rem' }}>
+          <div style={{ borderTop: '2px solid var(--border)', paddingTop: '1rem', marginTop: '1rem' }}>
             <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Weight & Vitals</h4>
             <div className="form-row">
               <div className="form-group">
@@ -721,7 +721,7 @@ const Health = () => {
           </div>
 
           {/* Mental Health */}
-          <div style={{ borderTop: '2px solid #e0e0e0', paddingTop: '1rem', marginTop: '1rem' }}>
+          <div style={{ borderTop: '2px solid var(--border)', paddingTop: '1rem', marginTop: '1rem' }}>
             <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Mental Health Check-in</h4>
             <div className="form-row">
               <div className="form-group">

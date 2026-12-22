@@ -14,245 +14,184 @@ The remaining theme, history, import, reconciliation, performance and
 job-recovery work also needs engineering and automated tests; it is not
 blocked entirely on manual review.
 
-Local verification, December 22: both builds and 32 frontend tests passed.
-The browser checks use synthetic data, not physical phones or hosted services.
-Production: [migration 073](database/migrations/073_add_budget_manual_actuals.sql)
-and [migration 074](database/migrations/074_add_statement_bank_ids.sql)
-were applied together. All 74 migration entries and both new tables' keys
-and foreign key constraints were verified after commit.
+Production database: migrations 001–075 are applied and verified, including
+073 (manual budget actuals), 074 (statement bank IDs) and 075 (to-do due dates).
 
-**Next: Financial Review and statement import.** Put the decision and
-the action together. Use cards to compare a few results, compact rows to scan
-many records, and optional details to explain how a result was calculated.
+## Daily-use audit — December 22, 2026 (after release `1fdc0ba`)
 
-## Usability review — December 22, 2026
+**Method.** Local production build in Chromium with synthetic data (no
+personal records), 65 views and subviews at 390 × 844 and 1280 × 844:
+Dashboard, Tasks (8), Habits (3), Health (5), Identity, Christian Life,
+Personal Growth, Employment (10), Finance (13 + 9 budget tools), Immigration
+(8), Documents, Grace Log, Quarterly Audit and Profile (5). All views
+rendered without errors. Measured page height, small (< 36 px) and crowded
+(< 4 px apart) controls, horizontal clipping, long text, emoji headings and
+hard-coded colors. Layout measurements only; not usability testing with
+real people or real account volumes.
 
-Checked the local production build at `778d6be` in Chromium with synthetic
-responses at 320, 390 and 1280 CSS px wide, all 844 px high. The 19 views
-and states included an empty monthly review and editing a saved two-entry
-review. These are layout measurements, not live account data or user testing.
-Positions below are the top of each control relative to the viewport.
+**Overall.** The card grids added to Identity, Employment, Christian Life,
+Immigration, Transactions and Receipts work well. The main remaining issues
+are **duplicate date filters, tall Finance and Budget pages, the phone habit
+calendar, native browser pop-ups and explanatory text that should sit behind
+an info icon.**
 
-| Control | 320 px | 390 px | 1280 px | Where the space goes |
-| --- | ---: | ---: | ---: | --- |
-| Start blank report | 893 | 867 | 772 | Period controls, instructions and six section buttons before a report exists |
-| Save review (editing) | 1,078 | 1,030 | 803 | Totals, fields and five rows of notes above Save |
-| Read statement | 1,562 | 1,370 | 1,117 | Transaction actions, import options and format instructions |
-| Mark pillar complete | 2,240 | 2,169 | 1,206 | Pillar navigation and both sets of writing prompts |
-| Profile: Save Changes | 1,131 | 1,085 | 912 | Save follows the whole form |
-| Add task | 410 | 410 | 371 | Short form with optional notes; use this as the quick-entry pattern |
+### Pattern to apply everywhere: short label + ⓘ + overlay
 
-### P0 — Budget Planner: make adding and editing obvious
+- [ ] **One line visible, detail on demand.** Keep the value, status and next
+  action on the card. Move explanations into the existing
+  [ShortHelp](frontend/src/components/ShortHelp.tsx) ⓘ button: hover or focus
+  previews it, tap/click/Enter keeps it open, Escape or outside click closes it.
+  Use [DetailPanel](frontend/src/components/DetailPanel.tsx) (desktop drawer /
+  phone bottom sheet) for longer content, record history or breakdowns.
+  Never hide errors, overdue dates, money-movement warnings or consent.
+- [ ] **Move these texts behind ⓘ** (currently always visible):
 
-**Before the redesign.** With one synthetic monthly Salary
-plan and no transactions, the [planner](frontend/src/components/BudgetPlanner.tsx)
-rendered 16 row-level Save buttons. At 390 × 844, the Salary input began at
-y=2,030 and **Add planned category** at y=4,433. Even at 1280 px wide they
-began at y=1,470 and y=2,264. Adding Salary again told the user to edit its
-row, but left that row off-screen on mobile. Clearing the amount and saving
-removes the plan without a visible Remove action. Save feedback follows the
-entire table.
+  | Screen | Text to move |
+  | --- | --- |
+  | Finance Overview | “Reporting period: Current month (UTC), … through …”; each card’s formula (“Income minus expenses, floored at zero…”); “Next 7 days and past dates to verify.” |
+  | Budget tools | “Budgets reset on Mondays, the first of each month…”; “Income minus expenses gives net cash flow. Refunds reduce expenses…” |
+  | Payroll | “USD paystub PDFs only. The PDF is not saved…”; “Payroll defaults to the current year when History year is All years…” |
+  | Cash Flow / Summary | “All dates · Monthly · USD income and expenses” disclosure → scope chip + ⓘ |
+  | Net Worth, Insurance, Immigration deadlines | “What’s counted”, “What counts toward net worth?”, “Which deadlines appear here?” disclosures → ⓘ |
+  | Habits calendar | Legend paragraph → small legend chips with ⓘ |
+  | Every page header | “Live reminders unchanged” note (see P0.1) |
 
-**Proposed first screen — illustrative monthly plan**
+### P0 — Fix before adding features
 
-```text
-Budget Planner                  Monthly · Dec 2026 · USD
-[+ Plan income]  [+ Plan expense]       [Find category]
+- [ ] **P0.1 One date scope per screen.** The global **History year** bar sits
+  above every page title, including Dashboard, Tasks, Immigration and Documents,
+  with the unclear note “Live reminders unchanged”. Finance then adds
+  **Overview month**, and Payroll a **Pay year** that also changes History year.
+  *Do:* remove the global bar. Show a compact **Year: All ▾** chip next to the
+  title only on history views (Transactions, Cash Flow, Income & Spending,
+  Health History, Habits list/calendar, Grace Log). Finance Overview keeps its
+  month picker only; Payroll keeps Pay year without changing other pages.
+  Tasks keeps its date navigator. Keep the URL year working.
+- [ ] **P0.2 Transaction amounts.** Transaction cards show `+$3200.00` while
+  Overview shows `$3,200.00`; [transactionAmount](frontend/src/pages/Financial.tsx)
+  uses `Number(...).toFixed(2)`. *Do:* use `financeMoney` for every amount
+  (thousands separators, no floating-point rounding). Add a unit test.
+- [ ] **P0.3 Habits calendar on phones.** At 390 px Friday and Saturday are
+  off-screen in a sideways scroller; entries are cut to “M… —” and are
+  48 × 24 px (70 undersized targets). 192 inline styles hard-code colors.
+  *Do:* on phones require a habit picker (default: first active habit) and
+  show a 7-column month with ≥ 44 px day cells and a colored dot per state;
+  tap a day to log it in a bottom sheet. Keep the multi-habit grid at ≥ 900 px.
+  *Fixed:* day cells and status entries now follow the theme (they stayed
+  white in dark mode); covered by the card contrast check.
+- [ ] **P0.4 Finance Overview is 2,800 px tall on a phone** with six
+  transactions. Before any data appear: Review receipt drafts button, Show USD
+  estimates, an empty Upcoming payments card, Overview month and “Use current
+  or latest active month”. Four full-width stat cards, then three Financial
+  Health cards, each with a paragraph. *Do:* a 2 × 2 tile grid (Income,
+  Expenses, Net cash flow, Savings) with value + ⓘ; health metrics as one row
+  of chips; scope chip “Dec 2026 · USD ▾” containing the month picker and USD
+  estimates option; show “3 receipts to review” only when receipts exist; an
+  empty Upcoming payments becomes one line. Target ≤ 1,400 px at 390 px.
+- [ ] **P0.5 Budget planner on phones.** *Fixed:* summary values no longer
+  wrap inside the number (“$3,200.0 / 0”). *Remaining:* “Budget planner”
+  appears twice; every category is a
+  three-line table plus separate Income, Expenses and Net cash flow total cards
+  (2,200 px for two categories). *Do:* tabular
+  numbers; one heading; one row per category —
+  **Salary · $3,200 of $6,400 · $3,200 below plan** with a thin progress bar
+  and a ⋯ menu (Edit plan, Remove plan, View records). Put section totals in
+  the section header; keep Net cash flow as a single footer row.
+- [ ] **P0.6 Replace native browser pop-ups.** `confirm()`/`alert()` calls:
+  Career 47, Finance 31, Immigration 30, Projects 10, Documents 8, Habits 4,
+  Vision 4, Profile 3, Health 2, Statement preview 2. They look different on
+  every browser, cannot be styled for dark mode and errors disappear after
+  dismissal. *Do:* one shared confirm dialog (title, consequence, destructive
+  button, Cancel, Escape, focus return) and inline errors instead of `alert`.
+  Prefer **Undo** for reversible actions, as Receipt archive already does.
 
-Income                                      $1,000 planned
-Salary          $1,000 planned   No activity        [Edit]
-Expenses                                  Nothing planned
-[+ Plan expense]
-```
+### P1 — Compact, consistent cards
 
-#### 1. Simplify the existing workflow first
+- [ ] **Dashboard.** 2,840 px on a phone: seven tall module cards with one
+  line each (e.g., “Health logs and trends” in a 150 px card); the Today card
+  shows only the date; **Getting started** stays for returning users; “Due
+  soon” is a 32 px disclosure. On desktop the **LifeOS** logo appears twice
+  (top bar and sidebar). *Do:* two-column module tiles with one live value
+  each (Tasks “2 due in 48 h · 1 overdue”, Habits “1 of 2 today”, Health “Not
+  logged”, Finance net worth); merge Today and Next commitment; hide Getting
+  started after the first action or dismissal; keep one logo. Do not list
+  individual tasks on the Today card. Target ≤ 1,600 px at 390 px.
+- [ ] **Tasks.** Eight view buttons wrap to three rows on phones (~130 px).
+  Every task shows Edit, Move and Delete. *Do:* a primary row
+  **Today · To-do · Overdue (n)** plus **Plans ▾** (Weekly, Monthly,
+  Quarterly, Yearly, Resolutions); a ⋯ menu per task; 44 px disclosures for
+  Add notes, Notes and Completed.
+- [ ] **Habits list.** Desktop cards keep a fixed width and leave half the
+  screen empty; the 🗑️ button sits beside the frequency chip (36 × 33 px,
+  easy to hit by mistake); the stats block reads “ALL TIME: Not logged /
+  COMPLETED: — / NOT COMPLETED: —”; **Log Today** is 32 px tall; “Filter by
+  Identity Link” is always open. *Do:* auto-fill grid, delete inside ⋯, a
+  seven-day strip and streak instead of the stats block, 44 px log button,
+  filter behind a Filter button.
+- [ ] **Employment overview.** Six emoji headings (the only workspace besides
+  Finance and Immigration that uses them); **Career Focus** puts Edit between
+  the title and the value while other cards put the action at the bottom;
+  the follow-up card shows “applied 2026-12-01”. *Do:* same card anatomy
+  everywhere — title row with ✎/⋯ at the right, value, one bottom action —
+  readable dates (“Dec 1”), and no emoji in headings across the app.
+- [ ] **Transactions.** Card metadata reads “2026-12-20 · Groceries · expense ·
+  USD”. *Do:* “Dec 20 · Groceries”; show type through sign and color with a
+  text label for screen readers; show currency only when it differs from the
+  account default.
+- [ ] **Payroll.** Three paragraphs, an unstyled native file input and a
+  disabled-looking Preview button. *Do:* one “Choose paystub PDF” drop zone,
+  one ⓘ for what is saved, Preview enabled once a file is chosen.
+- [ ] **Profile.** A 330 px avatar-and-name hero precedes the settings, then
+  two rows of tabs (groups, then items). **Change Email** is 17 px tall.
+  *Do:* 48 px avatar inline with the name; a single settings list (Account,
+  Contact, Picture, Password, Data export) — side list on desktop, select on
+  phones; Change email as a 44 px button.
+- [ ] **Documents.** Search, Search scope and Document type are three stacked
+  full-width blocks before any file; the folder delete icon overlaps the tile;
+  the **Root** breadcrumb is 47 × 25 px. *Do:* one toolbar row (search with
+  This folder / All toggle, Type filter chip), ⋯ menu on tiles, 44 px
+  breadcrumb labeled “All files”.
+- [ ] **Immigration.** Appointment times read “13:00 America/Los_Angeles”;
+  the page title has an emoji. *Do:* “1:00 PM PT”; remove the emoji.
+- [ ] **Quarterly Audit.** On phones the sticky **Save progress** bar covers
+  the next field label while scrolling. *Do:* add a surface background and
+  bottom padding equal to its height. Show “Current quarter” rather than a
+  blank or undefined label if the quarter request fails.
+- [ ] **Navigation pills.** Finance, Employment and Immigration view pills
+  touch the “All … views” disclosure (< 4 px). *Do:* 8 px gap and a 44 px
+  disclosure target.
 
-- [x] Place both add actions directly below the period and currency controls,
-  before summary cards and reconciliation. Show saved plans and categories with
-  activity first. Offer unused workbook suggestions in a searchable picker,
-  not a page of empty inputs. Keep **Show all categories** available.
-- [x] **Add:** choose income or expense, pick an existing suggestion or type
-  a custom name, enter the planned amount and select **Save plan**. Show the
-  selected week/month and currency in the editor. If a matching plan exists,
-  offer **Edit Salary** with its saved amount instead of rejecting the name or
-  silently overwriting it. For activity without a plan, offer **Set plan**.
-- [x] **Edit:** show a labeled **Edit** action beside the formatted amount.
-  Open one prefilled editor with **Save changes** and **Cancel**. Show errors
-  there, preserve input on failure, and return focus to the updated row with
-  confirmation and refreshed totals. Give **Remove plan** its own confirmation:
-  it removes only that period's plan, never transactions. Blank is not removal;
-  an explicit zero is a valid plan.
-- [x] Use compact rows on desktop and stacked cards on phones. Keep actions
-  visible without hover. In quarterly/yearly summaries show **Read-only · Edit
-  a month** with a direct month picker. Keep weekly plans independent of
-  monthly plans; never silently put an annual salary in a monthly field.
+### P1 — Theme and target size
 
-#### 2. Make Planned, Actual and Difference trustworthy
+- [x] **Card visibility in both themes.** Light-mode borders and page
+  background now separate white cards; every card type has a 1 px theme border
+  (shadows alone disappear in dark mode). Tinted cards, status badges, metric
+  tiles and habit states use theme tokens, so none stay white in dark mode.
+  Low-contrast green values (`#10b981` on light green, about 2.2:1) now use
+  `--positive`. Fixed undefined color variables that fell back to white.
+  [Card contrast check](frontend/tests/smoke-card-contrast.mjs): 63 screens,
+  light and dark, card edge ≥ 1.25:1 and text ≥ 4.5:1 (3:1 large); also
+  passed at 390 px. Remaining hex values are progress fills and white-text
+  badges that meet contrast in both themes.
+- [ ] Extend theme tokens to sign-in, landing, footer, charts and the legacy
+  Projects and Vision pages, which are not in the card check.
+- [ ] Raise every disclosure summary to ≥ 44 px (Notes, Completed, What’s
+  counted, Paste manually, Gmail draft settings, Saved next steps; most are
+  26 px today). Keep 8 px between adjacent controls.
+- [ ] Check focus rings, selected rows, disabled controls, warnings and chart
+  labels in both themes; never rely on red/green alone for budget results.
 
-- [x] Replace unexplained dashes with **No activity** for missing actuals and
-  **Not planned** for missing plans. Show no difference unless both exist.
-  A recorded zero still counts. Apply this to rows, summary cards, subtotals
-  and net cash flow: no activity anywhere must not create a loss or surplus.
-  Show partial totals as **Recorded so far** and identify missing categories;
-  do not compare partial activity to the full plan as a final result.
-- [x] Use plain language: $1,000 income planned and $800 received means
-  **$200 below plan**; $300 expense planned and $200 spent means **$100 left**.
-  For overspending show **$X over plan**. Keep formulas in accessible help.
-  Distinguish failed or stale requests from no activity.
-- [x] Make **Actual** open its contributing records, dates, currency and source.
-  Explain the [current calculation](backend/src/routes/budgets.ts): matching
-  income/expense transactions by category, date and currency. A saved paystub
-  can link to a deposit but does not create one. Offer **Record transaction**
-  or **Import statement** when missing. Keep manual Financial Review separate.
+### Acceptance checks
 
-#### 3. Decide before changing income sources
-
-- [x] Decision: use recorded transactions only. No gross-pay import.
-  The two comparisons considered were **take-home cash** from net deposits
-  for cash flow, and optional **gross earnings** from saved paystub Salary and
-  Bonus lines for gross targets. Confirm the basis and period before enabling
-  payroll actuals. Never add a linked deposit to its paystub, sum cumulative
-  year-to-date figures, or count bonus twice within gross pay. Use recorded
-  RSU sale proceeds, not vesting. Flag ambiguous matches for review.
-- [x] Approved and implemented a planner-only **Manual actual** for missing amounts.
-  Label it, allow correction/removal, and prompt to reconcile when matching
-  activity arrives. Never silently add both amounts or alter source records.
-
-**Acceptance:** At 320, 390 and 1280 px wide, both planning actions must fit
-in the first 844 px. Verify adding a suggested and custom category, finding
-and editing Salary, duplicate recovery, cancel, failed-save retry, zero,
-removal and reload. Confirm the correct period and currency after switching
-views, including unsaved-change protection. Test no activity, partial activity,
-recorded zero and linked payroll/deposit examples before changing calculations.
-
-### P0 — Make the next action reachable
-
-- [x] **[Financial Review](frontend/src/components/FinancialReview.tsx): start.**
-  Show one compact period/date/currency row with a readable date range and a
-  **Manual · Not linked to transactions** label. When empty, lead with **Start
-  blank report** and, where applicable, **Build from saved reviews**. Do not
-  show empty section navigation until a report exists. Put the Monday rule,
-  source periods and an example under **How periods combine**. Keep missing
-  periods and group conflicts visible on the resulting draft.
-- [x] **[Review workbook](frontend/src/components/ManualFinancialReview.tsx):
-  compare and edit.** Make the six section selectors compact selectable cards
-  with a label, exact total and entry count. Example: **Needs · USD 500 · 1 entry**.
-  Select a card to show its rows in place, not in six separate dialogs. Put
-  **Add entry** beside the selected heading; move the repeated section selector
-  to **Move entry**. Collapse optional notes with a “Notes added” indicator.
-  Keep draft status and Save reachable while scrolling, with room for the keyboard.
-- [x] Show **Income − Spending − Savings & Investments = Cash left** with
-  exact values. Use labeled bars only for comparable amounts in one currency.
-  Show a negative remainder explicitly; never count savings twice. Distinguish
-  an empty section from zero. Link validation messages to the affected section
-  and field, including duplicates across sections. Preserve manual amounts,
-  notes and section assignments when adding missing categories.
-- [x] **[Statement import](frontend/src/components/StatementPreview.tsx).**
-  Read statement ends at 674, 627 and 707 px respectively at 320, 390 and
-  1280 px widths in the [browser test](frontend/tests/smoke-statement-import.mjs).
-  Replace competing transaction actions with **Choose file → Review rows →
-  Import selected**. Put account, file picker and **Read statement** together.
-  Show a brief accepted-format hint; put header examples, PDF recognition and
-  routing rules in **Supported files**. Show selectable counts for rejected,
-  duplicate and flagged rows, with one-tap access to the reason and original
-  row. Keep unmatched accounts, possible transfers, selected count and the
-  effect on recorded balances visible before confirmation. Preview must not write.
-- [x] **[Quarterly Audit](frontend/src/pages/QuarterlyAudit.tsx) and
-  [Profile](frontend/src/pages/Profile.tsx).** On phones show the current
-  pillar and progress, with a picker for the others. Separate Reflect and Plan
-  into resumable sections. Keep **Save progress** reachable; completion stays
-  an explicit, separate decision. Show Profile Save when dirty beside a concise
-  change summary. Keep failures visible and retain input on retry.
-
-### P1 — Light and dark mode
-
-- [x] Add **Appearance → Light / Dark / Use device setting** to the account
-  menu on mobile and desktop. Default to the device setting. Apply changes
-  immediately without reloading or losing an unsaved form, and remember the
-  choice in this browser. Follow device changes only in automatic mode.
-- [ ] Extend the [shared colors](frontend/src/index.css) to cover sign-in,
-  navigation, cards, tables, form controls, charts, help and dialogs. Apply
-  the selected theme before first paint to avoid a flash of the wrong theme.
-- [x] Verified browser persistence, live device changes and switching with a
-  draft open in the [browser test](frontend/tests/smoke-result-first.mjs).
-- [ ] Check keyboard focus, selected rows, disabled controls, warnings and chart
-  labels. Maintain readable contrast and never rely on red or green alone
-  to explain a budget difference.
-
-### P1 — Use the same interaction rules across screens
-
-- [ ] **One card, one purpose.** Use a link for navigation or a button for
-  details, with a visible title, value/status and clear affordance. Match hover
-  highlighting with keyboard focus. Keep Edit, Delete, checkboxes and help as
-  separate controls, never nested inside a clickable card. No hover-triggered
-  modal or unintended edit. Keep tables for side-by-side comparison.
-- [x] **Short help:** verified the recorded balance example at three widths
-  with pointer, focus, Enter, Escape, click and outside dismissal in the
-  [browser check](frontend/tests/smoke-result-first.mjs). For a remaining
-  definition, place an accessible info button next to the term, e.g. “About
-  cash left”. Hover or focus previews the definition; click, tap or Enter/Space
-  keeps it open. Allow moving the pointer onto it; dismiss with Escape, another
-  tap or outside click. Do not rely on the `title` attribute or hover alone.
-- [ ] **Long help or a record:** reuse [DetailPanel](frontend/src/components/DetailPanel.tsx)
-  for a labeled desktop drawer or phone bottom sheet. Use a visible **View
-  breakdown** or **See details** trigger for substantial content. Within an
-  existing dialog, expand inline rather than stacking overlays. Restore focus,
-  scroll, selected filters and drafts on close. Never hide errors, consent,
-  overdue dates, destructive effects, incomplete data or money movement warnings.
-- [x] **Finance navigation:** compact menu with 14 destinations, Back and
-  direct links. Suppress History year on accounts, insurance, receipts,
-  investments, goals and statement import without clearing the URL year.
-- [x] Hide History year on Health outside History, Habits Today and
-  Employment Goals and Skills. Preserve the URL year when switching back.
-  Health Goals no longer requests log history. Verified with the editing
-  and workspace navigation browser checks.
-
-### P1 — Screen-by-screen changes
-
-- [x] **Christian Life and Personal Growth:** show section cards instead of
-  empty editors. Create, edit, explicitly save or cancel one reflection at a
-  time. Confirm deletion and keep the other sections intact. Remove the
-  unrelated history filter. Verified save failure, retry, reload, edit and
-  deletion with synthetic responses in the [editing smoke](frontend/tests/smoke-accessible-editing.mjs).
-- [x] **Immigration:** use compact grid columns for status history, deadlines,
-  appointments, documents, notes, uploads and milestones. Keep dates and
-  next steps visible; expand notes and locations on demand. Checked the
-  single-appointment width and reflection grid at 320, 390 and 1280 px in
-  the [layout smoke](frontend/tests/smoke-result-first.mjs).
-- [x] **Identity and Employment overviews:** six cards in a single grid, two
-  across at 320/390 px and three at 1280 px. Removed Identity's duplicate link
-  row and repeated empty-state messages. Show Employment actions in place of
-  empty descriptions, with details available on demand. Verified grid geometry,
-  no page overflow and opening/canceling the value and role editors in the
-  [workspace browser test](frontend/tests/smoke-workspace-navigation.mjs).
-- [x] Collapse the repeated scripture reading in Christian Life and Grace Log;
-  consolidate the duplicate Immigration checklist links to Uploaded Files.
-
-| Area | Show immediately | Reveal on request |
-| --- | --- | --- |
-| [Dashboard](frontend/src/pages/Dashboard.tsx) | Today, overdue count, next commitment and a few frequent actions. Keep existing module links. | Group the seven shortcuts under favorites and More. Replace full Grace Log descriptions and long identity text with a titled preview. Open the selected record, not a generic list. |
-| [Budgets](frontend/src/components/BudgetPlanner.tsx) | Period, currency, editable/read-only state, plan vs actual and over-budget rows. At 390 px the sampled planner spanned 4,434 px. | Group categories by section with subtotals and expand edited or over-budget rows first. Keep **Show all**, category search and totals independent of visibility. |
-| [Accounts](frontend/src/components/FinancialAccounts.tsx) and [Net Worth](frontend/src/components/LiveNetWorth.tsx) | Balance, currency, as-of date and stale/partial indicators. “Recorded balance · Not updated by transactions.” | Open dated readings and calculation sources. Explain same-day precedence with two readings; keep the brokerage double-count warning next to the choice. |
-| [Insurance](frontend/src/components/InsurancePolicies.tsx) | Policy, renewal date, manual status and premium. “Tracking only · Coverage not verified.” | Replace introductory paragraphs with **What counts toward net worth?** Show cash value vs coverage examples there; retain the duplicate-value warning at entry. |
-| [Transactions and reports](frontend/src/pages/Financial.tsx) | Date, payee, category, signed amount and currency. Replace reporting paragraphs with period and scope labels. Compare income and spending with paired monthly bars and exact values. | Open notes, linked records, exclusions and conversion assumptions. Keep filter state on return. No chart for insufficient history or mixed currencies without a stated conversion. |
-| [Payroll](frontend/src/components/PaystubImport.tsx) and [receipts](frontend/src/components/ReceiptDrafts.tsx) | Pay date, net amount and separate account/deposit statuses; receipt merchant, amount and next step. | Put deductions, year-to-date values and matching examples in details. Keep mismatches, duplicate risk, permissions and the action that creates an expense visible. |
-| [Tasks](frontend/src/pages/Tasks.tsx), [Habits](frontend/src/pages/Habits.tsx) and [Health](frontend/src/pages/Health.tsx) | Keep direct completion and logging. Use compact dated rows and a labeled seven-day strip for recorded outcomes. | Open notes, calendar history or trend values on demand. Distinguish missing, zero and “No”; avoid a modal for every check-in. |
-| [Documents](frontend/src/pages/Documents.tsx) | One search field with an explicit **This folder / All folders** scope, folder path, type and upload status. | Open preview from a file row or tile; move metadata and secondary actions there. Keep folder, search, selection and keyboard focus on return. |
-| [Employment](frontend/src/pages/Career.tsx) and [Immigration](frontend/src/pages/Immigration.tsx) | Show the next follow-up or dated deadline, stage and count. Collapse empty career panels into one relevant action. | Open application notes, milestone history or case detail from the record. Do not imply an oldest application has a scheduled follow-up. |
-| [Growth](frontend/src/pages/GrowthPillar.tsx), [Identity](frontend/src/pages/Identity.tsx) and [Grace Log](frontend/src/pages/EvidenceOfGrace.tsx) | Current prompt, short saved preview and edit status. | Offer readings, examples and previous reflections as disclosures. Preserve the full original text and keep the writing area inline. |
-
-### Acceptance checks for each change
-
-- [ ] Recheck the measured views at all three widths. Fit the primary start
-  action and import file controls fully within the first 844 px. In long forms,
-  reach Save without scrolling past unrelated sections. Never cover inputs,
-  errors or the last row with a fixed action bar.
-- [ ] Test tap, mouse, keyboard and touch-only use. Aim for 44 × 44 CSS px
-  targets, visible focus, readable contrast, reduced motion and text equivalents
-  for charts. Verify Escape, Close, Back, focus return and no accidental submission.
-- [ ] Exercise empty, loading, failed, stale and populated records with long
-  labels, negative values and multiple currencies. Verify exact totals, saved
-  edits, section changes, duplicate handling and reload against the same fixtures.
+- [ ] Re-run the audit at 320, 390 and 1280 px with the same fixtures:
+  no horizontal clipping; no control under 44 × 44 px except inline text
+  links; ≤ 1,600 px Dashboard and ≤ 1,400 px Finance Overview at 390 px;
+  primary action within the first 844 px; zero `confirm()`/`alert()`; zero
+  inline hex colors; no emoji headings.
+- [ ] Test tap, mouse, keyboard and touch-only use, including ⓘ (hover,
+  focus, tap, Escape) and bottom sheets (focus return, scroll position,
+  unsaved drafts). Exercise empty, loading, failed, stale and populated
+  states with long labels, negative values and multiple currencies.
 
 ## P1 — Accessibility and reliability
 

@@ -945,7 +945,7 @@ const Immigration = () => {
                   <div className="document-header">
                     <div>
                       <h3>{doc.document_name}</h3>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', padding: '0.25rem 0.5rem', background: doc.status === 'submitted' ? '#d1fae5' : doc.status === 'uploaded' ? '#dbeafe' : '#fee2e2', borderRadius: '4px' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', padding: '0.25rem 0.5rem', background: doc.status === 'submitted' ? 'var(--positive-bg)' : doc.status === 'uploaded' ? 'var(--info-bg)' : 'var(--negative-bg)', borderRadius: '4px' }}>
                         {doc.status}
                       </span>
                       {doc.required_for_stage && <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginLeft: '0.5rem' }}>• {doc.required_for_stage}</span>}
@@ -1253,7 +1253,7 @@ const Immigration = () => {
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>
                         {new Date(milestone.milestone_date).toLocaleDateString()}
                       </span>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginLeft: '0.5rem', padding: '0.25rem 0.5rem', background: milestone.status === 'completed' ? '#d1fae5' : milestone.status === 'cancelled' ? '#fee2e2' : '#dbeafe', borderRadius: '4px' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginLeft: '0.5rem', padding: '0.25rem 0.5rem', background: milestone.status === 'completed' ? 'var(--positive-bg)' : milestone.status === 'cancelled' ? 'var(--negative-bg)' : 'var(--info-bg)', borderRadius: '4px' }}>
                         {milestone.status}
                       </span>
                     </div>

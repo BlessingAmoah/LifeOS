@@ -23,7 +23,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 1.5rem;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--border);
 }
 
 .global-search-header h2 {
@@ -52,25 +52,25 @@
 
 .global-search-input-container {
   padding: 1.5rem;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--border);
 }
 
 .global-search-input {
   width: 100%;
   padding: 0.75rem 1rem;
   font-size: 1rem;
-  border: 2px solid #e0e0e0;
+  border: 2px solid var(--border);
   border-radius: 8px;
   outline: none;
 }
 
 .global-search-input:focus {
-  border-color: #667eea;
+  border-color: var(--primary);
 }
 
 .global-search-filters {
   padding: 1rem 1.5rem;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--border);
 }
 
 .module-filters {
@@ -82,7 +82,7 @@
 .module-filter-btn {
   padding: 0.5rem 1rem;
   background: var(--border);
-  border: 1px solid #e0e0e0;
+  border: 1px solid var(--border);
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.875rem;
@@ -94,9 +94,9 @@
 }
 
 .module-filter-btn.active {
-  background: #667eea;
+  background: var(--primary);
   color: white;
-  border-color: #667eea;
+  border-color: var(--primary);
 }
 
 .global-search-results {
@@ -141,7 +141,7 @@
 
 .search-result-item:hover {
   background: var(--border);
-  border-color: #667eea;
+  border-color: var(--primary);
   transform: translateX(4px);
   box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15);
 }

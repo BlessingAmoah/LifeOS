@@ -61,7 +61,7 @@
 }
 
 .btn-log:hover:not(:disabled) {
-  background: #059669;
+  background: #047857;
 }
 
 .btn-log:disabled {
@@ -114,9 +114,9 @@
 }
 
 .habit-delete-btn:hover {
-  background: #e74c3c;
+  background: #b91c1c;
   color: white;
-  border-color: #e74c3c;
+  border-color: #b91c1c;
 }
 
 .habit-category {
@@ -201,44 +201,44 @@
 .status-completed {
   background: var(--positive-bg);
   color: var(--positive);
-  border-color: #10b981;
+  border-color: #047857;
 }
 
 .status-completed:hover:not(:disabled) {
-  background: #10b981;
+  background: #047857;
   color: white;
 }
 
 .status-not_completed {
   background: var(--negative-bg);
   color: var(--negative);
-  border-color: #ef4444;
+  border-color: #b91c1c;
 }
 
 .status-not_completed:hover:not(:disabled) {
-  background: #ef4444;
+  background: #b91c1c;
   color: white;
 }
 
 .status-partial {
   background: var(--caution-bg);
   color: var(--caution);
-  border-color: #f59e0b;
+  border-color: #b45309;
 }
 
 .status-partial:hover:not(:disabled) {
-  background: #f59e0b;
+  background: #b45309;
   color: white;
 }
 
 .status-not_today {
   background: var(--border);
   color: var(--text);
-  border-color: #9ca3af;
+  border-color: #4b5563;
 }
 
 .status-not_today:hover:not(:disabled) {
-  background: #9ca3af;
+  background: #4b5563;
   color: white;
 }
 

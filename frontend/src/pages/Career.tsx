@@ -1293,7 +1293,7 @@ const Career = () => {
 
                 {/* Quick Role Form */}
                 {showQuickRoleForm && (
-                  <div style={{ padding: '1rem', background: '#f9fafb', borderRadius: '8px', marginBottom: '1rem', border: '1px solid #e5e7eb' }}>
+                  <div style={{ padding: '1rem', background: 'var(--muted-bg)', borderRadius: '8px', marginBottom: '1rem', border: '1px solid var(--border)' }}>
                     <div className="career-role-fields">
                       <div>
                         <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 500, marginBottom: '0.25rem' }}>
@@ -1306,7 +1306,7 @@ const Career = () => {
                           value={quickRoleTitle}
                           onChange={(e) => setQuickRoleTitle(e.target.value)}
                           placeholder="e.g., Software Engineer"
-                          style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', border: '1px solid #d1d5db' }}
+                          style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border)' }}
                         />
                       </div>
                       <div>
@@ -1319,7 +1319,7 @@ const Career = () => {
                           value={quickRoleCompany}
                           onChange={(e) => setQuickRoleCompany(e.target.value)}
                           placeholder="e.g., Tech Corp"
-                          style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', border: '1px solid #d1d5db' }}
+                          style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border)' }}
                         />
                       </div>
                     </div>
@@ -1365,7 +1365,7 @@ const Career = () => {
                   <div style={{ display: 'grid', gap: '1rem' }}>
                     {dashboardRoles.filter(r => r.role_type === 'current').length > 0 ? (
                       dashboardRoles.filter(r => r.role_type === 'current').map(role => (
-                        <div key={role.id} style={{ padding: '1rem', background: 'var(--info-bg)', borderRadius: '8px', border: '2px solid #667eea' }}>
+                        <div key={role.id} style={{ padding: '1rem', background: 'var(--info-bg)', borderRadius: '8px', border: '2px solid var(--primary)' }}>
                           <strong>Current:</strong> {role.title} {role.company && `at ${role.company}`}
                           {role.location && <span style={{ color: 'var(--text-light)', marginLeft: '0.5rem' }}>• {role.location}</span>}
                           <button 
@@ -1393,7 +1393,7 @@ const Career = () => {
                       ))
                     ) : (
                       !showQuickRoleForm && (
-                        <p style={{ color: 'var(--text-light)', fontStyle: 'italic', padding: '1rem', background: '#f9fafb', borderRadius: '8px' }}>
+                        <p style={{ color: 'var(--text-light)', fontStyle: 'italic', padding: '1rem', background: 'var(--muted-bg)', borderRadius: '8px' }}>
                           No current role set. Click "Set Current Role" to add one.
                         </p>
                       )
@@ -1427,7 +1427,7 @@ const Career = () => {
                             <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{Math.round(progress)}%</span>
                           </div>
                           <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
-                            <div style={{ width: `${progress}%`, height: '100%', background: '#667eea', transition: 'width 0.3s' }} />
+                            <div style={{ width: `${progress}%`, height: '100%', background: 'var(--primary)', transition: 'width 0.3s' }} />
                           </div>
                         </div>
                       );
@@ -1625,7 +1625,7 @@ const Career = () => {
 
           {/* Skill Gap Analysis & Progress Charts */}
           {skills && skills.length > 0 && (
-            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid #e0e0e0' }}>
+            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid var(--border)' }}>
               <h3>Competency Tracking</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
                 {skills.map((skill) => {
@@ -1636,7 +1636,7 @@ const Career = () => {
                   const progress = skill.target_level ? ((currentIndex + 1) / (targetIndex + 1)) * 100 : 100;
                   
                   return (
-                    <div key={skill.id} style={{ background: 'var(--background)', padding: '1rem', borderRadius: '8px', border: '1px solid #e0e0e0' }}>
+                    <div key={skill.id} style={{ background: 'var(--background)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
                       <h4 style={{ margin: '0 0 0.5rem 0' }}>{skill.name}</h4>
                       <div style={{ marginBottom: '0.75rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.25rem' }}>
@@ -1644,15 +1644,15 @@ const Career = () => {
                           {skill.target_level && <span>Target: <strong>{skill.target_level}</strong></span>}
                         </div>
                         <div style={{ background: 'var(--border)', borderRadius: '4px', height: '8px', marginBottom: '0.5rem' }}>
-                          <div style={{ background: gap > 0 ? '#f59e0b' : '#10b981', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
+                          <div style={{ background: gap > 0 ? '#b45309' : '#047857', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                         </div>
                         {gap > 0 && (
-                          <p style={{ fontSize: '0.75rem', color: '#f59e0b', margin: 0 }}>
+                          <p style={{ fontSize: '0.75rem', color: 'var(--caution)', margin: 0 }}>
                             Gap: {gap} level{gap > 1 ? 's' : ''} to target
                           </p>
                         )}
                         {gap === 0 && skill.target_level && (
-                          <p style={{ fontSize: '0.75rem', color: '#10b981', margin: 0 }}>
+                          <p style={{ fontSize: '0.75rem', color: 'var(--positive)', margin: 0 }}>
                             ✓ Target achieved
                           </p>
                         )}
@@ -1698,10 +1698,10 @@ const Career = () => {
                           <span>{progress.toFixed(0)}%</span>
                         </div>
                         <div style={{ background: 'var(--border)', borderRadius: '4px', height: '6px' }}>
-                          <div style={{ background: gap > 0 ? '#f59e0b' : '#10b981', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
+                          <div style={{ background: gap > 0 ? '#b45309' : '#047857', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                         </div>
                         {gap > 0 && (
-                          <p style={{ fontSize: '0.75rem', color: '#f59e0b', margin: '0.25rem 0 0 0' }}>
+                          <p style={{ fontSize: '0.75rem', color: 'var(--caution)', margin: '0.25rem 0 0 0' }}>
                             {gap} level{gap > 1 ? 's' : ''} to reach target
                           </p>
                         )}
@@ -1977,7 +1977,7 @@ const Career = () => {
                     <div>
                       <h3>
                         {resume.version_name}
-                        {resume.is_current && <span style={{ marginLeft: '0.5rem', color: '#10b981' }}>✓ Current</span>}
+                        {resume.is_current && <span style={{ marginLeft: '0.5rem', color: 'var(--positive)' }}>✓ Current</span>}
                       </h3>
                       <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {resume.target_role && `${resume.target_role} • `}

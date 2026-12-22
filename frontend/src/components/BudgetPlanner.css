@@ -17,14 +17,15 @@
 .budget-rollup-details { display: none; }
 .budget-planner-scroll { overflow-x: auto; }
 .budget-planner table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.budget-planner th, .budget-planner td { padding: .5rem; text-align: right; white-space: nowrap; border-bottom: 1px solid #d5dadf; }
+.budget-planner th, .budget-planner td { padding: .5rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
 .budget-planner th:first-child { text-align: left; }
 .budget-planner-subtotal { font-weight: 700; }
 .budget-planner input, .budget-planner select { padding: .4rem; }
 .budget-planner-negative { color: var(--negative); font-weight: 700; }
 .budget-planner-controls button[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 -2px var(--primary); }
-.budget-planner-rollup th:first-child { position: sticky; left: 0; background: var(--color-surface, #fff); color: var(--text); white-space: normal; min-width: 9rem; max-width: 16rem; overflow-wrap: anywhere; }
+.budget-planner-rollup th:first-child { position: sticky; left: 0; background: var(--surface); color: var(--text); white-space: normal; min-width: 9rem; max-width: 16rem; overflow-wrap: anywhere; }
 .budget-planner-count { white-space: nowrap; }
+.budget-planner .finance-metrics strong { white-space: nowrap; }
 .budget-planner .finance-metrics small { display: block; margin-top: .25rem; font-size: .875rem; font-weight: 400; }
 .budget-spending { display: grid; gap: .5rem; margin-block: 1rem; }
 .budget-spending > button { justify-self: start; }
@@ -36,8 +37,8 @@
 .financial-review-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 768px) {
   .budget-planner .finance-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: .35rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: .5rem;
   }
   .budget-planner .finance-metrics > div {
     padding: .5rem;
@@ -105,7 +106,7 @@
   }
   .budget-rollup-details dd { white-space: nowrap; }
 }
-.budget-balance-panel { border: 1px solid #d5dadf; border-radius: .75rem; padding: 1rem; margin-bottom: 1rem; }
+.budget-balance-panel { border: 1px solid var(--border); border-radius: .75rem; padding: 1rem; margin-bottom: 1rem; }
 .budget-balance-panel h4 { margin: 0; }
 .budget-balance-accounts { display: flex; flex-wrap: wrap; gap: .5rem 1rem; border: 0; padding: 0; margin: .75rem 0; }
 .budget-balance-accounts legend { font-weight: 700; margin-bottom: .25rem; }

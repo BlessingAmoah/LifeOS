@@ -48,20 +48,163 @@
 }
 
 .daily-list.dashboard-card-list {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 0.6rem;
+}
+
+@media (max-width: 600px) {
+  .daily-list.dashboard-card-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .daily-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem 0.75rem;
+  display: grid;
+  align-content: space-between;
+  gap: 0.5rem;
   overflow-wrap: anywhere;
+}
+
+.dashboard-card-list > .daily-row > button {
+  margin-top: 0;
+  min-height: 44px;
+  width: 100%;
 }
 
 .daily-row small {
   display: block;
+}
+
+.daily-row.is-done {
+  background: var(--positive-bg);
+}
+
+.daily-row.is-skipped small {
+  font-style: italic;
+}
+
+.daily-row.is-done small {
+  color: var(--positive);
+  font-weight: 600;
+}
+
+.daily-row-actions,
+.daily-row-confirm {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.daily-row-confirm p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.dashboard-card-list > .daily-row :is(.daily-row-actions, .daily-row-confirm) > button {
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 0.4rem;
+}
+
+.habit-frequency-sections {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.habit-frequency-section {
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.habit-frequency-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.habit-frequency-heading h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.habit-frequency-heading span {
+  color: var(--text-light);
+  font-size: 0.875rem;
+}
+
+.habit-frequency-section .daily-list.dashboard-card-list {
+  margin-bottom: 0;
+}
+
+.habit-frequency-section .daily-row {
+  background: var(--background);
+}
+
+.habit-frequency-section .daily-row.is-done {
+  background: var(--positive-bg);
+}
+
+.habit-status-message:empty {
+  display: none;
+}
+
+.dashboard-card-list > .daily-row :is(.daily-row-actions, .daily-row-confirm) > button {
+  width: 100%;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 600px) {
+  .daily-panel:has(.habit-frequency-sections) {
+    padding: 0.75rem 0.6rem;
+  }
+
+  .habit-frequency-section {
+    padding: 0.6rem;
+  }
+
+  .habit-frequency-section .dashboard-card-list > .daily-row {
+    padding: 0.6rem;
+  }
+
+  .dashboard-card-list > .daily-row :is(.daily-row-actions, .daily-row-confirm) > button {
+    padding-inline: 0.2rem;
+  }
+}
+
+@media (max-width: 479px) {
+  .daily-row-action-text {
+    display: none;
+  }
+}
+
+.daily-row-actions > button {
+  min-width: 44px;
+}
+
+.habit-frequency-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.habit-frequency-empty p {
+  margin: 0;
+  color: var(--text-light);
+  font-size: 0.875rem;
+}
+
+.habit-frequency-empty button {
+  min-height: 44px;
 }
 
 .daily-panel details {

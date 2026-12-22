@@ -29,7 +29,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 1.5rem;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--border);
 }
 
 .notifications-header h2 {
@@ -41,7 +41,7 @@
 }
 
 .unread-badge {
-  background: #ef4444;
+  background: #b91c1c;
   color: white;
   border-radius: 12px;
   padding: 0.25rem 0.5rem;
@@ -70,7 +70,7 @@
 
 .notifications-filters {
   padding: 1rem 1.5rem;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--border);
 }
 
 .notifications-list {
@@ -81,7 +81,7 @@
 
 .notification-item {
   background: var(--surface);
-  border: 1px solid #e0e0e0;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 1rem;
   margin-bottom: 0.75rem;
@@ -120,7 +120,7 @@
 .unread-dot {
   width: 8px;
   height: 8px;
-  background: #ef4444;
+  background: #b91c1c;
   border-radius: 50%;
 }
 

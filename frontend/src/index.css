@@ -8,14 +8,16 @@
   --primary: #2563eb;
   --primary-dark: #1e40af;
   --secondary: #64748b;
-  --success: #10b981;
-  --danger: #ef4444;
-  --warning: #f59e0b;
-  --background: light-dark(#f8fafc, #0b1220);
+  --success: #047857;
+  --danger: #b91c1c;
+  --warning: #b45309;
+  --background: light-dark(#eef2f7, #0b1220);
   --surface: light-dark(#ffffff, #172338);
   --text: light-dark(#1e293b, #edf3ff);
   --text-light: light-dark(#53637a, #bbcae0);
-  --border: light-dark(#e2e8f0, #455873);
+  --border: light-dark(#cbd5e1, #52667f);
+  --border-strong: light-dark(#64748b, #8ea2bf);
+  --muted-bg: light-dark(#f1f5f9, #1f2d44);
   --link: light-dark(#1e40af, #a5caff);
   --negative: light-dark(#991b1b, #ffb4b4);
   --positive: light-dark(#065f46, #92ebc7);
@@ -74,6 +76,14 @@ a { color: var(--link); }
   border-radius: .5rem;
 }
 dialog { background: var(--surface); color: var(--text); }
+
+/* Every card keeps a visible edge in both themes; shadows alone disappear in dark mode. */
+:where(.stat-tile, .dashboard-section, .goal-card, .budget-card, .skill-card, .habit-stats, .financial-summary,
+  .evidence-item, .transaction-card, .investment-card, .networth-card, .plan-card, .habit-card, .document-card,
+  .milestone-card, .status-card, .deadline-card, .note-card, .upload-card, .finance-panel, .dashboard-module,
+  .finance-metrics > div, .application-card, .trends-view, .weekly-summary-view, .documents-breadcrumb, .financial-form) {
+  border: 1px solid var(--border);
+}
 ::placeholder { color: var(--text-light); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -100,8 +110,8 @@ dialog { background: var(--surface); color: var(--text); }
 
 .btn-primary { background: var(--primary); color: white; }
 .btn-primary:hover:not(:disabled) { background: var(--primary-dark); color: white; }
-.btn-secondary { background: var(--background); color: var(--text); border-color: #64748b; }
-.btn-secondary:hover:not(:disabled) { background: var(--border); }
+.btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+.btn-secondary:hover:not(:disabled) { background: var(--muted-bg); }
 .btn-danger { background: #b91c1c; color: white; }
 .btn-danger:hover:not(:disabled) { background: #991b1b; }
 :where(.btn-primary, .btn-secondary, .btn-danger):disabled { opacity: .6; cursor: not-allowed; }
@@ -142,7 +152,7 @@ dialog { background: var(--surface); color: var(--text); }
   min-block-size: 2.25rem;
   max-inline-size: 100%;
   padding: .4rem .55rem;
-  border: 1px solid #64748b;
+  border: 1px solid var(--border-strong);
   border-radius: .4rem;
   color: var(--text);
   background: var(--surface);

@@ -37,7 +37,7 @@
 
 .toolbar-btn:hover {
   background: var(--border);
-  border-color: #667eea;
+  border-color: var(--primary);
 }
 
 .toolbar-btn:active {
@@ -55,7 +55,7 @@
 
 .toolbar-select:focus {
   outline: none;
-  border-color: #667eea;
+  border-color: var(--primary);
 }
 
 .toolbar-color {
@@ -119,6 +119,6 @@
 }
 
 .editor-content.focused {
-  border-color: #667eea;
+  border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
 }

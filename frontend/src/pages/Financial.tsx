@@ -148,7 +148,7 @@ interface TransactionAccount {
 }
 
 const transactionColor = (transaction: Transaction) =>
-  transaction.type === 'transfer' ? '#475569' : transaction.type === 'income' || transaction.refund_of_id ? '#10b981' : '#ef4444';
+  transaction.type === 'transfer' ? 'var(--text-light)' : transaction.type === 'income' || transaction.refund_of_id ? 'var(--positive)' : 'var(--negative)';
 
 const transactionAmount = (transaction: Transaction) => {
   const currency = transaction.currency || 'USD';
@@ -1303,30 +1303,30 @@ const Financial = () => {
                   <p role="status">No income or expense transactions recorded for this period. Zero totals reflect no recorded activity.</p>
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                  <div style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                  <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
+                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: 'var(--positive)' }}>
                       {overviewMoney(overview.income)}
                     </p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>{overview.income_count} transactions</p>
                   </div>
-                  <div style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                  <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Expenses</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#ef4444' }}>
+                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: 'var(--negative)' }}>
                       {overviewMoney(overview.expenses)}
                     </p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>{overview.expense_count} transactions</p>
                   </div>
-                  <div style={{ background: 'var(--positive-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                  <div className="stat-tile" style={{ background: 'var(--positive-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Cash-flow Surplus</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
+                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: 'var(--positive)' }}>
                       {overviewMoney(overview.savings)}
                     </p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income minus expenses, floored at zero; not a savings account balance.</p>
                   </div>
-                  <div style={{ background: overview.net_cash_flow >= 0 ? '#d1fae5' : '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
+                  <div className="stat-tile" style={{ background: overview.net_cash_flow >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                     <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Net Cash Flow</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: overview.net_cash_flow >= 0 ? '#10b981' : '#ef4444' }}>
+                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: overview.net_cash_flow >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
                       {overview.net_cash_flow >= 0 ? '+' : ''}{overviewMoney(overview.net_cash_flow)}
                     </p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income minus expenses, including deficits.</p>
@@ -1339,19 +1339,19 @@ const Financial = () => {
                 <div className="dashboard-section">
                   <h2>📊 Financial Health</h2>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                    <div style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
+                    <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
                       <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Cash-flow Surplus Rate</h3>
                       <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
                         {overview.income > 0 ? `${(100 * overview.savings / overview.income).toFixed(1)}%` : 'N/A'}
                       </p>
                     </div>
-                    <div style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
+                    <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
                       <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Expense-to-Income</h3>
                       <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
                         {overview.income > 0 ? `${(100 * overview.expenses / overview.income).toFixed(1)}%` : 'N/A'}
                       </p>
                     </div>
-                    <div style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
+                    <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
                       <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Budget Adherence</h3>
                       <p title={dashboardData.budgets.length > 0 ? undefined : 'No active budgets'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
                         {dashboardData.budgets.length > 0 ? `${dashboardData.health_indicators.budget_adherence.toFixed(1)}%` : 'N/A'}
@@ -1382,7 +1382,7 @@ const Financial = () => {
                               <p style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>
                                 ${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}
                               </p>
-                              <span style={{ fontSize: '0.875rem', color: isOverBudget ? '#ef4444' : '#666' }}>
+                              <span style={{ fontSize: '0.875rem', color: isOverBudget ? 'var(--negative)' : 'var(--text-light)' }}>
                                 {percentage.toFixed(1)}% used · {budgetRemaining(budget.remaining)}
                               </span>
                             </div>
@@ -1392,7 +1392,7 @@ const Financial = () => {
                               style={{
                                 height: '100%',
                                 width: `${Math.max(0, Math.min(percentage, 100))}%`,
-                                background: isOverBudget ? '#ef4444' : percentage > 80 ? '#f59e0b' : '#10b981',
+                                background: isOverBudget ? '#b91c1c' : percentage > 80 ? '#b45309' : '#047857',
                                 transition: 'width 0.3s'
                               }}
                             />
@@ -1417,7 +1417,7 @@ const Financial = () => {
                             <div>
                               <h3>
                                 {goal.name}
-                                {goal.is_emergency_fund && <span style={{ marginLeft: '0.5rem', color: '#f59e0b' }}>🛡️</span>}
+                                {goal.is_emergency_fund && <span style={{ marginLeft: '0.5rem', color: 'var(--caution)' }}>🛡️</span>}
                               </h3>
                             </div>
                           </div>
@@ -1431,7 +1431,7 @@ const Financial = () => {
                                 style={{
                                   width: `${Math.min(progress, 100)}%`,
                                   height: '100%',
-                                  background: progress >= 100 ? '#10b981' : '#667eea',
+                                  background: progress >= 100 ? '#047857' : 'var(--primary)',
                                   transition: 'width 0.3s'
                                 }}
                               />
@@ -1561,23 +1561,23 @@ const Financial = () => {
                 <p role="status">No income or expense transactions recorded. Zero totals reflect no recorded activity.</p>
               )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                <div style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                   <h3>Total Income</h3>
-                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#10b981' }}>
+                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--positive)' }}>
                     ${summary.income.toFixed(2)}
                   </p>
                   <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{summary.income_count} transactions</p>
                 </div>
-                <div style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
+                <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                   <h3>Total Expenses</h3>
-                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: '#ef4444' }}>
+                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--negative)' }}>
                     ${summary.expense.toFixed(2)}
                   </p>
                   <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{summary.expense_count} transactions</p>
                 </div>
-                <div style={{ background: summary.net >= 0 ? '#d1fae5' : '#fee2e2', padding: '1.5rem', borderRadius: '8px' }}>
+                <div className="stat-tile" style={{ background: summary.net >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
                   <h3>Net</h3>
-                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: summary.net >= 0 ? '#10b981' : '#ef4444' }}>
+                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: summary.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
                     ${summary.net.toFixed(2)}
                   </p>
                   <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
@@ -1830,7 +1830,7 @@ const Financial = () => {
                 setFilterCategory('');
                 resetTransactionPage();
               }}
-              style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}
+              style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border)' }}
             >
               <option value="all">All Types</option>
               <option value="income">Income</option>
@@ -1841,7 +1841,7 @@ const Financial = () => {
               aria-label="Filter by transaction category"
               value={filterCategory}
               onChange={(e) => { setFilterCategory(e.target.value); resetTransactionPage(); }}
-              style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ddd' }}
+              style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border)' }}
             >
               <option value="">All Categories</option>
               {filterCategory && !categories.includes(filterCategory) && <option value={filterCategory}>{filterCategory}</option>}
@@ -2109,7 +2109,7 @@ const Financial = () => {
                         <p style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>
                           ${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}
                         </p>
-                        <span style={{ fontSize: '0.875rem', color: isOverBudget ? '#ef4444' : '#666' }}>
+                        <span style={{ fontSize: '0.875rem', color: isOverBudget ? 'var(--negative)' : 'var(--text-light)' }}>
                           {percentage.toFixed(1)}% used · {budgetRemaining(budget.remaining)}
                         </span>
                       </div>
@@ -2119,7 +2119,7 @@ const Financial = () => {
                         style={{
                           height: '100%',
                           width: `${Math.max(0, Math.min(percentage, 100))}%`,
-                          background: isOverBudget ? '#ef4444' : percentage > 80 ? '#f59e0b' : '#10b981',
+                          background: isOverBudget ? '#b91c1c' : percentage > 80 ? '#b45309' : '#047857',
                           transition: 'width 0.3s'
                         }}
                       />
@@ -2282,7 +2282,7 @@ const Financial = () => {
                       <span
                         style={{
                           padding: '0.25rem 0.75rem',
-                          background: goal.status === 'completed' ? '#10b981' : goal.status === 'paused' ? '#f59e0b' : '#667eea',
+                          background: goal.status === 'completed' ? '#047857' : goal.status === 'paused' ? '#b45309' : 'var(--primary)',
                           color: 'white',
                           borderRadius: '1rem',
                           fontSize: '0.875rem',
@@ -2302,7 +2302,7 @@ const Financial = () => {
                           style={{
                             width: `${Math.min(progress, 100)}%`,
                             height: '100%',
-                            background: isCompleted ? '#10b981' : '#667eea',
+                            background: isCompleted ? '#047857' : 'var(--primary)',
                             transition: 'width 0.3s'
                           }}
                         />
@@ -2496,7 +2496,7 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['latest-net-worth'] })}
             />
           ) : latestNetWorthDisplay ? (
-            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
+            <div className="stat-tile" style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
               <h3 style={{ marginTop: 0 }}>Latest manual snapshot</h3>
               {latestNetWorthDisplay.hasUnavailableValues && (
                 <ErrorMessage
@@ -2505,21 +2505,21 @@ const Financial = () => {
                 />
               )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                <div style={{ background: 'var(--positive-bg)', padding: '1rem', borderRadius: '4px' }}>
+                <div className="stat-tile" style={{ background: 'var(--positive-bg)', padding: '1rem', borderRadius: '4px' }}>
                   <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Assets</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#10b981' }}>
+                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--positive)' }}>
                     {latestNetWorthDisplay.assets}
                   </p>
                 </div>
-                <div style={{ background: 'var(--negative-bg)', padding: '1rem', borderRadius: '4px' }}>
+                <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '1rem', borderRadius: '4px' }}>
                   <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Liabilities</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: '#ef4444' }}>
+                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--negative)' }}>
                     {latestNetWorthDisplay.liabilities}
                   </p>
                 </div>
-                <div style={{ background: latestNetWorthDisplay.netWorthValue === null ? '#f3f4f6' : latestNetWorthDisplay.netWorthValue >= 0 ? '#d1fae5' : '#fee2e2', padding: '1rem', borderRadius: '4px' }}>
+                <div className="stat-tile" style={{ background: latestNetWorthDisplay.netWorthValue === null ? 'var(--muted-bg)' : latestNetWorthDisplay.netWorthValue >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)', padding: '1rem', borderRadius: '4px' }}>
                   <h4 style={{ margin: '0 0 0.5rem 0' }}>Net Worth</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: latestNetWorthDisplay.netWorthValue === null ? '#6b7280' : latestNetWorthDisplay.netWorthValue >= 0 ? '#10b981' : '#ef4444' }}>
+                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: latestNetWorthDisplay.netWorthValue === null ? 'var(--text-light)' : latestNetWorthDisplay.netWorthValue >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
                     {latestNetWorthDisplay.netWorth}
                   </p>
                   <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>
@@ -2555,7 +2555,7 @@ const Financial = () => {
                         </span>
                       </div>
                       <div style={{ textAlign: 'right' }}>
-                        <p style={{ fontSize: '1.5rem', fontWeight: 'bold', color: netWorth === null ? '#6b7280' : netWorth >= 0 ? '#10b981' : '#ef4444' }}>
+                        <p style={{ fontSize: '1.5rem', fontWeight: 'bold', color: netWorth === null ? 'var(--text-light)' : netWorth >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
                           {display.netWorth}
                         </p>
                       </div>
@@ -2567,15 +2567,15 @@ const Financial = () => {
                       />
                     )}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', marginTop: '0.75rem' }}>
-                      <div style={{ background: 'var(--positive-bg)', padding: '0.75rem', borderRadius: '4px' }}>
+                      <div className="stat-tile" style={{ background: 'var(--positive-bg)', padding: '0.75rem', borderRadius: '4px' }}>
                         <strong style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Assets</strong>
-                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: '#10b981' }}>
+                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--positive)' }}>
                           {display.assets}
                         </p>
                       </div>
-                      <div style={{ background: 'var(--negative-bg)', padding: '0.75rem', borderRadius: '4px' }}>
+                      <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '0.75rem', borderRadius: '4px' }}>
                         <strong style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Liabilities</strong>
-                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: '#ef4444' }}>
+                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--negative)' }}>
                           {display.liabilities}
                         </p>
                       </div>
@@ -2618,7 +2618,7 @@ const Financial = () => {
           </div>
 
           {showPlanForm && (
-            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid #e0e0e0' }}>
+            <div className="stat-tile" style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid var(--border)' }}>
               <h3>{isEditing ? 'Edit Financial Plan' : 'Create Financial Plan'}</h3>
               <form onSubmit={(e) => {
                 e.preventDefault();
@@ -2741,7 +2741,7 @@ const Financial = () => {
                           {plan.plan_type.replace('_', ' ')}
                         </span>
                         {plan.priority && (
-                          <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginLeft: '0.5rem', background: plan.priority === 'high' ? '#fee2e2' : plan.priority === 'medium' ? '#fef3c7' : '#d1fae5', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
+                          <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginLeft: '0.5rem', background: plan.priority === 'high' ? 'var(--negative-bg)' : plan.priority === 'medium' ? 'var(--caution-bg)' : 'var(--positive-bg)', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
                             {plan.priority}
                           </span>
                         )}
@@ -2756,7 +2756,7 @@ const Financial = () => {
                       </div>
                     </div>
                     <div style={{ background: 'var(--border)', borderRadius: '4px', height: '8px', marginBottom: '1rem' }}>
-                      <div style={{ background: '#667eea', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
+                      <div style={{ background: 'var(--primary)', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                     </div>
                     {plan.description && <p style={{ marginBottom: '0.5rem', color: 'var(--text-light)' }}>{plan.description}</p>}
                     {plan.target_date && (

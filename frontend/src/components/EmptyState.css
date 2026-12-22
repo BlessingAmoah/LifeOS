@@ -32,7 +32,7 @@
 
 .btn-empty-action {
   padding: 0.75rem 1.5rem;
-  background: #667eea;
+  background: var(--primary);
   color: white;
   border: none;
   border-radius: 6px;
@@ -43,5 +43,5 @@
 }
 
 .btn-empty-action:hover {
-  background: #5568d3;
+  background: var(--primary-dark);
 }

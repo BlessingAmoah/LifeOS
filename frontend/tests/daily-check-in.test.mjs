@@ -27,7 +27,7 @@ test('Tasks place completed records below open tasks and show resolutions separa
   assert.doesNotMatch(resolutions, /Go to date|Send report/);
 });
 
-test('Today separates daily, completed, and unscheduled habits', async (t) => {
+test('Today groups habits by frequency with period status, skips and edit actions', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Habits } = await server.ssrLoadModule('/src/pages/Habits.tsx');
@@ -44,9 +44,12 @@ test('Today separates daily, completed, and unscheduled habits', async (t) => {
     React.createElement(StaticRouter, { location }, React.createElement(Habits))))
     .replace(/<!--.*?-->/g, '');
   const html = render('/dashboard/habits');
-  assert.match(html, /1 daily habit to check in.*Mark Walk done/);
-  assert.match(html, /Done today \(1\)<\/summary>.*<strong>Write<\/strong>/);
-  assert.match(html, /Other habits \(2\)<\/summary>.*<strong>Read<\/strong>.*<strong>Rest<\/strong>/);
+  const section = name => html.match(new RegExp(`<section[^>]*habits-${name}-title[^>]*>.*?</section>`))?.[0] ?? '';
+  assert.match(html, /2 habits still to check in/);
+  assert.match(section('daily'), /1 of 2 done today · 1 skipped.*Walk.*Partially complete today.*Mark Walk done.*Rest.*Skipped today.*Write.*Done today/);
+  assert.match(section('weekly'), /0 of 1 done this week.*Read.*Not done this week.*Mark Read done/);
+  for (const name of ['monthly', 'quarterly', 'yearly']) assert.match(section(name), new RegExp(`No ${name} habits yet`));
+  assert.match(section('daily'), /aria-label="Edit Write".*aria-label="Delete Write"/);
   assert.doesNotMatch(html, /Mark Write done/);
   assert.match(render('/dashboard/habits?view=list'), /aria-pressed="true"[^>]*>All habits<\/button>/);
 });

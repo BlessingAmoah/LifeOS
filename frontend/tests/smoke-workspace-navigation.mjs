@@ -25,6 +25,8 @@ try {
     let overdue = true;
     let applications = [];
     let transactionRows = [];
+    let habitRows = [];
+    const habitWrites = [];
     const todos = [
       { id: 'deadline', title: 'Send a form', notes: '', due_on: '2026-12-22', completed_at: null },
       { id: 'late', title: 'Return a book', notes: '', due_on: '2026-12-20', completed_at: null },
@@ -47,6 +49,17 @@ try {
         return route.fulfill({ json: saved && saved.planned !== null ? [{
           ...saved, category_key: saved.category.toLowerCase(), period_start: saved.date, actual: null,
         }] : [] });
+      }
+      const habitPath = path.match(/^\/habits\/([^/]+)$/);
+      if (habitPath && request.method() === 'PUT') {
+        habitWrites.push(['PUT', habitPath[1], request.postDataJSON()]);
+        habitRows = habitRows.map(habit => habit.id === habitPath[1] ? { ...habit, ...request.postDataJSON() } : habit);
+        return route.fulfill({ json: {} });
+      }
+      if (habitPath && request.method() === 'DELETE') {
+        habitWrites.push(['DELETE', habitPath[1]]);
+        habitRows = habitRows.filter(habit => habit.id !== habitPath[1]);
+        return route.fulfill({ status: 204, body: '' });
       }
       if (path === '/planner-tasks' && options.period === 'todo') return route.fulfill({ json: todos });
       if (path === '/planner-tasks' && request.method() === 'POST') {
@@ -82,6 +95,7 @@ try {
         '/status-timeline': [status],
         '/career-profile': {},
         '/applications': applications,
+        '/habits': habitRows,
       };
       await route.fulfill({ json: fixtures[path] ?? [] });
     });
@@ -310,7 +324,68 @@ try {
     await page.getByRole('button', { name: 'Overdue (1)', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Complete Return a book' }).click();
     await page.getByText('No overdue to-dos.').waitFor();
-    console.log('Workspaces verified: navigation, responsive Finance grids, and to-do deadlines.');
+    habitRows = [{ id: 'h1', name: 'Daily Devotion', frequency: 'daily', status: 'active' }];
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await open('habits?view=today');
+      const card = page.getByRole('list').filter({ hasText: 'Daily Devotion' }).getByRole('listitem').first();
+      await card.getByRole('button', { name: 'Mark Daily Devotion done' }).waitFor();
+      const box = await card.boundingBox();
+      assert.ok(box.width <= width * 0.5, `A single habit should be a compact card at ${width}px, not ${Math.round(box.width)}px wide`);
+    }
+    habitRows = [...habitRows, { id: 'h2', name: 'Evening walk', frequency: 'daily', status: 'active' }];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open('habits?view=today');
+    const habitCards = page.getByRole('list').filter({ hasText: 'Evening walk' }).getByRole('listitem');
+    await habitCards.nth(1).waitFor();
+    const [firstHabit, secondHabit] = await Promise.all([habitCards.first().boundingBox(), habitCards.nth(1).boundingBox()]);
+    assert.ok(firstHabit.y === secondHabit.y && firstHabit.x + firstHabit.width <= secondHabit.x, 'Habits sit side by side on phones');
+    const logs = entries => entries.map(([date, status]) => ({ date, status }));
+    habitRows = [
+      { id: 'h1', name: 'Daily Devotion', frequency: 'daily', calendarDataWithStatus: logs([['2026-12-21', 'completed']]) },
+      { id: 'h2', name: 'Evening walk', frequency: 'daily', calendarDataWithStatus: [] },
+      { id: 'h3', name: 'Call parents', frequency: 'weekly', calendarDataWithStatus: logs([['2026-12-18', 'completed']]) },
+      { id: 'h4', name: 'Budget review', frequency: 'monthly', calendarDataWithStatus: logs([['2026-12-05', 'completed']]) },
+      { id: 'h5', name: 'Retreat', frequency: 'yearly', calendarDataWithStatus: [] },
+    ];
+    await open('habits?view=today');
+    const section = name => page.getByRole('region', { name, exact: true });
+    await section('Daily').getByText('1 of 2 done today').waitFor();
+    await section('Weekly').getByText('Not done this week').waitFor();
+    await section('Monthly').getByText('Done this month · Dec 5').waitFor();
+    await section('Yearly').getByText('0 of 1 done this year').waitFor();
+    await section('Quarterly').getByText('No quarterly habits yet.').waitFor();
+    await section('Quarterly').getByRole('button', { name: '+ Add quarterly habit' }).click();
+    assert.equal(await page.getByRole('form', { name: 'New habit' }).getByLabel('Frequency *').inputValue(), 'quarterly');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    assert.equal(await section('Monthly').getByRole('button', { name: 'Mark Budget review done' }).count(), 0);
+    await page.getByText('3 habits still to check in').waitFor();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const wrapped = await page.locator('.daily-row-actions button').evaluateAll(buttons => buttons
+        .filter(button => button.getBoundingClientRect().height > 48 || button.scrollWidth > button.clientWidth)
+        .map(button => button.getAttribute('aria-label')));
+      assert.deepEqual(wrapped, [], `Habit card actions should stay on one line at ${width}px`);
+      const narrow = await page.locator('.daily-row-actions button').evaluateAll(buttons => buttons
+        .filter(button => button.getBoundingClientRect().width < Math.min(44, button.parentElement.getBoundingClientRect().width / 2 - 8))
+        .map(button => button.getAttribute('aria-label')));
+      assert.deepEqual(narrow, [], `Edit and Delete should each be a 44 px target at ${width}px`);
+    }
+    await page.getByRole('button', { name: 'Edit Evening walk' }).click();
+    const habitForm = page.getByRole('form', { name: 'Edit Evening walk' });
+    assert.equal(await habitForm.getByPlaceholder('Or type custom habit name').inputValue(), 'Evening walk');
+    await habitForm.getByLabel('Frequency *').selectOption('weekly');
+    await habitForm.getByRole('button', { name: 'Save changes' }).click();
+    await section('Weekly').getByText('Evening walk').waitFor();
+    assert.deepEqual(habitWrites.at(-1).slice(0, 2), ['PUT', 'h2']);
+    assert.equal(habitWrites.at(-1)[2].frequency, 'weekly');
+    await page.getByRole('button', { name: 'Delete Call parents' }).click();
+    await page.getByRole('group', { name: 'Delete Call parents' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('status').getByText('Deleted Call parents.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Edit Call parents' }).count(), 0);
+    await page.getByRole('button', { name: 'New Habit' }).click();
+    assert.equal(await page.locator('.predefined-habits-select option', { hasText: 'Morning Devotion' }).count(), 1);
+    console.log('Workspaces verified: navigation, responsive Finance grids, habit sections and editing, and to-do deadlines.');
   } finally {
     await browser.close();
   }

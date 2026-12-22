@@ -37,7 +37,7 @@
 }
 
 .pillar-tile.warning {
-  border-left: 4px solid #e74c3c;
+  border-left: 4px solid #b91c1c;
 }
 
 .pillar-header {
@@ -96,7 +96,7 @@
   font-size: 0.85rem;
   color: var(--text-light);
   padding-top: 0.75rem;
-  border-top: 1px solid #ecf0f1;
+  border-top: 1px solid var(--border);
 }
 
 .insight-label {
@@ -120,11 +120,11 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #27ae60;
+  background: #047857;
 }
 
 .status-dot.warning {
-  background: #e74c3c;
+  background: #b91c1c;
 }
 
 .status-text {
@@ -320,13 +320,13 @@
   padding: 1rem;
   background: var(--background);
   border-radius: 8px;
-  border-left: 4px solid #27ae60;
+  border-left: 4px solid #047857;
 }
 
 .evidence-pillar {
   display: inline-block;
   padding: 0.25rem 0.5rem;
-  background: #27ae60;
+  background: #047857;
   color: white;
   border-radius: 4px;
   font-size: 0.75rem;

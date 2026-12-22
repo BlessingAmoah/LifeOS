@@ -149,7 +149,7 @@
   position: absolute;
   top: 0;
   right: 0;
-  background: #ef4444;
+  background: #b91c1c;
   color: white;
   border-radius: 50%;
   width: 18px;
@@ -205,12 +205,12 @@
   height: 40px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid #667eea;
+  border: 2px solid var(--primary);
   cursor: pointer;
 }
 
 .navbar-avatar-placeholder {
-  background: #667eea;
+  background: var(--primary);
   color: white;
   display: flex;
   align-items: center;
@@ -220,7 +220,7 @@
 }
 
 .navbar-link-logout {
-  background: #e74c3c;
+  background: #b91c1c;
   color: white;
   padding: 0.5rem 1.5rem;
   border-radius: 8px;
@@ -233,12 +233,12 @@
 }
 
 .navbar-link-logout:hover {
-  background: #c0392b;
+  background: #991b1b;
   color: white;
 }
 
 .navbar-cta-btn {
-  background: #667eea;
+  background: var(--primary);
   color: white;
   padding: 0.6rem 1.5rem;
   border-radius: 8px;
@@ -249,7 +249,7 @@
 }
 
 .navbar-cta-btn:hover {
-  background: #5568d3;
+  background: var(--primary-dark);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
   color: white;

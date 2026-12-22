@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { format } from 'date-fns';
+import { format, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
 import api from '../services/api';
 import { PREDEFINED_HABITS, HABIT_CATEGORIES, HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -26,6 +26,17 @@ type Habit = HabitForm & {
   id: string;
   calendarDataWithStatus: { date: string; status: HabitStatus }[];
 };
+const frequencyGroups = [
+  { id: 'daily', label: 'Daily', period: 'today', start: (date: Date) => date },
+  { id: 'weekly', label: 'Weekly', period: 'this week', start: (date: Date) => startOfWeek(date, { weekStartsOn: 1 }) },
+  { id: 'monthly', label: 'Monthly', period: 'this month', start: startOfMonth },
+  { id: 'quarterly', label: 'Quarterly', period: 'this quarter', start: startOfQuarter },
+  { id: 'yearly', label: 'Yearly', period: 'this year', start: startOfYear },
+] as const;
+const emptyHabit: HabitForm = { name: '', category: '', frequency: 'daily', identity_link: '' };
+const apiError = (error: unknown, fallback: string) =>
+  (error as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback;
+
 const habitViews = [
   { id: 'today', label: 'Today' }, { id: 'list', label: 'All habits' }, { id: 'calendar', label: 'Calendar' },
 ] as const;
@@ -35,6 +46,9 @@ const Habits = () => {
   const resultId = params.get('record');
   const year = useHistoryYear()?.year ?? null;
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<Habit | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const habitForm = useRef<HTMLFormElement>(null);
   const [viewMode, setViewMode] = useUrlView(habitViews, 'today');
   const [selectedHabit, setSelectedHabit] = useState<string | null>(null);
   const [filterIdentity, setFilterIdentity] = useState('');
@@ -50,30 +64,34 @@ const Habits = () => {
     },
   });
 
-  const { register, handleSubmit, reset, setValue } = useForm<HabitForm>();
+  const { register, handleSubmit, reset, setValue } = useForm<HabitForm>({ defaultValues: emptyHabit });
 
-  const createMutation = useMutation({
-    mutationFn: (data: HabitForm) => api.post('/habits', data),
+  const closeForm = () => { setShowForm(false); setEditing(null); reset(emptyHabit); };
+  const saveMutation = useMutation({
+    mutationFn: (data: HabitForm) => editing ? api.put(`/habits/${editing.id}`, data) : api.post('/habits', data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['habits'] });
-      reset();
-      setShowForm(false);
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to create habit';
-      alert(errorMessage);
+      closeForm();
     },
   });
+  const openForm = (habit: Habit | null, frequency: HabitForm['frequency'] = 'daily') => {
+    saveMutation.reset();
+    setEditing(habit);
+    reset(habit ? { name: habit.name, category: habit.category ?? '', frequency: habit.frequency,
+      identity_link: habit.identity_link ?? '' } : { ...emptyHabit, frequency });
+    setShowForm(true);
+    requestAnimationFrame(() => {
+      habitForm.current?.scrollIntoView({ block: 'start' });
+      habitForm.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus({ preventScroll: true });
+    });
+  };
 
   const deleteMutation = useMutation({
-    mutationFn: (habitId: string) => api.delete(`/habits/${habitId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['habits'] });
-      alert('Habit deleted successfully!');
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to delete habit';
-      alert(errorMessage);
+    mutationFn: (habit: Habit) => api.delete(`/habits/${habit.id}`),
+    onSuccess: (_, habit) => {
+      setConfirmDelete(null);
+      if (editing?.id === habit.id) closeForm();
+      return queryClient.invalidateQueries({ queryKey: ['habits'] });
     },
   });
 
@@ -83,23 +101,56 @@ const Habits = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['habits'] }),
   });
   const today = format(new Date(), 'yyyy-MM-dd');
-  const todayHabits = (habits ?? []).map(habit => ({
-    habit, status: habit.calendarDataWithStatus?.find(log => log.date === today)?.status,
-  }));
-  const completed = todayHabits.filter(({ status }) => status === 'completed');
-  const daily = todayHabits.filter(({ habit, status }) => habit.frequency === 'daily' && status !== 'completed' && status !== 'not_today');
-  const other = todayHabits.filter(({ habit, status }) => status !== 'completed' && (habit.frequency !== 'daily' || status === 'not_today'));
-  const renderTodayRow = ({ habit, status }: typeof todayHabits[number]) => (
-    <li key={habit.id} className="daily-row">
+  const now = new Date();
+  const periodStatus = (habit: Habit) => {
+    const group = frequencyGroups.find(item => item.id === habit.frequency) ?? frequencyGroups[0];
+    const from = format(group.start(now), 'yyyy-MM-dd');
+    const logs = habit.calendarDataWithStatus ?? [];
+    const todayStatus = logs.find(log => log.date === today)?.status;
+    const doneOn = logs.filter(log => log.status === 'completed' && log.date >= from && log.date <= today)
+      .map(log => log.date).sort().at(-1);
+    const done = group.id === 'daily' ? todayStatus === 'completed' : Boolean(doneOn);
+    return { group, todayStatus, done, doneOn, skipped: !done && todayStatus === 'not_today' };
+  };
+  const sections = frequencyGroups.map(group => {
+    const items = (habits ?? []).filter(habit => (habit.frequency ?? 'daily') === group.id)
+      .map(habit => ({ habit, ...periodStatus(habit) }))
+      .sort((a, b) => Number(a.done || a.skipped) - Number(b.done || b.skipped) || a.habit.name.localeCompare(b.habit.name));
+    const skipped = items.filter(item => item.skipped).length;
+    return { ...group, items, skipped, scheduled: items.length - skipped, done: items.filter(item => item.done).length };
+  });
+  const remaining = sections.reduce((sum, group) => sum + group.scheduled - group.done, 0);
+  const statusText = ({ group, todayStatus, done, doneOn }: ReturnType<typeof periodStatus>) =>
+    done ? group.id === 'daily' ? 'Done today' : `Done ${group.period} · ${format(new Date(`${doneOn}T12:00:00`), 'MMM d')}`
+      : todayStatus === 'not_today' ? 'Skipped today'
+      : todayStatus ? `${HABIT_STATUS_OPTIONS.find(option => option.value === todayStatus)?.label} today`
+      : `Not done ${group.period}`;
+  const renderTodayCard = ({ habit, ...state }: { habit: Habit } & ReturnType<typeof periodStatus>) => (
+    <li key={habit.id} className={`daily-row${state.done ? ' is-done' : state.skipped ? ' is-skipped' : ''}`}>
       <div>
         <strong>{habit.name}</strong>
-        <small>{status ? HABIT_STATUS_OPTIONS.find(option => option.value === status)?.label : `Not logged · ${habit.frequency}`}</small>
+        <small>{state.done && <span aria-hidden="true">✓ </span>}{statusText(state)}</small>
       </div>
-      {status !== 'completed' && <button type="button" className="btn-secondary"
-        aria-label={`Mark ${habit.name} done`} disabled={logMutation.isPending}
-        onClick={() => logMutation.mutate({ habitId: habit.id, status: 'completed', completedOn: today })}>
-        {logMutation.isPending && logMutation.variables.habitId === habit.id ? 'Saving...' : 'Mark done'}
-      </button>}
+      {confirmDelete === habit.id ? <div className="daily-row-confirm" role="group" aria-label={`Delete ${habit.name}`}>
+        <p>Delete {habit.name} and its check-in history?</p>
+        <button type="button" className="btn-danger" disabled={deleteMutation.isPending}
+          onClick={() => deleteMutation.mutate(habit)}>{deleteMutation.isPending ? 'Deleting…' : 'Delete'}</button>
+        <button type="button" className="btn-secondary" disabled={deleteMutation.isPending}
+          onClick={() => setConfirmDelete(null)}>Cancel</button>
+      </div> : <>
+        {!state.done && <button type="button" className="btn-primary"
+          aria-label={`Mark ${habit.name} done`} disabled={logMutation.isPending}
+          onClick={() => logMutation.mutate({ habitId: habit.id, status: 'completed', completedOn: today })}>
+          {logMutation.isPending && logMutation.variables.habitId === habit.id ? 'Saving...' : 'Mark done'}
+        </button>}
+        <div className="daily-row-actions">
+          <button type="button" className="btn-secondary" aria-label={`Edit ${habit.name}`} title="Edit"
+            onClick={() => openForm(habit)}><span aria-hidden="true">✎</span><span className="daily-row-action-text"> Edit</span></button>
+          <button type="button" className="btn-secondary" aria-label={`Delete ${habit.name}`} title="Delete"
+            onClick={() => { deleteMutation.reset(); setConfirmDelete(habit.id); }}>
+            <span aria-hidden="true">🗑</span><span className="daily-row-action-text"> Delete</span></button>
+        </div>
+      </>}
     </li>
   );
 
@@ -113,7 +164,7 @@ const Habits = () => {
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>
           <div className="daily-actions">
-            <button onClick={() => setShowForm(!showForm)} className="btn-primary">
+            <button type="button" onClick={() => showForm ? closeForm() : openForm(null)} className="btn-primary">
               {showForm ? 'Cancel' : 'New Habit'}
             </button>
             {viewMode === 'list' && habits && habits.length > 0 && (
@@ -147,7 +198,7 @@ const Habits = () => {
 
       {/* Identity Filter */}
       {viewMode === 'list' && (
-        <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'var(--background)', borderRadius: '8px' }}>
+        <div className="stat-tile" style={{ marginBottom: '1.5rem', padding: '1rem', background: 'var(--surface)', borderRadius: '8px' }}>
           <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: '500' }}>
             Filter by Identity Link:
           </label>
@@ -161,7 +212,7 @@ const Habits = () => {
                 flex: 1,
                 maxWidth: '400px',
                 padding: '0.5rem',
-                border: '1px solid #ddd',
+                border: '1px solid var(--border)',
                 borderRadius: '4px',
                 fontSize: '0.875rem'
               }}
@@ -186,10 +237,13 @@ const Habits = () => {
       )}
 
       {showForm && (
-        <form onSubmit={handleSubmit((data) => createMutation.mutate(data))} className="habit-form">
+        <form ref={habitForm} onSubmit={handleSubmit((data) => saveMutation.mutate(data))} className="habit-form"
+          aria-labelledby="habit-form-title">
+          <h2 id="habit-form-title">{editing ? `Edit ${editing.name}` : 'New habit'}</h2>
           <div className="form-group">
-            <label>Select from predefined habits or type custom:</label>
+            <label htmlFor="habit-predefined">Select from predefined habits or type custom:</label>
             <select
+              id="habit-predefined"
               onChange={(e) => {
                 if (e.target.value) {
                   setValue('name', e.target.value);
@@ -207,13 +261,14 @@ const Habits = () => {
             </select>
             <input
               type="text"
+              aria-label="Habit name"
               placeholder="Or type custom habit name"
               {...register('name', { required: true })}
             />
           </div>
           <div className="form-group">
-            <label>Frequency *</label>
-            <select {...register('frequency', { required: true })}>
+            <label htmlFor="habit-frequency">Frequency *</label>
+            <select id="habit-frequency" {...register('frequency', { required: true })}>
               <option value="daily">Daily</option>
               <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
@@ -222,8 +277,8 @@ const Habits = () => {
             </select>
           </div>
           <div className="form-group">
-            <label>Category</label>
-            <select {...register('category')}>
+            <label htmlFor="habit-category">Category</label>
+            <select id="habit-category" {...register('category')}>
               <option value="">Select category (optional)</option>
               {HABIT_CATEGORIES.map((category) => (
                 <option key={category} value={category}>
@@ -233,21 +288,29 @@ const Habits = () => {
             </select>
           </div>
           <div className="form-group">
-            <label>Identity Link (optional)</label>
+            <label htmlFor="habit-identity">Identity Link (optional)</label>
             <textarea
+              id="habit-identity"
               rows={3}
               placeholder="How does this habit connect to your identity?"
               {...register('identity_link')}
             />
           </div>
           <div style={{ display: 'flex', gap: '1rem' }}>
-            <button type="submit" className="btn-primary">Create Habit</button>
-            <button type="button" onClick={() => { setShowForm(false); reset(); }} className="btn-secondary">
+            <button type="submit" className="btn-primary" disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? 'Saving…' : editing ? 'Save changes' : 'Create Habit'}
+            </button>
+            <button type="button" onClick={closeForm} className="btn-secondary">
               Cancel
             </button>
           </div>
         </form>
       )}
+
+      {saveMutation.isError && <ErrorMessage message={apiError(saveMutation.error, editing ? 'Could not save the habit.' : 'Could not create the habit.')} />}
+      {deleteMutation.isError && <ErrorMessage message={apiError(deleteMutation.error, 'Could not delete the habit.')} />}
+      <p role="status" className="habit-status-message">{deleteMutation.isSuccess ? `Deleted ${deleteMutation.variables.name}.`
+        : saveMutation.isSuccess ? 'Habit saved.' : ''}</p>
 
       {isLoading ? (
         <LoadingSpinner message="Loading habits..." size="large" />
@@ -260,16 +323,24 @@ const Habits = () => {
         <section className="daily-panel" aria-labelledby="habits-today-title">
           <h2 id="habits-today-title">Today’s habits</h2>
           {habits?.length ? <>
-            <p>{daily.length ? `${daily.length} daily ${daily.length === 1 ? 'habit' : 'habits'} to check in` : 'No daily habits left to check in.'}</p>
-            {daily.length > 0 && <ul className="daily-list dashboard-card-list" role="list">{daily.map(renderTodayRow)}</ul>}
-            {completed.length > 0 && <details>
-              <summary>Done today ({completed.length})</summary>
-              <ul className="daily-list dashboard-card-list" role="list">{completed.map(renderTodayRow)}</ul>
-            </details>}
-            {other.length > 0 && <details>
-              <summary>Other habits ({other.length})</summary>
-              <ul className="daily-list dashboard-card-list" role="list">{other.map(renderTodayRow)}</ul>
-            </details>}
+            <p>{remaining ? `${remaining} ${remaining === 1 ? 'habit' : 'habits'} still to check in` : 'All habits are done for now.'}</p>
+            <div className="habit-frequency-sections">
+              {sections.map(group => <section key={group.id} className="habit-frequency-section"
+                aria-labelledby={`habits-${group.id}-title`}>
+                <div className="habit-frequency-heading">
+                  <h3 id={`habits-${group.id}-title`}>{group.label}</h3>
+                  {group.items.length > 0 && <span>{group.done} of {group.scheduled} done {group.period}
+                    {group.skipped > 0 && ` · ${group.skipped} skipped`}</span>}
+                </div>
+                {group.items.length ? <ul className="daily-list dashboard-card-list" role="list">{group.items.map(renderTodayCard)}</ul>
+                  : <div className="habit-frequency-empty">
+                    <p>No {group.label.toLowerCase()} habits yet.</p>
+                    <button type="button" className="btn-secondary" onClick={() => openForm(null, group.id)}>
+                      + Add {group.label.toLowerCase()} habit
+                    </button>
+                  </div>}
+              </section>)}
+            </div>
           </> : <p>No habits yet. Choose New Habit to get started.</p>}
         </section>
       ) : viewMode === 'list' && (
@@ -284,9 +355,10 @@ const Habits = () => {
                 year={year}
                 selected={resultId === habit.id}
                 onLog={(status: string) => logMutation.mutate({ habitId: habit.id, status, completedOn: today })}
+                onEdit={() => openForm(habit)}
                 onDelete={() => {
                   if (confirm(`Are you sure you want to delete "${habit.name}"?`)) {
-                    deleteMutation.mutate(habit.id);
+                    deleteMutation.mutate(habit);
                   }
                 }}
                 isLogging={logMutation.isPending}
@@ -378,15 +450,15 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
   const getStatusColor = (status: string | null) => {
     switch (status) {
       case 'completed':
-        return { bg: '#dcfce7', color: 'var(--positive)', code: 'Yes' };
+        return { bg: 'var(--positive-bg)', color: 'var(--positive)', code: 'Yes' };
       case 'not_completed':
-        return { bg: '#fee2e2', color: 'var(--negative)', code: 'No' };
+        return { bg: 'var(--negative-bg)', color: 'var(--negative)', code: 'No' };
       case 'partial':
-        return { bg: '#fef3c7', color: 'var(--caution)', code: 'Part' };
+        return { bg: 'var(--caution-bg)', color: 'var(--caution)', code: 'Part' };
       case 'not_today':
-        return { bg: '#e5e7eb', color: 'var(--text)', code: 'Skip' };
+        return { bg: 'var(--muted-bg)', color: 'var(--text)', code: 'Skip' };
       default:
-        return { bg: '#f8fafc', color: 'var(--text-light)', code: '—' };
+        return { bg: 'var(--muted-bg)', color: 'var(--text-light)', code: '—' };
     }
   };
 
@@ -427,7 +499,7 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
           id="calendar-habit"
           value={selectedHabit || ''}
           onChange={(e) => onSelectHabit(e.target.value || null)}
-          style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid #ddd', width: '100%', maxWidth: '300px' }}
+          style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border)', width: '100%', maxWidth: '300px' }}
         >
           <option value="">All Habits</option>
           {habits.map(habit => (
@@ -454,13 +526,13 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
               style={{
                 minHeight: '80px',
                 padding: '0.5rem',
-                border: '1px solid #e2e8f0',
+                border: '1px solid var(--border)',
                 borderRadius: '4px',
-                background: isCurrentMonthDay ? 'white' : '#f8f9fa',
+                background: isCurrentMonthDay ? 'var(--surface)' : 'var(--muted-bg)',
                 opacity: isCurrentMonthDay ? 1 : 0.5,
                 position: 'relative',
                 borderWidth: isTodayDate ? '2px' : '1px',
-                borderColor: isTodayDate ? '#667eea' : '#e2e8f0',
+                borderColor: isTodayDate ? 'var(--primary)' : 'var(--border)',
               }}
             >
               <div style={{ fontSize: '0.875rem', fontWeight: isTodayDate ? 600 : 400, marginBottom: '0.25rem' }}>
@@ -528,7 +600,7 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
         </dialog>
       )}
 
-      <div style={{ marginTop: '1.5rem', padding: '1rem', background: 'var(--background)', borderRadius: '8px', fontSize: '0.875rem' }}>
+      <div className="stat-tile" style={{ marginTop: '1.5rem', padding: '1rem', background: 'var(--surface)', borderRadius: '8px', fontSize: '0.875rem' }}>
         <p style={{ margin: 0, color: 'var(--text-light)' }}>
           <strong>Legend:</strong> Yes = completed, No = not completed, Part = partially complete, Skip = not scheduled, — = not logged. Select an entry to log it.
         </p>
@@ -542,6 +614,7 @@ const focusHabit = (element: HTMLHeadingElement | null) => element?.focus();
 const HabitCard = ({
   habit,
   onLog,
+  onEdit,
   onDelete,
   isLogging,
   selected,
@@ -549,6 +622,7 @@ const HabitCard = ({
 }: {
   habit: Habit;
   onLog: (status: string) => void;
+  onEdit: () => void;
   onDelete: () => void;
   isLogging: boolean;
   selected: boolean;
@@ -565,7 +639,10 @@ const HabitCard = ({
         <h3 tabIndex={selected ? -1 : undefined} ref={selected ? focusHabit : undefined}>{habit.name}</h3>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
           <span className="habit-frequency">{habit.frequency}</span>
+          <button type="button" onClick={onEdit} className="btn-secondary" aria-label={`Edit ${habit.name}`}>Edit</button>
           <button
+            type="button"
+            aria-label={`Delete ${habit.name}`}
             onClick={onDelete}
             className="habit-delete-btn"
             title="Delete habit"

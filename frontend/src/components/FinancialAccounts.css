@@ -27,7 +27,7 @@
   display: grid;
   justify-items: start;
   gap: 0.35rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border);
   color: var(--text);
   font: inherit;
   margin-bottom: 0;
@@ -36,11 +36,11 @@
 }
 
 .financial-accounts .account-card:hover {
-  border-color: #475569;
+  border-color: var(--border-strong);
 }
 
 .financial-accounts .account-card:focus-visible {
-  outline: 2px solid #1d4ed8;
+  outline: 2px solid var(--link);
   outline-offset: 3px;
 }
 
@@ -55,7 +55,7 @@
   width: min(42rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   margin: auto;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border);
   box-sizing: border-box;
   overflow: auto;
 }
@@ -73,7 +73,7 @@
 }
 
 .financial-accounts .account-detail-group {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--border);
   padding-top: 0.75rem;
   margin-top: 1rem;
 }
