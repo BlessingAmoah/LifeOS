@@ -8,6 +8,9 @@ import { insertReceiptDraft, receiptDraftValues, validReceiptAmount } from '../u
 const router = express.Router();
 const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id, gmail_source, gmail_mailbox, gmail_kind, archived_at, reminder_added_at';
 const draftIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const archiveStampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const archiveIds = () => body('ids').isArray({ min: 1 }).bail().custom((ids: unknown[]) =>
+  ids.every(id => typeof id === 'string' && draftIdPattern.test(id)));
 const accountName = (value: string | null) => value?.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() ?? '';
 
 const matchesDraft = `t.user_id = d.user_id AND t.type = 'expense' AND t.refund_of_id IS NULL
@@ -60,7 +63,7 @@ router.put('/:id', [
     return;
   }
   try {
-    const { rows } = await pool.query(`UPDATE finance_receipt_drafts
+    const { rows } = await pool.query<{ archive_stamp: string } & Record<string, unknown>>(`UPDATE finance_receipt_drafts
       SET merchant = $3, amount = $4, currency = $5, receipt_date = $6
       WHERE user_id = $1 AND id = $2 AND transaction_id IS NULL AND archived_at IS NULL AND reminder_added_at IS NULL RETURNING ${columns}`,
     [req.userId, req.params.id, req.body.merchant?.trim() ?? null, req.body.amount, req.body.currency, req.body.receipt_date]);
@@ -69,8 +72,7 @@ router.put('/:id', [
   } catch { next(new Error('Could not update receipt draft')); }
 });
 
-router.patch('/archive', body('ids').isArray({ min: 1 }).bail().custom((ids: unknown[]) =>
-  ids.every(id => typeof id === 'string' && draftIdPattern.test(id))), async (req: AuthRequest, res, next) => {
+router.patch('/archive', archiveIds(), async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     res.status(400).json({ error: 'Select at least one valid receipt draft to archive.' });
     return;
@@ -80,9 +82,22 @@ router.patch('/archive', body('ids').isArray({ min: 1 }).bail().custom((ids: unk
     const { rows } = await pool.query(`UPDATE finance_receipt_drafts
       SET archived_at = CURRENT_TIMESTAMP
       WHERE user_id = $1 AND id = ANY($2::uuid[]) AND archived_at IS NULL
-      RETURNING ${columns}`, [req.userId, ids]);
-    res.json({ archived: rows, skipped: ids.length - rows.length });
+      RETURNING ${columns}, to_char(archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS archive_stamp`, [req.userId, ids]);
+    const archived = rows.map(({ archive_stamp, ...draft }) => draft);
+    res.json({ archived, skipped: ids.length - rows.length, archiveStamp: rows[0]?.archive_stamp ?? null });
   } catch { next(new Error('Could not archive selected receipt drafts')); }
+});
+
+router.patch('/restore-archive', [archiveIds(), body('archiveStamp').isString().bail()
+  .matches(archiveStampPattern).bail().custom(value => Number.isFinite(Date.parse(value)))], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid receipt archive to undo.' });
+  const ids = [...new Set((req.body.ids as string[]).map(id => id.toLowerCase()))];
+  try {
+    const { rows } = await pool.query(`UPDATE finance_receipt_drafts SET archived_at = NULL
+      WHERE user_id = $1 AND id = ANY($2::uuid[]) AND archived_at = $3::timestamptz RETURNING ${columns}`,
+    [req.userId, ids, req.body.archiveStamp]);
+    res.json({ restored: rows, skipped: ids.length - rows.length });
+  } catch (error) { next(error); }
 });
 
 router.patch('/:id/archive', body('archived').custom(value => typeof value === 'boolean'), async (req: AuthRequest, res, next) => {

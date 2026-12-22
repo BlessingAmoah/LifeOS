@@ -337,7 +337,15 @@ Check a task to move it to **Completed** below open tasks; uncheck it to reopen
 it. Use **Resolutions** for longer-term commitments without a due date.
 Apply `070_add_planner_tasks.sql` before deploying the Tasks tab.
 
-Use **Edit or move** to update a task or resolution or move it to one other period. Moving preserves its completion status. Use **Delete** and confirm to remove it. The dashboard’s **Today** card shows up to three open daily tasks and links to the full plan. Task dates and History year selections are part of the current page URL. Global Search opens matching tasks, documents, and transactions directly; habit and career results link to their section.
+Use **Edit** to update a task or resolution. Choose **Move**, pick a destination date or plan, and select **Move task**. Moving preserves completion status, never copies the task, and offers an **Open plan** link. Use **Delete** and confirm to remove it. The dashboard’s **Today** card shows up to three open daily tasks and links to the full plan. Task dates and History year selections are part of the current page URL. Global Search takes you to the matching task, document, transaction, habit, career goal, or skill.
+
+In Receipt drafts, filter by merchant, receipt date, or type. Select drafts, then choose **Review selected** before archiving. **Undo last archive** restores only drafts still archived by that batch.
+
+Transactions remembers type, category, account, and the date range for the selected history year in the current browser tab. **Reset filters** clears them. Description searches are not saved.
+
+Upcoming payments and receipt drafts use compact cards that sit side by side when space allows. Investments show the holding name and value together; open a holding to see pricing and other details.
+
+For a single-account statement, **Save review for later** keeps the column choices and selected row numbers in the current tab. **Resume review** requires the original file and runs a fresh preview; flagged rows are not reselected. The file, transaction details, and custom category edits are not saved, and resuming never imports anything.
 
 Institution and account type are independent: one bank or app can have separate
 checking, savings, credit-card, and investment entries, each with its own history.

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { useAuthStore } from '../context/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
@@ -242,6 +243,7 @@ interface NetWorthSnapshot {
 }
 
 const Financial = () => {
+  const ownerId = useAuthStore(state => state.user?.id);
   const historyYear = useHistoryYear()?.year ?? null;
   const yearRange = historyDateRange(historyYear);
   const yearStart = yearRange?.start_date ?? '';
@@ -296,11 +298,29 @@ const Financial = () => {
   const [selectedNetWorth, setSelectedNetWorth] = useState<NetWorthSnapshot | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<any | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [filterType, setFilterType] = useState<'all' | TransactionType>('all');
-  const [filterCategory, setFilterCategory] = useState('');
-  const [filterAccount, setFilterAccount] = useState('');
-  const [filterStartDate, setFilterStartDate] = useState('');
-  const [filterEndDate, setFilterEndDate] = useState('');
+  const filterStorageKey = ownerId ? `lifeos-transaction-filters:${ownerId}` : '';
+  const [initialFilters] = useState(() => {
+    try {
+      return { params: new URLSearchParams(filterStorageKey && typeof window !== 'undefined'
+        ? window.sessionStorage.getItem(filterStorageKey) ?? '' : ''), failed: false };
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      return { params: new URLSearchParams(), failed: true };
+    }
+  });
+  const [filterStorageFailed, setFilterStorageFailed] = useState(initialFilters.failed);
+  const initialType = initialFilters.params.get('type');
+  const [filterType, setFilterType] = useState<'all' | TransactionType>(
+    initialType === 'income' || initialType === 'expense' || initialType === 'transfer' ? initialType : 'all');
+  const [filterCategory, setFilterCategory] = useState(initialFilters.params.get('category') ?? '');
+  const [filterAccount, setFilterAccount] = useState(initialFilters.params.get('account') ?? '');
+  const storedDate = (key: string) => {
+    const value = initialFilters.params.get(key) ?? '';
+    return initialFilters.params.get('year') === String(historyYear ?? '') && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
+  };
+  const [filterStartDate, setFilterStartDate] = useState(() => storedDate('from'));
+  const [filterEndDate, setFilterEndDate] = useState(() => storedDate('to'));
+  const filterYear = useRef(historyYear);
   const [descriptionInput, setDescriptionInput] = useState('');
   const [filterDescription, setFilterDescription] = useState('');
   const [transactionPage, setTransactionPage] = useState(0);
@@ -363,10 +383,30 @@ const Financial = () => {
   };
 
   useEffect(() => {
+    if (historyYear === filterYear.current) return;
+    filterYear.current = historyYear;
     setFilterStartDate('');
     setFilterEndDate('');
     setTransactionPage(0);
   }, [historyYear]);
+
+  useEffect(() => {
+    if (!filterStorageKey) return;
+    const filterValues = new URLSearchParams({
+      type: filterType, category: filterCategory, account: filterAccount,
+      from: filterStartDate, to: filterEndDate, year: String(historyYear ?? ''),
+    });
+    try {
+      if (filterType === 'all' && !filterCategory && !filterAccount && !filterStartDate && !filterEndDate) {
+        window.sessionStorage.removeItem(filterStorageKey);
+      } else {
+        window.sessionStorage.setItem(filterStorageKey, filterValues.toString());
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      setFilterStorageFailed(true);
+    }
+  }, [filterStorageKey, filterType, filterCategory, filterAccount, filterStartDate, filterEndDate, historyYear]);
 
   const financialHistoryDate = historyYear === null || reportingDate.startsWith(String(historyYear)) ? reportingDate
     : historyYear < Number(reportingDate.slice(0, 4)) ? yearEnd : yearStart;
@@ -1833,9 +1873,10 @@ const Financial = () => {
               <button type="submit" className="btn-secondary">Search</button>
             </form>
             {(hasTransactionFilters || descriptionInput) && (
-              <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Clear Filters</button>
+              <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Reset filters</button>
             )}
           </div>
+          {filterStorageFailed && <p role="status">This browser tab couldn’t remember your transaction filters.</p>}
           {accountQuery.isError && <ErrorMessage message={`Could not load accounts: ${financeErrorMessage(accountQuery.error)}`}
             onRetry={() => void accountQuery.refetch()} />}
           {transactionExport.isPending && <p role="status">Exporting matching transactions...</p>}

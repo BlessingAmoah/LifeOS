@@ -28,13 +28,13 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
       ]);
     },
   });
-  return <section className="finance-panel" aria-label="Upcoming payments">
+  return <section className="finance-panel finance-panel-compact" aria-label="Upcoming payments">
     <h2>Upcoming payments</h2>
-    <p className="finance-muted">Shows items due within {reminderWindowDays} days and past dates still to verify. Manage due dates in Finance → Accounts.</p>
+    <p className="finance-muted">Next {reminderWindowDays} days and past dates to verify.</p>
     {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
       reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
         visibleReminders.length === 0 ? <p>No payment reminders to show.</p> :
-          <ul className="finance-sources">{visibleReminders.map(({ reminder, days }) => {
+          <ul className="finance-sources finance-tile-grid">{visibleReminders.map(({ reminder, days }) => {
             const contribution = reminder.account_type === 'savings' || reminder.account_type === 'investment';
             const status = days < 0 ? (contribution ? 'Due date passed — verify contribution' : 'Due date passed — verify payment') : days === 0 ? 'Due today' :
               `Due in ${days} ${days === 1 ? 'day' : 'days'}`;
@@ -42,7 +42,10 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
             return <li key={reminder.id} className="finance-source-row" data-highlighted={highlighted || undefined}
               tabIndex={highlighted ? -1 : undefined} ref={highlighted ? focusHighlighted : undefined}>
               <div>
-                <strong>{reminder.name}</strong>
+                <div className="finance-payment-title">
+                  <strong>{reminder.name}</strong>
+                  <span className="finance-badge">{status}</span>
+                </div>
                 <p>Due <time dateTime={reminder.payment_due_date}>{reminder.payment_due_date}</time>
                   {reminder.minimum_payment !== null && ` · Minimum payment: ${financeMoney(reminder.currency, reminder.minimum_payment)}`}</p>
                 {reminder.payment_reminder_amount && <p>Scheduled amount: {financeMoney(reminder.currency, reminder.payment_reminder_amount)}</p>}
@@ -50,7 +53,6 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
                   Contribution: {financeMoney(reminder.currency, reminder.contribution_amount)} · {contributionFrequencyLabels[reminder.contribution_frequency]}
                 </p>}
                 {reminder.payment_repeats_monthly && <p>Repeats monthly</p>}
-                <span className="finance-badge">{status}</span>
               </div>
               <div className="finance-actions">
                 {contribution && days <= 0 && <button type="button" className="btn-primary" disabled={updateReminder.isPending}

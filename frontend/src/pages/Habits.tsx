@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { format } from 'date-fns';
@@ -30,6 +31,8 @@ const habitViews = [
 ] as const;
 
 const Habits = () => {
+  const [params] = useSearchParams();
+  const resultId = params.get('record');
   const year = useHistoryYear()?.year ?? null;
   const [showForm, setShowForm] = useState(false);
   const [viewMode, setViewMode] = useUrlView(habitViews, 'today');
@@ -271,11 +274,14 @@ const Habits = () => {
         </section>
       ) : viewMode === 'list' && (
         <div className="habits-list">
+          {resultId && habits && !habits.some(habit => habit.id === resultId) &&
+            <p role="status">The habit isn’t available in this list.</p>}
           {habits && habits.length > 0 ? (
             habits.map(habit => (
               <HabitCard
                 key={habit.id}
                 habit={habit}
+                selected={resultId === habit.id}
                 onLog={(status: string) => logMutation.mutate({ habitId: habit.id, status, completedOn: today })}
                 onDelete={() => {
                   if (confirm(`Are you sure you want to delete "${habit.name}"?`)) {
@@ -524,23 +530,26 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
 };
 
 // Habit Card Component with Status Selection
+const focusHabit = (element: HTMLHeadingElement | null) => element?.focus();
 const HabitCard = ({
   habit,
   onLog,
   onDelete,
   isLogging,
+  selected,
 }: {
   habit: any;
   onLog: (status: string) => void;
   onDelete: () => void;
   isLogging: boolean;
+  selected: boolean;
 }) => {
   const [showStatusMenu, setShowStatusMenu] = useState(false);
 
   return (
     <div className="habit-card">
       <div className="habit-header">
-        <h3>{habit.name}</h3>
+        <h3 tabIndex={selected ? -1 : undefined} ref={selected ? focusHabit : undefined}>{habit.name}</h3>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
           <span className="habit-frequency">{habit.frequency}</span>
           <button

@@ -11,7 +11,7 @@
 .budget-planner input, .budget-planner select { padding: .4rem; }
 .budget-planner-editor input { width: 9rem; }
 .budget-planner-negative { color: #b42332; font-weight: 700; }
-.budget-planner-controls button[aria-pressed="true"] { border-color: currentColor; font-weight: 750; text-decoration: underline; }
+.budget-planner-controls button[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 -2px var(--primary); }
 .budget-planner-rollup th:first-child { position: sticky; left: 0; background: var(--color-surface, #fff); color: #172922; }
 .budget-planner-count { white-space: nowrap; }
 .budget-planner .finance-metrics small { display: block; margin-top: .25rem; font-size: .875rem; font-weight: 400; }

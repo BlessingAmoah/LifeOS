@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import api from '../services/api';
+import { useAuthStore } from '../context/AuthContext';
 import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import PaystubImport from './PaystubImport';
@@ -43,6 +44,24 @@ const sampleCsvHeaders = ['Date', 'Description', 'Sample Debit', 'Sample Credit'
 const sampleMapping = { ...emptyMapping, date: '0', description: '1', debit: '2', credit: '3', mode: 'split', dateFormat: 'YYYY-MM-DD' };
 const needsReview = (row: Row) => row.similar || Boolean(row.warning || row.transferMatch) || row.issues.length > 0;
 const discardMessage = 'Discard this statement review? Your file selection, mapping, and edits will be lost. This does not undo previously imported batches.';
+type SavedReview = { accountId: string; fingerprint: string; mapping: typeof emptyMapping; lines: number[] };
+
+function isSavedReview(value: unknown): value is SavedReview {
+  if (!value || typeof value !== 'object' || !('accountId' in value) || !('fingerprint' in value)
+    || !('mapping' in value) || !('lines' in value)) return false;
+  const mapping = value.mapping;
+  return typeof value.accountId === 'string' && typeof value.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.fingerprint)
+    && Boolean(mapping && typeof mapping === 'object' && Object.entries(emptyMapping).every(([key]) =>
+      typeof Object.getOwnPropertyDescriptor(mapping, key)?.value === 'string'))
+    && Array.isArray(value.lines) && value.lines.length <= 2000
+    && value.lines.every(line => Number.isSafeInteger(line) && line > 0);
+}
+
+async function statementFingerprint(file: File) {
+  if (file.size > 1024 * 1024) throw new Error('Choose a statement of 1 MiB or less.');
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 function templateMapping(template: CsvTemplate) {
   const mapping = { ...emptyMapping };
@@ -55,6 +74,25 @@ function templateMapping(template: CsvTemplate) {
 export default function StatementPreview({ accounts, loading, onClose, onImported }: {
   accounts: Account[]; loading: boolean; onClose: () => void; onImported: () => void;
 }) {
+  const ownerId = useAuthStore(state => state.user?.id);
+  const recoveryKey = ownerId ? `lifeos-statement-review:${ownerId}` : '';
+  const [recovery, setRecovery] = useState<SavedReview | null>(null);
+  const [recoveryFile, setRecoveryFile] = useState<File | null>(null);
+  const [recoveryMessage, setRecoveryMessage] = useState('');
+  const savedReviewFile = useRef<File | null>(null);
+  useEffect(() => {
+    if (!recoveryKey) return;
+    try {
+      const saved = window.sessionStorage.getItem(recoveryKey);
+      if (!saved) return;
+      const value: unknown = JSON.parse(saved);
+      if (!isSavedReview(value)) throw new Error('Invalid saved statement review');
+      setRecovery(value);
+    } catch (failure) {
+      if (!(failure instanceof Error)) throw failure;
+      setRecoveryMessage('Could not read the saved review. You can start a new review.');
+    }
+  }, [recoveryKey]);
   const [accountId, setAccountId] = useState('');
   const [paystubMode, setPaystubMode] = useState(false);
   const [combined, setCombined] = useState(false);
@@ -172,22 +210,89 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <option value="DD/MM/YYYY">DD/MM/YYYY (day first)</option>
     </select>
   </div>;
-  const formData = (statement: File) => {
+  const formData = (statement: File, destination = accountId, useCombined = combined,
+    formatHeader = header, columns = mapping) => {
     const data = new FormData();
-    if (accountId) data.append('account_id', accountId);
-    if (combined) data.append('combined', 'true');
+    if (destination) data.append('account_id', destination);
+    if (useCombined) data.append('combined', 'true');
     data.append('file', statement);
     data.append('fuzzy', 'true');
-    if (header) {
-      data.append('mapping', JSON.stringify(isPdf ? (header.pdfLayout ? {} : { dateFormat: mapping.dateFormat }) : {
-        date: Number(mapping.date), description: Number(mapping.description), dateFormat: mapping.dateFormat,
-        category: mapping.category === '' ? undefined : Number(mapping.category), mode: mapping.mode,
-        ...(mapping.mode === 'signed'
-          ? { amount: Number(mapping.amount), negative: mapping.negative }
-          : { debit: Number(mapping.debit), credit: Number(mapping.credit) }),
+    if (formatHeader) {
+      data.append('mapping', JSON.stringify(formatHeader.format === 'pdf'
+        ? (formatHeader.pdfLayout ? {} : { dateFormat: columns.dateFormat }) : {
+        date: Number(columns.date), description: Number(columns.description), dateFormat: columns.dateFormat,
+        category: columns.category === '' ? undefined : Number(columns.category), mode: columns.mode,
+        ...(columns.mode === 'signed'
+          ? { amount: Number(columns.amount), negative: columns.negative }
+          : { debit: Number(columns.debit), credit: Number(columns.credit) }),
       }));
     }
     return data;
+  };
+  const forgetReview = () => {
+    if (!recoveryKey) return;
+    try {
+      window.sessionStorage.removeItem(recoveryKey);
+      setRecovery(null);
+      savedReviewFile.current = null;
+      setRecoveryFile(null);
+      setRecoveryMessage('');
+    } catch (failure) {
+      if (!(failure instanceof DOMException)) throw failure;
+      setRecoveryMessage('Could not clear the saved review from this browser tab.');
+    }
+  };
+  const saveReview = async () => {
+    if (!file || !result || !recoveryKey || combined || busy) return;
+    setBusy(true);
+    try {
+      const saved = { fingerprint: await statementFingerprint(file), accountId, mapping, lines: [...picked] };
+      window.sessionStorage.setItem(recoveryKey, JSON.stringify(saved));
+      savedReviewFile.current = file;
+      setRecovery(saved);
+      setRecoveryMessage('Review saved in this tab. The file and custom category edits were not saved.');
+    } catch (failure) {
+      setRecoveryMessage(`Could not save this review: ${financeErrorMessage(failure)}`);
+    } finally { setBusy(false); }
+  };
+  const resumeReview = async () => {
+    if (!recovery || !recoveryFile || busy) return;
+    if (!eligible.some(account => account.id === recovery.accountId)) {
+      setRecoveryMessage('The saved destination account isn’t available. Start a new review.');
+      return;
+    }
+    if (!confirmDiscard()) return;
+    setBusy(true);
+    setRecoveryMessage('');
+    try {
+      if (await statementFingerprint(recoveryFile) !== recovery.fingerprint) {
+        setRecoveryMessage('This is not the original file. Choose the exact same statement.');
+        return;
+      }
+      const previewPath = '/transactions-import/account-preview';
+      const restoredHeader = (await api.post<Header>(previewPath,
+        formData(recoveryFile, recovery.accountId, false, null), options)).data;
+      const fresh = (await api.post<Result>(previewPath,
+        formData(recoveryFile, recovery.accountId, false, restoredHeader, recovery.mapping), options)).data;
+      const savedLines = new Set(recovery.lines);
+      const restored = fresh.existingBatchId ? [] : fresh.rows
+        .filter(row => row.transaction && savedLines.has(row.line) && !needsReview(row)).map(row => row.line);
+      resetResult();
+      setFiles([recoveryFile]);
+      savedReviewFile.current = recoveryFile;
+      setFileIndex(0);
+      setCombined(false);
+      setCombinedHeader(null);
+      setAccountId(recovery.accountId);
+      setHeader(restoredHeader);
+      setMapping(recovery.mapping);
+      setResult(fresh);
+      setPicked(new Set(restored));
+      setRecoveryFile(null);
+      setRecoveryMessage(`Review reopened. ${restored.length} selections restored. Check flagged rows and re-enter custom categories before importing.`);
+    } catch (failure) {
+      setRecoveryMessage(`Could not reopen the saved review: ${financeErrorMessage(failure)}`);
+    } finally { setBusy(false); }
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -274,6 +379,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       const response = await api.post<StatementReport>('/transactions-import/account-import', data, options);
       setReport(response.data);
       setConfirming(false);
+      if (!combined && recovery?.accountId === accountId && savedReviewFile.current === file) forgetReview();
       onImported();
     } catch (requestError) {
       setError(financeErrorMessage(requestError));
@@ -297,6 +403,19 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <h2 ref={stepHeadingRef} tabIndex={-1}>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Set up statement import'}</h2>
       <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close statement import</button>
     </div>
+    {!result && !report && recovery && <section className="finance-panel" aria-label="Resume saved statement review">
+      <h3>Resume saved review</h3>
+      <label>Reselect the original statement <input type="file" accept=".csv,text/csv,.pdf,application/pdf"
+        disabled={busy} onChange={event => setRecoveryFile(event.target.files?.[0] ?? null)} /></label>
+      <div className="finance-actions">
+        <button type="button" className="btn-secondary" disabled={!recoveryFile || busy || loading}
+          onClick={() => void resumeReview()}>Resume review</button>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={forgetReview}>Discard saved review</button>
+      </div>
+    </section>}
+    {result && !report && !confirming && !combined && !result.existingBatchId && recoveryKey &&
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void saveReview()}>Save review for later</button>}
+    {recoveryMessage && <p role="status">{recoveryMessage}</p>}
     {file && files.length > 1 && <div className="form-group">
       <label htmlFor="statement-queue">Statement to review ({fileIndex + 1} of {files.length})</label>
       <select id="statement-queue" value={fileIndex} disabled={busy} onChange={event => {

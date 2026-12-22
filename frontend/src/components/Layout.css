@@ -65,8 +65,8 @@
 }
 
 .nav-item.active {
-  background-color: var(--primary);
-  color: white;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  box-shadow: inset 3px 0 var(--primary);
 }
 
 .nav-icon {
@@ -190,6 +190,6 @@
   }
 
   .sidebar-nav .nav-item.active:focus-visible {
-    outline-color: white;
+    outline-color: var(--primary);
   }
 }

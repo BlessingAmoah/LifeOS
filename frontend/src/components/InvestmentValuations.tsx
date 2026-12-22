@@ -96,9 +96,10 @@ function GainLossAmount({ currency, value, fallback }: { currency: string; value
 
 export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
   if (!totals.length) return null;
-  return <section className="finance-panel">
+  return <section className="finance-panel finance-panel-compact">
     <h2>Portfolio overview</h2>
-    {totals.map(total => <section key={total.currency} className="finance-currency">
+    <div className="finance-tile-grid investment-currency-grid">
+      {totals.map(total => <section key={total.currency} className="finance-source-row">
       <h3>{total.currency} <span className="finance-muted">· {total.total_investments} {total.total_investments === 1 ? 'holding' : 'holdings'}</span></h3>
       <dl className="finance-metrics">
         <div><dt>{total.missing_valuations && total.market_value !== null ? 'Known value' : 'Market value'}</dt>
@@ -112,7 +113,8 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
       </p>}
       {total.stale_valuations > 0 && <p className="finance-muted">Older prices: {total.stale_valuations}</p>}
       {total.manual_fallbacks > 0 && <p className="finance-muted">Using saved manual prices: {total.manual_fallbacks}</p>}
-    </section>)}
+      </section>)}
+    </div>
   </section>;
 }
 

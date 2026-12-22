@@ -1910,13 +1910,22 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(new Set(archivedBatch.archived.map(row => row.id)), new Set([draft.id, batchDraft.id]));
   assert.ok(archivedBatch.archived.every(row => row.archived_at));
   assert.equal((await (await call(receipts, 'GET', null, other)).json()).find(row => row.id === otherDraft.id).archived_at, null);
-  assert.deepEqual(await (await call(bulkPath, 'PATCH', { ids: [batchDraft.id] })).json(), { archived: [], skipped: 1 });
+  assert.deepEqual(await (await call(bulkPath, 'PATCH', { ids: [batchDraft.id] })).json(),
+    { archived: [], skipped: 1, archiveStamp: null });
   const archivedLinked = archivedBatch.archived.find(row => row.id === draft.id);
   assert.ok(archivedLinked.archived_at);
   assert.equal(archivedLinked.transaction_id, matchingExpense);
   assert.deepEqual(await (await call(`${draftPath}/archive`, 'PATCH', { archived: false })).json(),
     { ...archivedLinked, archived_at: null });
-  assert.equal((await call(`${receipts}/${batchDraft.id}/archive`, 'PATCH', { archived: false })).status, 200);
+  assert.equal((await call(`${draftPath}/archive`, 'PATCH', { archived: true })).status, 200);
+  const restorePath = `${receipts}/restore-archive`;
+  const undoBatch = { ids: [draft.id, batchDraft.id, otherDraft.id], archiveStamp: archivedBatch.archiveStamp };
+  assert.deepEqual(await (await call(restorePath, 'PATCH', undoBatch, other)).json(), { restored: [], skipped: 3 });
+  const restoredBatch = await (await call(restorePath, 'PATCH', undoBatch)).json();
+  assert.deepEqual(restoredBatch.restored.map(row => [row.id, row.archived_at]), [[batchDraft.id, null]]);
+  assert.equal(restoredBatch.skipped, 2);
+  assert.ok((await (await call(receipts)).json()).find(row => row.id === draft.id).archived_at);
+  assert.equal((await call(`${draftPath}/archive`, 'PATCH', { archived: false })).status, 200);
   assert.equal((await call(`${receipts}/${batchDraft.id}`, 'DELETE')).status, 204);
   assert.equal((await call(`${receipts}/${otherDraft.id}`, 'DELETE', null, other)).status, 204);
   assert.equal((await call(draftPath, 'DELETE', null, other)).status, 404);

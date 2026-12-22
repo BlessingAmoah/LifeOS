@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { fetchHistory } from '../utils/history';
@@ -258,7 +259,10 @@ interface Application {
   updated_at: string;
 }
 
+const focusCareerRecord = (element: HTMLHeadingElement | null) => element?.focus();
 const Career = () => {
+  const [params] = useSearchParams();
+  const resultId = params.get('record');
   const year = useHistoryYear()?.year ?? null;
   const [viewMode, setViewMode] = useUrlView(employmentViews, 'dashboard');
   const [showGoalForm, setShowGoalForm] = useState(false);
@@ -1522,11 +1526,13 @@ const Career = () => {
             <ErrorMessage message={goalsError instanceof Error ? goalsError.message : 'Failed to load career goals'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-goals'] })} />
           ) : goals && goals.length > 0 ? (
             <div className="goals-list">
+              {resultId && !goals.some(goal => goal.id === resultId) && <p role="status">The goal isn’t available in this list.</p>}
               {goals.map((goal) => (
                 <div key={goal.id} className="goal-card">
                   <div className="goal-header">
                     <div>
-                      <h3>{goal.title}</h3>
+                      <h3 tabIndex={resultId === goal.id ? -1 : undefined}
+                        ref={resultId === goal.id ? focusCareerRecord : undefined}>{goal.title}</h3>
                       <span style={{ fontSize: '0.875rem', color: '#666' }}>
                         {goal.category && `${goal.category} • `}
                         Priority: {goal.priority} • Status: {goal.status}
@@ -1647,6 +1653,7 @@ const Career = () => {
             <ErrorMessage message={skillsError instanceof Error ? skillsError.message : 'Failed to load skills'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['skills'] })} />
           ) : skills && skills.length > 0 ? (
             <div className="skills-list">
+              {resultId && !skills.some(skill => skill.id === resultId) && <p role="status">The skill isn’t available in this list.</p>}
               {skills.map((skill) => {
                 const levels = ['beginner', 'intermediate', 'advanced', 'expert'];
                 const currentIndex = levels.indexOf(skill.proficiency_level);
@@ -1658,7 +1665,8 @@ const Career = () => {
                   <div key={skill.id} className="skill-card">
                     <div className="skill-header">
                       <div>
-                        <h3>{skill.name}</h3>
+                        <h3 tabIndex={resultId === skill.id ? -1 : undefined}
+                          ref={resultId === skill.id ? focusCareerRecord : undefined}>{skill.name}</h3>
                         <span style={{ fontSize: '0.875rem', color: '#666' }}>
                           {skill.category && `${skill.category} • `}
                           Current: {skill.proficiency_level}

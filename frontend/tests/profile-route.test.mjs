@@ -33,6 +33,7 @@ test('a task link restores its dated plan and shows a delete action for open and
     React.createElement(MemoryRouter, { initialEntries: ['/dashboard/tasks?view=weekly&date=2027-06-03&task=target'] },
       React.createElement(Tasks)))).replace(/<!--.*?-->/g, '');
   assert.match(html, /Selected task.*<details open="">.*Bring the form/);
+  assert.match(html, /aria-label="Move Call the office">Move<\/button>/);
   assert.match(html, /aria-label="Delete Call the office">Delete<\/button>.*Completed \(1\).*aria-label="Delete Book the appointment">Delete<\/button>/);
 });
 

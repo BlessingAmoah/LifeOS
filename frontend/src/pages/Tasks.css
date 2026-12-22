@@ -18,6 +18,21 @@
   gap: 0.5rem;
 }
 
+.tasks-page :is(.task-periods, .task-date-actions) {
+  margin-bottom: 0;
+}
+
+.task-date-actions > label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.task-card-actions + .task-form {
+  margin-top: 0.5rem;
+}
+
 .task-form {
   display: grid;
   justify-items: start;

@@ -122,7 +122,7 @@
 }
 
 .growth-sections button[aria-current] {
-  font-weight: 700;
+  box-shadow: inset 3px 0 var(--growth-accent);
 }
 
 .growth-sections small {

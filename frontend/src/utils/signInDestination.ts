@@ -8,6 +8,7 @@ const allowedParams: Readonly<Record<string, RegExp>> = {
   task: /^[\da-f-]{36}$/i,
   document: /^[\da-f-]{36}$/i,
   transaction: /^[\da-f-]{36}$/i,
+  record: /^[\da-f-]{36}$/i,
   reminder: /^[\da-f-]{36}$/i,
 };
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -37,6 +37,12 @@ const modules = [
 
 const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
   const navigate = useNavigate();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedModules, setSelectedModules] = useState<string[]>([]);
 
@@ -112,24 +118,31 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
       }
       if (module === 'documents') params.set('document', result.id);
       if (module === 'financial') params.set('transaction', result.id);
+      if (module === 'habits' || module === 'career') {
+        params.set('record', result.id);
+        params.set('view', module === 'habits' ? 'list' : result.type === 'career_goal' ? 'goals' : 'skills');
+      }
       onClose();
       navigate({ pathname: route, search: params.toString() });
     }
   };
 
   const modalContent = (
-    <div className="global-search-overlay" onClick={onClose}>
-      <div className="global-search-modal" onClick={(e) => e.stopPropagation()}>
+    <dialog ref={dialog} className="global-search-modal" aria-labelledby="global-search-title"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="global-search-content">
         <div className="global-search-header">
-          <h2>🔍 Global Search</h2>
-          <button onClick={onClose} className="close-button">×</button>
+          <h2 id="global-search-title">🔍 Global Search</h2>
+          <button type="button" onClick={onClose} className="close-button" aria-label="Close search">×</button>
         </div>
 
         <div className="global-search-input-container">
           <input
             type="text"
             className="global-search-input"
-            placeholder="Search across all modules..."
+            aria-label="Search LifeOS"
+            placeholder="Search tasks, documents, and more..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoFocus
@@ -143,6 +156,7 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
               <button
                 key={module.id}
                 type="button"
+                aria-pressed={selectedModules.includes(module.id)}
                 className={`module-filter-btn ${selectedModules.includes(module.id) ? 'active' : ''}`}
                 onClick={() => toggleModule(module.id)}
               >
@@ -185,7 +199,6 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
                               )}
                               <span className="result-meta">
                                 {getTypeLabel(result.type)} • {new Date(result.created_at).toLocaleDateString()}
-                                {(module === 'career' || module === 'habits') && ' • Opens section'}
                               </span>
                             </span>
                           </button>
@@ -201,7 +214,7 @@ const GlobalSearch = ({ onClose }: { onClose: () => void }) => {
           </div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 
   return createPortal(modalContent, document.body);

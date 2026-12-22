@@ -231,16 +231,96 @@
 }
 
 .finance-receipt-queue {
-  margin-block: 1.25rem;
+  margin-block: 0.75rem;
 }
 
-.finance-receipt-queue .finance-source-row {
+.finance-panel-compact {
+  padding: clamp(0.65rem, 2vw, 1rem);
+}
+
+.finance-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: 0.5rem;
+  margin-block: 0.6rem;
+}
+
+.finance-tile-grid > .finance-source-row {
+  min-width: 0;
+  padding: 0.6rem;
+}
+
+.finance-tile-grid > .finance-source-row p {
+  margin: 0.2rem 0;
+}
+
+.finance-tile-grid .finance-source-row .finance-actions:not(:empty) {
+  margin-top: 0.45rem;
+}
+
+.finance-payment-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.45rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.finance-tile-grid .finance-source-row :is(.btn-primary, .btn-secondary) {
+  min-height: 2rem;
+  padding: 0.3rem 0.6rem;
+}
+
+.finance-receipt-queue .finance-tile-grid > .finance-source-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
   align-items: center;
   justify-content: space-between;
 }
 
-.finance-receipt-queue .finance-source-row p {
-  margin: 0.25rem 0 0;
+.finance-receipt-queue .finance-receipt-groups {
+  margin-block: 0.6rem;
+}
+
+.investment-currency-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+}
+
+.investment-currency-grid h3,
+.investment-currency-grid .finance-metrics {
+  margin-block: 0 0.4rem;
+}
+
+.investment-currency-grid .finance-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  gap: 0.4rem;
+}
+
+.investment-currency-grid .finance-metrics > div {
+  padding: 0.4rem 0.5rem;
+}
+
+.investments-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+}
+
+.investments-list .finance-record-trigger {
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 0.15rem 0.65rem;
+  align-items: baseline;
+  padding: 0.6rem;
+}
+
+.investments-list .finance-record-trigger > span {
+  justify-self: end;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.investments-list .finance-record-trigger > small {
+  grid-column: 1 / -1;
 }
 
 .receipt-draft-summary {
