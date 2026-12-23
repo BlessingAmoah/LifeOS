@@ -103,11 +103,19 @@ an info icon.**
   original audit found calls in Career, Finance, Immigration, Projects,
   Documents, Habits, Vision, Profile, Health and Statement preview. They look different on
   every browser, cannot be styled for dark mode and errors disappear after
-  dismissal. *Do:* one shared confirm dialog (title, consequence, destructive
-  button, Cancel, Escape, focus return) and inline errors instead of `alert`.
+  dismissal. Use the shared [confirmation dialog](frontend/src/components/ConfirmButton.tsx)
+  (title, consequence, destructive action, Cancel, Escape, focus return) and
+  inline errors instead of `alert`.
   Prefer **Undo** for reversible actions, as Receipt archive already does.
-  Habit Today now uses inline confirmation; **All habits** still uses a
-  native confirmation.
+  - [x] **First rollout:** Documents and folders, All habits, Health goals,
+    Identity entries, Growth reflections, Budget Planner removals, and
+    saved statement templates use the shared confirmation dialog. Document
+    request errors stay near the relevant form or action. Habit Today
+    retains its existing inline confirmation.
+  - [ ] **Finish rollout:** Migrate the remaining Career, Finance,
+    Immigration, Tasks, Projects, Vision, Profile, and notification prompts.
+    Preserve browser-controlled warnings when leaving the site with an
+    unsaved draft; review in-app draft prompts separately.
 - [ ] **P0.7 Make Budget Planner spreadsheet-fast.**
   - [x] **Edit in place.** Select the Planned amount or “Set amount” to edit
     in the row. Enter and Tab save and advance; Escape discards the edit.
@@ -143,10 +151,14 @@ an info icon.**
   verified no horizontal overflow at 320 px and keyboard access to overdue
   reminders. The [contrast audit](frontend/tests/smoke-card-contrast.mjs)
   passed in light and dark mode. Recent Grace Log entries expand on demand.
+- [x] **Live Home summaries.** Employment, Health, Christian Life, and
+  Personal Growth read current data through existing workspace APIs. Visible
+  cards load independently and distinguish missing data from unavailable
+  data, without showing private health or reflection notes. Finance and
+  Immigration keep their existing live summaries.
 - [ ] **Dashboard follow-up.** Review the duplicate desktop logo and
-  onboarding persistence. Add richer pillar summaries only where meaningful
-  data exists. Apply the summary-first pattern inside pillar workspaces
-  separately without replacing workflow-specific tools.
+  onboarding persistence. Apply the summary-first pattern inside pillar
+  workspaces separately without replacing workflow-specific tools.
 - [ ] **Tasks.** Eight view buttons wrap to three rows on phones (~130 px).
   Every task shows Edit, Move and Delete. *Do:* a primary row
   **Today · To-do · Overdue (n)** plus **Plans ▾** (Weekly, Monthly,

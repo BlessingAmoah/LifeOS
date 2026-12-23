@@ -17,12 +17,18 @@ try {
         lastActivityAt: Date.now() }, version: 0,
     })));
     let attempts = 0;
+    let documentDeletes = 0;
     const posts = [];
     const file = { id: 'remote', file_name: 'Outside PDF', created_at: '2026-12-01', document_type: 'file' };
     await page.route('**/api/**', route => {
       const req = route.request();
       const url = new URL(req.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/documents/remote' && req.method() === 'DELETE') {
+        return ++documentDeletes === 1
+          ? route.fulfill({ status: 503, json: { error: 'Document could not be deleted. Try again.' } })
+          : route.fulfill({ status: 204 });
+      }
       if (path === '/profiles' && req.method() === 'PUT' && !attempts++) return route.fulfill({ status: 503, json: {} });
       if (path.startsWith('/stewardship/quarterly-audit/')) {
         if (req.method() === 'POST') {
@@ -103,6 +109,26 @@ try {
     await page.getByRole('heading', { name: 'Outside PDF' }).waitFor();
     await page.goBack();
     await page.locator('.document-card:focus').waitFor();
+    await tile.click();
+    const viewer = page.getByRole('region', { name: 'Uploaded file' });
+    const remove = viewer.getByRole('button', { name: 'Delete', exact: true });
+    const confirmation = page.getByRole('alertdialog', { name: 'Delete "Outside PDF"?' });
+    await remove.click();
+    await confirmation.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
+    await fits(confirmation);
+    await page.keyboard.press('Escape');
+    await remove.and(page.locator(':focus')).waitFor();
+    assert.equal(documentDeletes, 0);
+    const confirmDeletion = async () => {
+      await remove.click();
+      await confirmation.getByRole('button', { name: 'Delete document', exact: true }).click();
+    };
+    await confirmDeletion();
+    await viewer.getByRole('alert').getByText('Document could not be deleted. Try again.').waitFor();
+    assert.equal(documentDeletes, 1);
+    await confirmDeletion();
+    await viewer.waitFor({ state: 'hidden' });
+    assert.equal(documentDeletes, 2);
     await page.close();
     console.log(`Passed at ${width}px`);
   }

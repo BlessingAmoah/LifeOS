@@ -4,6 +4,7 @@ import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/Dr
 import { useForm, useWatch } from 'react-hook-form';
 import { format, parseISO, subDays } from 'date-fns';
 import { isAxiosError } from 'axios';
+import ConfirmButton from '../components/ConfirmButton';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -163,6 +164,15 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
         onDelete();
       },
     });
+    const renderDelete = (label: string, compact = false) => (
+      <ConfirmButton confirmationTitle={`Delete "${goal.title}"?`}
+        consequence="This goal will be permanently removed." confirmLabel="Delete goal"
+        onConfirm={() => deleteMutation.mutate()} className="btn-danger"
+        aria-label={`Delete ${goal.title}`} disabled={deleteMutation.isPending || updateMutation.isPending}
+        style={compact ? { padding: '0.25rem 0.75rem', fontSize: '0.875rem' } : undefined}>
+        {label}
+      </ConfirmButton>
+    );
 
     if (isEditing) {
       return (
@@ -213,19 +223,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
               disabled={updateMutation.isPending}>
               Cancel
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (confirm('Are you sure you want to delete this goal?')) {
-                  deleteMutation.mutate();
-                }
-              }}
-              className="btn-danger"
-              aria-label={`Delete ${goal.title}`}
-              disabled={deleteMutation.isPending}
-            >
-              Delete
-            </button>
+            {renderDelete('Delete')}
           </div>
         </form>
       );
@@ -240,18 +238,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
               className="btn-secondary" aria-label={`Edit ${goal.title}`} style={{ padding: '0.25rem 0.75rem', fontSize: '0.875rem' }}>
               ✏️ Edit
             </button>
-            <button
-              onClick={() => {
-                if (confirm('Are you sure you want to delete this goal?')) {
-                  deleteMutation.mutate();
-                }
-              }}
-              className="btn-danger"
-              style={{ padding: '0.25rem 0.75rem', fontSize: '0.875rem' }}
-              disabled={deleteMutation.isPending}
-            >
-              🗑️
-            </button>
+            {renderDelete('🗑️', true)}
           </div>
         </div>
         {goal.description && <p style={{ marginBottom: '1rem', color: 'var(--text-light)' }}>{goal.description}</p>}

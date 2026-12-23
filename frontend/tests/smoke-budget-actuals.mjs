@@ -54,8 +54,9 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   assert.match(await panel.innerText(), /Market.*2026-12-03.*Statement import.*\$8\.00 USD/s);
   assert.equal(await panel.locator('input').count(), 0);
   assert.match(await page.getByLabel('Budget period totals').innerText(), /Actual spending\s*\$8\.00/);
-  page.once('dialog', dialog => dialog.accept());
   await panel.getByText('Reconcile: remove manual actual').click();
+  await page.getByRole('alertdialog', { name: 'Remove this manual actual?' })
+    .getByRole('button', { name: 'Remove manual actual', exact: true }).click();
   await row.getByText('Reconcile manual actual', { exact: true }).waitFor({ state: 'hidden' });
   assert.deepEqual(writes, ['0', '12.34', null].map(amount => ['PUT', { category: 'Food', entry_type: 'expense', amount }, 'monthly']));
 });

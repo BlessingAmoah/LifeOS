@@ -7,7 +7,7 @@ try {
   const browser = await chromium.launch();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    const setup = async (timezoneId, timestamp, appointment = null, identityStatement = '') => {
+    const setup = async (timezoneId, timestamp, appointment = null, identityStatement = '', moduleFixtures = {}) => {
       const page = await browser.newPage({ timezoneId, viewport: { width: 390, height: 844 } });
       page.setDefaultTimeout(5000);
       const time = new Date(timestamp);
@@ -36,6 +36,12 @@ try {
           await route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
           return;
         }
+        const moduleFixture = moduleFixtures[path];
+        if (moduleFixture) {
+          await moduleFixture.wait;
+          await route.fulfill({ json: moduleFixture.json, status: moduleFixture.status });
+          return;
+        }
         const year = url.searchParams.get('year');
         const limit = Number(url.searchParams.get('limit') ?? entries.length);
         const fixtures = {
@@ -46,6 +52,8 @@ try {
             id: date, title: `Deadline ${date}`, deadline_calendar_date: date, completed: false,
           })),
           '/immigration-appointments': appointment ? [appointment] : [],
+          '/stewardship/growth/christian_life': { content: {}, updated_at: null },
+          '/stewardship/growth/personal_growth': { content: {}, updated_at: null },
         };
         await route.fulfill({ json: fixtures[path] ?? [] });
       });
@@ -133,6 +141,60 @@ try {
     }
     await layout.page.close();
 
+    const tile = (page, name) => page.locator('.pillar-tile').filter({
+      has: page.getByRole('heading', { name, exact: true }),
+    });
+    const christPath = '/stewardship/growth/christian_life';
+    const personalPath = '/stewardship/growth/personal_growth';
+    let releaseHealth;
+    const holdHealth = new Promise(resolve => { releaseHealth = resolve; });
+    const live = await setup('America/Los_Angeles', '2027-01-02T18:00:00Z', null, '', {
+      '/career-goals': { json: [{ title: 'Update portfolio' }] },
+      '/health': { wait: holdHealth, json: [{ logged_on: '2027-01-01T00:00:00.000Z', notes: 'Private health note' }] },
+      [christPath]: { json: { content: { upward: 'Private prayer note', inward: '   ' } } },
+      [personalPath]: { json: { content: { learning_themes: 'Private learning note', book_archive: 'Book notes' } } },
+    });
+    const liveModules = live.page.getByRole('region', { name: 'Your modules' });
+    const health = tile(live.page, 'Health');
+    try {
+      await live.page.goto(`${origin}/dashboard`);
+      await health.getByText('Loading health logs…').waitFor();
+      await tile(live.page, 'Employment').getByText('Active goal: Update portfolio').waitFor();
+      await tile(live.page, 'Christian Life').getByText('1 saved reflection', { exact: true }).waitFor();
+      await tile(live.page, 'Personal Growth').getByText('2 saved reflections', { exact: true }).waitFor();
+    } finally {
+      releaseHealth();
+    }
+    await health.getByText('Latest log: Jan 1, 2027').waitFor();
+    assert.equal(await liveModules.getByText(/Private (health|prayer|learning) note/).count(), 0);
+    assert.equal(await tile(live.page, 'Employment').getAttribute('href'), '/dashboard/employment?view=goals');
+    assert.equal(await health.getAttribute('href'), '/dashboard/health?view=logs');
+    assert.deepEqual(live.calls.find(([path]) => path === '/career-goals')?.[1], { status: 'active', limit: '1' });
+    assert.deepEqual(live.calls.find(([path]) => path === '/health')?.[1], { limit: '1' });
+    await liveModules.getByText('Customize modules', { exact: true }).click();
+    await liveModules.getByRole('button', { name: 'Hide Health', exact: true }).click();
+    live.calls.length = 0;
+    await live.page.reload();
+    await tile(live.page, 'Employment').getByText('Active goal: Update portfolio').waitFor();
+    assert.equal(await health.count(), 0);
+    assert.ok(!live.calls.some(([path]) => path === '/health'));
+    await liveModules.getByText('Customize modules', { exact: true }).click();
+    await liveModules.getByRole('button', { name: 'Show Health', exact: true }).click();
+    await health.getByText('Latest log: Jan 1, 2027').waitFor();
+    await live.page.close();
+
+    const unavailable = { status: 503, json: { error: 'Fixture unavailable' } };
+    const alternate = await setup('America/Los_Angeles', '2027-01-02T18:00:00Z', null, '', {
+      '/career-goals': unavailable,
+      [personalPath]: unavailable,
+    });
+    await alternate.page.goto(`${origin}/dashboard`);
+    await tile(alternate.page, 'Health').getByText('No health logs yet').waitFor();
+    await tile(alternate.page, 'Christian Life').getByText('No reflections saved yet').waitFor();
+    await tile(alternate.page, 'Employment').getByText('Career goals unavailable').waitFor();
+    await tile(alternate.page, 'Personal Growth').getByText('Personal Growth reflections unavailable').waitFor();
+    await alternate.page.close();
+
     const { page, calls } = await setup('America/Los_Angeles', '2026-10-19T06:59:40Z',
       { id: 'visit', title: 'Synthetic appointment', appointment_date: '2026-10-19', status: 'scheduled' });
     await page.goto(`${origin}/dashboard/tasks?view=weekly`);
@@ -185,7 +247,7 @@ try {
     await tiles.first().waitFor();
     assert.equal(await tiles.first().textContent(), 'Identity');
     assert.ok((await tiles.allTextContents()).includes('Finance'));
-    console.log('Dashboard verified: local midnight, UTC month, week and quarter rollover, year-filtered Grace Log, identity editing and per-user module settings.');
+    console.log('Dashboard verified: local midnight, UTC month, week and quarter rollover, year-filtered Grace Log, identity editing, per-user module settings and live module summaries.');
   } finally {
     await browser.close();
   }

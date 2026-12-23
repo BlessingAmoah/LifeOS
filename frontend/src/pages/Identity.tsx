@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
+import ConfirmButton from '../components/ConfirmButton';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './Identity.css';
@@ -102,11 +103,12 @@ export default function Identity() {
                 <button type="button" className="btn-secondary" disabled={!!editing || statementDraft !== null || save.isPending}
                   aria-label={`Edit ${item.title || item.value}`}
                   onClick={() => { begin(); setEditing({ field: section.field, index, item }); }}>Edit</button>
-                <button type="button" className="btn-secondary" disabled={!!editing || statementDraft !== null || save.isPending}
+                <ConfirmButton className="btn-secondary" disabled={!!editing || statementDraft !== null || save.isPending}
                   aria-label={`Delete ${item.title || item.value}`}
-                  onClick={() => {
-                    if (confirm(`Delete "${item.title || item.value}"?`)) submit({ [section.field]: entries.filter((_, position) => position !== index) });
-                  }}>Delete</button>
+                  confirmationTitle={`Delete "${item.title || item.value}"?`}
+                  consequence="This entry will be removed from your Identity page."
+                  confirmLabel="Delete entry"
+                  onConfirm={() => submit({ [section.field]: entries.filter((_, position) => position !== index) })}>Delete</ConfirmButton>
               </div>
             </div>
             {item.title && item.title !== item.value && <p>{item.value}</p>}

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { skipToken, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
+import { isAxiosError } from 'axios';
 import api from '../services/api';
+import ConfirmButton from '../components/ConfirmButton';
 import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -30,6 +32,11 @@ interface Document {
 }
 
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
+
+function documentRequestError(error: unknown, fallback: string) {
+  const message = isAxiosError<{ error?: unknown }>(error) ? error.response?.data?.error : null;
+  return typeof message === 'string' && message.trim() ? message : fallback;
+}
 
 const Documents = () => {
   const year = useHistoryYear()?.year ?? null;
@@ -123,10 +130,6 @@ const Documents = () => {
       resetFolder();
       setShowFolderForm(false);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to create folder';
-      alert(errorMessage);
-    },
   });
 
   const createTextDocMutation = useMutation({
@@ -138,10 +141,6 @@ const Documents = () => {
       setShowTextEditor(false);
       setEditingDocument(null);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to create document';
-      alert(errorMessage);
-    },
   });
 
   const updateTextDocMutation = useMutation({
@@ -152,10 +151,6 @@ const Documents = () => {
       setEditingDocument(null);
       clearPreview();
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to update document';
-      alert(errorMessage);
-    },
   });
 
   const deleteFolderMutation = useMutation({
@@ -164,10 +159,6 @@ const Documents = () => {
       queryClient.invalidateQueries({ queryKey: ['folders'] });
       queryClient.invalidateQueries({ queryKey: ['documents'] });
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to delete folder';
-      alert(errorMessage);
-    },
   });
 
   const deleteMutation = useMutation({
@@ -175,10 +166,6 @@ const Documents = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       clearPreview();
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to delete document';
-      alert(errorMessage);
     },
   });
 
@@ -278,6 +265,14 @@ const Documents = () => {
   const loading = searchAll ? acrossFolders.isLoading : foldersLoading || documentsLoading;
   const failed = searchAll ? acrossFolders.isError : foldersError || documentsError;
   const noMatches = (year !== null || keyword || documentType !== 'all') && visibleDocuments.length === 0;
+  const saveText = editingDocument ? updateTextDocMutation : createTextDocMutation;
+  const deleteDocumentError = deleteMutation.isError && deleteMutation.variables === selectedDocument?.id
+    ? documentRequestError(deleteMutation.error, 'Failed to delete document') : null;
+  const renderDeleteDocument = (document: Document) => (
+    <ConfirmButton className="btn-danger" confirmationTitle={`Delete "${document.file_name}"?`}
+      consequence="This document will be permanently removed." confirmLabel="Delete document"
+      disabled={deleteMutation.isPending} onConfirm={() => deleteMutation.mutate(document.id)}>Delete</ConfirmButton>
+  );
 
   return (
     <div className="documents" onKeyDown={event => {
@@ -351,11 +346,12 @@ const Documents = () => {
             autoFocus
           />
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button type="submit" className="btn-primary">Create Folder</button>
+            <button type="submit" className="btn-primary" disabled={createFolderMutation.isPending}>Create Folder</button>
             <button type="button" onClick={() => { setShowFolderForm(false); resetFolder(); }} className="btn-secondary">
               Cancel
             </button>
           </div>
+          {createFolderMutation.isError && <ErrorMessage message={documentRequestError(createFolderMutation.error, 'Failed to create folder')} />}
         </form>
       )}
       {selectedDocument && <p className="document-meta">
@@ -365,11 +361,10 @@ const Documents = () => {
         <section className="document-viewer" aria-label="Uploaded file">
           <div className="viewer-header">
             <h2 key={selectedFile.id} tabIndex={-1} ref={focusTitle}>{selectedFile.file_name}</h2>
-            <button type="button" className="btn-danger" onClick={() => {
-              if (confirm('Delete this document?')) deleteMutation.mutate(selectedFile.id);
-            }}>Delete</button>
+            {renderDeleteDocument(selectedFile)}
             <button type="button" className="btn-secondary" onClick={closeViewer}>Close</button>
           </div>
+          {deleteDocumentError && <ErrorMessage message={deleteDocumentError} />}
           {fileAccess.isPending || fileAccess.isFetching ? <LoadingSpinner message="Preparing secure file link..." />
             : fileAccess.isError ? <ErrorMessage message="Could not open this file." onRetry={() => void fileAccess.refetch()} />
             : <div className="documents-toolbar">
@@ -400,6 +395,8 @@ const Documents = () => {
             onChange={(html) => setDocValue('content', html)}
             placeholder="Start typing your document..."
           />
+          {saveText.isError && <ErrorMessage message={documentRequestError(saveText.error,
+            editingDocument ? 'Failed to update document' : 'Failed to create document')} />}
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
             <button type="submit" className="btn-primary" disabled={createTextDocMutation.isPending || updateTextDocMutation.isPending}>
               {editingDocument ? 'Update' : 'Create'} Document
@@ -433,20 +430,12 @@ const Documents = () => {
               <button disabled={showTextEditor} onClick={() => handleEditDocument(selectedDocument)} className="btn-secondary">
                 ✏️ Edit
               </button>
-              <button
-                onClick={() => {
-                  if (confirm('Delete this document?')) {
-                    deleteMutation.mutate(selectedDocument.id);
-                  }
-                }}
-                className="btn-danger"
-              >
-                🗑️ Delete
-              </button>
+              {renderDeleteDocument(selectedDocument)}
               <button onClick={closeViewer} className="btn-secondary">
                 Close
               </button>
             </div>
+            {deleteDocumentError && <ErrorMessage message={deleteDocumentError} />}
           </div>
           <div
             className="document-content"
@@ -466,17 +455,19 @@ const Documents = () => {
                   <span className="folder-icon" aria-hidden="true">📁</span>
                   {folder.name}
                 </button>
-                <button
+                <ConfirmButton
                   className="folder-delete"
                   aria-label={`Delete folder ${folder.name}`}
-                  onClick={() => {
-                    if (confirm(`Delete folder "${folder.name}"? This will also delete all documents inside.`)) {
-                      deleteFolderMutation.mutate(folder.id);
-                    }
-                  }}
+                  confirmationTitle={`Delete folder "${folder.name}"?`}
+                  consequence="This also deletes the documents inside this folder."
+                  confirmLabel="Delete folder"
+                  disabled={deleteFolderMutation.isPending}
+                  onConfirm={() => deleteFolderMutation.mutate(folder.id)}
                 >
                   🗑️
-                </button>
+                </ConfirmButton>
+                {deleteFolderMutation.isError && deleteFolderMutation.variables === folder.id &&
+                  <ErrorMessage message={documentRequestError(deleteFolderMutation.error, 'Failed to delete folder')} />}
               </div>
             ))}
           </>

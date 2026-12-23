@@ -233,9 +233,12 @@ try {
     await page.getByText('Reflection saved.').waitFor();
     assert.equal(growth.content.learning_themes, 'Updated reflection');
     const remove = page.getByRole('button', { name: 'Delete Learning Themes' });
-    await confirm(() => remove.click(), false, /Delete the saved Learning Themes/);
+    const removeReflection = page.getByRole('alertdialog', { name: 'Delete the saved Learning Themes reflection?' });
+    await remove.click();
+    await removeReflection.getByRole('button', { name: 'Cancel' }).click();
     assert.equal(growth.content.learning_themes, 'Updated reflection');
-    await confirm(() => remove.click(), true, /Delete the saved Learning Themes/);
+    await remove.click();
+    await removeReflection.getByRole('button', { name: 'Delete reflection' }).click();
     await page.getByText('Reflection deleted.').waitFor();
     assert.deepEqual(growth.content, { book_archive: 'Keep this book' });
 

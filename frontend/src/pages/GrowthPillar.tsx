@@ -6,6 +6,7 @@ import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
 import DetailPanel from '../components/DetailPanel';
+import ConfirmButton from '../components/ConfirmButton';
 import './GrowthPillar.css';
 
 type Pillar = 'christian_life' | 'personal_growth';
@@ -128,11 +129,10 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
                     save.reset();
                     setEditor({ key, value: text });
                   }}>{action}</button>
-                {written && <button type="button" className="btn-secondary" aria-label={`Delete ${title}`}
-                  disabled={!!editor || save.isPending} onClick={() => {
-                    if (window.confirm(`Delete the saved ${title} reflection? Other sections will not change.`))
-                      save.mutate({ key, value: null });
-                  }}>Delete</button>}
+                {written && <ConfirmButton className="btn-secondary" aria-label={`Delete ${title}`}
+                  disabled={!!editor || save.isPending} confirmationTitle={`Delete the saved ${title} reflection?`}
+                  consequence="Other sections will not change." confirmLabel="Delete reflection"
+                  onConfirm={() => save.mutate({ key, value: null })}>Delete</ConfirmButton>}
               </div>
               {save.variables?.key === key && <span role="status">{save.isPending ? 'Deleting…' :
                 save.isSuccess && (deleting ? 'Reflection deleted.' : 'Reflection saved.')}</span>}

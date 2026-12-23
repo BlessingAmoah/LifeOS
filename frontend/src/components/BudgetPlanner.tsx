@@ -7,6 +7,7 @@ import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import BudgetBalances from './BudgetBalances';
 import DetailPanel from './DetailPanel';
+import ConfirmButton from './ConfirmButton';
 import { budgetCategories as categories } from '../data/budgetCategories';
 import './BudgetPlanner.css';
 
@@ -59,10 +60,11 @@ function ManualActual({ line, selection, close }: { line: BudgetLine; selection:
         {line.manual_actual == null ? 'Save manual actual' : 'Correct manual actual'}
       </button>
     </>}
-    {line.manual_actual != null && <button type="button" className="btn-secondary" disabled={save.isPending}
-      onClick={() => {
-        if (window.confirm('Remove this manual actual? Recorded transactions will not change.')) save.mutate(null);
-      }}>{recorded ? 'Reconcile: remove manual actual' : 'Remove manual actual'}</button>}
+    {line.manual_actual != null && <ConfirmButton className="btn-secondary" disabled={save.isPending}
+      confirmationTitle="Remove this manual actual?" consequence="Recorded transactions will not change."
+      confirmLabel="Remove manual actual" onConfirm={() => save.mutate(null)}>
+      {recorded ? 'Reconcile: remove manual actual' : 'Remove manual actual'}
+    </ConfirmButton>}
     {save.error && <p role="alert">{financeErrorMessage(save.error)}</p>}
   </form>;
 }
@@ -109,16 +111,18 @@ function Actual({ line, selection }: { line: BudgetLine; selection: BudgetSelect
   </>}>{close => <ActualDetails line={line} selection={selection} close={close} />}</DetailPanel>;
 }
 
-function PlanRowActions({ line, disabled, onRemove }: {
-  line: BudgetLine; disabled: boolean; onRemove: (button: HTMLButtonElement, close: () => void) => void;
+function PlanRowActions({ line, unit, disabled, onRemove }: {
+  line: BudgetLine; unit: string; disabled: boolean; onRemove: (button: HTMLButtonElement, close: () => void) => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return <DetailPanel title={`${line.category} · ${line.entry_type} actions`} triggerRef={trigger}
     triggerClassName="btn-secondary budget-row-menu"
     trigger={<><span className="budget-actual-context">Actions for {line.category} {line.entry_type}</span><span aria-hidden="true">⋯</span></>}>
-    {close => <button type="button" className="btn-secondary" disabled={disabled} onClick={() => {
+    {close => <ConfirmButton className="btn-secondary" disabled={disabled}
+      confirmationTitle={`Remove the ${line.category} plan for this ${unit}?`} consequence="Transactions will not change."
+      confirmLabel="Remove plan" onConfirm={() => {
       if (trigger.current) onRemove(trigger.current, close);
-    }}>Remove plan</button>}
+    }}>Remove plan</ConfirmButton>}
   </DetailPanel>;
 }
 
@@ -314,15 +318,13 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
     {hasActivity(lines) ? format(actual) : 'No activity'}
     {hasPlan(lines) ? <span> of {format(planned)}</span> : <span> · Not planned</span>}
   </>;
-  const removePlan = (line: BudgetLine, afterConfirmation?: () => void) => {
-    const unit = { weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' }[period];
-    if (window.confirm(`Remove the ${line.category} plan for this ${unit}? Transactions will not change.`)) {
-      save.reset();
-      focusAfterSave.current = null;
-      setSaved('');
-      afterConfirmation?.();
-      save.mutate({ category: line.category, entry_type: line.entry_type, planned: null });
-    }
+  const removePlan = (line: BudgetLine, button: HTMLButtonElement, close: () => void) => {
+    save.reset();
+    focusAfterSave.current = null;
+    setSaved('');
+    trigger.current = button;
+    close();
+    save.mutate({ category: line.category, entry_type: line.entry_type, planned: null });
   };
   const name = category.trim();
   const existing = data.find(line => line.entry_type === entryType && line.category_key === name.toLowerCase());
@@ -390,7 +392,8 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
   };
   const visible = (lines: BudgetLine[]) => lines.filter(line => line.category.toLowerCase().includes(search.trim().toLowerCase()));
   const rowActions = (line: BudgetLine) => line.planned !== null && <PlanRowActions line={line} disabled={!!editor || save.isPending}
-    onRemove={(button, close) => removePlan(line, () => { trigger.current = button; close(); })} />;
+    unit={{ weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' }[period]}
+    onRemove={(button, close) => removePlan(line, button, close)} />;
 
   return <>
     <BudgetSummary data={data} selection={selection} />

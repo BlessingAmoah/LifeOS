@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import ConfirmButton from '../components/ConfirmButton';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { format, parseISO } from 'date-fns';
@@ -388,11 +389,8 @@ const Habits = () => {
                 canCheckIn={periodStatus(habit) !== null}
                 onLog={(status: string) => logMutation.mutate({ habitId: habit.id, status, completedOn: today })}
                 onEdit={() => openForm(habit)}
-                onDelete={() => {
-                  if (confirm(`Are you sure you want to delete "${habit.name}"?`)) {
-                    deleteMutation.mutate(habit);
-                  }
-                }}
+                onDelete={() => deleteMutation.mutate(habit)}
+                isDeleting={deleteMutation.isPending}
                 isLogging={logMutation.isPending}
               />
             ))
@@ -656,6 +654,7 @@ const HabitCard = ({
   onLog,
   onEdit,
   onDelete,
+  isDeleting,
   isLogging,
   selected,
   year,
@@ -665,6 +664,7 @@ const HabitCard = ({
   onLog: (status: string) => void;
   onEdit: () => void;
   onDelete: () => void;
+  isDeleting: boolean;
   isLogging: boolean;
   selected: boolean;
   year: number | null;
@@ -682,15 +682,18 @@ const HabitCard = ({
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
           <span className="habit-frequency">{habitGroup(habit).label}</span>
           <button type="button" onClick={onEdit} className="btn-secondary" aria-label={`Edit ${habit.name}`}>Edit</button>
-          <button
-            type="button"
+          <ConfirmButton
             aria-label={`Delete ${habit.name}`}
-            onClick={onDelete}
+            confirmationTitle={`Delete "${habit.name}"?`}
+            consequence="This habit and its check-in history will be removed."
+            confirmLabel="Delete habit"
+            onConfirm={onDelete}
+            disabled={isDeleting}
             className="habit-delete-btn"
             title="Delete habit"
           >
             🗑️
-          </button>
+          </ConfirmButton>
         </div>
       </div>
       {habit.category && (

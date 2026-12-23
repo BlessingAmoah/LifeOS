@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
@@ -26,11 +26,74 @@ type DashboardDeadline = {
 };
 type GraceEntry = { id: string; pillar: string; title: string; description: string };
 type DashboardProfile = { identityStatement?: string | null; identity_statement?: string | null };
+type DashboardCareerGoal = { title: string };
+type DashboardHealthLog = { logged_on: string };
+type DashboardGrowthContent = { content: Record<string, string> };
+type PillarSummary = {
+  key: readonly string[];
+  load: (signal: AbortSignal) => Promise<string | null>;
+  loading: string;
+  empty: string;
+  unavailable: string;
+};
 
 const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
 const immigrationDeadlinePath = (id: string) => `${immigrationDeadlinesPath}&deadline=${encodeURIComponent(id)}`;
 const financePath = '/dashboard/finance';
 const visibleReminderCount = 3;
+
+const employmentSummary: PillarSummary = {
+  key: ['career-goals', 'dashboard-active'],
+  load: async signal => {
+    const { data: [goal] } = await api.get<DashboardCareerGoal[]>('/career-goals', {
+      signal, params: { status: 'active', limit: 1 },
+    });
+    return goal ? `Active goal: ${goal.title}` : null;
+  },
+  loading: 'Loading career goals…',
+  empty: 'No active career goals',
+  unavailable: 'Career goals unavailable',
+};
+
+const healthSummary: PillarSummary = {
+  key: ['health', 'dashboard-latest'],
+  load: async signal => {
+    const { data: [log] } = await api.get<DashboardHealthLog[]>('/health', {
+      signal, params: { limit: 1 },
+    });
+    return log ? `Latest log: ${format(parseISO(log.logged_on.slice(0, 10)), 'MMM d, yyyy')}` : null;
+  },
+  loading: 'Loading health logs…',
+  empty: 'No health logs yet',
+  unavailable: 'Health logs unavailable',
+};
+
+function growthSummary(pillar: 'christian_life' | 'personal_growth', label: string): PillarSummary {
+  return {
+    key: ['growth-content', pillar, 'dashboard'],
+    load: async signal => {
+      const { data } = await api.get<DashboardGrowthContent>(`/stewardship/growth/${pillar}`, { signal });
+      const count = Object.values(data.content).filter(text => text.trim()).length;
+      return count ? `${count} saved ${count === 1 ? 'reflection' : 'reflections'}` : null;
+    },
+    loading: `Loading ${label} reflections…`,
+    empty: 'No reflections saved yet',
+    unavailable: `${label} reflections unavailable`,
+  };
+}
+
+const christianLifeSummary = growthSummary('christian_life', 'Christian Life');
+const personalGrowthSummary = growthSummary('personal_growth', 'Personal Growth');
+
+function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId: string | undefined }) {
+  const { data, isPending, isError } = useQuery({
+    queryKey: [...summary.key, userId],
+    queryFn: ({ signal }) => summary.load(signal),
+  });
+  return <span aria-live="polite" className="dashboard-live-summary">
+    {isError ? summary.unavailable : isPending ? summary.loading : data ?? summary.empty}
+  </span>;
+}
 
 const Dashboard = () => {
   const { state, search } = useLocation();
@@ -171,7 +234,15 @@ const Dashboard = () => {
   </>;
 
   // Pillar definitions
-  const pillars = [
+  const pillars: {
+    id: string;
+    name: string;
+    icon: string;
+    path: string;
+    currentFocus: ReactNode;
+    status?: 'loading' | 'unavailable' | 'warning' | 'active';
+    insight?: string;
+  }[] = [
     {
       id: 'identity',
       name: 'Identity',
@@ -183,8 +254,8 @@ const Dashboard = () => {
       id: 'employment',
       name: 'Employment',
       icon: '💼',
-      path: '/dashboard/employment',
-      currentFocus: 'Career focus and applications',
+      path: '/dashboard/employment?view=goals',
+      currentFocus: <LivePillarSummary summary={employmentSummary} userId={userId} />,
     },
     {
       id: 'finance',
@@ -211,22 +282,22 @@ const Dashboard = () => {
       id: 'health',
       name: 'Health',
       icon: '🧠',
-      path: '/dashboard/health',
-      currentFocus: 'Health logs and trends',
+      path: '/dashboard/health?view=logs',
+      currentFocus: <LivePillarSummary summary={healthSummary} userId={userId} />,
     },
     {
       id: 'christian_life',
       name: 'Christian Life',
       icon: '✝️',
       path: '/dashboard/christian-life',
-      currentFocus: 'Spiritual practices and reflections',
+      currentFocus: <LivePillarSummary summary={christianLifeSummary} userId={userId} />,
     },
     {
       id: 'personal_growth',
       name: 'Personal Growth',
       icon: '📚',
       path: '/dashboard/personal',
-      currentFocus: 'Learning and personal goals',
+      currentFocus: <LivePillarSummary summary={personalGrowthSummary} userId={userId} />,
     },
   ];
 

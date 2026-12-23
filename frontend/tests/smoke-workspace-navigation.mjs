@@ -254,8 +254,15 @@ try {
     await page.keyboard.press('Escape');
     await salaryAmount.and(page.locator(':focus')).waitFor();
     await salaryActions.click();
-    page.once('dialog', dialog => dialog.accept());
-    await salaryMenu.getByRole('button', { name: 'Remove plan' }).click();
+    const removePlan = salaryMenu.getByRole('button', { name: 'Remove plan', exact: true });
+    const confirmation = page.getByRole('alertdialog', { name: 'Remove the Salary plan for this month?' });
+    await removePlan.click();
+    await confirmation.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await removePlan.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(budgetWrites.map(item => item.planned), ['100', '0']);
+    await removePlan.click();
+    await confirmation.getByRole('button', { name: 'Remove plan', exact: true }).click();
     await page.getByText('Salary: plan cleared.').waitFor();
     assert.deepEqual(budgetWrites.map(item => item.planned), ['100', '0', null]);
     const foodRow = page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').filter({ hasText: 'Food' });

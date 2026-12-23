@@ -53,6 +53,23 @@
     border-radius: .75rem .75rem 0 0;
   }
 
+  .confirm-dialog {
+    inset: 0;
+    margin: auto;
+    width: min(28rem, calc(100% - 2rem));
+    height: auto;
+    max-height: calc(100dvh - 2rem);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+  }
+
+  .confirm-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
   .detail-panel-centered {
     inset: 0;
     margin: auto;

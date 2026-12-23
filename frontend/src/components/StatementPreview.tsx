@@ -3,6 +3,7 @@ import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
+import ConfirmButton from './ConfirmButton';
 import PaystubImport from './PaystubImport';
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
@@ -433,7 +434,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   };
 
   const deleteTemplate = async (template: CsvTemplate) => {
-    if (busy || !confirm(`Delete the CSV template "${template.name}"? Previous imports will not change.`)) return;
+    if (busy) return;
     setBusy(true);
     setError('');
     setTemplateNotice('');
@@ -657,9 +658,11 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <summary>Manage saved CSV templates</summary>
       <ul className="dashboard-card-list" role="list">{templates.map(template => <li key={template.id}>
         <strong className="dashboard-card-title">{template.name}</strong>
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void deleteTemplate(template); }}>
+        <ConfirmButton className="btn-secondary" disabled={busy}
+          confirmationTitle={`Delete the CSV template "${template.name}"?`} consequence="Previous imports will not change."
+          confirmLabel="Delete template" onConfirm={() => { void deleteTemplate(template); }}>
           Delete <span>{template.name}</span>
-        </button>
+        </ConfirmButton>
       </li>)}</ul>
     </details>}
     </div>
