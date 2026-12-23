@@ -7,9 +7,6 @@
   for longer examples, lists and breakdowns. Support hover, focus, tap,
   keyboard and Escape. Keep values, next actions, deadlines, errors,
   consent and financial warnings visible without opening help.
-- [ ] **Immigration Overview:** Bring active status, pending cases and
-  checklist counts closer to Next up. Link to details without pushing
-  critical or overdue reminders out of view.
 - [ ] **Documents and Profile:** Test long filenames with ⋯ still reachable.
   Rename “Download my data” to “Download Finance data” to match the scope.
 - [ ] **Public pages:** Add searchable FAQ topics and expandable answers.

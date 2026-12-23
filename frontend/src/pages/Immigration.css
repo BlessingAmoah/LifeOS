@@ -6,7 +6,6 @@
 
 .immigration-dashboard {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   gap: .75rem;
 }
 
@@ -21,6 +20,30 @@
   margin: 0 0 1rem 0;
   font-size: 1.25rem;
   color: var(--text);
+}
+
+.immigration-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+.immigration-overview-grid h3 {
+  margin: 0 0 .25rem;
+  font-size: 1rem;
+}
+
+.immigration-overview-grid p,
+.immigration-status-summary {
+  margin: 0 0 .35rem;
+}
+
+.immigration-status-summary {
+  display: grid;
+  gap: .35rem;
+  padding: 0;
+  list-style: none;
 }
 
 .immigration-next-up {

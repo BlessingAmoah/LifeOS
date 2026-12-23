@@ -39,16 +39,20 @@ try {
         '/case-notes': [],
         '/deadlines-reminders': deadlines,
         '/uploaded-documents': uploadedDocuments,
-        '/status-timeline': [{ id: 'status', case_type: 'Example', current_status: 'Active',
-          start_date: '2026-01-01', end_date: '2026-12-24' }],
+        '/status-timeline': [
+          { id: 'status', case_type: 'Example', current_status: 'Active', start_date: '2026-01-01', end_date: '2026-12-24' },
+          { id: 'pending', case_type: 'Example renewal', current_status: 'Pending', start_date: '2026-12-20', end_date: null },
+        ],
       };
       await route.fulfill({ json: fixtures[path] ?? [] });
     });
 
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
-    const checklist = page.locator('.dashboard-section').filter({ has: page.getByRole('heading', { name: 'Document Checklist' }) });
+    const summary = page.getByRole('region', { name: 'Case summary' });
     const notes = page.locator('.dashboard-section').filter({ has: page.getByRole('heading', { name: 'Case Details' }) });
-    await checklist.getByText('Could not load the document checklist.').waitFor();
+    await summary.getByText('Could not load the document checklist.').waitFor();
+    await summary.getByText('Could not load active statuses and pending cases.').waitFor();
+    assert.equal(await summary.getByText('No pending cases recorded.', { exact: true }).count(), 0);
     await notes.getByText('Could not load case notes.').waitFor();
     const nextUp = page.getByRole('region', { name: 'Next up' });
     await nextUp.getByText('Could not load checklist expirations.').waitFor();
@@ -69,14 +73,14 @@ try {
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await page.getByText('Example status expires', { exact: true }).waitFor();
 
-    const checklistRetry = checklist.getByRole('button', { name: 'Retry', exact: true });
+    const checklistRetry = summary.getByRole('button', { name: 'Retry', exact: true });
     const notesRetry = notes.getByRole('button', { name: 'Retry', exact: true });
     await checklistRetry.waitFor();
     await notesRetry.waitFor();
     failures.clear();
     await checklistRetry.click();
     await notesRetry.click();
-    await checklist.getByText('1 of 1 complete', { exact: true }).waitFor();
+    await summary.getByText('1 of 1 complete', { exact: true }).waitFor();
     await notes.getByRole('button', { name: 'View case details' }).click();
     const caseDetails = page.getByRole('dialog', { name: 'Immigration case details' });
     await caseDetails.getByText('No case notes yet for this view.', { exact: true }).waitFor();
@@ -174,7 +178,35 @@ try {
     const upcomingDeadlines = page.getByRole('region', { name: 'Upcoming deadlines' });
     await upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' }).waitFor();
     assert.equal(await upcomingDeadlines.getByText('Outside window card expires', { exact: true }).count(), 0);
-    console.log('Immigration reminder smoke passed: partial failure, retry, stale records, expiration, overdue priority, record link, and safe deadline deletion.');
+
+    deadlines = [overdue, { ...upcoming, deadline_calendar_date: '2026-12-23', is_critical: true }];
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
+      const overdueLink = nextUp.getByRole('link', { name: overdue.title, exact: true });
+      const criticalLink = nextUp.getByRole('link', { name: upcoming.title, exact: true });
+      await summary.getByText('1 of 1 complete', { exact: true }).waitFor();
+      const eventLabel = (link, label) => nextUp.getByRole('listitem').filter({ has: link }).getByText(label, { exact: true });
+      await eventLabel(page.getByRole('link', { name: overdue.title, exact: true }), 'Overdue').waitFor();
+      await eventLabel(page.getByRole('link', { name: upcoming.title, exact: true }), 'Critical').waitFor();
+      const [overdueBox, criticalBox, summaryBox] = await Promise.all([
+        overdueLink.boundingBox(), criticalLink.boundingBox(), summary.boundingBox(),
+      ]);
+      assert.ok(overdueBox && criticalBox && summaryBox);
+      assert.ok(overdueBox.y <= criticalBox.y && criticalBox.y + criticalBox.height < Math.min(740, summaryBox.y),
+        `Overdue and critical reminders must be visible ahead of the summary at ${width}px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        `Immigration Overview must fit at ${width}px`);
+    }
+
+    for (const title of ['Example', 'Example renewal']) {
+      await summary.getByRole('link', { name: title, exact: true }).click();
+      await page.locator('.status-card[data-highlighted="true"]:focus').getByRole('heading', { name: title, exact: true }).waitFor();
+      await page.goBack();
+    }
+    await summary.getByRole('link', { name: 'Open checklist', exact: true }).click();
+    await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
+    console.log('Immigration reminder smoke passed: failure recovery, reminder priority, compact overview at 320/390/1280px, linked records, and safe deadline deletion.');
   } finally {
     await browser.close();
   }

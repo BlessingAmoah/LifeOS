@@ -32,7 +32,7 @@ type Patch = Partial<Record<DetailSection['field'], Item[]>> & { identity_statem
 const periods = { current: 'Current', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' } as const;
 type View = keyof typeof periods;
 type Period = Exclude<View, 'current'>;
-const periodTabs = (Object.keys(periods) as View[]).map(field => ({ field, label: periods[field] }));
+const periodOptions = (Object.keys(periods) as View[]).map(field => ({ field, label: periods[field] }));
 type IdentityRecord = { id: string; period: Period; starts_on: string; snapshot: Profile };
 type Target = { period: Period; date: string; record?: IdentityRecord };
 type Draft = ({ kind: 'statement'; value?: string; original: string }
@@ -215,7 +215,7 @@ export default function Identity() {
   const renderEntries = (source?: Profile, target?: Target) => {
     if (section.field === 'statement') {
       const statement = statementOf(source);
-      return statement ? <article className="identity-entry">
+      return statement ? <article className="identity-entry identity-statement">
         <ReadingPreview text={statement} title="Identity statement" action="Read full statement" />
         <div className="identity-actions">
           <button type="button" className="btn-secondary" disabled={disabled} onClick={() => openStatement(statement, target)}>Edit statement</button>
@@ -229,20 +229,18 @@ export default function Identity() {
     const entries = itemsOf(section, source);
     return entries.length ? <ul className="identity-items dashboard-card-list" role="list">
       {entries.map((item, index) => <li className="identity-entry" key={index}>
-        <div className="identity-heading">
-          <strong>{item.title || item.value}</strong>
-          <div className="identity-actions">
-            <button type="button" className="btn-secondary" disabled={disabled} aria-label={`Edit ${item.title || item.value}`}
-              onClick={() => openItem(index, item, target)}>Edit</button>
-            <ConfirmButton className="btn-secondary" disabled={disabled} aria-label={`Delete ${item.title || item.value}`}
-              confirmationTitle={`Delete "${item.title || item.value}"?`} consequence="Other entries, sections, and dates won’t change."
-              confirmLabel="Delete entry" onConfirm={() => submit({ [section.field]: entries.filter((_, position) => position !== index) }, target, true)}>
-              Delete
-            </ConfirmButton>
-          </div>
-        </div>
+        <strong>{item.title || item.value}</strong>
         {item.title && item.title !== item.value && <p>{item.value}</p>}
         {item.description && <p>{item.description}</p>}
+        <div className="identity-actions">
+          <button type="button" className="btn-secondary" disabled={disabled} aria-label={`Edit ${item.title || item.value}`}
+            onClick={() => openItem(index, item, target)}>Edit</button>
+          <ConfirmButton className="btn-secondary" disabled={disabled} aria-label={`Delete ${item.title || item.value}`}
+            confirmationTitle={`Delete "${item.title || item.value}"?`} consequence="Other entries, sections, and dates won’t change."
+            confirmLabel="Delete entry" onConfirm={() => submit({ [section.field]: entries.filter((_, position) => position !== index) }, target, true)}>
+            Delete
+          </ConfirmButton>
+        </div>
       </li>)}
     </ul> : null;
   };
@@ -254,9 +252,15 @@ export default function Identity() {
     <IdentityTabs id="identity-sections" label="Core Identity sections" options={sections} value={sectionKey} disabled={disabled}
       onSelect={key => { if (key !== sectionKey) { reset(); setSection(key); } }} />
     <div className="identity-view-panel" id="identity-sections-panel" role="tabpanel" aria-labelledby={`identity-sections-${sectionKey}`}>
-      <IdentityTabs id="identity-periods" label="Core Identity periods" options={periodTabs} value={view} disabled={disabled}
-        onSelect={key => { if (key !== view) { reset(); setView(key); setDate(today); setAllDates(false); } }} />
-      <div id="identity-periods-panel" role="tabpanel" aria-labelledby={`identity-periods-${view}`}>
+      <label className="identity-period">Period
+        <select value={view} disabled={disabled} aria-controls="identity-period-content" onChange={event => {
+          const next = periodOptions.find(option => option.field === event.currentTarget.value)?.field;
+          if (next && next !== view) { reset(); setView(next); setDate(today); setAllDates(false); }
+        }}>
+          {periodOptions.map(({ field, label }) => <option key={field} value={field}>{label}</option>)}
+        </select>
+      </label>
+      <div id="identity-period-content">
         <section className="identity-panel" aria-labelledby={`identity-${sectionKey}`}>
           <div className="identity-heading">
             <h2 id={`identity-${sectionKey}`} ref={heading} tabIndex={-1}>{section.label}</h2>
@@ -301,11 +305,13 @@ export default function Identity() {
           {view === 'current' ? currentEntries ?? (!draft && <p>No {name} saved yet.</p>)
             : records.isError ? <ErrorMessage message="Could not load Core Identity records." onRetry={() => void records.refetch()} />
               : records.isLoading ? <p>Loading saved entries…</p>
-                : dates.size ? [...dates].sort(([a], [b]) => b.localeCompare(a)).map(([start, entries]) =>
-                  <div className="identity-date-group" key={start}>
-                    <h3>{periodLabel(view, start)}</h3>
-                    {entries.map(record => <div key={record.id}>{renderEntries(record.snapshot, targetFor(record))}</div>)}
-                  </div>)
+                : dates.size ? <div className={sectionKey === 'statement' && dates.size > 1 ? 'identity-statement-grid' : 'identity-date-groups'}>
+                  {[...dates].sort(([a], [b]) => b.localeCompare(a)).map(([start, entries]) =>
+                    <div className="identity-date-group" key={start}>
+                      <h3>{periodLabel(view, start)}</h3>
+                      {entries.map(record => <div key={record.id}>{renderEntries(record.snapshot, targetFor(record))}</div>)}
+                    </div>)}
+                </div>
                   : !draft && <p>{scope || allDates ? `No saved entries for ${allDates ? 'any date' : datedLabel}.` : 'Choose a valid date to see entries.'}</p>}
         </section>
       </div>

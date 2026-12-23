@@ -42,8 +42,17 @@
   gap: .35rem;
 }
 
-.identity-periods {
-  grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));
+.identity-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  justify-self: start;
+}
+
+.identity-period select {
+  min-width: 9rem;
+  max-width: 100%;
 }
 
 .identity-view-card {
@@ -65,18 +74,45 @@
 }
 
 .identity-entry {
-  margin-top: .65rem;
-  padding: .75rem;
+  padding: .65rem;
   border: 1px solid var(--border);
   border-radius: .65rem;
 }
 
 .identity-entry p {
+  margin: 0 0 .35rem;
   white-space: pre-wrap;
 }
 
-.identity-date-group { margin-top: .85rem; }
-.identity-date-group h3 { font-size: 1rem; }
+.identity-entry .identity-actions {
+  gap: .35rem;
+  margin-top: .45rem;
+}
+
+.identity-items.dashboard-card-list,
+.identity-statement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  align-items: start;
+  gap: .55rem;
+}
+
+.identity-items > .identity-entry {
+  padding: .65rem;
+}
+
+.identity-statement {
+  max-width: 32rem;
+  margin-top: .5rem;
+}
+
+.identity-date-groups,
+.identity-statement-grid {
+  margin-top: .75rem;
+}
+
+.identity-date-groups > .identity-date-group + .identity-date-group { margin-top: .75rem; }
+.identity-date-group h3 { margin: 0; font-size: 1rem; }
 
 .identity-fields {
   display: grid;

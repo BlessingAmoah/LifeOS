@@ -518,26 +518,46 @@ try {
     await noOverflow();
 
     await open('identity');
-    profile = { ...profile, coreValues: [{ value: 'Patience', description: 'Listen first' }] };
+    profile = { ...profile, coreValues: [{ value: 'Patience', description: 'Listen first' }, { value: 'Courage' }] };
     await page.reload();
     const identity = page.getByRole('region', { name: 'Identity Statement' });
     const tabs = page.getByRole('tablist', { name: 'Core Identity sections' });
-    const views = page.getByRole('tablist', { name: 'Core Identity periods' });
-    const currentTab = views.getByRole('tab', { name: 'Current', selected: true });
-    await currentTab.waitFor();
+    const period = page.getByRole('combobox', { name: 'Period', exact: true });
+    await period.waitFor();
+    assert.equal(await period.inputValue(), 'current');
     assert.deepEqual(await tabs.getByRole('tab').allTextContents(),
       ['Identity Statement', 'Core Values', 'Life Pillars', 'Rules & Principles', 'Strengths', 'Growth Areas']);
-    assert.deepEqual(await views.getByRole('tab').allTextContents(), ['Current', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
-    const selectView = name => views.getByRole('tab', { name, exact: true }).click();
+    assert.deepEqual(await period.getByRole('option').allTextContents(), ['Current', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    const selectView = label => period.selectOption({ label });
     const selectSection = name => tabs.getByRole('tab', { name, exact: true }).click();
+    const values = page.getByRole('region', { name: 'Core Values' });
+    await selectSection('Core Values');
+    const valueCards = values.getByRole('listitem').filter({ hasText: /Patience|Courage/ });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await valueCards.last().waitFor();
+      const [first, second] = await valueCards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      assert.ok(first && second);
+      if (width === 1280) {
+        assert.ok(first.y === second.y && first.right < second.left, 'Values should sit side by side on desktop');
+      } else {
+        assert.ok(first.bottom < second.top, `Values should stack at ${width}px`);
+      }
+      await noOverflow();
+    }
+    await selectSection('Identity Statement');
     const saveStatement = identity.getByRole('button', { name: 'Save statement' });
     const statement = identity.getByRole('textbox', { name: 'Statement', exact: true });
     await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
+    assert.equal(await period.isDisabled(), true);
     await statement.fill('Be present');
     await saveStatement.click();
     await identity.getByRole('button', { name: 'Edit statement' }).waitFor();
-    await currentTab.press('ArrowRight');
-    await page.getByRole('tabpanel', { name: 'Weekly' }).waitFor();
+    const [statementBox, panelBox] = await Promise.all([identity.getByRole('article').boundingBox(), identity.boundingBox()]);
+    assert.ok(statementBox && panelBox && statementBox.width < panelBox.width * 0.75, 'Statement should not span the desktop panel');
+    await page.setViewportSize({ width: 320, height: 844 });
+    await selectView('Weekly');
+    assert.equal(await identity.getByText('Be present', { exact: true }).count(), 0);
     const week = identity.getByLabel('Choose a day in the week');
     await week.fill('2027-01-02');
     await identity.getByText('Week starts Monday, Dec 28, 2026').waitFor();
@@ -547,7 +567,6 @@ try {
     await identity.getByText('Show up for others', { exact: true }).waitFor();
     assert.equal(identityRecords[0].starts_on, '2026-12-28');
     await selectSection('Core Values');
-    const values = page.getByRole('region', { name: 'Core Values' });
     assert.equal(await page.getByText('Show up for others', { exact: true }).count(), 0);
     await values.getByRole('button', { name: 'Add value' }).click();
     await values.getByRole('textbox', { name: 'Name', exact: true }).fill('Kindness');
@@ -565,6 +584,7 @@ try {
     await identity.getByLabel('Year', { exact: true }).fill('2025');
     await identity.getByText('No saved entries for February 2025.').waitFor();
     await selectView('Quarterly');
+    assert.equal(await identity.getByLabel('Month', { exact: true }).count(), 0);
     await identity.getByLabel('Quarter', { exact: true }).selectOption('2');
     await identity.getByLabel('Year', { exact: true }).fill('2025');
     await identity.getByText('No saved entries for Q2 2025.').waitFor();
@@ -607,6 +627,7 @@ try {
     await selectSection('Identity Statement');
     await noOverflow();
     await selectView('Current');
+    assert.equal(await identity.getByRole('checkbox', { name: 'Show all dates' }).count(), 0);
     await page.getByRole('button', { name: 'Edit statement' }).click();
     await statement.fill('Be curious');
     await identity.getByRole('button', { name: 'Save statement' }).click();
@@ -620,7 +641,7 @@ try {
     await page.clock.fastForward(6 * 60_000 + 1000);
     await page.waitForURL('**/login?**');
     assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('Private draft, never persisted')), false);
-    console.log('Accessible editing verified: narrow budget, labeled errors, discard/retry, keyboard dialogs, document return, and session expiry.');
+    console.log('Accessible editing verified: narrow budget, labeled errors, discard/retry, keyboard dialogs, document return, Identity dropdown and card layout, and session expiry.');
   } finally {
     await browser.close();
   }

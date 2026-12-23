@@ -390,7 +390,9 @@ On a past Daily plan, choose **Move to today** to move an unfinished task direct
 to today's plan. Use **Move** for any other destination.
 
 Immigration's **Next up** summary shows the next appointment and deadline and
-previews overdue deadlines. The Appointments and Deadlines views hold full details.
+previews overdue deadlines. Right below it, **Case summary** groups current
+statuses, pending cases, and checklist progress. Select a status or case to
+open its record, or open the checklist to review individual documents.
 
 To verify signed-in workflows before promoting a release, run **Signed-in staging
 smoke** in GitHub Actions after deploying the candidate to staging. Configure the
@@ -1386,7 +1388,7 @@ Empty record views in **Employment**, **Immigration**, and **Financial Planning*
 
 **Grace Log** starts a short reflection from **New entry**, with testimony optional. Open **Filters** to choose a pillar or search. The active scope stays visible, and links from Christian Life and Personal Growth preselect the pillar.
 
-**Core Identity** has tabs for Identity Statement, Core Values, Life Pillars, Rules & Principles, Strengths, and Growth Areas. Within each section, choose Current or a Weekly, Monthly, Quarterly, or Yearly period to add, edit, or delete entries. Select a week (starting Monday), month and year, quarter and year, or year. **Show all dates** groups older entries in the selected section and period. Changing a dated entry leaves Current and other sections unchanged. **Christian Life** and **Personal Growth** show saved reflections before empty prompts. Migration `080_track_latest_growth_reflection.sql` lets new edits appear first as the latest saved reflection; older sections without a known order are not labeled latest. **Profile** groups settings under Personal details, Security, and Privacy & data. In **Health → Reports**, **Trends** and **Weekly Summary** cover the last seven calendar days; blanks are not counted as zero. Use **History → Add past log** to record an earlier check-in.
+**Core Identity** has tabs for Identity Statement, Core Values, Life Pillars, Rules & Principles, Strengths, and Growth Areas. Use the **Period** dropdown to show only Current, Weekly, Monthly, Quarterly, or Yearly entries for the selected section. Saved entries use compact cards that sit side by side when space allows. Select a week (starting Monday), month and year, quarter and year, or year. **Show all dates** groups older entries in the selected section and period. Changing a dated entry leaves Current and other sections unchanged. **Christian Life** and **Personal Growth** show saved reflections before empty prompts. Migration `080_track_latest_growth_reflection.sql` lets new edits appear first as the latest saved reflection; older sections without a known order are not labeled latest. **Profile** groups settings under Personal details, Security, and Privacy & data. In **Health → Reports**, **Trends** and **Weekly Summary** cover the last seven calendar days; blanks are not counted as zero. Use **History → Add past log** to record an earlier check-in.
 
 ### Financial
 - `GET /api/transactions` - List transactions

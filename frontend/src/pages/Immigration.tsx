@@ -199,7 +199,7 @@ const Immigration = () => {
     queryFn: () => api.get('/status-timeline').then(res => res.data),
     enabled: viewMode === 'status' || viewMode === 'dashboard' || viewMode === 'deadlines',
   });
-  const { data: statusTimeline, isPending: statusLoading, error: statusError, refetch: refetchStatus } = statusQuery;
+  const { data: statusTimeline, isPending: statusLoading, error: statusError } = statusQuery;
 
   const checklistQuery = useQuery<DocumentChecklist[]>({
     queryKey: ['document-checklist'],
@@ -764,6 +764,13 @@ const Immigration = () => {
 
       {showNextUp && <section className="immigration-next-up" aria-labelledby="immigration-next-up">
         <h2 id="immigration-next-up">Next up</h2>
+        {nextEvents.length > 0 && <ol className="dashboard-card-list immigration-event-list" role="list">
+          {nextEvents.map(event => <li key={event.id}>
+            <Link to={event.to}>{event.title}</Link>
+            <p>{event.type} · <time dateTime={event.date}>{calendarLabel(event.date)}</time>
+              {event.time && ` · ${event.time}`}{event.urgency && <> · <strong>{event.urgency}</strong></>}</p>
+          </li>)}
+        </ol>}
         {!deadlinesError && !deadlinesLoading && deadlineGroups.overdue.length === 0 &&
           <p className="immigration-view-hint">No overdue manual deadlines.</p>}
         {readError(deadlinesQuery, 'manual deadlines')}
@@ -772,13 +779,6 @@ const Immigration = () => {
         {readError(uploadsQuery, 'uploaded document expirations')}
         {appointments.isError && <ErrorMessage message={`Could not load appointments.${appointments.data ? ' Showing last loaded appointments.' : ''}`} onRetry={() => void appointments.refetch()} />}
         {(deadlinesLoading || statusLoading || documentsLoading || uploadsLoading || appointments.isPending) && <LoadingSpinner size="small" />}
-        {nextEvents.length > 0 && <ol className="dashboard-card-list immigration-event-list" role="list">
-          {nextEvents.map(event => <li key={event.id}>
-            <Link to={event.to}>{event.title}</Link>
-            <p>{event.type} · <time dateTime={event.date}>{calendarLabel(event.date)}</time>
-              {event.time && ` · ${event.time}`}{event.urgency && <> · <strong>{event.urgency}</strong></>}</p>
-          </li>)}
-        </ol>}
         {!appointments.isPending && !appointments.isError && !nextAppointment && <p>No upcoming appointments.</p>}
         {!deadlinesLoading && !statusLoading && !deadlinesError && !statusError && checklistQuery.isSuccess && uploadsQuery.isSuccess && !nextDeadline && <p>No upcoming deadlines.</p>}
         <div className="daily-actions">
@@ -790,40 +790,40 @@ const Immigration = () => {
       {/* Dashboard View */}
       {viewMode === 'dashboard' && (
         <div className="immigration-dashboard">
-          {/* Current Status */}
-          <div className="dashboard-section">
-            <h2>Current Status</h2>
-            {statusLoading ? <LoadingSpinner size="small" /> : statusError ?
-              <ErrorMessage message="Could not load active statuses." onRetry={() => void refetchStatus()} /> :
-              active.length ? <ul className="immigration-status-summary dashboard-card-list" role="list">{active.map(status => <li key={status.id}>
-                <strong>{status.case_type}</strong>
-                <span>{status.end_date ? `Valid through ${calendarLabel(statusDate(status.end_date))}` : 'No end date recorded'}</span>
-              </li>)}</ul> : <p>No active status recorded. Mark the appropriate entry Active in Status Timeline.</p>}
-          </div>
-          <div className="dashboard-section">
-            <h2>Pending Cases</h2>
-            {statusLoading ? <LoadingSpinner size="small" /> : statusError ?
-              <ErrorMessage message="Could not load pending cases." onRetry={() => void refetchStatus()} /> :
-              pending.length ? <ul className="immigration-status-summary dashboard-card-list" role="list">{pending.map(status => <li key={status.id}>
-                <strong>{status.case_type}</strong><span>{status.current_status}</span>
-              </li>)}</ul> : <p>No pending cases recorded.</p>}
-          </div>
-
-          {/* Document Checklist */}
-          <div className="dashboard-section">
-            <h2>Document Checklist</h2>
-            {readError(checklistQuery, 'the document checklist')}
-            {documentsLoading ? (
-              <LoadingSpinner size="small" />
-            ) : documents && documents.length > 0 ? (
-              <p><strong>{documents.filter(doc => doc.status === 'submitted').length} of {documents.length} complete</strong>
-                {missingDocuments > 0 && ` · ${missingDocuments} missing`}
-              </p>
-            ) : checklistQuery.isSuccess && (
-              <p style={{ color: 'var(--text-light)', fontStyle: 'italic' }}>No documents in checklist yet</p>
-            )}
-            <Link to={viewSearch('documents')}>Open checklist</Link>
-          </div>
+          <section className="dashboard-section immigration-overview" aria-labelledby="immigration-overview">
+            <h2 id="immigration-overview">Case summary</h2>
+            {readError(statusQuery, 'active statuses and pending cases')}
+            {statusLoading && !statusQuery.failureCount && <LoadingSpinner message="Loading status and cases..." size="small" />}
+            <div className="immigration-overview-grid">
+              <div>
+                <h3>Current Status</h3>
+                {active.length ? <ul className="immigration-status-summary" role="list">{active.map(status => <li key={status.id}>
+                  <Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link>
+                  <span>{status.end_date ? `Valid through ${calendarLabel(statusDate(status.end_date))}` : 'No end date recorded'}</span>
+                </li>)}</ul> : statusQuery.isSuccess && <p>No active status recorded.</p>}
+                <Link to={viewSearch('status')}>Open Status Timeline</Link>
+              </div>
+              <div>
+                <h3>Pending Cases</h3>
+                {pending.length ? <ul className="immigration-status-summary" role="list">{pending.map(status => <li key={status.id}>
+                  <Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link>
+                  <span>{status.current_status}</span>
+                </li>)}</ul> : statusQuery.isSuccess && <p>No pending cases recorded.</p>}
+              </div>
+              <div>
+                <h3>Document Checklist</h3>
+                {readError(checklistQuery, 'the document checklist')}
+                {documentsLoading && !checklistQuery.failureCount ? (
+                  <LoadingSpinner size="small" />
+                ) : documents?.length ? (
+                  <p><strong>{documents.filter(doc => doc.status === 'submitted').length} of {documents.length} complete</strong>
+                    {missingDocuments > 0 && ` · ${missingDocuments} missing`}
+                  </p>
+                ) : checklistQuery.isSuccess && <p>No documents in checklist yet</p>}
+                <Link to={viewSearch('documents')}>Open checklist</Link>
+              </div>
+            </div>
+          </section>
 
           <div className="dashboard-section">
             <h2>Case Details</h2>
