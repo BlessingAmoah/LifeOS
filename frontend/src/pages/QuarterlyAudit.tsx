@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -67,7 +67,14 @@ function QuarterlyAudit() {
 
   if (isLoading) return <LoadingSpinner message="Loading the current quarter..." size="large" />;
   if (error || !period) {
-    return <ErrorMessage message="Could not load the current quarter." onRetry={() => void refetch()} />;
+    return <div className="quarterly-audit-page">
+      <header className="audit-header">
+        <Link to="/dashboard">Back to Dashboard</Link>
+        <h1>Quarterly Audit</h1>
+        <p>Current quarter</p>
+      </header>
+      <ErrorMessage message="Could not load the current quarter." onRetry={() => void refetch()} />
+    </div>;
   }
   const quarter = selectedQuarter ?? (year === period.year ? period.quarter : 'Q4');
   const showLive = year === null || (year === period.year && quarter === period.quarter);
@@ -96,6 +103,8 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   quarter: Quarter; year: number; readOnly?: boolean; periodControls?: ReactNode;
 }) {
   const headingId = useId();
+  const editorRef = useRef<HTMLElement>(null);
+  const saveBarRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [drafts, setDrafts] = useState<Partial<Record<Pillar, FormFields>>>({});
@@ -116,6 +125,20 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const requested = pillars.findIndex(pillar => pillar.value === searchParams.get('pillar'));
   const index = requested >= 0 ? requested : Math.max(0, inProgress >= 0 ? inProgress : unstarted);
   const pillar = pillars[index];
+  const showSaveBar = !loading && !readOnly && !audits[index].isError;
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    const bar = saveBarRef.current;
+    if (!showSaveBar || !editor || !bar) return;
+    const updateHeight = () => editor.style.setProperty('--audit-save-height', `${bar.getBoundingClientRect().height}px`);
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(bar, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      editor.style.removeProperty('--audit-save-height');
+    };
+  }, [showSaveBar]);
   const audit = audits[index].data;
   const completed = audits.filter(query => query.data?.completed_at).length;
   const dirty = drafts[pillar.value] !== undefined;
@@ -228,7 +251,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
             </button>
           ))}
         </nav>
-        <section className="audit-panel audit-editor" aria-labelledby={headingId}>
+        <section ref={editorRef} className="audit-panel audit-editor" aria-labelledby={headingId}>
           <h2 id={headingId}>{pillar.label}</h2>
           {audits[index].isError ? <p>This pillar’s review isn’t available. Retry above before editing it.</p> : (
             <>
@@ -258,7 +281,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
                   </label>
                 ))}</div>
               </fieldset>
-              {!readOnly && <div className="audit-save">
+              {showSaveBar && <div ref={saveBarRef} className="audit-save">
                 {save.isError && save.variables?.value === pillar.value && <ErrorMessage message={save.error.message} />}
                 <button type="button" className="btn-primary" disabled={!dirty || save.isPending} onClick={() => submit('save')}>Save progress</button>
                 <p role="status">{save.isPending ? 'Saving…' : notice}</p>

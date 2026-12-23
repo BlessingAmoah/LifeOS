@@ -58,8 +58,8 @@
 }
 
 .audit-pillars button[aria-current='step'] {
-  border-color: var(--primary);
-  box-shadow: inset 3px 0 var(--primary);
+  border-color: var(--link);
+  box-shadow: inset 3px 0 var(--link);
 }
 
 .audit-pillars small {
@@ -129,6 +129,7 @@
 .audit-save {
   position: sticky;
   bottom: 0;
+  z-index: 1;
   background: var(--surface);
   padding-block: .5rem;
   border-top: 1px solid var(--border);
@@ -151,6 +152,10 @@
   }
   .quarterly-audit-page { padding: 0; }
   .audit-editor h2 { margin: 0; }
+  .audit-editor { padding-block-end: calc(clamp(.75rem, 2vw, 1rem) + var(--audit-save-height, 0px)); }
   .audit-editor fieldset { margin-block: .5rem; }
+  .audit-editor :is(.audit-fields label, .audit-fields textarea, .audit-actions button) {
+    scroll-margin-block-end: calc(var(--audit-save-height, 0px) + .5rem);
+  }
   .audit-actions button { padding-inline: .65rem; }
 }

@@ -10,7 +10,7 @@
 .budget-actual + dialog { white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .plan-actions[hidden] { display: none; }
 :is(.plan-card, .budget-amount-cell) .btn-primary { border: 2px solid white; outline: 1px solid var(--primary); }
-:is(.plan-card, .budget-amount-cell) .btn-primary:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+:is(.plan-card, .budget-amount-cell) .btn-primary:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .budget-planner-controls { flex-wrap: wrap; margin: 1rem 0; }
 .budget-planner-controls label { display: grid; gap: .25rem; }
 .budget-scope-toolbar, .budget-category-toolbar {
@@ -59,7 +59,7 @@
 .budget-planner-subtotal { font-weight: 700; }
 .budget-planner input, .budget-planner select { padding: .4rem; }
 .budget-planner-negative { color: var(--negative); font-weight: 700; }
-.budget-planner-controls button[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 -2px var(--primary); }
+.budget-planner-controls button[aria-pressed="true"] { border-color: var(--link); box-shadow: inset 0 -2px var(--link); }
 .budget-planner-rollup th:first-child { position: sticky; left: 0; background: var(--surface); color: var(--text); white-space: normal; min-width: 9rem; max-width: 16rem; overflow-wrap: anywhere; }
 .budget-planner-count { white-space: nowrap; }
 .budget-planner .finance-metrics strong { white-space: nowrap; }
@@ -174,7 +174,7 @@
     .budget-plan-cards .budget-plan-row { border: 1px solid var(--border); border-radius: .45rem; }
     .budget-plan-cards .budget-plan-row:has(form) { grid-column: 1 / -1; }
   }
-  .budget-rollup-details summary { cursor: pointer; min-block-size: 1.5rem; overflow-wrap: anywhere; }
+  .budget-rollup-details summary { overflow-wrap: anywhere; }
   .budget-rollup-details summary strong { white-space: nowrap; }
   .budget-rollup-details dl > div {
     display: flex;

@@ -19,10 +19,10 @@
 }
 
 .daily-views button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
-  border-color: var(--primary);
+  background: var(--info-bg);
+  border-color: var(--link);
   color: var(--text);
-  box-shadow: inset 0 -2px var(--primary);
+  box-shadow: inset 0 -2px var(--link);
 }
 
 .daily-panel {
@@ -213,7 +213,6 @@
 
 .daily-panel summary,
 .daily-health-details summary {
-  min-height: 2.5rem;
   padding-block: 0.45rem;
   color: var(--link);
   font-weight: 600;

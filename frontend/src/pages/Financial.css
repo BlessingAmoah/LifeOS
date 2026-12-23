@@ -46,9 +46,7 @@
 .financial-form input:focus,
 .financial-form select:focus,
 .financial-form textarea:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+  border-color: var(--link);
 }
 
 .budgets-list,
@@ -274,13 +272,12 @@
 
 .transaction-more-actions > summary {
   width: fit-content;
-  min-height: 2.5rem;
   padding: 0.4rem 0.75rem;
   font-size: 0.9rem;
 }
 
 .transaction-more-actions > .finance-actions {
-  margin-top: 0.4rem;
+  margin-top: 8px;
 }
 
 .finance-sources {
@@ -358,9 +355,9 @@
 }
 
 .finance-receipt-groups > button[aria-pressed='true'] {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
-  box-shadow: inset 0 -2px var(--primary);
+  border-color: var(--link);
+  background: var(--info-bg);
+  box-shadow: inset 0 -2px var(--link);
 }
 
 .receipt-bulk-actions > button {
@@ -620,7 +617,8 @@
   font-size: 1.15rem;
 }
 
-.finance-overview-scope-label {
+.finance-overview-scope-label,
+.finance-transaction-type {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -634,6 +632,29 @@
   justify-items: start;
   gap: .75rem;
 }
+
+.financial-form .paystub-drop-zone {
+  position: relative;
+  display: grid;
+  gap: .15rem;
+  margin: 0;
+  padding: .6rem .8rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: .5rem;
+  background: var(--surface);
+}
+.paystub-drop-zone:focus-within { outline: 2px solid var(--link); outline-offset: 2px; }
+.financial-form .paystub-drop-zone input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.paystub-drop-zone input:disabled { cursor: not-allowed; }
+.paystub-drop-zone > span { color: var(--text-light); font-size: .8rem; }
+.paystub-file-name { overflow-wrap: anywhere; }
+.paystub-file-name:empty { display: none; }
 
 .finance-overview-metrics {
   display: grid;
@@ -774,7 +795,6 @@
 
 .transaction-filters summary {
   cursor: pointer;
-  min-height: 2.5rem;
   padding-block: 0.35rem;
   width: fit-content;
 }

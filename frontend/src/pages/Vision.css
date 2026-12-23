@@ -54,7 +54,7 @@
   left: 0;
   right: 0;
   height: 4px;
-  background: linear-gradient(135deg, var(--primary) 0%, #764ba2 100%);
+  background: var(--link);
   transform: scaleX(0);
   transition: transform 0.3s ease;
 }
@@ -73,7 +73,7 @@
 
 .vision-board-card.selected {
   border-color: var(--primary);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
+  box-shadow: var(--shadow-lg);
   background: var(--info-bg);
 }
 
@@ -96,8 +96,8 @@
 }
 
 .vision-card-type {
-  background: var(--primary);
-  color: white;
+  background: var(--info-bg);
+  color: var(--link);
   padding: 0.25rem 0.75rem;
   border-radius: 12px;
   font-size: 0.75rem;
@@ -253,17 +253,17 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: var(--primary);
-  color: white;
+  background: var(--info-bg);
+  color: var(--link);
   padding: 0.5rem 1rem;
   border-radius: 20px;
   font-size: 0.9rem;
 }
 
 .tag-item button {
-  background: rgba(255, 255, 255, 0.3);
+  background: var(--surface);
   border: none;
-  color: white;
+  color: var(--link);
   width: 20px;
   height: 20px;
   border-radius: 50%;
@@ -277,7 +277,7 @@
 }
 
 .tag-item button:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: var(--muted-bg);
 }
 
 .tags-input-container input {
@@ -332,8 +332,8 @@
 }
 
 .priority-remove {
-  background: rgba(231, 76, 60, 0.1);
-  border: 1px solid rgba(231, 76, 60, 0.3);
+  background: var(--negative-bg);
+  border: 1px solid var(--border);
   color: var(--negative);
   width: 24px;
   height: 24px;
@@ -349,9 +349,9 @@
 }
 
 .priority-remove:hover {
-  background: #b91c1c;
+  background: var(--danger);
   color: white;
-  border-color: #b91c1c;
+  border-color: var(--danger);
 }
 
 .priority-input-group {

@@ -27,8 +27,8 @@ type Edit = { field: Section['field']; index: number; item: Item };
 type Patch = Partial<Record<Section['field'], Item[]>> & { identity_statement?: string };
 const periods = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' } as const;
 type Period = keyof typeof periods;
-type RecordDraft = { period: Period; date: string; snapshot: Patch };
-type IdentityRecord = { id: string; period: Period; starts_on: string; created_at: string; snapshot: Patch };
+type RecordDraft = { period: Period; snapshot: Patch };
+type IdentityRecord = { id: string; period: Period; created_at: string; snapshot: Patch };
 
 export default function Identity() {
   const client = useQueryClient();
@@ -59,8 +59,8 @@ export default function Identity() {
   const [editing, setEditing] = useState<Edit | null>(null);
   const [notice, setNotice] = useState('');
   const saveRecord = useMutation({
-    mutationFn: ({ period, date, snapshot }: RecordDraft) => api.post<IdentityRecord>('/profiles/identity-records',
-      { period, date, ...snapshot }).then(response => response.data),
+    mutationFn: ({ period, snapshot }: RecordDraft) => api.post<IdentityRecord>('/profiles/identity-records',
+      { period, date: today, ...snapshot, identity_statement: snapshot.identity_statement?.trim() ?? '' }).then(response => response.data),
     onSuccess: saved => {
       client.setQueryData<IdentityRecord[]>(recordsKey, previous => [saved, ...(previous ?? [])]);
       void client.invalidateQueries({ queryKey: recordsKey });
@@ -124,7 +124,6 @@ export default function Identity() {
     begin();
     setRecordDraft({
       period: selected?.period ?? 'quarterly',
-      date: today,
       snapshot: { identity_statement: statement, ...Object.fromEntries(sections.map(section => [section.field, items(section)])) },
     });
   };
@@ -194,23 +193,23 @@ export default function Identity() {
       {saveRecord.isError && <ErrorMessage message="Could not save this Core Identity record. Your draft is still here." />}
       {save.isError && <ErrorMessage message="Could not save your identity changes."
         onRetry={editing || statementDraft !== null ? undefined : () => { if (save.variables) submit(save.variables); }} />}
-      <section className="identity-panel" aria-label="Core Identity records">
+      <section className="identity-panel" aria-labelledby="identity-statement">
+        <h2 id="identity-statement">Identity statement &amp; records</h2>
         {recordDraft ? <form onSubmit={event => {
           event.preventDefault();
           if (!busy && !editingDetails) saveRecord.mutate(recordDraft);
         }}>
-          <h2>New Core Identity record</h2>
-          <p>Update the details below, then save them as a new record. Earlier records won’t change.</p>
+          <p>Choose a period and write or update your statement. You can also update the details below. Earlier records won’t change.</p>
           <fieldset className="identity-fields" disabled={busy}>
-            <label>Period <select value={recordDraft.period}
+            <label>Period <select autoFocus value={recordDraft.period}
               onChange={event => {
                 const period = (Object.keys(periods) as Period[]).find(key => key === event.target.value);
                 if (period) setRecordDraft({ ...recordDraft, period });
               }}>
               {Object.entries(periods).map(([period, label]) => <option key={period} value={period}>{label}</option>)}
             </select></label>
-            <label>Date in this period <input type="date" required min="1900-01-01" max="9998-12-31" value={recordDraft.date}
-              onChange={event => setRecordDraft({ ...recordDraft, date: event.target.value })} /></label>
+            <label>Statement <textarea rows={4} value={statement} placeholder="I am the kind of person who…"
+              onChange={event => setRecordDraft({ ...recordDraft, snapshot: { ...recordDraft.snapshot, identity_statement: event.target.value } })} /></label>
             {editingDetails && <p>Apply or cancel the detail edit before saving the record.</p>}
             <div className="identity-actions">
               <button type="submit" className="btn-primary" disabled={editingDetails}>Save Core Identity record</button>
@@ -220,42 +219,38 @@ export default function Identity() {
                 })}>Cancel record</button>
             </div>
           </fieldset>
-        </form> : <div className="identity-fields">
-          <label>View Core Identity <select value={selected?.id ?? ''} disabled={editingDetails || busy}
-            onChange={event => { begin(); setSelectedRecord(event.target.value); }}>
-            <option value="">Current profile identity</option>
-            {records.data?.map(record => <option key={record.id} value={record.id}>
-              {periods[record.period]} · starts {record.starts_on} · saved {new Date(record.created_at).toLocaleString()}
-            </option>)}
-          </select></label>
-          <div className="identity-actions">
-            <button type="button" className="btn-primary" disabled={editingDetails || busy} onClick={startRecord}>Add Core Identity record</button>
+        </form> : <>
+          <div className="identity-fields">
+            <label>View Core Identity <select value={selected?.id ?? ''} disabled={editingDetails || busy}
+              onChange={event => { begin(); setSelectedRecord(event.target.value); }}>
+              <option value="">Current profile identity</option>
+              {records.data?.map(record => <option key={record.id} value={record.id}>
+                {periods[record.period]} · saved {new Date(record.created_at).toLocaleString()}
+              </option>)}
+            </select></label>
+            <div className="identity-actions">
+              <button type="button" className="btn-primary" disabled={editingDetails || busy} onClick={startRecord}>Add new record</button>
+              {!readOnly && statementDraft === null && <button type="button" className="btn-secondary" disabled={!!editing || busy}
+                onClick={() => { begin(); setStatementDraft(statement); }}>{statement ? 'Edit statement' : 'Add statement'}</button>}
+            </div>
           </div>
-          {selected && <p>Viewing saved details. Add a new record to use these details as a starting point.</p>}
-        </div>}
+          {statementDraft === null ? (statement ? <details open={readOnly || undefined}><summary>Read statement</summary>
+            <p className="identity-statement">{statement}</p></details> : <p>No statement saved for this identity.</p>) : (
+            <form onSubmit={event => { event.preventDefault(); submit({ identity_statement: statementDraft.trim() }); }}>
+              <fieldset disabled={save.isPending} className="identity-fields">
+                <label>Statement <textarea autoFocus rows={4} value={statementDraft} placeholder="I am the kind of person who…"
+                  onChange={event => setStatementDraft(event.target.value)} /></label>
+                <div className="identity-actions">
+                  <button type="submit" className="btn-primary">Save statement</button>
+                  <button type="button" className="btn-secondary" onClick={cancel}>Cancel</button>
+                </div>
+              </fieldset>
+            </form>
+          )}
+        </>}
       </section>
       <div className="identity-grid">
-      <section className="identity-panel" aria-labelledby="identity-statement">
-        <div className="identity-heading">
-          <h2 id="identity-statement">Identity statement</h2>
-          {!readOnly && statementDraft === null && <button type="button" className="btn-secondary" disabled={!!editing || busy}
-            onClick={() => { begin(); setStatementDraft(statement); }}>Edit statement</button>}
-        </div>
-        {statementDraft === null ? (statement && <details open={readOnly || undefined}><summary>Read statement</summary>
-          <p className="identity-statement">{statement}</p></details>) : (
-          <form onSubmit={event => { event.preventDefault(); submit({ identity_statement: statementDraft.trim() }); }}>
-            <fieldset disabled={save.isPending} className="identity-fields">
-              <label>Statement <textarea autoFocus rows={4} value={statementDraft} placeholder="I am the kind of person who…"
-                onChange={event => setStatementDraft(event.target.value)} /></label>
-              <div className="identity-actions">
-                <button type="submit" className="btn-primary">{recordDraft ? 'Apply statement' : 'Save statement'}</button>
-                <button type="button" className="btn-secondary" onClick={cancel}>Cancel</button>
-              </div>
-            </fieldset>
-          </form>
-        )}
-      </section>
-      {sections.map(renderSection)}
+        {sections.map(renderSection)}
       </div>
     </div>
   );

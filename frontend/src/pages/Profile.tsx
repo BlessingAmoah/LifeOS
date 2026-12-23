@@ -7,7 +7,6 @@ import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import VerificationModal from '../components/VerificationModal';
 import PasswordResetModal from '../components/PasswordResetModal';
-import GroupedViews from '../components/GroupedViews';
 import ErrorMessage from '../components/ErrorMessage';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import AuthDialog from '../components/AuthDialog';
@@ -59,14 +58,14 @@ interface ProfileData {
   profile_image_url?: string | null; // Backend returns snake_case
 }
 
-const settings = [
-  { label: 'Personal details', items: [{ id: 'account', label: 'Account Info' }, { id: 'contact', label: 'Contact Info' }, { id: 'avatar', label: 'Profile Picture' }] },
-  { label: 'Security', items: [{ id: 'password', label: 'Password Reset' }] },
-  { label: 'Privacy & data', items: [{ id: 'privacy', label: 'Data Export' }] },
+const profileViews = [
+  { id: 'account', label: 'Account' },
+  { id: 'contact', label: 'Contact' },
+  { id: 'avatar', label: 'Picture' },
+  { id: 'password', label: 'Password' },
+  { id: 'privacy', label: 'Data export' },
 ] as const;
-type ProfileView = typeof settings[number]['items'][number]['id'];
 type ProfileUpdate = UseMutationResult<ProfileData, Error, Partial<ProfileData>>;
-const profileViews = settings.flatMap<{ id: ProfileView }>(group => group.items);
 
 const Profile = () => {
   const queryClient = useQueryClient();
@@ -130,6 +129,7 @@ const Profile = () => {
     mutationFn: (email: string) => api.post('/auth/password-reset/request', { email }),
     onSuccess: (_response, email) => setResetEmail(email),
   });
+  const settingsBusy = updateMutation.isPending || avatarMutation.isPending || passwordResetRequestMutation.isPending;
 
   const emailChangeRequestMutation = useMutation({
     mutationFn: (newEmail: string) => api.post('/auth/email-change/request', { newEmail }),
@@ -172,9 +172,9 @@ const Profile = () => {
         <div className="profile-picture-section">
           <div className="profile-picture-wrapper">
             {(profile?.profileImageUrl || profile?.profile_image_url) ? (
-              <img src={String(profile.profileImageUrl || profile.profile_image_url || '')} alt="Profile" className="profile-picture" />
+              <img src={String(profile.profileImageUrl || profile.profile_image_url || '')} alt="" className="profile-picture" />
             ) : (
-              <div className="profile-picture-placeholder">
+              <div className="profile-picture-placeholder" aria-hidden="true">
                 {(profile?.fullName || profile?.full_name)?.[0]?.toUpperCase() || 'U'}
               </div>
             )}
@@ -182,16 +182,24 @@ const Profile = () => {
           <div className="profile-name-section">
             <h1>{profile?.fullName || profile?.full_name || 'Your Name'}</h1>
             <p className="profile-email">{profile?.email}</p>
-            {profile?.location && <p className="profile-location">📍 {profile.location}</p>}
-            {profile?.timezone && <p className="profile-timezone">🕐 {profile.timezone}</p>}
           </div>
         </div>
       </div>
 
-      <GroupedViews<ProfileView> label="Profile settings" groups={settings} active={activeTab} onChange={setActiveTab}
-        disabled={updateMutation.isPending || avatarMutation.isPending || passwordResetRequestMutation.isPending} />
-
-      <div className="profile-content">
+      <div className="profile-settings-layout">
+        <nav className="profile-settings-nav" aria-label="Profile settings">
+          {profileViews.map(view => <button key={view.id} type="button" className="btn-secondary"
+            disabled={settingsBusy} aria-pressed={activeTab === view.id} onClick={() => setActiveTab(view.id)}>{view.label}</button>)}
+        </nav>
+        <label className="profile-settings-picker">Profile settings
+          <select value={activeTab} disabled={settingsBusy} onChange={event => {
+            const view = profileViews.find(item => item.id === event.target.value);
+            if (view) setActiveTab(view.id);
+          }}>
+            {profileViews.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}
+          </select>
+        </label>
+        <div className="profile-content">
         {activeTab === 'privacy' && <FinanceDataExport />}
         {activeTab === 'account' && (
           <AccountSection
@@ -224,6 +232,7 @@ const Profile = () => {
             avatarMutation={avatarMutation}
           />
         )}
+        </div>
       </div>
 
       {emailChangeStep === 'request' && (
@@ -295,7 +304,7 @@ const AccountSection = ({
       <div className="form-group">
         <label htmlFor="profile-email">Email</label>
         <input id="profile-email" type="email" value={profile?.email || ''} disabled className="read-only" />
-        <button type="button" className="link-button" onClick={onEmailChange}>
+        <button type="button" className="btn-secondary profile-change-email" onClick={onEmailChange}>
           Change Email
         </button>
       </div>

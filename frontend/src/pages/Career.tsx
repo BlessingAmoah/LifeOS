@@ -1674,7 +1674,7 @@ const Career = () => {
                           {skill.target_level && <span>Target: <strong>{skill.target_level}</strong></span>}
                         </div>
                         <div style={{ background: 'var(--border)', borderRadius: '4px', height: '8px', marginBottom: '0.5rem' }}>
-                          <div style={{ background: gap > 0 ? '#b45309' : '#047857', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
+                          <div style={{ background: gap > 0 ? 'var(--caution)' : 'var(--positive)', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                         </div>
                         {gap > 0 && (
                           <p style={{ fontSize: '0.75rem', color: 'var(--caution)', margin: 0 }}>
@@ -1728,7 +1728,7 @@ const Career = () => {
                           <span>{progress.toFixed(0)}%</span>
                         </div>
                         <div style={{ background: 'var(--border)', borderRadius: '4px', height: '6px' }}>
-                          <div style={{ background: gap > 0 ? '#b45309' : '#047857', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
+                          <div style={{ background: gap > 0 ? 'var(--caution)' : 'var(--positive)', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
                         </div>
                         {gap > 0 && (
                           <p style={{ fontSize: '0.75rem', color: 'var(--caution)', margin: '0.25rem 0 0 0' }}>

@@ -10,7 +10,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
-import ImmigrationAppointments, { isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
+import ImmigrationAppointments, { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import DetailPanel from '../components/DetailPanel';
 import ShortHelp from '../components/ShortHelp';
 import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
@@ -671,7 +671,7 @@ const Immigration = () => {
     }] : []),
     ...(nextAppointment ? [{
       id: `appointment-${nextAppointment.id}`, date: nextAppointment.appointment_date, title: nextAppointment.title,
-      type: 'Appointment', urgency: '', time: [nextAppointment.appointment_time, nextAppointment.time_zone].filter(Boolean).join(' '),
+      type: 'Appointment', urgency: '', time: formatAppointmentTime(nextAppointment),
       to: viewSearch('appointments', { key: 'appointment', id: nextAppointment.id }),
     }] : []),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
@@ -739,7 +739,7 @@ const Immigration = () => {
   return (
     <div className="immigration">
       <div className="page-header">
-        <h1>🌍 Immigration</h1>
+        <h1>Immigration</h1>
       </div>
       <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
         active={viewMode} onChange={setViewMode} showAll

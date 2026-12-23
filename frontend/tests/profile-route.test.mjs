@@ -226,9 +226,8 @@ test('the navbar profile destination renders the profile without ending the sess
     text(stream).then(resolve, reject);
   });
   const html = await renderApp(destination);
-  assert.match(html, /Account Info/);
+  assert.match(html, /aria-pressed="true"[^>]*>Account<\/button>/);
   assert.match(html, /aria-label="Profile settings"/);
-  assert.match(html, /Personal details.*Security.*Privacy &amp; data/);
   assert.match(html, /Test User/);
   assert.match(await renderApp(`${destination}?view=privacy`), /Download my data.*Not a full LifeOS backup/);
   assert.equal(useAuthStore.getState().isAuthenticated, true);

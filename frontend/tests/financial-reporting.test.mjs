@@ -13,18 +13,22 @@ test('Transaction cards group exact amounts and preserve currency and transactio
   const client = new QueryClient();
   t.after(() => client.clear());
   const rows = [
-    { type: 'income', amount: '3200.00', currency: 'USD' },
-    { type: 'expense', amount: '4250.51', currency: 'GHS' },
+    { type: 'income', amount: '3200.00', currency: 'USD', financial_account_id: 'bank' },
+    { type: 'expense', amount: '4250.51', currency: 'GHS', financial_account_id: 'bank' },
     { type: 'transfer', amount: '1100.07', currency: 'USD' },
     { type: 'expense', amount: '-1200.01', currency: 'USD', refund_of_id: 'purchase' },
   ].map((row, id) => ({ id: String(id), category: 'Sample', transaction_date: '2026-12-01', ...row }));
   client.setQueryData(['transactions', {}, 0], { rows, total: rows.length, categories: ['Sample'] });
+  client.setQueryData(['financial-accounts', true], [{ id: 'bank', name: 'Checking', currency: 'USD' }]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard/finance?view=transactions' }, React.createElement(Financial))))
     .replace(/<!--.*?-->/g, '');
   for (const amount of ['+$3,200.00', '-GHS 4,250.51', '$1,100.07', '+$1,200.01']) {
     assert.ok(html.includes(`>${amount}<`), `Missing amount: ${amount}`);
   }
+  assert.match(html, /income: <\/span>.*?\+\$3,200\.00<\/span><small><time dateTime="2026-12-01">Dec 1<\/time> · Sample<\/small>/);
+  assert.match(html, /expense: <\/span>.*?-GHS 4,250\.51<\/span><small><time dateTime="2026-12-01">Dec 1<\/time> · Sample · GHS<\/small>/);
+  assert.match(html, /Refund: <\/span>/);
 });
 
 test('Monthly budget renders exact subtotals, refunds, and signed income and spending differences', async (t) => {
@@ -596,8 +600,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.doesNotMatch(zero, /Not applicable \(no income\)/);
   assert.match(zero, /0\.0%/);
   assert.match(zero, /\$0\.00/);
-  assert.match(zero, /<strong>Transfer<\/strong><span>GHS 200\.25<\/span>/);
-  assert.match(zero, /<strong>Food<\/strong><span>-\$50\.00<\/span>/);
+  assert.match(zero, /<strong>Transfer<\/strong><span[^>]*>transfer: <\/span><span[^>]*>GHS 200\.25<\/span>/);
+  assert.match(zero, /<strong>Food<\/strong><span[^>]*>expense: <\/span><span[^>]*>-\$50\.00<\/span>/);
   assert.match(zero, /weekly • 2024-02-05 through 2024-02-11/);
   assert.match(zero, /\$60\.00 remaining/);
   assert.match(zero, /quarterly • 2024-01-01 through 2024-03-31/);

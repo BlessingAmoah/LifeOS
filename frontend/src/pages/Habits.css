@@ -285,9 +285,9 @@
   line-height: 1.15;
   cursor: pointer;
 }
-.habit-calendar-day[aria-current="date"] { border-color: var(--primary); font-weight: 700; }
+.habit-calendar-day[aria-current="date"] { border-color: var(--link); font-weight: 700; }
 .habit-calendar-unscheduled { background: var(--muted-bg); color: var(--text-light); cursor: default; }
-.habit-calendar-day:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.habit-calendar-day:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 .habit-calendar-day strong {
   min-width: 1.5rem;
   padding: .125rem .25rem;

@@ -60,6 +60,23 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
+.projects [data-tone] {
+  --project-tone-text: var(--text);
+  --project-tone-bg: var(--muted-bg);
+}
+.projects [data-tone="info"] {
+  --project-tone-text: var(--link);
+  --project-tone-bg: var(--info-bg);
+}
+.projects [data-tone="positive"] {
+  --project-tone-text: var(--positive);
+  --project-tone-bg: var(--positive-bg);
+}
+.projects [data-tone="negative"] {
+  --project-tone-text: var(--negative);
+  --project-tone-bg: var(--negative-bg);
+}
+
 .status-header {
   display: flex;
   align-items: center;
@@ -67,7 +84,7 @@
   margin-bottom: 1.5rem;
   padding-bottom: 1rem;
   border-bottom: 2px solid var(--border);
-  border-left: 4px solid;
+  border-left: 4px solid var(--project-tone-text);
   padding-left: 1rem;
 }
 
@@ -90,7 +107,7 @@
 
 .project-card {
   background: var(--background);
-  border: 2px solid transparent;
+  border: 2px solid var(--border);
   border-radius: 8px;
   padding: 1.5rem;
   cursor: pointer;
@@ -100,7 +117,7 @@
 .project-card:hover {
   border-color: var(--primary);
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
+  box-shadow: var(--shadow-lg);
 }
 
 .project-card.selected {
@@ -128,7 +145,8 @@
   border-radius: 1rem;
   font-size: 0.75rem;
   font-weight: 600;
-  color: white;
+  background: var(--project-tone-bg);
+  color: var(--project-tone-text);
   white-space: nowrap;
 }
 

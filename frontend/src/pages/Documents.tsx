@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import api from '../services/api';
 import ConfirmButton from '../components/ConfirmButton';
+import DetailPanel from '../components/DetailPanel';
 import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -163,9 +164,9 @@ const Documents = () => {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/documents/${id}`),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
-      clearPreview();
+      if (id === documentId) clearPreview();
     },
   });
 
@@ -268,15 +269,18 @@ const Documents = () => {
   const saveText = editingDocument ? updateTextDocMutation : createTextDocMutation;
   const deleteDocumentError = deleteMutation.isError && deleteMutation.variables === selectedDocument?.id
     ? documentRequestError(deleteMutation.error, 'Failed to delete document') : null;
-  const renderDeleteDocument = (document: Document) => (
+  const renderDeleteDocument = (document: Pick<Document, 'id' | 'file_name'>, closeActions?: () => void) => (
     <ConfirmButton className="btn-danger" confirmationTitle={`Delete "${document.file_name}"?`}
       consequence="This document will be permanently removed." confirmLabel="Delete document"
-      disabled={deleteMutation.isPending} onConfirm={() => deleteMutation.mutate(document.id)}>Delete</ConfirmButton>
+      disabled={deleteMutation.isPending} onConfirm={() => {
+        closeActions?.();
+        deleteMutation.mutate(document.id);
+      }}>Delete</ConfirmButton>
   );
 
   return (
     <div className="documents" onKeyDown={event => {
-      if (event.key === 'Escape' && documentId) closeViewer();
+      if (event.key === 'Escape' && documentId && !(event.target instanceof Element && event.target.closest('dialog'))) closeViewer();
     }}>
       <div className="page-header">
         <h1>Documents</h1>
@@ -300,7 +304,7 @@ const Documents = () => {
 
       <nav className="documents-breadcrumb" aria-label="Folder path">
         <button type="button" onClick={() => navigateToFolder([])} className="breadcrumb-item"
-          aria-current={folderPath.length === 0 ? 'location' : undefined}>Root</button>
+          aria-current={folderPath.length === 0 ? 'location' : undefined}>All files</button>
         {folderPath.map((folder, index) => (
           <span key={folder.id}>
             <span className="breadcrumb-separator" aria-hidden="true"> / </span>
@@ -312,25 +316,25 @@ const Documents = () => {
         ))}
       </nav>
       <div className="documents-search">
-        <label htmlFor="folder-search">Search documents</label>
-        <div className="documents-toolbar">
-          <input id="folder-search" ref={searchInput} type="search" value={search} placeholder={searchAll ? 'Name or saved text' : 'File, document, or folder name'}
+        <div className="documents-search-controls">
+          <input aria-label="Search documents" ref={searchInput} type="search" value={search} placeholder="Search"
             onChange={event => setSearch(event.target.value)} />
-          {search && <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>}
+          <select aria-label="Search scope" value={searchAll ? 'all' : 'folder'} onChange={e => setSearchAll(e.target.value === 'all')}>
+            <option value="folder">This folder</option>
+            <option value="all">All folders</option>
+          </select>
+          <select aria-label="Document type" value={documentType} onChange={event => {
+            if (event.target.value === 'all' || event.target.value === 'file' || event.target.value === 'text') setDocumentType(event.target.value);
+          }}>
+            <option value="all">All types</option>
+            <option value="file">Files</option>
+            <option value="text">Text</option>
+          </select>
         </div>
-        <label htmlFor="document-scope">Search scope</label>
-        <select id="document-scope" value={searchAll ? 'all' : 'folder'} onChange={e => setSearchAll(e.target.value === 'all')}>
-          <option value="folder">This folder</option>
-          <option value="all">All folders</option>
-        </select>
-        <label htmlFor="document-type-filter">Document type</label>
-        <select id="document-type-filter" value={documentType} onChange={event => {
-          if (event.target.value === 'all' || event.target.value === 'file' || event.target.value === 'text') setDocumentType(event.target.value);
-        }}>
-          <option value="all">All types</option>
-          <option value="file">Uploaded files</option>
-          <option value="text">Text documents</option>
-        </select>
+        {search && <button type="button" className="btn-secondary documents-clear-search" onClick={() => {
+          setSearch('');
+          searchInput.current?.focus();
+        }}>Clear search</button>}
         {searchAll && <p>Filters apply to the 10 most recent search results.</p>}
         <p role="status">{needsQuery ? 'Enter at least two characters.' : (keyword || documentType !== 'all') && !loading && !failed
           ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}` : ''}</p>
@@ -455,17 +459,14 @@ const Documents = () => {
                   <span className="folder-icon" aria-hidden="true">📁</span>
                   {folder.name}
                 </button>
-                <ConfirmButton
-                  className="folder-delete"
-                  aria-label={`Delete folder ${folder.name}`}
-                  confirmationTitle={`Delete folder "${folder.name}"?`}
-                  consequence="This also deletes the documents inside this folder."
-                  confirmLabel="Delete folder"
-                  disabled={deleteFolderMutation.isPending}
-                  onConfirm={() => deleteFolderMutation.mutate(folder.id)}
-                >
-                  🗑️
-                </ConfirmButton>
+                <DetailPanel title={`Actions for ${folder.name}`} triggerLabel={`Actions for ${folder.name}`}
+                  trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary document-actions-toggle">
+                  {close => <ConfirmButton className="btn-danger"
+                    confirmationTitle={`Delete folder "${folder.name}"?`}
+                    consequence="This also deletes the documents inside this folder."
+                    confirmLabel="Delete folder" disabled={deleteFolderMutation.isPending}
+                    onConfirm={() => { close(); deleteFolderMutation.mutate(folder.id); }}>Delete folder</ConfirmButton>}
+                </DetailPanel>
                 {deleteFolderMutation.isError && deleteFolderMutation.variables === folder.id &&
                   <ErrorMessage message={documentRequestError(deleteFolderMutation.error, 'Failed to delete folder')} />}
               </div>
@@ -477,14 +478,22 @@ const Documents = () => {
         {visibleDocuments.length > 0 && (
           <>
             {visibleDocuments.map((doc) => (
-              <button key={doc.id} type="button" className="document-card document-name"
-                aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
-                  viewerTrigger.current = event.currentTarget;
-                  setLastSelected(doc.id);
-                  const next = new URLSearchParams(params);
-                  next.set('document', doc.id);
-                  setParams(next, { replace: !!documentId });
-                }}>{doc.file_name}</button>
+              <div key={doc.id} className="document-tile">
+                <button type="button" className="document-card document-name"
+                  aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
+                    viewerTrigger.current = event.currentTarget;
+                    setLastSelected(doc.id);
+                    const next = new URLSearchParams(params);
+                    next.set('document', doc.id);
+                    setParams(next, { replace: !!documentId });
+                  }}>{doc.file_name}</button>
+                <DetailPanel title={`Actions for ${doc.file_name}`} triggerLabel={`Actions for ${doc.file_name}`}
+                  trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary document-actions-toggle">
+                  {close => renderDeleteDocument(doc, close)}
+                </DetailPanel>
+                {doc.id !== selectedDocument?.id && deleteMutation.isError && deleteMutation.variables === doc.id &&
+                  <ErrorMessage message={documentRequestError(deleteMutation.error, 'Failed to delete document')} />}
+              </div>
             ))}
           </>
         )}

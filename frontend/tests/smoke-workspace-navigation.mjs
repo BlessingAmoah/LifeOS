@@ -188,6 +188,9 @@ try {
         '/exchange-rates/reports': { source: 'Test rates', provider_configured: true },
         '/transactions-import/paystubs/years': [2026, 2025],
         '/transactions-import/paystubs': [paystub],
+        '/transactions-import/paystubs/preview': {
+          ...paystub, deposit_accounts: [{ account_match_count: 1, matched_account: 'Checking' }],
+        },
         '/planner-tasks': [task],
         '/deadlines-reminders': overdue ? [due] : [],
         '/immigration-appointments': [appointment],
@@ -210,6 +213,14 @@ try {
         && box.y >= 0 && box.y + box.height <= viewport.height, `Expected first-screen content: ${locator} (${JSON.stringify(box)})`);
       return box;
     };
+    const checkViewDisclosure = async (label, shortcut) => {
+      const summary = page.getByText(label, { exact: true });
+      const target = await inFirstScreen(summary);
+      const pill = await inFirstScreen(page.getByRole('button', { name: shortcut, exact: true }));
+      assert.ok(target.width >= 44 && target.height >= 44, `${label} needs a 44 px target`);
+      assert.ok(target.y - (pill.y + pill.height) >= 8, `${label} needs 8 px clearance from its shortcut`);
+      return summary;
+    };
 
     await open('finance?view=transactions');
     await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
@@ -227,7 +238,7 @@ try {
     assert.equal(await finance.getByRole('button').count(), 1);
     await page.getByText('Filter transactions', { exact: true }).click();
     await page.getByLabel('Filter by transaction type').selectOption('expense');
-    const allFinance = finance.getByText('All Finance views', { exact: true });
+    const allFinance = await checkViewDisclosure('All Finance views', 'Financial Review');
     await allFinance.focus();
     await page.keyboard.press('Enter');
     assert.equal(await finance.locator('details').getByRole('button').count(), 14);
@@ -240,7 +251,10 @@ try {
     await inFirstScreen(page.getByRole('button', { name: 'Preview paystub' }));
     const payroll = page.getByRole('region', { name: 'Paystub import' });
     const payrollHelp = payroll.getByRole('button', { name: 'About what is saved from a paystub' });
-    assert.equal(await payroll.getByLabel('USD paystub PDF').getAttribute('accept'), '.pdf,application/pdf');
+    const paystubFile = payroll.getByLabel('USD paystub PDF');
+    const previewPaystub = payroll.getByRole('button', { name: 'Preview paystub', exact: true });
+    assert.equal(await paystubFile.getAttribute('accept'), '.pdf,application/pdf');
+    assert.ok(await previewPaystub.isDisabled());
     await payroll.getByText('No transactions are created.', { exact: true }).waitFor();
     const payrollDetails = payroll.getByText(/^The PDF is not saved/);
     await payrollDetails.waitFor({ state: 'hidden' });
@@ -249,6 +263,20 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await payrollHelp.press('Escape');
     await payrollDetails.waitFor({ state: 'hidden' });
+    await paystubFile.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a PDF') });
+    await payroll.getByRole('alert').getByText('Choose or drop one USD paystub PDF.').waitFor();
+    assert.ok(await previewPaystub.isDisabled());
+    const droppedPaystub = await page.evaluateHandle(() => {
+      const eventData = new DataTransfer();
+      eventData.items.add(new File(['%PDF-1.4 fixture'], 'example-paystub.pdf', { type: 'application/pdf' }));
+      return eventData;
+    });
+    await payroll.getByText('Choose paystub PDF', { exact: true }).dispatchEvent('drop', { dataTransfer: droppedPaystub });
+    await droppedPaystub.dispose();
+    await payroll.getByRole('status').getByText('example-paystub.pdf', { exact: true }).waitFor();
+    assert.ok(await previewPaystub.isEnabled());
+    await previewPaystub.click();
+    await payroll.getByRole('region', { name: 'Paystub preview' }).getByText('Pay date: 2026-12-10').waitFor();
     assert.equal(await historyYear.count(), 0);
     assert.equal(await page.getByLabel('Pay year').inputValue(), '2026');
     await page.getByText('Bank accounts matched: 1 of 1 deposits').waitFor();
@@ -552,7 +580,7 @@ try {
         const cards = page.locator(selector);
         await cards.last().waitFor();
         const boxes = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-        assert.equal(boxes.length, 6);
+        assert.equal(boxes.length, path === 'identity' ? 5 : 6);
         assert.equal(boxes.filter(box => box.top === boxes[0].top).length, width === 1280 ? 3 : 2, `${path} at ${width}`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} overflow at ${width}`);
         if (path === 'employment') {
@@ -560,6 +588,8 @@ try {
           await inFirstScreen(page.getByRole('textbox', { name: 'Role title' }));
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         } else {
+          await inFirstScreen(page.getByRole('region', { name: 'Identity statement & records' })
+            .getByRole('button', { name: 'Add new record', exact: true }));
           await page.getByRole('button', { name: 'Add value' }).click();
           await inFirstScreen(page.getByRole('textbox', { name: 'Name', exact: true }));
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -576,11 +606,14 @@ try {
     const todayTab = taskViews.getByRole('button', { name: 'Today', exact: true });
     const plans = taskViews.locator('summary');
     const top = await inFirstScreen(todayTab);
+    let previous = top;
     for (const control of [taskViews.getByRole('button', { name: 'To-do', exact: true }),
       taskViews.getByRole('button', { name: /Overdue/ }), plans]) {
       const box = await inFirstScreen(control);
       assert.equal(box.y, top.y, `${control} should stay in the primary row`);
       assert.ok(box.height >= 44, `${control}: ${box.height}px`);
+      assert.ok(box.x - (previous.x + previous.width) >= 8, `${control} needs 8 px clearance`);
+      previous = box;
     }
     for (const label of ['Add notes', 'Notes']) {
       assert.ok((await inFirstScreen(page.locator('summary').getByText(label, { exact: true }))).height >= 44);
@@ -630,13 +663,14 @@ try {
     await page.getByText('No overdue manual deadlines.', { exact: true }).waitFor();
     await page.getByRole('link', { name: 'Example status expires', exact: true }).click();
     await page.locator('[data-highlighted="true"]').waitFor();
-    await page.getByText('All Immigration views', { exact: true }).click();
+    const immigrationMenu = await checkViewDisclosure('All Immigration views', 'Deadlines');
+    await immigrationMenu.click();
     await page.getByRole('button', { name: 'Document Checklist', exact: true }).click();
     await page.getByRole('link', { name: 'Open uploaded files' }).click();
     await page.waitForURL('**/dashboard/immigration?view=uploads');
 
     await open('employment?year=2025');
-    const employmentMenu = page.getByText('All Employment views', { exact: true });
+    const employmentMenu = await checkViewDisclosure('All Employment views', 'Applications');
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Skills Roadmap', exact: true }).click();
     await page.getByRole('button', { name: /Add Skill/ }).first().waitFor();
@@ -749,7 +783,9 @@ try {
     transactionRows[1].has_refunds = true;
     linkedRefunds = [{ ...transactionRows[1], id: 'refund', amount: '10.00', refund_of_id: 'txn-2' }];
     await open('finance?view=transactions');
-    await page.getByRole('button', { name: /Example grocery payment/ }).click();
+    const groceryCard = page.getByRole('button', { name: /Example grocery payment.*expense.*Nov 29/s });
+    await groceryCard.getByText('Nov 29 · Groceries', { exact: true }).waitFor();
+    await groceryCard.click();
     const purchaseDetails = page.getByRole('dialog', { name: 'Example grocery payment' });
     await purchaseDetails.getByRole('button', { name: 'View refunds', exact: true }).click();
     const removeRefund = page.getByRole('button', { name: 'Remove refund', exact: true });

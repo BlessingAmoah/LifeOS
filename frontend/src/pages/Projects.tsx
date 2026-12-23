@@ -186,18 +186,16 @@ const Projects = () => {
     }
   };
 
-  const getStatusColor = (status: string) => {
+  const getStatusTone = (status: string) => {
     switch (status) {
-      case 'not_started':
-        return '#94a3b8';
       case 'in_progress':
-        return '#3b82f6';
+        return 'info';
       case 'completed':
-        return '#10b981';
+        return 'positive';
       case 'stalled':
-        return '#ef4444';
+        return 'negative';
       default:
-        return '#94a3b8';
+        return 'neutral';
     }
   };
 
@@ -316,7 +314,7 @@ const Projects = () => {
       <div className="projects-by-status">
         {(['not_started', 'in_progress', 'completed', 'stalled'] as const).map((status) => (
           <div key={status} className="status-group">
-            <div className="status-header" style={{ borderLeftColor: getStatusColor(status) }}>
+            <div className="status-header" data-tone={getStatusTone(status)}>
               <h2>{getStatusLabel(status)}</h2>
               <span className="status-count">({projectsByStatus[status].length})</span>
             </div>
@@ -332,7 +330,7 @@ const Projects = () => {
                       <h3>{project.title}</h3>
                       <span
                         className="project-status-badge"
-                        style={{ background: getStatusColor(project.status) }}
+                        data-tone={getStatusTone(project.status)}
                       >
                         {getStatusLabel(project.status)}
                       </span>
@@ -433,7 +431,7 @@ const Projects = () => {
               <div className="project-detail-meta">
                 <span
                   className="project-status-badge"
-                  style={{ background: getStatusColor(selectedProject.status) }}
+                  data-tone={getStatusTone(selectedProject.status)}
                 >
                   {getStatusLabel(selectedProject.status)}
                 </span>

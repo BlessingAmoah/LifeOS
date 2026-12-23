@@ -111,7 +111,7 @@ const Analytics = () => {
                 </div>
                 <div className="stat-row">
                   <span>Net Cash Flow:</span>
-                  <strong style={{ color: (financialData.net_cash_flow || 0) >= 0 ? '#10b981' : '#ef4444' }}>
+                  <strong style={{ color: (financialData.net_cash_flow || 0) >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
                     ${financialData.net_cash_flow?.toFixed(2) || '0.00'}
                   </strong>
                 </div>

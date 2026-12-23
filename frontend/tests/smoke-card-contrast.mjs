@@ -80,9 +80,12 @@ const fixtures = {
   '/financial-accounts': [{ id: 'acc-1', name: 'Checking', account_type: 'checking', currency: 'USD', balance: '4210.55',
     balance_as_of: '2026-12-20', is_archived: false }],
   '/planner-tasks': [{ id: 'p1', title: 'Renew license', notes: '', completed_at: null, due_on: '2026-12-23' }],
+  '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
 };
+const responsiveAudit = process.argv.includes('--responsive-audit');
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
-  ...['daily', 'todo', 'overdue', 'resolution'].map(view => `tasks?view=${view}`),
+  ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
+    .map(view => `tasks?view=${view}`),
   ...['today', 'list', 'calendar'].map(view => `habits?view=${view}`),
   ...['today', 'logs', 'trends', 'goals', 'summary'].map(view => `health?view=${view}`),
   ...['dashboard', 'goals', 'skills', 'milestones', 'applications', 'resumes', 'interviews', 'roles', 'feedback', 'impact']
@@ -95,7 +98,7 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
     .map(view => `immigration?view=${view}`),
   ...['account', 'contact', 'avatar', 'password', 'privacy'].map(view => `profile?view=${view}`)];
 
-const auditPage = (page, theme) => page.evaluate(theme => {
+const auditPage = (page, theme, includeFooter = false) => page.evaluate(({ theme, includeFooter }) => {
         const parse = value => {
           const match = value.match(/rgba?\(([^)]+)\)/);
           if (!match) return null;
@@ -129,15 +132,35 @@ const auditPage = (page, theme) => page.evaluate(theme => {
         };
         const label = element => `${element.tagName.toLowerCase()}.${String(element.className).split(' ')[0]} “${
           (element.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)}”`;
-        const main = document.querySelector('main');
         const found = [];
-        for (const element of main.querySelectorAll('*')) {
+        for (const element of document.querySelectorAll(includeFooter ? 'main *, footer *' : 'main *')) {
           if (!visible(element)) continue;
           const style = getComputedStyle(element);
           const box = element.getBoundingClientRect();
+          if (element.matches('details > summary') && (box.width < 44 || box.height < 44)) {
+            found.push(`disclosure target ${box.width} × ${box.height}px ${label(element)}`);
+          }
           const radius = parseFloat(style.borderTopLeftRadius);
           const own = parse(style.backgroundColor);
           const border = parseFloat(style.borderTopWidth) >= 1 && style.borderTopStyle !== 'none' ? parse(style.borderTopColor) : null;
+          if (element.matches(':focus-visible') || (includeFooter && element.matches('input:not([type="checkbox"])'))) {
+            const outline = parseFloat(style.outlineWidth) >= 2 && style.outlineStyle !== 'none' ? parse(style.outlineColor) : null;
+            const edge = element.matches(':focus-visible') ? outline : border;
+            const backdrop = parseFloat(style.outlineOffset) < 0 ? element : element.parentElement;
+            const ratio = edge ? contrast(edge, backgroundOf(backdrop)) : 1;
+            if (ratio < 3) found.push(`control boundary ${ratio.toFixed(2)}:1 ${label(element)}`);
+          }
+          if (element.matches('.grouped-views [aria-pressed="true"], .budget-planner-controls [aria-pressed="true"], .audit-pillars [aria-current="step"]')) {
+            const ratio = border ? contrast(border, backgroundOf(element)) : 1;
+            if (ratio < 3 || !style.boxShadow.includes('inset')) found.push(`selected state ${ratio.toFixed(2)}:1 ${label(element)}`);
+          }
+          if (element.matches('button:is(.btn-primary, .btn-secondary, .btn-danger):disabled')) {
+            const color = parse(style.color);
+            const ratio = color ? contrast(color, backgroundOf(element)) : 1;
+            if (ratio < 4.5 || style.opacity !== '1' || style.borderTopStyle !== 'dashed') {
+              found.push(`disabled state ${ratio.toFixed(2)}:1 ${label(element)}`);
+            }
+          }
           const isCard = radius >= 6 && box.width >= 120 && box.height >= 44 && ((own && own.a > 0) || border)
             && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A', 'SUMMARY'].includes(element.tagName)
             && (element.innerText ?? '').trim().length > 0;
@@ -159,32 +182,92 @@ const auditPage = (page, theme) => page.evaluate(theme => {
           if (ratio < (large ? 3 : 4.5)) found.push(`text ${ratio.toFixed(2)}:1 ${label(element)}`);
         }
         return [...new Set(found)];
-      }, theme);
+      }, { theme, includeFooter });
+
+const measureLayout = page => page.evaluate(() => {
+  const visible = element => {
+    const style = getComputedStyle(element);
+    return element.getClientRects().length > 0 && style.visibility === 'visible' && Number(style.opacity) > 0
+      && !element.closest('[hidden], details:not([open]) > :not(summary)');
+  };
+  const controls = [...document.querySelectorAll('button, summary, select, input:not([type="hidden"]), textarea, [role="button"], a.btn-primary, a.btn-secondary, a.nav-item, label.btn-primary')].filter(visible);
+  const label = element => (element.getAttribute('aria-label') || element.innerText || element.getAttribute('placeholder')
+    || element.id || element.localName).trim().replace(/\s+/g, ' ').slice(0, 60);
+  const short = controls.flatMap(element => {
+    const box = element.getBoundingClientRect();
+    return box.width < 44 || box.height < 44 ? [`${label(element)} (${Math.round(box.width)}×${Math.round(box.height)})`] : [];
+  });
+  const primary = controls.find(element => element.matches('main .btn-primary'));
+  const main = document.querySelector('main');
+  return {
+    width: innerWidth,
+    path: location.pathname + location.search,
+    height: Math.ceil(main.getBoundingClientRect().height),
+    overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+    short,
+    late: primary && primary.getBoundingClientRect().bottom + scrollY > 844 ? label(primary) : null,
+    emoji: [...main.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(element => visible(element)
+      && /\p{Extended_Pictographic}/u.test(element.textContent)).map(label),
+    inlineHex: [...main.querySelectorAll('[style]')].filter(element => visible(element)
+      && /#[\da-f]{3,8}\b/i.test(element.getAttribute('style'))).map(label),
+    renderError: main.innerText.includes('This section couldn’t load.'),
+  };
+});
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 const browser = await chromium.launch();
 const failures = [];
+const layouts = [];
+const nativeDialogs = [];
 try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  for (const appearance of ['light', 'dark']) {
+  for (const appearance of responsiveAudit ? ['light'] : ['light', 'dark']) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: 'UTC' });
     await context.clock.setFixedTime(new Date(`${today}T18:00:00Z`));
-    await context.addInitScript(mode => {
-      localStorage.setItem('lifeos-appearance', mode);
+    await context.addInitScript(mode => localStorage.setItem('lifeos-appearance', mode), appearance);
+    const page = await context.newPage();
+    page.on('dialog', async dialog => {
+      nativeDialogs.push(`${page.url()}: ${dialog.type()}`);
+      await dialog.dismiss();
+    });
+    for (const [path, heading, focus] of [
+      ['/', 'See what needs your attention today', page.getByRole('link', { name: 'Get started' })],
+      ['/login', 'Sign In', page.getByLabel('Email', { exact: true })],
+    ]) {
+      await page.goto(`${origin}${path}`);
+      await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+      await focus.focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await focus.evaluate(el => el.matches(':focus-visible')), `${path} keyboard focus`);
+      for (const problem of await auditPage(page, appearance, true)) failures.push(`${appearance} ${path}: ${problem}`);
+    }
+    await context.addInitScript(() => {
       localStorage.setItem('lifeos-auth', JSON.stringify({ state: { isAuthenticated: true, token: 'fixture',
         user: { id: 'fixture', is_verified: true }, lastActivityAt: Date.now() }, version: 0 }));
-    }, appearance);
+    });
     await context.route('**/api/**', route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/api/, '').replace(/\/$/, '');
+      if (path.startsWith('/stewardship/quarterly-audit/')) return route.fulfill({ json: null });
       return route.fulfill({ json: path in fixtures ? fixtures[path] : [] });
     });
-    const page = await context.newPage();
     for (const target of pages) {
       await page.goto(`${origin}/dashboard${target ? `/${target}` : ''}`);
       await page.waitForLoadState('networkidle');
       await page.locator('main').waitFor();
+      if (responsiveAudit) {
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          layouts.push(await measureLayout(page));
+        }
+        continue;
+      }
       assert.equal(await page.getByText('This section couldn’t load.').count(), 0, `${target} failed to render`);
       const views = [[target, null]];
+      if (target === 'finance?view=payroll') {
+        assert.ok(await page.getByRole('button', { name: 'Preview paystub', exact: true }).isDisabled());
+      }
       if (target === 'finance?view=budgets&budget=planner') views.push([`${target} (quarterly rollup)`, 'Quarterly']);
       for (const [name, period] of views) {
         if (period) {
@@ -203,6 +286,12 @@ try {
         await page.setViewportSize({ width: 1280, height: 900 });
       }
       if (target === 'finance?view=dashboard') {
+        const allViews = page.getByText('All Finance views', { exact: true });
+        await allViews.press('Enter');
+        assert.ok(await allViews.evaluate(el => el.matches(':focus-visible')));
+        await page.getByRole('button', { name: 'Overview', exact: true, pressed: true }).waitFor();
+        for (const problem of await auditPage(page, appearance)) failures.push(`${appearance} Finance view picker: ${problem}`);
+        await allViews.press('Escape');
         const metrics = page.locator('.finance-overview-metric');
         const columns = async () => new Set(await metrics.evaluateAll(tiles =>
           tiles.map(tile => tile.getBoundingClientRect().x))).size;
@@ -221,6 +310,9 @@ try {
           for (const disclosure of ['Budget Overview (3)', 'Savings Goals (3)']) {
             await page.getByText(disclosure, { exact: true }).click();
           }
+          const budgetCards = page.locator('.budgets-list');
+          await budgetCards.getByText('Near limit · 84.0% used · $80.00 remaining', { exact: true }).waitFor();
+          await budgetCards.getByText('130.0% used · $30.00 over budget', { exact: true }).waitFor();
           const problems = await auditPage(page, appearance);
           for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (${width}px): ${problem}`);
           for (const disclosure of ['Budget Overview (3)', 'Savings Goals (3)']) {
@@ -265,4 +357,25 @@ try {
   await new Promise(resolve => server.httpServer.close(resolve));
 }
 assert.deepEqual(failures, [], `Card visibility problems:\n${failures.join('\n')}`);
-console.log(`Card edges and text contrast verified in light and dark mode on ${pages.length} screens.`);
+if (responsiveAudit) {
+  for (const width of [320, 390, 1280]) {
+    const rows = layouts.filter(row => row.width === width);
+    console.log(JSON.stringify({
+      width,
+      screens: rows.length,
+      home: rows.find(row => row.path === '/dashboard').height,
+      finance: rows.find(row => row.path === '/dashboard/finance?view=dashboard').height,
+      overflow: rows.filter(row => row.overflow).map(row => [row.path, row.overflow]),
+      undersizedScreens: rows.filter(row => row.short.length).length,
+      undersizedTargets: rows.reduce((count, row) => count + row.short.length, 0),
+      undersizedExamples: rows.filter(row => row.short.length).slice(0, 5).map(row => [row.path, row.short.slice(0, 3)]),
+      latePrimaryActions: rows.filter(row => row.late).map(row => [row.path, row.late]),
+      emojiHeadings: rows.filter(row => row.emoji.length).map(row => [row.path, row.emoji]),
+      inlineHex: rows.filter(row => row.inlineHex.length).map(row => [row.path, row.inlineHex]),
+      renderErrors: rows.filter(row => row.renderError).map(row => row.path),
+    }));
+  }
+  console.log(`Native dialogs during render: ${JSON.stringify(nativeDialogs)}`);
+} else {
+  console.log(`Contrast verified in light and dark mode on ${pages.length} dashboard screens, landing, and sign-in.`);
+}

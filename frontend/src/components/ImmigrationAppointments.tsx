@@ -32,6 +32,21 @@ export function isUpcomingAppointment(item: Appointment, today: string) {
   return item.status === 'scheduled' && item.appointment_date >= today;
 }
 
+const appointmentZoneLabels = new Map([
+  ['America/Los_Angeles', 'PT'],
+  ['America/Denver', 'MT'],
+  ['America/Chicago', 'CT'],
+  ['America/New_York', 'ET'],
+]);
+
+export function formatAppointmentTime({ appointment_time: time, time_zone: zone }: Appointment) {
+  if (!time) return '';
+  const [hours, minutes] = time.split(':');
+  const hour = Number(hours);
+  const label = zone ? appointmentZoneLabels.get(zone) ?? zone : '';
+  return `${hour % 12 || 12}:${minutes} ${hour < 12 ? 'AM' : 'PM'}${label ? ` ${label}` : ''}`;
+}
+
 const defaultDraft = (today: string): Draft => ({
   title: '', appointment_date: today, appointment_time: '', time_zone: '', location: '', notes: '', status: 'scheduled',
 });
@@ -96,7 +111,7 @@ export default function ImmigrationAppointments({ today, highlightedId }: { toda
         <h3>{item.title}</h3>
         <p className="deadline-meta"><time dateTime={item.appointment_date}>
           {format(parseISO(item.appointment_date), 'MMM d, yyyy')}</time>
-          {item.appointment_time && ` · ${item.appointment_time}${item.time_zone ? ` ${item.time_zone}` : ''}`}</p>
+          {item.appointment_time && ` · ${formatAppointmentTime(item)}`}</p>
       </div>
       <span>{item.status === 'scheduled' && item.appointment_date < today ? 'Past · scheduled' : item.status}</span>
     </header>

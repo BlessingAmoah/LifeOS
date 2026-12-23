@@ -186,6 +186,8 @@ an info icon.**
   deadline reminders.
 - [x] **Core Identity history.** Save a full weekly, monthly, quarterly, or
   yearly record starting from the current profile or a previous record.
+  Add or edit the statement in the same card as record history. New records
+  ask for a period and statement, not a date.
   Saving opens the new record; earlier records stay available for reference
   and do not change when the profile is edited.
 - [x] **Dashboard branding and onboarding.** Keep one LifeOS brand link in
@@ -229,32 +231,29 @@ an info icon.**
 - [x] **Employment overview.** Plain-text headings, clearly labeled edit
   actions beside summary titles, bottom links to detailed views, and readable
   follow-up dates (“Dec 1”). Other workspaces are outside this change.
-- [ ] **Transactions.** Card metadata reads “2026-12-20 · Groceries · expense ·
-  USD”. *Do:* “Dec 20 · Groceries”; show type through sign and color with a
-  text label for screen readers; show currency only when it differs from the
-  account default.
-- [ ] **Payroll.** Three paragraphs, an unstyled native file input and a
-  disabled-looking Preview button. *Do:* one “Choose paystub PDF” drop zone,
-  one ⓘ for what is saved, Preview enabled once a file is chosen.
-- [ ] **Profile.** A 330 px avatar-and-name hero precedes the settings, then
-  two rows of tabs (groups, then items). **Change Email** is 17 px tall.
-  *Do:* 48 px avatar inline with the name; a single settings list (Account,
-  Contact, Picture, Password, Data export) — side list on desktop, select on
-  phones; Change email as a 44 px button.
-- [ ] **Documents.** Search, Search scope and Document type are three stacked
-  full-width blocks before any file; the folder delete icon overlaps the tile;
-  the **Root** breadcrumb is 47 × 25 px. *Do:* one toolbar row (search with
-  This folder / All toggle, Type filter chip), ⋯ menu on tiles, 44 px
-  breadcrumb labeled “All files”.
-- [ ] **Immigration.** Appointment times read “13:00 America/Los_Angeles”;
-  the page title has an emoji. *Do:* “1:00 PM PT”; remove the emoji.
-- [ ] **Quarterly Audit.** On phones the sticky **Save progress** bar covers
-  the next field label while scrolling. *Do:* add a surface background and
-  bottom padding equal to its height. Show “Current quarter” rather than a
-  blank or undefined label if the quarter request fails.
-- [ ] **Navigation pills.** Finance, Employment and Immigration view pills
-  touch the “All … views” disclosure (< 4 px). *Do:* 8 px gap and a 44 px
-  disclosure target.
+- [x] **Transactions.** Card metadata reads “Dec 20 · Groceries”. Signed,
+  colored amounts retain their currency unit; the metadata adds a currency
+  code only for a known account mismatch. Screen readers announce the type,
+  and the opened record still shows full details.
+- [x] **Payroll.** One keyboard-accessible “Choose paystub PDF” drop zone,
+  one ⓘ for what is saved, and Preview enabled when one PDF is selected.
+  The USD-only requirement and the notice that no transactions are created
+  remain visible.
+- [x] **Profile.** A 48 px avatar sits next to the name. Account, Contact,
+  Picture, Password, and Data export use a desktop side list and a phone
+  select. Change Email is a 44 px button; draft and security flows remain.
+- [x] **Documents.** Search, This folder / All folders, and the Type filter
+  share one toolbar row. Folder and document tiles have non-overlapping ⋯
+  actions with delete confirmation. The **All files** breadcrumb is 44 px tall.
+- [x] **Immigration.** Appointment times use a 12-hour clock in both views
+  (e.g., “1:00 PM PT”). Custom zone labels are preserved. The title is “Immigration”.
+- [x] **Quarterly Audit.** The sticky **Save progress** bar uses an opaque
+  surface, and phones reserve space based on its actual height so fields
+  can scroll clear. A failed quarter request shows “Current quarter” with
+  a retry action and leaves editing unavailable until the period loads.
+- [x] **Navigation pills.** Finance, Employment and Immigration have an
+  8 px gap between the compact view pills and the “All … views” disclosure,
+  which has a minimum 44 px touch target.
 
 ### P1 — Theme and target size
 
@@ -270,13 +269,14 @@ an info icon.**
   badges that meet contrast in both themes.
 - [x] **Quarterly budget rollup.** The sticky Category column now uses the
   theme surface and text tokens; the contrast check includes the rollup.
-- [ ] Extend theme tokens to sign-in, landing, footer, charts and the legacy
-  Projects and Vision pages, which are not in the card check.
-- [ ] Raise every disclosure summary to ≥ 44 px (Notes, Completed, What’s
-  counted, Paste manually, Gmail draft settings, Saved next steps; most are
-  26 px today). Keep 8 px between adjacent controls.
-- [ ] Check focus rings, selected rows, disabled controls, warnings and chart
-  labels in both themes; never rely on red/green alone for budget results.
+- [x] Sign-in, landing, footer, progress visuals, and legacy Projects and
+  Vision use theme tokens for controls and status colors. The contrast
+  check now covers landing, sign-in, and their footers in both themes.
+- [x] Disclosure summaries have a shared 44 × 44 px minimum, with 8 px
+  clearance for adjacent controls in disclosure stacks and compact toolbars.
+- [x] Checked focus rings, selected controls, disabled actions, and budget
+  progress labels in both themes. Budget progress spells out near-limit,
+  at-limit, and over-budget results without relying on color.
 
 ### Acceptance checks
 
@@ -285,6 +285,19 @@ an info icon.**
   links; ≤ 1,600 px Dashboard and ≤ 1,400 px Finance Overview at 390 px;
   primary action within the first 844 px; zero `confirm()`/`alert()`; zero
   inline hex colors; no emoji headings.
+  - **Latest run:** `node tests/smoke-card-contrast.mjs --responsive-audit`
+    from `frontend` after the production build. Uses the maintained synthetic
+    contrast fixtures; the original audit artifact contains measurements,
+    not replayable fixtures. Chromium measured 67 views at each width with
+    no route render errors. At 390 px, Dashboard was 1,593 px and Finance
+    Overview was 1,189 px; both passed. No visible emoji headings or inline
+    hex colors were found in the audited views.
+  - **Still open:** Employment Skills overflows by 21 px at 320 px. Budget
+    Start and Profile Data export place their first styled primary action
+    below 844 px at that width. The measured controls included 301, 310,
+    and 548 undersized instances at 320, 390, and 1280 px respectively
+    (shared controls count on each view). No native dialogs opened during
+    rendering; the source scan still found calls in unrouted legacy components.
 - [ ] Test tap, mouse, keyboard and touch-only use, including ⓘ (hover,
   focus, tap, Escape) and bottom sheets (focus return, scroll position,
   unsaved drafts). Exercise empty, loading, failed, stale and populated

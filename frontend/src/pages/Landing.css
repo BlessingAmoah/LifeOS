@@ -45,7 +45,7 @@
   align-items: center;
   min-height: 2.75rem;
   padding: 0.4rem 1rem;
-  border: 1px solid var(--primary);
+  border: 1px solid var(--border-strong);
   border-radius: 0.5rem;
   background: var(--surface);
   color: var(--link);
@@ -63,7 +63,7 @@
 }
 
 .landing-action:focus-visible {
-  outline: 2px solid var(--primary-dark);
+  outline: 2px solid var(--link);
   outline-offset: 3px;
 }
 

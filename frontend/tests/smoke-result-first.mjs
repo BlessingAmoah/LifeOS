@@ -52,7 +52,12 @@ try {
           '/transactions-import/paystubs': [paystub],
           '/transactions-import/paystubs/pay/deposits': [{ index: 0, account_match_count: 1, matched_account: 'Checking', linked_id: null, candidates: [] }],
           '/deadlines-reminders': [{ id: 'past', title: 'Send renewal', deadline_calendar_date: '2026-12-20', completed: false }],
-          '/immigration-appointments': [{ id: 'visit', title: 'Case interview', appointment_date: '2026-12-24', status: 'scheduled' }],
+          '/immigration-appointments': [
+            { id: 'visit', title: 'Case interview', appointment_date: '2026-12-24', status: 'scheduled',
+              appointment_time: '13:00', time_zone: 'America/Los_Angeles' },
+            { id: 'check-in', title: 'Online check-in', appointment_date: '2026-12-25', status: 'scheduled',
+              appointment_time: '00:05', time_zone: 'Local office time' },
+          ],
           '/case-notes': [{ id: 'note', title: 'Call summary', content: 'Full fictional notes from the call.', note_date: '2026-12-18' }],
           '/document-checklist': [{ id: 'doc', status: 'submitted' }, { id: 'other', status: 'missing' }],
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
@@ -192,10 +197,12 @@ try {
       await page.getByText(/enter 10,000 in the policy currency/).waitFor();
 
       await open('immigration?view=dashboard');
+      await page.getByRole('heading', { name: 'Immigration', level: 1, exact: true }).waitFor();
       await page.getByText('1 of 2 complete').waitFor();
       const events = page.locator('.immigration-event-list');
       await events.getByText('Overdue', { exact: true }).waitFor();
       assert.deepEqual(await events.getByRole('link').allTextContents(), ['Send renewal', 'Case interview']);
+      await events.getByText('1:00 PM PT', { exact: false }).waitFor();
       assert.equal(await page.getByText('Full fictional notes from the call.').count(), 0);
       await checkPanel(page.getByRole('button', { name: 'View case details' }), 'Immigration case details', async panel => {
         await panel.getByText('Full fictional notes from the call.').waitFor();
@@ -203,7 +210,8 @@ try {
 
       await open('immigration?view=appointments');
       const visit = page.getByRole('article').filter({ hasText: 'Case interview' });
-      await visit.waitFor();
+      await visit.getByText(/1:00 PM PT/).waitFor();
+      await page.getByRole('article').filter({ hasText: 'Online check-in' }).getByText(/12:05 AM Local office time/).waitFor();
       const visitBox = await visit.boundingBox();
       assert.ok(visitBox.width <= 368 && visitBox.x + visitBox.width <= width);
       await open('christian-life');
@@ -295,8 +303,19 @@ try {
       await gmail.getByText(/Existing drafts will stay/).waitFor();
       await gmailButton('Confirm').click();
       await gmailButton('Connect Gmail').waitFor();
-      await gmail.getByText('Gmail draft settings').click();
-      await gmailButton('Delete Gmail drafts').click();
+      const settings = gmail.getByText('Gmail draft settings', { exact: true });
+      const paste = page.getByText('Paste manually', { exact: true });
+      for (const summary of [settings, paste]) {
+        await summary.waitFor();
+        const box = await summary.boundingBox();
+        assert.ok(box.width >= 44 && box.height >= 44, `${summary} needs a 44 px tap target at ${width}px`);
+      }
+      await settings.press('Enter');
+      const deleteDrafts = gmailButton('Delete Gmail drafts');
+      await deleteDrafts.waitFor();
+      const settingsBox = await settings.boundingBox();
+      assert.ok((await deleteDrafts.boundingBox()).y - settingsBox.y - settingsBox.height >= 8);
+      await deleteDrafts.click();
       await gmail.getByText(/Manual drafts and transactions will stay/).waitFor();
       await gmailButton('Confirm').click();
       await gmailButton('Confirm').waitFor({ state: 'hidden' });

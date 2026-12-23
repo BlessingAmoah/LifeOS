@@ -257,7 +257,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
                 style={{
                   width: `${Math.min(Number(goal.current_value) / Number(goal.target_value) * 100, 100)}%`,
                   height: '100%',
-                  background: goal.status === 'completed' ? '#047857' : 'var(--primary)',
+                  background: goal.status === 'completed' ? 'var(--positive)' : 'var(--link)',
                   transition: 'width 0.3s'
                 }}
               />
@@ -273,7 +273,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
           <span style={{
             display: 'inline-block',
             padding: '0.25rem 0.75rem',
-            background: goal.status === 'completed' ? '#047857' : goal.status === 'paused' ? '#b45309' : 'var(--primary)',
+            background: goal.status === 'completed' ? 'var(--success)' : goal.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
             color: 'white',
             borderRadius: '1rem',
             fontSize: '0.875rem',

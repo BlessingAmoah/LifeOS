@@ -27,7 +27,7 @@
   width: fit-content;
   max-width: 100%;
   flex-wrap: nowrap;
-  gap: .25rem;
+  gap: 8px;
 }
 
 .tasks-page .task-periods > button,
@@ -47,12 +47,20 @@
   background: var(--surface);
 }
 
+@media (max-width: 360px) {
+  .tasks-page .task-periods > button,
+  .task-periods > details > summary {
+    padding-inline: .3rem;
+    white-space: nowrap;
+  }
+}
+
 .task-plan-options {
   position: absolute;
   z-index: 2;
   inset-inline-end: 0;
   display: grid;
-  gap: .25rem;
+  gap: 8px;
   padding: .35rem;
   border: 1px solid var(--border);
   border-radius: .55rem;

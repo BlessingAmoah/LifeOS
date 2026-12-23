@@ -76,7 +76,11 @@ try {
           await route.fulfill({ status: 503, json: { error: 'Fixture save failed' } });
           return;
         }
-        if (path === '/profiles') profile = { ...profile, fullName: request.postDataJSON().full_name };
+        if (path === '/profiles') {
+          const update = request.postDataJSON();
+          if (update.full_name !== undefined) profile = { ...profile, fullName: update.full_name };
+          if (update.identity_statement !== undefined) profile = { ...profile, identityStatement: update.identity_statement };
+        }
         if (path === '/stewardship/growth/personal_growth') growth = request.postDataJSON();
       }
       const fixtures = {
@@ -116,9 +120,22 @@ try {
 
     await open('profile');
     const fullName = page.getByLabel('Full Name', { exact: true });
+    await page.setViewportSize({ width: 1280, height: 844 });
+    const profileNav = page.getByRole('navigation', { name: 'Profile settings' });
+    const profilePicker = page.getByRole('combobox', { name: 'Profile settings', exact: true });
+    const desktopSettings = await profileNav.boundingBox();
+    assert.ok(desktopSettings.x + desktopSettings.width <= (await fullName.boundingBox()).x);
+    assert.equal(await profilePicker.count(), 0);
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.equal(await profileNav.count(), 0);
+    assert.deepEqual(await profilePicker.locator('option').allTextContents(), ['Account', 'Contact', 'Picture', 'Password', 'Data export']);
+    const avatar = await page.locator('.profile-header :is(.profile-picture, .profile-picture-placeholder)').boundingBox();
+    assert.equal(avatar.width, 48);
+    assert.equal(avatar.height, 48);
+    await noOverflow();
     await fullName.fill('Draft profile');
-    const contact = page.getByRole('button', { name: 'Contact Info' });
-    await confirm(() => contact.click(), false, /unsaved account/);
+    await confirm(() => profilePicker.selectOption('contact'), false, /unsaved account/);
+    assert.equal(await profilePicker.inputValue(), 'account');
     assert.equal(await fullName.inputValue(), 'Draft profile');
     const profileSave = page.getByRole('button', { name: 'Save Changes' });
     await profileSave.click();
@@ -127,10 +144,12 @@ try {
     failSave = false;
     await profileSave.click();
     await page.getByRole('status').getByText('Profile updated.').waitFor();
-    await contact.click();
+    await profilePicker.selectOption('contact');
     await page.getByRole('button', { name: 'Add Phone Number' }).waitFor();
-    await page.getByRole('button', { name: 'Account Info', exact: true }).click();
+    await profilePicker.selectOption('account');
     const changeEmail = page.getByRole('button', { name: 'Change Email' });
+    assert.ok((await changeEmail.boundingBox()).height >= 44);
+    await page.setViewportSize({ width: 390, height: 844 });
     await changeEmail.focus();
     await page.keyboard.press('Enter');
     await page.getByRole('dialog', { name: 'Change Email' }).getByLabel('New Email Address').waitFor();
@@ -433,7 +452,7 @@ try {
     await page.getByRole('button', { name: 'Local note', exact: true }).waitFor();
     await page.getByLabel('Search scope').selectOption('all');
     await folderFilter.fill('Outside');
-    await page.getByRole('button', { name: /Outside folder PDF/ }).click();
+    await page.getByRole('button', { name: 'Outside folder PDF', exact: true }).click();
     await page.getByRole('link', { name: 'Open preview (new tab)' }).waitFor();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await folderFilter.inputValue(), 'Outside');
@@ -441,28 +460,36 @@ try {
     await noOverflow();
 
     await open('identity');
-    profile = { ...profile, identityStatement: 'Be present', coreValues: [{ value: 'Patience', description: 'Listen first' }] };
+    profile = { ...profile, coreValues: [{ value: 'Patience', description: 'Listen first' }] };
     await page.reload();
-    const addRecord = page.getByRole('button', { name: 'Add Core Identity record' });
-    const history = page.getByRole('combobox', { name: 'View Core Identity' });
-    const saveRecord = page.getByRole('button', { name: 'Save Core Identity record' });
+    const identity = page.getByRole('region', { name: 'Identity statement & records' });
+    const addRecord = identity.getByRole('button', { name: 'Add new record' });
+    const history = identity.getByRole('combobox', { name: 'View Core Identity' });
+    const saveRecord = identity.getByRole('button', { name: 'Save Core Identity record' });
+    const statement = identity.getByRole('textbox', { name: 'Statement', exact: true });
+    await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
+    await statement.fill('Be present');
+    await identity.getByRole('button', { name: 'Save statement' }).click();
+    await identity.getByRole('button', { name: 'Edit statement' }).waitFor();
     await addRecord.click();
-    const period = page.getByRole('combobox', { name: 'Period', exact: true });
+    const period = identity.getByRole('combobox', { name: 'Period', exact: true });
+    await period.and(page.locator(':focus')).waitFor();
     assert.deepEqual(await period.locator('option').allTextContents(), ['Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    assert.equal(await identity.locator('input[type="date"]').count(), 0);
+    assert.equal(await statement.inputValue(), 'Be present');
     await period.selectOption('weekly');
     await saveRecord.click();
     await page.getByText('Listen first', { exact: true }).waitFor();
     assert.equal(await history.inputValue(), '1');
     await addRecord.click();
     await period.selectOption('yearly');
-    await page.getByRole('button', { name: 'Edit statement' }).click();
-    await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Serve consistently');
-    assert.equal(await saveRecord.isDisabled(), true);
-    await page.getByRole('button', { name: 'Apply statement' }).click();
+    await statement.fill('  Serve consistently  ');
     await saveRecord.click();
     await page.getByText('Serve consistently', { exact: true }).waitFor();
     assert.deepEqual(identityRecords.map(({ period, snapshot }) => [period, snapshot.identity_statement]),
       [['yearly', 'Serve consistently'], ['weekly', 'Be present']]);
+    assert.match(identityRecords[0].starts_on, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(profile.identityStatement, 'Be present');
     await page.reload();
     await history.selectOption('1');
     await page.getByText('Be present', { exact: true }).waitFor();

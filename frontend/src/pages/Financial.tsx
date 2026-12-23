@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { format, parseISO } from 'date-fns';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../context/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -160,10 +161,14 @@ const transactionAmount = (transaction: Transaction) => {
   return `${sign}${financeMoney(currency, transaction.amount.replace(/^-/, ''))}`;
 };
 
-function TransactionSummary({ transaction }: { transaction: Transaction }) {
+function TransactionSummary({ transaction, accountCurrency }: { transaction: Transaction; accountCurrency?: string }) {
+  const date = transaction.transaction_date.slice(0, 10);
+  const currency = transaction.currency || 'USD';
   return <>
-    <span>{transactionAmount(transaction)}</span>
-    <small>{transaction.transaction_date.slice(0, 10)} · {transaction.category} · {transaction.refund_of_id ? 'Refund' : transaction.type} · {transaction.currency || 'USD'}</small>
+    <span className="finance-transaction-type">{transaction.refund_of_id ? 'Refund' : transaction.type}: </span>
+    <span style={{ color: transactionColor(transaction) }}>{transactionAmount(transaction)}</span>
+    <small><time dateTime={date}>{format(parseISO(date), 'MMM d')}</time> · {transaction.category}
+      {accountCurrency && currency !== accountCurrency && ` · ${currency}`}</small>
   </>;
 }
 
@@ -221,6 +226,10 @@ interface BudgetSpending extends Budget {
 
 const budgetRemaining = (remaining: number) =>
   remaining < 0 ? `$${Math.abs(remaining).toFixed(2)} over budget` : `$${remaining.toFixed(2)} remaining`;
+const budgetUsageLabel = (percentage: number, remaining: number) => {
+  const warning = percentage === 100 ? 'At limit · ' : percentage > 80 && percentage < 100 ? 'Near limit · ' : '';
+  return `${warning}${percentage.toFixed(1)}% used · ${budgetRemaining(remaining)}`;
+};
 const budgetSpendingDates = (budget: BudgetSpending) =>
   budget.spending_start_date && budget.spending_end_date
     ? `${budget.spending_start_date} through ${budget.spending_end_date}`
@@ -1373,7 +1382,7 @@ const Financial = () => {
                                 ${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}
                               </p>
                               <span style={{ fontSize: '0.875rem', color: isOverBudget ? 'var(--negative)' : 'var(--text-light)' }}>
-                                {percentage.toFixed(1)}% used · {budgetRemaining(budget.remaining)}
+                                {budgetUsageLabel(percentage, budget.remaining)}
                               </span>
                             </div>
                           </div>
@@ -1382,7 +1391,7 @@ const Financial = () => {
                               style={{
                                 height: '100%',
                                 width: `${Math.max(0, Math.min(percentage, 100))}%`,
-                                background: isOverBudget ? '#b91c1c' : percentage > 80 ? '#b45309' : '#047857',
+                                background: isOverBudget ? 'var(--negative)' : percentage > 80 ? 'var(--caution)' : 'var(--positive)',
                                 transition: 'width 0.3s'
                               }}
                             />
@@ -1421,7 +1430,7 @@ const Financial = () => {
                                 style={{
                                   width: `${Math.min(progress, 100)}%`,
                                   height: '100%',
-                                  background: progress >= 100 ? '#047857' : 'var(--primary)',
+                                  background: progress >= 100 ? 'var(--positive)' : 'var(--link)',
                                   transition: 'width 0.3s'
                                 }}
                               />
@@ -1444,7 +1453,7 @@ const Financial = () => {
                   <div className="transactions-list">
                     {dashboardData.recent_transactions.slice(0, 10).map((transaction: Transaction) => (
                       <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
-                        summary={<TransactionSummary transaction={transaction} />}>{() => (
+                        summary={<TransactionSummary transaction={transaction} accountCurrency={findAccount(transaction.financial_account_id)?.currency} />}>{() => (
                       <div
                         className="transaction-card"
                         style={{
@@ -1876,7 +1885,7 @@ const Financial = () => {
               </p>
               {transactions.map((transaction) => (
                 <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
-                  summary={<TransactionSummary transaction={transaction} />}>{close => (
+                  summary={<TransactionSummary transaction={transaction} accountCurrency={findAccount(transaction.financial_account_id)?.currency} />}>{close => (
                 <div
                   className="transaction-card"
                   style={{
@@ -2079,7 +2088,7 @@ const Financial = () => {
                           ${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}
                         </p>
                         <span style={{ fontSize: '0.875rem', color: isOverBudget ? 'var(--negative)' : 'var(--text-light)' }}>
-                          {percentage.toFixed(1)}% used · {budgetRemaining(budget.remaining)}
+                          {budgetUsageLabel(percentage, budget.remaining)}
                         </span>
                       </div>
                     </div>
@@ -2088,7 +2097,7 @@ const Financial = () => {
                         style={{
                           height: '100%',
                           width: `${Math.max(0, Math.min(percentage, 100))}%`,
-                          background: isOverBudget ? '#b91c1c' : percentage > 80 ? '#b45309' : '#047857',
+                          background: isOverBudget ? 'var(--negative)' : percentage > 80 ? 'var(--caution)' : 'var(--positive)',
                           transition: 'width 0.3s'
                         }}
                       />
@@ -2241,7 +2250,7 @@ const Financial = () => {
                       <span
                         style={{
                           padding: '0.25rem 0.75rem',
-                          background: goal.status === 'completed' ? '#047857' : goal.status === 'paused' ? '#b45309' : 'var(--primary)',
+                          background: goal.status === 'completed' ? 'var(--success)' : goal.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
                           color: 'white',
                           borderRadius: '1rem',
                           fontSize: '0.875rem',
@@ -2261,7 +2270,7 @@ const Financial = () => {
                           style={{
                             width: `${Math.min(progress, 100)}%`,
                             height: '100%',
-                            background: isCompleted ? '#047857' : 'var(--primary)',
+                            background: isCompleted ? 'var(--positive)' : 'var(--link)',
                             transition: 'width 0.3s'
                           }}
                         />

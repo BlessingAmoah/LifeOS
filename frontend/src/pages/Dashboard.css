@@ -193,7 +193,7 @@
 
 .dashboard-reminder-stack {
   display: grid;
-  gap: 0.4rem;
+  gap: 8px;
   min-width: 0;
   margin-bottom: 0.75rem;
 }
@@ -245,7 +245,6 @@
 
 .dashboard-reminders > summary {
   width: auto;
-  min-height: 2rem;
   font-weight: 600;
 }
 
@@ -257,7 +256,7 @@
 .dashboard-quick-actions > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 8px;
 }
 
 .dashboard-quick-actions a {
@@ -284,7 +283,7 @@
 }
 
 .stewardship-dashboard :is(a, summary, button):focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--link);
   outline-offset: 3px;
 }
 
@@ -334,8 +333,6 @@
 
 .dashboard-reminders summary {
   width: fit-content;
-  min-height: 2rem;
-  padding-top: 0.25rem;
   color: var(--link);
   cursor: pointer;
 }
@@ -409,6 +406,14 @@
   .dashboard-quarter {
     grid-template-columns: 1fr;
   }
+
+  .dashboard-quarter,
+  .dashboard-quick-actions,
+  .recent-evidence {
+    padding-block: 8px;
+  }
+
+  .dashboard-quarter { row-gap: 8px; }
 }
 
 .dashboard-quick-actions,
@@ -426,6 +431,10 @@
 .dashboard-getting-started summary {
   cursor: pointer;
   font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .dashboard-getting-started { padding-block: 6px; }
 }
 
 .dashboard-getting-started p {

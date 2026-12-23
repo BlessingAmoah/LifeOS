@@ -18,6 +18,8 @@ try {
     })));
     let attempts = 0;
     let documentDeletes = 0;
+    let quarterUnavailable = true;
+    let auditRequests = 0;
     const posts = [];
     const file = { id: 'remote', file_name: 'Outside PDF', created_at: '2026-12-01', document_type: 'file' };
     await page.route('**/api/**', route => {
@@ -30,7 +32,9 @@ try {
           : route.fulfill({ status: 204 });
       }
       if (path === '/profiles' && req.method() === 'PUT' && !attempts++) return route.fulfill({ status: 503, json: {} });
+      if (path === '/stewardship/current-quarter' && quarterUnavailable) return route.fulfill({ status: 503, json: {} });
       if (path.startsWith('/stewardship/quarterly-audit/')) {
+        auditRequests++;
         if (req.method() === 'POST') {
           posts.push(req.postDataJSON());
           return route.fulfill({ json: { vision: 'Hope', start_items: ['Walk'] } });
@@ -69,6 +73,11 @@ try {
     await page.getByText('Profile updated.').waitFor();
 
     await open('quarterly-audit?pillar=identity');
+    await page.getByRole('alert').getByText('Could not load the current quarter.').waitFor();
+    await page.locator('.audit-header').getByText('Current quarter', { exact: true }).waitFor();
+    assert.equal(auditRequests, 0);
+    quarterUnavailable = false;
+    await button('Retry').click();
     await button('Reflect').waitFor();
     await fits(button('Save progress'));
     await page.getByLabel('Vision', { exact: true }).fill('Hope');
@@ -87,16 +96,46 @@ try {
     assert.equal(posts.length, 1);
     assert.equal(posts[0].vision, 'Hope');
     assert.deepEqual(posts[0].startItems, ['Walk']);
+    if (width < 768) {
+      const bar = page.locator('.audit-save');
+      const lastField = page.getByRole('textbox', { name: 'Next-quarter commitments' });
+      await lastField.evaluate(field => field.parentElement.scrollIntoView({ block: 'end' }));
+      const barBox = await bar.boundingBox();
+      const fieldBox = await lastField.boundingBox();
+      assert.ok(fieldBox.y >= 0 && fieldBox.y + fieldBox.height < barBox.y, 'Last field should scroll above the save bar');
+      assert.ok(await bar.evaluate(element => {
+        const editor = element.closest('.audit-editor');
+        const padding = parseFloat(getComputedStyle(editor).paddingBlockEnd);
+        const base = parseFloat(getComputedStyle(editor).paddingBlockStart);
+        return Math.abs(padding - base - element.getBoundingClientRect().height) < 1;
+      }), 'Bottom padding should account for the save bar including its feedback');
+    }
 
     await open('documents');
+    const root = button('All files');
+    assert.ok((await root.boundingBox()).height >= 44);
+    const search = page.getByLabel('Search documents', { exact: true });
+    const scope = page.getByLabel('Search scope');
+    const type = page.getByLabel('Document type');
+    for (const control of [search, scope, type]) {
+      await fits(control);
+      assert.equal((await control.boundingBox()).y, (await search.boundingBox()).y);
+    }
+    const folderActions = button('Actions for Records');
+    await folderActions.click();
+    const actions = page.getByRole('dialog', { name: 'Actions for Records' });
+    await actions.getByRole('button', { name: 'Delete folder' }).click();
+    await page.getByRole('alertdialog', { name: 'Delete folder "Records"?' }).getByRole('button', { name: 'Cancel' }).click();
+    await actions.getByRole('button', { name: 'Delete folder' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await folderActions.and(page.locator(':focus')).waitFor();
     await button('Records').click();
     await button('Local note').click();
     await page.getByText('Saved text').waitFor();
     await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
     await page.locator('.document-card:focus').waitFor();
-    const search = page.getByLabel('Search documents', { exact: true });
     await search.fill('Outside');
-    await page.getByLabel('Search scope').selectOption('all');
+    await scope.selectOption('all');
     const tile = button('Outside PDF');
     await tile.press('Enter');
     await page.getByRole('link', { name: /Open preview/ }).waitFor();
@@ -113,6 +152,14 @@ try {
     const viewer = page.getByRole('region', { name: 'Uploaded file' });
     const remove = viewer.getByRole('button', { name: 'Delete', exact: true });
     const confirmation = page.getByRole('alertdialog', { name: 'Delete "Outside PDF"?' });
+    const fileActions = button('Actions for Outside PDF');
+    await fileActions.click();
+    const filePanel = page.getByRole('dialog', { name: 'Actions for Outside PDF' });
+    await filePanel.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await filePanel.getByRole('button', { name: 'Delete', exact: true }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await fileActions.and(page.locator(':focus')).waitFor();
     await remove.click();
     await confirmation.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
     await fits(confirmation);

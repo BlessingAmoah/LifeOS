@@ -200,6 +200,7 @@ type PaystubProps = { onBack: () => void; onClose: () => void; reportingDate?: n
 
 export default function PaystubImport({ onBack, onClose, reportingDate, focusUpload }: PaystubProps) {
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState('');
   const client = useQueryClient();
   const focusFile = useCallback((element: HTMLInputElement | null) => element?.focus(), []);
   const currentYear = reportingDate?.slice(0, 4);
@@ -234,6 +235,15 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
     },
   });
   const busy = preview.isPending || save.isPending;
+  const selectFile = (files: FileList | null) => {
+    if (busy) return;
+    const source = files?.item(0);
+    const valid = files?.length === 1 && source && (source.type === 'application/pdf' || /\.pdf$/i.test(source.name));
+    setFile(valid ? source : null);
+    setFileError(files?.length && !valid ? 'Choose or drop one USD paystub PDF.' : '');
+    preview.reset();
+    save.reset();
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (file && !busy) preview.mutate(file);
@@ -244,14 +254,27 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       {onClose && <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close import</button>}
     </div>
     <form className="financial-form" onSubmit={submit}>
-      <div className="section-help">
-        <label htmlFor="paystub-pdf">USD paystub PDF</label>
+      <div className="section-help paystub-upload">
+        <label className="paystub-drop-zone" onDragOver={event => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+        }} onDrop={event => {
+          event.preventDefault();
+          selectFile(event.dataTransfer.files);
+        }}>
+          <strong>Choose paystub PDF</strong>
+          <span>USD only · or drop it here</span>
+          <input ref={focusUpload ? focusFile : undefined} type="file" accept=".pdf,application/pdf"
+            aria-label="USD paystub PDF" aria-describedby="paystub-upload-note paystub-file-name" aria-invalid={Boolean(fileError)}
+            disabled={busy} onChange={event => {
+              selectFile(event.currentTarget.files);
+              event.currentTarget.value = '';
+            }} />
+        </label>
         <ShortHelp term="what is saved from a paystub">The PDF is not saved. LifeOS stores current and year-to-date amounts and masked deposit endings. Saving can link unambiguous deposits already recorded in your matched accounts. Taxes are not deducted again.</ShortHelp>
       </div>
-      <input id="paystub-pdf" ref={focusUpload ? focusFile : undefined} type="file" accept=".pdf,application/pdf"
-        aria-describedby="paystub-upload-note" disabled={busy} required onChange={event => {
-        setFile(event.target.files?.[0] ?? null); preview.reset(); save.reset();
-      }} />
+      <span id="paystub-file-name" className="paystub-file-name" role="status">{file?.name}</span>
+      {fileError && <ErrorMessage message={fileError} />}
       <small id="paystub-upload-note" className="finance-muted">No transactions are created.</small>
       <button type="submit" className="btn-primary" disabled={busy || !file}>{preview.isPending ? 'Reading…' : 'Preview paystub'}</button>
     </form>
