@@ -6,6 +6,7 @@ import { financeErrorMessage, financeMoney } from '../utils/finance';
 import { daysFromReportingDate, reminderWindowDays } from '../utils/reportingPeriod';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
+import ShortHelp from './ShortHelp';
 
 export default function UpcomingPayments({ reportingDate, highlightedId }: { reportingDate: string; highlightedId?: string | null }) {
   const client = useQueryClient();
@@ -67,12 +68,17 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
               </div>
             </li>;
           })}</ul>;
+  if (reminders.isSuccess && top.length === 0 && updateReminder.isIdle) {
+    return <p className="finance-overview-empty" role="status">No upcoming payments to review.</p>;
+  }
   return <section className="finance-panel finance-panel-compact" aria-label="Upcoming payments">
-    <h2>Upcoming payments</h2>
-    <p className="finance-muted">Next {reminderWindowDays} days and past dates to verify.</p>
+    <div className="finance-overview-heading">
+      <h2>Upcoming payments</h2>
+      <ShortHelp term="upcoming payments">{`Next ${reminderWindowDays} days and past dates to verify.`}</ShortHelp>
+    </div>
     {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
       reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
-        top.length === 0 ? <p>No payment reminders to show.</p> : <>
+        top.length === 0 ? <p>No upcoming payments to review.</p> : <>
           {renderReminders(top)}
           {remaining.length > 0 && <details>
             <summary>Show more payments</summary>

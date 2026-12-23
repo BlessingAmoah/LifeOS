@@ -246,9 +246,9 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
   const validRange = range.start_date && range.end_date && range.start_date <= range.end_date;
   const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
-  return <section aria-label="Budget workspace">
+  return <section className="budget-workspace" aria-label="Budget workspace">
     <GroupedViews label="Budget workspace views" groups={groups} active={view} onChange={setView}
-      compact={{ label: 'Budget reports and tools', shortcuts: ['planner'], always: true }} />
+      compact={{ label: 'Budget reports and tools', shortcuts: ['planner'], always: true, hideActiveLabel: view === 'planner' }} />
     <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} /></div>
     {view === 'limits' && children}
     {view === 'start' && <section aria-label="Getting started with budgets">

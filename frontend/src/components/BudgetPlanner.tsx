@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { confirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { financeAverageCents, financeCents as cents, financeErrorMessage, financeMoneyFromCents as money, financialCurrencies } from '../utils/finance';
+import { financeAverageCents, financeCents as cents, financeDecimalFromCents, financeErrorMessage, financeMoneyFromCents as money, financialCurrencies } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import BudgetBalances from './BudgetBalances';
@@ -14,6 +14,7 @@ type EntryType = 'income' | 'expense';
 type EditablePeriod = 'weekly' | 'monthly';
 type BudgetPeriod = EditablePeriod | 'quarterly' | 'yearly';
 type AmountField = 'planned' | 'actual';
+type PlanLayout = 'compact' | 'wide';
 const periods = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
 export type BudgetSelection = { period: BudgetPeriod; date: string; currency: string };
 type BudgetLine = {
@@ -25,9 +26,13 @@ type BudgetLine = {
   actual: string | null;
   manual_actual?: string | null;
   records?: { id: string; date: string; currency: string; amount: string; description: string | null; source: string }[];
+  months?: (BudgetLine & { actual: string })[];
 };
 type PlanChange = Pick<BudgetLine, 'entry_type' | 'category' | 'planned'>;
+type PlanTarget = Pick<BudgetLine, 'period_start' | 'category_key'> & PlanChange;
 const amountPattern = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/;
+const isLongPeriod = (period: BudgetPeriod) => period === 'quarterly' || period === 'yearly';
+const usesManualActual = (line: BudgetLine) => line.manual_actual != null && !line.records?.length;
 
 function ManualActual({ line, selection, close }: { line: BudgetLine; selection: BudgetSelection; close: () => void }) {
   const client = useQueryClient();
@@ -62,17 +67,21 @@ function ManualActual({ line, selection, close }: { line: BudgetLine; selection:
   </form>;
 }
 
-function Actual({ line, selection }: { line: BudgetLine; selection: BudgetSelection }) {
+function ActualDetails({ line, selection, close }: { line: BudgetLine; selection: BudgetSelection; close: () => void }) {
   const { currency, period } = selection;
   const editable = period === 'weekly' || period === 'monthly';
   const manual = line.manual_actual != null;
   const recorded = !!line.records?.length;
   const value = line.actual === null ? 'No activity' : money(currency, cents(line.actual));
-  const title = `${line.category} · ${line.entry_type} actual · ${line.period_start} · ${currency}`;
-  return <DetailPanel title={title} triggerClassName="btn-secondary budget-actual" trigger={<>
-    <span className="budget-actual-context">{title}: </span>{value}
-    {manual && <small>{recorded ? 'Reconcile manual actual' : 'Manual actual'}</small>}
-  </>}>{close => <>
+  if (line.months) return <>
+    <p><strong>{value}</strong> · {periods[period]} starting {line.period_start}</p>
+    <p>Actuals add monthly activity, including manual actuals where no matching transactions exist. Weekly activity is not counted again.</p>
+    {line.months.length ? line.months.map(month => <details className="budget-row-records" key={month.period_start}>
+      <summary>{month.period_start.slice(0, 7)} · {money(currency, cents(month.actual))}</summary>
+      <ActualDetails line={month} selection={selection} close={close} />
+    </details>) : <p>No matching activity for this period. Add manual actuals in the corresponding month.</p>}
+  </>;
+  return <>
     <p><strong>{value}</strong> · {period === 'weekly' ? 'Week' : 'Month'} starting {line.period_start}</p>
     <p>Only recorded {line.entry_type} transactions matching this category, period and currency count.
       A saved paystub can link to a deposit but doesn’t create one.</p>
@@ -87,7 +96,30 @@ function Actual({ line, selection }: { line: BudgetLine; selection: BudgetSelect
         : ' Used instead of missing activity.'}</p>}
     {!editable && manual && <p>Open the corresponding month to manage this manual actual.</p>}
     {editable && (manual || line.actual === null) && <ManualActual line={line} selection={selection} close={close} />}
-  </>}</DetailPanel>;
+  </>;
+}
+
+function Actual({ line, selection }: { line: BudgetLine; selection: BudgetSelection }) {
+  const { currency } = selection;
+  const title = `${line.category} · ${line.entry_type} actual · ${line.period_start} · ${currency}`;
+  return <DetailPanel title={title} triggerClassName="btn-secondary budget-actual" trigger={<>
+    <span className="budget-actual-context">{title}: </span>{line.actual === null ? 'No activity' : money(currency, cents(line.actual))}
+    {line.manual_actual != null && <small>{line.records?.length ? 'Reconcile manual actual' : 'Manual actual'}</small>}
+    {line.months?.some(usesManualActual) && <small>Includes manual actuals</small>}
+  </>}>{close => <ActualDetails line={line} selection={selection} close={close} />}</DetailPanel>;
+}
+
+function PlanRowActions({ line, disabled, onRemove }: {
+  line: BudgetLine; disabled: boolean; onRemove: (button: HTMLButtonElement, close: () => void) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <DetailPanel title={`${line.category} · ${line.entry_type} actions`} triggerRef={trigger}
+    triggerClassName="btn-secondary budget-row-menu"
+    trigger={<><span className="budget-actual-context">Actions for {line.category} {line.entry_type}</span><span aria-hidden="true">⋯</span></>}>
+    {close => <button type="button" className="btn-secondary" disabled={disabled} onClick={() => {
+      if (trigger.current) onRemove(trigger.current, close);
+    }}>Remove plan</button>}
+  </DetailPanel>;
 }
 
 function useBudgetPlan(selection: BudgetSelection) {
@@ -101,12 +133,27 @@ function sumBudgetLines(lines: BudgetLine[], field: AmountField) {
   return lines.reduce((total, line) => total + cents(line[field] ?? '0'), 0n);
 }
 
+function periodPlan(selection: BudgetSelection, targets: PlanTarget[], monthly: BudgetLine[]) {
+  const key = (line: PlanTarget) => `${line.entry_type}:${line.category_key}`;
+  const grouped = new Map<string, BudgetLine>(targets.map(line => [key(line), { ...line, actual: null, months: [] }]));
+  for (const month of monthly) {
+    if (month.actual === null) continue;
+    const id = key(month);
+    const line = grouped.get(id) ?? { period_start: selection.date, entry_type: month.entry_type,
+      category: month.category, category_key: month.category_key, planned: null, actual: null, months: [] };
+    const months = line.months ?? [];
+    months.push({ ...month, actual: month.actual });
+    grouped.set(id, { ...line, months, actual: financeDecimalFromCents(cents(line.actual ?? '0') + cents(month.actual)) });
+  }
+  return [...grouped.values()];
+}
+
 const hasActivity = (lines: BudgetLine[]) => lines.some(line => line.actual !== null);
 const hasPlan = (lines: BudgetLine[]) => lines.some(line => line.planned !== null);
 const incomplete = (lines: BudgetLine[]) => lines.some(line => line.planned !== null && line.actual === null);
 
 function BudgetSummary({ data, selection }: { data: BudgetLine[]; selection: BudgetSelection }) {
-  const { currency, date, period } = selection;
+  const { currency } = selection;
   const income = data.filter(line => line.entry_type === 'income');
   const expenses = data.filter(line => line.entry_type === 'expense');
   const actualIncome = sumBudgetLines(income, 'actual');
@@ -115,26 +162,35 @@ function BudgetSummary({ data, selection }: { data: BudgetLine[]; selection: Bud
   const plannedSpending = sumBudgetLines(expenses, 'planned');
   const hasSpendingPlan = expenses.some(line => line.planned !== null);
   const hasIncomePlan = income.some(line => line.planned !== null);
-  const remaining = plannedSpending - actualSpending;
-  const scale = plannedSpending > actualSpending ? plannedSpending : actualSpending;
-  const share = (value: bigint) => scale > 0n && value > 0n ? Number(value * 10000n / scale) / 100 : 0;
   const metrics = [
     { label: 'Actual income', lines: income, actual: actualIncome, planned: hasIncomePlan ? plannedIncome : null },
+    { label: 'Actual spending', lines: expenses, actual: actualSpending, planned: hasSpendingPlan ? plannedSpending : null },
     { label: 'Actual cash left', lines: data, actual: actualIncome - actualSpending, planned: hasIncomePlan || hasSpendingPlan ? plannedIncome - plannedSpending : null },
   ];
-  return <>
-    {data.some(line => line.manual_actual != null && !line.records?.length) &&
-      <p>Totals include labeled manual actuals where transactions are missing.</p>}
-    <dl className="finance-metrics" aria-label="Budget period totals">
+  return <dl className="finance-metrics" aria-label="Budget period totals">
       {metrics.map(({ label, lines, actual, planned }) => <div key={label}>
         <dt>{label}</dt>
         <dd><strong>{hasActivity(lines) ? money(currency, actual) : 'No activity'}</strong>
           {hasActivity(lines) && incomplete(lines) && <small>Recorded so far</small>}
           <small>{planned === null ? 'Not planned' : `Planned ${money(currency, planned)}`}</small></dd>
       </div>)}
-    </dl>
-    <section className="budget-spending" aria-label="Spent versus planned">
-      <h4>Spent versus planned</h4>
+    </dl>;
+}
+
+function BudgetSpendingDetails({ data, selection }: { data: BudgetLine[]; selection: BudgetSelection }) {
+  const { currency, date, period } = selection;
+  const expenses = data.filter(line => line.entry_type === 'expense');
+  const actualSpending = sumBudgetLines(expenses, 'actual');
+  const plannedSpending = sumBudgetLines(expenses, 'planned');
+  const hasSpendingPlan = hasPlan(expenses);
+  const remaining = plannedSpending - actualSpending;
+  const scale = plannedSpending > actualSpending ? plannedSpending : actualSpending;
+  const share = (value: bigint) => scale > 0n && value > 0n ? Number(value * 10000n / scale) / 100 : 0;
+  return <details className="budget-planner-reconcile">
+      <summary>Spending breakdown and calculations</summary>
+      <section className="budget-spending" aria-label="Spent versus planned">
+      {data.some(line => usesManualActual(line) || line.months?.some(usesManualActual)) &&
+        <p>Totals include labeled manual actuals where transactions are missing.</p>}
       <div className="budget-spending-line">
         <span>Spent <strong>{hasActivity(expenses) ? money(currency, actualSpending) : 'No activity'}</strong></span>
         {hasSpendingPlan && hasActivity(expenses) && actualSpending >= 0n && <span className="budget-spending-track" aria-hidden="true"><span style={{ width: `${share(actualSpending)}%` }} /></span>}
@@ -150,7 +206,7 @@ function BudgetSummary({ data, selection }: { data: BudgetLine[]; selection: Bud
       <DetailPanel title="Budget breakdown" trigger="View breakdown">{() => <>
         <p><strong>{periods[period]} · {date} · {currency}</strong></p>
         <p>Actuals include recorded income and expense transactions in this period and currency. Transfers and other currencies are excluded.
-          {period === 'quarterly' || period === 'yearly' ? ' The plan sums saved monthly amounts, not weekly plans.' : ' The plan uses only amounts saved for this period.'}</p>
+          {' The plan uses only targets saved for this period.'}</p>
         <p>Manual actuals fill missing activity only. Remaining is planned expenses minus actual expenses. Cash left is income minus expenses, not the bank balance.
           Uncategorized or unplanned spending still counts toward total spending; blank plans are not shown as zero.</p>
         <p>Income difference is actual minus planned. Expense difference is planned minus actual.
@@ -163,11 +219,12 @@ function BudgetSummary({ data, selection }: { data: BudgetLine[]; selection: Bud
           </li>)}
         </ul> : <p>No saved plans or activity for this selection.</p>}
       </>}</DetailPanel>
-    </section>
-  </>;
+      </section>
+    </details>;
 }
 
 const budgetDiscardMessage = 'Discard unsaved budget amounts?';
+const planLineKey = (line: BudgetLine) => `${line.entry_type}:${line.category_key}`;
 
 function EditablePlan({ selection, data, onDirty, onBusy }: {
   selection: BudgetSelection; data: BudgetLine[]; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
@@ -179,11 +236,25 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
   const [newAmount, setNewAmount] = useState('');
   const [editor, setEditor] = useState<BudgetLine | 'new' | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [search, setSearch] = useState('');
+  const [cards, setCards] = useState(false);
+  const [editingLayout, setEditingLayout] = useState<PlanLayout>('wide');
+  const [inputError, setInputError] = useState('');
+  const layouts = useRef<Record<PlanLayout, HTMLDivElement | null>>({ wide: null, compact: null });
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 768px)');
+    const update = () => setEditingLayout(media.matches ? 'compact' : 'wide');
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const focusAfterSave = useRef<(() => void) | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const close = () => { setEditor(null); setCategory(''); setNewAmount(''); };
-  const open = (type: EntryType, line: BudgetLine | 'new', button?: HTMLButtonElement) => {
-    if (button) trigger.current = button;
+  const open = (type: EntryType, line: BudgetLine | 'new', button: HTMLButtonElement, layout?: PlanLayout) => {
+    trigger.current = button;
+    if (layout) setEditingLayout(layout);
+    setInputError('');
     save.reset();
     setSaved('');
     setEntryType(type);
@@ -201,7 +272,10 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
       close();
       setSaved(`${change.category}: ${change.planned === null ? 'plan cleared' : 'plan saved'}.`);
       requestAnimationFrame(() => {
-        if (trigger.current?.isConnected && !trigger.current.disabled) trigger.current.focus();
+        const focus = focusAfterSave.current;
+        focusAfterSave.current = null;
+        if (focus) focus();
+        else if (trigger.current?.isConnected && !trigger.current.disabled) trigger.current.focus();
         else notice.current?.focus();
       });
     },
@@ -210,14 +284,15 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
     const matching = new Map(data.filter(line => line.entry_type === type).map(line => [line.category_key, line]));
     if (showAll) for (const name of categories[type]) {
       const key = name.toLowerCase();
-      if (!matching.has(key)) matching.set(key, { period_start: date, entry_type: type, category_key: key, category: name, planned: null, actual: null });
+      if (!matching.has(key)) matching.set(key, { period_start: date, entry_type: type, category_key: key, category: name,
+        planned: null, actual: null, ...(isLongPeriod(period) && { months: [] }) });
     }
     return [...matching.values()].sort((a, b) => a.category.localeCompare(b.category));
   };
   const income = rows('income');
   const expenses = rows('expense');
   const dirty = editor === 'new' ? Boolean(category.trim() || newAmount) : !!editor && newAmount !== (editor.planned ?? '');
-  const discard = () => { close(); save.reset(); };
+  const discard = () => { focusAfterSave.current = null; close(); save.reset(); };
   useDraftNavigationWarning(dirty ? budgetDiscardMessage : null, discard);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   useEffect(() => { onBusy(save.isPending); return () => onBusy(false); }, [save.isPending, onBusy]);
@@ -232,87 +307,200 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
   };
   const plannedNet = sumBudgetLines(income, 'planned') - sumBudgetLines(expenses, 'planned');
   const actualNet = sumBudgetLines(income, 'actual') - sumBudgetLines(expenses, 'actual');
+  const sections = ([['Income', income, 1n], ['Expenses', expenses, -1n]] as const).map(([label, lines, direction]) => ({
+    label, lines, direction, planned: sumBudgetLines(lines, 'planned'), actual: sumBudgetLines(lines, 'actual'),
+  }));
+  const comparison = (lines: BudgetLine[], actual: bigint, planned: bigint) => <>
+    {hasActivity(lines) ? format(actual) : 'No activity'}
+    {hasPlan(lines) ? <span> of {format(planned)}</span> : <span> · Not planned</span>}
+  </>;
+  const removePlan = (line: BudgetLine, afterConfirmation?: () => void) => {
+    const unit = { weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' }[period];
+    if (window.confirm(`Remove the ${line.category} plan for this ${unit}? Transactions will not change.`)) {
+      save.reset();
+      focusAfterSave.current = null;
+      setSaved('');
+      afterConfirmation?.();
+      save.mutate({ category: line.category, entry_type: line.entry_type, planned: null });
+    }
+  };
   const name = category.trim();
   const existing = data.find(line => line.entry_type === entryType && line.category_key === name.toLowerCase());
   const duplicate = editor === 'new' && existing && existing.planned !== null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!name || duplicate || save.isPending || !amountPattern.test(newAmount)) return;
+    if (!name || duplicate || save.isPending) return;
+    if (!amountPattern.test(newAmount)) { setInputError('Enter an amount with up to two decimal places.'); return; }
     save.mutate({ entry_type: entryType, category: existing?.category ?? name, planned: newAmount });
   };
+  const amountCells = (layout: PlanLayout) => Array.from(
+    layouts.current[layout]?.querySelectorAll<HTMLElement>('[data-plan-cell]') ?? [],
+  );
+  const focusCell = (layout: PlanLayout, key: string, edit = false) => {
+    const visibleLayout = layouts.current[layout]?.getClientRects().length ? layout : layout === 'wide' ? 'compact' : 'wide';
+    const button = amountCells(visibleLayout).find(cell => cell.dataset.planCell === key)?.querySelector('button');
+    if (!button?.getClientRects().length || button.disabled) notice.current?.focus();
+    else { button.focus(); if (edit) button.click(); }
+  };
+  const leaveCell = (key: string) => {
+    discard();
+    requestAnimationFrame(() => focusCell(editingLayout, key));
+  };
+  const planAmount = (line: BudgetLine, layout: PlanLayout) => {
+    const key = planLineKey(line);
+    const label = `${line.category} planned ${line.entry_type}`;
+    const value = line.planned === null ? 'Set amount' : format(cents(line.planned));
+    const active = editor && editor !== 'new' && planLineKey(editor) === key && editingLayout === layout;
+    const error = inputError || (save.error ? financeErrorMessage(save.error) : '');
+    const errorId = `${layout}-plan-amount-error`;
+    const commit = (step = 0) => {
+      if (save.isPending) return;
+      const cells = amountCells(layout);
+      const next = step ? cells[cells.findIndex(cell => cell.dataset.planCell === key) + step]?.dataset.planCell : undefined;
+      const focus = () => focusCell(layout, next ?? key, !!next);
+      if (!dirty) { discard(); requestAnimationFrame(focus); return; }
+      if (!amountPattern.test(newAmount)) {
+        setInputError('Enter an amount with up to two decimal places. Use Remove plan to clear it.');
+        return;
+      }
+      focusAfterSave.current = focus;
+      save.mutate({ entry_type: line.entry_type, category: line.category, planned: newAmount });
+    };
+    return <div className="budget-amount-cell" data-plan-cell={key}>
+      {active ? <form noValidate onSubmit={event => { event.preventDefault(); commit(); }}>
+        <input autoFocus aria-label={label} aria-invalid={!!error}
+          aria-describedby={error ? `budget-edit-keys ${errorId}` : 'budget-edit-keys'}
+          inputMode="decimal" value={newAmount} readOnly={save.isPending}
+          onFocus={event => event.currentTarget.select()}
+          onChange={event => { setInputError(''); if (save.isError) save.reset(); setNewAmount(event.target.value); }}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && !save.isPending) { event.stopPropagation(); leaveCell(key); }
+            if ((event.key === 'Enter' && !event.nativeEvent.isComposing) || (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey)) {
+              event.preventDefault();
+              commit(event.key === 'Tab' && event.shiftKey ? -1 : 1);
+            }
+          }} />
+        <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : error ? 'Retry save' : 'Save'}</button>
+        <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => leaveCell(key)}>Cancel</button>
+        {error && <small id={errorId} role="alert">{error}</small>}
+      </form> : <button type="button" className="btn-secondary budget-amount"
+        disabled={!!editor || save.isPending} aria-label={`${label}: ${value}`}
+        onClick={event => open(line.entry_type, line, event.currentTarget, layout)}>{value}</button>}
+    </div>;
+  };
+  const visible = (lines: BudgetLine[]) => lines.filter(line => line.category.toLowerCase().includes(search.trim().toLowerCase()));
+  const rowActions = (line: BudgetLine) => line.planned !== null && <PlanRowActions line={line} disabled={!!editor || save.isPending}
+    onRemove={(button, close) => removePlan(line, () => { trigger.current = button; close(); })} />;
 
   return <>
+    <BudgetSummary data={data} selection={selection} />
     <div className="plan-actions" hidden={!!editor}>
       {(['income', 'expense'] as const).map(type => <button key={type} type="button" className="btn-primary"
         onClick={event => open(type, 'new', event.currentTarget)}>+ Plan {type}</button>)}
     </div>
-    {editor && <form className="plan-card" key={editor === 'new' ? 'new' : `line:${editor.category_key}`} onSubmit={submit}>
-      <strong>{editor === 'new' ? `Plan ${entryType}` : category} · {periods[period]} · {date} · {currency}</strong>
-      {editor === 'new' && <label>Category
+    {editor === 'new' && <form className="plan-card" onSubmit={submit}>
+      <strong>Plan {entryType} · {periods[period]} · {date} · {currency}</strong>
+      <label>Category
         <input autoFocus required pattern=".*\S.*" maxLength={100} list="plan-options" placeholder="Choose or type a category"
           disabled={save.isPending} value={category} onChange={event => setCategory(event.target.value)} />
         <datalist id="plan-options">{[...new Set([...categories[entryType], ...data.filter(line => line.entry_type === entryType)
           .map(line => line.category)])].map(item => <option key={item} value={item} />)}</datalist>
-      </label>}
-      {duplicate && existing ? <button type="button" className="btn-secondary" onClick={() => open(entryType, existing)}>
+      </label>
+      {duplicate && existing ? <button type="button" className="btn-secondary" onClick={() => {
+        setSearch('');
+        discard();
+        requestAnimationFrame(() => focusCell('compact', planLineKey(existing), true));
+      }}>
         Edit {existing.category} · {format(cents(existing.planned!))}
       </button> : <label>Planned amount ({currency})
-        <input autoFocus={editor !== 'new'} required inputMode="decimal" pattern={amountPattern.source.slice(1, -1)}
+        <input required inputMode="decimal" pattern={amountPattern.source.slice(1, -1)}
           aria-label={`${category} planned ${entryType}`} disabled={save.isPending} value={newAmount}
           onChange={event => setNewAmount(event.target.value)} />
       </label>}
       {name.toLowerCase() === 'rsu sale proceeds' && <small>Use spendable sale proceeds, not vesting.</small>}
-      {save.error && <p role="alert">{financeErrorMessage(save.error)}</p>}
+      {(inputError || save.error) && <p role="alert">{inputError || financeErrorMessage(save.error)}</p>}
       <div className="plan-actions">
         {!duplicate && <button className="btn-primary" type="submit" disabled={save.isPending || !dirty || !name}>
-          {save.isPending ? 'Saving…' : editor !== 'new' && editor.planned !== null ? 'Save changes' : 'Save plan'}</button>}
+          {save.isPending ? 'Saving…' : 'Save plan'}</button>}
         <button className="btn-secondary" type="button" disabled={save.isPending} onClick={() => {
           discard(); requestAnimationFrame(() => trigger.current?.focus());
         }}>Cancel</button>
-        {editor !== 'new' && editor.planned !== null && <button type="button" className="btn-secondary" disabled={save.isPending}
-          onClick={() => {
-            if (window.confirm(`Remove the ${category} plan for this ${period === 'weekly' ? 'week' : 'month'}? Transactions will not change.`))
-              save.mutate({ category, entry_type: entryType, planned: null });
-          }}>Remove plan</button>}
       </div>
     </form>}
     <p role="status" tabIndex={-1} ref={notice}>{saved}</p>
-    <BudgetSummary data={data} selection={selection} />
-    <button type="button" className="btn-secondary" aria-pressed={showAll} onClick={() => setShowAll(!showAll)}>
-      {showAll ? 'Hide unused categories' : 'Show all categories'}
-    </button>
-    <div className="budget-planner-scroll" tabIndex={0} role="region" aria-label={`${periods[period]} budget table`}>
+    {!editor && save.error && <p role="alert">{financeErrorMessage(save.error)}</p>}
+    <span id="budget-edit-keys" className="budget-actual-context">Enter or Tab saves and moves to the next amount. Escape cancels.</span>
+    <div className="budget-category-toolbar">
+      <input type="search" aria-label="Search budget categories" placeholder="Find a category" value={search}
+        disabled={!!editor || save.isPending} onChange={event => setSearch(event.target.value)} />
+      <button type="button" className="btn-secondary" aria-pressed={showAll} disabled={!!editor || save.isPending}
+        onClick={() => setShowAll(!showAll)}>{showAll ? 'Hide unused' : 'All categories'}</button>
+      <button type="button" className="btn-secondary budget-card-toggle" aria-pressed={cards}
+        disabled={!!editor || save.isPending} onClick={() => setCards(!cards)}>Cards</button>
+    </div>
+    {search.trim() && !visible(income).length && !visible(expenses).length && <p role="status">No matching categories.</p>}
+    <div className={`budget-plan-compact${cards ? ' budget-plan-cards' : ''}`} ref={node => { layouts.current.compact = node; }}>
+      {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => <section key={label} aria-label={`${label} plan`}>
+        <header className="budget-plan-totals">
+          <h4>{label}</h4>
+          <span>{comparison(lines, actual, planned)}</span>
+          {hasActivity(lines) && hasPlan(lines) && <small>{difference(lines, (actual - planned) * direction, direction < 0n)}</small>}
+        </header>
+        {visible(lines).length > 0 && <ul role="list">{visible(lines).map(line => {
+          const actual = cents(line.actual ?? '0');
+          const planned = cents(line.planned ?? '0');
+          const progress = line.actual !== null && planned > 0n && actual >= 0n
+            ? Number((actual > planned ? planned : actual) * 10000n / planned) / 100 : null;
+          return <li className="budget-plan-row" key={line.category_key}>
+            <div className="budget-plan-row-info">
+              <strong>{line.category}</strong>
+              <div className="budget-row-values">
+                <div>Planned {planAmount(line, 'compact')}</div>
+                <div>Actual <Actual line={line} selection={selection} /></div>
+              </div>
+              {line.actual !== null && line.planned !== null && <small>{difference([line], (actual - planned) * direction, direction < 0n)}</small>}
+              {line.category_key === 'rsu sale proceeds' && <small>Budget spendable sale proceeds, not vesting.</small>}
+              {progress !== null && <span className="budget-spending-track" aria-hidden="true">
+                <span style={{ width: `${progress}%` }} />
+              </span>}
+            </div>
+            {rowActions(line)}
+          </li>;
+        })}</ul>}
+      </section>)}
+      <footer className="budget-plan-totals">
+        <h4>Net cash flow</h4>
+        <span>{comparison(data, actualNet, plannedNet)}</span>
+        {hasActivity(data) && hasPlan(data) && <small>{difference(data, actualNet - plannedNet)}</small>}
+      </footer>
+    </div>
+    <div className="budget-planner-scroll budget-plan-wide" tabIndex={0} role="region" aria-label={`${periods[period]} budget table`}
+      ref={node => { layouts.current.wide = node; }}>
       <table className="budget-planner-editable" role="table">
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Category</th><th scope="col" role="columnheader">Planned</th><th scope="col" role="columnheader">Actual</th><th scope="col" role="columnheader">Difference</th></tr></thead>
-        {([['Income', income], ['Expenses', expenses]] as const).map(([label, lines]) => {
-          const planned = sumBudgetLines(lines, 'planned');
-          const actual = sumBudgetLines(lines, 'actual');
-          const direction = label === 'Income' ? 1n : -1n;
+        {sections.map(({ label, lines, direction, planned, actual }) => {
           return <tbody key={label} role="rowgroup">
             <tr className="budget-planner-subtotal" role="row"><th colSpan={4} scope="rowgroup" role="rowheader">{label}</th></tr>
-            {lines.map(line => <tr key={line.category_key} role="row">
+            {visible(lines).map(line => <tr key={line.category_key} role="row">
               <th scope="row" role="rowheader">{line.category}{line.category_key === 'rsu sale proceeds' &&
                 <small className="budget-planner-entry-note">Budget spendable sale proceeds, not vesting.</small>}</th>
-              <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Planned</span>
-                {line.planned === null ? 'Not planned' : format(cents(line.planned))}{' '}
-                <button type="button" className="btn-secondary" disabled={!!editor}
-                  aria-label={`${line.planned === null ? 'Set plan for' : 'Edit'} ${line.category} ${line.entry_type}`}
-                  onClick={event => open(line.entry_type, line, event.currentTarget)}>{line.planned === null ? 'Set plan' : 'Edit'}</button></td>
-              <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Actual</span><Actual line={line} selection={selection} /></td>
-              <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Difference</span>{difference([line], (cents(line.actual ?? '0') - cents(line.planned ?? '0')) * direction, direction < 0n)}</td>
+              <td role="cell"><div className="budget-wide-amount">{planAmount(line, 'wide')}{rowActions(line)}</div></td>
+              <td role="cell"><Actual line={line} selection={selection} /></td>
+              <td role="cell">{difference([line], (cents(line.actual ?? '0') - cents(line.planned ?? '0')) * direction, direction < 0n)}</td>
             </tr>)}
             <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Total {label.toLowerCase()}</th>
-              <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Planned</span>{hasPlan(lines) ? format(planned) : 'Not planned'}</td>
-              <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Actual</span>{hasActivity(lines) ? format(actual) : 'No activity'}</td>
-              <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Difference</span>{difference(lines, (actual - planned) * direction, direction < 0n)}</td></tr>
+              <td role="cell">{hasPlan(lines) ? format(planned) : 'Not planned'}</td>
+              <td role="cell">{hasActivity(lines) ? format(actual) : 'No activity'}</td>
+              <td role="cell">{difference(lines, (actual - planned) * direction, direction < 0n)}</td></tr>
           </tbody>;
         })}
         <tfoot role="rowgroup"><tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Net cash flow</th>
-          <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Planned</span>{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td>
-          <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Actual</span>{hasActivity(data) ? format(actualNet) : 'No activity'}</td>
-          <td role="cell"><span className="budget-mobile-label" aria-hidden="true">Difference</span>{difference(data, actualNet - plannedNet)}</td></tr></tfoot>
+          <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td>
+          <td role="cell">{hasActivity(data) ? format(actualNet) : 'No activity'}</td>
+          <td role="cell">{difference(data, actualNet - plannedNet)}</td></tr></tfoot>
       </table>
     </div>
+    <BudgetSpendingDetails data={data} selection={selection} />
   </>;
 }
 
@@ -407,15 +595,26 @@ function BudgetPlan({ selection, today, onDirty, onBusy }: {
 }) {
   const { data, isLoading, error, refetch } = useBudgetPlan(selection);
   const { period, date, currency } = selection;
+  const longPeriod = isLongPeriod(period);
+  const targets = useQuery({
+    queryKey: ['budget-planner', 'targets', selection],
+    queryFn: async ({ signal }) => (await api.get<PlanTarget[]>('/budgets/planner/targets', { params: selection, signal })).data,
+    enabled: longPeriod,
+  });
+  const plan = data && (longPeriod ? targets.data && periodPlan(selection, targets.data, data) : data);
   return <>
-    {data && (period === 'quarterly' || period === 'yearly') && <BudgetSummary data={data} selection={selection} />}
     {error && data && <ErrorMessage message="Could not refresh the budget. Last loaded amounts are still shown."
       onRetry={() => void refetch()} />}
-    {isLoading ? <LoadingSpinner message="Loading budget plan..." />
+    {longPeriod && targets.error && <ErrorMessage
+      message={targets.data ? 'Could not refresh the budget targets. Last loaded amounts are still shown.' : financeErrorMessage(targets.error)}
+      onRetry={() => void targets.refetch()} />}
+    {isLoading || (longPeriod && targets.isLoading) ? <LoadingSpinner message="Loading budget plan..." />
       : error && !data ? <ErrorMessage message={financeErrorMessage(error)} onRetry={() => void refetch()} />
-      : data && (period === 'weekly' || period === 'monthly'
-        ? <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} data={data} onDirty={onDirty} onBusy={onBusy} />
-        : <RollupPlan selection={selection} data={data} />)}
+      : plan && <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} data={plan} onDirty={onDirty} onBusy={onBusy} />}
+    {longPeriod && data && <details className="budget-planner-reconcile">
+      <summary>Monthly breakdown</summary>
+      <RollupPlan selection={selection} data={data} />
+    </details>}
     <details className="budget-planner-reconcile">
       <summary>Reconcile statement balances</summary>
       <BudgetBalances key={currency} selection={selection} today={today} />
@@ -444,6 +643,7 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
   };
   return <section className="budget-planner" aria-labelledby="budget-planner-title">
     <h3 id="budget-planner-title">Budget planner</h3>
+    <div className="budget-scope-toolbar">
     <div className="budget-planner-controls" role="group" aria-label="Budget period">
       {(Object.keys(periods) as BudgetPeriod[]).map(option => <button key={option} type="button" className="btn-secondary"
         disabled={busy} aria-pressed={option === period} onClick={() => changePlan(period, option, setPeriod)}>{periods[option]}</button>)}
@@ -456,29 +656,33 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
         onChange={event => changePlan(month, event.target.value, setMonth)} /></label>}
       {(period === 'quarterly' || period === 'yearly') && <label>
         <span id="budget-year-label">Budget year</span>
-        <select aria-labelledby="budget-year-label" value={year} onChange={event => setYear(event.target.value)}>
+        <select aria-labelledby="budget-year-label" value={year} disabled={busy}
+          onChange={event => changePlan(year, event.target.value, setYear)}>
           {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
       </label>}
-      {period === 'quarterly' && <label>Quarter <select value={quarter} onChange={event => setQuarter(event.target.value)}>
+      {period === 'quarterly' && <label>Quarter <select value={quarter} disabled={busy}
+        onChange={event => changePlan(quarter, event.target.value, setQuarter)}>
         {['1', '2', '3', '4'].map(q => <option key={q} value={q}>Q{q}</option>)}
       </select></label>}
       <label>Budget currency <select value={currency} disabled={busy} onChange={event => changePlan(currency, event.target.value, setCurrency)}>
         {financialCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
       </select></label>
     </div>
+    </div>
     {period === 'weekly' && date && <p>Week of {date} · Separate from monthly plans</p>}
-    {(period === 'quarterly' || period === 'yearly') && <label>Read-only · Edit a month
-      <select value="" onChange={event => {
-        if (event.target.value) { setMonth(event.target.value); setPeriod('monthly'); }
+    {isLongPeriod(period) && <>
+      <p>{periods[period]} targets are separate from weekly and monthly plans.</p>
+      <label>Open a month <select value="" disabled={busy} onChange={event => {
+        changePlan('', event.target.value, value => { setMonth(value); setPeriod('monthly'); });
       }}>
         <option value="">Choose month</option>
         {Array.from({ length: period === 'yearly' ? 12 : 3 }, (_, offset) => {
           const value = `${year}-${String(Number(date.slice(5, 7)) + offset).padStart(2, '0')}`;
           return <option key={value} value={value}>{value}</option>;
         })}
-      </select>
-    </label>}
+      </select></label>
+    </>}
     {/^(?!0000)\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)
       ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} />
       : <p role="status">Choose a valid budget date to view your plan.</p>}

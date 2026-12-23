@@ -13,7 +13,7 @@ export default function GroupedViews<View extends string>({ label, groups, activ
   onChange: (view: View) => void;
   disabled?: boolean;
   showAll?: boolean;
-  compact?: { label: string; shortcuts?: readonly View[]; always?: boolean };
+  compact?: { label: string; shortcuts?: readonly View[]; always?: boolean; hideActiveLabel?: boolean };
 }) {
   const selected = groups.find(group => group.items.some(item => item.id === active)) ?? groups[0];
   const lastView = useRef(new Map<string, View>());
@@ -41,7 +41,7 @@ export default function GroupedViews<View extends string>({ label, groups, activ
   return <nav className="grouped-views" aria-label={label}>
     {compact && <div className={`grouped-views-compact${compact.always ? ' is-always' : ''}`}>
       <div className="grouped-views-shortcuts">
-        <strong>{items.find(item => item.id === active)?.label}</strong>
+        {!compact.hideActiveLabel && <strong>{items.find(item => item.id === active)?.label}</strong>}
         {compact.shortcuts?.filter(id => id !== active).map(id => {
           const item = items.find(option => option.id === id);
           return item && renderItem(item);

@@ -7,6 +7,8 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
+import DetailPanel from '../components/DetailPanel';
+import ShortHelp from '../components/ShortHelp';
 import GroupedViews from '../components/GroupedViews';
 import FinancialReview from '../components/FinancialReview';
 import FinancialAccounts from '../components/FinancialAccounts';
@@ -20,7 +22,7 @@ import { InvestmentBrowser, InvestmentPriceCheck, InvestmentSummary, type Invest
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import PaystubImport from '../components/PaystubImport';
-import ReceiptDrafts, { type ExpenseDraft } from '../components/ReceiptDrafts';
+import ReceiptDrafts, { ReceiptReviewShortcut, type ExpenseDraft } from '../components/ReceiptDrafts';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -571,6 +573,10 @@ const Financial = () => {
   const overview: Overview | undefined = currencyOverview ?? dashboardData?.overview;
   const overviewMoney = (value: number) => financeMoney(currencyOverview?.currency ?? 'USD', value.toFixed(2));
   const effectiveMonth: string = dashboardData?.period.start_date.slice(0, 7) ?? financialHistoryDate.slice(0, 7);
+  const overviewScope = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${overviewMonth || effectiveMonth}-01T00:00:00Z`));
+  const overviewPeriod = overviewMonth ? 'Selected month' : historyYear !== null ? `${historyYear} activity`
+    : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses';
   const overviewDate = effectiveMonth === reportingMonth ? reportingDate : dashboardData?.period.end_date ?? reportingDate;
   const usdTransactions: Transaction[] = viewMode === 'transactions' ? transactions ?? [] :
     viewMode === 'dashboard' ? dashboardData?.recent_transactions ?? [] : [];
@@ -1201,9 +1207,6 @@ const Financial = () => {
         compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'] }}
         onChange={selectFinanceView} disabled={refundBusy} />
       <div className="grouped-view-actions">
-          {viewMode === 'dashboard' && (
-            <button type="button" className="btn-secondary" onClick={() => selectFinanceView('receipts')}>Review receipt drafts</button>
-          )}
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
@@ -1247,15 +1250,9 @@ const Financial = () => {
           )}
       </div>
 
-      {supportsUsd && (
+      {supportsUsd && viewMode !== 'dashboard' && (
         <p><label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label></p>
       )}
-      {showUsd && viewMode === 'dashboard' && dashboardData && <>
-        <UsdReport scope="month" reportingDate={overviewDate} range={{
-          start_date: dashboardData.period.start_date, end_date: dashboardData.period.end_date,
-        }} />
-        {historyYear === null && <UsdReport scope="budgets" reportingDate={overviewDate} />}
-      </>}
       {showUsd && viewMode === 'budgets' && <UsdReport scope="budgets" reportingDate={reportingDate} />}
       {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} range={yearRange} />}
       {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} range={yearRange} />}
@@ -1267,26 +1264,35 @@ const Financial = () => {
           : <p role="status">Exchange-rate provider is not configured. Only previously cached rates are available.</p>
       )}
 
-      {viewMode === 'dashboard' && <UpcomingPayments reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />}
       {/* Financial Dashboard View */}
       {viewMode === 'dashboard' && (
-        <>
-          <div className="finance-actions">
-            <label>Overview month <input type="month" min="1900-01" max="9998-12"
-              value={overviewMonth || effectiveMonth} onChange={event => {
-                if (!event.target.value || event.target.validity.valid) setOverviewMonth(event.target.value);
-              }} /></label>
-            <button type="button" className="btn-secondary" disabled={!overviewMonth && historyYear === null} onClick={() => {
-              setOverviewMonth('');
-              if (historyYear !== null) {
-                const next = new URLSearchParams(searchParams);
-                next.delete('year');
-                next.delete('previous');
-                setSearchParams(next);
-              }
-            }}>
-              Use current or latest active month
-            </button>
+        <div className="financial-dashboard">
+          <div className="finance-overview-heading">
+            <h2>Financial Overview</h2>
+            <DetailPanel title="Overview scope" trigger={<><span className="finance-overview-scope-label">Overview scope: </span>
+              {!overviewMonth && historyYear !== null ? historyYear : overviewScope} · {currencyOverview?.currency ?? 'USD'} <span aria-hidden="true">▾</span></>}>
+              {() => <div className="finance-overview-settings">
+                <label>Overview month <input type="month" min="1900-01" max="9998-12"
+                  value={overviewMonth || effectiveMonth} onChange={event => {
+                    if (!event.target.value || event.target.validity.valid) setOverviewMonth(event.target.value);
+                  }} /></label>
+                <button type="button" className="btn-secondary" disabled={!overviewMonth && historyYear === null} onClick={() => {
+                  setOverviewMonth('');
+                  if (historyYear !== null) {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('year');
+                    next.delete('previous');
+                    setSearchParams(next);
+                  }
+                }}>Use current or latest active month</button>
+                {!!currencyOverviews.length && <label>Overview currency <select value={currencyOverview?.currency}
+                  onChange={event => setOverviewCurrency(event.target.value)}>
+                  {currencyOverviews.map(row => <option key={row.currency}>{row.currency}</option>)}
+                </select></label>}
+                <label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label>
+              </div>}
+            </DetailPanel>
+            {dashboardData && <ShortHelp term="overview reporting period">{`Reporting period: ${overviewPeriod} (UTC), ${dashboardData.period.start_date} through ${dashboardData.period.end_date}. Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.`}</ShortHelp>}
           </div>
           {dashboardLoading ? (
             <LoadingSpinner message="Loading financial dashboard..." size="large" />
@@ -1296,87 +1302,52 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] })}
             />
           ) : dashboardData && overview ? (
-            <div className="financial-dashboard">
-              {/* Overview Section */}
-              <div className="dashboard-section">
-                <h2>💰 Financial Overview</h2>
-                <p>
-                  Reporting period: {overviewMonth ? 'Selected month' : historyYear !== null ? `${historyYear} activity` : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses'} (UTC), <time dateTime={dashboardData.period.start_date}>{dashboardData.period.start_date}</time>
-                  {' through '}<time dateTime={dashboardData.period.end_date}>{dashboardData.period.end_date}</time>.
-                </p>
-                <details><summary>Recorded transactions · Separate currencies</summary>
-                  Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.
-                </details>
-                {currencyOverviews.length > 0 && <label>Overview currency <select value={currencyOverview?.currency}
-                  onChange={event => setOverviewCurrency(event.target.value)}>
-                  {currencyOverviews.map(row => <option key={row.currency}>{row.currency}</option>)}
-                </select></label>}
+            <>
                 {overview.income_count + overview.expense_count === 0 && (
-                  <p role="status">No income or expense transactions recorded for this period. Zero totals reflect no recorded activity.</p>
+                  <p className="finance-overview-empty" role="status">No income or expense transactions recorded for this period.</p>
                 )}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                  <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: 'var(--positive)' }}>
-                      {overviewMoney(overview.income)}
-                    </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>{overview.income_count} transactions</p>
-                  </div>
-                  <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Expenses</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: 'var(--negative)' }}>
-                      {overviewMoney(overview.expenses)}
-                    </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>{overview.expense_count} transactions</p>
-                  </div>
-                  <div className="stat-tile" style={{ background: 'var(--positive-bg)', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Cash-flow Surplus</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: 'var(--positive)' }}>
-                      {overviewMoney(overview.savings)}
-                    </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income minus expenses, floored at zero; not a savings account balance.</p>
-                  </div>
-                  <div className="stat-tile" style={{ background: overview.net_cash_flow >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
-                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Net Cash Flow</h3>
-                    <p style={{ margin: 0, fontSize: '2rem', fontWeight: 'bold', color: overview.net_cash_flow >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                      {overview.net_cash_flow >= 0 ? '+' : ''}{overviewMoney(overview.net_cash_flow)}
-                    </p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Income minus expenses, including deficits.</p>
-                  </div>
+                <div className="finance-overview-metrics" aria-label="Overview metrics">
+                  {[
+                    { label: 'Income', value: overviewMoney(overview.income), tone: 'positive', count: overview.income_count },
+                    { label: 'Expenses', value: overviewMoney(overview.expenses), tone: 'negative', count: overview.expense_count },
+                    { label: 'Net Cash Flow', value: `${overview.net_cash_flow >= 0 ? '+' : ''}${overviewMoney(overview.net_cash_flow)}`,
+                      tone: overview.net_cash_flow >= 0 ? 'positive' : 'negative', help: 'Income minus expenses, including deficits.' },
+                    { label: 'Cash-flow Surplus', value: overviewMoney(overview.savings), tone: 'positive',
+                      help: 'Income minus expenses, floored at zero; not a savings account balance.' },
+                  ].map(metric => <div key={metric.label} className="stat-tile finance-overview-metric" data-tone={metric.tone}>
+                    <div className="finance-overview-metric-label">
+                      <h3>{metric.label}</h3>
+                      {metric.help && <ShortHelp term={metric.label}>{metric.help}</ShortHelp>}
+                    </div>
+                    <strong>{metric.value}</strong>
+                    {metric.count !== undefined && <small>{metric.count} {metric.count === 1 ? 'transaction' : 'transactions'}</small>}
+                  </div>)}
                 </div>
-              </div>
-
-              {/* Financial Health Indicators */}
-              {dashboardData.health_indicators && (
-                <div className="dashboard-section">
-                  <h2>📊 Financial Health</h2>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                    <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
-                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Cash-flow Surplus Rate</h3>
-                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
-                        {overview.income > 0 ? `${(100 * overview.savings / overview.income).toFixed(1)}%` : 'N/A'}
-                      </p>
-                    </div>
-                    <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
-                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Expense-to-Income</h3>
-                      <p title={overview.income > 0 ? undefined : 'No recorded income for this period'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
-                        {overview.income > 0 ? `${(100 * overview.expenses / overview.income).toFixed(1)}%` : 'N/A'}
-                      </p>
-                    </div>
-                    <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1rem', borderRadius: '8px' }}>
-                      <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>Budget Adherence</h3>
-                      <p title={dashboardData.budgets.length > 0 ? undefined : 'No active budgets'} style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--link)' }}>
-                        {dashboardData.budgets.length > 0 ? `${dashboardData.health_indicators.budget_adherence.toFixed(1)}%` : 'N/A'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
+                {dashboardData.health_indicators && <dl className="finance-overview-health" aria-label="Financial Health">
+                  <div><dt>Surplus rate</dt><dd title={overview.income > 0 ? undefined : 'No recorded income for this period'}>
+                    {overview.income > 0 ? `${(100 * overview.savings / overview.income).toFixed(1)}%` : 'N/A'}</dd></div>
+                  <div><dt>Expense-to-income</dt><dd title={overview.income > 0 ? undefined : 'No recorded income for this period'}>
+                    {overview.income > 0 ? `${(100 * overview.expenses / overview.income).toFixed(1)}%` : 'N/A'}</dd></div>
+                  <div><dt>Budget adherence</dt><dd title={dashboardData.budgets.length > 0 ? undefined : 'No active budgets'}>
+                    {dashboardData.budgets.length > 0 ? `${dashboardData.health_indicators.budget_adherence.toFixed(1)}%` : 'N/A'}</dd></div>
+                </dl>}
+            </>
+          ) : <EmptyState icon="💰" title="No financial data yet"
+            message="Start tracking your finances to see your dashboard."
+            actionLabel="Add Transaction" onAction={() => selectFinanceView('transactions')} />}
+          {showUsd && dashboardData && <>
+            <UsdReport scope="month" reportingDate={overviewDate} range={{
+              start_date: dashboardData.period.start_date, end_date: dashboardData.period.end_date,
+            }} />
+            {historyYear === null && <UsdReport scope="budgets" reportingDate={overviewDate} />}
+          </>}
+          <UpcomingPayments reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
+          <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
+          {dashboardData && overview && <>
               {/* Budget Overview */}
               {dashboardData.budgets && dashboardData.budgets.length > 0 && (
-                <div className="dashboard-section">
-                  <h2>📊 Budget Overview</h2>
+                <details className="dashboard-section finance-overview-details">
+                  <summary>Budget Overview ({dashboardData.budgets.length})</summary>
                   <div className="budgets-list">
                     {dashboardData.budgets.map((budget: BudgetSpending) => {
                       const percentage = budget.percentage_used || 0;
@@ -1413,13 +1384,13 @@ const Financial = () => {
                       );
                     })}
                   </div>
-                </div>
+                </details>
               )}
 
               {/* Savings Goals */}
               {dashboardData.savings_goals && dashboardData.savings_goals.length > 0 && (
-                <div className="dashboard-section">
-                  <h2>🎯 Savings Goals</h2>
+                <details className="dashboard-section finance-overview-details">
+                  <summary>Savings Goals ({dashboardData.savings_goals.length})</summary>
                   <div className="goals-list">
                     {dashboardData.savings_goals.map((goal: any) => {
                       const progress = goal.progress || 0;
@@ -1456,13 +1427,13 @@ const Financial = () => {
                       );
                     })}
                   </div>
-                </div>
+                </details>
               )}
 
               {/* Recent Transactions */}
               {dashboardData.recent_transactions && dashboardData.recent_transactions.length > 0 && (
                 <div className="dashboard-section">
-                  <h2>🧾 Recent Transactions</h2>
+                  <h2>Recent Transactions</h2>
                   <div className="transactions-list">
                     {dashboardData.recent_transactions.slice(0, 10).map((transaction: Transaction) => (
                       <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
@@ -1505,17 +1476,8 @@ const Financial = () => {
                   </div>
                 </div>
               )}
-            </div>
-          ) : (
-            <EmptyState
-              icon="💰"
-              title="No financial data yet"
-              message="Start tracking your finances to see your dashboard."
-              actionLabel="Add Transaction"
-              onAction={() => selectFinanceView('transactions')}
-            />
-          )}
-        </>
+          </>}
+        </div>
       )}
 
       {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}

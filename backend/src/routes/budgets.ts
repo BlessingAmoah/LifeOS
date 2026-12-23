@@ -258,6 +258,23 @@ router.get(['/planner', '/review'], authenticate, plannerPeriod(budgetPeriods), 
 });
 
 const accountId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+router.get('/planner/targets', authenticate, plannerPeriod(['quarterly', 'yearly']), async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  try {
+    const { rows } = await pool.query(`WITH bounds AS (${budgetPeriodBounds})
+      SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, entry_type, category, category_key, planned::text
+      FROM budget_plans CROSS JOIN bounds
+      WHERE user_id = $1 AND currency = $3 AND period = $4 AND period_start = start_date
+      ORDER BY entry_type, category_key`,
+    [req.userId, req.query.date, req.query.currency, req.query.period]);
+    return res.json(rows);
+  } catch (error) {
+    console.error('Get budget targets error:', error);
+    return res.status(500).json({ error: 'Could not load the budget targets.' });
+  }
+});
+
 router.get('/planner/balances', authenticate, [
   ...plannerPeriod(budgetPeriods),
   query('accounts').isString().bail().custom(value => value.split(',').every((id: string) => accountId.test(id)))
@@ -281,7 +298,7 @@ router.get('/planner/balances', authenticate, [
 });
 
 router.put('/planner', authenticate, [
-  ...plannerPeriod(['weekly', 'monthly']),
+  ...plannerPeriod(budgetPeriods),
   body('entry_type').isString().isIn(['income', 'expense']),
   body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('planned').custom(value => value === null || (isDecimalAmount(value) && !value.startsWith('-'))),
@@ -290,18 +307,19 @@ router.put('/planner', authenticate, [
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
   const { entry_type, category, planned } = req.body;
-  const key = [req.userId, req.query.date, req.query.currency, entry_type, category, req.query.period];
-  const start = "DATE_TRUNC(CASE $6 WHEN 'weekly' THEN 'week' ELSE 'month' END, $2::date::timestamp)::date";
+  const key = [req.userId, req.query.date, req.query.currency, req.query.period, entry_type, category];
   try {
     if (planned === null) {
       await pool.query(
-        `DELETE FROM budget_plans WHERE user_id = $1 AND period_start = ${start} AND currency = $3
-         AND entry_type = $4 AND category_key = LOWER(BTRIM($5)) AND period = $6`, key,
+        `WITH bounds AS (${budgetPeriodBounds})
+         DELETE FROM budget_plans USING bounds WHERE user_id = $1 AND period_start = start_date AND currency = $3
+         AND period = $4 AND entry_type = $5 AND category_key = LOWER(BTRIM($6))`, key,
       );
     } else {
       await pool.query(
-        `INSERT INTO budget_plans (user_id, period_start, currency, entry_type, category, period, planned)
-         VALUES ($1, ${start}, $3, $4, $5, $6, $7)
+        `WITH bounds AS (${budgetPeriodBounds})
+         INSERT INTO budget_plans (user_id, period_start, currency, period, entry_type, category, planned)
+         SELECT $1, start_date, $3, $4, $5, $6, $7 FROM bounds
          ON CONFLICT (user_id, period, currency, period_start, entry_type, category_key)
          DO UPDATE SET planned = EXCLUDED.planned`, [...key, planned],
       );

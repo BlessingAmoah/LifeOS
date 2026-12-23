@@ -15,9 +15,13 @@ export function financeCents(value: string) {
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0')) * (value.startsWith('-') ? -1n : 1n);
 }
 
-export function financeMoneyFromCents(currency: string, amount: bigint) {
+export function financeDecimalFromCents(amount: bigint) {
   const absolute = amount < 0n ? -amount : amount;
-  return financeMoney(currency, `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`);
+  return `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+}
+
+export function financeMoneyFromCents(currency: string, amount: bigint) {
+  return financeMoney(currency, financeDecimalFromCents(amount));
 }
 
 export function financeAverageCents(total: bigint, entries: number) {

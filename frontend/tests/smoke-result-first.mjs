@@ -84,18 +84,22 @@ try {
       };
 
       await open('finance?view=budgets');
+      await page.getByText('Spending breakdown and calculations', { exact: true }).click();
       const spending = page.getByRole('region', { name: 'Spent versus planned' });
       await spending.getByText('over budget', { exact: false }).waitFor();
       assert.match(await spending.innerText(), /Spent \$12\.25.*Planned \$10\.00.*\$2\.25 over budget/s);
       const budgetCurrency = page.getByLabel('Budget currency');
       await budgetCurrency.selectOption('GHS');
+      await page.getByText('Spending breakdown and calculations', { exact: true }).click();
       await spending.getByText('No budget set.').waitFor();
       await budgetCurrency.selectOption('EUR');
+      await page.getByText('Spending breakdown and calculations', { exact: true }).click();
       await spending.getByText('No activity', { exact: true }).waitFor();
       assert.doesNotMatch(await spending.innerText(), /remaining/);
       assert.doesNotMatch(await spending.innerText(), /No budget set/);
       await budgetCurrency.selectOption('USD');
-      await page.getByRole('button', { name: 'Edit Groceries expense' }).click();
+      await page.getByText('Spending breakdown and calculations', { exact: true }).click();
+      await page.getByRole('button', { name: /Groceries planned expense:/ }).click();
       const planned = page.getByRole('textbox', { name: 'Groceries planned expense' });
       await planned.fill('15.00');
       await checkPanel(page.getByRole('button', { name: 'View breakdown' }), 'Budget breakdown', async panel => {

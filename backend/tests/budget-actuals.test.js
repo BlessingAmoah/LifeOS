@@ -8,7 +8,7 @@ const { Client } = require('pg');
 const express = require('express');
 require('tsx/cjs');
 
-test('planner actuals use scoped records ahead of manual amounts, independently of review', async t => {
+test('planner actuals preserve record precedence and longer targets stay separate from monthly plans and review', async t => {
   // Disposable PostgreSQL cluster with only a private Unix socket; never use DATABASE_URL.
   const bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim();
   const dir = resolve(`.budget-${process.pid}`);
@@ -81,4 +81,35 @@ test('planner actuals use scoped records ahead of manual amounts, independently 
   assert.equal((await get('weekly'))[0].actual, '20.00');
   await put(null, 204, 'weekly');
   assert.deepEqual(await get('weekly'), []);
+
+  const setTarget = async (period, planned) => {
+    const response = await fetch(url('planner', period), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entry_type: 'expense', category: ' Food ', planned }),
+    });
+    assert.equal(response.status, 204, await response.text());
+  };
+  await setTarget('monthly', '30');
+  await setTarget('weekly', '5');
+  await db.query(readFileSync(resolve(__dirname, '../../database/migrations/077_add_quarterly_yearly_budget_plans.sql'), 'utf8'));
+  await setTarget('quarterly', '90');
+  await setTarget('yearly', '400');
+  const target = period => get(period, 'planner/targets');
+  assert.deepEqual(await target('quarterly'), [{
+    period_start: '2026-10-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '90.00',
+  }]);
+  assert.equal((await target('yearly'))[0].period_start, '2026-01-01');
+  assert.equal((await target('yearly'))[0].planned, '400.00');
+  assert.equal((await get('quarterly'))[0].planned, '30.00');
+  assert.equal((await get('yearly', 'review'))[0].planned, '30.00');
+  assert.equal((await get('weekly'))[0].planned, '5.00');
+  await setTarget('quarterly', '0');
+  assert.equal((await target('quarterly'))[0].planned, '0.00');
+  await setTarget('quarterly', null);
+  assert.deepEqual(await target('quarterly'), []);
+  assert.equal((await target('yearly'))[0].planned, '400.00');
+  assert.equal((await get())[0].planned, '30.00');
+  assert.equal((await (await fetch(url('planner/targets', 'yearly').replace('currency=USD', 'currency=GHS'))).json()).length, 0);
+  await assert.rejects(db.query(`UPDATE budget_plans SET period_start = '2026-02-01' WHERE period = 'yearly'`),
+    { code: '23514', constraint: 'budget_plans_start_check' });
 });

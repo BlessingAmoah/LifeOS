@@ -141,30 +141,38 @@ matches `GMAIL_REDIRECT_URI` exactly.
 
 ### Budget planner
 
-Open **Finance → Planning → Budgets** to plan income and expenses for a
-specific week or month and currency. Enter a planned amount and save its row.
-Enter `0` to plan zero, or clear a saved amount and save again to remove
-that plan. To add a custom category, use the same category name as the
-transactions it should match.
+Open **Finance → Planning → Budgets** and choose Weekly, Monthly, Quarterly,
+or Yearly and a currency. Use **Plan income** or **Plan expense** to set a
+category target. Enter `0` to plan zero, or use **Remove plan** to delete a
+target without changing any transactions. To add a custom category, use the
+same category name as the transactions it should match.
+
+Select a category's **Planned** amount to edit it in place. **Enter** or **Tab**
+saves and moves to the next amount; **Escape** cancels the unsaved edit.
+Select **Actual** to see records. On phones, use the compact rows or switch
+to **Cards** where there is room for two columns.
 
 **Tax Payments** is a built-in expense row and has a report under
 **Bills & obligations**. Categorize separately paid taxes as **Tax Payments**
 to match the planner row. If you record net salary, do not enter its payroll
 withholding again as a separate expense.
 
-Weeks run Monday through Sunday. Weekly plans are independent of monthly plans.
-Quarterly and yearly views show monthly columns and roll up monthly plans or
-actuals. Averages skip blanks, include recorded zeros, and show how many
-months contributed.
+Weeks run Monday through Sunday. Quarters and years follow the calendar.
+Targets for each period are independent: setting a yearly or quarterly
+target does not edit or distribute monthly plans. Open **Monthly breakdown**
+in a quarter or year to see monthly plans and actuals separately. Averages
+skip blanks, include recorded zeros, and show how many months contributed.
 
 Actuals use recorded income and expense transactions for the selected period
-and currency, including categorized refunds. Transfers are excluded. Income
+and currency, including categorized refunds. Monthly manual actuals fill gaps
+in a quarter or year only when the corresponding month has no matching
+transactions. Transfers are excluded. Income
 variance is actual minus planned; expense variance is planned minus actual.
 The planner shows actual and planned totals for income, spending, and cash left.
 Cash left is income minus expenses, not the ending balance in your accounts.
 Existing repeating budget limits remain under **Planning → Recurring limits**.
-Apply migrations 064 and 065 before releasing the workspace and its Finance
-export datasets.
+Apply the database migrations before releasing the workspace and its Finance
+export datasets. Migration 077 enables direct quarterly and yearly targets.
 
 Every planner period also shows statement-style balances for your selected
 checking, savings, and cash accounts in one currency. The beginning balance

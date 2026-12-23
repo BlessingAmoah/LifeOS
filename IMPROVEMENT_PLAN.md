@@ -76,24 +76,29 @@ an info icon.**
   legend behind ⓘ. Tapping a date opens a bottom sheet for that habit and
   date. The multi-habit grid remains available at widths of 900 px and up.
   Covered by the [accessible editing browser check](frontend/tests/smoke-accessible-editing.mjs).
-- [ ] **P0.4 Finance Overview is 2,800 px tall on a phone** with six
-  transactions. Before any data appear: Review receipt drafts button, Show USD
-  estimates, an empty Upcoming payments card, Overview month and “Use current
-  or latest active month”. Four full-width stat cards, then three Financial
-  Health cards, each with a paragraph. *Do:* a 2 × 2 tile grid (Income,
-  Expenses, Net cash flow, Savings) with value + ⓘ; health metrics as one row
-  of chips; scope chip “Dec 2026 · USD ▾” containing the month picker and USD
-  estimates option; show “3 receipts to review” only when receipts exist; an
-  empty Upcoming payments becomes one line. Target ≤ 1,400 px at 390 px.
-- [ ] **P0.5 Budget planner on phones.** *Fixed:* summary values no longer
-  wrap inside the number (“$3,200.0 / 0”). *Remaining:* “Budget planner”
-  appears twice; every category is a
-  three-line table plus separate Income, Expenses and Net cash flow total cards
-  (2,200 px for two categories). *Do:* tabular
-  numbers; one heading; one row per category —
-  **Salary · $3,200 of $6,400 · $3,200 below plan** with a thin progress bar
-  and a ⋯ menu (Edit plan, Remove plan, View records). Put section totals in
-  the section header; keep Net cash flow as a single footer row.
+- [x] **P0.4 Compact Finance Overview on phones.** A 2 × 2 grid shows Income,
+  Expenses, Net Cash Flow, and Cash-flow Surplus, with formulas and reporting
+  details behind ⓘ. Financial health fits in one row. The scope button contains
+  the month, currency, and USD estimate controls. Receipt review appears only
+  when drafts need attention; an empty payment list takes one line without
+  hiding warnings or errors. Budgets and savings goals expand on demand.
+  The [browser check](frontend/tests/smoke-card-contrast.mjs) measured 1,215 px
+  with six transactions at 390 px in both themes (target ≤ 1,400 px) and
+  verified no horizontal overflow at 320 px.
+- [x] **P0.5 Compact Budget Planner on phones.** Weekly and monthly plans
+  have one heading, a compact row per category, and a progress bar when
+  recorded activity can be compared with a positive plan. The ⋯ button opens
+  Edit plan, Remove plan, and View records, including manual actuals. Income
+  and expense totals sit in their section headers; Net cash flow is one
+  footer row. The desktop planner retains its table layout.
+  The [browser check](frontend/tests/smoke-card-contrast.mjs) measured 1,322 px
+  with two categories at 390 px in both themes and verified no horizontal
+  overflow at 320 px.
+- [x] **Set independent budget targets for all four periods.** Quarterly and
+  yearly targets are editable without altering weekly or monthly plans.
+  The monthly breakdown remains available separately with monthly plans and
+  actuals. Migration 077 was applied and verified in production before
+  releasing the updated planner.
 - [ ] **P0.6 Replace native browser pop-ups.** `confirm()`/`alert()` calls:
   original audit found calls in Career, Finance, Immigration, Projects,
   Documents, Habits, Vision, Profile, Health and Statement preview. They look different on
@@ -103,6 +108,24 @@ an info icon.**
   Prefer **Undo** for reversible actions, as Receipt archive already does.
   Habit Today now uses inline confirmation; **All habits** still uses a
   native confirmation.
+- [ ] **P0.7 Make Budget Planner spreadsheet-fast.**
+  - [x] **Edit in place.** Select the Planned amount or “Set amount” to edit
+    in the row. Enter and Tab save and advance; Escape discards the edit.
+    Errors and retry remain in the cell. Select Actual for transaction
+    details; ⋯ contains removal.
+  - [x] **Put the budget first.** Group period, date, and currency controls,
+    show compact totals, and search Income and Expenses categories. Phones
+    have editable rows by default, with optional two-column cards where
+    space allows. Calculations and reconciliation are below the editing grid.
+  - [ ] **Add bulk tools after inline editing.** Preview Copy Previous Period and
+    spreadsheet paste before saving. Later, offer a desktop Monthly Sheet
+    with months as columns. It edits monthly targets only; quarterly and
+    yearly targets remain independent. Distinguish a blank plan, a planned
+    zero, no activity, and a recorded zero.
+  - **Inline acceptance:** The [workspace browser check](frontend/tests/smoke-workspace-navigation.mjs)
+    found the first editable amount at y = 768 px at 390 × 844 with 12 sample
+    categories and verified five consecutive keyboard edits, in-cell
+    errors, and focus return.
 
 ### P1 — Compact, consistent cards
 

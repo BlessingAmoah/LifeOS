@@ -1885,6 +1885,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('072_add_manual_financial_reviews.sql');
   await migrate('073_add_budget_manual_actuals.sql');
   await migrate('074_add_statement_bank_ids.sql');
+  await migrate('077_add_quarterly_yearly_budget_plans.sql');
   const planner = (date, period = 'monthly', currency = 'USD') => `/budgets/planner?date=${date}&period=${period}&currency=${currency}`;
   const planPath = planner('2026-11-05');
   const salaryPlan = { category: 'Salary', entry_type: 'income', planned: '600.10' };
@@ -1923,7 +1924,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.ok(weekAfter.every(row => row.planned === null));
   for (const period of ['quarterly', 'yearly']) {
     const path = planner('2026-11-30', period);
-    assert.equal((await call(path, 'PUT', salaryPlan)).status, 400);
+    assert.equal((await call(path, 'PUT', salaryPlan)).status, 204);
     const rollup = await (await call(path)).json();
     assert.deepEqual(rollup.filter(row => row.planned !== null),
       novemberPlan.filter(row => row.category_key === 'salary' && row.entry_type === 'income'));
@@ -1953,6 +1954,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const allocations = await pg.query('SELECT goal_id, account_id, currency, amount FROM savings_goal_allocations WHERE user_id = $1 ORDER BY goal_id, account_id', [user]);
   assert.deepEqual(datasets.goal_allocations, allocations.rows);
   assert.deepEqual(datasets.budget_plans, [
+    { period: 'yearly', period_start: '2026-01-01', currency: 'USD', entry_type: 'income', category: 'Salary', planned: '600.10' },
+    { period: 'quarterly', period_start: '2026-10-01', currency: 'USD', entry_type: 'income', category: 'Salary', planned: '600.10' },
     { period: 'weekly', period_start: '2026-10-26', currency: 'USD', entry_type: 'income', category: 'Salary', planned: '777.00' },
     { period: 'monthly', period_start: '2026-11-01', currency: 'USD', entry_type: 'income', category: 'Salary', planned: '600.20' },
   ]);

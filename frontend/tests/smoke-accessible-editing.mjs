@@ -121,13 +121,13 @@ try {
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved task/);
 
     await open('finance?view=budgets');
-    const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: category }) });
+    const row = page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').filter({ hasText: category });
     const planned = page.getByRole('textbox', { name: /planned expense/ });
-    const save = page.getByRole('button', { name: 'Save changes', exact: true });
+    const save = row.getByRole('button', { name: 'Save', exact: true });
     await row.scrollIntoViewIfNeeded();
     await noOverflow();
-    await row.getByRole('cell').nth(1).getByRole('button', { name: /-\$1,234,567,890\.12/ }).waitFor();
-    await row.getByRole('button', { name: /Edit/ }).click();
+    await row.getByRole('button', { name: /-\$1,234,567,890\.12/ }).waitFor();
+    await row.getByRole('button', { name: /planned expense:/ }).click();
     await planned.fill('200');
     const saveBox = await save.boundingBox();
     assert.ok(saveBox.x >= 0 && saveBox.x + saveBox.width <= 321 && saveBox.height >= 44, JSON.stringify(saveBox));
@@ -154,14 +154,15 @@ try {
     assert.equal(await planned.inputValue(), '200');
     assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
     await confirm(() => page.getByLabel('Budget month').fill('2025-12'), true, /unsaved budget/);
-    await row.getByRole('button', { name: /Edit/ }).click();
+    await row.getByRole('button', { name: /planned expense:/ }).click();
     assert.equal(await planned.inputValue(), '100.00');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(writes.filter(([path]) => path === '/budgets/planner').length, 1);
     await yearly.click();
+    await page.getByText('Monthly breakdown', { exact: true }).click();
     const rollup = page.locator('.budget-rollup-details').getByText(category, { exact: true });
     await rollup.click();
-    const expanded = rollup.locator('xpath=ancestor::details');
+    const expanded = rollup.locator('xpath=ancestor::details[1]');
     await expanded.getByText('Dec', { exact: true }).waitFor();
     assert.match(await expanded.locator('dd').nth(11).textContent(), /-\$1,234,567,890\.12/);
     await noOverflow();

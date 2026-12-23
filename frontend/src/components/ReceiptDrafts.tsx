@@ -51,6 +51,26 @@ const isArchiveBatch = (value: unknown): value is ArchiveBatch => Boolean(value 
   && value.ids.every(id => typeof id === 'string') && 'archiveStamp' in value
   && typeof value.archiveStamp === 'string' && Number.isFinite(Date.parse(value.archiveStamp)));
 const useDraftsKey = () => ['finance-receipt-drafts', useAuthStore(state => state.user?.id)] as const;
+function useDrafts() {
+  const queryKey = useDraftsKey();
+  return useQuery({
+    queryKey,
+    queryFn: ({ signal }) => api.get<Draft[]>(path, { signal }).then(res => res.data),
+  });
+}
+
+export function ReceiptReviewShortcut({ onOpen }: { onOpen: () => void }) {
+  const drafts = useDrafts();
+  if (drafts.isError) return <ErrorMessage message={`Could not check receipt drafts. ${financeErrorMessage(drafts.error)}`}
+    onRetry={() => void drafts.refetch()} />;
+  const count = drafts.data?.filter(draft => {
+    const group = draftGroup(draft);
+    return group === 'high' || group === 'medium' || group === 'low';
+  }).length;
+  return count ? <button type="button" className="btn-secondary finance-overview-receipts" onClick={onOpen}>
+    {count} {count === 1 ? 'receipt' : 'receipts'} to review
+  </button> : null;
+}
 const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
 
 function DraftReview({ draft, onBack, onReviewExpense }: {
@@ -318,10 +338,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       setUndoStorageError(true);
     }
   };
-  const drafts = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => api.get<Draft[]>(path, { signal }).then(res => res.data),
-  });
+  const drafts = useDrafts();
   const create = useMutation({
     mutationFn: async () => { await api.post(path, { text }); },
     onSuccess: async () => { setText(''); await client.invalidateQueries({ queryKey: key }); },

@@ -40,7 +40,7 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   ]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(Planner, { initialDate: '2026-11-05' })))
-    .replace(/<!--.*?-->|<span class="budget-mobile-label" aria-hidden="true">[^<]*<\/span>| role="(?:cell|rowheader)"/g, '');
+    .replace(/<!--.*?-->| role="(?:cell|rowheader)"/g, '');
   assert.match(html, /Actual income<\/dt><dd><strong>\$80\.01<\/strong><small>Planned \$100\.00/);
   assert.match(html, /Spent <strong>\$24\.01<\/strong>.*Planned <strong>\$20\.00<\/strong>.*<strong>\$4\.01<\/strong> over budget/);
   assert.match(html, /Actual cash left<\/dt><dd><strong>\$56\.00<\/strong><small>Planned \$80\.00/);
@@ -49,7 +49,7 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   assert.match(html, /Net cash flow<\/th><td>\$80\.00<\/td><td>\$56\.00<\/td><td><span[^>]*>\$24\.00 below plan/);
   assert.match(html, /<th scope="row">Offering<\/th>.*?-\$1\.02.*?\$1\.02/);
   assert.doesNotMatch(html, /<th scope="row">Tax Payments<\/th>/);
-  assert.match(html, /Show all categories/);
+  assert.match(html, /All categories/);
 });
 
 test('Budget rollups skip blanks, count recorded zeros, and round signed averages to cents', async (t) => {
@@ -490,6 +490,8 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     QueryClientProvider, { client }, React.createElement(StaticRouter, { location }, React.createElement(Financial))
   )).replace(/<!--.*?-->/g, '');
   client.setQueryData(dashboardKey, dashboard);
+  client.setQueryData(['finance-receipt-drafts', undefined], []);
+  client.setQueryData(['payment-reminders'], []);
   const empty = render();
   const financeNav = html => html.match(/<nav[^>]*aria-label="Finance views">.*?<\/nav>/s)?.[0]
     ?.replace(/<div class="grouped-views-compact">.*?<\/details><\/div>/s, '') ?? '';
@@ -499,7 +501,9 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt Drafts', 'Income &amp; Spending', 'Budgets', 'Investments']) {
     assert.ok(overviewNav.includes(`>${destination}</button>`), `${destination} should be visible from Overview`);
   }
-  assert.match(empty, />Review receipt drafts<\/button>/);
+  assert.doesNotMatch(empty, /receipts? to review/);
+  assert.match(empty, /No upcoming payments to review/);
+  assert.doesNotMatch(empty, /aria-label="Upcoming payments"/);
   assert.match(empty, /Cash-flow Surplus/);
   assert.match(empty, /not a savings account balance/);
   assert.match(empty, /2024-02-01/);
@@ -554,6 +558,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   ]);
   const collapsed = render('/dashboard/finance?gmail=error');
   assert.match(collapsed, /Needs review \(100\)/);
+  assert.match(render(), />100 receipts to review<\/button>/);
   for (const label of ['High priority (97)', 'Medium priority (1)', 'Low priority (2)', 'Linked receipts (1)', 'Archived drafts (1)', 'Already added (1)']) {
     assert.ok(collapsed.includes(`aria-expanded="false" aria-controls="receipt-draft-group">${label}</button>`));
   }
@@ -594,6 +599,16 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(zero, /weekly • 2024-02-05 through 2024-02-11/);
   assert.match(zero, /\$60\.00 remaining/);
   assert.match(zero, /quarterly • 2024-01-01 through 2024-03-31/);
+
+  for (const queryKey of [['payment-reminders'], ['finance-receipt-drafts', undefined]]) {
+    await assert.rejects(client.fetchQuery({
+      queryKey, retry: false, queryFn: async () => { throw new Error('Temporarily unavailable'); },
+    }), /Temporarily unavailable/);
+  }
+  const unavailable = render();
+  assert.match(unavailable, /aria-label="Upcoming payments"[\s\S]*?role="alert"/);
+  assert.match(unavailable, /Could not check receipt drafts/);
+  assert.doesNotMatch(unavailable, /No upcoming payments to review|receipts? to review/);
 
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const originalAdapter = api.defaults.adapter;

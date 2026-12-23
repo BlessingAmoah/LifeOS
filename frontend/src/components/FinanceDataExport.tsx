@@ -57,7 +57,7 @@ export default function FinanceDataExport() {
         <li>
           <strong className="dashboard-card-title">Included</strong>
           <p>Accounts (including archived), balance history, and transactions.</p>
-          <p>Budgets, weekly and monthly plans, spending groups, and saved manual financial reviews.</p>
+          <p>Budgets, weekly, monthly, quarterly, and yearly plans, spending groups, and saved manual financial reviews.</p>
           <p>Savings goals and allocations, and investment holdings.</p>
         </li>
         <li>

@@ -9,6 +9,9 @@ const transactions = [
   tx('t1', '2026-12-20', 'Groceries', 'Weekly shop', '84.12', 'expense'),
   tx('t2', '2026-12-19', 'Salary', 'Payroll deposit', '3200.00', 'income'),
   tx('t3', '2026-12-18', 'Transfer', 'To savings', '200.00', 'transfer'),
+  tx('t4', '2026-12-17', 'Dining', 'Dinner', '40.00', 'expense'),
+  tx('t5', '2026-12-16', 'Utilities', 'Water bill', '70.00', 'expense'),
+  tx('t6', '2026-12-15', 'Travel', 'Train fare', '100.00', 'expense'),
 ];
 const goal = (id, name, current, status, emergency = false) => ({ id, name, currency: 'USD', target_amount: '5000.00',
   current_amount: current, target_date: '2027-06-30', description: 'Synthetic goal', status, is_emergency_fund: emergency,
@@ -42,7 +45,9 @@ const fixtures = {
     currency: 'USD' }],
   '/budgets/review/manual': null,
   '/budgets/planner': [{ period_start: '2026-12-01', entry_type: 'income', category_key: 'salary', category: 'Salary',
-    planned: '6400.00', actual: '3200.00', manual_actual: null, records: [] }],
+    planned: '6400.00', actual: '3200.00', manual_actual: null, records: [] },
+  { period_start: '2026-12-01', entry_type: 'expense', category_key: 'groceries', category: 'Groceries',
+    planned: '500.00', actual: '420.00', manual_actual: null, records: [] }],
   '/budgets/planner/balances': { start_date: '2026-12-01', opening_date: '2026-11-30', period_end: '2026-12-31', end_date: null,
     missing_opening: 0, missing_closing: 0, beginning_balance: '1000.00', money_in: '3200.00', money_out: '84.12',
     net_change: '3115.88', ending_balance: '4115.88', recorded_ending: null, difference: null },
@@ -184,7 +189,8 @@ try {
       for (const [name, period] of views) {
         if (period) {
           await page.getByRole('button', { name: period, exact: true }).click();
-          await page.getByRole('table').first().waitFor();
+          await page.getByText('Monthly breakdown', { exact: true }).click();
+          await page.locator('.budget-planner-rollup').waitFor();
         }
         const problems = await auditPage(page, appearance);
         for (const problem of problems) failures.push(`${appearance} /dashboard/${name}: ${problem}`);
@@ -194,6 +200,61 @@ try {
         await page.locator('.habit-calendar-day').first().waitFor();
         const problems = await auditPage(page, appearance);
         for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (phone): ${problem}`);
+        await page.setViewportSize({ width: 1280, height: 900 });
+      }
+      if (target === 'finance?view=dashboard') {
+        const metrics = page.locator('.finance-overview-metric');
+        const columns = async () => new Set(await metrics.evaluateAll(tiles =>
+          tiles.map(tile => tile.getBoundingClientRect().x))).size;
+        assert.equal(await columns(), 4);
+        for (const width of [390, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          assert.equal(await columns(), 2);
+          assert.equal(await page.locator('.financial-dashboard .transactions-list .finance-record-trigger').count(), 6);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            `Finance Overview clips at ${width}px`);
+          const height = Math.ceil((await page.locator('main').boundingBox()).height);
+          if (width === 390) {
+            assert.ok(height <= 1400, `${appearance} Finance Overview is ${height}px tall`);
+            console.log(`${appearance} Finance Overview at ${width}px: ${height}px with six transactions`);
+          }
+          for (const disclosure of ['Budget Overview (3)', 'Savings Goals (3)']) {
+            await page.getByText(disclosure, { exact: true }).click();
+          }
+          const problems = await auditPage(page, appearance);
+          for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (${width}px): ${problem}`);
+          for (const disclosure of ['Budget Overview (3)', 'Savings Goals (3)']) {
+            await page.getByText(disclosure, { exact: true }).click();
+          }
+        }
+        await page.setViewportSize({ width: 1280, height: 900 });
+      }
+      if (target === 'finance?view=budgets&budget=planner') {
+        await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+        await page.locator('.budget-planner-editable').waitFor();
+        for (const width of [390, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          const planner = page.getByRole('region', { name: 'Budget planner', exact: true });
+          const rows = planner.locator('.budget-plan-row');
+          await rows.first().waitFor();
+          assert.equal(await rows.count(), 2);
+          assert.equal(await page.getByText('Budget planner', { exact: true }).filter({ visible: true }).count(), 1);
+          await rows.first().getByRole('button', { name: 'Salary planned income: $6,400.00' }).waitFor();
+          assert.match(await rows.first().innerText(), /\$3,200\.00 below plan/);
+          assert.ok(await rows.first().locator('.budget-spending-track').isVisible());
+          const actions = await rows.first().getByRole('button', { name: 'Actions for Salary income' }).boundingBox();
+          assert.ok(actions && actions.width >= 44 && actions.height >= 44,
+            `Budget row actions need a 44px touch target at ${width}px: ${JSON.stringify(actions)}`);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            `Budget Planner clips at ${width}px`);
+          const height = Math.ceil((await page.locator('main').boundingBox()).height);
+          if (width === 390) {
+            assert.ok(height <= 1500, `${appearance} Budget Planner is ${height}px tall`);
+            console.log(`${appearance} Budget Planner at ${width}px: ${height}px with two categories`);
+          }
+          const problems = await auditPage(page, appearance);
+          for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (${width}px): ${problem}`);
+        }
         await page.setViewportSize({ width: 1280, height: 900 });
       }
     }
