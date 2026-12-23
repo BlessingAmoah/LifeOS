@@ -34,6 +34,7 @@ interface HabitForm {
 type HabitStatus = HabitLog['status'];
 const frequencyGroups = [
   { id: 'daily', label: 'Daily', period: 'today', defaultDate: 'Every day' },
+  { id: 'weekdays', label: 'Weekdays', period: 'today', defaultDate: 'Monday to Friday' },
   { id: 'weekly', label: 'Weekly', period: 'this week', defaultDate: 'Monday' },
   { id: 'monthly', label: 'Monthly', period: 'this month', defaultDate: 'The 1st of each month' },
   { id: 'quarterly', label: 'Quarterly', period: 'this quarter', defaultDate: 'January 1, April 1, July 1, and October 1' },
@@ -50,7 +51,7 @@ const habitGroup = (habit: HabitSchedule) => habit.recurring === false ? oneTime
   : frequencyGroups.find(group => group.id === habit.frequency) ?? frequencyGroups[0];
 const shortDate = (date: string) => format(parseISO(date), 'MMM d');
 const weekOptions = { weekStartsOn: 1 } as const;
-const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const weekdayIndex = (day: Date) => (day.getDay() + 6) % 7;
 
 const habitViews = [
@@ -199,7 +200,9 @@ const Habits = () => {
               triggerRef={addHabitTrigger}>
               {close => <div className="habit-schedule-options">
                 {habitGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
-                  onClick={() => { close(); openForm(null, addHabitTrigger.current, group.id); }}>{group.label}</button>)}
+                  onClick={() => { close(); openForm(null, addHabitTrigger.current, group.id); }}>
+                  {group.id === 'weekdays' ? 'Every weekday (Mon–Fri)' : group.label}
+                </button>)}
               </div>}
             </DetailPanel> : <button type="button" ref={addHabitTrigger}
               onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, viewMode === 'weekly' ? 'weekly' : 'daily')}
@@ -268,11 +271,9 @@ const Habits = () => {
           {recurring && <div className="form-group">
             <label htmlFor="habit-frequency">Frequency *</label>
             <select id="habit-frequency" {...register('frequency', { required: true })}>
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-              <option value="quarterly">Quarterly</option>
-              <option value="yearly">Yearly</option>
+              {frequencyGroups.map(group => <option key={group.id} value={group.id}>
+                {group.id === 'weekdays' ? 'Every weekday (Mon–Fri)' : group.label}
+              </option>)}
             </select>
           </div>}
           {weeklySchedule && <div className="form-group">
@@ -283,7 +284,7 @@ const Habits = () => {
                 const offset = (Number(event.target.value) - weekdayIndex(start) + 7) % 7;
                 setValue('scheduled_on', format(addDays(start, offset), 'yyyy-MM-dd'), { shouldDirty: true });
               }}>
-              {weekdays.map((day, index) => <option key={day} value={index}>{day}</option>)}
+              {daysOfWeek.map((day, index) => <option key={day} value={index}>{day}</option>)}
             </select>
           </div>}
           <div className="form-group">
@@ -292,6 +293,8 @@ const Habits = () => {
               required={!recurring} aria-describedby="habit-schedule-help" {...register('scheduled_on')} />
             <small id="habit-schedule-help">{weeklySchedule
               ? 'The start date is the first check-in and sets the day this habit repeats each week.'
+              : recurring && frequency === 'weekdays'
+                ? 'Repeats Monday to Friday on or after the optional start date.'
               : recurring
               ? `Default: ${frequencyGroups.find(group => group.id === frequency)?.defaultDate}. Set a date to start and anchor the repeat pattern. Shorter months use their last day.`
               : 'This habit appears only on the date you choose.'}</small>

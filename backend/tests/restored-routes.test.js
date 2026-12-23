@@ -138,6 +138,22 @@ test('habit scheduling validates calendar dates and preserves the exact date of 
   const logged = await send(`/${habitId}/logs`, 'POST', { completed_on: '2027-01-01' });
   assert.equal(logged.status, 201);
   assert.equal((await logged.json()).completed_on, '2027-01-01');
+
+  const weekdays = { name: 'Weekday check-in', frequency: 'weekdays', recurring: true, scheduled_on: '2027-01-04' };
+  assert.equal((await send('', 'POST', weekdays)).status, 201);
+  assert.deepEqual(calls.at(-1).params.slice(3), ['weekdays', undefined, true, '2027-01-04']);
+  assert.equal((await send(`/${habitId}`, 'PUT', weekdays)).status, 200);
+  assert.equal(calls.at(-1).params[2], 'weekdays');
+  Object.assign(schedule, weekdays);
+  const logCount = () => calls.filter(call => call.sql.includes('INSERT INTO habit_logs')).length;
+  const before = logCount();
+  for (const completed_on of ['2027-01-01', '2027-01-09', '2027-01-10']) {
+    assert.equal((await send(`/${habitId}/logs`, 'POST', { completed_on })).status, 400);
+  }
+  assert.equal(logCount(), before);
+  const weekdayLog = await send(`/${habitId}/logs`, 'POST', { completed_on: '2027-01-04' });
+  assert.equal(weekdayLog.status, 201);
+  assert.equal((await weekdayLog.json()).completed_on, '2027-01-04');
 });
 
 test('Career and Budget endpoints are registered and use the authenticated user', async (t) => {

@@ -1,6 +1,6 @@
-import { addDays, addMonths, format, getDaysInMonth, parseISO, setDate, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
+import { addDays, addMonths, format, getDaysInMonth, isWeekend, parseISO, setDate, startOfMonth, startOfQuarter, startOfWeek, startOfYear, subBusinessDays } from 'date-fns';
 
-export type HabitFrequency = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+export type HabitFrequency = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 export type HabitSchedule = { frequency: HabitFrequency | null; recurring?: boolean; scheduled_on?: string | null };
 export type HabitLog = { date: string; status: 'completed' | 'not_completed' | 'partial' | 'not_today' };
 
@@ -10,7 +10,8 @@ export function habitOccurrence(habit: HabitSchedule, day: Date) {
   const frequency = habit.frequency ?? 'daily';
   if (anchorKey && date < anchorKey) return null;
   if (habit.recurring === false && date !== anchorKey) return null;
-  if (habit.recurring === false || frequency === 'daily') {
+  if (habit.recurring === false || frequency === 'daily' || frequency === 'weekdays') {
+    if (habit.recurring !== false && frequency === 'weekdays' && isWeekend(day)) return null;
     return { dueOn: date, from: date, until: format(addDays(day, 1), 'yyyy-MM-dd') };
   }
 
@@ -62,15 +63,19 @@ export function habitStreak(habit: HabitSchedule, logs: HabitLog[], through: str
     const occurrence = habitOccurrence(habit, parseISO(log.date));
     return occurrence && occurrence.dueOn <= log.date ? [occurrence.from] : [];
   }));
-  let occurrence = habitOccurrence(habit, parseISO(through));
+  const weekdaysOnly = habit.recurring !== false && habit.frequency === 'weekdays';
+  const previousDate = (day: Date) => weekdaysOnly ? subBusinessDays(day, 1) : addDays(day, -1);
+  const end = parseISO(through);
+  const weekend = weekdaysOnly && isWeekend(end);
+  let occurrence = habitOccurrence(habit, weekend ? previousDate(end) : end);
   // An unfinished current period is still open for check-in.
-  if (occurrence && !completed.has(occurrence.from)) {
-    occurrence = habitOccurrence(habit, addDays(parseISO(occurrence.from), -1));
+  if (!weekend && occurrence && !completed.has(occurrence.from)) {
+    occurrence = habitOccurrence(habit, previousDate(parseISO(occurrence.from)));
   }
   let streak = 0;
   while (occurrence && completed.has(occurrence.from)) {
     streak++;
-    occurrence = habitOccurrence(habit, addDays(parseISO(occurrence.from), -1));
+    occurrence = habitOccurrence(habit, previousDate(parseISO(occurrence.from)));
   }
   return streak;
 }

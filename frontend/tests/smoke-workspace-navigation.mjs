@@ -154,7 +154,7 @@ try {
       if (path === '/habits' && request.method() === 'POST') {
         const draft = request.postDataJSON();
         habitWrites.push(['POST', draft]);
-        const created = { ...draft, id: 'new-weekly', calendarDataWithStatus: [] };
+        const created = { ...draft, id: `new-${draft.frequency}`, calendarDataWithStatus: [] };
         habitRows.push(created);
         return route.fulfill({ status: 201, json: created });
       }
@@ -1342,6 +1342,20 @@ try {
     await habitViews.getByRole('button', { name: 'Weekly', exact: true }).click();
     await weeklyHabits.getByText('No weekly habits are scheduled for the rest of this week.').waitFor();
     assert.equal(await weeklyHabits.getByRole('link').count(), 0);
+    await habitViews.getByRole('button', { name: 'Today', exact: true }).click();
+    await addHabit.click();
+    await schedulePicker.getByRole('button', { name: 'Every weekday (Mon–Fri)', exact: true }).click();
+    assert.equal(await newHabit.getByLabel('Frequency *').inputValue(), 'weekdays');
+    await newHabit.getByLabel('Habit name').fill('Weekday reading');
+    await newHabit.getByLabel('Start date (optional)').fill('2027-01-06');
+    await newHabit.getByRole('button', { name: 'Create Habit', exact: true }).click();
+    await section('Weekdays').getByRole('button', { name: 'Mark Weekday reading done', exact: true }).waitFor();
+    assert.equal(habitWrites.at(-1)[1].frequency, 'weekdays');
+    await visitHabitDay('2027-01-09', 'today');
+    await section('Daily').getByRole('button', { name: 'Mark Daily reading done' }).waitFor();
+    assert.equal(await section('Weekdays').count(), 0);
+    await visitHabitDay('2027-01-11', 'today');
+    await section('Weekdays').getByRole('button', { name: 'Mark Weekday reading done', exact: true }).waitFor();
     console.log('Workspaces verified: navigation, responsive Finance grids, habit sections and editing, and to-do deadlines.');
   } finally {
     await browser.close();

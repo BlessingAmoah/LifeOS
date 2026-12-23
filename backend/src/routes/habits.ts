@@ -4,6 +4,7 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = express.Router();
+const frequencies = ['daily', 'weekdays', 'weekly', 'monthly', 'quarterly', 'yearly'];
 const scheduleFields = [
   body('recurring').optional().custom(value => typeof value === 'boolean').withMessage('Recurring must be true or false.'),
   body('scheduled_on').optional({ values: 'null' }).isString().bail()
@@ -91,7 +92,7 @@ router.post(
   [
     body('name').notEmpty().isString(),
     body('category').optional().isString(),
-    body('frequency').isIn(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']),
+    body('frequency').isIn(frequencies),
     body('identity_link').optional().isString(),
     ...scheduleFields,
   ],
@@ -127,7 +128,7 @@ router.put(
   [
     body('name').optional().isString(),
     body('category').optional().isString(),
-    body('frequency').optional().isIn(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']),
+    body('frequency').optional().isIn(frequencies),
     body('identity_link').optional().isString(),
     ...scheduleFields,
   ],
@@ -204,7 +205,7 @@ router.post(
 
       // Verify habit belongs to user
       const habitCheck = await pool.query(
-        'SELECT recurring, scheduled_on::text AS scheduled_on FROM habits WHERE id = $1 AND user_id = $2',
+        'SELECT recurring, frequency, scheduled_on::text AS scheduled_on FROM habits WHERE id = $1 AND user_id = $2',
         [req.params.id, req.userId]
       );
 
@@ -224,6 +225,12 @@ router.post(
       const habit = habitCheck.rows[0];
       if (!habit.recurring && completedOn !== habit.scheduled_on) {
         return res.status(400).json({ error: 'Log this one-time habit on its scheduled date.' });
+      }
+      if (habit.recurring && habit.frequency === 'weekdays') {
+        const weekday = new Date(`${completedOn}T00:00:00Z`).getUTCDay();
+        if (weekday === 0 || weekday === 6 || (habit.scheduled_on && completedOn < habit.scheduled_on)) {
+          return res.status(400).json({ error: 'Log this habit Monday to Friday, on or after its start date.' });
+        }
       }
       const status = req.body.status || 'completed';
 

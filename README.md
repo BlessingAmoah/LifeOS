@@ -1329,7 +1329,7 @@ npm run migrate
 - `DELETE /api/journals/:id` - Delete journal entry
 
 ### Habits
-The **Today** view shows check-ins that are due, including weekly habits once their scheduled day arrives. In a recurring weekly habit, use **Repeat on** to pick the day of the week. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins stay in **Today** instead of appearing in both tabs. Use **All habits** or **Calendar** to review or correct a check-in.
+The **Today** view shows check-ins that are due, including weekly habits once their scheduled day arrives. Choose **Every weekday (Mon–Fri)** for a separate check-in each weekday; weekends are not scheduled and do not break a streak. In a recurring weekly habit, use **Repeat on** to pick one day of the week. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins stay in **Today** instead of appearing in both tabs. Use **All habits** or **Calendar** to review or correct a check-in.
 
 - `GET /api/habits` - List habits (with identity filter)
 - `GET /api/habits/:id` - Get habit with logs

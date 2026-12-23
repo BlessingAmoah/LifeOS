@@ -84,6 +84,11 @@ test('Habit dates follow calendar periods, custom anchors, and short-month bound
   assert.equal(occurrence('yearly', '2029-03-01', '2028-02-29').dueOn, '2029-02-28');
   assert.equal(occurrence('daily', '2027-02-27', '2027-02-28'), null);
   assert.equal(occurrence('daily', '2027-03-01', '2027-02-28', false), null);
+  assert.equal(occurrence('weekdays', '2027-01-08', '2027-01-09'), null);
+  assert.equal(occurrence('weekdays', '2027-01-09', '2027-01-09'), null);
+  assert.equal(occurrence('weekdays', '2027-01-10'), null);
+  assert.equal(occurrence('weekdays', '2027-01-11', '2027-01-09').dueOn, '2027-01-11');
+  assert.equal(occurrence('weekdays', '2027-01-09', '2027-01-09', false).dueOn, '2027-01-09');
   assert.deepEqual(habitOccurrenceLog([
     { date: '2027-01-10', status: 'completed' }, { date: '2027-01-11', status: 'completed' },
   ], occurrence('weekly', '2027-01-05')), { date: '2027-01-10', status: 'completed' });
@@ -105,6 +110,10 @@ test('Habit streaks count consecutive completed schedule periods, not individual
   assert.equal(habitStreak({ frequency: 'weekly' }, logs, '2026-12-22'), 2);
   assert.equal(habitStreak({ frequency: 'weekly' }, logs, '2026-12-28'), 1);
   assert.equal(habitStreak({ frequency: 'daily' }, logs, '2026-12-22'), 0);
+  const weekdayLogs = ['2027-01-08', '2027-01-09', '2027-01-11'].map(date => ({ date, status: 'completed' }));
+  assert.equal(habitStreak({ frequency: 'weekdays' }, weekdayLogs, '2027-01-10'), 1);
+  assert.equal(habitStreak({ frequency: 'weekdays' }, weekdayLogs, '2027-01-11'), 2);
+  assert.equal(habitStreak({ frequency: 'weekdays' }, weekdayLogs, '2027-01-13'), 0);
 });
 
 test('Health Today offers a new log or an edit based on the local calendar date', async (t) => {
