@@ -226,9 +226,10 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
   const render = () => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard))
   )).replace(/<!--.*?-->/g, '');
-  const total = { currency: 'USD', net: '33513.70', missing: 0, review: 0, stale: 0 };
+  const total = { currency: 'USD', net: '33513.70', missing: 0, review: 0, stale: 0, estimated: 1 };
   client.setQueryData(key, { currencies: [total, { ...total, currency: 'GHS', net: '0.00', missing: 1 }] });
   assert.match(render(), /Live net worth: \$33,513\.70 · GHS 0\.00 \(partial\)/);
+  assert.doesNotMatch(render(), /includes estimates/);
   client.setQueryData(key, { currencies: [{ ...total, net: null, missing: 1 }] });
   assert.match(render(), /Live net worth: USD awaiting values/);
   assert.doesNotMatch(render(), /\$723\.00|\$0\.00/);
@@ -255,6 +256,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   t.after(() => client.clear());
   client.setQueryData(['profile'], {});
   client.setQueryData(['current-quarter'], { quarter: 'Q4', year: 2026 });
+  for (const key of ['status-timeline', 'document-checklist', 'uploaded-documents']) client.setQueryData([key], []);
   const deadlineKey = ['deadlines-reminders', 'incomplete'];
   const paymentKey = ['payment-reminders'];
   client.setQueryData(deadlineKey, [
@@ -309,12 +311,12 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     const partial = key === deadlineKey ? renderDashboard() : renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.doesNotMatch(partial, /No payments or manual deadlines due/);
+    assert.doesNotMatch(partial, /No payments, deadlines, or expirations due/);
     client.setQueryData(key, previous);
   }
   client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
-  assert.match(renderReminders(), /No payments or manual deadlines due in the next 7 days/);
+  assert.match(renderReminders(), /No payments, deadlines, or expirations due in the next 7 days/);
 });
 
 test('Investment price check shows live progress and keeps the dated results after it finishes', async (t) => {

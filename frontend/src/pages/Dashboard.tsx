@@ -16,6 +16,7 @@ import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
+import { expirationRecordKey, getImmigrationExpirations, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
 
 type DashboardDeadline = {
@@ -136,6 +137,21 @@ const Dashboard = () => {
   });
   const payments = usePaymentReminders(!!profile);
   const appointments = useImmigrationAppointments(true);
+  const immigrationStatuses = useQuery({
+    queryKey: ['status-timeline'],
+    queryFn: ({ signal }) => api.get<TimelineDates[]>('/status-timeline', { signal }).then(res => res.data),
+    enabled: !!profile,
+  });
+  const immigrationChecklist = useQuery({
+    queryKey: ['document-checklist'],
+    queryFn: ({ signal }) => api.get<Parameters<typeof getImmigrationExpirations>[1]>('/document-checklist', { signal }).then(res => res.data),
+    enabled: !!profile,
+  });
+  const immigrationUploads = useQuery({
+    queryKey: ['uploaded-documents'],
+    queryFn: ({ signal }) => api.get<Parameters<typeof getImmigrationExpirations>[2]>('/uploaded-documents', { signal }).then(res => res.data),
+    enabled: !!profile,
+  });
 
   // Evidence of Grace (recent)
   const historyYear = useHistoryYear()?.year ?? null;
@@ -170,9 +186,9 @@ const Dashboard = () => {
   if (liveNetWorth.isError) {
     netWorthFocus = 'Live net worth: Unavailable';
   } else if (liveTotals?.length) {
-    const amounts = liveTotals.map(({ currency, net, missing, review, stale, estimated }) => {
+    const amounts = liveTotals.map(({ currency, net, missing, review, stale }) => {
       const amount = financeMoney(currency, net, `${currency} awaiting values`);
-      return `${amount}${net !== null && (missing || review) ? ' (partial)' : net !== null && stale ? ' (outdated)' : ''}${estimated ? ' (includes estimates)' : ''}`;
+      return `${amount}${net !== null && (missing || review) ? ' (partial)' : net !== null && stale ? ' (outdated)' : ''}`;
     });
     netWorthFocus = `Live net worth: ${amounts.join(' · ')}`;
   } else if (liveTotals && !manualPending) {
@@ -190,19 +206,34 @@ const Dashboard = () => {
     : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(financialDashboard.health_indicators.savings_rate)}% USD savings rate`;
 
   const incompleteDeadlines = (deadlines.data ?? []).filter(deadline => !deadline.completed);
-  const priorityDeadline = [...incompleteDeadlines].sort((a, b) =>
-    a.deadline_calendar_date.localeCompare(b.deadline_calendar_date) || a.title.localeCompare(b.title))[0];
-  const daysUntilDeadline = priorityDeadline
-    ? daysBetweenCalendarDates(priorityDeadline.deadline_calendar_date, today) : null;
+  const expirationQueries = [immigrationStatuses, immigrationChecklist, immigrationUploads];
+  const expirationFailures = expirationQueries.filter(query => query.isError);
+  const expirationLoading = expirationQueries.some(query => query.isPending);
+  const expirations = getImmigrationExpirations(immigrationStatuses.data ?? [],
+    immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today).map(expiration => ({
+    id: expiration.id, title: expiration.title, date: expiration.date, isExpiration: true,
+    path: `/dashboard/immigration?${new URLSearchParams({ view: expiration.source, [expirationRecordKey[expiration.source]]: expiration.recordId })}`,
+  }));
+  const immigrationReminders = [
+    ...incompleteDeadlines.map(deadline => ({
+      id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
+      path: immigrationDeadlinePath(deadline.id), isExpiration: false,
+    })),
+    ...expirations,
+  ].sort((a, b) => a.date.localeCompare(b.date) || Number(a.isExpiration) - Number(b.isExpiration) || a.title.localeCompare(b.title));
+  const priorityDeadline = immigrationReminders[0];
+  const daysUntilDeadline = priorityDeadline ? daysBetweenCalendarDates(priorityDeadline.date, today) : null;
+  const nextExpiration = expirations.find(expiration => expiration.id !== priorityDeadline?.id);
+  const deadlineInsight = daysUntilDeadline === null ? 'Check Immigration for appointments and expirations'
+    : priorityDeadline?.isExpiration ? `Expires ${format(parseISO(priorityDeadline.date), 'MMM d, yyyy')}`
+    : daysUntilDeadline < 0 ? 'Manual deadline overdue'
+    : daysUntilDeadline === 0 ? 'Manual deadline due today' : `Manual deadline in ${daysUntilDeadline} days`;
   const reminders = [
     ...(payments.data ?? []).map(payment => ({
       id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date,
       path: `${financePath}?reminder=${encodeURIComponent(payment.id)}`,
     })),
-    ...incompleteDeadlines.map(deadline => ({
-      id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
-      path: immigrationDeadlinePath(deadline.id),
-    })),
+    ...immigrationReminders,
   ].map(reminder => ({ ...reminder, days: daysBetweenCalendarDates(reminder.date, today) }))
     .sort((a, b) => a.days - b.days || a.title.localeCompare(b.title));
   const overdue = reminders.filter(({ days }) => days < 0);
@@ -269,14 +300,14 @@ const Dashboard = () => {
       id: 'immigration',
       name: 'Immigration',
       icon: '🛂',
-      path: priorityDeadline ? immigrationDeadlinePath(priorityDeadline.id) : '/dashboard/immigration',
+      path: priorityDeadline?.path ?? '/dashboard/immigration',
       currentFocus: priorityDeadline?.title ?? (deadlines.isError ? 'Manual deadlines unavailable' :
-        deadlines.isPending ? 'Loading manual deadlines…' : 'No open manual deadlines'),
-      status: deadlines.isError ? 'unavailable' : deadlines.isPending ? 'loading'
+        expirationFailures.length ? 'Some expirations unavailable' :
+        deadlines.isPending || expirationLoading ? 'Checking deadlines and expirations…' : 'No open manual deadlines'),
+      status: deadlines.isError || expirationFailures.length ? 'unavailable' : deadlines.isPending || expirationLoading ? 'loading'
         : daysUntilDeadline !== null && daysUntilDeadline <= 30 ? 'warning' : 'active',
-      insight: daysUntilDeadline === null ? 'Check Immigration for appointments and status expirations'
-        : daysUntilDeadline < 0 ? 'Manual deadline overdue'
-        : daysUntilDeadline === 0 ? 'Manual deadline due today' : `Manual deadline in ${daysUntilDeadline} days`,
+      insight: nextExpiration && !priorityDeadline?.isExpiration
+        ? `${deadlineInsight} · ${nextExpiration.title} ${format(parseISO(nextExpiration.date), 'MMM d')}` : deadlineInsight,
     },
     {
       id: 'health',
@@ -325,6 +356,11 @@ const Dashboard = () => {
               {deadlines.isFetching ? 'Retrying deadlines…' : 'Retry deadlines'}
             </button>
           </p>}
+          {expirationFailures.length > 0 && <p className="dashboard-reminder-notice">Some immigration expirations could not be checked.{' '}
+            <button type="button" onClick={() => expirationFailures.forEach(query => { void query.refetch(); })}>
+              Retry expirations
+            </button>
+          </p>}
           {overdue.length > 0 && <section aria-labelledby="dashboard-overdue-title">
             <details className="dashboard-reminders" open>
               <summary id="dashboard-overdue-title">Needs attention <span>{overdue.length}</span></summary>
@@ -350,8 +386,9 @@ const Dashboard = () => {
           <details className="dashboard-reminders" open={payments.isError || undefined}>
             <summary id="dashboard-reminders-title">Due soon</summary>
             {upcoming.length > 0 ? renderReminderList(upcoming)
-              : deadlines.isSuccess && payments.isSuccess && <p>No payments or manual deadlines due in the next {reminderWindowDays} days.</p>}
-            {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
+              : deadlines.isSuccess && payments.isSuccess && expirationQueries.every(query => query.isSuccess) &&
+                <p>No payments, deadlines, or expirations due in the next {reminderWindowDays} days.</p>}
+            {(deadlines.isPending || payments.isPending || expirationLoading) && <p role="status">Checking reminders…</p>}
             {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
               <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
             </p>}

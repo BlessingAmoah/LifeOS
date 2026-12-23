@@ -19,8 +19,15 @@ try {
     const overdue = { id: 'overdue', title: 'Send paperwork', deadline_calendar_date: '2026-12-20', completed: false };
     const upcoming = { id: 'future', title: 'Renew paperwork', deadline_calendar_date: '2026-12-24', completed: false };
     let deadlines = [];
+    let deleteAttempts = 0;
+    let uploadedDocuments = [];
     await page.route('**/api/**', async route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
+      if (path === '/deadlines-reminders/overdue' && route.request().method() === 'DELETE') {
+        if (++deleteAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Could not remove this deadline.' } });
+        deadlines = deadlines.filter(deadline => deadline.id !== overdue.id);
+        return route.fulfill({ status: 204 });
+      }
       if (failures.has(path)) {
         await route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
         return;
@@ -31,6 +38,7 @@ try {
         '/document-checklist': [{ id: 'doc', document_name: 'Synthetic checklist record', status: 'submitted' }],
         '/case-notes': [],
         '/deadlines-reminders': deadlines,
+        '/uploaded-documents': uploadedDocuments,
         '/status-timeline': [{ id: 'status', case_type: 'Example', current_status: 'Active',
           start_date: '2026-01-01', end_date: '2026-12-24' }],
       };
@@ -74,17 +82,43 @@ try {
       assert.match(await pillar.getAttribute('href'), /deadline=overdue$/);
     }
     await pillar.click();
-    await page.locator('[data-highlighted="true"]').getByRole('heading', { name: overdue.title }).waitFor();
+    const selected = page.locator('[data-highlighted="true"]');
+    await selected.getByRole('heading', { name: overdue.title }).waitFor();
+    const remove = selected.getByRole('button', { name: 'Delete', exact: true });
+    const confirmation = page.getByRole('alertdialog', { name: 'Delete deadline "Send paperwork"?' });
+    await remove.click();
+    await confirmation.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await remove.and(page.locator(':focus')).waitFor();
+    assert.equal(deleteAttempts, 0);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await remove.click();
+      await confirmation.getByRole('button', { name: 'Delete deadline' }).click();
+      if (attempt === 1) await page.getByRole('alert').getByText('Could not remove this deadline.').waitFor();
+      else await page.getByRole('status').getByText('Deadline deleted.').waitFor();
+      assert.equal(deleteAttempts, attempt);
+    }
+    await selected.waitFor({ state: 'detached' });
+    assert.equal(await page.getByText('Could not remove this deadline.').count(), 0);
 
     deadlines = [{ ...overdue, completed: true }];
     failures.add('/deadlines-reminders');
     await page.goto(`${origin}/dashboard`);
-    await pillar.getByText('Manual deadlines unavailable').waitFor();
+    await pillar.getByText('Example status expires', { exact: true }).waitFor();
+    await page.getByText('Manual deadlines could not be refreshed.', { exact: false }).waitFor();
     failures.clear();
     await page.getByRole('button', { name: 'Retry deadlines' }).click();
-    await pillar.getByText('No open manual deadlines').waitFor();
+    await page.getByText('Manual deadlines could not be refreshed.', { exact: false }).waitFor({ state: 'hidden' });
+    await pillar.getByText('Example status expires', { exact: true }).waitFor();
     assert.equal(await pillar.getByText('All clear').count(), 0);
-    console.log('Immigration reminder smoke passed: partial failure, retry, stale records, expiration, overdue priority and record link.');
+    uploadedDocuments = [{ id: 'card', file_name: 'Residence card', uploaded_date: '2024-01-03', expiry_date: '2026-12-22T00:00:00.000Z' }];
+    await page.reload();
+    await pillar.getByText('Residence card expires', { exact: true }).waitFor();
+    assert.match(await pillar.getAttribute('href'), /view=uploads&upload=card$/);
+    await pillar.click();
+    await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
+    await page.getByText('Expires: Dec 22, 2026', { exact: true }).waitFor();
+    console.log('Immigration reminder smoke passed: partial failure, retry, stale records, expiration, overdue priority, record link, and safe deadline deletion.');
   } finally {
     await browser.close();
   }

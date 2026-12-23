@@ -1,6 +1,6 @@
 import { daysFromReportingDate } from './reportingPeriod';
 
-type TimelineDates = {
+export type TimelineDates = {
   id: string;
   case_type: string;
   current_status: string;
@@ -10,6 +10,35 @@ type TimelineDates = {
 
 export const statusExpirationWindow = 60;
 export const statusDate = (date: string) => date.slice(0, 10);
+
+type ExpiringDocument = { id: string; expiry_date: string | null };
+export type ImmigrationExpiration = {
+  id: string;
+  date: string;
+  title: string;
+  source: 'status' | 'documents' | 'uploads';
+  recordId: string;
+};
+
+export function getImmigrationExpirations(timeline: readonly TimelineDates[], checklist: readonly (ExpiringDocument & {
+  document_name: string; status: string;
+})[], uploads: readonly (ExpiringDocument & { file_name: string })[], today: string): ImmigrationExpiration[] {
+  const documentExpiration = (document: ExpiringDocument, title: string, source: 'documents' | 'uploads') => {
+    if (!document.expiry_date) return [];
+    const date = statusDate(document.expiry_date);
+    const days = daysFromReportingDate(date, today);
+    return days >= 0 && days <= statusExpirationWindow
+      ? [{ id: `${source}-expiration-${document.id}`, date, title: `${title} expires`, source, recordId: document.id }] : [];
+  };
+  return [
+    ...getImmigrationStatus(timeline, today).expirations.map(({ id, date, title, status }) =>
+      ({ id, date, title, source: 'status' as const, recordId: status.id })),
+    ...checklist.flatMap(document => document.status === 'missing' ? [] : documentExpiration(document, document.document_name, 'documents')),
+    ...uploads.flatMap(document => documentExpiration(document, document.file_name, 'uploads')),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+
+export const expirationRecordKey = { status: 'status', documents: 'checklistItem', uploads: 'upload' } as const;
 
 export function getImmigrationStatus<T extends TimelineDates>(timeline: readonly T[], today: string) {
   const active = timeline.filter(status => status.current_status.trim().toLowerCase() === 'active' &&

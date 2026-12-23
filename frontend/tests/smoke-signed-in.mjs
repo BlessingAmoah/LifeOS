@@ -66,8 +66,9 @@ try {
   const pastPlan = `/dashboard/tasks?view=daily&date=${yesterday}`;
   const currentPlan = '/dashboard/tasks?view=daily';
   const removeTask = async () => {
-    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: `Delete ${title}`, exact: true }).click();
+    await page.getByRole('alertdialog', { name: `Delete "${title}"?` })
+      .getByRole('button', { name: 'Delete task', exact: true }).click();
     await page.getByText('Task deleted.', { exact: true }).waitFor();
     await task.waitFor({ state: 'detached' });
   };

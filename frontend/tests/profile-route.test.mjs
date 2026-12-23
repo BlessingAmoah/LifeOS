@@ -45,8 +45,9 @@ test('Immigration separates pending cases and shows active expirations through d
   const { default: Immigration } = await server.ssrLoadModule('/src/pages/Immigration.tsx');
   const client = new QueryClient();
   t.after(() => client.clear());
-  const now = Date.now();
-  const date = offset => new Date(now + offset * 86_400_000).toISOString().slice(0, 10);
+  const { addDays, format } = await import('date-fns');
+  const now = new Date();
+  const date = offset => format(addDays(now, offset), 'yyyy-MM-dd');
   const entry = (title, state, start, end) => ({
     id: title, case_type: title, current_status: state, start_date: date(start), end_date: end === null ? null : date(end),
   });
@@ -60,6 +61,14 @@ test('Immigration separates pending cases and shows active expirations through d
     entry('Work Permit', ' active ', -3, 0),
   ]);
   client.setQueryData(['deadlines-reminders'], []);
+  client.setQueryData(['document-checklist'], [
+    { id: 'renewal-card', document_name: 'Renewal card', expiry_date: `${date(7)}T00:00:00.000Z`, status: 'submitted' },
+    { id: 'missing-card', document_name: 'Missing card', expiry_date: date(7), status: 'missing' },
+  ]);
+  client.setQueryData(['uploaded-documents'], [
+    { id: 'residence', file_name: 'Residence card', expiry_date: date(60) },
+    { id: 'passport', file_name: 'Far future passport', expiry_date: date(61) },
+  ]);
   client.setQueryData(['immigration-appointments'], [
     { id: 'one', title: 'Upcoming interview', appointment_date: date(0), status: 'scheduled' },
     { id: 'two', title: 'Past biometrics', appointment_date: date(-1), status: 'scheduled' },
@@ -74,7 +83,9 @@ test('Immigration separates pending cases and shows active expirations through d
   assert.doesNotMatch(overview, /Future Status|Expired Permit/);
   const deadlines = render('deadlines');
   assert.match(deadlines, /Upcoming deadlines.*Work Permit status expires.*Today<\/time>.*Due in Sixty status expires/);
-  assert.doesNotMatch(deadlines, /Over Sixty|Ongoing Permit|Pending Renewal|Future Status|Expired Permit/);
+  assert.match(deadlines, /Renewal card expires.*view=documents&amp;checklistItem=renewal-card/);
+  assert.match(deadlines, /Residence card expires.*view=uploads&amp;upload=residence/);
+  assert.doesNotMatch(deadlines, /Over Sixty|Ongoing Permit|Pending Renewal|Future Status|Expired Permit|Missing card|Far future passport/);
   const appointments = render('appointments');
   assert.match(appointments, /Upcoming appointments.*Upcoming interview.*Past, completed or cancelled.*Past biometrics/);
 });

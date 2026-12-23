@@ -2,15 +2,17 @@ import { useState, useMemo, useRef, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
+import { isAxiosError } from 'axios';
 import GroupedViews from '../components/GroupedViews';
 import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import ErrorMessage from '../components/ErrorMessage';
+import ConfirmButton from '../components/ConfirmButton';
 import ImmigrationAppointments, { isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import DetailPanel from '../components/DetailPanel';
-import { getImmigrationStatus, statusDate, statusExpirationWindow } from '../utils/immigrationStatus';
+import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
@@ -141,6 +143,8 @@ const immigrationViews = [
   { id: 'uploads', label: 'Uploaded Files' }, { id: 'notes', label: 'Case Notes' },
   { id: 'milestones', label: 'Milestones' },
 ] as const;
+type ImmigrationView = typeof immigrationViews[number]['id'];
+type MutationNotice = { error: boolean; message: string };
 const deadlineDate = (deadline: Deadline) => deadline.deadline_calendar_date ?? deadline.deadline_date.slice(0, 10);
 const calendarLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const deadlineLabel = (deadline: Deadline) => calendarLabel(deadlineDate(deadline));
@@ -153,14 +157,25 @@ const Immigration = () => {
   const viewMode = immigrationViews.find(view => view.id === searchParams.get('view'))?.id ?? 'deadlines';
   const showNextUp = viewMode === 'dashboard';
   const appointments = useImmigrationAppointments(showNextUp);
-  const viewSearch = (view: typeof immigrationViews[number]['id'], record?: { key: string; id: string }) => {
+  const viewSearch = (view: ImmigrationView, record?: { key: string; id: string }) => {
     const next = new URLSearchParams(searchParams);
     next.set('view', view);
-    for (const key of ['deadline', 'appointment', 'status']) next.delete(key);
+    for (const key of ['deadline', 'appointment', ...Object.values(expirationRecordKey)]) next.delete(key);
     if (record) next.set(record.key, record.id);
     return `?${next.toString()}`;
   };
-  const setViewMode = (view: typeof immigrationViews[number]['id']) => setSearchParams(viewSearch(view));
+  const setViewMode = (view: ImmigrationView) => setSearchParams(viewSearch(view));
+  const [notices, setNotices] = useState<Partial<Record<ImmigrationView, MutationNotice>>>({});
+  const setNotice = (view: ImmigrationView, notice?: MutationNotice) => {
+    setNotices(previous => ({ ...previous, [view]: notice }));
+  };
+  const mutationFeedback = (view: ImmigrationView, fallback: string) => ({
+    onMutate: () => { setNotice(view); },
+    onError: (error: unknown) => {
+      const message = isAxiosError<{ error?: unknown }>(error) ? error.response?.data?.error : null;
+      setNotice(view, { error: true, message: typeof message === 'string' && message.trim() ? message : fallback });
+    },
+  });
   const [showStatusForm, setShowStatusForm] = useState(false);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
@@ -187,7 +202,7 @@ const Immigration = () => {
   const checklistQuery = useQuery<DocumentChecklist[]>({
     queryKey: ['document-checklist'],
     queryFn: () => api.get('/document-checklist').then(res => res.data),
-    enabled: viewMode === 'documents' || viewMode === 'dashboard',
+    enabled: viewMode === 'documents' || viewMode === 'dashboard' || viewMode === 'deadlines',
   });
   const { data: documents, isPending: documentsLoading } = checklistQuery;
 
@@ -207,7 +222,7 @@ const Immigration = () => {
   const uploadsQuery = useQuery<UploadedDocument[]>({
     queryKey: ['uploaded-documents'],
     queryFn: () => api.get('/uploaded-documents').then(res => res.data),
-    enabled: viewMode === 'uploads' || viewMode === 'dashboard',
+    enabled: viewMode === 'uploads' || viewMode === 'dashboard' || viewMode === 'deadlines',
   });
   const { data: uploadedDocs, isPending: uploadsLoading } = uploadsQuery;
 
@@ -294,7 +309,7 @@ const Immigration = () => {
       resetStatus();
       setShowStatusForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create status timeline entry'),
+    ...mutationFeedback('status', 'Failed to create status timeline entry'),
   });
 
   const updateStatusMutation = useMutation({
@@ -306,16 +321,16 @@ const Immigration = () => {
       setIsEditing(false);
       setSelectedStatus(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update status timeline entry'),
+    ...mutationFeedback('status', 'Failed to update status timeline entry'),
   });
 
   const deleteStatusMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/status-timeline/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
-      alert('Status timeline entry deleted successfully!');
+      setNotice('status', { error: false, message: 'Status timeline entry deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete status timeline entry'),
+    ...mutationFeedback('status', 'Failed to delete status timeline entry'),
   });
 
   const createDocumentMutation = useMutation({
@@ -325,7 +340,7 @@ const Immigration = () => {
       resetDocument();
       setShowDocumentForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create document checklist item'),
+    ...mutationFeedback('documents', 'Failed to create document checklist item'),
   });
 
   const updateDocumentMutation = useMutation({
@@ -337,16 +352,16 @@ const Immigration = () => {
       setIsEditing(false);
       setSelectedDocument(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update document checklist item'),
+    ...mutationFeedback('documents', 'Failed to update document checklist item'),
   });
 
   const deleteDocumentMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/document-checklist/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['document-checklist'] });
-      alert('Document checklist item deleted successfully!');
+      setNotice('documents', { error: false, message: 'Document checklist item deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete document checklist item'),
+    ...mutationFeedback('documents', 'Failed to delete document checklist item'),
   });
 
   const createDeadlineMutation = useMutation({
@@ -356,7 +371,7 @@ const Immigration = () => {
       resetDeadline();
       setShowDeadlineForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create deadline'),
+    ...mutationFeedback('deadlines', 'Failed to create deadline'),
   });
 
   const updateDeadlineMutation = useMutation({
@@ -368,16 +383,16 @@ const Immigration = () => {
       setIsEditing(false);
       setSelectedDeadline(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update deadline'),
+    ...mutationFeedback('deadlines', 'Failed to update deadline'),
   });
 
   const deleteDeadlineMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/deadlines-reminders/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['deadlines-reminders'] });
-      alert('Deadline deleted successfully!');
+      setNotice('deadlines', { error: false, message: 'Deadline deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete deadline'),
+    ...mutationFeedback('deadlines', 'Failed to delete deadline'),
   });
 
   const createNoteMutation = useMutation({
@@ -395,7 +410,7 @@ const Immigration = () => {
       resetNote();
       setShowNoteForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create case note'),
+    ...mutationFeedback('notes', 'Failed to create case note'),
   });
 
   const updateNoteMutation = useMutation({
@@ -413,16 +428,16 @@ const Immigration = () => {
       setIsEditing(false);
       setSelectedNote(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update case note'),
+    ...mutationFeedback('notes', 'Failed to update case note'),
   });
 
   const deleteNoteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/case-notes/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['case-notes'] });
-      alert('Case note deleted successfully!');
+      setNotice('notes', { error: false, message: 'Case note deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete case note'),
+    ...mutationFeedback('notes', 'Failed to delete case note'),
   });
 
   const uploadDocumentMutation = useMutation({
@@ -437,16 +452,16 @@ const Immigration = () => {
       resetUpload();
       setShowUploadForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to upload document'),
+    ...mutationFeedback('uploads', 'Failed to upload document'),
   });
 
   const deleteUploadMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/uploaded-documents/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['uploaded-documents'] });
-      alert('Document deleted successfully!');
+      setNotice('uploads', { error: false, message: 'Uploaded document deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete document'),
+    ...mutationFeedback('uploads', 'Failed to delete document'),
   });
 
   const createMilestoneMutation = useMutation({
@@ -456,7 +471,7 @@ const Immigration = () => {
       resetMilestone();
       setShowMilestoneForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create milestone'),
+    ...mutationFeedback('milestones', 'Failed to create milestone'),
   });
 
   const updateMilestoneMutation = useMutation({
@@ -468,16 +483,16 @@ const Immigration = () => {
       setIsEditing(false);
       setSelectedMilestone(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update milestone'),
+    ...mutationFeedback('milestones', 'Failed to update milestone'),
   });
 
   const deleteMilestoneMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/visa-milestones/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['visa-milestones'] });
-      alert('Milestone deleted successfully!');
+      setNotice('milestones', { error: false, message: 'Milestone deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete milestone'),
+    ...mutationFeedback('milestones', 'Failed to delete milestone'),
   });
 
   // Handlers
@@ -576,7 +591,7 @@ const Immigration = () => {
     const fileInput = e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement;
     
     if (!fileInput?.files?.[0]) {
-      alert('Please select a file to upload');
+      setNotice('uploads', { error: true, message: 'Please select a file to upload.' });
       return;
     }
 
@@ -608,12 +623,15 @@ const Immigration = () => {
     }
   };
 
-  const { active, pending, expirations } = getImmigrationStatus(statusTimeline ?? [], today);
+  const { active, pending } = getImmigrationStatus(statusTimeline ?? [], today);
+  const expirations = getImmigrationExpirations(statusTimeline ?? [], documents ?? [], uploadedDocs ?? [], today);
+  const highlightedChecklist = searchParams.get(expirationRecordKey.documents);
+  const highlightedUpload = searchParams.get(expirationRecordKey.uploads);
   const visibleStatuses = statusTimeline?.filter(status =>
     active.some(item => item.id === status.id) || pending.some(item => item.id === status.id)
     || isInHistoryYear(year, status.start_date) || (status.end_date !== null && isInHistoryYear(year, status.end_date)));
   const visibleNotes = caseNotes?.filter(note => isInHistoryYear(year, note.note_date));
-  const visibleUploads = uploadedDocs?.filter(doc => isInHistoryYear(year, doc.uploaded_date));
+  const visibleUploads = uploadedDocs?.filter(doc => doc.id === highlightedUpload || isInHistoryYear(year, doc.uploaded_date));
   const visibleMilestones = milestones?.filter(item => isInHistoryYear(year, item.milestone_date));
   const deadlineGroups = useMemo(() => {
     const ordered = [...(allDeadlines ?? [])].sort((a, b) => deadlineDate(a).localeCompare(deadlineDate(b)));
@@ -629,22 +647,25 @@ const Immigration = () => {
       source: 'manual' as const, id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
       critical: deadline.is_critical, deadline,
     })),
-    ...expirations.map(expiration => ({ ...expiration, source: 'status' as const, critical: true })),
+    ...expirations.map(expiration => ({ ...expiration, critical: true })),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   const nextCriticalDeadline = upcoming.find(deadline => deadline.critical);
   const nextDeadline = upcoming[0];
+  const nextExpiration = upcoming.find(deadline => deadline.source !== 'manual');
   const nextAppointment = appointments.data?.find(item => isUpcomingAppointment(item, today));
+  const expirationLink = ({ source, recordId }: ImmigrationExpiration) =>
+    viewSearch(source, { key: expirationRecordKey[source], id: recordId });
   const deadlineLink = (deadline: typeof upcoming[number]) => deadline.source === 'manual'
     ? viewSearch('deadlines', { key: 'deadline', id: deadline.deadline.id })
-    : viewSearch('status', { key: 'status', id: deadline.status.id });
+    : expirationLink(deadline);
   const nextEvents = [
     ...deadlineGroups.overdue.slice(0, 3).map(deadline => ({
       id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
       type: 'Deadline', urgency: deadline.is_critical ? 'Overdue · Critical' : 'Overdue', time: '',
       to: viewSearch('deadlines', { key: 'deadline', id: deadline.id }),
     })),
-    ...[nextDeadline, nextCriticalDeadline].flatMap((deadline, index) => deadline && (index === 0 || deadline !== nextDeadline) ? [{
-      id: deadline.id, date: deadline.date, title: deadline.title, type: deadline.source === 'status' ? 'Status expiration' : 'Deadline',
+    ...[...new Set([nextDeadline, nextCriticalDeadline, nextExpiration])].flatMap(deadline => deadline ? [{
+      id: deadline.id, date: deadline.date, title: deadline.title,       type: deadline.source === 'manual' ? 'Deadline' : deadline.source === 'status' ? 'Status expiration' : 'Document expiration',
       urgency: deadline.critical ? 'Critical' : '', time: '', to: deadlineLink(deadline),
     }] : []),
     ...(nextAppointment ? [{
@@ -654,20 +675,35 @@ const Immigration = () => {
     }] : []),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); };
+  const deleteRecord = (record: { id: string }, name: string, title: string | null,
+    mutation: { isPending: boolean; mutate: (id: string) => void },
+    consequence = 'This cannot be undone.') => (
+    <ConfirmButton className="btn-secondary" disabled={mutation.isPending}
+      confirmationTitle={title ? `Delete ${name} "${title}"?` : `Delete this ${name}?`}
+      consequence={consequence} confirmLabel={`Delete ${name}`} onConfirm={() => mutation.mutate(record.id)}>
+      Delete
+    </ConfirmButton>
+  );
 
-  const renderExpiration = ({ id, date, title, status }: typeof expirations[number]) => (
+  const renderExpiration = (expiration: ImmigrationExpiration) => {
+    const { id, date, title, source, recordId } = expiration;
+    const status = source === 'status' ? statusTimeline?.find(item => item.id === recordId) : undefined;
+    const sourceLabel = source === 'status' ? 'Status Timeline' : source === 'documents' ? 'Document Checklist' : 'Uploaded Files';
+    return (
     <article key={id} className="deadline-card critical">
       <header className="deadline-header">
         <div><h3>{title}</h3>
-          <p className="deadline-meta">From Status Timeline · <time dateTime={date}>{date === today ? 'Today' : calendarLabel(date)}</time></p>
+          <p className="deadline-meta">From {sourceLabel} · <time dateTime={date}>{date === today ? 'Today' : calendarLabel(date)}</time></p>
         </div>
-        <span className="deadline-critical-label">Status expiration</span>
+        <span className="deadline-critical-label">{source === 'status' ? 'Status expiration' : 'Document expiration'}</span>
       </header>
       <div className="daily-actions deadline-actions">
-        <button type="button" className="btn-secondary" onClick={() => { handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>
+        {status ? <button type="button" className="btn-secondary" onClick={() => { handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>
+          : <Link className="btn-secondary" to={expirationLink(expiration)}>View source document</Link>}
       </div>
     </article>
-  );
+    );
+  };
 
   const renderDeadline = (deadline: Deadline) => (
     <article key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : ''}`}
@@ -689,8 +725,7 @@ const Immigration = () => {
         {!deadline.completed && <button type="button" className="btn-secondary" disabled={updateDeadlineMutation.isPending}
           onClick={() => updateDeadlineMutation.mutate({ id: deadline.id, data: { completed: true, completed_date: today } })}>Mark complete</button>}
         <button type="button" onClick={() => handleEditDeadline(deadline)} className="btn-secondary">Edit</button>
-        <button type="button" onClick={() => { if (confirm('Delete this deadline?')) deleteDeadlineMutation.mutate(deadline.id); }}
-          disabled={deleteDeadlineMutation.isPending} className="btn-secondary">Delete</button>
+        {deleteRecord(deadline, 'deadline', deadline.title, deleteDeadlineMutation, 'This also removes its reminder.')}
       </div>
     </article>
   );
@@ -698,6 +733,7 @@ const Immigration = () => {
   const missingDocuments = documents?.filter(d => d.status === 'missing').length ?? 0;
 
   const recentNotes = visibleNotes?.slice(0, 3) ?? [];
+  const notice = notices[viewMode];
 
   return (
     <div className="immigration">
@@ -716,6 +752,9 @@ const Immigration = () => {
           {viewMode === 'milestones' && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
+      {notice && (notice.error
+        ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
+        : <p role="status">{notice.message}</p>)}
       {viewMode === 'appointments' && <ImmigrationAppointments today={today} highlightedId={searchParams.get('appointment')} />}
 
       {showNextUp && <section className="immigration-next-up" aria-labelledby="immigration-next-up">
@@ -734,7 +773,7 @@ const Immigration = () => {
           </li>)}
         </ol>}
         {!appointments.isPending && !appointments.isError && !nextAppointment && <p>No upcoming appointments.</p>}
-        {!deadlinesLoading && !statusLoading && !deadlinesError && !statusError && !nextDeadline && <p>No upcoming deadlines.</p>}
+        {!deadlinesLoading && !statusLoading && !deadlinesError && !statusError && checklistQuery.isSuccess && uploadsQuery.isSuccess && !nextDeadline && <p>No upcoming deadlines.</p>}
         <div className="daily-actions">
           <Link className="btn-secondary" to={viewSearch('appointments')}>View appointments</Link>
           <Link className="btn-secondary" to={viewSearch('deadlines')}>{deadlineGroups.overdue.length > 3 ? 'See all overdue deadlines' : 'View deadlines'}</Link>
@@ -882,7 +921,7 @@ const Immigration = () => {
                   {status.notes && <details><summary>Notes</summary><p>{status.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditStatus(status)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteStatusMutation.mutate(status.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(status, 'status entry', status.case_type, deleteStatusMutation, 'Its status expiration reminder will also be removed if one exists.')}
                   </div>
                 </div>
               ))}
@@ -941,7 +980,9 @@ const Immigration = () => {
           ) : documents && documents.length > 0 ? (
             <div className="documents-list">
               {documents.map((doc) => (
-                <div key={doc.id} className="document-card">
+                <div key={doc.id} className="document-card" tabIndex={doc.id === highlightedChecklist ? -1 : undefined}
+                  ref={doc.id === highlightedChecklist ? focusHighlighted : undefined}
+                  data-highlighted={doc.id === highlightedChecklist || undefined}>
                   <div className="document-header">
                     <div>
                       <h3>{doc.document_name}</h3>
@@ -953,13 +994,13 @@ const Immigration = () => {
                   </div>
                   {doc.expiry_date && (
                     <p style={{ fontSize: '0.75rem', color: 'var(--negative)', marginTop: '0.5rem' }}>
-                      Expires: {new Date(doc.expiry_date).toLocaleDateString()}
+                      Expires: {calendarLabel(statusDate(doc.expiry_date))}
                     </p>
                   )}
                   {doc.notes && <details><summary>Notes</summary><p>{doc.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditDocument(doc)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteDocumentMutation.mutate(doc.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(doc, 'checklist item', doc.document_name, deleteDocumentMutation)}
                   </div>
                 </div>
               ))}
@@ -1012,11 +1053,14 @@ const Immigration = () => {
           )}
 
           <details className="immigration-view-hint"><summary>Which deadlines appear here?</summary>
-            Active status expirations appear automatically within {statusExpirationWindow} calendar days, including today. Add other deadlines manually.
+            Active status and saved document expirations appear automatically within {statusExpirationWindow} calendar days, including today. Add other deadlines manually.
           </details>
           {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
           {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
-          {(deadlinesLoading || statusLoading) && <LoadingSpinner message="Loading deadlines..." size="small" />}
+          {readError(checklistQuery, 'checklist expirations')}
+          {readError(uploadsQuery, 'uploaded document expirations')}
+          {(deadlinesLoading || statusLoading || (documentsLoading && !checklistQuery.failureCount) ||
+            (uploadsLoading && !uploadsQuery.failureCount)) && <LoadingSpinner message="Loading deadlines..." size="small" />}
           <>
               {deadlineGroups.overdue.length > 0 && (
                 <section className="deadline-group" aria-labelledby="overdue-deadlines">
@@ -1029,7 +1073,8 @@ const Immigration = () => {
                 {upcoming.length > 0
                   ? <div className="deadlines-list">{upcoming.map(item =>
                     item.source === 'manual' ? renderDeadline(item.deadline) : renderExpiration(item))}</div>
-                  : !deadlinesLoading && !statusLoading && !deadlinesError && !statusError && <p>No upcoming deadlines.</p>}
+                  : !deadlinesLoading && !statusLoading && !deadlinesError && !statusError
+                    && checklistQuery.isSuccess && uploadsQuery.isSuccess && <p>No upcoming deadlines.</p>}
               </section>
               {deadlineGroups.completed.length > 0 && (
                 <details className="deadline-group completed-deadlines">
@@ -1102,7 +1147,7 @@ const Immigration = () => {
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditNote(note)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteNoteMutation.mutate(note.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(note, 'case note', note.title, deleteNoteMutation)}
                   </div>
                 </div>
               ))}
@@ -1161,7 +1206,9 @@ const Immigration = () => {
           ) : visibleUploads && visibleUploads.length > 0 ? (
             <div className="uploads-list">
               {visibleUploads.map((doc) => (
-                <div key={doc.id} className="upload-card">
+                <div key={doc.id} className="upload-card" tabIndex={doc.id === highlightedUpload ? -1 : undefined}
+                  ref={doc.id === highlightedUpload ? focusHighlighted : undefined}
+                  data-highlighted={doc.id === highlightedUpload || undefined}>
                   <div className="upload-header">
                     <div>
                       <h3>{doc.document_type}</h3>
@@ -1169,7 +1216,7 @@ const Immigration = () => {
                       {doc.linked_stage && <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>• {doc.linked_stage}</span>}
                       {doc.expiry_date && (
                         <p style={{ fontSize: '0.75rem', color: 'var(--negative)', marginTop: '0.25rem' }}>
-                          Expires: {new Date(doc.expiry_date).toLocaleDateString()}
+                          Expires: {calendarLabel(statusDate(doc.expiry_date))}
                         </p>
                       )}
                     </div>
@@ -1179,7 +1226,7 @@ const Immigration = () => {
                     {doc.access_url && (
                       <a href={doc.access_url} target="_blank" rel="noopener noreferrer" className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', textDecoration: 'none' }}>View</a>
                     )}
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteUploadMutation.mutate(doc.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(doc, 'uploaded document', doc.file_name, deleteUploadMutation)}
                   </div>
                 </div>
               ))}
@@ -1269,7 +1316,7 @@ const Immigration = () => {
                   </details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditMilestone(milestone)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteMilestoneMutation.mutate(milestone.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(milestone, 'milestone', milestone.title, deleteMilestoneMutation)}
                   </div>
                 </div>
               ))}

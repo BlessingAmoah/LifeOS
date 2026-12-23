@@ -112,8 +112,12 @@ an info icon.**
     saved statement templates use the shared confirmation dialog. Document
     request errors stay near the relevant form or action. Habit Today
     retains its existing inline confirmation.
+  - [x] **Immigration and Tasks:** Replace destructive-action prompts with
+    the shared dialog. Immigration writes report errors and deletion
+    results in the current view. Cancelling task deletion preserves any
+    unsaved edits; confirming warns when it will discard them.
   - [ ] **Finish rollout:** Migrate the remaining Career, Finance,
-    Immigration, Tasks, Projects, Vision, Profile, and notification prompts.
+    Projects, Vision, Profile, and notification prompts.
     Preserve browser-controlled warnings when leaving the site with an
     unsaved draft; review in-app draft prompts separately.
 - [ ] **P0.7 Make Budget Planner spreadsheet-fast.**
@@ -156,6 +160,12 @@ an info icon.**
   cards load independently and distinguish missing data from unavailable
   data, without showing private health or reflection notes. Finance and
   Immigration keep their existing live summaries.
+- [x] **Home finance and expiration clarity.** Home net worth omits the
+  estimate label without changing the amount. The USD savings rate uses
+  this month's recorded USD income and expenses, not transfers or savings
+  goal balances. Home and Immigration show upcoming expirations in the
+  next 60 days for active statuses and saved Immigration documents with
+  expiry dates, with links back to the source records.
 - [ ] **Dashboard follow-up.** Review the duplicate desktop logo and
   onboarding persistence. Apply the summary-first pattern inside pillar
   workspaces separately without replacing workflow-specific tools.

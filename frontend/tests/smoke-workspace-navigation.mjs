@@ -36,6 +36,7 @@ try {
     const budgetWrites = [];
     let spreadsheetBudget;
     const taskWrites = [];
+    const taskDeletes = [];
     const reads = new Set();
     await page.route('**/api/**', async route => {
       const request = route.request();
@@ -93,6 +94,11 @@ try {
       }
       if (path === '/planner-tasks/late/completion') {
         todos.find(task => task.id === 'late').completed_at = new Date().toISOString();
+        return route.fulfill({ status: 204 });
+      }
+      if (path === '/planner-tasks/new-todo' && request.method() === 'DELETE') {
+        taskDeletes.push('new-todo');
+        todos.splice(todos.findIndex(task => task.id === 'new-todo'), 1);
         return route.fulfill({ status: 204 });
       }
       const fixtures = {
@@ -485,6 +491,22 @@ try {
     await page.getByRole('button', { name: 'Overdue (1)', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Complete Return a book' }).click();
     await page.getByText('No overdue to-dos.').waitFor();
+    await page.getByRole('button', { name: 'To-do', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit Buy light bulbs', exact: true }).click();
+    const taskEdit = page.getByRole('form', { name: 'Edit task' }).getByLabel('Task name');
+    await taskEdit.fill('Unsaved task title');
+    const removeTask = page.getByRole('button', { name: 'Delete Buy light bulbs', exact: true });
+    const taskConfirmation = page.getByRole('alertdialog', { name: 'Delete "Buy light bulbs"?' });
+    await removeTask.click();
+    await taskConfirmation.getByText(/unsaved task edits will also be discarded/).waitFor();
+    await taskConfirmation.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await taskEdit.inputValue(), 'Unsaved task title');
+    assert.deepEqual(taskDeletes, []);
+    await removeTask.click();
+    await taskConfirmation.getByRole('button', { name: 'Delete task' }).click();
+    await page.getByText('Task deleted.', { exact: true }).waitFor();
+    await removeTask.waitFor({ state: 'detached' });
+    assert.deepEqual(taskDeletes, ['new-todo']);
     habitRows = [{ id: 'h1', name: 'Daily Devotion', frequency: 'daily', status: 'active' }];
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });

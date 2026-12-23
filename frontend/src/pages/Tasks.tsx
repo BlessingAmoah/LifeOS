@@ -9,6 +9,7 @@ import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
+import ConfirmButton from '../components/ConfirmButton';
 import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './DailyCheckIn.css';
 import './Tasks.css';
@@ -239,11 +240,10 @@ export default function Tasks() {
               setEditor(undefined);
               manage.mutate({ kind: 'edit', draft: { ...task, period, date: today, mode: 'move' } });
             }}>Move to today</button>}
-        <button type="button" className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`} onClick={() => {
-          if (confirmDraftDiscard(editorWarning) && window.confirm(`Delete "${task.title}"? This cannot be undone.`)) {
-            manage.mutate({ kind: 'delete', id: task.id });
-          }
-        }}>Delete</button>
+        <ConfirmButton className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`}
+          confirmationTitle={`Delete "${task.title}"?`}
+          consequence={`This cannot be undone.${editorWarning ? ' Your unsaved task edits will also be discarded.' : ''}`}
+          confirmLabel="Delete task" onConfirm={() => manage.mutate({ kind: 'delete', id: task.id })}>Delete</ConfirmButton>
       </div>
       {editor?.id === task.id && editorForm(editor)}
     </li>)}
