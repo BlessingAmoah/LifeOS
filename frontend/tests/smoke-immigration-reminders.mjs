@@ -124,7 +124,11 @@ try {
       { ...uploadedDocuments[0], id: 'outside', file_name: 'Outside window card', expiry_date: '2027-02-20' },
     ];
     await page.goto(`${origin}/dashboard`);
-    const expirations = page.getByRole('region', { name: /Immigration expirations · next 60 days/ });
+    const expirations = page.getByRole('region', { name: 'Immigration expirations · next 60 days', exact: true });
+    const expirationSummary = expirations.locator('summary').first();
+    await expirationSummary.waitFor();
+    assert.equal(await expirations.locator('details').first().getAttribute('open'), null);
+    await expirationSummary.click();
     const cardExpiration = expirations.getByRole('link', { name: 'Residence card expires' });
     await cardExpiration.waitFor();
     assert.equal(await expirations.locator('time[datetime="2027-02-19"]').textContent(), 'Feb 19, 2027');

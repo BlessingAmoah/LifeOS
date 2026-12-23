@@ -167,8 +167,9 @@ an info icon.**
   this month's recorded USD income and expenses, not transfers or savings
   goal balances. Home and Immigration show upcoming expirations in the
   next 60 days for active statuses and saved Immigration documents with
-  expiry dates, with links back to the source records. Home lists them
-  separately from the seven-day payment and manual deadline reminders.
+  expiry dates, with links back to the source records. On Home, open the
+  60-day expiration list separately from the seven-day payment and manual
+  deadline reminders.
 - [x] **Core Identity history.** Save a full weekly, monthly, quarterly, or
   yearly record starting from the current profile or a previous record.
   Saving opens the new record; earlier records stay available for reference

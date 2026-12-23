@@ -385,8 +385,8 @@ const Dashboard = () => {
             </section>}
         </div>
         {profile && upcomingExpirations.length > 0 && <section aria-labelledby="dashboard-expirations-title">
-          <details className="dashboard-reminders" open>
-            <summary id="dashboard-expirations-title">Immigration expirations · next {statusExpirationWindow} days <span>{upcomingExpirations.length}</span></summary>
+          <details className="dashboard-reminders">
+            <summary id="dashboard-expirations-title">Immigration expirations · next {statusExpirationWindow} days</summary>
             {renderReminderList(upcomingExpirations)}
           </details>
         </section>}
