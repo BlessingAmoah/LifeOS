@@ -3,6 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import type { PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { adjustedUsPriceChanges, massiveKey } from '../jobs/usMarketPrices';
 import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import {
   effectiveInvestmentPricing as effectivePricing, investmentMarketDate as marketDate,
@@ -230,6 +231,24 @@ router.get('/price-check', async (req: AuthRequest, res) => {
   } catch (error) {
     console.error('Get investment price check error:', error);
     res.status(500).json({ error: 'Failed to load investment price check' });
+  }
+});
+
+router.get('/:id/price-history', param('id').isUUID(), validate, async (req: AuthRequest, res) => {
+  const { id } = req.params;
+  try {
+    const { rows } = await pool.query<{ symbol: string | null; automatic_pricing: boolean }>(
+      'SELECT symbol, automatic_pricing FROM investments WHERE id = $1 AND user_id = $2', [id, req.userId],
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Holding not found.' });
+    const { automatic_pricing, symbol } = rows[0];
+    if (!automatic_pricing || !symbol) return res.status(422).json({ error: 'Price history requires automatic pricing for a U.S. stock or ETF.' });
+    const key = massiveKey();
+    if (!key) return res.status(503).json({ error: 'Adjusted price history is not configured.' });
+    res.set('Cache-Control', 'no-store').json(await adjustedUsPriceChanges(symbol, key));
+  } catch (error) {
+    console.error('Get adjusted investment price history error:', error);
+    res.status(503).json({ error: 'Could not load split-adjusted price history.' });
   }
 });
 

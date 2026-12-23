@@ -1,12 +1,5 @@
 # LifeOS — remaining improvements and fixes
 
-## Priority 2 — Budget and Finance
-
-- [ ] **Investment price history:** Add price change over a selected period
-  when comparable historical prices are available. Keep it separate from
-  unrealized gain/loss and recorded cash activity. Do not infer total return
-  or post unsupported trades.
-
 ## Priority 2 — Compact cards and navigation
 
 - [ ] **Help and overlays:** Use [ShortHelp](./frontend/src/components/ShortHelp.tsx)

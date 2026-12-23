@@ -273,7 +273,13 @@ try {
       }));
       await page.route('**/api/finance-receipts**', async route => {
         const request = route.request();
-        if (request.method() === 'GET') return route.fulfill({ json: receipts });
+        const path = new URL(request.url()).pathname;
+        if (request.method() === 'GET') return route.fulfill({ json: path.endsWith('/matches') ? [] : receipts });
+        if (request.method() === 'PUT') {
+          assert.ok(path.endsWith('/receipt-0'));
+          Object.assign(receipts[0], request.postDataJSON());
+          return route.fulfill({ json: receipts[0] });
+        }
         const { ids } = request.postDataJSON();
         assert.deepEqual(ids, ['receipt-0', 'receipt-1']);
         const restore = new URL(request.url()).pathname.endsWith('/restore-archive');
@@ -367,6 +373,39 @@ try {
       await groups.getByRole('button', { name: 'Archived drafts (2)' }).waitFor();
       await page.getByRole('button', { name: 'Undo last archive' }).click();
       await groups.getByRole('button', { name: 'High priority (3)' }).waitFor();
+      let transaction = null;
+      let saveAttempts = 0;
+      await page.route('**/api/transactions?*', route => route.fulfill({
+        json: { rows: transaction ? [transaction] : [], total: transaction ? 1 : 0, categories: ['Food'] },
+      }));
+      await page.route('**/api/transactions', async route => {
+        const request = route.request();
+        assert.equal(request.method(), 'POST');
+        const data = request.postDataJSON();
+        assert.equal(data.receipt_draft_id, receipts[0].id);
+        assert.equal(data.description, 'North Market');
+        assert.equal(data.category, 'Food');
+        if (++saveAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Could not save expense.' } });
+        transaction = { ...data, id: 'receipt-expense', currency: 'USD', transaction_date: receipts[0].receipt_date };
+        receipts[0].transaction_id = transaction.id;
+        await route.fulfill({ status: 201, json: transaction });
+      });
+      await page.getByRole('button', { name: 'Review receipt: North Shop' }).click();
+      await page.getByLabel('Merchant or payee').fill('North Market');
+      await page.getByRole('button', { name: 'Save draft corrections' }).click();
+      await page.getByText('Draft corrections saved. No transaction was created.').waitFor();
+      assert.equal(saveAttempts, 0);
+      await page.getByRole('button', { name: 'Review as new expense' }).click();
+      await page.getByPlaceholder('e.g., Food, Salary, Rent').fill('Food');
+      const saveExpense = page.getByRole('button', { name: 'Save expense to Transactions' });
+      await saveExpense.click();
+      await page.getByText('Could not save expense.', { exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('view'), 'receipts');
+      await saveExpense.click();
+      await page.waitForURL(url => url.searchParams.get('view') === 'transactions');
+      await page.getByText('Expense saved and receipt linked.', { exact: true }).waitFor();
+      await page.getByRole('button', { name: /North Market/ }).waitFor();
+      assert.equal(saveAttempts, 2);
       await page.goto(`${origin}/login`);
       assert.equal(await background(), dark);
       await open('personal');

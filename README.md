@@ -86,7 +86,8 @@ setting, or choose a different account. An exact date and amount match can be
 marked **Already added** without changing the reminder.
 Reminders never mark payments as paid or post transactions. When a draft
 represents a completed purchase, **Review as new expense** prefills the
-transaction form and links the draft only after you confirm the expense.
+transaction form. **Save expense to Transactions** posts the expense, links the
+draft, and opens Transactions. **Save draft corrections** does not post an expense.
 Each check processes up to ten candidate
 discovery messages. If the optional `LifeOS Receipts` label exists at connection,
 a separate bounded search still checks new labeled messages. **Pause** blocks
@@ -473,6 +474,12 @@ already saved before the feature was installed. Apply migration
 `068_add_us_market_price_checks.sql` before deploying this status display.
 On Azure App Service, enable **Always On** before expecting updates without
 traffic. No market data is fetched when there are no eligible holdings.
+
+For automatically priced U.S. stocks and ETFs, open a holding's **Price
+history** to compare split-adjusted closing prices over 30, 90, or 365 days.
+The comparison shows the actual dates used and requires quotes near both ends
+of the selected period. It excludes dividends and is not the holding's gain/loss
+or total return. The comparison does not change the prices used for valuation.
 
 ### Live net worth
 

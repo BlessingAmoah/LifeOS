@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import { financeErrorMessage, financeMoney as money } from '../utils/finance';
@@ -212,6 +212,45 @@ type HoldingActions = {
   onEdit: (holding: Investment) => void; renderDelete: (holding: Investment) => ReactNode;
 };
 
+interface PriceHistoryPeriod {
+  days: number;
+  comparison: { from_date: string; to_date: string; from_price: number; to_price: number; change: number } | null;
+}
+
+const historyPercent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+const historyPrice = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
+
+function HoldingPriceHistory({ id, symbol }: { id: string; symbol: string }) {
+  const periodId = useId();
+  const [open, setOpen] = useState(false);
+  const [period, setPeriod] = useState('30');
+  const history = useQuery({
+    queryKey: ['investment-price-history', id, symbol],
+    queryFn: async ({ signal }) => (await api.get<PriceHistoryPeriod[]>(`/investments/${id}/price-history`, { signal })).data,
+    enabled: open,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const comparison = history.data?.find(row => String(row.days) === period)?.comparison;
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Price history</summary>
+    <p>Split-adjusted closing prices for {symbol}. This is the change in the ticker’s price, not your holding’s gain or total return. Dividends are excluded.</p>
+    <label htmlFor={periodId}>Period</label>{' '}
+      <select id={periodId} value={period} onChange={event => setPeriod(event.target.value)}>
+        <option value="30">30 days</option>
+        <option value="90">90 days</option>
+        <option value="365">365 days</option>
+      </select>
+    {open && (history.isPending ? <LoadingSpinner message="Loading price history..." />
+      : history.isError ? <ErrorMessage message={financeErrorMessage(history.error)} onRetry={() => void history.refetch()} />
+      : comparison ? <p>
+        <strong>{historyPercent.format(comparison.change)} price change</strong>
+        <br />{historyPrice.format(comparison.from_price)} on <time dateTime={comparison.from_date}>{comparison.from_date}</time>
+        {' to '}{historyPrice.format(comparison.to_price)} on <time dateTime={comparison.to_date}>{comparison.to_date}</time>
+      </p> : <p>Not enough comparable closing prices for this period.</p>)}
+  </details>;
+}
+
 export function InvestmentBrowser({ reportingDate, onAdd, onEdit, renderDelete }: HoldingActions & {
   reportingDate: string; onAdd: () => void;
 }) {
@@ -329,6 +368,7 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete }: Holdin
           ? holding.automatic_price_missing ? `No close found for ${holding.symbol}. Check the U.S. ticker.` : 'Checking for the latest U.S. close.'
           : 'Add a dated price to calculate this holding’s value.'}
         {holding.current_price !== null && ` Saved price: ${money(holding.currency, holding.current_price)} (add a date to use it).`}</p>)}
+       {holding.automatic_pricing && holding.symbol && <HoldingPriceHistory id={holding.id} symbol={holding.symbol} />}
       <div className="finance-card-footer">
         <div>
           <h4>Holding details</h4>

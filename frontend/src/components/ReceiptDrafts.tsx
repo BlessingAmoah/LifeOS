@@ -190,8 +190,9 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
           </select>
           <label htmlFor="receipt-date">{draft.gmail_kind === 'bill' ? 'Due date' : scheduledPayment || draft.gmail_kind === 'scheduled_transfer' ? 'Scheduled date' : 'Date'}</label>
           <input id="receipt-date" type="date" value={form.receipt_date ?? ''} onChange={event => change('receipt_date', event.target.value)} />
-          <button type="submit" className="btn-primary" disabled={!dirty}>Save corrections</button>
+          <button type="submit" className="btn-secondary" disabled={!dirty}>Save draft corrections</button>
         </fieldset>
+        {action.isSuccess && action.variables === 'save' && !dirty && <p role="status">Draft corrections saved. No transaction was created.</p>}
       </form>}
     {scheduledPayment && !added && !archived && !draft.transaction_id && <section aria-label="Saved reminder comparison">
       {createReminder.isSuccess && <p role="status">Payment reminder created for {createReminder.data.account}.</p>}

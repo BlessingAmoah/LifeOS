@@ -34,6 +34,47 @@ async function massive(path: string, key: string): Promise<unknown> {
   return response.json();
 }
 
+export async function adjustedUsPriceChanges(symbol: string, key: string, now = new Date()) {
+  const { candidates } = marketRefreshWindow(now);
+  const endDate = candidates[0];
+  const startOf = (days: number) => toDate(new Date(Date.parse(endDate) - days * dayMs));
+  const earliest = startOf(365);
+  const payload = await massive(`/v2/aggs/ticker/${encodeURIComponent(symbol)}/range/1/day/${earliest}/${endDate}?adjusted=true&sort=asc`, key);
+  if (!record(payload) || payload.ticker !== symbol || payload.adjusted !== true || payload.next_url ||
+      (payload.status !== 'OK' && payload.status !== 'DELAYED') ||
+      (!Array.isArray(payload.results) && !(payload.results === undefined && payload.resultsCount === 0))) {
+    throw new Error('Massive did not return a complete, split-adjusted price series');
+  }
+  const closes = new Map<string, number>();
+  const results: unknown[] = Array.isArray(payload.results) ? payload.results : [];
+  for (const bar of results) {
+    if (!record(bar) || typeof bar.t !== 'number' || !Number.isSafeInteger(bar.t) ||
+        typeof bar.c !== 'number' || !Number.isFinite(bar.c) || bar.c <= 0 || bar.c >= 10 ** 10) {
+      throw new Error('Massive returned an invalid adjusted closing price');
+    }
+    // Both midnight ET and the newer prior-evening 9 p.m. ET start land on the session's UTC date.
+    const date = toDate(new Date(bar.t));
+    if (date >= earliest && date <= endDate) {
+      if (closes.has(date)) throw new Error('Massive returned duplicate trading dates');
+      closes.set(date, bar.c);
+    }
+  }
+  const dates = [...closes.keys()].sort();
+  const last = dates.at(-1);
+  return [30, 90, 365].map(days => {
+    const start = startOf(days);
+    const first = dates.find(date => date >= start);
+    const from = first ? closes.get(first) : undefined;
+    const to = last ? closes.get(last) : undefined;
+    if (!first || !last || first >= last || first > startOf(days - 7) || last < startOf(7) || from === undefined || to === undefined) {
+      return { days, comparison: null };
+    }
+    const change = (to - from) / from;
+    if (!Number.isFinite(change)) throw new Error('Massive returned incomparable adjusted closing prices');
+    return { days, comparison: { from_date: first, to_date: last, from_price: from, to_price: to, change } };
+  });
+}
+
 function closedSessions(payload: unknown): string[] {
   if (!Array.isArray(payload)) throw new Error('Massive returned an invalid market calendar');
   const exchanges = new Map<string, Set<string>>();

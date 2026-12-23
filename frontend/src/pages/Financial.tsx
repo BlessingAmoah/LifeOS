@@ -857,7 +857,11 @@ const Financial = () => {
       api.post('/transactions', { ...transactionPayload(data), ...(draft && { receipt_draft_id: draft.id }) }),
     onSuccess: (_, { draft }) => {
       invalidateTransactionReports();
-      if (draft) void queryClient.invalidateQueries({ queryKey: ['finance-receipt-drafts'] });
+      if (draft) {
+        void queryClient.invalidateQueries({ queryKey: ['finance-receipt-drafts', ownerId] });
+        setWriteNotice('transactions', { message: 'Expense saved and receipt linked.', error: false });
+        selectFinanceView('transactions');
+      }
       setReceiptExpense(null);
       resetTransaction();
       closeEditor();
@@ -1850,7 +1854,7 @@ const Financial = () => {
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createTransactionMutation.isPending || updateTransactionMutation.isPending
                   || ((isTransfer || Boolean(selectedTransaction?.financial_account_id)) && !accountQuery.isSuccess)}>
-                  {isEditing ? 'Update' : 'Create'} Transaction
+                  {receiptExpense ? 'Save expense to Transactions' : isEditing ? 'Update Transaction' : 'Create Transaction'}
                 </button>
                 <button
                   type="button"

@@ -724,11 +724,22 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   let releaseFriday;
   let signalFriday;
   const fridayStarted = new Promise(resolve => { signalFriday = resolve; });
+  let historyAdjusted = true;
+  let adjustedPriceRequests = 0;
   t.mock.method(globalThis, 'fetch', (input, options) => {
     if (typeof input !== 'string' || !input.startsWith('https://api.massive.com/')) return fxFetch(input, options);
     const url = new URL(input);
     assert.equal(options.headers.Authorization, 'Bearer test-market-key');
     assert.equal(url.searchParams.has('apiKey'), false);
+    if (url.pathname.startsWith('/v2/aggs/ticker/')) {
+      adjustedPriceRequests++;
+      assert.equal(url.pathname, '/v2/aggs/ticker/VOO/range/1/day/2025-12-22/2026-12-22');
+      assert.equal(url.searchParams.get('adjusted'), 'true');
+      return Promise.resolve(Response.json({ status: 'OK', ticker: 'VOO', adjusted: historyAdjusted, results: [
+        { t: Date.parse('2026-11-23T00:00:00-05:00'), c: 100 },
+        { t: Date.parse('2026-12-21T21:00:00-05:00'), c: 110 },
+      ] }));
+    }
     if (url.pathname === '/v1/marketstatus/upcoming') return Promise.resolve(Response.json([
       { exchange: 'NYSE', date: '2026-11-26', status: 'closed' },
       { exchange: 'NASDAQ', date: '2026-11-26', status: 'closed' },
@@ -810,6 +821,24 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(live.lines.find(line => line.id === tracked.id).value, '5000.00');
   assert.equal(live.lines.find(line => line.id === legacyHolding).value, null);
   assert.equal((await call(`${livePath}/snapshots`, 'POST')).status, 422);
+
+  await t.test('investment price history compares only adjusted closes near both ends and isolates owners', async historyTest => {
+    const previousTime = Date.now();
+    t.mock.timers.setTime(Date.parse('2026-12-23T16:00:00Z'));
+    historyTest.after(() => t.mock.timers.setTime(previousTime));
+    const path = `${trackedPath}/price-history`;
+    assert.equal((await call(path, 'GET', null, other)).status, 404);
+    assert.equal(adjustedPriceRequests, 0);
+    const response = await call(path);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), [
+      { days: 30, comparison: { from_date: '2026-11-23', to_date: '2026-12-22', from_price: 100, to_price: 110, change: 0.1 } },
+      { days: 90, comparison: null },
+      { days: 365, comparison: null },
+    ]);
+    historyAdjusted = false;
+    assert.equal((await call(path)).status, 503);
+  });
 
   await t.test('investment cash activity reports only recorded owner and currency scoped movements and cash', async cashTest => {
     const previousTime = Date.now();

@@ -18,12 +18,14 @@ try {
       gain_loss: '0.00', cost_basis: '10.00', purchase_price: '10.00', current_price: '10.00',
       valuation_date: '2026-11-05', purchase_date: '2026-01-01', financial_account_id: null };
     const largest = { ...base, id: 'largest', name: 'Largest holding', type: 'etf', market_value: '500.00',
+      automatic_pricing: true, symbol: 'VOO',
       financial_account_id: account.id, account_name: account.name, account_archived: true };
     let holdings = [...Array.from({ length: 100 }, (_, index) => ({
       ...base, id: `regular-${index + 1}`, name: `Regular holding ${index + 1}`,
     })), largest];
     let deleteAttempts = 0;
     let cashUnavailable = true;
+    let historyRequests = 0;
     await page.route('**/api/**', async route => {
       const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/investments/page') {
@@ -57,6 +59,12 @@ try {
             flows: [{ currency: 'USD', contributions: '120.00', withdrawals: null, dividends: '7.00' }],
             brokerage_cash: [{ id: 'cash', name: 'Cash account', currency: 'USD', balance: '0.00', balance_date: '2026-11-04' }],
           } });
+      } else if (pathname === '/api/investments/largest/price-history') {
+        historyRequests++;
+        await route.fulfill({ json: [
+          { days: 30, comparison: { from_date: '2026-11-23', to_date: '2026-12-22', from_price: 100, to_price: 110, change: 0.1 } },
+          { days: 90, comparison: null }, { days: 365, comparison: null },
+        ] });
       } else {
         await route.fulfill({ json: [] });
       }
@@ -100,6 +108,17 @@ try {
     await range(1, 25, 101).waitFor();
     await page.getByLabel('Sort by').selectOption('market_value');
     await largestCard.waitFor();
+    await largestCard.click();
+    const largestDetails = page.getByRole('dialog', { name: 'Largest holding' });
+    await largestDetails.waitFor();
+    assert.equal(historyRequests, 0);
+    await largestDetails.getByText('Price history', { exact: true }).click();
+    await largestDetails.getByText('+10% price change', { exact: true }).waitFor();
+    await largestDetails.getByText('2026-12-22', { exact: true }).waitFor();
+    await largestDetails.getByLabel('Period', { exact: true }).selectOption('90');
+    await largestDetails.getByText('Not enough comparable closing prices for this period.').waitFor();
+    assert.equal(historyRequests, 1);
+    await page.keyboard.press('Escape');
     const pages = page.getByRole('navigation', { name: 'Holdings pages' });
     const next = pages.getByRole('button', { name: 'Next', exact: true });
     for (const [start, end] of [[26, 50], [51, 75], [76, 100], [101, 101]]) {
