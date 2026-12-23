@@ -196,6 +196,8 @@
 
 .avatar-upload-label {
   position: relative;
+  min-width: 44px;
+  min-height: 44px;
   background: var(--surface);
   border: 2px solid var(--primary);
   border-radius: 8px;
@@ -299,6 +301,8 @@
 
 .remove-button,
 .add-button {
+  min-width: 44px;
+  min-height: 44px;
   padding: 0.5rem 1rem;
   border: 1px solid var(--border);
   background: var(--surface);

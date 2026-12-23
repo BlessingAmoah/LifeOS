@@ -117,6 +117,8 @@
 }
 
 .navbar-search-btn {
+  min-inline-size: 44px;
+  min-block-size: 44px;
   background: none;
   border: none;
   font-size: 1.25rem;

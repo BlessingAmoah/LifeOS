@@ -194,6 +194,12 @@ const measureLayout = page => page.evaluate(() => {
   const label = element => (element.getAttribute('aria-label') || element.innerText || element.getAttribute('placeholder')
     || element.id || element.localName).trim().replace(/\s+/g, ' ').slice(0, 60);
   const short = controls.flatMap(element => {
+    const targets = element.matches('input[type="checkbox"], input[type="radio"], .avatar-upload-label > input[type="file"]')
+      ? [element, ...Array.from(element.labels).filter(visible)] : [element];
+    if (targets.some(target => {
+      const { width, height } = target.getBoundingClientRect();
+      return width >= 44 && height >= 44;
+    })) return [];
     const box = element.getBoundingClientRect();
     return box.width < 44 || box.height < 44 ? [`${label(element)} (${Math.round(box.width)}×${Math.round(box.height)})`] : [];
   });
@@ -205,6 +211,7 @@ const measureLayout = page => page.evaluate(() => {
     height: Math.ceil(main.getBoundingClientRect().height),
     overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth),
     short,
+    primary: primary ? label(primary) : null,
     late: primary && primary.getBoundingClientRect().bottom + scrollY > 844 ? label(primary) : null,
     emoji: [...main.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(element => visible(element)
       && /\p{Extended_Pictographic}/u.test(element.textContent)).map(label),
@@ -259,7 +266,40 @@ try {
         for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 844 });
           await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          const selectors = [
+            '.btn-empty-action',
+            '.financial label:has(> input[type="checkbox"])',
+            '.financial .btn-retry',
+          ];
+          if (target === 'habits?view=calendar' && width === 1280) {
+            await page.locator('.habit-calendar-entry').first().waitFor();
+            selectors.push('.habit-calendar-entry');
+          }
+          if (target === 'employment?view=goals') {
+            await page.getByRole('button', { name: 'Create Goal', exact: true }).waitFor();
+          }
+          if (target === 'finance?view=accounts') {
+            await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();
+          }
+          if (target === 'finance?view=networth') {
+            await page.getByRole('button', { name: 'Retry', exact: true }).first().waitFor();
+          }
+          const small = await page.locator(selectors.join(',')).filter({ visible: true }).evaluateAll(controls =>
+            controls.flatMap(control => {
+              const { width, height } = control.getBoundingClientRect();
+              return width < 44 || height < 44
+                ? [`${control.getAttribute('aria-label') || control.textContent}: ${width} × ${height}`] : [];
+            }));
+          assert.deepEqual(small, [], `${target} at ${width}px has undersized audited controls`);
           layouts.push(await measureLayout(page));
+        }
+        if (target === 'profile?view=avatar') {
+          await page.setViewportSize({ width: 390, height: 844 });
+          const [chooser] = await Promise.all([
+            page.waitForEvent('filechooser'),
+            page.getByText('Upload Photo', { exact: true }).click(),
+          ]);
+          assert.ok(await chooser.element().evaluate(input => input.matches('.avatar-upload-label > input[type="file"]')));
         }
         continue;
       }
@@ -376,6 +416,34 @@ if (responsiveAudit) {
     }));
   }
   console.log(`Native dialogs during render: ${JSON.stringify(nativeDialogs)}`);
+  assert.deepEqual(nativeDialogs, [], 'Native dialogs must not interrupt rendering');
+  const layoutProblems = layouts.flatMap(row => {
+    const problems = [
+      row.overflow && `horizontal overflow (${row.overflow}px)`,
+      row.late && `primary action below 844px (${row.late})`,
+      row.renderError && 'route failed to render',
+      row.emoji.length > 0 && `emoji in headings (${row.emoji.join(', ')})`,
+      row.inlineHex.length > 0 && `inline hex colors (${row.inlineHex.join(', ')})`,
+    ];
+    return problems.filter(Boolean).map(problem => `${row.path} at ${row.width}px: ${problem}`);
+  });
+  assert.deepEqual(layoutProblems, [], 'Audited views must meet responsive layout requirements');
+  assert.deepEqual(layouts.flatMap(({ path, width, short }) =>
+    short.map(control => `${path} at ${width}px: ${control}`)), [], 'Visible control targets must be at least 44 × 44px');
+  for (const [path, maxHeight] of [['/dashboard', 1600], ['/dashboard/finance?view=dashboard', 1400]]) {
+    const view = layouts.find(row => row.width === 390 && row.path === path);
+    assert.ok(view && view.height <= maxHeight, `${path} is ${view?.height ?? 'unmeasured'}px at 390px (maximum ${maxHeight}px)`);
+  }
+  const narrow = path => layouts.find(row => row.width === 320 && row.path === `/dashboard/${path}`);
+  assert.equal(narrow('employment?view=skills').overflow, 0, 'Employment Skills should fit at 320px');
+  for (const [path, action] of [
+    ['finance?view=budgets&budget=start', 'Open budget planner'],
+    ['profile?view=privacy', 'Download Finance data'],
+  ]) {
+    const row = narrow(path);
+    assert.equal(row.primary, action);
+    assert.equal(row.late, null, `${action} should fit within the first 844px`);
+  }
 } else {
   console.log(`Contrast verified in light and dark mode on ${pages.length} dashboard screens, landing, and sign-in.`);
 }

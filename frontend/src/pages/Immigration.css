@@ -183,6 +183,8 @@
 }
 
 .immigration-text-button {
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   padding: 0;
   background: transparent;

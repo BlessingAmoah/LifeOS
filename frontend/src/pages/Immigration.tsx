@@ -194,11 +194,12 @@ const Immigration = () => {
   const today = useLocalCalendarDate();
 
   // Queries
-  const { data: statusTimeline, isLoading: statusLoading, error: statusError, refetch: refetchStatus } = useQuery<StatusTimeline[]>({
+  const statusQuery = useQuery<StatusTimeline[]>({
     queryKey: ['status-timeline'],
     queryFn: () => api.get('/status-timeline').then(res => res.data),
     enabled: viewMode === 'status' || viewMode === 'dashboard' || viewMode === 'deadlines',
   });
+  const { data: statusTimeline, isPending: statusLoading, error: statusError, refetch: refetchStatus } = statusQuery;
 
   const checklistQuery = useQuery<DocumentChecklist[]>({
     queryKey: ['document-checklist'],
@@ -207,11 +208,12 @@ const Immigration = () => {
   });
   const { data: documents, isPending: documentsLoading } = checklistQuery;
 
-  const { data: allDeadlines, isLoading: deadlinesLoading, error: deadlinesError, refetch: refetchDeadlines } = useQuery<Deadline[]>({
+  const deadlinesQuery = useQuery<Deadline[]>({
     queryKey: ['deadlines-reminders'],
     queryFn: () => api.get('/deadlines-reminders').then(res => res.data),
     enabled: viewMode === 'deadlines' || viewMode === 'dashboard',
   });
+  const { data: allDeadlines, isPending: deadlinesLoading, error: deadlinesError } = deadlinesQuery;
 
   const notesQuery = useQuery<CaseNote[]>({
     queryKey: ['case-notes'],
@@ -234,10 +236,12 @@ const Immigration = () => {
   });
   const { data: milestones, isPending: milestonesLoading } = milestonesQuery;
 
-  const readError = (query: typeof checklistQuery | typeof notesQuery | typeof uploadsQuery | typeof milestonesQuery, label: string) => {
+  const readError = (query: typeof checklistQuery | typeof notesQuery | typeof uploadsQuery |
+    typeof milestonesQuery | typeof statusQuery | typeof deadlinesQuery, label: string) => {
     if (!query.isError && !(query.isPending && query.failureCount > 0)) return null;
     const cached = query.dataUpdatedAt ? ` Last checked ${new Date(query.dataUpdatedAt).toLocaleString()}.` : '';
-    return <ErrorMessage message={`Could not load ${label}.${cached}`}
+    const stale = query.data?.length ? ' Showing previously loaded records.' : '';
+    return <ErrorMessage message={`Could not load ${label}.${cached}${stale}`}
       onRetry={() => void query.refetch()} retrying={query.isFetching} />;
   };
 
@@ -745,9 +749,9 @@ const Immigration = () => {
         active={viewMode} onChange={setViewMode} showAll
         compact={{ label: 'All Immigration views', shortcuts: ['deadlines', 'dashboard'] }} />
       <div className="daily-actions">
-          {viewMode === 'status' && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
+          {viewMode === 'status' && !statusQuery.isError && !statusQuery.failureCount && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
           {viewMode === 'documents' && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
-          {viewMode === 'deadlines' && <button onClick={startDeadline} className="btn-primary">Add deadline</button>}
+          {viewMode === 'deadlines' && !deadlinesQuery.isError && !deadlinesQuery.failureCount && <button onClick={startDeadline} className="btn-primary">Add deadline</button>}
           {viewMode === 'notes' && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
           {viewMode === 'uploads' && !uploadsQuery.isError && !uploadsQuery.failureCount && <button onClick={() => { setShowUploadForm(true); setIsEditing(false); resetUpload(); }} className="btn-primary">+ Upload Document</button>}
           {viewMode === 'milestones' && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
@@ -762,10 +766,12 @@ const Immigration = () => {
         <h2 id="immigration-next-up">Next up</h2>
         {!deadlinesError && !deadlinesLoading && deadlineGroups.overdue.length === 0 &&
           <p className="immigration-view-hint">No overdue manual deadlines.</p>}
-        {deadlinesError && <ErrorMessage message={`Could not load manual deadlines.${allDeadlines ? ' Showing last loaded deadlines.' : ''}`} onRetry={() => void refetchDeadlines()} />}
-        {statusError && <ErrorMessage message={`Could not check status expirations.${statusTimeline ? ' Showing last loaded expirations.' : ''}`} onRetry={() => void refetchStatus()} />}
+        {readError(deadlinesQuery, 'manual deadlines')}
+        {readError(statusQuery, 'status expirations')}
+        {readError(checklistQuery, 'checklist expirations')}
+        {readError(uploadsQuery, 'uploaded document expirations')}
         {appointments.isError && <ErrorMessage message={`Could not load appointments.${appointments.data ? ' Showing last loaded appointments.' : ''}`} onRetry={() => void appointments.refetch()} />}
-        {(deadlinesLoading || statusLoading || appointments.isPending) && <LoadingSpinner size="small" />}
+        {(deadlinesLoading || statusLoading || documentsLoading || uploadsLoading || appointments.isPending) && <LoadingSpinner size="small" />}
         {nextEvents.length > 0 && <ol className="dashboard-card-list immigration-event-list" role="list">
           {nextEvents.map(event => <li key={event.id}>
             <Link to={event.to}>{event.title}</Link>
@@ -845,7 +851,7 @@ const Immigration = () => {
               </ul> : uploadsQuery.isSuccess && <p>No uploaded documents for this view.</p>}
               <Link to={viewSearch('uploads')} onClick={close}>Open all uploaded documents</Link>
               <h4>Status history</h4>
-              {statusError && <ErrorMessage message="Could not load status history." onRetry={() => void refetchStatus()} />}
+              {readError(statusQuery, 'status history')}
               {statusLoading && <LoadingSpinner size="small" />}
               {visibleStatuses?.length ? <ul className="dashboard-card-list" role="list">
                 {visibleStatuses.slice(0, 5).map(status => <li key={status.id}>
@@ -899,10 +905,9 @@ const Immigration = () => {
             </form>
           )}
 
+          {readError(statusQuery, 'status history')}
           {statusLoading ? (
             <LoadingSpinner message="Loading status timeline..." size="large" />
-          ) : statusError ? (
-            <ErrorMessage message="Could not load status history." onRetry={() => void refetchStatus()} />
           ) : visibleStatuses && visibleStatuses.length > 0 ? (
             <div className="status-timeline-list">
               {visibleStatuses.map((status) => (
@@ -927,7 +932,7 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : statusQuery.isSuccess && (
             <EmptyState icon="🌍" title="No status timeline entries yet" message="Track your immigration status over time." actionLabel="Add Status" onAction={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} />
           )}
         </>
@@ -1053,8 +1058,8 @@ const Immigration = () => {
             </form>
           )}
 
-          {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
-          {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
+          {readError(statusQuery, 'status expirations')}
+          {readError(deadlinesQuery, 'manual deadlines')}
           {readError(checklistQuery, 'checklist expirations')}
           {readError(uploadsQuery, 'uploaded document expirations')}
           {(deadlinesLoading || statusLoading || (documentsLoading && !checklistQuery.failureCount) ||

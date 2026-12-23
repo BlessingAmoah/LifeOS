@@ -8,6 +8,24 @@
   .financial { padding: 0; }
 }
 
+.financial label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.financial label > input[type="checkbox"] {
+  flex: none;
+  width: auto;
+  padding: 0;
+  margin: 0;
+}
+
 .financial-form {
   background: var(--surface);
   padding: 1.5rem;
@@ -325,7 +343,6 @@
 }
 
 .finance-tile-grid .finance-source-row :is(.btn-primary, .btn-secondary) {
-  min-height: 2rem;
   padding: 0.3rem 0.6rem;
 }
 

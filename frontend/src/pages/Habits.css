@@ -318,7 +318,8 @@
   justify-content: space-between;
   align-items: center;
   gap: .25rem;
-  min-height: 1.5rem;
+  min-width: 44px;
+  min-height: 44px;
   padding: .2rem .25rem;
   border: 1px solid currentColor;
   border-radius: .25rem;

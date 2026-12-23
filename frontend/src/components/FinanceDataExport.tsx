@@ -53,6 +53,11 @@ export default function FinanceDataExport() {
     <section aria-labelledby="finance-data-export-title">
       <h2 id="finance-data-export-title">Download my data</h2>
       <p>Export selected Finance records as JSON files in a ZIP.</p>
+      <p><strong>Not a full LifeOS backup.</strong> Other records, credentials, and original uploads are not included. Keep the ZIP somewhere private.</p>
+      <button type="button" className="btn-primary" disabled={download.isPending} onClick={() => download.mutate()}>
+        {download.isPending ? 'Preparing download...' : 'Download Finance data'}
+      </button>
+      {download.isError && <div role="alert"><ErrorMessage message="Could not download your Finance data. Please try again." /></div>}
       <ul className="dashboard-card-list" role="list">
         <li>
           <strong className="dashboard-card-title">Included</strong>
@@ -60,16 +65,7 @@ export default function FinanceDataExport() {
           <p>Budgets, weekly, monthly, quarterly, and yearly plans, spending groups, and saved manual financial reviews.</p>
           <p>Savings goals and allocations, and investment holdings.</p>
         </li>
-        <li>
-          <strong className="dashboard-card-title">Not a full LifeOS backup</strong>
-          <p>Other records, credentials, and original uploads are not included.</p>
-          <p>Keep the ZIP somewhere private.</p>
-        </li>
       </ul>
-      <button type="button" className="btn-primary" disabled={download.isPending} onClick={() => download.mutate()}>
-        {download.isPending ? 'Preparing download...' : 'Download Finance data'}
-      </button>
-      {download.isError && <div role="alert"><ErrorMessage message="Could not download your Finance data. Please try again." /></div>}
     </section>
   );
 }

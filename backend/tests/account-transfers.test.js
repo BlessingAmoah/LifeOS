@@ -2002,6 +2002,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('056_add_gmail_receipt_discovery.sql');
   await migrate('057_add_gmail_mailbox_connections.sql');
   await migrate('058_add_gmail_receipt_history.sql');
+  await migrate('079_add_gmail_reconnect_status.sql');
   await migrate('059_expand_gmail_receipt_discovery.sql');
   await migrate('062_archive_overdue_receipt_drafts.sql');
   const receipts = '/finance-receipts';
@@ -2097,6 +2098,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     }
   });
   let googleExchanges = 0;
+  let refreshFailure;
   let revocations = 0;
   let messageReads = 0;
   let googleMailbox = 'primary@example.test';
@@ -2138,7 +2140,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/token') {
       googleExchanges++;
       if (options.body.get('grant_type') === 'authorization_code') assert.ok(options.body.get('code_verifier'));
-      else assert.equal(options.body.get('refresh_token'), 'test-refresh');
+      else {
+        assert.equal(options.body.get('refresh_token'), 'test-refresh');
+        if (refreshFailure) return Response.json({ error: refreshFailure }, { status: refreshFailure === 'invalid_grant' ? 400 : 503 });
+      }
       return Response.json({ access_token: 'test-access', refresh_token: 'test-refresh', scope: gmailScope });
     }
     if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/revoke') {
@@ -2212,8 +2217,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   });
   const listGmail = owner => call(gmailPath, 'GET', null, owner).then(response => response.json());
   assert.deepEqual(await listGmail(other), { available: true, connections: [] });
-  const connectGmail = async (owner = user) => {
-    const response = await call(`${gmailPath}/connect`, 'POST', null, owner);
+  const connectGmail = async (owner = user, reconnectId) => {
+    const response = await call(`${gmailPath}/connect`, 'POST', reconnectId ? { reconnectId } : null, owner);
     assert.equal(response.status, 200);
     return new URL((await response.json()).url);
   };
@@ -2474,6 +2479,31 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await finish((await connectGmail()).searchParams.get('state'), user, true)).status, 204);
   const newConnection = (await listGmail()).connections.find(item => item.mailbox === googleMailbox);
   assert.ok(newConnection.autoDiscovery && newConnection.fullHistory && newConnection.backfilling);
+  const savedBeforeReconnect = (await (await call(receipts)).json()).map(draft => draft.id).sort();
+  refreshFailure = 'temporarily_unavailable';
+  assert.equal((await action(newConnection.id, 'sync')).status, 502);
+  assert.equal((await listGmail()).connections.find(item => item.id === newConnection.id).reconnectRequired, false);
+  refreshFailure = 'invalid_grant';
+  const invalidGrant = await action(newConnection.id, 'sync');
+  assert.equal(invalidGrant.status, 409);
+  assert.equal((await invalidGrant.json()).code, 'GMAIL_RECONNECT_REQUIRED');
+  const afterInvalidGrant = googleExchanges;
+  assert.equal((await action(newConnection.id, 'sync')).status, 409);
+  assert.equal(googleExchanges, afterInvalidGrant);
+  assert.equal((await listGmail()).connections.find(item => item.id === newConnection.id).reconnectRequired, true);
+  refreshFailure = undefined;
+  assert.equal((await action(secondary.id, 'sync')).status, 200);
+  assert.equal((await call(`${gmailPath}/connect`, 'POST', { reconnectId: newConnection.id }, other)).status, 404);
+  const reconnect = await connectGmail(user, newConnection.id);
+  assert.equal(reconnect.searchParams.get('login_hint'), newConnection.mailbox);
+  googleMailbox = secondary.mailbox;
+  assert.equal((await finish(reconnect.searchParams.get('state'))).status, 409);
+  assert.equal((await listGmail()).connections.find(item => item.id === newConnection.id).reconnectRequired, true);
+  googleMailbox = newConnection.mailbox;
+  assert.equal((await finish((await connectGmail(user, newConnection.id)).searchParams.get('state'))).status, 204);
+  assert.equal((await listGmail()).connections.find(item => item.id === newConnection.id).reconnectRequired, false);
+  assert.equal((await action(newConnection.id, 'sync')).status, 200);
+  assert.deepEqual((await (await call(receipts)).json()).map(draft => draft.id).sort(), savedBeforeReconnect);
   const previousDraft = historyDrafts.find(draft => draft.gmail_kind === 'scheduled_transfer' && draft.amount === null);
   const canadianDraft = historyDrafts.find(draft => draft.currency === 'CAD');
   const manualDraft = historyDrafts.find(draft => draft.merchant === 'Manual fallback');

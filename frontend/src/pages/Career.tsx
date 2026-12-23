@@ -1211,6 +1211,18 @@ const Career = () => {
   applicationSearch.set('view', 'applications');
   if (oldestOpenApplication) applicationSearch.set('record', oldestOpenApplication.id);
   const notice = notices[viewMode];
+  const history = {
+    dashboard: null,
+    goals: { key: 'career-goals', label: 'career goals', error: goalsError, records: goals },
+    skills: { key: 'skills', label: 'skills', error: skillsError, records: skills },
+    roles: { key: 'roles', label: 'roles', error: rolesError, records: roles },
+    feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
+    resumes: { key: 'resume-versions', label: 'resume versions', error: resumesError, records: resumeVersions },
+    interviews: { key: 'interview-prep', label: 'interview prep', error: interviewsError, records: interviews },
+    milestones: { key: 'career-milestones', label: 'milestones', error: milestonesError, records: milestones },
+    impact: { key: 'impact-notes', label: 'impact notes', error: impactError, records: impactNotes },
+    applications: { key: 'applications', label: 'applications', error: applicationsError, records: applications },
+  }[viewMode];
   const deleteRecord = (record: { id: string }, kind: string, name: string,
     mutation: { isPending: boolean; mutate: (id: string) => void }) => (
     <ConfirmButton className="btn-secondary career-delete" disabled={mutation.isPending}
@@ -1229,7 +1241,7 @@ const Career = () => {
       <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode}
         compact={{ label: 'All Employment views', shortcuts: ['applications'] }} />
 
-      <div className="grouped-view-actions">
+      {!history?.error && <div className="grouped-view-actions">
         {viewMode === 'goals' && <button onClick={handleCreateGoal} className="btn-primary">+ New Goal</button>}
         {viewMode === 'skills' && <button onClick={handleCreateSkill} className="btn-primary">+ Add Skill</button>}
         {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
@@ -1239,7 +1251,10 @@ const Career = () => {
         {viewMode === 'milestones' && <button onClick={handleCreateMilestone} className="btn-primary">+ Add Milestone</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
         {viewMode === 'applications' && <button onClick={addApplication} className="btn-primary">+ Add Application</button>}
-      </div>
+      </div>}
+      {history?.error && <ErrorMessage
+        message={`Could not ${history.records?.length ? 'refresh' : 'load'} ${history.label}.${history.records?.length ? ' Showing previously loaded records.' : ''}`}
+        onRetry={() => queryClient.invalidateQueries({ queryKey: [history.key] })} />}
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
@@ -1250,14 +1265,16 @@ const Career = () => {
           <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
             <div>
               <h2 id="career-follow-up-title">{oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
-              {applicationsLoading ? <p role="status">Loading applications...</p> : applicationsError ? (
-                <ErrorMessage message="Could not load applications."
-                  onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />
-              ) : oldestOpenApplication ? (
+              {applicationsLoading && <p role="status">Loading applications...</p>}
+              {applicationsError && <ErrorMessage message={oldestOpenApplication
+                ? 'Could not refresh applications. Showing the last loaded follow-up.'
+                : 'Could not load applications.'}
+                onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />}
+              {oldestOpenApplication && (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
                   {' '}({oldestOpenApplication.stage}, applied <time dateTime={oldestOpenApplication.application_date.slice(0, 10)}>
                     {format(parseISO(oldestOpenApplication.application_date.slice(0, 10)), 'MMM d')}</time>).</p>
-              ) : null}
+              )}
             </div>
             <div className="grouped-view-actions">
               {oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
@@ -1569,8 +1586,6 @@ const Career = () => {
 
           {goalsLoading ? (
             <LoadingSpinner message="Loading career goals..." size="large" />
-          ) : goalsError ? (
-            <ErrorMessage message={goalsError instanceof Error ? goalsError.message : 'Failed to load career goals'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-goals'] })} />
           ) : goals && goals.length > 0 ? (
             <div className="goals-list">
               {resultId && !goals.some(goal => goal.id === resultId) && <p role="status">The goal isn’t available in this list.</p>}
@@ -1595,7 +1610,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : goals && !goalsError && (
             <EmptyState icon="🎯" title="No career goals yet" message="Set your first career goal to start tracking your progress." actionLabel="Create Goal" onAction={handleCreateGoal} />
           )}
         </>
@@ -1657,7 +1672,7 @@ const Career = () => {
           {skills && skills.length > 0 && (
             <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid var(--border)' }}>
               <h3>Competency Tracking</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
+              <div className="career-competency-grid">
                 {skills.map((skill) => {
                   const levels = ['beginner', 'intermediate', 'advanced', 'expert'];
                   const currentIndex = levels.indexOf(skill.proficiency_level);
@@ -1669,7 +1684,7 @@ const Career = () => {
                     <div key={skill.id} style={{ background: 'var(--background)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
                       <h4 style={{ margin: '0 0 0.5rem 0' }}>{skill.name}</h4>
                       <div style={{ marginBottom: '0.75rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.25rem' }}>
+                        <div className="career-competency-levels">
                           <span>Current: <strong>{skill.proficiency_level}</strong></span>
                           {skill.target_level && <span>Target: <strong>{skill.target_level}</strong></span>}
                         </div>
@@ -1696,8 +1711,6 @@ const Career = () => {
 
           {skillsLoading ? (
             <LoadingSpinner message="Loading skills..." size="large" />
-          ) : skillsError ? (
-            <ErrorMessage message={skillsError instanceof Error ? skillsError.message : 'Failed to load skills'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['skills'] })} />
           ) : skills && skills.length > 0 ? (
             <div className="skills-list">
               {resultId && !skills.some(skill => skill.id === resultId) && <p role="status">The skill isn’t available in this list.</p>}
@@ -1751,7 +1764,7 @@ const Career = () => {
                 );
               })}
             </div>
-          ) : (
+          ) : skills && !skillsError && (
             <EmptyState icon="💡" title="No skills yet" message="Start building your skills roadmap." actionLabel="Add Skill" onAction={handleCreateSkill} />
           )}
         </>
@@ -1824,8 +1837,6 @@ const Career = () => {
 
           {rolesLoading ? (
             <LoadingSpinner message="Loading roles..." size="large" />
-          ) : rolesError ? (
-            <ErrorMessage message={rolesError instanceof Error ? rolesError.message : 'Failed to load roles'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['roles'] })} />
           ) : roles && roles.length > 0 ? (
             <div className="roles-list">
               {roles.map((role) => (
@@ -1859,7 +1870,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : roles && !rolesError && (
             <EmptyState icon="💼" title="No roles yet" message="Track your current, next, and dream roles." actionLabel="Add Role" onAction={handleCreateRole} />
           )}
         </>
@@ -1914,8 +1925,6 @@ const Career = () => {
 
           {feedbackLoading ? (
             <LoadingSpinner message="Loading feedback notes..." size="large" />
-          ) : feedbackError ? (
-            <ErrorMessage message={feedbackError instanceof Error ? feedbackError.message : 'Failed to load feedback notes'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['feedback-notes'] })} />
           ) : feedbackNotes && feedbackNotes.length > 0 ? (
             <div className="feedback-list">
               {feedbackNotes.map((feedback) => (
@@ -1946,7 +1955,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : feedbackNotes && !feedbackError && (
             <EmptyState icon="💬" title="No feedback notes yet" message="Start tracking feedback to improve your career." actionLabel="Add Feedback" onAction={handleCreateFeedback} />
           )}
         </>
@@ -1997,8 +2006,6 @@ const Career = () => {
 
           {resumesLoading ? (
             <LoadingSpinner message="Loading resume versions..." size="large" />
-          ) : resumesError ? (
-            <ErrorMessage message={resumesError instanceof Error ? resumesError.message : 'Failed to load resume versions'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['resume-versions'] })} />
           ) : resumeVersions && resumeVersions.length > 0 ? (
             <div className="resumes-list">
               {resumeVersions.map((resume) => (
@@ -2029,7 +2036,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : resumeVersions && !resumesError && (
             <EmptyState icon="📄" title="No resume versions yet" message="Track different versions of your resume." actionLabel="Create Resume" onAction={handleCreateResume} />
           )}
         </>
@@ -2113,8 +2120,6 @@ const Career = () => {
 
           {interviewsLoading ? (
             <LoadingSpinner message="Loading interview prep..." size="large" />
-          ) : interviewsError ? (
-            <ErrorMessage message={interviewsError instanceof Error ? interviewsError.message : 'Failed to load interview prep'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['interview-prep'] })} />
           ) : interviews && interviews.length > 0 ? (
             <div className="interviews-list">
               {interviews.map((interview) => (
@@ -2153,7 +2158,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : interviews && !interviewsError && (
             <EmptyState icon="🎤" title="No interview prep yet" message="Prepare for your next interview." actionLabel="Create Interview Prep" onAction={handleCreateInterview} />
           )}
         </>
@@ -2214,8 +2219,6 @@ const Career = () => {
 
           {milestonesLoading ? (
             <LoadingSpinner message="Loading milestones..." size="large" />
-          ) : milestonesError ? (
-            <ErrorMessage message={milestonesError instanceof Error ? milestonesError.message : 'Failed to load milestones'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-milestones'] })} />
           ) : milestones && milestones.length > 0 ? (
             <div className="milestones-list">
               {milestones.map((milestone) => (
@@ -2251,7 +2254,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : milestones && !milestonesError && (
             <EmptyState icon="🏆" title="No milestones yet" message="Track your career achievements and growth." actionLabel="Add Milestone" onAction={handleCreateMilestone} />
           )}
         </>
@@ -2311,8 +2314,6 @@ const Career = () => {
 
           {impactLoading ? (
             <LoadingSpinner message="Loading impact notes..." size="large" />
-          ) : impactError ? (
-            <ErrorMessage message={impactError instanceof Error ? impactError.message : 'Failed to load impact notes'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['impact-notes'] })} />
           ) : impactNotes && impactNotes.length > 0 ? (
             <div className="impact-list">
               {impactNotes.map((impact) => (
@@ -2348,7 +2349,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : impactNotes && !impactError && (
             <EmptyState icon="💪" title="No impact notes yet" message="Document your achievements and projects for resume and interviews." actionLabel="Add Impact" onAction={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} />
           )}
         </>
@@ -2413,8 +2414,6 @@ const Career = () => {
 
           {applicationsLoading ? (
             <LoadingSpinner message="Loading applications..." size="large" />
-          ) : applicationsError ? (
-            <ErrorMessage message={applicationsError instanceof Error ? applicationsError.message : 'Failed to load applications'} onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />
           ) : applications && applications.length > 0 ? (
             <div className="applications-list">
               {resultId && !applications.some(application => application.id === resultId) &&
@@ -2449,7 +2448,7 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : (
+          ) : applications && !applicationsError && (
             <EmptyState icon="📋" title="No applications yet" message="Track your job applications and their progress." actionLabel="Add Application" onAction={() => { setShowApplicationForm(true); setIsEditing(false); setSelectedApplication(null); resetApplication(); }} />
           )}
         </>

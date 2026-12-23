@@ -163,9 +163,11 @@ function EvidenceOfGrace() {
           </label>
           {search && <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>}
         </div>
-        {isLoading ? <LoadingSpinner message="Loading grace entries..." /> : error ? (
-          <ErrorMessage message="Could not load grace entries." onRetry={() => void refetch()} />
-        ) : visible.length ? (
+        {isLoading && <LoadingSpinner message="Loading grace entries..." />}
+        {error && <ErrorMessage message={visible.length
+          ? 'Could not refresh grace entries. Showing previously loaded entries.'
+          : 'Could not load grace entries.'} onRetry={() => void refetch()} />}
+        {visible.length > 0 ? (
           <ul className="grace-list dashboard-card-list" role="list">
             {visible.map(entry => (
               <li key={entry.id} className="grace-panel">
@@ -184,7 +186,7 @@ function EvidenceOfGrace() {
               </li>
             ))}
           </ul>
-        ) : (
+        ) : !isLoading && !error && entries && (
           <EmptyState icon="✨" title={keyword ? 'No matching entries' : selectedPillar ? 'No entries for this pillar' : 'No grace entries yet'}
             message={keyword ? 'Try another search or choose a different pillar.' : 'Use New entry to record a moment you want to remember.'} />
         )}

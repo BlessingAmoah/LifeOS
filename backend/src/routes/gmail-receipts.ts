@@ -33,7 +33,7 @@ type Connection = {
   id: string; sync_version: string; mailbox: string; refresh_credential: string; label_id: string | null;
   connected_at: Date; paused: boolean; discovery_enabled_at: Date | null;
   full_history: boolean; scan_after: string | null; scan_before: string | null; scan_page_token: string | null;
-  expanded_scan_pending: boolean;
+  expanded_scan_pending: boolean; reconnect_required: boolean;
 };
 type Tokens = { access_token: string; refresh_token?: string; scope?: string };
 type MessageRef = { id: string };
@@ -62,7 +62,15 @@ async function exchange(settings: Settings, params: Record<string, string>): Pro
     method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error',
     body: new URLSearchParams({ client_id: settings.clientId, client_secret: settings.clientSecret, ...params }),
   });
-  if (!response.ok) throw new Error('Google token exchange failed');
+  if (!response.ok) {
+    if (response.status === 400 && params.grant_type === 'refresh_token') {
+      const body: unknown = await response.json();
+      if (body && typeof body === 'object' && 'error' in body && body.error === 'invalid_grant') {
+        throw new GmailReconnectRequired();
+      }
+    }
+    throw new Error('Google token exchange failed');
+  }
   const tokens = await response.json();
   if (!tokens || typeof tokens !== 'object' || !('access_token' in tokens)
     || typeof tokens.access_token !== 'string' || !tokens.access_token) {
@@ -142,9 +150,11 @@ async function listMessages(accessToken: string, query: URLSearchParams) {
 }
 
 class SyncConflict extends Error {}
+class GmailReconnectRequired extends Error {}
 
 async function syncReceipts(settings: Settings, userId: string, connectionId: string, automatic = false) {
   const client = await pool.connect();
+  let current: Connection | undefined;
   try {
     await client.query('BEGIN');
     const { rows: [lock] } = await client.query<{ acquired: boolean }>(
@@ -154,11 +164,12 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
       if (automatic) return null;
       throw new SyncConflict('A Gmail sync is already running. Try again shortly.');
     }
-    const current = await connection(userId, connectionId, client);
-    if (automatic && (!current?.discovery_enabled_at || current.paused)) {
+    current = await connection(userId, connectionId, client);
+    if (automatic && (!current?.discovery_enabled_at || current.paused || current.reconnect_required)) {
       await client.query('ROLLBACK');
       return null;
     }
+    if (current?.reconnect_required) throw new GmailReconnectRequired();
     if (!current || current.paused) throw new SyncConflict('Connect and resume Gmail before syncing.');
     if (!current.label_id && !current.discovery_enabled_at) {
       throw new SyncConflict('Enable automatic discovery to find receipts without a label.');
@@ -308,6 +319,11 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
       more: !!history?.nextPageToken || pending.length > batch.length, ...(pages.some(page => page.capped) ? { capped: true } : {}) };
   } catch (error) {
     await client.query('ROLLBACK');
+    if (error instanceof GmailReconnectRequired && current && !current.reconnect_required) {
+      const updated = await client.query(`UPDATE gmail_receipt_connections SET reconnect_required = TRUE
+        WHERE user_id = $1 AND id = $2 AND sync_version = $3`, [userId, connectionId, current.sync_version]);
+      if (!updated.rowCount) throw new SyncConflict('The Gmail connection changed while syncing. Try again.');
+    }
     throw error;
   } finally { client.release(); }
 }
@@ -317,12 +333,12 @@ export async function runScheduledGmailReceiptSync() {
   if (!settings) return;
   try {
     const { rows } = await pool.query<{ id: string; user_id: string }>(`WITH due AS (
-      SELECT id FROM gmail_receipt_connections WHERE discovery_enabled_at IS NOT NULL AND NOT paused
+      SELECT id FROM gmail_receipt_connections WHERE discovery_enabled_at IS NOT NULL AND NOT paused AND NOT reconnect_required
       AND next_sync_at <= clock_timestamp() ORDER BY next_sync_at, id LIMIT 5 FOR UPDATE SKIP LOCKED
     ) UPDATE gmail_receipt_connections AS connections SET next_sync_at = clock_timestamp() + INTERVAL '15 minutes'
       FROM due WHERE connections.id = due.id RETURNING connections.id, connections.user_id`);
     await Promise.all(rows.map(({ id, user_id }) => syncReceipts(settings, user_id, id, true).catch(error => {
-      if (!(error instanceof SyncConflict)) console.error('Scheduled Gmail mailbox sync failed');
+      if (!(error instanceof SyncConflict || error instanceof GmailReconnectRequired)) console.error('Scheduled Gmail mailbox sync failed');
     })));
   } catch (error) {
     console.error('Could not schedule Gmail receipt sync');
@@ -358,7 +374,7 @@ router.get('/', async (req: AuthRequest, res, next) => {
   try {
     const { rows } = await pool.query(`SELECT id, mailbox, paused, discovery_enabled_at IS NOT NULL AS "autoDiscovery",
       full_history AS "fullHistory", full_history AND (scan_after IS NULL OR expanded_scan_pending) AS "backfilling",
-      label_id IS NOT NULL AS "hasReceiptLabel" FROM gmail_receipt_connections
+      label_id IS NOT NULL AS "hasReceiptLabel", reconnect_required AS "reconnectRequired" FROM gmail_receipt_connections
       WHERE user_id = $1 ORDER BY connected_at, id`, [req.userId]);
     res.json({ available: true, connections: rows });
   } catch { next(new Error('Could not load Gmail connections')); }
@@ -372,17 +388,26 @@ router.post('/:action', async (req: AuthRequest, res, next) => {
   try {
     switch (req.params.action) {
       case 'connect': {
+        const reconnectId: unknown = req.body?.reconnectId;
+        if (reconnectId != null && (typeof reconnectId !== 'string' || !uuid.test(reconnectId))) {
+          res.status(400).json({ error: 'Invalid Gmail connection.' });
+          return;
+        }
+        const reconnect = typeof reconnectId === 'string' ? await connection(userId, reconnectId) : null;
+        if (reconnectId != null && !reconnect) { res.sendStatus(404); return; }
         const state = randomBytes(32).toString('base64url');
         const verifier = randomBytes(32).toString('base64url');
-        await pool.query(`INSERT INTO gmail_receipt_oauth_attempts (user_id, state_hash, verifier, expires_at)
-          VALUES ($1, $2, $3, clock_timestamp() + INTERVAL '10 minutes')
+        await pool.query(`INSERT INTO gmail_receipt_oauth_attempts (user_id, state_hash, verifier, expires_at, reconnect_connection_id)
+          VALUES ($1, $2, $3, clock_timestamp() + INTERVAL '10 minutes', $4)
           ON CONFLICT (user_id) DO UPDATE SET state_hash = EXCLUDED.state_hash,
-          verifier = EXCLUDED.verifier, consumed = FALSE, expires_at = EXCLUDED.expires_at`, [userId, hashReceiptSource(state), verifier]);
+          verifier = EXCLUDED.verifier, consumed = FALSE, expires_at = EXCLUDED.expires_at,
+          reconnect_connection_id = EXCLUDED.reconnect_connection_id`, [userId, hashReceiptSource(state), verifier, reconnect?.id ?? null]);
         const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
         url.search = new URLSearchParams({ client_id: settings.clientId, redirect_uri: settings.redirectUri,
           response_type: 'code', scope, state, access_type: 'offline', prompt: 'select_account consent',
           code_challenge_method: 'S256',
           code_challenge: createHash('sha256').update(verifier).digest('base64url') }).toString();
+        if (reconnect) url.searchParams.set('login_hint', reconnect.mailbox);
         res.json({ url: url.toString() });
         return;
       }
@@ -393,8 +418,9 @@ router.post('/:action', async (req: AuthRequest, res, next) => {
           return;
         }
         const hash = hashReceiptSource(state);
-        const { rows: [attempt] } = await pool.query<{ verifier: string }>(`UPDATE gmail_receipt_oauth_attempts SET consumed = TRUE
-          WHERE user_id = $1 AND state_hash = $2 AND NOT consumed AND expires_at > clock_timestamp() RETURNING verifier`, [userId, hash]);
+        const { rows: [attempt] } = await pool.query<{ verifier: string; reconnect_connection_id: string | null }>(`UPDATE gmail_receipt_oauth_attempts SET consumed = TRUE
+          WHERE user_id = $1 AND state_hash = $2 AND NOT consumed AND expires_at > clock_timestamp()
+          RETURNING verifier, reconnect_connection_id`, [userId, hash]);
         if (!attempt) { res.status(409).json({ error: 'Gmail authorization expired or does not match your session. Start again.' }); return; }
         const tokens = await exchange(settings, { grant_type: 'authorization_code', code,
           redirect_uri: settings.redirectUri, code_verifier: attempt.verifier });
@@ -407,6 +433,22 @@ router.post('/:action', async (req: AuthRequest, res, next) => {
         if (!mailbox || mailbox.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(mailbox)) throw new Error('Invalid Gmail profile');
         const { labels } = await gmail<{ labels?: { id: string; name: string; type: string }[] }>(tokens.access_token, 'labels');
         const label = labels?.find(item => item.name === labelName && item.type === 'user');
+        const credential = encrypt(tokens.refresh_token, settings.key, userId);
+        if (attempt.reconnect_connection_id) {
+          const result = await pool.query(`WITH confirmed AS (
+            DELETE FROM gmail_receipt_oauth_attempts WHERE user_id = $1 AND state_hash = $5
+            AND consumed AND expires_at > clock_timestamp() RETURNING user_id, reconnect_connection_id
+          ) UPDATE gmail_receipt_connections AS connections SET refresh_credential = $3, label_id = $4,
+            reconnect_required = FALSE, sync_version = gen_random_uuid(), next_sync_at = clock_timestamp()
+            FROM confirmed WHERE connections.user_id = confirmed.user_id AND connections.id = confirmed.reconnect_connection_id
+            AND connections.mailbox = $2`, [userId, mailbox, credential, label?.id ?? null, hash]);
+          if (!result.rowCount) {
+            res.status(409).json({ error: 'Gmail was not reconnected. Start again and choose the same Gmail address.' });
+            return;
+          }
+          res.sendStatus(204);
+          return;
+        }
         const result = await pool.query(`WITH confirmed AS (
           DELETE FROM gmail_receipt_oauth_attempts WHERE user_id = $1 AND state_hash = $5
           AND consumed AND expires_at > clock_timestamp() RETURNING user_id
@@ -415,9 +457,9 @@ router.post('/:action', async (req: AuthRequest, res, next) => {
           refresh_credential = EXCLUDED.refresh_credential, label_id = EXCLUDED.label_id,
           full_history = connections.full_history OR EXCLUDED.full_history,
           discovery_enabled_at = COALESCE(connections.discovery_enabled_at, EXCLUDED.discovery_enabled_at),
-          sync_version = gen_random_uuid(), next_sync_at = clock_timestamp()
+          reconnect_required = FALSE, sync_version = gen_random_uuid(), next_sync_at = clock_timestamp()
           WHERE connections.user_id = EXCLUDED.user_id`,
-        [userId, mailbox, encrypt(tokens.refresh_token, settings.key, userId), label?.id ?? null, hash, fullHistory === true]);
+        [userId, mailbox, credential, label?.id ?? null, hash, fullHistory === true]);
         if (!result.rowCount) { res.status(409).json({ error: 'This Gmail account could not be linked. Check that it is not linked to another LifeOS account, then retry.' }); return; }
         res.sendStatus(204);
         return;
@@ -488,12 +530,16 @@ router.post('/:id/:action', async (req: AuthRequest, res) => {
       default: res.sendStatus(404);
     }
   } catch (error) {
+    if (error instanceof GmailReconnectRequired) {
+      res.status(409).json({ code: 'GMAIL_RECONNECT_REQUIRED', error: 'Gmail access expired or was revoked. Reconnect this mailbox in Manage Gmail.' });
+      return;
+    }
     if (error instanceof SyncConflict) {
       res.status(409).json({ error: error.message });
       return;
     }
     console.error('Gmail mailbox operation failed');
-    res.status(502).json({ error: 'Gmail operation failed. Retry, or disconnect and reconnect if access expired.' });
+    res.status(502).json({ error: 'Gmail operation failed. Try again.' });
   }
 });
 

@@ -14,9 +14,10 @@ The remaining theme, history, import, reconciliation, performance and
 job-recovery work also needs engineering and automated tests; it is not
 blocked entirely on manual review.
 
-Production database: migrations 001–077 are applied and verified, including
+Production database: migrations 001–079 are applied and verified, including
 073 (manual budget actuals), 074 (statement bank IDs), 075 (to-do due dates),
-076 (habit schedules), and 077 (quarterly and yearly budgets).
+076 (habit schedules), 077 (quarterly and yearly budgets), 078 (Core Identity
+records), and 079 (Gmail reconnect status).
 
 ## Daily-use audit — December 22, 2026 (after release `1fdc0ba`)
 
@@ -290,18 +291,32 @@ an info icon.**
     contrast fixtures; the original audit artifact contains measurements,
     not replayable fixtures. Chromium measured 67 views at each width with
     no route render errors. At 390 px, Dashboard was 1,593 px and Finance
-    Overview was 1,189 px; both passed. No visible emoji headings or inline
-    hex colors were found in the audited views.
-  - **Still open:** Employment Skills overflows by 21 px at 320 px. Budget
-    Start and Profile Data export place their first styled primary action
-    below 844 px at that width. The measured controls included 301, 310,
-    and 548 undersized instances at 320, 390, and 1280 px respectively
-    (shared controls count on each view). No native dialogs opened during
-    rendering; the source scan still found calls in unrouted legacy components.
+    Overview was 1,193 px; both passed. No horizontal page overflow, late
+    first styled primary actions, visible emoji headings, or inline hex
+    colors were found. Release checks now run the responsive audit and fail
+    on these regressions, undersized controls, or exceeded height budgets.
+    The separate workspace check confirmed the first
+    44 px editable Budget Planner amount fits within 844 px at 390 px with
+    12 categories.
+  - **Target size passed:** Zero undersized controls at all three widths.
+    The audit measures the visible avatar upload label instead of its
+    clipped input and verifies the label opens the file chooser at 390 px.
+    Visible clickable checkbox and radio labels also count as targets.
+  - **Native dialogs:** None opened during rendering; the source scan
+    still found calls in unrouted legacy components. The full acceptance
+    check remains open.
 - [ ] Test tap, mouse, keyboard and touch-only use, including ⓘ (hover,
   focus, tap, Escape) and bottom sheets (focus return, scroll position,
   unsaved drafts). Exercise empty, loading, failed, stale and populated
   states with long labels, negative values and multiple currencies.
+  - **Chromium coverage:** [Result-first checks](frontend/tests/smoke-result-first.mjs)
+    verified help on mouse hover and keyboard focus, Escape and outside
+    dismissal, and detail-sheet focus and scroll restoration at 320, 390
+    and 1280 px. [Accessible editing checks](frontend/tests/smoke-accessible-editing.mjs)
+    verified opening and closing help by touch, closing a habit check-in
+    by touch without saving or losing focus or scroll position, and
+    preserving unsaved edits after canceling a discard. The full state
+    matrix and real-device checks remain open.
 
 ## P1 — Accessibility and reliability
 
@@ -319,6 +334,15 @@ an info icon.**
 - [ ] Audit the remaining history lists and counters for false-empty and
   unlabeled stale states. A failed request must not suggest recreating a record
   that may already exist.
+  - [x] Grace Log: show an error and Retry on initial failure, keep matching
+    cached entries visible with a stale-data warning after a failed refresh,
+    and only show an empty state after a successful read.
+  - [x] Employment lists: label previously loaded records after a failed
+    refresh and suppress new-record prompts until the list can be read.
+    Verified failed loads, a genuinely empty year, cached feedback, and retry.
+  - [x] Immigration: retain and label cached timeline and deadline records,
+    surface failed expiration sources in Next up, and avoid prompting for a
+    new status or manual deadline when that list failed to load.
 
 ### Release regression prevention
 
@@ -390,11 +414,12 @@ an info icon.**
 - [ ] Verify Gmail provider approvals, costs, reconnection and actual data
   removal with an authorized test account. Keep expansion into other modules
   off unless separately approved.
-- [ ] **Make failed Gmail sync recoverable.** On provider-confirmed expired
-  or revoked authorization, show **Reconnect** on the affected mailbox
-  instead of a generic sync failure. Keep saved drafts, distinguish temporary
-  provider failures from reauthorization, and verify another mailbox can sync
-  while one needs reconnecting. The reported 502s still need confirmation
+- [x] **Make failed Gmail sync recoverable.** A Google `invalid_grant` on
+  refresh marks only that mailbox as needing **Reconnect**. Temporary failures
+  remain retryable. Reconnect requires the same Gmail address and retains
+  drafts and mailbox settings. Simulated provider and browser tests verified
+  that another mailbox can sync. Requires migration `079` before deploying
+  the new backend. Live behavior and the reported 502s still need confirmation
   with an authorized test mailbox.
 
 ## P2 — Finance accuracy and recovery

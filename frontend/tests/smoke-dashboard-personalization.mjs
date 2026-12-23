@@ -195,6 +195,43 @@ try {
     await tile(alternate.page, 'Personal Growth').getByText('Personal Growth reflections unavailable').waitFor();
     await alternate.page.close();
 
+    const employment = await setup('UTC', '2026-10-19T12:00:00Z');
+    let feedbackUnavailable = true;
+    await employment.page.route(/\/api\/feedback-notes(?:\?[^#]*)?$/, route => {
+      const { searchParams } = new URL(route.request().url());
+      const earlier = searchParams.get('start_date') === '2025-01-01';
+      return feedbackUnavailable && !earlier
+        ? route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } })
+        : route.fulfill({ json: earlier ? [] : [{
+          id: 'feedback', source: 'Project retrospective', content: 'Keep the weekly demo.',
+          feedback_type: 'positive', received_date: '2026-08-03',
+        }] });
+    });
+    await employment.page.goto(`${origin}/dashboard/employment?view=feedback&year=2026`);
+    const feedbackPage = employment.page;
+    const feedbackRetry = feedbackPage.getByRole('button', { name: 'Retry', exact: true });
+    const feedbackRecord = feedbackPage.getByRole('heading', { name: 'Project retrospective' });
+    const emptyFeedback = feedbackPage.getByRole('heading', { name: 'No feedback notes yet' });
+    await feedbackPage.getByRole('alert').getByText('Could not load feedback notes.').waitFor();
+    assert.equal(await emptyFeedback.count(), 0);
+    assert.equal(await feedbackPage.getByRole('button', { name: '+ Add Feedback', exact: true }).count(), 0);
+    feedbackUnavailable = false;
+    await feedbackRetry.click();
+    await feedbackRecord.waitFor();
+    await feedbackPage.getByLabel('Year', { exact: true }).selectOption('2025');
+    await emptyFeedback.waitFor();
+    assert.equal(await feedbackRecord.count(), 0);
+    feedbackUnavailable = true;
+    await feedbackPage.getByLabel('Year', { exact: true }).selectOption('2026');
+    const staleFeedback = feedbackPage.getByText('Could not refresh feedback notes. Showing previously loaded records.');
+    await staleFeedback.waitFor();
+    assert.ok(await feedbackRecord.isVisible());
+    feedbackUnavailable = false;
+    await feedbackRetry.click();
+    await staleFeedback.waitFor({ state: 'hidden' });
+    assert.ok(await feedbackRecord.isVisible());
+    await feedbackPage.close();
+
     const { page, calls } = await setup('America/Los_Angeles', '2026-10-19T06:59:40Z',
       { id: 'visit', title: 'Synthetic appointment', appointment_date: '2026-10-19', status: 'scheduled' });
     await page.goto(`${origin}/dashboard/tasks?view=weekly`);
@@ -215,13 +252,32 @@ try {
     await page.getByText('Older entry in selected year').waitFor();
     assert.equal(await page.getByText('Newer entry 3').count(), 0);
     assert.ok(calls.some(([path, query]) => path === '/stewardship/evidence-of-grace' && query.year === '2024' && query.limit === '3'));
+    let graceUnavailable = true;
+    await page.route(/\/api\/stewardship\/evidence-of-grace(?:\?[^#]*)?$/, route =>
+      graceUnavailable && !new URL(route.request().url()).searchParams.has('limit')
+        ? route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } })
+        : route.fallback());
     await page.getByRole('link', { name: 'Grace log', exact: true }).click();
     await page.waitForURL('**/dashboard/evidence-of-grace?year=2025&previous=1');
     const graceYear = page.getByLabel('Year', { exact: true });
     assert.equal(await graceYear.inputValue(), '2024');
     await graceYear.selectOption('2026');
     await page.waitForURL('**/dashboard/evidence-of-grace?year=2026');
+    await page.getByRole('alert').getByText('Could not load grace entries.').waitFor();
+    assert.equal(await page.getByText('No grace entries yet', { exact: true }).count(), 0);
+    graceUnavailable = false;
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.getByText('Newer entry 3').waitFor();
+    const pillar = page.getByLabel('Filter by pillar');
+    await pillar.selectOption('identity');
+    await page.getByText('Newer entry 3').waitFor();
+    graceUnavailable = true;
+    await pillar.selectOption('');
+    await page.getByRole('alert').getByText('Showing previously loaded entries.', { exact: false }).waitFor();
+    assert.ok(await page.getByText('Newer entry 3').isVisible());
+    graceUnavailable = false;
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByText('Showing previously loaded entries.', { exact: false }).waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Sections', exact: true }).click();
     await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
     await page.waitForURL('**/dashboard');

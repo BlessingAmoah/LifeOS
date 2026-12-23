@@ -152,8 +152,10 @@
 
 .task-check {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.5rem;
+  min-block-size: 44px;
+  min-inline-size: 44px;
   cursor: pointer;
 }
 

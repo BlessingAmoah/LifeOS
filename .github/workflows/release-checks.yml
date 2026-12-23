@@ -34,5 +34,6 @@ jobs:
           for test in tests/smoke-*.mjs; do
             if [[ "$test" != tests/smoke-signed-in.mjs ]]; then node "$test"; fi
           done
+          node tests/smoke-card-contrast.mjs --responsive-audit
       - name: Run backend suite and signed-in checks on a disposable candidate
         run: bash .github/scripts/test-release-candidate.sh

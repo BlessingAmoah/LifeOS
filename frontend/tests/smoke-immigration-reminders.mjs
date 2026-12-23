@@ -15,7 +15,7 @@ try {
         lastActivityAt: Date.now() },
       version: 0,
     })));
-    const failures = new Set(['/document-checklist', '/case-notes']);
+    const failures = new Set(['/document-checklist', '/case-notes', '/status-timeline']);
     const overdue = { id: 'overdue', title: 'Send paperwork', deadline_calendar_date: '2026-12-20', completed: false };
     const upcoming = { id: 'future', title: 'Renew paperwork', deadline_calendar_date: '2026-12-24', completed: false };
     let deadlines = [];
@@ -50,8 +50,24 @@ try {
     const notes = page.locator('.dashboard-section').filter({ has: page.getByRole('heading', { name: 'Case Details' }) });
     await checklist.getByText('Could not load the document checklist.').waitFor();
     await notes.getByText('Could not load case notes.').waitFor();
-    await page.getByText('Example status expires', { exact: true }).waitFor();
+    const nextUp = page.getByRole('region', { name: 'Next up' });
+    await nextUp.getByText('Could not load checklist expirations.').waitFor();
+    await nextUp.getByText('Could not load status expirations.').waitFor();
+    assert.equal(await nextUp.getByText('No upcoming deadlines.').count(), 0);
     assert.equal(await page.getByText(/No documents in checklist yet|No case notes yet/).count(), 0);
+
+    await page.getByRole('button', { name: 'Status Timeline', exact: true }).click();
+    await page.getByText('Could not load status history.').waitFor();
+    assert.equal(await page.getByText('No status timeline entries yet', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '+ Add Status', exact: true }).count(), 0);
+    const statusRetry = page.getByRole('button', { name: 'Retry', exact: true });
+    await statusRetry.waitFor();
+    failures.delete('/status-timeline');
+    await statusRetry.click();
+    const statusRecord = page.getByRole('heading', { name: 'Example', exact: true });
+    await statusRecord.waitFor();
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await page.getByText('Example status expires', { exact: true }).waitFor();
 
     const checklistRetry = checklist.getByRole('button', { name: 'Retry', exact: true });
     const notesRetry = notes.getByRole('button', { name: 'Retry', exact: true });
@@ -73,6 +89,14 @@ try {
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Add checklist item' }).count(), 0);
     failures.clear();
+    failures.add('/status-timeline');
+    await page.getByRole('button', { name: 'Status Timeline', exact: true }).click();
+    const staleStatus = page.getByText(/Could not load status history\..*Showing previously loaded records\./);
+    await staleStatus.waitFor();
+    assert.ok(await statusRecord.isVisible());
+    failures.delete('/status-timeline');
+    await statusRetry.click();
+    await staleStatus.waitFor({ state: 'hidden' });
 
     const pillar = page.locator('.pillar-tile').filter({ has: page.getByRole('heading', { name: 'Immigration', exact: true }) });
     for (const data of [[overdue], [upcoming, overdue]]) {

@@ -98,7 +98,6 @@
 .main-content :is(button, a, label):is(.btn-primary, .btn-secondary):not(:where(form *, .modal-content *)) {
   width: fit-content;
   max-width: 100%;
-  min-height: 2.5rem;
   padding: 0.4rem 0.75rem;
   font-size: 0.9rem;
   line-height: 1.3;

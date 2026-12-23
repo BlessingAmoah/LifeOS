@@ -75,13 +75,14 @@
 @media (max-width: 768px) {
   .budget-sheet-launch.btn-secondary { display: none; }
   .budget-workspace > .grouped-views { margin-bottom: .35rem; }
+  .budget-scope-toolbar, .budget-category-toolbar { margin-block: .25rem; }
   .budget-category-toolbar { flex-wrap: nowrap; gap: .3rem; }
   .main-content .budget-category-toolbar button { padding-inline: .5rem; white-space: nowrap; }
   .budget-planner > h3 { margin-block: .4rem; font-size: 1.05rem; }
   .budget-planner .finance-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: .35rem;
-    margin-block: .5rem;
+    margin-block: .35rem;
   }
   .budget-planner .finance-metrics > div {
     padding: .4rem;
@@ -96,7 +97,7 @@
   .budget-plan-compact {
     display: grid;
     gap: .55rem;
-    margin-block: .65rem;
+    margin-block: .25rem;
     font-variant-numeric: tabular-nums;
   }
 

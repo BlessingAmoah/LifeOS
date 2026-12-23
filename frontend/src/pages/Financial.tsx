@@ -1188,10 +1188,14 @@ const Financial = () => {
   };
 
   const categories = transactionData?.categories ?? [];
+  const usdEstimateToggle = <label>
+    <input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates
+  </label>;
   return (
     <div className="financial">
       <div className="page-header history-heading">
         <h1>Finance</h1>
+        {viewMode === 'budgets' && usdEstimateToggle}
         {((activeFinanceView === 'transactions' && !transactionPanel)
           || activeFinanceView === 'cashflow' || activeFinanceView === 'summary') && <HistoryYearPicker />}
       </div>
@@ -1264,9 +1268,7 @@ const Financial = () => {
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setWriteNotice(activeFinanceView)} />
         : <p role="status">{notice.message}</p>)}
-      {supportsUsd && viewMode !== 'dashboard' && (
-        <p><label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label></p>
-      )}
+      {supportsUsd && viewMode !== 'dashboard' && viewMode !== 'budgets' && <p>{usdEstimateToggle}</p>}
       {showUsd && viewMode === 'budgets' && <UsdReport scope="budgets" reportingDate={reportingDate} />}
       {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} range={yearRange} />}
       {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} range={yearRange} />}

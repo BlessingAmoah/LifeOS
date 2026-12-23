@@ -47,6 +47,8 @@
 
 .btn-retry,
 .btn-dismiss {
+  min-width: 44px;
+  min-height: 44px;
   padding: 0.5rem 1rem;
   border: none;
   border-radius: 4px;

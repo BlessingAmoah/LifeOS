@@ -161,7 +161,10 @@ try {
       await hint.waitFor();
       await hint.hover();
       assert.ok(await hint.isVisible());
+      await page.mouse.move(0, 0);
+      await hint.waitFor({ state: 'hidden' });
       await help.focus();
+      await hint.waitFor();
       await help.press('Enter');
       await page.mouse.move(0, 0);
       assert.ok(await hint.isVisible());
@@ -320,6 +323,33 @@ try {
       await gmailButton('Confirm').click();
       await gmailButton('Confirm').waitFor({ state: 'hidden' });
       assert.deepEqual(writes, ['pause', 'resume', 'disconnect', 'delete-drafts']);
+      const needsReconnect = { ...mailbox, reconnectRequired: false };
+      const healthyMailbox = { ...mailbox, id: 'healthy-mailbox', mailbox: 'healthy@example.test' };
+      const syncAttempts = [];
+      await page.route('**/api/integrations/gmail**', route => {
+        const segments = new URL(route.request().url()).pathname.split('/');
+        if (segments.at(-1) !== 'sync') {
+          return route.fulfill({ json: { available: true, connections: [needsReconnect, healthyMailbox] } });
+        }
+        const id = segments.at(-2);
+        syncAttempts.push(id);
+        if (id === needsReconnect.id) {
+          needsReconnect.reconnectRequired = true;
+          return route.fulfill({ status: 409, json: { code: 'GMAIL_RECONNECT_REQUIRED' } });
+        }
+        return route.fulfill({ json: { created: 1, skipped: 0, more: false } });
+      });
+      await open('finance?view=receipts');
+      await gmailButton('Sync now').click();
+      await gmail.getByRole('status').getByText(/Reconnect the affected mailbox/).waitFor();
+      await gmail.getByRole('status').getByText('Drafts added: 1.').waitFor();
+      await gmailButton('Manage Gmail (2)').click();
+      await gmailButton('Reconnect').click();
+      await gmail.getByText(`Reconnect ${needsReconnect.mailbox} by choosing the same Gmail address.`, { exact: false }).waitFor();
+      await gmailButton('Cancel').click();
+      await gmailButton('Sync now').click();
+      await gmail.getByText('Drafts added: 1.').waitFor();
+      assert.deepEqual(syncAttempts, [needsReconnect.id, healthyMailbox.id, healthyMailbox.id]);
       const groups = page.getByRole('group', { name: 'Receipt draft groups' });
       await groups.getByRole('button', { name: 'High priority (3)' }).click();
       assert.ok(await groups.getByRole('button').evaluateAll(buttons => buttons.every((button, index) => {

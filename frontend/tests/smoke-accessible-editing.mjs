@@ -413,6 +413,10 @@ try {
     await noOverflow();
     await legendHelp.press('Escape');
     await page.getByRole('tooltip').waitFor({ state: 'hidden' });
+    await legendHelp.tap();
+    await page.getByRole('tooltip').waitFor();
+    await legendHelp.tap();
+    await page.getByRole('tooltip').waitFor({ state: 'hidden' });
     const habit = page.getByRole('button', { name: 'Walk outside, December 21, 2026: Not logged' });
     await habit.focus();
     await page.keyboard.press('Enter');
@@ -425,6 +429,14 @@ try {
     await page.keyboard.press('Escape');
     await habitDialog.waitFor({ state: 'hidden' });
     assert.ok(await habit.evaluate(element => element === document.activeElement));
+    await habit.scrollIntoViewIfNeeded();
+    const scrollBeforeCheckIn = await page.evaluate(() => scrollY);
+    await habit.tap();
+    await habitDialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await habitDialog.waitFor({ state: 'hidden' });
+    assert.ok(await habit.evaluate(element => element === document.activeElement));
+    assert.equal(await page.evaluate(() => scrollY), scrollBeforeCheckIn);
+    assert.equal(habitLogs.length, 0, 'Closing a check-in without choosing a status must not save');
     await picker.selectOption('review');
     assert.equal(await calendar.getByRole('button', { name: /^Walk outside/ }).count(), 0);
     assert.equal(await calendar.getByRole('button', { name: /^Review goals/ }).count(), 0);

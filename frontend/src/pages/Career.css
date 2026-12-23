@@ -99,6 +99,25 @@
   gap: 1rem;
 }
 
+.career-competency-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.career-competency-levels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem .5rem;
+  font-size: .875rem;
+  margin-bottom: .25rem;
+}
+
+.career :is(.career-competency-grid, .skills-list) { overflow-wrap: anywhere; }
+.career .skills-list { grid-template-columns: minmax(0, 1fr); }
+
 .goal-card,
 .skill-card,
 .role-card,

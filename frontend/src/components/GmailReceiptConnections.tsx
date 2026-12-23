@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 
 type Mailbox = { id: string; mailbox: string; paused: boolean; autoDiscovery: boolean; hasReceiptLabel: boolean;
-  fullHistory: boolean; backfilling: boolean };
+  fullHistory: boolean; backfilling: boolean; reconnectRequired: boolean };
 type Status = { available: boolean; connections?: Mailbox[] };
 const skipLabels = {
   duplicate: 'Already seen',
@@ -21,7 +22,8 @@ type SyncResult = { created: number; skipped: number; more: boolean; capped?: bo
   search?: { olderHistory: boolean; candidates: number; alreadyChecked: number };
   skipReasons?: Record<SkipReason, number>; skipExamples?: SkipExamples };
 type Operation =
-  | { action: 'connect' | 'delete-drafts' }
+  | { action: 'connect'; mailbox?: Mailbox }
+  | { action: 'delete-drafts' }
   | { action: 'pause' | 'resume' | 'disconnect'; mailbox: Mailbox }
   | { action: 'sync'; ids: string[] };
 const path = '/integrations/gmail';
@@ -37,13 +39,15 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   const status = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.get<Status>(path, { signal }).then(res => res.data),
-    refetchInterval: query => query.state.data?.connections?.some(item => item.backfilling && !item.paused) ? 60_000 : false,
+    refetchInterval: query => query.state.data?.connections?.some(item =>
+      (item.backfilling || item.autoDiscovery) && !item.paused && !item.reconnectRequired) ? 60_000 : false,
   });
   const operation = useMutation({
     mutationFn: async (request: Operation) => {
       const { action } = request;
       if (action === 'connect') {
-        const { data } = await api.post<{ url: string }>(`${path}/connect`);
+        const { data } = await api.post<{ url: string }>(`${path}/connect`,
+          request.mailbox ? { reconnectId: request.mailbox.id } : undefined);
         const url = new URL(data.url);
         const state = url.searchParams.get('state');
         if (url.origin !== 'https://accounts.google.com' || !state) throw new Error('Invalid Gmail authorization link.');
@@ -74,6 +78,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
               if (examples?.length) skipExamples[reason] = [...new Set([...(skipExamples[reason] ?? []), ...examples])].slice(0, 2);
             }
           } catch (error) {
+            if (isAxiosError<{ code?: string }>(error) && error.response?.data?.code === 'GMAIL_RECONNECT_REQUIRED') continue;
             if (request.ids.length === 1) throw error;
             summary.failed++;
           }
@@ -91,7 +96,7 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
       }
     },
   });
-  const backgroundActive = status.data?.connections?.some(mailbox => mailbox.autoDiscovery && !mailbox.paused);
+  const backgroundActive = status.data?.connections?.some(mailbox => mailbox.autoDiscovery && !mailbox.paused && !mailbox.reconnectRequired);
   useEffect(() => {
     if (!backgroundActive) return;
     const timer = window.setInterval(() => {
@@ -104,10 +109,10 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   if (status.isError) return <ErrorMessage message="Could not load Gmail connection status." onRetry={() => void status.refetch()} />;
   if (!status.data?.available) return null;
   const mailboxes = status.data.connections ?? [];
-  const ready = mailboxes.filter(mailbox => !mailbox.paused && (mailbox.autoDiscovery || mailbox.hasReceiptLabel));
+  const ready = mailboxes.filter(mailbox => !mailbox.paused && !mailbox.reconnectRequired && (mailbox.autoDiscovery || mailbox.hasReceiptLabel));
   const busy = operation.isPending || connectionResult === 'finish';
   const syncSummary = operation.data;
-  const needsHistoryAccess = mailboxes.some(mailbox => !mailbox.paused && !mailbox.fullHistory);
+  const needsHistoryAccess = mailboxes.some(mailbox => !mailbox.paused && !mailbox.fullHistory && !mailbox.reconnectRequired);
   return <section aria-label="Gmail receipt connections">
     {connectionResult === 'error' && <p role="alert">{connectionError || 'Gmail was not connected. Start a new connection to try again.'}</p>}
     {connectionResult === 'finish' && <p role="status">Connecting Gmail...</p>}
@@ -123,17 +128,21 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
         </button>
       </> : <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirm({ action: 'connect' })}>Connect Gmail</button>}
     </div>
-    {mailboxes.some(mailbox => mailbox.backfilling && !mailbox.paused) && <p role="status">Checking older Gmail receipts in the background. New drafts appear here automatically.</p>}
+    {mailboxes.some(mailbox => mailbox.reconnectRequired) && <p role="status">Gmail access expired or was revoked. Reconnect the affected mailbox in Manage Gmail. Saved drafts are unchanged.</p>}
+    {mailboxes.some(mailbox => mailbox.backfilling && !mailbox.paused && !mailbox.reconnectRequired) && <p role="status">Checking older Gmail receipts in the background. New drafts appear here automatically.</p>}
     {needsHistoryAccess && !managing && <p>Some Gmail accounts need to be reconnected in Manage Gmail before older emails can be checked.</p>}
     {managing && mailboxes.length > 0 && <>
       <ul className="finance-sources">{mailboxes.map(mailbox => (
       <li key={mailbox.id} className="finance-source-row">
         <div><strong>{mailbox.mailbox}</strong>
-          <p>{mailbox.paused ? 'Paused' : mailbox.backfilling ? 'Checking older receipts' : mailbox.fullHistory ? 'Connected' : 'Reconnect to scan full history'}</p>
+          <p>{mailbox.reconnectRequired ? 'Reconnect required' : mailbox.paused ? 'Paused' : mailbox.backfilling ? 'Checking older receipts' : mailbox.fullHistory ? 'Connected' : 'Reconnect to scan full history'}</p>
         </div>
         <div className="finance-actions">
-          <button type="button" className="btn-secondary" disabled={busy}
-            onClick={() => operation.mutate({ action: mailbox.paused ? 'resume' : 'pause', mailbox })}>{mailbox.paused ? 'Resume' : 'Pause'}</button>
+          {mailbox.reconnectRequired
+            ? <button type="button" className="btn-secondary" disabled={busy}
+              onClick={() => setConfirm({ action: 'connect', mailbox })}>Reconnect</button>
+            : <button type="button" className="btn-secondary" disabled={busy}
+              onClick={() => operation.mutate({ action: mailbox.paused ? 'resume' : 'pause', mailbox })}>{mailbox.paused ? 'Resume' : 'Pause'}</button>}
           <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => setConfirm({ action: 'disconnect', mailbox })}>Disconnect</button>
         </div>
@@ -173,11 +182,11 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
           </li>)}</ul>
       </details>}
     </div>}
-    {!!operation.data?.failed && <p role="alert">{operation.data.failed} Gmail accounts could not sync. Try again or reconnect in Manage Gmail.</p>}
+    {!!operation.data?.failed && <p role="alert">{operation.data.failed} Gmail accounts could not sync. Try again.</p>}
     {operation.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(operation.error)} /></div>}
     {confirm && <div className="finance-actions">
       <p>{confirm.action === 'connect'
-        ? 'Google grants read-only access to your mailbox, not just receipts. LifeOS looks for likely receipts and payment notices across your Gmail history, including inbox and archives. It skips Spam and Trash, saves drafts for review, and never posts transactions.'
+        ? `${confirm.mailbox ? `Reconnect ${confirm.mailbox.mailbox} by choosing the same Gmail address. Saved drafts will stay. ` : ''}Google grants read-only access to your mailbox, not just receipts. LifeOS looks for likely receipts and payment notices across your Gmail history, including inbox and archives. It skips Spam and Trash, saves drafts for review, and never posts transactions.`
         : confirm.action === 'disconnect' ? `Disconnect ${confirm.mailbox.mailbox}? Existing drafts will stay.` : 'Delete all Gmail drafts? Manual drafts and transactions will stay.'}</p>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => operation.mutate(confirm)}>Confirm</button>
       <button type="button" className="btn-secondary" disabled={operation.isPending} onClick={() => setConfirm(null)}>Cancel</button>

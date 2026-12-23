@@ -107,7 +107,8 @@ dialog { background: var(--surface); color: var(--text); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-block-size: 2rem;
+  min-block-size: 44px;
+  min-inline-size: 44px;
   padding: .4rem .8rem;
   border: 1px solid transparent;
   border-radius: .45rem;
@@ -144,6 +145,8 @@ details > summary {
   cursor: pointer;
 }
 
+.layout select { min-block-size: 44px; }
+
 :where(details + details, details[open] > summary + :is(button, a, input, select, textarea)) {
   margin-block-start: 8px;
 }
@@ -176,7 +179,7 @@ details > summary {
 
 .layout :where(.form-group, .budget-planner, .transaction-filters) :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
   min-inline-size: 0;
-  min-block-size: 2.25rem;
+  min-block-size: 44px;
   max-inline-size: 100%;
   padding: .4rem .55rem;
   border: 1px solid var(--border-strong);
@@ -186,9 +189,7 @@ details > summary {
 }
 
 @media (pointer: coarse) {
-  :where(.btn-primary, .btn-secondary, .btn-danger) { min-block-size: 2.75rem; }
   .layout :where(.form-group, .budget-planner, .transaction-filters) :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
-    min-block-size: 2.75rem;
     font-size: 1rem;
   }
 }
