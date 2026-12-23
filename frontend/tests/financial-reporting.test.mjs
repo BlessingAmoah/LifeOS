@@ -311,12 +311,12 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     const partial = key === deadlineKey ? renderDashboard() : renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.doesNotMatch(partial, /No payments, deadlines, or expirations due/);
+    assert.doesNotMatch(partial, /No payments or manual deadlines due/);
     client.setQueryData(key, previous);
   }
   client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
-  assert.match(renderReminders(), /No payments, deadlines, or expirations due in the next 7 days/);
+  assert.match(renderReminders(), /No payments or manual deadlines due in the next 7 days/);
 });
 
 test('Investment price check shows live progress and keeps the dated results after it finishes', async (t) => {

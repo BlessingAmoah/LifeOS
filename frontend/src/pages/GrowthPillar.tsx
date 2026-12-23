@@ -16,17 +16,24 @@ interface GrowthContent {
 }
 
 const ruleOfLife = [
-  { key: 'upward', title: 'Upward', prompt: 'Prayer, worship, and your relationship with God.' },
-  { key: 'inward', title: 'Inward', prompt: 'Rest, examination, and inner formation.' },
-  { key: 'withward', title: 'Withward', prompt: 'Community, fellowship, and shared spiritual rhythms.' },
-  { key: 'outward', title: 'Outward', prompt: 'Service, generosity, and love of neighbor.' },
+  { key: 'upward', title: 'Upward', prompt: 'Prayer, worship, and your relationship with God.',
+    example: 'After breakfast on weekdays, I will read one Psalm and spend five minutes praying before opening my messages.' },
+  { key: 'inward', title: 'Inward', prompt: 'Rest, examination, and inner formation.',
+    example: 'On Sunday evening, I will put my phone away and ask where I felt hurried, what I am grateful for, and what I need to let go.' },
+  { key: 'withward', title: 'Withward', prompt: 'Community, fellowship, and shared spiritual rhythms.',
+    example: 'I will meet with my small group twice this month. After each meeting, I will check in with someone who asked for prayer.' },
+  { key: 'outward', title: 'Outward', prompt: 'Service, generosity, and love of neighbor.',
+    example: 'On the first Saturday of the month, I will volunteer at the food pantry and ask what supplies are most useful before donating.' },
 ];
 const faithNotes = [
-  { key: 'scripture_anchors', title: 'Scripture Anchors', prompt: 'Scripture references and reflections for this season.' },
-  { key: 'intercession_legacy', title: 'Intercession & Legacy Log', prompt: 'People you are praying for and the legacy you hope to leave.' },
-  { key: 'work_altar', title: 'Work-Altar Note (Avodah)', prompt: 'Reflect on work as service and worship.' },
+  { key: 'scripture_anchors', title: 'Scripture Anchors', prompt: 'Scripture references and reflections for this season.',
+    example: 'James 1:19 reminds me to listen before replying. This week, I will ask one clarifying question before offering advice in a difficult conversation.' },
+  { key: 'intercession_legacy', title: 'Intercession & Legacy Log', prompt: 'People you are praying for and the legacy you hope to leave.',
+    example: 'Prayer: A friend is caring for a parent. I will pray for rest and practical support, then check in on Friday. Legacy: I want to be someone who follows through when I offer help.' },
+  { key: 'work_altar', title: 'Work-Altar Note (Avodah)', prompt: 'Reflect on work as service and worship.',
+    example: 'I noticed a teammate struggling with our handoff, so I wrote a checklist and walked through it with them. Next week I will ask what still feels unclear.' },
 ];
-const growthNotes = [
+const growthNotes: { key: string; title: string; prompt: string; example?: string }[] = [
   { key: 'learning_themes', title: 'Learning Themes', prompt: 'What themes are shaping your learning in this season?' },
   { key: 'book_archive', title: 'Book Archive', prompt: 'Book titles, authors, insights, and reflections. No reading targets required.' },
   { key: 'relational_reflections', title: 'Relational Pattern Reflections', prompt: 'Notice patterns in relationships, communication, and boundaries.' },
@@ -88,7 +95,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
       )}
       {groups.map(group => <section className="growth-group" key={group.title}>
         <h2>{group.title}</h2>
-        <div className="growth-grid">{group.sections.map(({ key, title, prompt }) => {
+        <div className="growth-grid">{group.sections.map(({ key, title, prompt, example }) => {
           const text = savedContent[key] ?? '';
           const written = !!text.trim();
           const editing = editor?.key === key;
@@ -101,10 +108,9 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
               event.preventDefault();
               if (hasChanges && editor.value.trim() && !save.isPending) save.mutate(editor);
             }}>
-              <DetailPanel title="Example reflection" trigger="See an example">{() => <>
+              <DetailPanel title={example ? `Example: ${title}` : 'Example reflection'} trigger="See an example">{() => <>
                 <strong>Fictional example</strong>
-                <p>{christian ? 'This week I made time to pray before my first meeting.'
-                  : 'Next time I will check my calendar before taking on another task.'}</p>
+                <p>{example ?? 'Next time I will check my calendar before taking on another task.'}</p>
               </>}</DetailPanel>
               <textarea autoFocus aria-labelledby={`title-${key}`} aria-describedby={`prompt-${key}`}
                 rows={5} maxLength={5000} required disabled={save.isPending} value={editor.value}

@@ -36,7 +36,7 @@ test('a task link restores its dated plan and shows a delete action for open and
       React.createElement(Tasks)))).replace(/<!--.*?-->/g, '');
   assert.match(html, /Selected task.*<details open="">.*Bring the form/);
   assert.match(html, /aria-label="Move Call the office">Move<\/button>/);
-  assert.match(html, /aria-label="Delete Call the office">Delete<\/button>.*Completed \(1\).*aria-label="Delete Book the appointment">Delete<\/button>/);
+  assert.match(html, /<button\b(?=[^>]*aria-label="Delete Call the office")(?=[^>]*aria-haspopup="dialog")[^>]*>Delete<\/button>.*Completed \(1\).*<button\b(?=[^>]*aria-label="Delete Book the appointment")(?=[^>]*aria-haspopup="dialog")[^>]*>Delete<\/button>/);
 });
 
 test('Immigration separates pending cases and shows active expirations through day 60', async (t) => {
@@ -147,8 +147,9 @@ test('the navbar profile destination renders the profile without ending the sess
     const { default: Immigration } = await server.ssrLoadModule('/src/pages/Immigration.tsx');
     const client = new QueryClient();
     t.after(() => client.clear());
+    const { addDays, format } = await import('date-fns');
     const today = new Date();
-    const calendarDate = offset => new Date(today.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+    const calendarDate = offset => format(addDays(today, offset), 'yyyy-MM-dd');
     client.setQueryData(['deadlines-reminders'], [
       { id: 'later', title: 'Renew permit', deadline_date: calendarDate(7), deadline_type: 'Renewal' },
       { id: 'done', title: 'Paid fee', deadline_date: calendarDate(-3), completed: true, deadline_type: 'Fee' },

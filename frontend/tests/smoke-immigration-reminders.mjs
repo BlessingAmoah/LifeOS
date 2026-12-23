@@ -118,6 +118,26 @@ try {
     await pillar.click();
     await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
     await page.getByText('Expires: Dec 22, 2026', { exact: true }).waitFor();
+
+    uploadedDocuments = [
+      { ...uploadedDocuments[0], expiry_date: '2027-02-19T00:00:00.000Z' },
+      { ...uploadedDocuments[0], id: 'outside', file_name: 'Outside window card', expiry_date: '2027-02-20' },
+    ];
+    await page.goto(`${origin}/dashboard`);
+    const expirations = page.getByRole('region', { name: /Immigration expirations · next 60 days/ });
+    const cardExpiration = expirations.getByRole('link', { name: 'Residence card expires' });
+    await cardExpiration.waitFor();
+    assert.equal(await expirations.locator('time[datetime="2027-02-19"]').textContent(), 'Feb 19, 2027');
+    assert.equal(await page.getByText('Outside window card expires', { exact: true }).count(), 0);
+    await page.getByText('Due soon', { exact: true }).click();
+    await page.getByText('No payments or manual deadlines due in the next 7 days.', { exact: true }).waitFor();
+    await cardExpiration.click();
+    await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
+    await page.getByText('Expires: Feb 19, 2027', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Deadlines', exact: true }).click();
+    const upcomingDeadlines = page.getByRole('region', { name: 'Upcoming deadlines' });
+    await upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' }).waitFor();
+    assert.equal(await upcomingDeadlines.getByText('Outside window card expires', { exact: true }).count(), 0);
     console.log('Immigration reminder smoke passed: partial failure, retry, stale records, expiration, overdue priority, record link, and safe deadline deletion.');
   } finally {
     await browser.close();

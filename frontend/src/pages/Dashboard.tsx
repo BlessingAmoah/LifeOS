@@ -16,7 +16,7 @@ import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
-import { expirationRecordKey, getImmigrationExpirations, type TimelineDates } from '../utils/immigrationStatus';
+import { expirationRecordKey, getImmigrationExpirations, statusExpirationWindow, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
 
 type DashboardDeadline = {
@@ -224,20 +224,22 @@ const Dashboard = () => {
   const priorityDeadline = immigrationReminders[0];
   const daysUntilDeadline = priorityDeadline ? daysBetweenCalendarDates(priorityDeadline.date, today) : null;
   const nextExpiration = expirations.find(expiration => expiration.id !== priorityDeadline?.id);
-  const deadlineInsight = daysUntilDeadline === null ? 'Check Immigration for appointments and expirations'
+  const deadlineInsight = daysUntilDeadline === null
+    ? expirationQueries.every(query => query.isSuccess) ? `No saved expirations in the next ${statusExpirationWindow} days` : undefined
     : priorityDeadline?.isExpiration ? `Expires ${format(parseISO(priorityDeadline.date), 'MMM d, yyyy')}`
     : daysUntilDeadline < 0 ? 'Manual deadline overdue'
     : daysUntilDeadline === 0 ? 'Manual deadline due today' : `Manual deadline in ${daysUntilDeadline} days`;
   const reminders = [
     ...(payments.data ?? []).map(payment => ({
-      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date,
+      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date, isExpiration: false,
       path: `${financePath}?reminder=${encodeURIComponent(payment.id)}`,
     })),
     ...immigrationReminders,
   ].map(reminder => ({ ...reminder, days: daysBetweenCalendarDates(reminder.date, today) }))
     .sort((a, b) => a.days - b.days || a.title.localeCompare(b.title));
   const overdue = reminders.filter(({ days }) => days < 0);
-  const upcoming = reminders.filter(({ days }) => days >= 0 && days <= reminderWindowDays);
+  const upcoming = reminders.filter(({ days, isExpiration }) => !isExpiration && days >= 0 && days <= reminderWindowDays);
+  const upcomingExpirations = reminders.filter(({ isExpiration }) => isExpiration);
   const nextReminder = reminders.find(({ days }) => days >= 0);
   const nextCommitment = [
     ...(nextReminder ? [nextReminder] : []),
@@ -247,7 +249,7 @@ const Dashboard = () => {
       days: daysBetweenCalendarDates(item.appointment_date, today),
     })),
   ].sort((a, b) => a.days - b.days || a.title.localeCompare(b.title))[0];
-  const renderReminder = ({ id, title, path, date, days }: typeof reminders[number]) => (
+  const renderReminder = ({ id, title, path, date, days }: Omit<typeof reminders[number], 'isExpiration'>) => (
     <li key={id}>
       <Link to={path}>{title}</Link>
       <time dateTime={date} title={date} className={days === 0 ? 'dashboard-due-today' : undefined}>
@@ -382,13 +384,19 @@ const Dashboard = () => {
               </p>}
             </section>}
         </div>
+        {profile && upcomingExpirations.length > 0 && <section aria-labelledby="dashboard-expirations-title">
+          <details className="dashboard-reminders" open>
+            <summary id="dashboard-expirations-title">Immigration expirations · next {statusExpirationWindow} days <span>{upcomingExpirations.length}</span></summary>
+            {renderReminderList(upcomingExpirations)}
+          </details>
+        </section>}
         {profile && <section aria-labelledby="dashboard-reminders-title">
           <details className="dashboard-reminders" open={payments.isError || undefined}>
             <summary id="dashboard-reminders-title">Due soon</summary>
             {upcoming.length > 0 ? renderReminderList(upcoming)
-              : deadlines.isSuccess && payments.isSuccess && expirationQueries.every(query => query.isSuccess) &&
-                <p>No payments, deadlines, or expirations due in the next {reminderWindowDays} days.</p>}
-            {(deadlines.isPending || payments.isPending || expirationLoading) && <p role="status">Checking reminders…</p>}
+              : deadlines.isSuccess && payments.isSuccess &&
+                <p>No payments or manual deadlines due in the next {reminderWindowDays} days.</p>}
+            {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
             {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
               <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
             </p>}

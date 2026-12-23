@@ -50,6 +50,7 @@ try {
           '/case-notes': [{ id: 'note', title: 'Call summary', content: 'Full fictional notes from the call.', note_date: '2026-12-18' }],
           '/document-checklist': [{ id: 'doc', status: 'submitted' }, { id: 'other', status: 'missing' }],
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
+          '/stewardship/growth/christian_life': { content: {} },
           '/stewardship/growth/personal_growth': { content: {} },
         };
         await route.fulfill({ json: fixtures[path] ?? [] });
@@ -183,6 +184,25 @@ try {
       await visit.waitFor();
       const visitBox = await visit.boundingBox();
       assert.ok(visitBox.width <= 368 && visitBox.x + visitBox.width <= width);
+      await open('christian-life');
+      const faithExamples = [
+        ['Upward', /read one Psalm/],
+        ['Inward', /what I am grateful for/],
+        ['Withward', /meet with my small group/],
+        ['Outward', /volunteer at the food pantry/],
+        ['Scripture Anchors', /James 1:19/],
+        ['Intercession & Legacy Log', /Legacy: I want to be someone who follows through/],
+        ['Work-Altar Note (Avodah)', /wrote a checklist/],
+      ];
+      for (const [title, example] of faithExamples) {
+        await page.getByRole('button', { name: `Create ${title}`, exact: true }).click();
+        await checkPanel(page.getByRole('button', { name: 'See an example' }), `Example: ${title}`, async panel => {
+          await panel.getByText('Fictional example', { exact: true }).waitFor();
+          await panel.getByText(example).waitFor();
+        });
+        assert.equal(await page.getByRole('textbox', { name: title, exact: true }).inputValue(), '');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      }
       await open('personal');
       const cards = page.locator('.growth-card');
       await cards.first().waitFor();

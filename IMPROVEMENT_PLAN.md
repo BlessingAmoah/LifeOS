@@ -45,6 +45,8 @@ an info icon.**
   Use [DetailPanel](frontend/src/components/DetailPanel.tsx) (desktop drawer /
   phone bottom sheet) for longer content, record history or breakdowns.
   Never hide errors, overdue dates, money-movement warnings or consent.
+  Christian Life uses this panel for seven card-specific fictional examples.
+  Opening an example leaves the reflection editor and saved entries unchanged.
 - [ ] **Move these texts behind ⓘ** (currently always visible):
 
   | Screen | Text to move |
@@ -165,7 +167,8 @@ an info icon.**
   this month's recorded USD income and expenses, not transfers or savings
   goal balances. Home and Immigration show upcoming expirations in the
   next 60 days for active statuses and saved Immigration documents with
-  expiry dates, with links back to the source records.
+  expiry dates, with links back to the source records. Home lists them
+  separately from the seven-day payment and manual deadline reminders.
 - [ ] **Dashboard follow-up.** Review the duplicate desktop logo and
   onboarding persistence. Apply the summary-first pattern inside pillar
   workspaces separately without replacing workflow-specific tools.
