@@ -7,17 +7,9 @@
   for longer examples, lists and breakdowns. Support hover, focus, tap,
   keyboard and Escape. Keep values, next actions, deadlines, errors,
   consent and financial warnings visible without opening help.
-- [ ] **Documents and Profile:** Test long filenames with ⋯ still reachable.
-  Rename “Download my data” to “Download Finance data” to match the scope.
-- [ ] **Public pages:** Add searchable FAQ topics and expandable answers.
-  Put contact actions before support explanations. Add jump links to
-  Privacy and Terms without hiding the full legal text.
 
 ## Engineering and automated checks
 
-- [ ] Extend the [responsive audit](./frontend/tests/smoke-card-contrast.mjs)
-  to Financial Planning. Check the first meaningful result or edit in more
-  workspaces, not just the first primary button. Add separate public-page checks.
 - [ ] Test empty, loading, failed, stale and populated histories and
   counters in the remaining views. Never show a failed read as zero or
   invite users to recreate records. Verify retry, long labels, negative

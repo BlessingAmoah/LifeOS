@@ -2654,7 +2654,7 @@ const Financial = () => {
           </div>
 
           {showPlanForm && (
-            <div className="stat-tile" style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid var(--border)' }}>
+            <div className="financial-form financial-plan-editor">
               <h3>{isEditing ? 'Edit Financial Plan' : 'Create Financial Plan'}</h3>
               <form onSubmit={(e) => {
                 e.preventDefault();
@@ -2693,32 +2693,32 @@ const Financial = () => {
                     </select>
                   </div>
                   <div>
-                    <label>Title *</label>
-                    <input type="text" name="title" required defaultValue={selectedPlan?.title || ''} />
+                    <label htmlFor="financial-plan-title">Title *</label>
+                    <input id="financial-plan-title" type="text" name="title" required defaultValue={selectedPlan?.title || ''} />
                   </div>
                   <div>
-                    <label>Target Amount *</label>
-                    <input type="number" name="target_amount" step="0.01" min="0" required defaultValue={selectedPlan?.target_amount || ''} />
+                    <label htmlFor="financial-plan-target">Target Amount *</label>
+                    <input id="financial-plan-target" type="number" name="target_amount" step="0.01" min="0" required defaultValue={selectedPlan?.target_amount || ''} />
                   </div>
                   <div>
-                    <label>Current Amount</label>
-                    <input type="number" name="current_amount" step="0.01" min="0" defaultValue={selectedPlan?.current_amount || 0} />
+                    <label htmlFor="financial-plan-current">Current Amount</label>
+                    <input id="financial-plan-current" type="number" name="current_amount" step="0.01" min="0" defaultValue={selectedPlan?.current_amount || 0} />
                   </div>
                   <div>
-                    <label>Target Date</label>
-                    <input type="date" name="target_date" defaultValue={selectedPlan?.target_date || ''} />
+                    <label htmlFor="financial-plan-date">Target Date</label>
+                    <input id="financial-plan-date" type="date" name="target_date" defaultValue={selectedPlan?.target_date || ''} />
                   </div>
                   <div>
-                    <label>Monthly Contribution</label>
-                    <input type="number" name="monthly_contribution" step="0.01" min="0" defaultValue={selectedPlan?.monthly_contribution || ''} />
+                    <label htmlFor="financial-plan-contribution">Monthly Contribution</label>
+                    <input id="financial-plan-contribution" type="number" name="monthly_contribution" step="0.01" min="0" defaultValue={selectedPlan?.monthly_contribution || ''} />
                   </div>
                   <div>
-                    <label>Interest Rate (%)</label>
-                    <input type="number" name="interest_rate" step="0.01" min="0" max="100" defaultValue={selectedPlan?.interest_rate || 0} />
+                    <label htmlFor="financial-plan-interest">Interest Rate (%)</label>
+                    <input id="financial-plan-interest" type="number" name="interest_rate" step="0.01" min="0" max="100" defaultValue={selectedPlan?.interest_rate || 0} />
                   </div>
                   <div>
-                    <label>Status</label>
-                    <select name="status" defaultValue={selectedPlan?.status || 'active'}>
+                    <label htmlFor="financial-plan-status">Status</label>
+                    <select id="financial-plan-status" name="status" defaultValue={selectedPlan?.status || 'active'}>
                       <option value="active">Active</option>
                       <option value="completed">Completed</option>
                       <option value="paused">Paused</option>
@@ -2726,8 +2726,8 @@ const Financial = () => {
                     </select>
                   </div>
                   <div>
-                    <label>Priority</label>
-                    <select name="priority" defaultValue={selectedPlan?.priority || 'medium'}>
+                    <label htmlFor="financial-plan-priority">Priority</label>
+                    <select id="financial-plan-priority" name="priority" defaultValue={selectedPlan?.priority || 'medium'}>
                       <option value="low">Low</option>
                       <option value="medium">Medium</option>
                       <option value="high">High</option>
@@ -2735,12 +2735,12 @@ const Financial = () => {
                   </div>
                 </div>
                 <div style={{ marginBottom: '1rem' }}>
-                  <label>Description</label>
-                  <textarea name="description" rows={3} defaultValue={selectedPlan?.description || ''} />
+                  <label htmlFor="financial-plan-description">Description</label>
+                  <textarea id="financial-plan-description" name="description" rows={3} defaultValue={selectedPlan?.description || ''} />
                 </div>
                 <div style={{ marginBottom: '1rem' }}>
-                  <label>Notes</label>
-                  <textarea name="notes" rows={2} defaultValue={selectedPlan?.notes || ''} />
+                  <label htmlFor="financial-plan-notes">Notes</label>
+                  <textarea id="financial-plan-notes" name="notes" rows={2} defaultValue={selectedPlan?.notes || ''} />
                 </div>
                 <div style={{ display: 'flex', gap: '1rem' }}>
                   <button type="submit" className="btn-primary" disabled={createPlanMutation.isPending || updatePlanMutation.isPending}>

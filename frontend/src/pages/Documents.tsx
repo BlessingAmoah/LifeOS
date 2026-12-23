@@ -486,7 +486,7 @@ const Documents = () => {
                     const next = new URLSearchParams(params);
                     next.set('document', doc.id);
                     setParams(next, { replace: !!documentId });
-                  }}>{doc.file_name}</button>
+                  }}><span>{doc.file_name}</span></button>
                 <DetailPanel title={`Actions for ${doc.file_name}`} triggerLabel={`Actions for ${doc.file_name}`}
                   trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary document-actions-toggle">
                   {close => renderDeleteDocument(doc, close)}

@@ -226,13 +226,19 @@ currencies. Neither treats holdings as income. No workbook data is imported.
 
 ### Download Finance data
 
-In **Profile → Privacy & data**, the **Included** card summarizes what
-**Download Finance data** exports as JSON files in a ZIP: accounts (including
+In **Profile → Privacy & data → Download Finance data**, the **Included** card
+summarizes what the ZIP exports as JSON files: accounts (including
 archived ones), balance history, transactions, budgets, weekly and monthly
 plans, spending-group assignments, manual financial reviews, savings goals and
 allocations, and holdings.
 This is not a full LifeOS backup. It excludes other records, credentials,
 and original uploads. LifeOS does not store a server copy of the archive.
+
+### Public help and policies
+
+Search the **FAQ** by topic or keyword and select a question to open its answer.
+Use **Contact** for support or account requests. The **Privacy Policy** and
+**Terms of Service** include section links above the full text.
 
 ### Session inactivity
 
@@ -393,6 +399,11 @@ Immigration's **Next up** summary shows the next appointment and deadline and
 previews overdue deadlines. Right below it, **Case summary** groups current
 statuses, pending cases, and checklist progress. Select a status or case to
 open its record, or open the checklist to review individual documents.
+
+After building the frontend, run `node tests/smoke-card-contrast.mjs --responsive-audit`
+from `frontend/` to check layout at 320px, 390px, and 1280px. The audit checks
+saved plan progress and edit fields, Immigration reminders, and Employment
+skill gaps in the first viewport.
 
 To verify signed-in workflows before promoting a release, run **Signed-in staging
 smoke** in GitHub Actions after deploying the candidate to staging. Configure the
@@ -1388,6 +1399,9 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 **Quarterly Audit** shows the period and completion count together and opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving and **Mark pillar complete** to record completion. Once you save a commitment, **Saved next steps** appears below the editor so you can review commitments across pillars. A pillar-specific audit links back to that pillar.
 
 Empty record views in **Employment**, **Immigration**, and **Financial Planning** show a short hint and one action to add the first record. If the records cannot load, use **Retry** instead.
+
+In **Documents**, long filenames are shortened on their cards to keep the
+actions menu reachable. Open a document to see its full filename.
 
 **Grace Log** starts a short reflection from **New entry**, with testimony optional. Open **Filters** to choose a pillar or search. The active scope stays visible, and links from Christian Life and Personal Growth preselect the pillar.
 

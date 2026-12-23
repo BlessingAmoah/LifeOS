@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import './FAQ.css';
 
 const FAQ = () => {
   const navigate = useNavigate();
+  const [query, setQuery] = useState('');
   const faqs = [
     {
       category: 'Getting Started',
@@ -111,6 +113,16 @@ const FAQ = () => {
     }
   ];
 
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const results = terms.length ? faqs.map(({ category, questions }) => ({
+    category,
+    questions: questions.filter(({ q, a }) => {
+      const searchable = `${category} ${q} ${a}`.toLowerCase();
+      return terms.every(term => searchable.includes(term));
+    }),
+  })).filter(({ questions }) => questions.length) : faqs;
+  const resultCount = results.reduce((count, { questions }) => count + questions.length, 0);
+
   return (
     <div className="faq-page">
       <div className="faq-container">
@@ -123,15 +135,22 @@ const FAQ = () => {
           <Link to="/contact"> Contact us</Link> and we'll be happy to help!
         </p>
 
-        {faqs.map((category, categoryIndex) => (
-          <section key={categoryIndex} className="faq-category">
-            <h2>{category.category}</h2>
+        <div className="faq-search">
+          <label htmlFor="faq-search">Search FAQ</label>
+          <input id="faq-search" type="search" value={query} onChange={event => setQuery(event.target.value)} />
+          <p role="status">{terms.length > 0 && (resultCount
+            ? `${resultCount} ${resultCount === 1 ? 'answer' : 'answers'} found.`
+            : 'No answers found. Try a different topic or keyword.')}</p>
+        </div>
+        {results.map(({ category, questions }) => (
+          <section key={category} className="faq-category">
+            <h2>{category}</h2>
             <div className="faq-list">
-              {category.questions.map((faq, index) => (
-                <div key={index} className="faq-item">
-                  <h3 className="faq-question">{faq.q}</h3>
+              {questions.map(faq => (
+                <details key={faq.q} className="faq-item">
+                  <summary className="faq-question">{faq.q}</summary>
                   <p className="faq-answer">{faq.a}</p>
-                </div>
+                </details>
               ))}
             </div>
           </section>

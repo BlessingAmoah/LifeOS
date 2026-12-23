@@ -51,7 +51,7 @@ export default function FinanceDataExport() {
 
   return (
     <section aria-labelledby="finance-data-export-title">
-      <h2 id="finance-data-export-title">Download my data</h2>
+      <h2 id="finance-data-export-title">Download Finance data</h2>
       <p>Export selected Finance records as JSON files in a ZIP.</p>
       <p><strong>Not a full LifeOS backup.</strong> Other records, credentials, and original uploads are not included. Keep the ZIP somewhere private.</p>
       <button type="button" className="btn-primary" disabled={download.isPending} onClick={() => download.mutate()}>

@@ -21,7 +21,7 @@ try {
     let quarterUnavailable = true;
     let auditRequests = 0;
     const posts = [];
-    const file = { id: 'remote', file_name: 'Outside PDF', created_at: '2026-12-01', document_type: 'file' };
+    const file = { id: 'remote', file_name: `Outside${'VeryLongFilename'.repeat(10)}.pdf`, created_at: '2026-12-01', document_type: 'file' };
     await page.route('**/api/**', route => {
       const req = route.request();
       const url = new URL(req.url());
@@ -153,7 +153,15 @@ try {
     await page.locator('.document-card:focus').waitFor();
     await search.fill('Outside');
     await scope.selectOption('all');
-    const tile = button('Outside PDF');
+    const tile = button(file.file_name);
+    const fileActionLabel = `Actions for ${file.file_name}`;
+    const fileActions = button(fileActionLabel);
+    await fits(tile);
+    await fits(fileActions);
+    const [fileBox, actionsBox] = await Promise.all([tile.boundingBox(), fileActions.boundingBox()]);
+    assert.ok(fileBox.height <= 104, `Long filename previews must stay compact at ${width}px`);
+    assert.ok(actionsBox.width >= 44 && actionsBox.height >= 44 && actionsBox.x + actionsBox.width <= width);
+    assert.ok(fileBox.x + fileBox.width <= actionsBox.x, 'The long filename must not overlap the actions button');
     await tile.press('Enter');
     await page.getByRole('link', { name: /Open preview/ }).waitFor();
     await page.keyboard.press('Escape');
@@ -162,16 +170,16 @@ try {
     assert.equal(await button('Records').getAttribute('aria-current'), 'location');
     await fits(tile);
     await tile.click();
-    await page.getByRole('heading', { name: 'Outside PDF' }).waitFor();
+    await page.getByRole('heading', { name: file.file_name, exact: true }).waitFor();
     await page.goBack();
     await page.locator('.document-card:focus').waitFor();
     await tile.click();
     const viewer = page.getByRole('region', { name: 'Uploaded file' });
     const remove = viewer.getByRole('button', { name: 'Delete', exact: true });
-    const confirmation = page.getByRole('alertdialog', { name: 'Delete "Outside PDF"?' });
-    const fileActions = button('Actions for Outside PDF');
-    await fileActions.click();
-    const filePanel = page.getByRole('dialog', { name: 'Actions for Outside PDF' });
+    const confirmation = page.getByRole('alertdialog', { name: `Delete "${file.file_name}"?` });
+    if (width < 768) await fileActions.tap();
+    else await fileActions.press('Enter');
+    const filePanel = page.getByRole('dialog', { name: fileActionLabel });
     await filePanel.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.keyboard.press('Escape');
     await filePanel.getByRole('button', { name: 'Delete', exact: true }).and(page.locator(':focus')).waitFor();

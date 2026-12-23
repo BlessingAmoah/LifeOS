@@ -37,6 +37,8 @@ const fixtures = {
   '/financial-dashboard/cash-flow': [{ month: '2026-12', income: 3200, expenses: 2900, net: 300 },
     { month: '2026-11', income: 3000, expenses: 3300, net: -300 }],
   '/savings-goals': savingsGoals,
+  '/financial-plans': [{ id: 'plan1', title: 'Emergency savings', plan_type: 'emergency_fund',
+    current_amount: '1250.00', target_amount: '5000.00', status: 'active', priority: 'medium' }],
   '/budgets': budgets,
   '/budgets/summary': budgets,
   '/net-worth/live': { as_of: today, currencies: [{ currency: 'USD', assets: '9000.00', liabilities: '1200.00', net: '7800.00',
@@ -92,7 +94,7 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
   ...['dashboard', 'goals', 'skills', 'milestones', 'applications', 'resumes', 'interviews', 'roles', 'feedback', 'impact']
     .map(view => `employment?view=${view}`),
   ...['dashboard', 'accounts', 'networth', 'transactions', 'payroll', 'receipts', 'cashflow', 'summary', 'review', 'goals',
-    'investments', 'insurance'].map(view => `finance?view=${view}`),
+    'investments', 'insurance', 'planning'].map(view => `finance?view=${view}`),
   ...['planner', 'limits', 'start', 'cashflow', 'needs', 'debt', 'giving', 'savings', 'portfolio',
     'rent', 'car', 'tax', 'family', 'loans', 'investments', 'ghana']
     .map(view => `finance?view=budgets&budget=${view}`),
@@ -223,6 +225,13 @@ const measureLayout = page => page.evaluate(() => {
   };
 });
 
+const firstViewport = async (result, description, width) => {
+  await result.waitFor();
+  const box = await result.boundingBox();
+  assert.ok(box && box.y >= 0 && box.y + box.height <= 844 && box.x >= 0 && box.x + box.width <= width + 1,
+    `${description} must fit the first viewport at ${width}px: ${JSON.stringify(box)}`);
+};
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 const browser = await chromium.launch();
 const failures = [];
@@ -291,10 +300,21 @@ try {
             await amounts.first().waitFor();
             assert.deepEqual(await amounts.allTextContents(), ['+$3,115.88', '$3,200.00', '$84.12']);
             for (const amount of await amounts.all()) {
-              const box = await amount.boundingBox();
-              assert.ok(box && box.y >= 0 && box.y + box.height <= 844 && box.x >= 0 && box.x + box.width <= width + 1,
-                `Income & Spending amount must fit the first viewport at ${width}px: ${JSON.stringify(box)}`);
+              await firstViewport(amount, 'Income & Spending amount', width);
             }
+          }
+          if (target === 'employment?view=skills') {
+            const competency = page.locator('.career-competency-grid');
+            await firstViewport(competency.getByText('Gap: 2 levels to target', { exact: true }), 'Saved skill proficiency gap', width);
+          }
+          if (target === 'immigration?view=dashboard') {
+            const nextUp = page.getByRole('region', { name: 'Next up' });
+            await firstViewport(nextUp.getByRole('link', { name: 'OPT status expires', exact: true }), 'Critical status reminder', width);
+          }
+          if (target === 'finance?view=planning') {
+            const plan = page.getByRole('button', { name: /^Emergency savings/ });
+            await firstViewport(plan.getByText('$1250.00 / $5000.00', { exact: true }), 'Saved financial plan amounts', width);
+            await firstViewport(plan.getByText('25.0% complete', { exact: true }), 'Saved financial plan progress', width);
           }
           const small = await page.locator(selectors.join(',')).filter({ visible: true }).evaluateAll(controls =>
             controls.flatMap(control => {
@@ -304,6 +324,21 @@ try {
             }));
           assert.deepEqual(small, [], `${target} at ${width}px has undersized audited controls`);
           layouts.push(await measureLayout(page));
+          if (target === 'finance?view=planning') {
+            await page.getByRole('button', { name: /^Emergency savings/ }).press('Enter');
+            await page.getByRole('dialog', { name: 'Emergency savings' }).getByRole('button', { name: 'Edit', exact: true }).click();
+            const title = page.getByRole('textbox', { name: 'Title *', exact: true });
+            await firstViewport(title, 'Financial plan title editor', width);
+            assert.equal(await title.inputValue(), 'Emergency savings');
+            const targetAmount = page.getByRole('spinbutton', { name: 'Target Amount *', exact: true });
+            await firstViewport(targetAmount, 'Financial plan target amount editor', width);
+            assert.equal(Number(await targetAmount.inputValue()), 5000);
+            const { overflow, short } = await measureLayout(page);
+            assert.equal(overflow, 0, `Financial plan editor must fit at ${width}px`);
+            assert.deepEqual(short, [], `Financial plan editor must have 44px controls at ${width}px`);
+            await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+            await page.evaluate(() => window.scrollTo(0, 0));
+          }
         }
         if (target === 'profile?view=avatar') {
           await page.setViewportSize({ width: 390, height: 844 });

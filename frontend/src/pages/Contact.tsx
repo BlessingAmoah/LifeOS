@@ -11,6 +11,11 @@ const Contact = () => {
           ← Back
         </button>
         <h1>Contact Us</h1>
+        <nav className="contact-actions" aria-label="Contact options">
+          <a className="btn-primary" href="mailto:blessingamoah2@gmail.com">Email support</a>
+          <a className="btn-secondary" href="mailto:blessingamoah2@gmail.com?subject=SECURITY">Report a security concern</a>
+          <a className="btn-secondary" href="#account-support">Account and data requests</a>
+        </nav>
         <p className="contact-intro">
           Have questions, feedback, or need support? We'd love to hear from you!
         </p>
@@ -38,7 +43,7 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2>📋 Account Support</h2>
+            <h2 id="account-support" tabIndex={-1}>📋 Account Support</h2>
             <p>
               For a copy of selected Finance records, sign in and go to <Link to="/dashboard/profile">Profile</Link>,
               then <strong>Privacy &amp; data</strong> → <strong>Download Finance data</strong>. The ZIP is not a

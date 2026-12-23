@@ -1,5 +1,24 @@
 import { Link, useNavigate } from 'react-router-dom';
+import LegalContents, { legalHeading } from '../components/LegalContents';
 import './TermsOfService.css';
+
+const headings = {
+  acceptance: '1. Acceptance of Terms',
+  service: '2. Description of Service',
+  accounts: '3. User Accounts',
+  'acceptable-use': '4. Acceptable Use',
+  'user-content': '5. User Content',
+  privacy: '6. Privacy and Data Protection',
+  availability: '7. Service Availability',
+  'intellectual-property': '8. Intellectual Property',
+  termination: '9. Termination',
+  disclaimers: '10. Disclaimers',
+  liability: '11. Limitation of Liability',
+  indemnification: '12. Indemnification',
+  'changes-to-terms': '13. Changes to Terms',
+  'governing-law': '14. Governing Law',
+  contact: '15. Contact Information',
+};
 
 const TermsOfService = () => {
   const navigate = useNavigate();
@@ -12,9 +31,10 @@ const TermsOfService = () => {
         </button>
         <h1>Terms of Service</h1>
         <p className="last-updated">Last Updated: <time dateTime="2026-12-22">December 22, 2026</time></p>
+        <LegalContents headings={headings} />
 
         <section>
-          <h2>1. Acceptance of Terms</h2>
+          {legalHeading(headings, 'acceptance')}
           <p>
             By accessing and using LifeOS ("the Service"), you accept and agree to be bound by the terms and provision 
             of this agreement. If you do not agree to abide by the above, please do not use this service.
@@ -22,7 +42,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>2. Description of Service</h2>
+          {legalHeading(headings, 'service')}
           <p>
             LifeOS is a personal dashboard application designed to help individuals manage their spiritual growth, 
             health, habits, career development, and daily execution. The Service includes features such as:
@@ -40,7 +60,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>3. User Accounts</h2>
+          {legalHeading(headings, 'accounts')}
           <h3>3.1 Account Creation</h3>
           <p>
             To use certain features of the Service, you must register for an account. You agree to:
@@ -62,7 +82,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>4. Acceptable Use</h2>
+          {legalHeading(headings, 'acceptable-use')}
           <p>You agree not to use the Service to:</p>
           <ul>
             <li>Violate any applicable laws or regulations</li>
@@ -77,7 +97,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>5. User Content</h2>
+          {legalHeading(headings, 'user-content')}
           <h3>5.1 Ownership</h3>
           <p>
             You retain all ownership rights to the content you create, upload, or store using the Service ("User Content"). 
@@ -103,7 +123,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>6. Privacy and Data Protection</h2>
+          {legalHeading(headings, 'privacy')}
           <p>
             Your use of the Service is also governed by our Privacy Policy. Please review our Privacy Policy, which also 
             governs your use of the Service, to understand our practices regarding the collection and use of your information.
@@ -111,7 +131,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>7. Service Availability</h2>
+          {legalHeading(headings, 'availability')}
           <p>
             We strive to provide reliable and continuous access to the Service. However, we do not guarantee that the Service 
             will be available at all times. The Service may be unavailable due to:
@@ -127,7 +147,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>8. Intellectual Property</h2>
+          {legalHeading(headings, 'intellectual-property')}
           <p>
             The Service and its original content, features, and functionality are owned by LifeOS and are protected by 
             international copyright, trademark, patent, trade secret, and other intellectual property laws. You may not 
@@ -136,7 +156,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>9. Termination</h2>
+          {legalHeading(headings, 'termination')}
           <h3>9.1 Termination by You</h3>
           <p>
             You may terminate your account at any time by contacting us or using the account deletion feature, if available.
@@ -157,7 +177,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>10. Disclaimers</h2>
+          {legalHeading(headings, 'disclaimers')}
           <p>
             THE SERVICE IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, 
             INCLUDING, BUT NOT LIMITED TO, IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND 
@@ -166,7 +186,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>11. Limitation of Liability</h2>
+          {legalHeading(headings, 'liability')}
           <p>
             TO THE MAXIMUM EXTENT PERMITTED BY LAW, WE SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, 
             CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS OR REVENUES, WHETHER INCURRED DIRECTLY OR INDIRECTLY, 
@@ -175,7 +195,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>12. Indemnification</h2>
+          {legalHeading(headings, 'indemnification')}
           <p>
             You agree to indemnify, defend, and hold harmless LifeOS and its officers, directors, employees, and agents 
             from and against any claims, liabilities, damages, losses, and expenses, including reasonable attorneys' fees, 
@@ -185,7 +205,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>13. Changes to Terms</h2>
+          {legalHeading(headings, 'changes-to-terms')}
           <p>
             We reserve the right to modify these Terms at any time. We will notify you of any material changes by posting 
             the new Terms on this page and updating the "Last Updated" date. Your continued use of the Service after such 
@@ -194,7 +214,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>14. Governing Law</h2>
+          {legalHeading(headings, 'governing-law')}
           <p>
             These Terms shall be governed by and construed in accordance with the laws of the jurisdiction in which LifeOS 
             operates, without regard to its conflict of law provisions.
@@ -202,7 +222,7 @@ const TermsOfService = () => {
         </section>
 
         <section>
-          <h2>15. Contact Information</h2>
+          {legalHeading(headings, 'contact')}
           <p>
             If you have any questions about these Terms of Service, please contact us:
           </p>

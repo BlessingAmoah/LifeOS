@@ -229,7 +229,8 @@ test('the navbar profile destination renders the profile without ending the sess
   assert.match(html, /aria-pressed="true"[^>]*>Account<\/button>/);
   assert.match(html, /aria-label="Profile settings"/);
   assert.match(html, /Test User/);
-  assert.match(await renderApp(`${destination}?view=privacy`), /Download my data.*Not a full LifeOS backup/);
+  assert.match(await renderApp(`${destination}?view=privacy`),
+    /<h2 id="finance-data-export-title">Download Finance data<\/h2>.*Not a full LifeOS backup/);
   assert.equal(useAuthStore.getState().isAuthenticated, true);
   assert.equal(useAuthStore.getState().token, 'test-token');
   for (const [path, pillar, heading] of [

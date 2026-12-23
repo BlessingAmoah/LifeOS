@@ -83,6 +83,18 @@
   min-width: 0;
 }
 
+.financial-plan-editor :is(input, select, textarea) {
+  min-height: 44px;
+}
+
+.financial-plan-editor h3 {
+  margin-bottom: .75rem;
+}
+
+@media (max-width: 600px) {
+  .financial-plan-editor { padding: .85rem; }
+}
+
 .plans-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));

@@ -49,12 +49,36 @@
   font-style: italic;
 }
 
+.legal-contents {
+  padding: .75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.legal-contents p { font-weight: 600; margin-bottom: .35rem; }
+
+.legal-contents ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  column-gap: 1rem;
+}
+
+.legal-contents a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .legal-container section {
   margin-bottom: 2.5rem;
 }
 
 .legal-container section h2 {
   font-size: 1.8rem;
+  scroll-margin-top: 1rem;
   margin-top: 2rem;
   margin-bottom: 1rem;
   color: var(--link);

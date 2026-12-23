@@ -1,5 +1,20 @@
 import { Link, useNavigate } from 'react-router-dom';
+import LegalContents, { legalHeading } from '../components/LegalContents';
 import './PrivacyPolicy.css';
+
+const headings = {
+  introduction: '1. Introduction',
+  'information-we-collect': '2. Information We Collect',
+  'information-use': '3. How We Use Your Information',
+  'storage-and-security': '4. Data Storage and Security',
+  'data-sharing': '5. Data Sharing and Disclosure',
+  'rights-and-choices': '6. Your Rights and Choices',
+  'data-retention': '7. Data Retention',
+  'childrens-privacy': "8. Children's Privacy",
+  'international-transfers': '9. International Data Transfers',
+  'policy-changes': '10. Changes to This Privacy Policy',
+  contact: '11. Contact Us',
+};
 
 const PrivacyPolicy = () => {
   const navigate = useNavigate();
@@ -12,16 +27,17 @@ const PrivacyPolicy = () => {
         </button>
         <h1>Privacy Policy</h1>
         <p className="last-updated">Last Updated: <time dateTime="2026-12-22">December 22, 2026</time></p>
+        <LegalContents headings={headings} />
 
         <section>
-          <h2>1. Introduction</h2>
+          {legalHeading(headings, 'introduction')}
           <p>
             LifeOS ("we," "our," or "us") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our personal dashboard application.
           </p>
         </section>
 
         <section>
-          <h2>2. Information We Collect</h2>
+          {legalHeading(headings, 'information-we-collect')}
           <h3>2.1 Personal Information</h3>
           <p>We collect information that you provide directly to us, including:</p>
           <ul>
@@ -49,7 +65,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>3. How We Use Your Information</h2>
+          {legalHeading(headings, 'information-use')}
           <p>We use the information we collect to:</p>
           <ul>
             <li>Provide, maintain, and improve our services</li>
@@ -62,7 +78,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>4. Data Storage and Security</h2>
+          {legalHeading(headings, 'storage-and-security')}
           <h3>4.1 Data Storage</h3>
           <p>
             LifeOS uses Microsoft Azure infrastructure:
@@ -85,7 +101,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>5. Data Sharing and Disclosure</h2>
+          {legalHeading(headings, 'data-sharing')}
           <p>We do not sell, trade, or rent your personal information to third parties. We may share your information only in the following circumstances:</p>
           <ul>
             <li><strong>Service Providers:</strong> Microsoft Azure for hosting and storage, email delivery providers, and Google when you connect Gmail.</li>
@@ -95,7 +111,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>6. Your Rights and Choices</h2>
+          {legalHeading(headings, 'rights-and-choices')}
           <p>You have the right to:</p>
           <ul>
             <li><strong>Access:</strong> Request access to your personal data</li>
@@ -108,7 +124,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>7. Data Retention</h2>
+          {legalHeading(headings, 'data-retention')}
           <p>
             We retain personal information while your account is active or as needed to provide the service.
             Account deletion is handled by request, not through a self-service setting. Contact support
@@ -118,7 +134,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>8. Children's Privacy</h2>
+          {legalHeading(headings, 'childrens-privacy')}
           <p>
             Our service is not intended for children under the age of 13. We do not knowingly collect personal information 
             from children under 13. If you believe we have collected information from a child under 13, please contact us immediately.
@@ -126,7 +142,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>9. International Data Transfers</h2>
+          {legalHeading(headings, 'international-transfers')}
           <p>
             Your information may be transferred to and processed in countries other than your country of residence. 
             These countries may have data protection laws that differ from those in your country. 
@@ -135,7 +151,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>10. Changes to This Privacy Policy</h2>
+          {legalHeading(headings, 'policy-changes')}
           <p>
             We may update this Privacy Policy from time to time. We will notify you of any changes by posting the new 
             Privacy Policy on this page and updating the "Last Updated" date. You are advised to review this Privacy Policy 
@@ -144,7 +160,7 @@ const PrivacyPolicy = () => {
         </section>
 
         <section>
-          <h2>11. Contact Us</h2>
+          {legalHeading(headings, 'contact')}
           <p>
             If you have any questions about this Privacy Policy, please contact us:
           </p>

@@ -272,6 +272,14 @@
   min-height: 58px;
 }
 
+.documents .document-card > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .documents .document-card:is(:hover, [aria-current]) {
   box-shadow: var(--shadow-lg);
   border-color: var(--primary);
