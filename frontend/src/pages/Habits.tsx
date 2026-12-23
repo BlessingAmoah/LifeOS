@@ -370,7 +370,7 @@ const Habits = () => {
                   <span>{group.done} of {group.scheduled} done {group.period}
                     {group.skipped > 0 && ` · ${group.skipped} skipped`}</span>
                 </div>
-                <ul className="daily-list dashboard-card-list" role="list">
+                <ul className="dashboard-card-list dashboard-compact-grid" role="list">
                   {group.items.map(({ habit, ...state }) => renderCheckInCard(habit, statusText(state), state))}
                 </ul>
               </section>)}
@@ -381,7 +381,7 @@ const Habits = () => {
         <section className="daily-panel" aria-labelledby="habits-weekly-title">
           <h2 id="habits-weekly-title">Upcoming weekly habits</h2>
           <p>{format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}. Check-ins move to Today once they’re due.</p>
-          {futureCheckIns.length ? <ul className="daily-list dashboard-card-list" role="list">
+          {futureCheckIns.length ? <ul className="dashboard-card-list dashboard-compact-grid" role="list">
             {futureCheckIns.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
           </ul> : <p>No weekly habits are scheduled for the rest of this week.</p>}
         </section>
@@ -390,20 +390,20 @@ const Habits = () => {
           <h2 id="habits-period-title">{periodGroup.label} habits</h2>
           {periodCheckIns.length > 0 && <>
             <p>{periodCheckIns.filter(item => item.done).length} of {periodCheckIns.filter(item => !item.skipped).length} due check-ins done {periodGroup.period}</p>
-            <ul className="daily-list dashboard-card-list" role="list">
+            <ul className="dashboard-card-list dashboard-compact-grid" role="list">
               {periodCheckIns.map(({ habit, ...state }) => renderCheckInCard(habit, statusText(state), state))}
             </ul>
           </>}
           {futureCheckIns.length > 0 && <>
             <h3>Upcoming {periodGroup.period}</h3>
-            <ul className="daily-list dashboard-card-list" role="list">
+            <ul className="dashboard-card-list dashboard-compact-grid" role="list">
               {futureCheckIns.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
             </ul>
           </>}
           {!periodCheckIns.length && !futureCheckIns.length && <p>No {periodGroup.label.toLowerCase()} habits are scheduled {periodGroup.period}.</p>}
         </section>
       ) : viewMode === 'list' && (
-        <div className="habits-list">
+        <div className="habits-list dashboard-compact-grid">
           {resultId && habits && !habits.some(habit => habit.id === resultId) &&
             <p className="habit-list-message" role="status">The habit isn’t available in this list.</p>}
           {habits && habits.length > 0 ? (
@@ -651,7 +651,7 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
 
       {savedCheckIns.length > 0 && <details className="habit-saved-check-ins">
         <summary>Saved check-ins ({savedCheckIns.length})</summary>
-        <ul className="dashboard-card-list" role="list">
+        <ul className="dashboard-card-list dashboard-compact-grid" role="list">
           {savedCheckIns.map(({ habit, log }) => <li key={`${habit.id}:${log.date}`}>
             <strong>{habit.name}</strong>
             <p><time dateTime={log.date}>{format(parseISO(log.date), 'MMM d, yyyy')}</time>
@@ -758,7 +758,7 @@ const HabitCard = ({
   const streak = habit.recurring === false || futureYear ? null : habitStreak(habit, logs, end);
 
   return (
-    <div className="habit-card">
+    <div className="habit-card dashboard-compact-card">
       <div className="habit-header">
         <h3 tabIndex={selected ? -1 : undefined} ref={selected ? focusHabit : undefined}>{habit.name}</h3>
         <HabitActions name={habit.name} onEdit={onEdit} onDelete={onDelete} isDeleting={isDeleting} />

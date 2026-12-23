@@ -6,6 +6,7 @@ import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
 import FinanceRecordCard from './FinanceRecordCard';
 import ShortHelp from './ShortHelp';
+import DetailPanel from './DetailPanel';
 import { financialCurrencies, financeErrorMessage, financeMoney, refreshFinance } from '../utils/finance';
 import {
   policyTypes, policyStatuses, premiumFrequencies, renewalNotice,
@@ -139,10 +140,9 @@ export default function InsurancePolicies() {
                   <label htmlFor="policy-cash-value">Cash value (optional)</label>
                   <input id="policy-cash-value" aria-describedby="policy-cash-value-warning" type="number" min="0" step="0.01" required={form.cash_value_as_of !== ''} value={form.cash_value} onChange={event => setForm({ ...form, cash_value: event.target.value })} />
                   <p id="policy-cash-value-warning">Leave blank if already counted in Accounts.</p>
-                  <details>
-                    <summary>Which value?</summary>
+                  <DetailPanel title="Which policy value should I enter?" trigger="See cash value example">{() =>
                     <p>Example: If your statement shows a cash value of 10,000, a surrender value of 8,000 and a death benefit of 100,000, enter 10,000 in the policy currency. Surrender value is what you would receive if you canceled, and the death benefit is what the policy pays to beneficiaries.</p>
-                  </details>
+                  }</DetailPanel>
                 </div>
                 <div className="form-group">
                   <label htmlFor="policy-cash-date">Cash value as of</label>

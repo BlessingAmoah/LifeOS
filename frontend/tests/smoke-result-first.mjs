@@ -136,9 +136,13 @@ try {
       await page.getByText('Bank accounts matched: 1 of 1 deposits').waitFor();
       await page.getByText('Transactions linked: 0 of 1').waitFor();
       await checkPanel(page.getByRole('button', { name: /Review deposit matches/ }), 'Paystub: 2026-12-10', async panel => {
-        await panel.getByText('Import or record the bank deposit, then check for new matches.').waitFor();
-        await panel.getByText('How matching works', { exact: true }).click();
-        await panel.getByText('It never adds a transaction', { exact: false }).waitFor();
+        const actionHint = panel.getByText('Import or record the bank deposit, then check for new matches.');
+        await actionHint.waitFor();
+        await checkPanel(panel.getByRole('button', { name: 'How matching works' }), 'How payroll deposit matching works', async help => {
+          await help.getByText('It never adds a transaction', { exact: false }).waitFor();
+        });
+        assert.ok(await panel.isVisible());
+        assert.ok(await actionHint.isVisible());
       });
       payrollUnavailable = true;
       await page.getByLabel('Pay year', { exact: true }).selectOption('2025');
@@ -195,9 +199,15 @@ try {
       await page.getByRole('tooltip').getByText(/adds \$2,000, not \$50,000/).waitFor();
       await page.getByRole('button', { name: 'Add Policy' }).click();
       await page.getByRole('combobox', { name: 'Policy type', exact: true }).selectOption('life');
-      await page.getByText('Leave blank if already counted in Accounts.').waitFor();
-      await page.getByText('Which value?', { exact: true }).click();
-      await page.getByText(/enter 10,000 in the policy currency/).waitFor();
+      const cashValueWarning = page.getByText('Leave blank if already counted in Accounts.', { exact: true });
+      await cashValueWarning.waitFor();
+      const cashValue = page.getByLabel('Cash value (optional)');
+      await cashValue.fill('10000');
+      await checkPanel(page.getByRole('button', { name: 'See cash value example' }), 'Which policy value should I enter?', async panel => {
+        await panel.getByText(/enter 10,000 in the policy currency/).waitFor();
+      });
+      assert.equal(await cashValue.inputValue(), '10000');
+      assert.ok(await cashValueWarning.isVisible());
 
       await open('immigration?view=dashboard');
       await page.getByRole('heading', { name: 'Immigration', level: 1, exact: true }).waitFor();

@@ -545,6 +545,7 @@ try {
       }
       await noOverflow();
     }
+    const valueCardWidth = (await valueCards.first().boundingBox()).width;
     await selectSection('Identity Statement');
     const saveStatement = identity.getByRole('button', { name: 'Save statement' });
     const statement = identity.getByRole('textbox', { name: 'Statement', exact: true });
@@ -553,8 +554,9 @@ try {
     await statement.fill('Be present');
     await saveStatement.click();
     await identity.getByRole('button', { name: 'Edit statement' }).waitFor();
-    const [statementBox, panelBox] = await Promise.all([identity.getByRole('article').boundingBox(), identity.boundingBox()]);
-    assert.ok(statementBox && panelBox && statementBox.width < panelBox.width * 0.75, 'Statement should not span the desktop panel');
+    const statementBox = await identity.getByRole('article').boundingBox();
+    assert.ok(statementBox && Math.abs(statementBox.width - valueCardWidth) < 1,
+      'A single Current statement should use the same grid width as a Core Values card');
     await page.setViewportSize({ width: 320, height: 844 });
     await selectView('Weekly');
     assert.equal(await identity.getByText('Be present', { exact: true }).count(), 0);
@@ -599,6 +601,23 @@ try {
       [['yearly', 'Serve consistently'], ['weekly', 'Show up for others']]);
     assert.equal(identityRecords[0].starts_on, '2027-01-01');
     assert.equal(profile.identityStatement, 'Be present');
+    identityRecords.push({ id: 'older-year', period: 'yearly', starts_on: '2026-01-01',
+      snapshot: { identity_statement: 'Make time to reflect' } });
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.reload();
+    await selectView('Yearly');
+    await identity.getByLabel('Year', { exact: true }).fill('2027');
+    const yearlyCards = identity.getByRole('article');
+    await yearlyCards.getByText('Serve consistently', { exact: true }).waitFor();
+    const singleYearly = await yearlyCards.boundingBox();
+    assert.ok(singleYearly && Math.abs(singleYearly.width - valueCardWidth) < 1,
+      'A single dated statement should also use the Core Identity grid width');
+    await identity.getByRole('checkbox', { name: 'Show all dates' }).check();
+    await yearlyCards.getByText('Make time to reflect', { exact: true }).waitFor();
+    const [newer, older] = await yearlyCards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.ok(newer.y === older.y && newer.right < older.left && Math.abs(newer.width - singleYearly.width) < 1);
+    identityRecords.pop();
+    await page.setViewportSize({ width: 320, height: 844 });
     await page.reload();
     await selectView('Weekly');
     await week.fill('2027-01-04');

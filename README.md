@@ -817,8 +817,9 @@ confirm coverage, send notifications, or automatically change policy status.
 Life policies can record an optional cash value and its observation date. Use
 the cash value from the policy statement, not the cash surrender value,
 premiums, or the death benefit. Previously entered amounts are unchanged;
-update them if you entered a surrender value instead. Don't enter a value
-that's already counted in an account balance. Live Net Worth counts dated values for policies marked active and not
+update them if you entered a surrender value instead. Use **See cash value
+example** to compare the three amounts. Don't enter a value that's already
+counted in an account balance. Live Net Worth counts dated values for policies marked active and not
 archived. Values older than 30 days are flagged. Archiving or cancelling a
 policy removes its value from the live total without rewriting saved snapshots.
 Insurance does not link insurers, process payments, or change transactions.
@@ -1332,6 +1333,8 @@ npm run migrate
 
 ### Habits
 The **Today** view shows daily, weekday, one-time, and due weekly check-ins. Choose **Every weekday (Mon–Fri)** for a separate check-in each weekday; weekends are not scheduled and do not break a streak. In a recurring weekly habit, use **Repeat on** to pick one day of the week. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins move to **Today**. **Monthly**, **Quarterly**, and **Yearly** each have their own tab for upcoming and due check-ins in the current period. Those check-ins stay in their own tabs, even when due. Use **All habits** or **Calendar** to review or correct a check-in.
+
+Habits and Core Identity use the same compact card width across tabs, even when only one card is shown. On phones, cards stack in one column. The Calendar date grid is separate; its saved check-ins use the compact card layout.
 
 - `GET /api/habits` - List habits (with identity filter)
 - `GET /api/habits/:id` - Get habit with logs

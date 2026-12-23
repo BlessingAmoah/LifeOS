@@ -73,12 +73,6 @@
   justify-content: space-between;
 }
 
-.identity-entry {
-  padding: .65rem;
-  border: 1px solid var(--border);
-  border-radius: .65rem;
-}
-
 .identity-entry p {
   margin: 0 0 .35rem;
   white-space: pre-wrap;
@@ -89,20 +83,7 @@
   margin-top: .45rem;
 }
 
-.identity-items.dashboard-card-list,
-.identity-statement-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  align-items: start;
-  gap: .55rem;
-}
-
-.identity-items > .identity-entry {
-  padding: .65rem;
-}
-
 .identity-statement {
-  max-width: 32rem;
   margin-top: .5rem;
 }
 

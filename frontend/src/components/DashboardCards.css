@@ -7,13 +7,32 @@
   list-style: none;
 }
 
-.dashboard-card-list > li {
+.dashboard-card-list > li,
+.dashboard-compact-card {
   min-width: 0;
   padding: 0.7rem 0.8rem;
   border: 1px solid var(--border);
   border-radius: 0.625rem;
   background: var(--surface);
   overflow-wrap: anywhere;
+}
+
+.dashboard-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, min(100%, 15rem));
+  align-items: start;
+  gap: .55rem;
+}
+
+.dashboard-compact-grid > li,
+.dashboard-compact-card {
+  padding: .65rem;
+}
+
+@media (max-width: 600px) {
+  .dashboard-compact-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 ol.dashboard-card-list {

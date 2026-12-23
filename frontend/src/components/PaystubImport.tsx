@@ -6,6 +6,7 @@ import { downloadBlob } from '../utils/exportUtils';
 import ErrorMessage from './ErrorMessage';
 import FinanceRecordCard from './FinanceRecordCard';
 import ShortHelp from './ShortHelp';
+import DetailPanel from './DetailPanel';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 
 type PayAmounts = {
@@ -106,12 +107,11 @@ function accountMatchHint({ account_match_count }: AccountMatch) {
 }
 
 function MatchingHelp() {
-  return <details>
-    <summary>How matching works</summary>
+  return <DetailPanel title="How payroll deposit matching works" trigger="How matching works">{() =>
     <p>LifeOS uses the last four digits to find one active USD checking or savings account. It only auto-links one
       recorded income deposit with the exact amount in that account within three days before or after payday.
       It never adds a transaction or replaces an existing link.</p>
-  </details>;
+  }</DetailPanel>;
 }
 
 function PayDetails({ summary }: { summary: Summary }) {

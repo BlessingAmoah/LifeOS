@@ -215,7 +215,7 @@ export default function Identity() {
   const renderEntries = (source?: Profile, target?: Target) => {
     if (section.field === 'statement') {
       const statement = statementOf(source);
-      return statement ? <article className="identity-entry identity-statement">
+      return statement ? <article className="identity-entry identity-statement dashboard-compact-card">
         <ReadingPreview text={statement} title="Identity statement" action="Read full statement" />
         <div className="identity-actions">
           <button type="button" className="btn-secondary" disabled={disabled} onClick={() => openStatement(statement, target)}>Edit statement</button>
@@ -227,7 +227,7 @@ export default function Identity() {
       </article> : null;
     }
     const entries = itemsOf(section, source);
-    return entries.length ? <ul className="identity-items dashboard-card-list" role="list">
+    return entries.length ? <ul className="identity-items dashboard-card-list dashboard-compact-grid" role="list">
       {entries.map((item, index) => <li className="identity-entry" key={index}>
         <strong>{item.title || item.value}</strong>
         {item.title && item.title !== item.value && <p>{item.value}</p>}
@@ -302,10 +302,12 @@ export default function Identity() {
               </div>
             </fieldset>
           </form>}
-          {view === 'current' ? currentEntries ?? (!draft && <p>No {name} saved yet.</p>)
+          {view === 'current' ? currentEntries
+            ? sectionKey === 'statement' ? <div className="dashboard-compact-grid">{currentEntries}</div> : currentEntries
+            : !draft && <p>No {name} saved yet.</p>
             : records.isError ? <ErrorMessage message="Could not load Core Identity records." onRetry={() => void records.refetch()} />
               : records.isLoading ? <p>Loading saved entries…</p>
-                : dates.size ? <div className={sectionKey === 'statement' && dates.size > 1 ? 'identity-statement-grid' : 'identity-date-groups'}>
+                : dates.size ? <div className={sectionKey === 'statement' ? 'dashboard-compact-grid identity-statement-grid' : 'identity-date-groups'}>
                   {[...dates].sort(([a], [b]) => b.localeCompare(a)).map(([start, entries]) =>
                     <div className="identity-date-group" key={start}>
                       <h3>{periodLabel(view, start)}</h3>

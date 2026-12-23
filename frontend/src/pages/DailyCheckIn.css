@@ -73,28 +73,11 @@
   margin: 0.75rem 0 0;
 }
 
-.daily-list.dashboard-card-list {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
-  gap: 0.6rem;
-}
-
-@media (max-width: 600px) {
-  .daily-list.dashboard-card-list {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  }
-}
-
 .daily-row {
   display: grid;
   align-content: space-between;
   gap: 0.5rem;
   overflow-wrap: anywhere;
-}
-
-.daily-row:only-child {
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
 }
 
 .habit-check-in-actions {
@@ -157,7 +140,7 @@
   font-size: 0.875rem;
 }
 
-.habit-frequency-section .daily-list.dashboard-card-list {
+.habit-frequency-section .dashboard-card-list {
   margin-bottom: 0;
 }
 
@@ -179,10 +162,6 @@
   }
 
   .habit-frequency-section {
-    padding: 0.6rem;
-  }
-
-  .habit-frequency-section .dashboard-card-list > .daily-row {
     padding: 0.6rem;
   }
 }

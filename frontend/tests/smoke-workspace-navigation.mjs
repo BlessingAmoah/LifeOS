@@ -1142,6 +1142,15 @@ try {
     await open('tasks?view=todo');
     await page.getByRole('region', { name: 'Due in the next 48 hours (1)' }).getByText('Send a form', { exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { name: /Other open to-dos/ }).count(), 0);
+    const singleDailyWidths = new Map();
+    const compactHabitCard = async (card, grid) => {
+      await card.waitFor();
+      const [row, lane] = await Promise.all([card.boundingBox(), grid.boundingBox()]);
+      assert.ok(row && lane && Math.abs(row.x - lane.x) < 1);
+      assert.ok(row.width <= lane.width / 2 + 1, 'A lone card must leave room for another column on desktop');
+      assert.ok(Math.abs(row.width - singleDailyWidths.get(1280)) < 1, 'Desktop card width must match the Today tab');
+      return row.width;
+    };
     habitRows = [{ id: 'h1', name: 'Daily Devotion', frequency: 'daily', status: 'active' }];
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
@@ -1152,19 +1161,27 @@ try {
       await markDone.waitFor();
       const [row, lane, doneBox, moreBox] = await Promise.all([card.boundingBox(), list.boundingBox(), inFirstScreen(markDone),
         inFirstScreen(card.getByRole('button', { name: 'Actions for Daily Devotion' }))]);
-      assert.ok(Math.abs(row.width - lane.width) < 1, `A single habit should fill the list at ${width}px`);
+      singleDailyWidths.set(width, row.width);
+      if (width === 1280) await compactHabitCard(card, list);
+      else assert.ok(Math.abs(row.width - lane.width) < 1, `Cards should use one column at ${width}px`);
       assert.ok(doneBox.width >= 44 && doneBox.height >= 44 && moreBox.width >= 44 && moreBox.height >= 44);
       assert.ok(Math.abs(moreBox.y - doneBox.y) < 1 && moreBox.x - (doneBox.x + doneBox.width) >= 8,
         `Mark done and actions should sit side by side at ${width}px`);
       assert.equal(await page.locator('.habit-frequency-section').count(), 1);
     }
     habitRows = [...habitRows, { id: 'h2', name: 'Evening walk', frequency: 'daily', status: 'active' }];
-    await page.setViewportSize({ width: 390, height: 844 });
     await open('habits?view=today');
     const habitCards = page.getByRole('list').filter({ hasText: 'Evening walk' }).getByRole('listitem');
     await habitCards.nth(1).waitFor();
-    const [firstHabit, secondHabit] = await Promise.all([habitCards.first().boundingBox(), habitCards.nth(1).boundingBox()]);
-    assert.ok(firstHabit.y === secondHabit.y && firstHabit.x + firstHabit.width <= secondHabit.x, 'Habits sit side by side on phones');
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const [firstHabit, secondHabit] = await Promise.all([habitCards.first().boundingBox(), habitCards.nth(1).boundingBox()]);
+      if (width === 1280) assert.ok(firstHabit.y === secondHabit.y && firstHabit.x + firstHabit.width < secondHabit.x);
+      else assert.ok(firstHabit.y + firstHabit.height < secondHabit.y && firstHabit.x === secondHabit.x);
+      assert.ok(Math.abs(singleDailyWidths.get(width) - firstHabit.width) < 1,
+        `A single habit must keep the same card width as a populated grid at ${width}px`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     const logs = entries => entries.map(([date, status]) => ({ date, status }));
     habitRows = [
       { id: 'h1', name: 'Daily Devotion', frequency: 'daily', calendarDataWithStatus: logs([['2026-12-21', 'completed']]) },
@@ -1183,14 +1200,23 @@ try {
     for (const name of ['Budget review', 'Quarterly planning', 'Retreat']) {
       assert.equal(await section('Today’s habits').getByRole('link', { name, exact: true }).count(), 0);
     }
+    const compactPeriodCard = name => {
+      const grid = section(name).getByRole('list');
+      return compactHabitCard(grid.getByRole('listitem'), grid);
+    };
+    await page.setViewportSize({ width: 1280, height: 844 });
     await selectHabitView('Monthly');
     await section('Monthly habits').getByText('Done this month · Dec 5').waitFor();
     assert.equal(await section('Monthly habits').getByRole('button', { name: 'Mark Budget review done' }).count(), 0);
+    await compactPeriodCard('Monthly habits');
     await selectHabitView('Quarterly');
     await section('Quarterly habits').getByText('Due Tuesday, Dec 29').waitFor();
     assert.equal(await section('Quarterly habits').getByRole('button', { name: 'Mark Quarterly planning done' }).count(), 0);
+    await compactPeriodCard('Quarterly habits');
     await selectHabitView('Yearly');
     await section('Yearly habits').getByText(/Overdue · Jan 1/).waitFor();
+    await compactPeriodCard('Yearly habits');
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Add yearly habit' }).click();
     assert.equal(await page.getByRole('form', { name: 'New habit' }).getByLabel('Frequency *').inputValue(), 'yearly');
     await page.getByRole('form', { name: 'New habit' }).getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -1295,12 +1321,13 @@ try {
     await page.getByRole('heading', { name: 'Weekly review' }).waitFor({ state: 'detached' });
     await strip.waitFor();
     await page.setViewportSize({ width: 1280, height: 844 });
-    const listWidth = (await page.locator('.habits-list').boundingBox()).width;
-    const cardWidth = (await page.locator('.habit-card').boundingBox()).width;
-    assert.ok(cardWidth >= listWidth - 1, 'A filtered card should fill the unused grid width.');
+    const allHabitsCard = page.locator('.habit-card').filter({ has: strip });
+    const filteredHabitWidth = await compactHabitCard(allHabitsCard, page.locator('.habits-list'));
     await activeHabitFilter.click();
     await page.getByRole('button', { name: 'Clear filter' }).click();
     await page.getByRole('heading', { name: 'Weekly review' }).waitFor();
+    assert.ok(Math.abs(filteredHabitWidth - (await allHabitsCard.boundingBox()).width) < 1,
+      'Filtering must not change the width of the remaining card');
     await historyYear.selectOption('2025');
     await strip.getByRole('listitem', { name: 'December 30, 2025: completed' }).waitFor();
     assert.equal(await strip.getByRole('listitem', { name: /2026/ }).count(), 0);
@@ -1357,6 +1384,10 @@ try {
     await habitCalendar.getByRole('button', { name: 'Monthly review, January 15, 2027: Not logged' }).waitFor();
     await page.getByText('Saved check-ins (1)', { exact: true }).click();
     await page.getByText('Jan 1, 2027 · Yes', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 844 });
+    const savedCheckIns = page.locator('.habit-saved-check-ins').getByRole('list');
+    await compactHabitCard(savedCheckIns.getByRole('listitem'), savedCheckIns);
+    await page.setViewportSize({ width: 390, height: 844 });
 
     const visitHabitDay = async (date, view) => {
       const time = Date.parse(`${date}T12:00:00Z`);
@@ -1383,6 +1414,9 @@ try {
     }]);
     assert.equal(await weeklyHabits.getByRole('link').count(), 1);
     assert.equal(await weeklyHabits.getByRole('button', { name: /Mark .* done/ }).count(), 0);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await compactPeriodCard('Upcoming weekly habits');
+    await page.setViewportSize({ width: 390, height: 844 });
     await habitViews.getByRole('button', { name: 'Today', exact: true }).click();
     await section('Weekly').getByRole('button', { name: 'Mark Monday planning done' }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Wednesday planning', exact: true }).count(), 0);
