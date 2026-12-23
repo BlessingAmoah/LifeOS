@@ -171,6 +171,9 @@ router.put(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), manualR
 const recordedActivity = `FROM transactions CROSS JOIN bounds
   WHERE user_id = $1 AND currency = $3 AND type IN ('income', 'expense')
     AND transaction_date >= start_date AND transaction_date < start_date + duration`;
+const spendingGroupJoin = `LEFT JOIN (
+  SELECT category_key AS group_key, spending_group FROM budget_category_groups WHERE user_id = $1
+) classification ON entry_type = 'expense' AND classification.group_key = category_key`;
 
 router.put('/planner/actual', authenticate, [
   ...plannerPeriod(['weekly', 'monthly']),
@@ -244,14 +247,13 @@ router.get(['/planner', '/review'], authenticate, [
        )`}
        SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start,
          entry_type, category_key, COALESCE(plan.category, actual.category${review ? '' : ', manual.category'}) AS category,
-         planned::text, ${review ? 'actual.actual::text, classification.spending_group'
+         planned::text, ${review ? 'actual.actual::text'
            : `COALESCE(actual.actual, manual.amount)::text AS actual${sheet ? '' : `,
              manual.amount::text AS manual_actual, COALESCE(actual.records, '[]'::json) AS records`}`}
+         ${sheet ? '' : ', classification.spending_group'}
        FROM plan FULL JOIN actual USING (period_start, entry_type, category_key)
-       ${review ? `LEFT JOIN (
-         SELECT category_key AS group_key, spending_group FROM budget_category_groups WHERE user_id = $1
-       ) classification ON entry_type = 'expense' AND classification.group_key = category_key`
-        : 'FULL JOIN manual USING (period_start, entry_type, category_key)'}
+       ${review ? '' : 'FULL JOIN manual USING (period_start, entry_type, category_key)'}
+       ${sheet ? '' : spendingGroupJoin}
        ORDER BY period_start, entry_type, category_key`,
       [req.userId, req.query.date, req.query.currency, req.query.period],
     );
@@ -268,8 +270,8 @@ router.get('/planner/targets', authenticate, plannerPeriod(budgetPeriods), async
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
   try {
     const { rows } = await pool.query(`WITH bounds AS (${budgetPeriodBounds})
-      SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, entry_type, category, category_key, planned::text
-      FROM budget_plans CROSS JOIN bounds
+      SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, entry_type, category, category_key, planned::text, classification.spending_group
+      FROM budget_plans CROSS JOIN bounds ${spendingGroupJoin}
       WHERE user_id = $1 AND currency = $3 AND period = $4 AND period_start = start_date
       ORDER BY entry_type, category_key`,
     [req.userId, req.query.date, req.query.currency, req.query.period]);

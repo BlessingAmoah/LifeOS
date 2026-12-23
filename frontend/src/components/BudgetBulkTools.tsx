@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
@@ -94,13 +94,13 @@ export default function BudgetBulkTools({ selection, current, editing, onDirty, 
   useDraftNavigationWarning(save.isPending
     ? 'A budget save is still in progress. Check the planned amounts before trying again. Leave anyway?'
     : dirty ? 'Discard this unsaved budget preview?' : null, reset);
-  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
+  useLayoutEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   useEffect(() => { onBusy(busy); return () => onBusy(false); }, [busy, onBusy]);
   const amount = (value: string | null) => value === null ? 'Not planned' : financeMoneyFromCents(currency, financeCents(value));
   const prepare = () => { setPreview(null); setError(''); setNotice(''); };
 
-  return <details className="budget-planner-reconcile">
-    <summary>Bulk plan tools</summary>
+  return <details className="budget-bulk-tools">
+    <summary className="btn-secondary">Copy / Paste targets</summary>
     <p>Update planned amounts for the {period} budget starting {date} ({currency}). Existing targets can be replaced;
       actuals and transactions stay unchanged.</p>
     <button type="button" className="btn-secondary" disabled={editing || busy} onClick={() => {
@@ -113,6 +113,10 @@ export default function BudgetBulkTools({ selection, current, editing, onDirty, 
         aria-describedby="budget-paste-help" onChange={event => { prepare(); setPaste(event.target.value); }} />
       <small id="budget-paste-help">Paste up to 200 tab-separated rows: Type (Income or Expense), Category, Planned.
         Use plain amounts such as 125.50 or 0. Blank amounts are skipped.</small>
+      <div>
+        <small>Example (copy these two lines):</small>
+        <pre className="budget-paste-example">{'Type\tCategory\tPlanned\nExpense\tGroceries\t125.50'}</pre>
+      </div>
     </div>
     <div className="plan-actions">
       <button type="button" className="btn-secondary" disabled={editing || busy || !paste.trim()} onClick={() => {

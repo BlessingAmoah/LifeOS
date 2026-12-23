@@ -55,7 +55,7 @@
 
 @media (max-width: 600px) {
   .daily-list.dashboard-card-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
 }
 
@@ -66,10 +66,23 @@
   overflow-wrap: anywhere;
 }
 
-.dashboard-card-list > .daily-row > button {
+.daily-row:only-child {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.habit-check-in-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.habit-check-in-actions > .btn-primary {
   margin-top: 0;
   min-height: 44px;
-  width: 100%;
+  padding-inline: .5rem;
 }
 
 .daily-row small {
@@ -87,26 +100,6 @@
 .daily-row.is-done small {
   color: var(--positive);
   font-weight: 600;
-}
-
-.daily-row-actions,
-.daily-row-confirm {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.4rem;
-}
-
-.daily-row-confirm p {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--text);
-  font-size: 0.875rem;
-}
-
-.dashboard-card-list > .daily-row :is(.daily-row-actions, .daily-row-confirm) > button {
-  min-height: 44px;
-  margin: 0;
-  padding-inline: 0.4rem;
 }
 
 .habit-frequency-sections {
@@ -155,12 +148,6 @@
   display: none;
 }
 
-.dashboard-card-list > .daily-row :is(.daily-row-actions, .daily-row-confirm) > button {
-  width: 100%;
-  white-space: nowrap;
-  font-size: 0.85rem;
-}
-
 @media (max-width: 600px) {
   .daily-panel:has(.habit-frequency-sections) {
     padding: 0.75rem 0.6rem;
@@ -173,39 +160,6 @@
   .habit-frequency-section .dashboard-card-list > .daily-row {
     padding: 0.6rem;
   }
-
-  .dashboard-card-list > .daily-row :is(.daily-row-actions, .daily-row-confirm) > button {
-    padding-inline: 0.2rem;
-  }
-}
-
-@media (max-width: 479px) {
-  .daily-row-action-text {
-    display: none;
-  }
-}
-
-.daily-row-actions > button {
-  min-width: 44px;
-}
-
-.habit-frequency-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
-
-.habit-frequency-empty p {
-  margin: 0;
-  color: var(--text-light);
-  font-size: 0.875rem;
-}
-
-.habit-frequency-empty button {
-  min-height: 44px;
 }
 
 .daily-panel details {

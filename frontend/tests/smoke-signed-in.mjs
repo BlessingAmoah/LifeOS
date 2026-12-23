@@ -37,10 +37,10 @@ try {
     await open('/dashboard/habits');
     const habitName = `Scheduled smoke habit ${randomUUID()}`;
     const today = new Date().toISOString().slice(0, 10);
-    await page.getByRole('button', { name: 'New Habit', exact: true }).click();
+    await page.getByRole('button', { name: 'Add habit', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Choose a habit schedule' }).getByRole('button', { name: 'One-time', exact: true }).click();
     const createHabit = page.getByRole('form', { name: 'New habit' });
     await createHabit.getByLabel('Habit name').fill(habitName);
-    await createHabit.getByLabel('Recurring', { exact: true }).uncheck();
     await createHabit.getByLabel('Scheduled date *').fill(today);
     await createHabit.getByRole('button', { name: 'Create Habit' }).click();
     await page.getByText('Habit saved.', { exact: true }).waitFor();
@@ -48,7 +48,8 @@ try {
     const once = page.getByRole('region', { name: 'One-time', exact: true });
     await once.getByRole('button', { name: `Mark ${habitName} done` }).click();
     await once.getByText(/Done today$/).waitFor();
-    await once.getByRole('button', { name: `Edit ${habitName}` }).click();
+    await once.getByRole('button', { name: `Actions for ${habitName}` }).click();
+    await page.getByRole('dialog', { name: `Actions for ${habitName}` }).getByRole('button', { name: 'Edit', exact: true }).click();
     const editHabit = page.getByRole('form', { name: `Edit ${habitName}` });
     assert.equal(await editHabit.getByLabel('Scheduled date *').inputValue(), today);
     await editHabit.getByLabel('Recurring', { exact: true }).check();

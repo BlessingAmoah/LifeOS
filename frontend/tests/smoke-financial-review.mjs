@@ -178,7 +178,9 @@ try {
     assert.equal(await manual.getByRole('button', { name: /Automatic figures|Copy current Finance figures/ }).count(), 0);
     await page.goto(`${origin}/dashboard/finance?view=review&review_mode=worksheets&review_period=yearly`);
     await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Financial Review', exact: true }).click();
+    const budgetNavigation = page.getByRole('navigation', { name: 'Finance and Budget views' });
+    await budgetNavigation.getByText('Finance / Budget', { exact: true }).click();
+    await budgetNavigation.getByRole('button', { name: 'Financial Review', exact: true }).click();
     await manual.getByText('Notes added').click();
     await manual.getByText('Separate yearly report').waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual', '/budgets/review/manual', '/budgets/review/manual']);

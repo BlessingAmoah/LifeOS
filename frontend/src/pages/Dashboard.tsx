@@ -5,13 +5,16 @@ import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
-import DashboardModules from '../components/DashboardModules';
+import DashboardModules, { useDashboardModuleSettings } from '../components/DashboardModules';
 import { isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import { useHabits } from '../hooks/useHabits';
+import { usePlannerTasks } from '../hooks/usePlannerTasks';
+import { habitCheckIn } from '../utils/habitSchedule';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -41,6 +44,8 @@ type PillarSummary = {
 const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
 const immigrationDeadlinePath = (id: string) => `${immigrationDeadlinesPath}&deadline=${encodeURIComponent(id)}`;
 const financePath = '/dashboard/finance';
+const expensePath = `${financePath}?view=transactions`;
+const habitsPath = '/dashboard/habits?view=today';
 const visibleReminderCount = 3;
 
 const employmentSummary: PillarSummary = {
@@ -86,8 +91,8 @@ function growthSummary(pillar: 'christian_life' | 'personal_growth', label: stri
 const christianLifeSummary = growthSummary('christian_life', 'Christian Life');
 const personalGrowthSummary = growthSummary('personal_growth', 'Personal Growth');
 
-function GettingStarted({ userId, openOnArrival, planPath }: {
-  userId: string | undefined; openOnArrival: boolean; planPath: string;
+function GettingStarted({ userId, openOnArrival, planPath, showFinance }: {
+  userId: string | undefined; openOnArrival: boolean; planPath: string; showFinance: boolean;
 }) {
   const key = userId ? `lifeos-getting-started-skipped:${userId}` : null;
   const [preferences, setPreferences] = useState(() => {
@@ -120,8 +125,8 @@ function GettingStarted({ userId, openOnArrival, planPath }: {
       <p>Pick one thing to try. Everything else can wait.</p>
       <div className="dashboard-getting-started-actions">
         <Link to={planPath} className="btn-primary">Add a task</Link>
-        <Link to="/dashboard/habits" className="btn-secondary">Track a habit</Link>
-        <Link to={`${financePath}?view=transactions`} className="btn-secondary">Log an expense</Link>
+        <Link to={habitsPath} className="btn-secondary">Track a habit</Link>
+        {showFinance && <Link to={expensePath} state={{ newExpense: true }} className="btn-secondary">Log an expense</Link>}
         <button type="button" className="btn-secondary" onClick={skip}>Skip for now</button>
       </div>
     </details>
@@ -139,9 +144,39 @@ function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId
   </span>;
 }
 
-const Dashboard = () => {
+function TodayActions({ today, planPath, showFinance }: { today: string; planPath: string; showFinance: boolean }) {
+  const tasks = usePlannerTasks('daily', today);
+  const habits = useHabits();
+  const nextTask = tasks.isSuccess ? tasks.data.find(task => !task.completed_at) : undefined;
+  const remaining = habits.isSuccess ? habits.data.filter(habit => {
+    const checkIn = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
+    return checkIn && !checkIn.done && !checkIn.skipped;
+  }).length : undefined;
+  return <section className="dashboard-today" aria-labelledby="dashboard-today-title">
+    <div className="dashboard-today-heading">
+      <h2 id="dashboard-today-title">Today</h2>
+      <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time>
+    </div>
+    <div className="dashboard-today-actions">
+      <Link to={nextTask ? `${planPath}&task=${encodeURIComponent(nextTask.id)}` : planPath}>
+        <strong>{nextTask ? 'Next task' : 'Plan tasks'}</strong>
+        <span aria-live="polite">{nextTask?.title ?? (tasks.isError ? 'Tasks unavailable'
+          : tasks.isPending ? 'Checking tasks…' : 'No open daily tasks')}</span>
+      </Link>
+      <Link to={habitsPath}>
+        <strong>Check in</strong>
+        <span aria-live="polite">{habits.isError ? 'Habits unavailable' : remaining === undefined ? 'Checking habits…'
+          : `${remaining} ${remaining === 1 ? 'check-in' : 'check-ins'} left`}</span>
+      </Link>
+      {showFinance && <Link to={expensePath} state={{ newExpense: true }}><strong>Log an expense</strong></Link>}
+    </div>
+  </section>;
+}
+
+function DashboardHome({ userId }: { userId: string | undefined }) {
   const { state, search } = useLocation();
-  const userId = useAuthStore(auth => auth.user?.id);
+  const moduleSettings = useDashboardModuleSettings(userId);
+  const showFinance = !moduleSettings.preferences.find(item => item.id === 'finance')?.hidden;
   const today = useLocalCalendarDate();
   const planPath = `/dashboard/tasks?view=daily&date=${today}`;
   // Profile data
@@ -161,15 +196,15 @@ const Dashboard = () => {
     queryFn: () => api.get('/financial-dashboard', {
       params: { year: Number(reportingDate.slice(0, 4)), month: Number(reportingDate.slice(5, 7)) },
     }).then(res => res.data),
-    enabled: !!profile,
+    enabled: !!profile && showFinance,
   });
 
-  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile);
+  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile && showFinance);
   const liveTotals = liveNetWorth.data?.currencies;
   const { data: manualSnapshot, isPending: manualPending, isError: manualError } = useQuery({
     queryKey: ['latest-net-worth'],
     queryFn: () => api.get('/net-worth/latest').then(res => res.data),
-    enabled: !!profile && !liveNetWorth.isError && liveTotals?.length === 0,
+    enabled: !!profile && showFinance && !liveNetWorth.isError && liveTotals?.length === 0,
   });
 
   const deadlines = useQuery({
@@ -379,11 +414,14 @@ const Dashboard = () => {
     <div className="stewardship-dashboard">
       <header className="dashboard-quarter">
         <div>
-          <h1 id="dashboard-quarter-title">{formatQuarter(quarter.quarter, quarter.year)}</h1>
+          <div className="dashboard-quarter-heading">
+            <h1 id="dashboard-quarter-title">{formatQuarter(quarter.quarter, quarter.year)}</h1>
+            <Link to="/dashboard/identity" state={{ editStatement: true }}
+              aria-label={identityStatement ? 'Edit your identity statement' : 'Set your quarterly identity statement'}>
+              {identityStatement ? 'Edit statement' : 'Set statement'}
+            </Link>
+          </div>
           <p className="dashboard-quarter-statement">{identityStatement || 'What is your focus this quarter?'}</p>
-          <Link to="/dashboard/identity" state={{ editStatement: true }}>
-            {identityStatement ? 'Edit your identity statement' : 'Set your quarterly identity statement'}
-          </Link>
         </div>
         <div className="dashboard-quarter-progress">
           <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
@@ -412,10 +450,7 @@ const Dashboard = () => {
           </section>}
         </>}
         <div className="dashboard-agenda">
-          <section aria-labelledby="dashboard-today-title">
-            <h2 id="dashboard-today-title">Today</h2>
-            <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time>
-          </section>
+          <TodayActions today={today} planPath={planPath} showFinance={showFinance} />
           {profile && (nextCommitment || appointments.isError) &&
             <section aria-labelledby="dashboard-next-title">
               <h2 id="dashboard-next-title">Next commitment</h2>
@@ -445,7 +480,7 @@ const Dashboard = () => {
         </section>}
       </div>
 
-      <DashboardModules key={userId} userId={userId} modules={pillars} renderTile={pillar => (
+      <DashboardModules settings={moduleSettings} modules={pillars} renderTile={pillar => (
           <Link
             key={pillar.id}
             className={pillar.status ? `pillar-tile ${pillar.status}` : 'pillar-tile'}
@@ -470,17 +505,15 @@ const Dashboard = () => {
         <div>
           <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
           <Link to={gracePath}>Grace log</Link>
-          <Link to={planPath}>Plan tasks</Link>
-          <Link to="/dashboard/habits">View habits</Link>
-          <details>
+          {showFinance && <details>
             <summary>More · Finance</summary>
             <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
             <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
             <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
-          </details>
+          </details>}
         </div>
       </nav>
-      <GettingStarted key={userId} userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} />
+      <GettingStarted userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} showFinance={showFinance} />
 
       <section className="recent-evidence" aria-labelledby="dashboard-grace-title">
         <h2 id="dashboard-grace-title">Recent Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>
@@ -503,6 +536,9 @@ const Dashboard = () => {
       </section>
     </div>
   );
-};
+}
 
-export default Dashboard;
+export default function Dashboard() {
+  const userId = useAuthStore(auth => auth.user?.id);
+  return <DashboardHome key={userId} userId={userId} />;
+}

@@ -1,0 +1,16 @@
+import { useQuery } from '@tanstack/react-query';
+import { useAuthStore } from '../context/AuthContext';
+import api from '../services/api';
+
+type TaskPeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'resolution' | 'todo';
+export type Task = { id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null };
+export const plannerTasksPath = '/planner-tasks';
+
+export function usePlannerTasks(period: TaskPeriod, date: string, enabled = true) {
+  const userId = useAuthStore(auth => auth.user?.id);
+  return useQuery({
+    queryKey: ['planner-tasks', period, period === 'resolution' || period === 'todo' ? null : date, userId],
+    enabled,
+    queryFn: async ({ signal }) => (await api.get<Task[]>(plannerTasksPath, { signal, params: { period, date } })).data,
+  });
+}

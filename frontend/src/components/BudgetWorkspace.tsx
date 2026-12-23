@@ -1,19 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
 import { useQuery } from '@tanstack/react-query';
-import { categoryGroup, debtCategories, spendingGroups, useBudgetCategoryGroup, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
+import { categoryGroup, debtCategories, expenseGroups, useBudgetCategoryGroup, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import api from '../services/api';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
 import BudgetPlanner from './BudgetPlanner';
 import ErrorMessage from './ErrorMessage';
-import GroupedViews from './GroupedViews';
+import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
 import type { Investment } from './InvestmentValuations';
 
-const groups = [
+export const budgetGroups = [
   { label: 'Planning', items: [{ id: 'planner', label: 'Budget planner' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
   { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'needs', label: 'Needs, wants & debt' }] },
   { label: 'Bills & obligations', items: [{ id: 'debt', label: 'Debt' }, { id: 'rent', label: 'Rent & utilities' },
@@ -22,8 +21,8 @@ const groups = [
   { label: 'Savings & investments', items: [{ id: 'savings', label: 'Savings' }, { id: 'investments', label: 'Contributions' },
     { id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
 ] as const;
-type View = typeof groups[number]['items'][number]['id'];
-const budgetViews = groups.flatMap<{ id: View }>(group => group.items);
+export type BudgetView = typeof budgetGroups[number]['items'][number]['id'];
+export const budgetViews = budgetGroups.flatMap<{ id: BudgetView }>(group => group.items);
 type Destination = 'accounts' | 'transactions' | 'goals' | 'investments';
 type Filters = { start_date: string; end_date: string; currency: string };
 type Activity = {
@@ -151,43 +150,54 @@ function BudgetActivity({ view, filters, openFinance }: {
   const expense = entries.filter(row => row.type === 'expense');
   const detailButton = (row: CategoryChoice) => <button type="button" className="btn-secondary"
     aria-label={`View ${row.category} ${row.type} transactions`} onClick={() => setDetail(row)}>View transactions</button>;
-  const classifications = [...spendingGroups, { label: 'Unclassified', key: null }] as const;
   const tracker = view === 'needs' ? null : trackers[view];
   const aliases = new Set<string>(tracker?.keys);
   const tracked = entries.filter(row => (view === 'loans' || row.type === 'expense') &&
     (aliases.has(row.category_key) || row.category_key === customCategory));
   return <>
     {tracker ? <section aria-label={tracker.title}>
-      <div className="budget-workspace-heading"><h4>{tracker.title}</h4>
-        <button type="button" className="btn-secondary" onClick={() => openFinance(tracker.destination)}>{tracker.link}</button></div>
-      <p>{view === 'loans' ? 'Recorded amounts lent and repaid, not balances owed by borrower.'
-        : 'Recorded expenses in matching categories, net of refunds. Transfers remain in the account ledger and are not counted again here.'}</p>
-      {view === 'tax' && <p>Use the Tax Payments category for taxes paid separately so they match the planner row.
-        If your salary is recorded after tax, do not enter payroll withholding again as an expense.</p>}
-      <p>Matching categories: {tracker.keys.join(', ')}.</p>
-      <label>Also show a category <select value={customCategory} onChange={event => {
-        setCustomCategory(event.target.value);
-        setDetail(null);
-      }}>
-        <option value="">None</option>
-        {[...new Map(entries.filter(row => (view === 'loans' || row.type === 'expense') && !aliases.has(row.category_key))
-          .map(row => [row.category_key, row.category])).entries()].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select></label>
-      {!tracked.length ? <p>No matching activity in this range and currency.</p> : <>
-        <ul className="dashboard-card-list" role="list">{tracked.map(row => <li key={`${row.type}:${row.category_key}`}>
-          <strong className="dashboard-card-title">{row.category}{view === 'loans' && ` (${row.type === 'income' ? 'received' : 'outgoing'})`}</strong>
-          <span className="dashboard-card-value">{money(row.total)}</span>{detailButton(row)}
-        </li>)}</ul>
-        {view === 'loans'
-          ? <p><strong>Total lent:</strong> {money(sum(tracked.filter(row => row.type === 'expense')))}{' · '}
-            <strong>Total repayments:</strong> {money(sum(tracked.filter(row => row.type === 'income')))}</p>
-          : <p><strong>Total:</strong> {money(sum(tracked))}</p>}
-      </>}
+      <div className="section-help">
+        <h3>{tracker.title}</h3>
+        <ShortHelp term={`${tracker.title} calculations`}>{view === 'loans'
+          ? 'Shows recorded amounts lent and repaid, not balances owed by borrower.'
+          : 'Refunds reduce expenses. Transfers are excluded.'}</ShortHelp>
+      </div>
+      <div className="budget-report-result" aria-live="polite">
+        {!tracked.length ? <p>No matching activity in this range and currency.</p>
+          : view === 'loans'
+            ? <p><strong>Total lent:</strong> {money(sum(tracked.filter(row => row.type === 'expense')))}{' · '}
+              <strong>Total repayments:</strong> {money(sum(tracked.filter(row => row.type === 'income')))}</p>
+            : <p><strong>Total:</strong> {money(sum(tracked))}</p>}
+      </div>
+      {view === 'tax' && <p>If your salary is recorded after tax, do not enter payroll withholding again as an expense.</p>}
+      {!!tracked.length && <ul className="dashboard-card-list" role="list">{tracked.map(row => <li key={`${row.type}:${row.category_key}`}>
+        <strong className="dashboard-card-title">{row.category}{view === 'loans' && ` (${row.type === 'income' ? 'received' : 'outgoing'})`}</strong>
+        <span className="dashboard-card-value">{money(row.total)}</span>{detailButton(row)}
+      </li>)}</ul>}
+      <div className="budget-planner-controls">
+        <label>Also show a category <select value={customCategory} onChange={event => {
+          setCustomCategory(event.target.value);
+          setDetail(null);
+        }}>
+          <option value="">None</option>
+          {[...new Map(entries.filter(row => (view === 'loans' || row.type === 'expense') && !aliases.has(row.category_key))
+            .map(row => [row.category_key, row.category])).entries()].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <DetailPanel title={`${tracker.title} categories`} trigger="Matching categories">
+          {() => <>
+            {view === 'tax' && <p>Use Tax Payments for taxes paid separately so they match the planner row.</p>}
+            <ul>{tracker.keys.map(key => <li key={key}>{key}</li>)}</ul>
+          </>}
+        </DetailPanel>
+        <button type="button" className="btn-secondary" onClick={() => openFinance(tracker.destination)}>{tracker.link}</button>
+      </div>
     </section> : <section aria-label="Needs, wants and debt">
-      <h4>Needs, wants & debt</h4>
-      <p>Classify expense categories across all dates and currencies. Unclassified activity stays visible and counts in total spending.</p>
+      <div className="section-help">
+        <h3>Needs, wants & debt</h3>
+        <ShortHelp term="spending groups">Classification applies across all dates and currencies. Unclassified activity counts in total spending.</ShortHelp>
+      </div>
       <dl className="finance-metrics">
-        {classifications.map(group => <div key={group.label}><dt>{group.label}</dt>
+        {expenseGroups.map(group => <div key={group.label}><dt>{group.label}</dt>
           <dd>{money(sum(expense.filter(row => row.spending_group === group.key)))}</dd></div>)}
         <div><dt>Total spending</dt><dd>{money(sum(expense))}</dd></div>
       </dl>
@@ -200,7 +210,7 @@ function BudgetActivity({ view, filters, openFinance }: {
                 disabled={classify.isPending} onChange={event => {
                   classify.mutate({ category: row.category, spending_group: categoryGroup(event.target.value) });
                 }}>
-                {classifications.map(group => <option key={group.label} value={group.key ?? ''}>{group.label}</option>)}
+                {expenseGroups.map(group => <option key={group.label} value={group.key ?? ''}>{group.label}</option>)}
               </select> : 'Unclassified'}</td><td>{detailButton(row)}</td></tr>)}</tbody>
           </table>
         </div>}
@@ -218,12 +228,11 @@ function Portfolio({ ghana, today, openFinance }: { ghana: boolean; today: strin
   });
   const rows = investments.data?.filter(item => !ghana || item.currency === 'GHS') ?? [];
   return <section aria-label={ghana ? 'Ghana investments' : 'Personal portfolio'}>
-    <div className="budget-workspace-heading">
-      <h4>{ghana ? 'Ghana investments' : 'Personal portfolio'}</h4>
-      <button type="button" className="btn-secondary" onClick={() => openFinance('investments')}>Manage investments</button>
+    <div className="section-help">
+      <h3>{ghana ? 'Ghana investments' : 'Personal portfolio'}</h3>
+      <ShortHelp term="portfolio scope">{ghana ? 'Shows holdings denominated in Ghanaian cedis (GHS), not holdings identified by country.'
+        : 'Current recorded holdings and market values in their native currencies. These are balances, not budget income or contributions.'}</ShortHelp>
     </div>
-    <p>{ghana ? 'Shows holdings denominated in Ghanaian cedis (GHS), not holdings identified by country.'
-      : 'Current recorded holdings and market values in their native currencies. These are balances, not budget income or contributions.'}</p>
     {investments.isLoading && <LoadingSpinner message="Loading holdings..." />}
     {investments.error && <ErrorMessage message={financeErrorMessage(investments.error)} onRetry={() => void investments.refetch()} />}
     {investments.isSuccess && (rows.length === 0 ? <p>No matching holdings recorded.</p> :
@@ -231,13 +240,13 @@ function Portfolio({ ghana, today, openFinance }: { ghana: boolean; today: strin
         <strong className="dashboard-card-title">{item.name}</strong>{item.account_name}
         <span className="dashboard-card-value">{financeMoney(item.currency, item.market_value, 'Awaiting price')}
           {item.valuation_stale && ' (stale valuation)'}</span></li>)}</ul>)}
+    <button type="button" className="btn-secondary" onClick={() => openFinance('investments')}>Manage investments</button>
   </section>;
 }
 
-export default function BudgetWorkspace({ today, openFinance, children }: {
-  today: string; openFinance: (view: Destination) => void; children: ReactNode;
+export default function BudgetWorkspace({ today, openFinance, view, setView, children }: {
+  today: string; openFinance: (view: Destination) => void; view: BudgetView; setView: (view: BudgetView) => void; children: ReactNode;
 }) {
-  const [view, setView] = useUrlView(budgetViews, 'planner', 'budget');
   const year = useHistoryYear()?.year ?? null;
   const [filters, setFilters] = useState<{ year: number | null; range: Filters }>();
   const range = filters?.year === year ? filters.range : {
@@ -249,8 +258,6 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
   const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
   return <section className="budget-workspace" aria-label="Budget workspace">
-    <GroupedViews label="Budget workspace views" groups={groups} active={view} onChange={setView}
-      compact={{ label: 'Budget reports and tools', shortcuts: ['planner'], always: true, hideActiveLabel: view === 'planner' }} />
     <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} /></div>
     {view === 'limits' && children}
     {view === 'start' && <section aria-label="Getting started with budgets">
@@ -263,13 +270,18 @@ export default function BudgetWorkspace({ today, openFinance, children }: {
       </ol>
     </section>}
     {report && <div className="budget-planner budget-workspace-report">
-      <div className="budget-planner-controls">
-        <label>From <input type="date" value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
-        <label>Through <input type="date" value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
-        <label>Report currency <select value={range.currency} onChange={e => setRange({ ...range, currency: e.target.value })}>
-          {financialCurrencies.map(code => <option key={code}>{code}</option>)}
-        </select></label>
-      </div>
+      <DetailPanel title="Report scope" trigger={validRange
+        ? `${range.start_date} – ${range.end_date} · ${range.currency}`
+        : `Set report dates · ${range.currency}`}>
+        {() => <div className="budget-planner-controls">
+          <label>From <input type="date" value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
+          <label>Through <input type="date" value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
+          <label>Report currency <select value={range.currency} onChange={e => setRange({ ...range, currency: e.target.value })}>
+            {financialCurrencies.map(code => <option key={code}>{code}</option>)}
+          </select></label>
+          {!validRange && <p role="status">Choose a valid date range to view this report.</p>}
+        </div>}
+      </DetailPanel>
       {validRange
         ? <BudgetActivity key={`${view}:${range.start_date}:${range.end_date}:${range.currency}`} view={view} filters={range} openFinance={openFinance} />
         : <p role="status">Choose a valid date range to view this report.</p>}

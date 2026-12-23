@@ -7,6 +7,7 @@ export const spendingGroups = [
   { key: 'debt', label: 'Debt' },
 ] as const;
 export type SpendingGroup = typeof spendingGroups[number]['key'];
+export const expenseGroups = [...spendingGroups, { label: 'Unclassified', key: null }] as const;
 export const debtCategories = ['debt', 'debt payment', 'loan payment', 'interest'] as const;
 export const categoryGroup = (key: string) => spendingGroups.find(group => group.key === key)?.key ?? null;
 
@@ -17,7 +18,7 @@ export function useBudgetCategoryGroup() {
       api.put('/budgets/report/classification', { category, spending_group }),
     onSuccess: () => Promise.all([
       client.invalidateQueries({ queryKey: ['budget-activity'] }),
-      client.invalidateQueries({ queryKey: ['budget-planner', 'review'] }),
+      client.invalidateQueries({ queryKey: ['budget-planner'] }),
     ]),
   });
 }

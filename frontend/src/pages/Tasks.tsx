@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, addWeeks, addYears, endOfWeek, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
 import api from '../services/api';
 import { isAxiosError } from 'axios';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import { plannerTasksPath as path, usePlannerTasks, type Task } from '../hooks/usePlannerTasks';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
@@ -23,9 +24,7 @@ const plans = [
 const views = [...plans, { id: 'todo', label: 'To-do' }, { id: 'overdue', label: 'Overdue' }] as const;
 type Period = (typeof plans)[number]['id'] | 'todo';
 type TaskView = (typeof views)[number]['id'];
-type Task = { id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null };
 const dueSoonMs = 48 * 60 * 60 * 1000;
-const path = '/planner-tasks';
 const calendarDate = (date: Date) => format(date, 'yyyy-MM-dd');
 const weekOptions = { weekStartsOn: 1 } as const;
 const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '1900-01-01' && date <= '9998-12-31'
@@ -93,17 +92,9 @@ export default function Tasks() {
   const resolution = period === 'resolution';
   const date = resolution || todo ? today : calendarDate(start);
   const unit = plans.find(plan => plan.id === period)?.unit;
-  const key = ['planner-tasks', period, resolution ? null : date];
   const client = useQueryClient();
-  const planList = useQuery({
-    queryKey: key,
-    enabled: !todo,
-    queryFn: ({ signal }) => api.get<Task[]>(path, { signal, params: { period, date } }).then(res => res.data),
-  });
-  const todoList = useQuery({
-    queryKey: ['planner-tasks', 'todo'],
-    queryFn: ({ signal }) => api.get<Task[]>(path, { signal, params: { period: 'todo', date: today } }).then(res => res.data),
-  });
+  const planList = usePlannerTasks(period, date, !todo);
+  const todoList = usePlannerTasks('todo', today);
   const list = todo ? todoList : planList;
   const create = useMutation({
     mutationFn: () => api.post(path, { period, date, title: title.trim(), notes: notes.trim(), ...(todo ? { due_on: dueOn || null } : {}) }),

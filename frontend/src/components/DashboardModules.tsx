@@ -8,11 +8,7 @@ function isPreference(value: unknown): value is Preference {
     && 'pinned' in value && typeof value.pinned === 'boolean' && 'hidden' in value && typeof value.hidden === 'boolean';
 }
 
-export default function DashboardModules<T extends Module>({ userId, modules, renderTile }: {
-  userId: string | undefined;
-  modules: T[];
-  renderTile: (module: T) => ReactNode;
-}) {
+export function useDashboardModuleSettings(userId: string | undefined) {
   const key = userId ? `lifeos-dashboard-modules:${userId}` : null;
   const [settings, setSettings] = useState<{ preferences: Preference[]; error: string }>(() => {
     try {
@@ -25,13 +21,6 @@ export default function DashboardModules<T extends Module>({ userId, modules, re
       return { preferences: [], error: 'Could not load saved module preferences on this browser.' };
     }
   });
-  const defaults = modules.map(({ id }) => ({ id, pinned: false, hidden: false }));
-  const ids = new Set(modules.map(({ id }) => id));
-  const byId = new Map(settings.preferences.filter(({ id }) => ids.has(id)).map(item => [item.id, item]));
-  for (const item of defaults) if (!byId.has(item.id)) byId.set(item.id, item);
-  const ordered = [...byId.values()].sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(b.pinned) - Number(a.pinned));
-  const visible = ordered.filter(item => !item.hidden);
-  const moduleById = new Map(modules.map(module => [module.id, module]));
   const save = (preferences: Preference[]) => {
     if (!key) return setSettings({ preferences, error: '' });
     try {
@@ -42,6 +31,21 @@ export default function DashboardModules<T extends Module>({ userId, modules, re
       setSettings({ preferences, error: 'Changes apply now but could not be saved on this browser.' });
     }
   };
+  return { ...settings, save, persistent: !!key };
+}
+
+export default function DashboardModules<T extends Module>({ settings, modules, renderTile }: {
+  settings: ReturnType<typeof useDashboardModuleSettings>;
+  modules: T[];
+  renderTile: (module: T) => ReactNode;
+}) {
+  const { preferences, save } = settings;
+  const defaults = modules.map(({ id }) => ({ id, pinned: false, hidden: false }));
+  const moduleById = new Map(modules.map(module => [module.id, module]));
+  const byId = new Map(preferences.filter(({ id }) => moduleById.has(id)).map(item => [item.id, item]));
+  for (const item of defaults) if (!byId.has(item.id)) byId.set(item.id, item);
+  const ordered = [...byId.values()].sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(b.pinned) - Number(a.pinned));
+  const visible = ordered.filter(item => !item.hidden);
   const change = (id: string, patch: Partial<Pick<Preference, 'pinned' | 'hidden'>>) =>
     save(ordered.map(item => item.id === id ? { ...item, ...patch } : item));
   const move = (index: number, direction: number) => {
@@ -51,12 +55,12 @@ export default function DashboardModules<T extends Module>({ userId, modules, re
   };
 
   return <section aria-labelledby="dashboard-modules-title">
+    <div className="dashboard-modules-heading">
     <h2 id="dashboard-modules-title">Your modules</h2>
-    {settings.error && <p role="alert">{settings.error}</p>}
     <details className="dashboard-module-settings">
       <summary>Customize modules</summary>
       <p>Pin favorites to the top, change their order, or hide cards. Your sections stay available in navigation.
-        {key && ' Preferences are saved on this browser.'}</p>
+        {settings.persistent && ' Preferences are saved on this browser.'}</p>
       <ul className="dashboard-card-list" role="list">
         {ordered.map((item, index) => {
           const name = moduleById.get(item.id)?.name;
@@ -78,6 +82,8 @@ export default function DashboardModules<T extends Module>({ userId, modules, re
       </ul>
       <button type="button" className="btn-secondary" onClick={() => save(defaults)}>Reset module layout</button>
     </details>
+    </div>
+    {settings.error && <p role="alert">{settings.error}</p>}
     {visible.length ? <div className="stewardship-grid">
       {visible.map(({ id }) => {
         const module = moduleById.get(id);

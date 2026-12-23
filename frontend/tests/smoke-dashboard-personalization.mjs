@@ -66,8 +66,7 @@ try {
     ]) {
       const { page, calls } = await setup(timezone, instant);
       await page.goto(`${origin}/dashboard`);
-      const planLink = date => page.getByRole('link', { name: 'Plan tasks', exact: true })
-        .and(page.locator(`a[href="/dashboard/tasks?view=daily&date=${date}"]`));
+      const planLink = date => page.getByRole('region', { name: 'Today' }).getByRole('link', { name: `Next task Task for ${date}` });
       await planLink('2026-12-31').waitFor();
       await page.getByRole('heading', { name: 'Q4 2026' }).waitFor();
       await page.getByText('Last day of the quarter').waitFor();
@@ -80,7 +79,8 @@ try {
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
       await page.clock.runFor(21000);
       await planLink('2027-01-01').waitFor();
-      assert.ok(!calls.some(([path]) => path === '/planner-tasks'));
+      assert.deepEqual(calls.filter(([path]) => path === '/planner-tasks').map(([, query]) => [query.period, query.date]),
+        [['daily', '2026-12-31'], ['daily', '2027-01-01']]);
       await page.getByRole('heading', { name: 'Q1 2027' }).waitFor();
       await page.getByText('89 days remaining').waitFor();
       assert.equal(await dueDate('Needs attention', '2026-12-31').textContent(), '1 day overdue');
@@ -106,13 +106,27 @@ try {
     await utc.page.getByRole('region', { name: 'Today' }).locator('time[datetime="2027-01-01"]').waitFor();
     await utc.page.close();
 
-    const layout = await setup('America/Los_Angeles', '2027-01-01T18:00:00Z', null,
-      'Make room for steady progress, meaningful work, and time for the people who need me.');
+    const layout = await setup('America/Los_Angeles', '2027-01-03T01:00:00Z', null,
+      'Make room for steady progress, meaningful work, and time for the people who need me.', {
+        '/habits': { json: [
+          { id: 'walk', name: 'Walk', frequency: 'weekly', calendarDataWithStatus: [] },
+          { id: 'read', name: 'Read', frequency: 'daily', calendarDataWithStatus: [{ date: '2027-01-02', status: 'partial' }] },
+          { id: 'journal', name: 'Journal', frequency: 'daily', calendarDataWithStatus: [{ date: '2027-01-02', status: 'completed' }] },
+          { id: 'stretch', name: 'Stretch', frequency: 'daily', calendarDataWithStatus: [{ date: '2027-01-02', status: 'not_today' }] },
+          { id: 'future', name: 'Plan trip', frequency: 'daily', recurring: false, scheduled_on: '2027-01-03', calendarDataWithStatus: [] },
+        ] },
+      });
     await layout.page.goto(`${origin}/dashboard`);
     const home = layout.page.locator('.stewardship-dashboard');
     const banner = home.getByRole('heading', { name: 'Q1 2027', level: 1 });
     const attention = home.getByRole('region', { name: /Needs attention/ });
     const grid = home.getByRole('region', { name: 'Your modules' });
+    const todayActions = home.getByRole('region', { name: 'Today' });
+    const task = todayActions.getByRole('link', { name: 'Next task Task for 2027-01-02' });
+    const checkIn = todayActions.getByRole('link', { name: 'Check in 2 check-ins left' });
+    const expense = todayActions.getByRole('link', { name: 'Log an expense' });
+    await task.waitFor();
+    await checkIn.waitFor();
     await attention.getByRole('link', { name: 'Deadline 2026-12-31' }).waitFor();
     assert.equal(await grid.getByRole('link').count(), 7);
     await banner.waitFor();
@@ -122,6 +136,7 @@ try {
     assert.equal(await attention.locator('summary').evaluate(element => element === element.ownerDocument.activeElement), true);
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
       await layout.page.setViewportSize({ width, height: 844 });
+      await layout.page.evaluate(() => window.scrollTo(0, 0));
       for (const colorScheme of ['light', 'dark']) {
         await layout.page.emulateMedia({ colorScheme });
         const bounds = await grid.getByRole('link').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
@@ -130,6 +145,12 @@ try {
         assert.ok((await attention.boundingBox()).y < bounds[0].top);
         assert.ok(bounds.every(card => card.x >= 0 && card.right <= width));
         assert.ok(await home.evaluate(element => element.scrollWidth <= element.clientWidth));
+        const customize = await grid.getByText('Customize modules', { exact: true }).boundingBox();
+        for (const link of [task, checkIn, expense]) {
+          const box = await link.boundingBox();
+          assert.ok(box.width >= 44 && box.height >= 44 && box.y >= 0 && box.y + box.height <= Math.min(844, customize.y),
+            `Daily shortcut not on first screen at ${width}px: ${JSON.stringify(box)}`);
+        }
         if (width === 390) {
           const height = (await home.boundingBox()).height;
           const sections = await home.locator(':scope > *').evaluateAll(elements => elements.map(element =>
@@ -139,6 +160,20 @@ try {
         }
       }
     }
+    await task.click();
+    await layout.page.getByText('Selected task', { exact: true }).waitFor();
+    await layout.page.goBack();
+    await checkIn.click();
+    await layout.page.getByText('2 habits still to check in', { exact: true }).waitFor();
+    await layout.page.goBack();
+    await expense.click();
+    const expenseHeading = layout.page.getByRole('heading', { name: 'New Transaction', exact: true });
+    await expenseHeading.and(layout.page.locator(':focus')).waitFor();
+    const expenseForm = layout.page.locator('form').filter({ has: expenseHeading });
+    assert.equal(await expenseForm.locator('[name=type]').inputValue(), 'expense');
+    assert.equal(await expenseForm.locator('[name=transaction_date]').inputValue(), '2027-01-02');
+    await expenseForm.getByRole('button', { name: 'Cancel' }).click();
+    await expenseHeading.waitFor({ state: 'hidden' });
     await layout.page.close();
 
     const tile = (page, name) => page.locator('.pillar-tile').filter({
@@ -186,6 +221,8 @@ try {
     const unavailable = { status: 503, json: { error: 'Fixture unavailable' } };
     const alternate = await setup('America/Los_Angeles', '2027-01-02T18:00:00Z', null, '', {
       '/career-goals': unavailable,
+      '/planner-tasks': unavailable,
+      '/habits': unavailable,
       [personalPath]: unavailable,
     });
     await alternate.page.goto(`${origin}/dashboard`);
@@ -193,6 +230,9 @@ try {
     await tile(alternate.page, 'Christian Life').getByText('No reflections saved yet').waitFor();
     await tile(alternate.page, 'Employment').getByText('Career goals unavailable').waitFor();
     await tile(alternate.page, 'Personal Growth').getByText('Personal Growth reflections unavailable').waitFor();
+    const unavailableToday = alternate.page.getByRole('region', { name: 'Today' });
+    await unavailableToday.getByRole('link', { name: 'Plan tasks Tasks unavailable' }).waitFor();
+    await unavailableToday.getByRole('link', { name: 'Check in Habits unavailable' }).waitFor();
     await alternate.page.close();
 
     const employment = await setup('UTC', '2026-10-19T12:00:00Z');
@@ -287,11 +327,14 @@ try {
     await modules.getByText('Customize modules', { exact: true }).click();
     await modules.getByRole('button', { name: 'Pin Health', exact: true }).click();
     await modules.getByRole('button', { name: 'Hide Finance', exact: true }).click();
+    const expenseAction = page.getByRole('region', { name: 'Today' }).getByRole('link', { name: 'Log an expense' });
+    await expenseAction.waitFor({ state: 'hidden' });
     await modules.getByRole('button', { name: 'Move Employment down', exact: true }).click();
     await page.reload();
     await tiles.first().waitFor();
     assert.deepEqual((await tiles.allTextContents()).slice(0, 4), ['Health', 'Identity', 'Immigration', 'Employment']);
     assert.equal(await tiles.getByText('Finance').count(), 0);
+    await expenseAction.waitFor({ state: 'hidden' });
     await page.getByRole('link', { name: 'Set your quarterly identity statement', exact: true }).click();
     await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Make steady progress');
     await page.getByRole('button', { name: 'Save statement' }).click();
@@ -303,6 +346,7 @@ try {
     await tiles.first().waitFor();
     assert.equal(await tiles.first().textContent(), 'Identity');
     assert.ok((await tiles.allTextContents()).includes('Finance'));
+    await expenseAction.waitFor();
     console.log('Dashboard verified: local midnight, UTC month, week and quarter rollover, year-filtered Grace Log, identity editing, per-user module settings and live module summaries.');
   } finally {
     await browser.close();

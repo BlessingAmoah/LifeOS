@@ -255,8 +255,10 @@ try {
     };
     assert.ok(contrast(styles.foreground, styles.background) >= 4.5);
     assert.ok(contrast(styles.border, styles.background) >= 3);
-    const yearly = page.getByRole('button', { name: 'Yearly', exact: true });
-    await confirm(() => yearly.click(), false, /unsaved budget/);
+    const budgetPeriod = page.getByRole('combobox', { name: 'Period', exact: true });
+    await budgetPeriod.focus();
+    await confirm(() => budgetPeriod.selectOption('yearly'), false, /unsaved budget/);
+    assert.equal(await budgetPeriod.inputValue(), 'monthly');
     assert.equal(await planned.inputValue(), '200');
     failSave = true;
     await save.click();
@@ -268,7 +270,7 @@ try {
     assert.equal(await planned.inputValue(), '100.00');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(writes.filter(([path]) => path === '/budgets/planner').length, 1);
-    await yearly.click();
+    await budgetPeriod.selectOption('yearly');
     await page.getByText('Monthly breakdown', { exact: true }).click();
     const rollup = page.locator('.budget-rollup-details').getByText(category, { exact: true });
     await rollup.click();

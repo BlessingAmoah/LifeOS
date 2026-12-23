@@ -13,11 +13,11 @@ test('Tasks place completed records below open tasks and show resolutions separa
   const { default: Tasks } = await server.ssrLoadModule('/src/pages/Tasks.tsx');
   const client = new QueryClient();
   t.after(() => client.clear());
-  client.setQueryData(['planner-tasks', 'daily', format(new Date(), 'yyyy-MM-dd')], [
+  client.setQueryData(['planner-tasks', 'daily', format(new Date(), 'yyyy-MM-dd'), undefined], [
     { id: 'done', title: 'Send report', completed_at: '2026-12-01T00:00:00Z' },
     { id: 'open', title: 'Review notes', completed_at: null },
   ]);
-  client.setQueryData(['planner-tasks', 'resolution', null], [{ id: 'long', title: 'Read more', completed_at: null }]);
+  client.setQueryData(['planner-tasks', 'resolution', null, undefined], [{ id: 'long', title: 'Read more', completed_at: null }]);
   const render = location => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location }, React.createElement(Tasks))))
     .replace(/<!--.*?-->/g, '');
@@ -36,7 +36,7 @@ test('Today groups habits by frequency with period status, skips and edit action
   t.after(() => client.clear());
   const now = new Date();
   const today = format(now, 'yyyy-MM-dd');
-  client.setQueryData(['habits', ''], [
+  client.setQueryData(['habits', '', undefined], [
     { id: 'walk', name: 'Walk', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'partial' }] },
     { id: 'read', name: 'Read', frequency: 'weekly', calendarDataWithStatus: [] },
     { id: 'future', name: 'Call on Friday', frequency: 'weekly', scheduled_on: '2026-12-25', calendarDataWithStatus: [] },
@@ -61,8 +61,10 @@ test('Today groups habits by frequency with period status, skips and edit action
   assert.match(section('once'), /Mark One-time appointment done/);
   assert.doesNotMatch(html, /Call on Friday|Past one-time appointment/);
   assert.ok(section('quarterly').includes(`Done this quarter · ${format(now, 'MMM d')}`));
-  for (const name of ['monthly', 'yearly']) assert.match(section(name), new RegExp(`No ${name} habits yet`));
-  assert.match(section('daily'), /aria-label="Edit Write".*aria-label="Delete Write"/);
+  for (const name of ['monthly', 'yearly']) assert.equal(section(name), '');
+  assert.match(html, /aria-haspopup="dialog">Add habit<\/button>/);
+  assert.match(section('daily'), /aria-label="Actions for Write"/);
+  assert.doesNotMatch(section('daily'), /aria-label="(?:Edit|Delete) Write"/);
   assert.doesNotMatch(html, /Mark (Write|Review goals) done/);
   assert.match(render('/dashboard/habits?view=list'), /aria-pressed="true"[^>]*>All habits<\/button>/);
 });

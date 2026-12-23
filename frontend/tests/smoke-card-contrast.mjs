@@ -92,7 +92,8 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
     .map(view => `employment?view=${view}`),
   ...['dashboard', 'accounts', 'networth', 'transactions', 'payroll', 'receipts', 'cashflow', 'summary', 'review', 'goals',
     'investments', 'insurance'].map(view => `finance?view=${view}`),
-  ...['planner', 'limits', 'start', 'cashflow', 'needs', 'debt', 'giving', 'savings', 'portfolio']
+  ...['planner', 'limits', 'start', 'cashflow', 'needs', 'debt', 'giving', 'savings', 'portfolio',
+    'rent', 'car', 'tax', 'family', 'loans', 'investments', 'ghana']
     .map(view => `finance?view=budgets&budget=${view}`),
   ...['deadlines', 'appointments', 'dashboard', 'status', 'documents', 'uploads', 'notes', 'milestones']
     .map(view => `immigration?view=${view}`),
@@ -284,6 +285,16 @@ try {
           if (target === 'finance?view=networth') {
             await page.getByRole('button', { name: 'Retry', exact: true }).first().waitFor();
           }
+          if (target === 'finance?view=summary') {
+            const amounts = page.getByRole('region', { name: 'Income & Spending' }).locator('dd > strong');
+            await amounts.first().waitFor();
+            assert.deepEqual(await amounts.allTextContents(), ['+$3,115.88', '$3,200.00', '$84.12']);
+            for (const amount of await amounts.all()) {
+              const box = await amount.boundingBox();
+              assert.ok(box && box.y >= 0 && box.y + box.height <= 844 && box.x >= 0 && box.x + box.width <= width + 1,
+                `Income & Spending amount must fit the first viewport at ${width}px: ${JSON.stringify(box)}`);
+            }
+          }
           const small = await page.locator(selectors.join(',')).filter({ visible: true }).evaluateAll(controls =>
             controls.flatMap(control => {
               const { width, height } = control.getBoundingClientRect();
@@ -308,10 +319,10 @@ try {
       if (target === 'finance?view=payroll') {
         assert.ok(await page.getByRole('button', { name: 'Preview paystub', exact: true }).isDisabled());
       }
-      if (target === 'finance?view=budgets&budget=planner') views.push([`${target} (quarterly rollup)`, 'Quarterly']);
+      if (target === 'finance?view=budgets&budget=planner') views.push([`${target} (quarterly rollup)`, 'quarterly']);
       for (const [name, period] of views) {
         if (period) {
-          await page.getByRole('button', { name: period, exact: true }).click();
+          await page.getByRole('combobox', { name: 'Period', exact: true }).selectOption(period);
           await page.getByText('Monthly breakdown', { exact: true }).click();
           await page.locator('.budget-planner-rollup').waitFor();
         }
@@ -335,10 +346,19 @@ try {
         const metrics = page.locator('.finance-overview-metric');
         const columns = async () => new Set(await metrics.evaluateAll(tiles =>
           tiles.map(tile => tile.getBoundingClientRect().x))).size;
-        assert.equal(await columns(), 4);
+        assert.equal(await columns(), 3);
         for (const width of [390, 320]) {
           await page.setViewportSize({ width, height: 844 });
           assert.equal(await columns(), 2);
+          const [net, income, expenses] = await metrics.evaluateAll(tiles =>
+            tiles.map(tile => tile.getBoundingClientRect().toJSON()));
+          assert.ok(net.bottom <= income.top && income.top === expenses.top && net.width > income.width
+            && expenses.bottom <= 844, `Net cash flow should lead with all three amounts on screen at ${width}px`);
+          const netHelp = page.getByRole('button', { name: 'About Net cash flow' });
+          await netHelp.press('Enter');
+          await page.getByRole('tooltip').getByText(/zero during a deficit/).waitFor();
+          for (const problem of await auditPage(page, appearance)) failures.push(`${appearance} net cash flow details (${width}px): ${problem}`);
+          await netHelp.press('Escape');
           assert.equal(await page.locator('.financial-dashboard .transactions-list .finance-record-trigger').count(), 6);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             `Finance Overview clips at ${width}px`);
@@ -362,16 +382,21 @@ try {
         await page.setViewportSize({ width: 1280, height: 900 });
       }
       if (target === 'finance?view=budgets&budget=planner') {
-        await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+        await page.getByRole('combobox', { name: 'Period', exact: true }).selectOption('monthly');
         await page.locator('.budget-planner-editable').waitFor();
-        for (const width of [390, 320]) {
+        const planner = page.getByRole('region', { name: 'Budget planner', exact: true });
+        for (const width of [1280, 390, 320]) {
           await page.setViewportSize({ width, height: 844 });
-          const planner = page.getByRole('region', { name: 'Budget planner', exact: true });
+          const edit = planner.getByRole('button', { name: 'Salary planned income: $6,400.00', exact: true });
+          await edit.waitFor();
+          const amount = await edit.boundingBox();
+          assert.ok(amount && amount.height >= 44 && amount.y >= 0 && amount.y + amount.height <= 844,
+            `Budget edit must fit the first viewport at ${width}px: ${JSON.stringify(amount)}`);
+          if (width === 1280) continue;
           const rows = planner.locator('.budget-plan-row');
           await rows.first().waitFor();
           assert.equal(await rows.count(), 2);
           assert.equal(await page.getByText('Budget planner', { exact: true }).filter({ visible: true }).count(), 1);
-          await rows.first().getByRole('button', { name: 'Salary planned income: $6,400.00' }).waitFor();
           assert.match(await rows.first().innerText(), /\$3,200\.00 below plan/);
           assert.ok(await rows.first().locator('.budget-spending-track').isVisible());
           const actions = await rows.first().getByRole('button', { name: 'Actions for Salary income' }).boundingBox();

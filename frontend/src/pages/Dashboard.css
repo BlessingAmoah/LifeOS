@@ -121,6 +121,14 @@
   font: 600 clamp(1.25rem, 3vw, 1.85rem)/1.2 Georgia, serif;
 }
 
+.dashboard-quarter-heading, .dashboard-today-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: .5rem;
+}
+
 .dashboard-quarter a {
   display: inline-flex;
   align-items: center;
@@ -162,8 +170,17 @@
   font-size: 0.8rem;
 }
 
-.dashboard-module-settings {
+.dashboard-modules-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .35rem .5rem;
   margin-bottom: .75rem;
+}
+
+.dashboard-modules-heading #dashboard-modules-title { margin: 0; }
+.dashboard-module-settings[open] {
+  grid-column: 1 / -1;
   padding: .65rem .85rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -173,6 +190,7 @@
 .dashboard-module-settings summary {
   cursor: pointer;
   font-weight: 600;
+  color: var(--link);
 }
 
 .dashboard-module-settings p {
@@ -218,6 +236,41 @@
 .dashboard-agenda h2 {
   margin: 0;
   font-size: inherit;
+}
+
+.dashboard-agenda .dashboard-today {
+  display: grid;
+  flex-basis: 100%;
+  gap: .4rem;
+}
+
+.dashboard-today-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 8px;
+}
+
+.dashboard-today-actions a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: .3rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  color: var(--link);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.dashboard-today-actions a:is(:hover, :focus-visible) { background: var(--info-bg); }
+.dashboard-today-actions span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--text);
 }
 
 .dashboard-agenda .dashboard-card-list {
@@ -414,6 +467,16 @@
   }
 
   .dashboard-quarter { row-gap: 8px; }
+  .dashboard-quarter-progress {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .5rem;
+  }
+  .dashboard-quarter-progress p { margin: 0; }
+  .stewardship-grid .pillar-tile { padding-block: .55rem; }
+  .dashboard-today-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-today-actions > :first-child:nth-last-child(3) { grid-column: 1 / -1; }
 }
 
 .dashboard-quick-actions,

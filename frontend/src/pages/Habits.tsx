@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { addDays, format, parseISO } from 'date-fns';
 import api from '../services/api';
@@ -17,7 +17,8 @@ import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
+import { useHabits, type Habit } from '../hooks/useHabits';
+import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
 import './Habits.css';
 import './DailyCheckIn.css';
 
@@ -31,10 +32,6 @@ interface HabitForm {
 }
 
 type HabitStatus = HabitLog['status'];
-type Habit = Omit<HabitForm, keyof HabitSchedule> & HabitSchedule & {
-  id: string;
-  calendarDataWithStatus: HabitLog[];
-};
 const frequencyGroups = [
   { id: 'daily', label: 'Daily', period: 'today', defaultDate: 'Every day' },
   { id: 'weekly', label: 'Weekly', period: 'this week', defaultDate: 'Monday' },
@@ -43,6 +40,7 @@ const frequencyGroups = [
   { id: 'yearly', label: 'Yearly', period: 'this year', defaultDate: 'January 1' },
 ] as const;
 const oneTimeGroup = { id: 'once', label: 'One-time', period: 'today' } as const;
+const habitGroups = [...frequencyGroups, oneTimeGroup] as const;
 const emptyHabit: HabitForm = { name: '', category: '', frequency: 'daily', identity_link: '', recurring: true, scheduled_on: '' };
 const apiError = (error: unknown, fallback: string) => {
   const data = (error as { response?: { data?: { error?: string; errors?: { msg: string }[] } } })?.response?.data;
@@ -62,27 +60,28 @@ const Habits = () => {
   const year = useHistoryYear()?.year ?? null;
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Habit | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const habitForm = useRef<HTMLFormElement>(null);
+  const addHabitTrigger = useRef<HTMLButtonElement>(null);
+  const formTrigger = useRef<HTMLElement | null>(null);
   const [viewMode, setViewMode] = useUrlView(habitViews, 'today');
   const [filterIdentity, setFilterIdentity] = useState('');
   const queryClient = useQueryClient();
 
   const activeFilter = viewMode === 'list' ? filterIdentity : '';
-  const { data: habits, isLoading, error } = useQuery<Habit[]>({
-    queryKey: ['habits', activeFilter],
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (activeFilter) params.append('identity_link', activeFilter);
-      return api.get(`/habits?${params.toString()}`).then(res => res.data);
-    },
-  });
+  const { data: habits, isLoading, error } = useHabits(activeFilter);
 
   const { register, handleSubmit, reset, setValue, watch } = useForm<HabitForm>({ defaultValues: emptyHabit });
   const recurring = watch('recurring');
   const frequency = watch('frequency');
 
-  const closeForm = () => { setShowForm(false); setEditing(null); reset(emptyHabit); };
+  const closeForm = () => {
+    setShowForm(false);
+    setEditing(null);
+    reset(emptyHabit);
+    const trigger = formTrigger.current;
+    formTrigger.current = null;
+    if (trigger) requestAnimationFrame(() => (trigger.isConnected ? trigger : addHabitTrigger.current)?.focus());
+  };
   const saveMutation = useMutation({
     mutationFn: (data: HabitForm) => {
       const payload = { ...data, scheduled_on: data.scheduled_on || null };
@@ -93,7 +92,8 @@ const Habits = () => {
       closeForm();
     },
   });
-  const openForm = (habit: Habit | null, group: HabitFrequency | 'once' = 'daily') => {
+  const openForm = (habit: Habit | null, trigger: HTMLButtonElement | null = null, group: HabitFrequency | 'once' = 'daily') => {
+    formTrigger.current = trigger;
     saveMutation.reset();
     setEditing(habit);
     reset(habit ? { name: habit.name, category: habit.category ?? '', frequency: habit.frequency ?? 'daily',
@@ -109,7 +109,6 @@ const Habits = () => {
   const deleteMutation = useMutation({
     mutationFn: (habit: Habit) => api.delete(`/habits/${habit.id}`),
     onSuccess: (_, habit) => {
-      setConfirmDelete(null);
       if (editing?.id === habit.id) closeForm();
       return queryClient.invalidateQueries({ queryKey: ['habits'] });
     },
@@ -121,23 +120,20 @@ const Habits = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['habits'] }),
   });
   const today = useLocalCalendarDate();
-  const now = parseISO(today);
   const periodStatus = (habit: Habit) => {
-    const occurrence = habitOccurrence(habit, now);
-    if (!occurrence || occurrence.dueOn > today) return null;
-    const log = habitOccurrenceLog(habit.calendarDataWithStatus ?? [], occurrence, today);
-    return { group: habitGroup(habit), dueOn: occurrence.dueOn, log, done: log?.status === 'completed', skipped: log?.status === 'not_today' };
+    const state = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
+    return state && { group: habitGroup(habit), ...state };
   };
   const scheduledToday = (habits ?? []).flatMap(habit => {
     const state = periodStatus(habit);
     return state ? [{ habit, ...state }] : [];
   });
-  const sections = [...frequencyGroups, oneTimeGroup].map(group => {
+  const sections = habitGroups.map(group => {
     const items = scheduledToday.filter(item => item.group.id === group.id)
       .sort((a, b) => Number(a.done || a.skipped) - Number(b.done || b.skipped) || a.habit.name.localeCompare(b.habit.name));
     const skipped = items.filter(item => item.skipped).length;
     return { ...group, items, skipped, scheduled: items.length - skipped, done: items.filter(item => item.done).length };
-  }).filter(group => group.id !== 'once' || group.items.length > 0);
+  }).filter(group => group.items.length > 0);
   const remaining = sections.reduce((sum, group) => sum + group.scheduled - group.done, 0);
   const statusText = ({ group, dueOn, log, done, skipped }: NonNullable<ReturnType<typeof periodStatus>>) => {
     if (done && log) return group.period === 'today' ? 'Done today' : `Done ${group.period} · ${shortDate(log.date)}`;
@@ -162,26 +158,15 @@ const Habits = () => {
         <strong><Link to={{ search: calendarSearch(habit.id) }}>{habit.name}</Link></strong>
         <small>{state.done && <span aria-hidden="true">✓ </span>}{statusText(state)}</small>
       </div>
-      {confirmDelete === habit.id ? <div className="daily-row-confirm" role="group" aria-label={`Delete ${habit.name}`}>
-        <p>Delete {habit.name} and its check-in history?</p>
-        <button type="button" className="btn-danger" disabled={deleteMutation.isPending}
-          onClick={() => deleteMutation.mutate(habit)}>{deleteMutation.isPending ? 'Deleting…' : 'Delete'}</button>
-        <button type="button" className="btn-secondary" disabled={deleteMutation.isPending}
-          onClick={() => setConfirmDelete(null)}>Cancel</button>
-      </div> : <>
+      <div className="habit-check-in-actions">
         {!state.done && <button type="button" className="btn-primary"
           aria-label={`Mark ${habit.name} done`} disabled={logMutation.isPending}
           onClick={() => logMutation.mutate({ habitId: habit.id, status: 'completed', completedOn: today })}>
           {logMutation.isPending && logMutation.variables.habitId === habit.id ? 'Saving...' : 'Mark done'}
         </button>}
-        <div className="daily-row-actions">
-          <button type="button" className="btn-secondary" aria-label={`Edit ${habit.name}`} title="Edit"
-            onClick={() => openForm(habit)}><span aria-hidden="true">✎</span><span className="daily-row-action-text"> Edit</span></button>
-          <button type="button" className="btn-secondary" aria-label={`Delete ${habit.name}`} title="Delete"
-            onClick={() => { deleteMutation.reset(); setConfirmDelete(habit.id); }}>
-            <span aria-hidden="true">🗑</span><span className="daily-row-action-text"> Delete</span></button>
-        </div>
-      </>}
+        <HabitActions name={habit.name} onEdit={trigger => openForm(habit, trigger)}
+          onDelete={() => deleteMutation.mutate(habit)} isDeleting={deleteMutation.isPending} />
+      </div>
     </li>
   );
 
@@ -195,10 +180,16 @@ const Habits = () => {
         {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>
-          <div className="daily-actions">
-            <button type="button" onClick={() => showForm ? closeForm() : openForm(null)} className="btn-primary">
+          <div className="daily-actions" hidden={viewMode === 'today' && showForm}>
+            {viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
+              triggerRef={addHabitTrigger}>
+              {close => <div className="habit-schedule-options">
+                {habitGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
+                  onClick={() => { close(); openForm(null, addHabitTrigger.current, group.id); }}>{group.label}</button>)}
+              </div>}
+            </DetailPanel> : <button type="button" onClick={() => showForm ? closeForm() : openForm(null)} className="btn-primary">
               {showForm ? 'Cancel' : 'New Habit'}
-            </button>
+            </button>}
             {viewMode === 'list' && <DetailPanel title="Filter habits" trigger={filterIdentity ? 'Filter · Active' : 'Filter'}
               triggerClassName="btn-secondary habit-filter-toggle">
               {close => <form className="habit-filter-form" onSubmit={event => {
@@ -325,25 +316,18 @@ const Habits = () => {
           {habits?.length ? <>
             <p>{remaining ? `${remaining} ${remaining === 1 ? 'habit' : 'habits'} still to check in`
               : scheduledToday.length ? 'All habits are done for now.' : 'No habits are due today.'}</p>
-            <div className="habit-frequency-sections">
+            {sections.length > 0 && <div className="habit-frequency-sections">
               {sections.map(group => <section key={group.id} className="habit-frequency-section"
                 aria-labelledby={`habits-${group.id}-title`}>
                 <div className="habit-frequency-heading">
                   <h3 id={`habits-${group.id}-title`}>{group.label}</h3>
-                  {group.items.length > 0 && <span>{group.done} of {group.scheduled} done {group.period}
-                    {group.skipped > 0 && ` · ${group.skipped} skipped`}</span>}
+                  <span>{group.done} of {group.scheduled} done {group.period}
+                    {group.skipped > 0 && ` · ${group.skipped} skipped`}</span>
                 </div>
-                {group.items.length ? <ul className="daily-list dashboard-card-list" role="list">{group.items.map(renderTodayCard)}</ul>
-                  : <div className="habit-frequency-empty">
-                    <p>{habits.some(habit => habitGroup(habit).id === group.id)
-                      ? `No ${group.label.toLowerCase()} habits due today.` : `No ${group.label.toLowerCase()} habits yet.`}</p>
-                    <button type="button" className="btn-secondary" onClick={() => openForm(null, group.id)}>
-                      + Add {group.label.toLowerCase()} habit
-                    </button>
-                  </div>}
+                <ul className="daily-list dashboard-card-list" role="list">{group.items.map(renderTodayCard)}</ul>
               </section>)}
-            </div>
-          </> : <p>No habits yet. Choose New Habit to get started.</p>}
+            </div>}
+          </> : <p>No habits yet. Choose Add habit to get started.</p>}
         </section>
       ) : viewMode === 'list' && (
         <div className="habits-list">
@@ -650,6 +634,21 @@ const habitStatusDisplay = (status: HabitStatus | null) => {
   }
 };
 
+function HabitActions({ name, onEdit, onDelete, isDeleting }: {
+  name: string; onEdit: (trigger: HTMLButtonElement | null) => void; onDelete: () => void; isDeleting: boolean;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <DetailPanel title={`Actions for ${name}`} triggerLabel={`Actions for ${name}`}
+    trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary habit-actions-toggle" triggerRef={trigger}>
+    {close => <div className="daily-actions">
+      <button type="button" onClick={() => { close(); onEdit(trigger.current); }} className="btn-secondary">Edit</button>
+      <ConfirmButton className="btn-secondary" confirmationTitle={`Delete "${name}"?`}
+        consequence="This habit and its check-in history will be removed." confirmLabel="Delete habit"
+        onConfirm={() => { close(); onDelete(); }} disabled={isDeleting}>Delete</ConfirmButton>
+    </div>}
+  </DetailPanel>;
+}
+
 const HabitCard = ({
   habit,
   onLog,
@@ -689,15 +688,7 @@ const HabitCard = ({
     <div className="habit-card">
       <div className="habit-header">
         <h3 tabIndex={selected ? -1 : undefined} ref={selected ? focusHabit : undefined}>{habit.name}</h3>
-        <DetailPanel title={`Actions for ${habit.name}`} triggerLabel={`Actions for ${habit.name}`}
-          trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary habit-actions-toggle">
-          {close => <div className="daily-actions">
-            <button type="button" onClick={() => { close(); onEdit(); }} className="btn-secondary">Edit</button>
-            <ConfirmButton className="btn-secondary" confirmationTitle={`Delete "${habit.name}"?`}
-              consequence="This habit and its check-in history will be removed." confirmLabel="Delete habit"
-              onConfirm={() => { close(); onDelete(); }} disabled={isDeleting}>Delete</ConfirmButton>
-          </div>}
-        </DetailPanel>
+        <HabitActions name={habit.name} onEdit={onEdit} onDelete={onDelete} isDeleting={isDeleting} />
       </div>
       <span className="habit-frequency">{habitGroup(habit).label}</span>
       {habit.category && (

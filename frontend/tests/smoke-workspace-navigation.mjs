@@ -33,6 +33,7 @@ try {
     const refundDeletes = [];
     let habitRows = [];
     const habitWrites = [];
+    let failHabitDelete = false;
     const todos = [
       { id: 'deadline', title: 'Send a form', notes: '', due_on: '2026-12-22', completed_at: null },
       { id: 'late', title: 'Return a book', notes: '', due_on: '2026-12-20', completed_at: null },
@@ -46,8 +47,20 @@ try {
     let monthlySheetActive = false;
     const sheetRows = [
       { period_start: '2026-01-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '0.00', actual: '0.00' },
+      { period_start: '2026-02-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: null, actual: null },
+      { period_start: '2026-12-01', entry_type: 'expense', category: 'Rent', category_key: 'rent', planned: '650.00', actual: '600.00' },
+      ...Array.from({ length: 30 }, (_, index) => {
+        const category = `Long sheet ${String(index + 1).padStart(2, '0')}`;
+        return { period_start: '2026-12-01', entry_type: 'expense', category, category_key: category.toLowerCase(), planned: '10.00', actual: null };
+      }),
     ];
     let spreadsheetBudget;
+    const budgetReport = [
+      { month: '2026-01', type: 'expense', category_key: 'tax payments', category: 'Tax Payments', amount: '100.00' },
+      { month: '2026-02', type: 'expense', category_key: 'tax payments', category: 'Tax Payments', amount: '-125.00' },
+      { month: '2026-02', type: 'expense', category_key: 'estimated taxes', category: 'Estimated Taxes', amount: '0.00' },
+      { month: '2026-02', type: 'expense', category_key: 'rent', category: 'Rent', amount: '600.00' },
+    ];
     const taskWrites = [];
     const taskDeletes = [];
     const reads = new Set();
@@ -58,6 +71,8 @@ try {
       const options = Object.fromEntries(url.searchParams);
       if (path === '/skills' && skillsGate) await skillsGate;
       if (request.method() === 'GET') reads.add(path);
+      if (path === '/budgets/report') return route.fulfill({ json: options.currency === 'USD' ? budgetReport
+        : options.currency === 'CAD' ? [budgetReport[2]] : [] });
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
       if (path === '/transactions/txn-2/refunds') {
         return route.fulfill({ json: { purchase: transactionRows[1], refunds: linkedRefunds, remaining_refundable: '65.00' } });
@@ -96,7 +111,10 @@ try {
           const change = request.postDataJSON();
           sheetWrites.push({ ...options, ...change });
           if (change.planned === '999') return route.fulfill({ status: 422, json: { error: 'Test sheet save failed' } });
-          sheetRows[0].planned = change.planned;
+          const row = sheetRows.find(line => line.period_start === options.date
+            && line.category === change.category && line.entry_type === change.entry_type);
+          assert.ok(row, 'Expected a seeded target for this sheet edit');
+          row.planned = change.planned;
           return route.fulfill({ status: 204 });
         }
         if (spreadsheetBudget && path === '/budgets/planner/targets') {
@@ -119,7 +137,7 @@ try {
         const saved = budgetWrites.filter(item => item.date === options.date && item.currency === options.currency
           && item.period === options.period).slice(-1)[0];
         if (path === '/budgets/planner' && ['quarterly', 'yearly'].includes(options.period)) {
-          const line = { entry_type: 'expense', category: 'Food', category_key: 'food', records: [] };
+          const line = { entry_type: 'expense', category: 'Food', category_key: 'food', spending_group: 'needs', records: [] };
           const year = options.date.slice(0, 4);
           return route.fulfill({ json: [
             { ...line, period_start: `${year}-10-01`, planned: '20.00', actual: '-1.02' },
@@ -128,6 +146,7 @@ try {
         }
         return route.fulfill({ json: saved && saved.planned !== null ? [{
           ...saved, category_key: saved.category.toLowerCase(), period_start: saved.date, actual: null,
+          spending_group: saved.category === 'Food' ? 'needs' : null,
         }] : [] });
       }
       const habitPath = path.match(/^\/habits\/([^/]+)$/);
@@ -147,6 +166,7 @@ try {
       }
       if (habitPath && request.method() === 'DELETE') {
         habitWrites.push(['DELETE', habitPath[1]]);
+        if (failHabitDelete) return route.fulfill({ status: 503, json: { error: 'Could not delete the fixture habit.' } });
         habitRows = habitRows.filter(habit => habit.id !== habitPath[1]);
         return route.fulfill({ status: 204, body: '' });
       }
@@ -177,6 +197,8 @@ try {
           by_currency: [
             { currency: 'USD', income: 200, expenses: 75, savings: 125, net_cash_flow: 125, income_count: 1, expense_count: 1 },
             { currency: 'GHS', income: 300, expenses: 100, savings: 200, net_cash_flow: 200, income_count: 1, expense_count: 1 },
+            { currency: 'CAD', income: 100, expenses: 150, savings: 0, net_cash_flow: -50, income_count: 1, expense_count: 2 },
+            { currency: 'EUR', income: 75, expenses: 75, savings: 0, net_cash_flow: -0.00000001, income_count: 1, expense_count: 1 },
           ],
           recent_transactions: transactionRows,
         },
@@ -184,7 +206,11 @@ try {
           { month: '2026-11', income: 200, expenses: 75, net: 125 },
           { month: '2026-10', income: 125, expenses: 175, net: -50 },
         ],
-        '/transactions/summary': { income: 0, expense: 0, net: 0, income_count: 0, expense_count: 0 },
+        '/transactions/summary': options.start_date === '2025-01-01'
+          ? { income: 250.15, expense: 250.15, net: -0.00000000001, income_count: 1, expense_count: 1 }
+          : options.start_date === '2024-01-01'
+            ? { income: 0, expense: 0, net: 0, income_count: 0, expense_count: 0 }
+            : { income: 1_000_000_000.12, expense: 1_001_234_568.01, net: -1_234_567.89, income_count: 1, expense_count: 2 },
         '/exchange-rates/reports': { source: 'Test rates', provider_configured: true },
         '/transactions-import/paystubs/years': [2026, 2025],
         '/transactions-import/paystubs': [paystub],
@@ -326,6 +352,14 @@ try {
     await page.getByRole('tooltip').waitFor({ state: 'hidden' });
 
     const metrics = page.getByLabel('Overview metrics');
+    assert.deepEqual(await metrics.getByRole('heading').allTextContents(), ['Net cash flow', 'Income', 'Expenses']);
+    assert.deepEqual(await metrics.locator('.finance-overview-metric > strong').allTextContents(),
+      ['+GHS 200.00', 'GHS 300.00', 'GHS 100.00']);
+    const netHelp = metrics.getByRole('button', { name: 'About Net cash flow' });
+    await netHelp.press('Enter');
+    await metrics.getByRole('tooltip').getByText(/Cash-flow surplus is GHS 200\.00/).waitFor();
+    await netHelp.press('Escape');
+    await metrics.getByText(/Cash-flow surplus is GHS 200\.00/).waitFor({ state: 'hidden' });
     for (const [label, amount, explanation] of [
       ['Income', 'GHS 300.00', /recorded income for the selected period and currency/],
       ['Expenses', 'GHS 100.00', /recorded expenses after refunds for the selected period and currency/],
@@ -340,13 +374,79 @@ try {
       await help.press('Escape');
       await helpText.waitFor({ state: 'hidden' });
     }
+    for (const [currency, value, status] of [['CAD', '-CAD 50.00', 'Deficit'], ['EUR', 'EUR 0.00', 'Balanced']]) {
+      await scope.click();
+      await scopeDialog.getByLabel('Overview currency').selectOption(currency);
+      await page.keyboard.press('Escape');
+      const netTile = metrics.locator('.finance-overview-net');
+      await netTile.getByText(value, { exact: true }).waitFor();
+      await netTile.getByText(status, { exact: true }).waitFor();
+      await netHelp.press('Enter');
+      await metrics.getByRole('tooltip').getByText(new RegExp(`surplus is ${currency} 0\\.00.*zero during a deficit`)).waitFor();
+      await netHelp.press('Escape');
+    }
 
     await open('finance?view=budgets');
+    await page.setViewportSize({ width: 320, height: 844 });
+    const budgetNav = page.getByRole('navigation', { name: 'Finance and Budget views' });
+    const budgetMenu = budgetNav.getByText('Finance / Budget', { exact: true });
+    const budgetScopeHelp = page.getByRole('button', { name: 'About budget targets and recurring limits' });
+    await budgetScopeHelp.focus();
+    const budgetScope = page.getByRole('tooltip').getByText(/Planner targets apply only to the selected period and currency/);
+    await budgetScope.waitFor();
+    assert.match(await budgetScope.innerText(), /Recurring limits track USD spending.*does not create or change a cap/);
+    await budgetScopeHelp.press('Escape');
+    await budgetScope.waitFor({ state: 'hidden' });
+    await budgetMenu.press('Enter');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await budgetNav.getByRole('button', { name: 'Tax Payments', exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get('budget'), 'tax');
+    const tax = page.getByRole('region', { name: 'Tax Payments', exact: true });
+    await inFirstScreen(tax.getByText('Total: -$25.00', { exact: true }));
+    await tax.getByText(/do not enter payroll withholding/).waitFor();
+    const taxHelp = tax.getByRole('button', { name: 'About Tax Payments calculations' });
+    await taxHelp.focus();
+    await tax.getByRole('tooltip').getByText(/Transfers are excluded/).waitFor();
+    await taxHelp.press('Escape');
+    const aliases = tax.getByRole('button', { name: 'Matching categories' });
+    await aliases.click();
+    const aliasPanel = page.getByRole('dialog', { name: 'Tax Payments categories' });
+    await aliasPanel.getByText('estimated taxes', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await aliases.and(page.locator(':focus')).waitFor();
+    await page.getByRole('button', { name: /2026-01-01.*USD/ }).click();
+    const reportScope = page.getByRole('dialog', { name: 'Report scope' });
+    await reportScope.getByLabel('Report currency').selectOption('CAD');
+    await reportScope.getByRole('button', { name: 'Close details' }).click();
+    await tax.getByText('Total: CAD 0.00', { exact: true }).waitFor();
+    await page.getByRole('button', { name: /2026-01-01.*CAD/ }).click();
+    await reportScope.getByLabel('Report currency').selectOption('EUR');
+    await reportScope.getByRole('button', { name: 'Close details' }).click();
+    await inFirstScreen(tax.getByText('No matching activity in this range and currency.'));
+    await budgetMenu.click();
+    await budgetNav.getByRole('button', { name: 'Budget planner', exact: true }).click();
+    const budgetDisplay = page.getByRole('button', { name: 'Display', exact: true });
+    await budgetDisplay.click();
+    const display = page.getByRole('dialog', { name: 'Budget display settings' });
+    await Promise.all([
+      page.waitForRequest(request => {
+        const { pathname, searchParams } = new URL(request.url());
+        return pathname.endsWith('/exchange-rates/reports') && searchParams.get('scope') === 'budgets';
+      }),
+      display.getByLabel('Show USD estimates').check(),
+    ]);
+    await display.getByRole('button', { name: 'Close details' }).click();
+    const enabledDisplay = page.getByRole('button', { name: 'Display · USD on', exact: true });
+    await enabledDisplay.click();
+    await display.getByLabel('Show USD estimates').uncheck();
+    await display.getByRole('button', { name: 'Close details' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
     const budgetTotals = page.getByLabel('Budget period totals');
     await inFirstScreen(budgetTotals);
+    const budgetPeriod = page.getByRole('combobox', { name: 'Period', exact: true });
     const month = await page.getByLabel('Budget month').inputValue();
     const currency = await page.getByRole('combobox', { name: /Budget currency/ }).inputValue();
-    await page.getByRole('button', { name: 'Yearly', exact: true }).click();
+    await budgetPeriod.selectOption('yearly');
     await Promise.all([
       page.waitForResponse(response => {
         const { pathname, searchParams } = new URL(response.url());
@@ -356,7 +456,7 @@ try {
       page.getByLabel('Budget year').selectOption('2025'),
     ]);
     assert.equal(budgetWrites.length, 0);
-    await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+    await budgetPeriod.selectOption('monthly');
     assert.equal(await page.getByLabel('Budget month').inputValue(), month);
     await page.getByRole('button', { name: '+ Plan income', exact: true }).click();
     await page.getByPlaceholder('Choose or type a category').fill('Salary');
@@ -396,7 +496,7 @@ try {
     assert.deepEqual(budgetWrites.map(item => item.planned), ['100', '0', null]);
     const foodRow = page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').filter({ hasText: 'Food' });
     for (const [label, amount] of [['Quarterly', '90'], ['Yearly', '400']]) {
-      await page.getByRole('button', { name: label, exact: true }).click();
+      await budgetPeriod.selectOption(label.toLowerCase());
       await page.getByLabel('Budget year').selectOption('2026');
       await foodRow.getByRole('button', { name: /Food · expense actual.*\$11\.32/ }).waitFor();
       await foodRow.getByRole('button', { name: 'Food planned expense: Set amount' }).click();
@@ -404,6 +504,10 @@ try {
       await page.getByRole('textbox', { name: 'Food planned expense', exact: true }).fill(amount);
       await foodRow.getByRole('button', { name: 'Save', exact: true }).click();
       await foodRow.getByRole('button', { name: `Food planned expense: $${amount}.00` }).waitFor();
+      const groups = page.getByRole('table', { name: 'Planned and actual spending by group' });
+      const group = groups.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Needs', exact: true }) });
+      assert.deepEqual(await group.getByRole('cell').allTextContents(),
+        [`$${amount}.00`, '$11.32', label === 'Quarterly' ? '$78.68 remaining' : '$388.68 remaining']);
     }
     assert.deepEqual(budgetWrites.slice(-2).map(({ period, date, planned }) => [period, date, planned]), [
       ['quarterly', '2026-10-01', '90'], ['yearly', '2026-01-01', '400'],
@@ -411,7 +515,7 @@ try {
     await page.getByText('Monthly breakdown', { exact: true }).click();
     await page.getByRole('group', { name: 'Rollup amounts' }).getByRole('button', { name: 'Planned' }).click();
     await page.getByLabel('Yearly budget categories').locator('summary').filter({ hasText: 'Food' }).getByText('$20.00').waitFor();
-    await page.getByRole('button', { name: 'Quarterly', exact: true }).click();
+    await budgetPeriod.selectOption('quarterly');
     await foodRow.getByRole('button', { name: 'Food planned expense: $90.00' }).waitFor();
     await foodRow.getByRole('button', { name: /Food · expense actual.*\$11\.32/ }).click();
     const foodMenu = page.getByRole('dialog', { name: /Food · expense actual/ });
@@ -424,8 +528,16 @@ try {
     }));
     await open('finance?view=budgets');
     const firstAmount = page.getByRole('button', { name: 'Category 01 planned expense: $100.00' });
-    const firstBox = await inFirstScreen(firstAmount);
-    console.log(`Budget Planner: first editable amount at y=${Math.round(firstBox.y)} with 12 categories`);
+    const bulkTools = page.getByText('Copy / Paste targets', { exact: true });
+    for (const width of [320, 1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const box = await inFirstScreen(firstAmount);
+      assert.ok(box.width >= 44 && box.height >= 44);
+      const bulkBox = await bulkTools.boundingBox();
+      assert.ok(bulkBox.height >= 44 && bulkBox.y + bulkBox.height <= box.y && box.y - bulkBox.y - bulkBox.height < 200,
+        `Clipboard tools should be immediately above the editor at ${width}px: ${JSON.stringify({ bulkBox, box })}`);
+      console.log(`Budget Planner at ${width}px: first editable amount ends at y=${Math.round(box.y + box.height)} with 12 categories`);
+    }
     const filter = page.getByRole('searchbox', { name: 'Search budget categories' });
     await filter.fill('Category 12');
     assert.equal(await page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').count(), 1);
@@ -460,7 +572,7 @@ try {
     const seventh = page.getByRole('button', { name: 'Category 07 planned expense: $100.00' });
     await seventh.and(page.locator(':focus')).waitFor();
     await page.setViewportSize({ width: 320, height: 844 });
-    await page.getByText('Bulk plan tools', { exact: true }).click();
+    await bulkTools.click();
     const preview = page.getByRole('region', { name: 'Budget changes preview' });
     const saveTargets = page.getByRole('button', { name: 'Save previewed targets' });
     await page.getByRole('button', { name: 'Copy Previous Period' }).click();
@@ -472,6 +584,15 @@ try {
     await page.getByRole('button', { name: 'Category 01 planned expense: $83.00' }).waitFor();
     const paste = page.getByLabel('Paste spreadsheet rows');
     const previewPaste = page.getByRole('button', { name: 'Preview paste' });
+    const pasteExample = await page.locator('.budget-paste-example').textContent();
+    await paste.fill(pasteExample);
+    await previewPaste.click();
+    await preview.getByText('Groceries (expense)', { exact: true }).waitFor();
+    await preview.getByText('New target: Not planned → $125.50').waitFor();
+    assert.equal(bulkWrites.length, 1, 'Previewing the sample should not write targets');
+    await page.getByRole('button', { name: 'Compare year', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await paste.inputValue(), pasteExample);
     await paste.fill('Expense\tCategory 02\t1.255');
     await previewPaste.click();
     await page.getByRole('alert').getByText(/Row 1:/).waitFor();
@@ -493,12 +614,17 @@ try {
     assert.deepEqual(bulkWrites.map(({ date, period, currency, changes }) => [date, period, currency, changes.length]),
       [['2026-12-01', 'monthly', 'USD', 1], ['2026-12-01', 'monthly', 'USD', 2], ['2026-12-01', 'monthly', 'USD', 2]]);
     spreadsheetBudget = undefined;
-    const openSheet = page.getByRole('button', { name: 'Monthly Sheet', exact: true });
-    assert.equal(await openSheet.isVisible(), false);
     assert.deepEqual(sheetReads, []);
     await page.setViewportSize({ width: 1280, height: 900 });
+    const editorViews = page.getByRole('group', { name: 'Budget editor view' });
+    const openSheet = editorViews.getByRole('button', { name: '12-month sheet', exact: true });
+    const openPlanner = editorViews.getByRole('button', { name: 'Planner', exact: true });
+    assert.equal(await openPlanner.getAttribute('aria-pressed'), 'true');
+    const [plannerBox, sheetBox] = await Promise.all([openPlanner.boundingBox(), openSheet.boundingBox()]);
+    assert.ok(plannerBox.height >= 44 && sheetBox.height >= 44 && plannerBox.y === sheetBox.y && plannerBox.x < sheetBox.x);
     monthlySheetActive = true;
     await openSheet.click();
+    const sheet = page.getByRole('region', { name: 'Monthly Sheet · 2026 · USD', exact: true });
     const sheetTable = page.getByRole('table', { name: '2026 monthly budget amounts in USD' });
     await sheetTable.waitFor();
     assert.deepEqual(await sheetTable.getByRole('columnheader').allTextContents(),
@@ -512,7 +638,7 @@ try {
     const jan = sheetFood.getByRole('textbox', { name: 'Food expense, Jan 2026, planned amount' });
     await jan.fill('999');
     await jan.press('Enter');
-    await sheetFood.getByRole('alert').getByText('Test sheet save failed').waitFor();
+    await sheet.getByRole('alert').getByText('Test sheet save failed').waitFor();
     assert.equal(await jan.inputValue(), '999');
     await page.getByLabel('Sheet year').selectOption('2025');
     await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Keep editing' }).click();
@@ -527,9 +653,75 @@ try {
     assert.deepEqual(sheetWrites.map(({ period, currency, date, planned }) => [period, currency, date, planned]), [
       ['monthly', 'USD', '2026-01-01', '999'], ['monthly', 'USD', '2026-01-01', '42.50'],
     ]);
-    await page.getByRole('button', { name: 'Single-period planner' }).click();
+    await sheet.getByRole('searchbox', { name: 'Search monthly sheet categories' }).fill('Long sheet');
+    assert.equal(await sheetTable.getByRole('rowheader', { name: /^Long sheet / }).count(), 30);
+    const sheetScroll = sheet.getByRole('region', { name: 'Scroll monthly budget columns' });
+    const bottomRow = sheetTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Long sheet 30', exact: true }) });
+    const monthHeader = name => sheetTable.getByRole('columnheader', { name, exact: true });
+    const headerOffset = header => header.evaluate(node => node.getBoundingClientRect().top
+      - node.closest('.budget-sheet-scroll').getBoundingClientRect().top);
+    await sheetScroll.evaluate(node => { node.scrollTop = node.scrollHeight; node.scrollLeft = node.scrollWidth; });
+    assert.ok(await sheetScroll.evaluate(node => node.scrollTop > 1000 && node.scrollLeft > 0));
+    assert.ok(Math.abs(await headerOffset(monthHeader('Dec'))) <= 2, 'December header should stay pinned while scrolling down');
+    await bottomRow.getByRole('button', { name: 'Long sheet 30 expense, Dec 2026, planned: $10.00', exact: true }).click();
+    const december = bottomRow.getByRole('textbox', { name: 'Long sheet 30 expense, Dec 2026, planned amount' });
+    await december.and(page.locator(':focus')).waitFor();
+    await december.fill('999');
+    await december.press('Enter');
+    const sheetError = sheet.getByRole('alert').getByText('Test sheet save failed', { exact: true });
+    await sheetError.waitFor();
+    assert.equal(await monthHeader('Dec').getAttribute('data-active'), 'true');
+    assert.equal(await bottomRow.getAttribute('data-active'), 'true');
+    await sheetScroll.evaluate(node => { node.scrollLeft = 0; });
+    assert.ok(Math.abs(await headerOffset(monthHeader('Jan'))) <= 2, 'January header should stay pinned after scrolling back');
+    await sheet.getByText('Editing Long sheet 30 expense, Dec 2026', { exact: true }).waitFor();
+    const errorBox = await sheetError.boundingBox();
+    assert.ok(errorBox && errorBox.y >= 0 && errorBox.y + errorBox.height <= 900, 'A failed December save should stay visible in January');
+    assert.equal(await december.inputValue(), '999');
+    await december.and(page.locator(':focus')).waitFor();
+    await sheet.getByRole('button', { name: 'Return to edit' }).click();
+    await december.and(page.locator(':focus')).waitFor();
+    assert.ok(await december.evaluate(node => {
+      const { left, right, top } = node.getBoundingClientRect();
+      const scroll = node.closest('.budget-sheet-scroll').getBoundingClientRect();
+      return left >= scroll.left && right <= scroll.right && top >= node.closest('table').tHead.getBoundingClientRect().bottom;
+    }), 'Returning to edit should reveal the focused December draft below the sticky header');
+    await december.fill('95.25');
+    await december.press('Enter');
+    await bottomRow.getByRole('button', { name: 'Long sheet 30 expense, Dec 2026, planned: $95.25', exact: true })
+      .and(page.locator(':focus')).waitFor();
+    assert.equal(await sheetError.count(), 0);
+    await sheetScroll.evaluate(node => { node.scrollLeft = 0; });
+    const january = bottomRow.getByRole('button', { name: 'Long sheet 30 expense, Jan 2026, planned: Not planned', exact: true });
+    await january.click();
+    const januaryInput = bottomRow.getByRole('textbox', { name: 'Long sheet 30 expense, Jan 2026, planned amount' });
+    await januaryInput.and(page.locator(':focus')).waitFor();
+    assert.equal(await monthHeader('Jan').getAttribute('data-active'), 'true');
+    assert.equal(await monthHeader('Dec').getAttribute('data-active'), null);
+    await januaryInput.press('Escape');
+    await january.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(sheetWrites.slice(-2).map(({ date, category, planned }) => [date, category, planned]),
+      [['2026-12-01', 'Long sheet 30', '999'], ['2026-12-01', 'Long sheet 30', '95.25']]);
+    await openPlanner.click();
     monthlySheetActive = false;
-    await page.setViewportSize({ width: 390, height: 844 });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await editorViews.getByRole('button', { name: 'Compare year', exact: true }).click();
+      const food = page.getByRole('table', { name: 'Food (expense) monthly comparison for 2026 in USD' });
+      await food.waitFor();
+      assert.equal(await sheetTable.isVisible(), false);
+      assert.deepEqual(await food.getByRole('row').nth(1).getByRole('cell').allTextContents(), ['$42.50', '$0.00']);
+      assert.deepEqual(await food.getByRole('row').nth(2).getByRole('cell').allTextContents(), ['Not planned', 'No activity']);
+      assert.deepEqual(await food.getByRole('row').last().getByRole('cell').allTextContents(), ['$42.50', '$0.00']);
+      await page.getByLabel('Category to compare').selectOption('expense:rent');
+      const rent = page.getByRole('table', { name: 'Rent (expense) monthly comparison for 2026 in USD' });
+      assert.deepEqual(await rent.getByRole('row').filter({ hasText: 'Dec' }).getByRole('cell').allTextContents(), ['$650.00', '$600.00']);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.getByLabel('Sheet year').selectOption('2025');
+      await page.getByText('No monthly targets or activity to compare for 2025 in USD.').waitFor();
+      await page.getByLabel('Sheet year').selectOption('2026');
+      await openPlanner.click();
+    }
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'The planner should not load unrelated reports or recurring limits');
     await open('finance?view=budgets&budget=limits');
     await page.getByRole('heading', { name: 'No budgets yet' }).waitFor();
@@ -551,17 +743,45 @@ try {
     await page.getByRole('tooltip').getByText(/averages skip blank amounts but count recorded zeros/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await open('finance?view=summary');
-    await page.getByRole('heading', { name: 'Total Income' }).waitFor();
-    await page.getByText('All dates · All categories · USD income and expenses', { exact: true }).waitFor();
+    const incomeAndSpending = page.getByRole('region', { name: 'Income & Spending' });
+    const summaryAmounts = incomeAndSpending.locator('dd > strong');
+    await incomeAndSpending.getByText('Deficit', { exact: true }).waitFor();
+    assert.deepEqual(await summaryAmounts.allTextContents(), ['-$1,234,567.89', '$1,000,000,000.12', '$1,001,234,568.01']);
+    await incomeAndSpending.getByText('1 transaction', { exact: true }).waitFor();
+    await incomeAndSpending.getByText('2 transactions', { exact: true }).waitFor();
+    for (const width of [320, 1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const amount of await summaryAmounts.all()) await inFirstScreen(amount);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await incomeAndSpending.getByText('All dates · USD · All categories', { exact: true }).waitFor();
     const summaryHelp = page.getByRole('button', { name: 'About Financial Summary scope' });
     const scopeRules = page.getByText('Transfers and non-USD transactions are excluded. No currency conversion is applied.', { exact: true });
-    await scopeRules.waitFor({ state: 'hidden' });
+    const reportTooltip = page.getByRole('tooltip');
+    await reportTooltip.waitFor({ state: 'hidden' });
     await summaryHelp.focus();
-    await page.getByRole('tooltip').getByText(/No currency conversion/).waitFor();
+    await reportTooltip.getByText(/No currency conversion.*expenses after recorded refunds/).waitFor();
     await summaryHelp.press('Escape');
-    await scopeRules.waitFor({ state: 'hidden' });
+    await reportTooltip.waitFor({ state: 'hidden' });
     await historyYear.selectOption('2025');
-    await page.getByText('2025 · All categories · USD income and expenses', { exact: true }).waitFor();
+    await incomeAndSpending.getByText('2025 · USD · All categories', { exact: true }).waitFor();
+    await incomeAndSpending.getByText('Balanced', { exact: true }).waitFor();
+    assert.deepEqual(await summaryAmounts.allTextContents(), ['$0.00', '$250.15', '$250.15']);
+    assert.equal(await incomeAndSpending.getByText('No income or expense transactions recorded.').count(), 0);
+    await Promise.all([
+      page.waitForRequest(request => {
+        const { pathname, searchParams } = new URL(request.url());
+        return pathname.endsWith('/exchange-rates/reports') && searchParams.get('scope') === 'all'
+          && searchParams.get('start_date') === '2025-01-01' && searchParams.get('end_date') === '2025-12-31';
+      }),
+      page.getByLabel('Show USD estimates').check(),
+    ]);
+    await page.getByRole('heading', { name: '2025 USD estimates' }).waitFor();
+    for (const amount of await summaryAmounts.all()) await inFirstScreen(amount);
+    await page.getByLabel('Show USD estimates').uncheck();
+    await historyYear.selectOption('2024');
+    await incomeAndSpending.getByText('No income or expense transactions recorded.').waitFor();
+    assert.deepEqual(await summaryAmounts.allTextContents(), ['$0.00', '$0.00', '$0.00']);
     await open('finance?view=cashflow&year=2025');
     await page.getByText('2025 · Monthly · USD income and expenses', { exact: true }).waitFor();
     await scopeRules.waitFor({ state: 'hidden' });
@@ -835,13 +1055,20 @@ try {
     await bulbActions.waitFor({ state: 'detached' });
     assert.deepEqual(taskDeletes, ['new-todo']);
     habitRows = [{ id: 'h1', name: 'Daily Devotion', frequency: 'daily', status: 'active' }];
-    for (const width of [390, 1280]) {
+    for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await open('habits?view=today');
-      const card = page.getByRole('list').filter({ hasText: 'Daily Devotion' }).getByRole('listitem').first();
-      await card.getByRole('button', { name: 'Mark Daily Devotion done' }).waitFor();
-      const box = await card.boundingBox();
-      assert.ok(box.width <= width * 0.5, `A single habit should be a compact card at ${width}px, not ${Math.round(box.width)}px wide`);
+      const list = page.getByRole('region', { name: 'Daily', exact: true }).getByRole('list');
+      const card = list.getByRole('listitem');
+      const markDone = card.getByRole('button', { name: 'Mark Daily Devotion done' });
+      await markDone.waitFor();
+      const [row, lane, doneBox, moreBox] = await Promise.all([card.boundingBox(), list.boundingBox(), inFirstScreen(markDone),
+        inFirstScreen(card.getByRole('button', { name: 'Actions for Daily Devotion' }))]);
+      assert.ok(Math.abs(row.width - lane.width) < 1, `A single habit should fill the list at ${width}px`);
+      assert.ok(doneBox.width >= 44 && doneBox.height >= 44 && moreBox.width >= 44 && moreBox.height >= 44);
+      assert.ok(Math.abs(moreBox.y - doneBox.y) < 1 && moreBox.x - (doneBox.x + doneBox.width) >= 8,
+        `Mark done and actions should sit side by side at ${width}px`);
+      assert.equal(await page.locator('.habit-frequency-section').count(), 1);
     }
     habitRows = [...habitRows, { id: 'h2', name: 'Evening walk', frequency: 'daily', status: 'active' }];
     await page.setViewportSize({ width: 390, height: 844 });
@@ -864,39 +1091,73 @@ try {
     await section('Weekly').getByText('Not done today').waitFor();
     await section('Monthly').getByText('Done this month · Dec 5').waitFor();
     await section('Yearly').getByText('0 of 1 done this year').waitFor();
-    await section('Quarterly').getByText('No quarterly habits yet.').waitFor();
-    await section('Quarterly').getByRole('button', { name: '+ Add quarterly habit' }).click();
-    assert.equal(await page.getByRole('form', { name: 'New habit' }).getByLabel('Frequency *').inputValue(), 'quarterly');
-    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await section('Yearly').getByText(/Overdue · Jan 1/).waitFor();
+    assert.equal(await section('Quarterly').count(), 0);
+    const addHabit = page.getByRole('button', { name: 'Add habit', exact: true });
+    const schedulePicker = page.getByRole('dialog', { name: 'Choose a habit schedule' });
+    const newHabit = page.getByRole('form', { name: 'New habit' });
+    await addHabit.press('Enter');
+    for (const schedule of ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly', 'One-time']) {
+      const option = await inFirstScreen(schedulePicker.getByRole('button', { name: schedule, exact: true }));
+      assert.ok(option.width >= 44 && option.height >= 44);
+    }
+    await schedulePicker.getByRole('button', { name: 'Quarterly', exact: true }).click();
+    assert.equal(await newHabit.getByLabel('Frequency *').inputValue(), 'quarterly');
+    await newHabit.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await addHabit.and(page.locator(':focus')).waitFor();
+    await addHabit.click();
+    await schedulePicker.getByRole('button', { name: 'One-time', exact: true }).click();
+    assert.equal(await newHabit.getByLabel('Recurring', { exact: true }).isChecked(), false);
+    assert.ok(await newHabit.getByLabel('Scheduled date *').evaluate(input => input.required));
+    await newHabit.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(await section('Monthly').getByRole('button', { name: 'Mark Budget review done' }).count(), 0);
     await page.getByText('3 habits still to check in').waitFor();
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      const wrapped = await page.locator('.daily-row-actions button').evaluateAll(buttons => buttons
-        .filter(button => button.getBoundingClientRect().height > 48 || button.scrollWidth > button.clientWidth)
-        .map(button => button.getAttribute('aria-label')));
-      assert.deepEqual(wrapped, [], `Habit card actions should stay on one line at ${width}px`);
-      const narrow = await page.locator('.daily-row-actions button').evaluateAll(buttons => buttons
-        .filter(button => button.getBoundingClientRect().width < Math.min(44, button.parentElement.getBoundingClientRect().width / 2 - 8))
-        .map(button => button.getAttribute('aria-label')));
-      assert.deepEqual(narrow, [], `Edit and Delete should each be a 44 px target at ${width}px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
-    await page.getByRole('button', { name: 'Edit Evening walk' }).click();
+    const actionsFor = name => page.getByRole('button', { name: `Actions for ${name}`, exact: true });
+    const actionPanel = name => page.getByRole('dialog', { name: `Actions for ${name}`, exact: true });
+    const eveningActions = actionsFor('Evening walk');
+    await eveningActions.press('Enter');
+    const eveningPanel = actionPanel('Evening walk');
+    await eveningPanel.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await eveningActions.and(page.locator(':focus')).waitFor();
+    await eveningActions.click();
+    await eveningPanel.getByRole('button', { name: 'Edit', exact: true }).click();
     const habitForm = page.getByRole('form', { name: 'Edit Evening walk' });
     assert.equal(await habitForm.getByPlaceholder('Or type custom habit name').inputValue(), 'Evening walk');
     await habitForm.getByLabel('Frequency *').selectOption('weekly');
     await habitForm.getByLabel('Start date (optional)').fill('2026-12-21');
     await habitForm.getByRole('button', { name: 'Save changes' }).click();
-    await section('Weekly').getByText('Evening walk').waitFor();
+    await section('Weekly').getByRole('link', { name: 'Evening walk', exact: true }).waitFor();
     assert.deepEqual(habitWrites.at(-1).slice(0, 2), ['PUT', 'h2']);
     assert.equal(habitWrites.at(-1)[2].frequency, 'weekly');
     assert.equal(habitWrites.at(-1)[2].scheduled_on, '2026-12-21');
     assert.equal(habitWrites.at(-1)[2].recurring, true);
-    await page.getByRole('button', { name: 'Delete Call parents' }).click();
-    await page.getByRole('group', { name: 'Delete Call parents' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    const parentActions = actionsFor('Call parents');
+    const deleteHabit = actionPanel('Call parents').getByRole('button', { name: 'Delete', exact: true });
+    const habitConfirmation = page.getByRole('alertdialog', { name: 'Delete "Call parents"?' });
+    await parentActions.click();
+    await deleteHabit.click();
+    await habitConfirmation.getByText(/check-in history will be removed/).waitFor();
+    await habitConfirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await deleteHabit.and(page.locator(':focus')).waitFor();
+    assert.equal(habitWrites.filter(([method]) => method === 'DELETE').length, 0);
+    failHabitDelete = true;
+    await deleteHabit.click();
+    await habitConfirmation.getByRole('button', { name: 'Delete habit' }).click();
+    await page.getByRole('alert').getByText('Could not delete the fixture habit.').waitFor();
+    await parentActions.waitFor();
+    failHabitDelete = false;
+    await parentActions.click();
+    await deleteHabit.click();
+    await habitConfirmation.getByRole('button', { name: 'Delete habit' }).click();
     await page.getByRole('status').getByText('Deleted Call parents.').waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Edit Call parents' }).count(), 0);
-    await page.getByRole('button', { name: 'New Habit' }).click();
+    await parentActions.waitFor({ state: 'detached' });
+    await addHabit.click();
+    await schedulePicker.getByRole('button', { name: 'Daily', exact: true }).click();
     assert.equal(await page.locator('.predefined-habits-select option', { hasText: 'Morning Devotion' }).count(), 1);
 
     habitRows = [

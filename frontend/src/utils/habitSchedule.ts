@@ -49,6 +49,13 @@ export function habitOccurrenceLog(logs: HabitLog[], occurrence: NonNullable<Ret
   }, undefined);
 }
 
+export function habitCheckIn(habit: HabitSchedule, logs: HabitLog[], today: string) {
+  const occurrence = habitOccurrence(habit, parseISO(today));
+  if (!occurrence || occurrence.dueOn > today) return null;
+  const log = habitOccurrenceLog(logs, occurrence, today);
+  return { dueOn: occurrence.dueOn, log, done: log?.status === 'completed', skipped: log?.status === 'not_today' };
+}
+
 export function habitStreak(habit: HabitSchedule, logs: HabitLog[], through: string) {
   const completed = new Set(logs.flatMap(log => {
     if (log.status !== 'completed' || log.date > through) return [];

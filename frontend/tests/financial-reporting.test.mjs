@@ -39,21 +39,45 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   t.after(() => client.clear());
   client.setQueryData(['budget-planner', { period: 'monthly', date: '2026-11-01', currency: 'USD' }], [
     { entry_type: 'income', category_key: 'salary', category: 'Salary', planned: '100.00', actual: '80.01' },
-    { entry_type: 'expense', category_key: 'tithe', category: 'Tithe', planned: '20.00', actual: '25.03' },
-    { entry_type: 'expense', category_key: 'offering', category: 'Offering', planned: '0.00', actual: '-1.02' },
+    { entry_type: 'expense', category_key: 'tithe', category: 'Tithe', planned: '20.00', actual: '25.03', spending_group: 'needs' },
+    { entry_type: 'expense', category_key: 'offering', category: 'Offering', planned: '0.00', actual: '-1.02', spending_group: 'wants' },
   ]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(Planner, { initialDate: '2026-11-05' })))
     .replace(/<!--.*?-->| role="(?:cell|rowheader)"/g, '');
   assert.match(html, /Actual income<\/dt><dd><strong>\$80\.01<\/strong><small>Planned \$100\.00/);
   assert.match(html, /Spent <strong>\$24\.01<\/strong>.*Planned <strong>\$20\.00<\/strong>.*<strong>\$4\.01<\/strong> over budget/);
-  assert.match(html, /Actual cash left<\/dt><dd><strong>\$56\.00<\/strong><small>Planned \$80\.00/);
+  assert.match(html, /Net cash flow<\/dt><dd><strong>\$56\.00<\/strong><small>Planned \$80\.00/);
   assert.match(html, /Total income<\/th><td>\$100\.00<\/td><td>\$80\.01<\/td><td><span[^>]*>\$19\.99 below plan/);
   assert.match(html, /Total expenses<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>\$4\.01 over plan/);
   assert.match(html, /Net cash flow<\/th><td>\$80\.00<\/td><td>\$56\.00<\/td><td><span[^>]*>\$24\.00 below plan/);
   assert.match(html, /<th scope="row">Offering<\/th>.*?-\$1\.02.*?\$1\.02/);
+  assert.match(html, /<th scope="row">Needs<\/th><td>\$20\.00<\/td><td>\$25\.03<\/td><td><strong[^>]*>\$5\.03 over plan/);
+  assert.match(html, /<th scope="row">Wants<\/th><td>\$0\.00<\/td><td>-\$1\.02<\/td><td><strong>\$1\.02 remaining/);
   assert.doesNotMatch(html, /<th scope="row">Tax Payments<\/th>/);
   assert.match(html, /All categories/);
+});
+
+test('Spending groups distinguish zero, no target, and incomplete activity', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Planner } = await server.ssrLoadModule('/src/components/BudgetPlanner.tsx');
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  t.after(() => client.clear());
+  const expenses = [
+    { category: 'Groceries', planned: '20.00', actual: '3.50', spending_group: 'needs' },
+    { category: 'Rent', planned: '5.00', actual: null, spending_group: 'needs' },
+    { category: 'Dinner', planned: '0.00', actual: '0.00', spending_group: 'wants' },
+    { category: 'Loan payment', planned: '15.00', actual: null, spending_group: 'debt' },
+    { category: 'Unassigned spend', planned: null, actual: '7.00', spending_group: null },
+  ].map(row => ({ ...row, entry_type: 'expense', category_key: row.category.toLowerCase(), period_start: '2026-11-01' }));
+  client.setQueryData(['budget-planner', { period: 'monthly', date: '2026-11-01', currency: 'USD' }], expenses);
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(Planner, { initialDate: '2026-11-05' }))).replace(/<!--.*?-->/g, '');
+  assert.match(html, /<th scope="row">Needs<\/th><td>\$25\.00<\/td><td>\$3\.50<small>Recorded so far<\/small><\/td><td>—<\/td>/);
+  assert.match(html, /<th scope="row">Wants<\/th><td>\$0\.00<\/td><td>\$0\.00<\/td><td><strong>\$0\.00 remaining/);
+  assert.match(html, /<th scope="row">Debt<\/th><td>\$15\.00<\/td><td>No activity<\/td><td>—<\/td>/);
+  assert.match(html, /<th scope="row">Unclassified<\/th><td>Not planned<\/td><td>\$7\.00<\/td><td>—<\/td>/);
 });
 
 test('Budget rollups skip blanks, count recorded zeros, and round signed averages to cents', async (t) => {
@@ -277,7 +301,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   client.setQueryData(paymentKey, cards);
   const { format } = await import('date-fns');
   const today = format(new Date(), 'yyyy-MM-dd');
-  client.setQueryData(['planner-tasks', 'daily', today], ['First task', 'Second task', 'Third task', 'Fourth task', 'Finished task']
+  client.setQueryData(['planner-tasks', 'daily', today, undefined], ['First task', 'Second task', 'Third task', 'Fourth task', 'Finished task']
     .map((title, index) => ({ id: String(index), title, completed_at: index === 4 ? `${today}T12:00:00Z` : null })));
   const renderDashboard = () => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard)))).replace(/<!--.*?-->/g, '');
@@ -285,8 +309,8 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const dashboard = renderDashboard();
   const todayCard = dashboard.match(/<section[^>]*aria-labelledby="dashboard-today-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
   assert.ok(todayCard.includes(`<time dateTime="${today}">`));
-  assert.doesNotMatch(todayCard, /<ul|<a|First task|Finished task/);
-  assert.match(dashboard, /href="\/dashboard\/tasks\?view=daily&amp;date=[\d-]+">Plan tasks<\/a>/);
+  assert.doesNotMatch(todayCard, /<ul|Second task|Finished task/);
+  assert.match(todayCard, /href="\/dashboard\/tasks\?view=daily&amp;date=[\d-]+&amp;task=0"[\s\S]*First task/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts">Review receipts<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import">Import statement<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload">Upload paystub<\/a>/);
@@ -510,7 +534,9 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.doesNotMatch(empty, /receipts? to review/);
   assert.match(empty, /No upcoming payments to review/);
   assert.doesNotMatch(empty, /aria-label="Upcoming payments"/);
-  assert.match(empty, /Cash-flow Surplus/);
+  assert.doesNotMatch(empty, /<h3>Cash-flow Surplus<\/h3>/);
+  assert.match(empty, /finance-overview-net" data-tone="neutral"[^>]*>.*?<strong>\$0\.00<\/strong>/);
+  assert.match(empty, /Cash-flow surplus is \$0\.00: it counts only positive net cash flow and is zero during a deficit/);
   assert.match(empty, /not a savings account balance/);
   assert.match(empty, /2024-02-01/);
   assert.match(empty, /2024-02-29/);

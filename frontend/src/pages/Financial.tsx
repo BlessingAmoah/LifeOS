@@ -19,7 +19,7 @@ import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
-import BudgetWorkspace from '../components/BudgetWorkspace';
+import BudgetWorkspace, { budgetGroups, budgetViews, type BudgetView } from '../components/BudgetWorkspace';
 import { InvestmentBrowser, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
@@ -62,6 +62,16 @@ const financeGroups = [
 ] as const;
 type FinanceView = typeof financeGroups[number]['items'][number]['id'];
 const financeViews = financeGroups.flatMap<{ id: FinanceView }>(group => group.items);
+const budgetNavItem = (item: { id: BudgetView; label: string }) => ({ ...item, id: `budget:${item.id}` as const });
+const financeBudgetGroups = [
+  financeGroups[0],
+  ...financeGroups.slice(1).map(({ label, items: [first, ...rest] }) => ({
+    label, items: [first, ...rest.filter(item => item.id !== 'budgets')] as const,
+  })),
+  ...budgetGroups.map(({ label, items: [first, ...rest] }) => ({
+    label: `Budget: ${label}`, items: [budgetNavItem(first), ...rest.map(budgetNavItem)] as const,
+  })),
+] as const;
 type RoutedPanel = 'import' | 'history';
 type LocalPanel = 'editor' | 'refunds';
 
@@ -173,15 +183,79 @@ function TransactionSummary({ transaction, accountCurrency }: { transaction: Tra
 }
 
 type CashMonth = { month: string; income: number; expenses: number; net: number; currency?: string };
+type TransactionSummary = { income: number; expense: number; net: number; income_count: number; expense_count: number };
+type Overview = { income: number; expenses: number; savings: number; net_cash_flow: number; income_count: number; expense_count: number };
+
+function FinanceOverviewMetrics({ overview, currency }: { overview: Overview; currency: string }) {
+  const money = (value: number) => financeMoney(currency, value.toFixed(2));
+  const net = Number(overview.net_cash_flow.toFixed(2));
+  const empty = overview.income_count === 0 && overview.expense_count === 0;
+  return <>
+    <div className="finance-overview-metrics" role="group" aria-label="Overview metrics">
+      <div className="stat-tile finance-overview-metric finance-overview-net"
+        data-tone={net < 0 ? 'negative' : net > 0 ? 'positive' : 'neutral'}>
+        <div className="finance-overview-metric-label">
+          <h3>Net cash flow</h3>
+          <ShortHelp term="Net cash flow">{`Income minus expenses after refunds. Cash-flow surplus is ${money(overview.savings)}: it counts only positive net cash flow and is zero during a deficit. It is not a savings account balance.`}</ShortHelp>
+        </div>
+        <strong>{net > 0 ? '+' : ''}{money(net)}</strong>
+        {!empty && net <= 0 && <small>{net < 0 ? 'Deficit' : 'Balanced'}</small>}
+      </div>
+      {([
+        ['Income', overview.income, overview.income_count, 'positive', 'Total of recorded income for the selected period and currency.'],
+        ['Expenses', overview.expenses, overview.expense_count, 'negative', 'Total of recorded expenses after refunds for the selected period and currency.'],
+      ] as const).map(([label, amount, count, tone, help]) => <div key={label} className="stat-tile finance-overview-metric" data-tone={tone}>
+        <div className="finance-overview-metric-label">
+          <h3>{label}</h3>
+          <ShortHelp term={label}>{help}</ShortHelp>
+        </div>
+        <strong>{money(amount)}</strong>
+        <small>{count} {count === 1 ? 'transaction' : 'transactions'}</small>
+      </div>)}
+    </div>
+    {empty && <p className="finance-overview-empty" role="status">No income or expense transactions recorded for this period.</p>}
+  </>;
+}
 
 function FinancialReportScope({ year, report }: { year: number | null; report: 'cashflow' | 'summary' }) {
   const cashFlow = report === 'cashflow';
   return <div className="section-help">
-    <span className="finance-badge">{year ?? 'All dates'} · {cashFlow ? 'Monthly' : 'All categories'} · USD income and expenses</span>
+    <span className="finance-badge">{year ?? 'All dates'} · {cashFlow ? 'Monthly · USD income and expenses' : 'USD · All categories'}</span>
     <ShortHelp term={cashFlow ? 'Cash Flow scope' : 'Financial Summary scope'}>
-      Transfers and non-USD transactions are excluded. No currency conversion is applied.
+      {`Transfers and non-USD transactions are excluded. No currency conversion is applied.${
+        cashFlow ? '' : ' Net cash flow is income minus expenses after recorded refunds.'
+      }`}
     </ShortHelp>
   </div>;
+}
+
+function IncomeAndSpendingTotals({ summary }: { summary: TransactionSummary }) {
+  const net = summary.net.toFixed(2);
+  const netValue = Number(net);
+  const empty = summary.income_count === 0 && summary.expense_count === 0;
+  const status = empty ? 'No activity' : netValue < 0 ? 'Deficit' : netValue > 0 ? 'Surplus' : 'Balanced';
+  return <>
+    <dl className="finance-summary-totals" aria-label="Income and spending totals">
+      <div className="finance-summary-net" data-tone={netValue < 0 ? 'negative' : netValue > 0 ? 'positive' : 'neutral'}>
+        <dt>Net cash flow</dt>
+        <dd>
+          <strong>{netValue > 0 ? '+' : ''}{financeMoney('USD', netValue === 0 ? '0.00' : net)}</strong>
+          <small>{status}</small>
+        </dd>
+      </div>
+      {([
+        ['Income', summary.income, summary.income_count],
+        ['Expenses', summary.expense, summary.expense_count],
+      ] as const).map(([label, amount, count]) => <div key={label}>
+        <dt>{label}</dt>
+        <dd>
+          <strong>{financeMoney('USD', amount.toFixed(2))}</strong>
+          <small>{count} {count === 1 ? 'transaction' : 'transactions'}</small>
+        </dd>
+      </div>)}
+    </dl>
+    {empty && <p className="finance-summary-empty" role="status">No income or expense transactions recorded.</p>}
+  </>;
 }
 
 function MonthlyComparison({ months }: { months: CashMonth[] }) {
@@ -306,7 +380,7 @@ const Financial = () => {
     queryFn: ({ signal }) => api.get<Transaction>(`/transactions/${encodeURIComponent(linkedTransactionId ?? '')}`, { signal })
       .then(response => response.data),
   });
-  const { hash, key: locationKey } = useLocation();
+  const { hash, key: locationKey, state: locationState } = useLocation();
   const [gmailResult, setGmailResult] = useState<'connected' | 'error' | 'finish' | undefined>(() => {
     const result = searchParams.get('gmail');
     return result === 'error' || result === 'finish' ? result : undefined;
@@ -339,7 +413,14 @@ const Financial = () => {
   };
   const writeFeedback = { onMutate: beginWrite, onError: reportWriteError };
   const budgetWorkspaceVisible = viewMode === 'budgets';
-  const recurringLimitsVisible = budgetWorkspaceVisible && searchParams.get('budget') === 'limits';
+  const budgetView = budgetViews.find(item => item.id === searchParams.get('budget'))?.id ?? 'planner';
+  const recurringLimitsVisible = budgetWorkspaceVisible && budgetView === 'limits';
+  const selectBudgetView = (view: BudgetView) => {
+    if (view === budgetView) return;
+    const next = new URLSearchParams(searchParams);
+    next.set('budget', view);
+    setSearchParams(next);
+  };
   const requestedPanel = searchParams.get('panel');
   const routedPanel = activeFinanceView === 'transactions' && (requestedPanel === 'import' || requestedPanel === 'history')
     ? requestedPanel : null;
@@ -419,12 +500,18 @@ const Financial = () => {
     });
   }, [gmailResult, hash, queryClient]);
   const [reportingDate, setReportingDate] = useState(getReportingDate);
-  const [localPanel, setLocalPanel] = useState<{ key: string; panel: LocalPanel } | null>(null);
+  const quickExpense = activeFinanceView === 'transactions' && !routedPanel && locationState?.newExpense === true;
+  const [localPanel, setLocalPanel] = useState<{ key: string; panel: LocalPanel } | null>(() =>
+    quickExpense ? { key: locationKey, panel: 'editor' } : null);
   const transactionPanel = (localPanel?.key === locationKey ? localPanel.panel : null)
     ?? (activeFinanceView === 'receipts' ? 'receipts' : routedPanel);
   const setTransactionPanel = (panel: LocalPanel | null) => setLocalPanel(panel ? { key: locationKey, panel } : null);
   const closeEditor = () => setLocalPanel(current =>
     current?.key === locationKey && current.panel === 'editor' ? null : current);
+  const expenseHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (quickExpense) expenseHeading.current?.focus();
+  }, [quickExpense]);
   const [receiptExpense, setReceiptExpense] = useState<ExpenseDraft | null>(null);
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const moreTransactionActionsRef = useRef<HTMLElement>(null);
@@ -586,7 +673,7 @@ const Financial = () => {
   // Transaction summary query
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useQuery({
     queryKey: yearRange ? ['transaction-summary', yearRange] : ['transaction-summary'],
-    queryFn: ({ signal }) => api.get('/transactions/summary', { params: yearRange, signal }).then(res => res.data),
+    queryFn: ({ signal }) => api.get<TransactionSummary>('/transactions/summary', { params: yearRange, signal }).then(res => res.data),
     enabled: viewMode === 'summary',
   });
 
@@ -600,11 +687,9 @@ const Financial = () => {
     }).then(res => res.data),
     enabled: viewMode === 'dashboard',
   });
-  type Overview = { income: number; expenses: number; savings: number; net_cash_flow: number; income_count: number; expense_count: number };
   const currencyOverviews: (Overview & { currency: string })[] = dashboardData?.by_currency ?? [];
   const currencyOverview = currencyOverviews.find(row => row.currency === overviewCurrency) ?? currencyOverviews[0];
   const overview: Overview | undefined = currencyOverview ?? dashboardData?.overview;
-  const overviewMoney = (value: number) => financeMoney(currencyOverview?.currency ?? 'USD', value.toFixed(2));
   const effectiveMonth: string = dashboardData?.period.start_date.slice(0, 7) ?? financialHistoryDate.slice(0, 7);
   const overviewScope = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(`${overviewMonth || effectiveMonth}-01T00:00:00Z`));
@@ -700,7 +785,7 @@ const Financial = () => {
       amount: '',
       category: '',
       description: '',
-      transaction_date: new Date().toISOString().split('T')[0],
+      transaction_date: quickExpense ? format(new Date(), 'yyyy-MM-dd') : new Date().toISOString().split('T')[0],
       payment_method: '',
       tags: '',
       is_recurring: false,
@@ -1195,9 +1280,8 @@ const Financial = () => {
     <div className="financial">
       <div className="page-header history-heading">
         <h1>Finance</h1>
-        {viewMode === 'budgets' && usdEstimateToggle}
         {((activeFinanceView === 'transactions' && !transactionPanel)
-          || activeFinanceView === 'cashflow' || activeFinanceView === 'summary') && <HistoryYearPicker />}
+          || activeFinanceView === 'cashflow') && <HistoryYearPicker />}
       </div>
       {linkedTransactionId && <section className="dashboard-card" aria-label="Transaction from search">
         <button type="button" className="btn-secondary" onClick={() => {
@@ -1218,9 +1302,29 @@ const Financial = () => {
               onClick={() => { if (linkedTransaction.data) handleEditTransaction(linkedTransaction.data); }}>Edit saved transaction</button>}
         </div>}
       </section>}
-      <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
-        compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'] }}
-        onChange={selectFinanceView} disabled={refundBusy} />
+      {budgetWorkspaceVisible ? <div className="finance-budget-navigation">
+        <div className="section-help budget-view-selector">
+          <GroupedViews label="Finance and Budget views" groups={financeBudgetGroups}
+            active={`budget:${budgetView}`} compact={{ always: true, label: 'Finance / Budget', hideActiveLabel: true }}
+            disabled={refundBusy} onChange={selection => {
+              const budget = budgetViews.find(item => `budget:${item.id}` === selection);
+              if (budget) selectBudgetView(budget.id);
+              else {
+                const finance = financeViews.find(item => item.id === selection);
+                if (finance) selectFinanceView(finance.id);
+              }
+            }} />
+          <ShortHelp term="budget targets and recurring limits">Planner targets apply only to the selected period and currency. Recurring limits track USD spending against a cap that resets each period. A target does not create or change a cap.</ShortHelp>
+        </div>
+        <DetailPanel title="Budget display settings" trigger={showUsd ? 'Display · USD on' : 'Display'}>
+          {() => <>
+            {usdEstimateToggle}
+            {showUsd && <UsdReport scope="budgets" reportingDate={reportingDate} />}
+          </>}
+        </DetailPanel>
+      </div> : <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
+        compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'], hideActiveLabel: viewMode === 'summary' }}
+        onChange={selectFinanceView} disabled={refundBusy} />}
       <div className="grouped-view-actions">
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
@@ -1268,9 +1372,7 @@ const Financial = () => {
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setWriteNotice(activeFinanceView)} />
         : <p role="status">{notice.message}</p>)}
-      {supportsUsd && viewMode !== 'dashboard' && viewMode !== 'budgets' && <p>{usdEstimateToggle}</p>}
-      {showUsd && viewMode === 'budgets' && <UsdReport scope="budgets" reportingDate={reportingDate} />}
-      {showUsd && viewMode === 'summary' && <UsdReport scope="all" reportingDate={reportingDate} range={yearRange} />}
+      {supportsUsd && viewMode !== 'dashboard' && viewMode !== 'budgets' && viewMode !== 'summary' && <p>{usdEstimateToggle}</p>}
       {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} range={yearRange} />}
       {showUsd && supportsUsd && transactionRates.isError && <ErrorMessage message={financeErrorMessage(transactionRates.error)}
         onRetry={() => { void transactionRates.refetch(); }} />}
@@ -1319,28 +1421,7 @@ const Financial = () => {
             />
           ) : dashboardData && overview ? (
             <>
-                {overview.income_count + overview.expense_count === 0 && (
-                  <p className="finance-overview-empty" role="status">No income or expense transactions recorded for this period.</p>
-                )}
-                <div className="finance-overview-metrics" aria-label="Overview metrics">
-                  {[
-                    { label: 'Income', value: overviewMoney(overview.income), tone: 'positive', count: overview.income_count,
-                      help: 'Total of recorded income for the selected period and currency.' },
-                    { label: 'Expenses', value: overviewMoney(overview.expenses), tone: 'negative', count: overview.expense_count,
-                      help: 'Total of recorded expenses after refunds for the selected period and currency.' },
-                    { label: 'Net Cash Flow', value: `${overview.net_cash_flow >= 0 ? '+' : ''}${overviewMoney(overview.net_cash_flow)}`,
-                      tone: overview.net_cash_flow >= 0 ? 'positive' : 'negative', help: 'Income minus expenses, including deficits.' },
-                    { label: 'Cash-flow Surplus', value: overviewMoney(overview.savings), tone: 'positive',
-                      help: 'Income minus expenses, floored at zero; not a savings account balance.' },
-                  ].map(metric => <div key={metric.label} className="stat-tile finance-overview-metric" data-tone={metric.tone}>
-                    <div className="finance-overview-metric-label">
-                      <h3>{metric.label}</h3>
-                      <ShortHelp term={metric.label}>{metric.help}</ShortHelp>
-                    </div>
-                    <strong>{metric.value}</strong>
-                    {metric.count !== undefined && <small>{metric.count} {metric.count === 1 ? 'transaction' : 'transactions'}</small>}
-                  </div>)}
-                </div>
+                <FinanceOverviewMetrics overview={overview} currency={currencyOverview?.currency ?? 'USD'} />
                 {dashboardData.health_indicators && <dl className="finance-overview-health" aria-label="Financial Health">
                   <div><dt>Surplus rate</dt><dd title={overview.income > 0 ? undefined : 'No recorded income for this period'}>
                     {overview.income > 0 ? `${(100 * overview.savings / overview.income).toFixed(1)}%` : 'N/A'}</dd></div>
@@ -1532,9 +1613,12 @@ const Financial = () => {
       )}
 
       {/* Summary View */}
-      {viewMode === 'summary' && (
-        <div className="financial-summary">
-          <h2>{historyYear === null ? 'All-time Financial Summary' : `${historyYear} Financial Summary`}</h2>
+      {viewMode === 'summary' && <>
+        <section className="financial-summary" aria-labelledby="finance-summary-title">
+          <div className="finance-summary-heading">
+            <h2 id="finance-summary-title">Income &amp; Spending</h2>
+            <HistoryYearPicker />
+          </div>
           <FinancialReportScope year={historyYear} report="summary" />
           {summaryLoading ? (
             <LoadingSpinner message="Loading financial summary..." size="large" />
@@ -1544,41 +1628,14 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['transaction-summary'] })}
             />
           ) : summary ? (
-            <>
-              {summary.income_count + summary.expense_count === 0 && (
-                <p role="status">No income or expense transactions recorded. Zero totals reflect no recorded activity.</p>
-              )}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-                <div className="stat-tile" style={{ background: 'var(--info-bg)', padding: '1.5rem', borderRadius: '8px' }}>
-                  <h3>Total Income</h3>
-                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--positive)' }}>
-                    ${summary.income.toFixed(2)}
-                  </p>
-                  <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{summary.income_count} transactions</p>
-                </div>
-                <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
-                  <h3>Total Expenses</h3>
-                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: 'var(--negative)' }}>
-                    ${summary.expense.toFixed(2)}
-                  </p>
-                  <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{summary.expense_count} transactions</p>
-                </div>
-                <div className="stat-tile" style={{ background: summary.net >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)', padding: '1.5rem', borderRadius: '8px' }}>
-                  <h3>Net</h3>
-                  <p style={{ fontSize: '2rem', fontWeight: 'bold', color: summary.net >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                    ${summary.net.toFixed(2)}
-                  </p>
-                  <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                    {summary.net >= 0 ? 'Surplus' : 'Deficit'}
-                  </p>
-                </div>
-              </div>
-            </>
+            <IncomeAndSpendingTotals summary={summary} />
           ) : (
             <p>No financial data available</p>
           )}
-        </div>
-      )}
+        </section>
+        {usdEstimateToggle}
+        {showUsd && <UsdReport scope="all" reportingDate={reportingDate} range={yearRange} />}
+      </>}
 
       {/* Transactions View */}
       {viewMode === 'transactions' && (
@@ -1651,7 +1708,10 @@ const Financial = () => {
           </section>}
           {transactionPanel === 'editor' && (
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
-              <h3>{receiptExpense ? 'Review new expense' : isEditing ? 'Edit Transaction' : 'New Transaction'}</h3>
+              <h3 ref={expenseHeading} tabIndex={quickExpense ? -1 : undefined}
+                className={quickExpense ? 'finance-expense-heading' : undefined}>
+                {receiptExpense ? 'Review new expense' : isEditing ? 'Edit Transaction' : 'New Transaction'}
+              </h3>
               {receiptExpense && <p>Verify this purchase and choose a category before creating the expense. The draft will be linked after you save.</p>}
               <div className="form-group">
                 <label>Type *</label>
@@ -1979,7 +2039,7 @@ const Financial = () => {
 
       {/* Budgets View */}
       {budgetWorkspaceVisible && (
-        <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView}>
+        <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView} view={budgetView} setView={selectBudgetView}>
           <div className="section-help">
             <h3>Existing budget limits (USD)</h3>
             <ShortHelp term="recurring budget limits">Weekly limits reset on Mondays. Monthly, quarterly, and yearly limits reset on the first day of their calendar period (UTC). Only USD expenses count toward limits; transfers are excluded.</ShortHelp>

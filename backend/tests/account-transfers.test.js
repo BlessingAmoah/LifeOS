@@ -1929,7 +1929,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(planResponse.status, 200);
   const novemberPlan = await planResponse.json();
   const salaryActual = {
-    actual: '500.00', manual_actual: null,
+    actual: '500.00', manual_actual: null, spending_group: null,
     records: [{ id: legacy, date: '2026-11-01', currency: 'USD', amount: '500.00', description: null, source: 'Recorded transaction' }],
   };
   assert.deepEqual(novemberPlan.filter(row => row.category_key === 'salary' && row.entry_type === 'income'), [
@@ -2583,6 +2583,20 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(detail.rows.map(row => row.amount), ['-5.00', '15.00']);
   const classificationExport = await (await call(exportPath, 'GET', null, emptyOwner)).json();
   assert.deepEqual(classificationExport.datasets.budget_category_groups, [{ category_key: 'groceries', spending_group: 'needs' }]);
+  const groupedPlan = await call(planner('2026-11-05'), 'GET', null, emptyOwner);
+  assert.equal(groupedPlan.status, 200);
+  const groupedLines = await groupedPlan.json();
+  assert.equal(groupedLines.find(row => row.category_key === 'groceries').spending_group, 'needs');
+  assert.equal(groupedLines.find(row => row.category_key === 'salary').spending_group, null);
+  const quarter = planner('2026-11-05', 'quarterly');
+  const target = { entry_type: 'expense', category: 'Groceries', planned: '30.00' };
+  assert.equal((await call(quarter, 'PUT', target, emptyOwner)).status, 204);
+  const targets = await call(quarter.replace('/planner?', '/planner/targets?'), 'GET', null, emptyOwner);
+  assert.equal(targets.status, 200);
+  assert.deepEqual(await targets.json(), [{
+    ...target, category_key: 'groceries', period_start: '2026-10-01', spending_group: 'needs',
+  }]);
+  assert.equal((await call(quarter, 'PUT', { ...target, planned: null }, emptyOwner)).status, 204);
   assert.equal((await call(classifyPath, 'PUT', { category: 'groceries', spending_group: null }, emptyOwner)).status, 204);
   assert.equal((await (await call(reportPath, 'GET', null, emptyOwner)).json())[1].spending_group, null);
 
