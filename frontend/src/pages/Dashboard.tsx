@@ -177,15 +177,13 @@ const Dashboard = () => {
       name: 'Identity',
       icon: '🧭',
       path: '/dashboard/identity',
-      color: '#9b59b6',
-      currentFocus: identityStatement || 'Identity statement not set up',
+      currentFocus: identityStatement ? 'Values, vision, and quarterly commitments' : 'Set your quarterly identity statement',
     },
     {
       id: 'employment',
       name: 'Employment',
       icon: '💼',
       path: '/dashboard/employment',
-      color: '#f39c12',
       currentFocus: 'Career focus and applications',
     },
     {
@@ -193,7 +191,6 @@ const Dashboard = () => {
       name: 'Finance',
       icon: '💰',
       path: financePath,
-      color: '#3498db',
       currentFocus: netWorthFocus,
       insight: savingsInsight,
     },
@@ -202,7 +199,6 @@ const Dashboard = () => {
       name: 'Immigration',
       icon: '🛂',
       path: priorityDeadline ? immigrationDeadlinePath(priorityDeadline.id) : '/dashboard/immigration',
-      color: 'var(--negative)',
       currentFocus: priorityDeadline?.title ?? (deadlines.isError ? 'Manual deadlines unavailable' :
         deadlines.isPending ? 'Loading manual deadlines…' : 'No open manual deadlines'),
       status: deadlines.isError ? 'unavailable' : deadlines.isPending ? 'loading'
@@ -216,7 +212,6 @@ const Dashboard = () => {
       name: 'Health',
       icon: '🧠',
       path: '/dashboard/health',
-      color: '#27ae60',
       currentFocus: 'Health logs and trends',
     },
     {
@@ -224,7 +219,6 @@ const Dashboard = () => {
       name: 'Christian Life',
       icon: '✝️',
       path: '/dashboard/christian-life',
-      color: '#16a085',
       currentFocus: 'Spiritual practices and reflections',
     },
     {
@@ -232,20 +226,28 @@ const Dashboard = () => {
       name: 'Personal Growth',
       icon: '📚',
       path: '/dashboard/personal',
-      color: '#e91e63',
       currentFocus: 'Learning and personal goals',
     },
   ];
 
   return (
     <div className="stewardship-dashboard">
-      <div className="dashboard-start">
-        <div className="dashboard-reminder-stack">
-          <section className="dashboard-quick-actions" aria-labelledby="dashboard-today-title">
-            <h1 id="dashboard-today-title">Today</h1>
-            <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time>
-          </section>
-          {profile && <>
+      <header className="dashboard-quarter">
+        <div>
+          <h1 id="dashboard-quarter-title">{formatQuarter(quarter.quarter, quarter.year)}</h1>
+          <p className="dashboard-quarter-statement">{identityStatement || 'What is your focus this quarter?'}</p>
+          <Link to="/dashboard/identity" state={{ editStatement: true }}>
+            {identityStatement ? 'Edit your identity statement' : 'Set your quarterly identity statement'}
+          </Link>
+        </div>
+        <div className="dashboard-quarter-progress">
+          <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
+          <p>{quarter.daysUntilEnd === 0 ? 'Last day of the quarter' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</p>
+        </div>
+      </header>
+
+      <div className="dashboard-reminder-stack">
+        {profile && <>
           {deadlines.isError && <p className="dashboard-reminder-notice">Manual deadlines could not be refreshed.
             {deadlines.dataUpdatedAt > 0 && ` Last checked ${new Date(deadlines.dataUpdatedAt).toLocaleString()}.`}{' '}
             <button type="button" disabled={deadlines.isFetching} onClick={() => void deadlines.refetch()}>
@@ -258,65 +260,32 @@ const Dashboard = () => {
               {renderReminderList(overdue)}
             </details>
           </section>}
-          {(nextCommitment || appointments.isError) && <section className="dashboard-reminders" aria-labelledby="dashboard-next-title">
-            <h2 id="dashboard-next-title">Next commitment</h2>
-            {nextCommitment && <ul className="dashboard-card-list" role="list">{renderReminder(nextCommitment)}</ul>}
-            {appointments.isError && <p className="dashboard-reminder-notice">Appointments unavailable.{' '}
-              <button type="button" onClick={() => void appointments.refetch()}>Retry appointments</button>
-            </p>}
-          </section>}
-          <section aria-labelledby="dashboard-reminders-title">
-            <details className="dashboard-reminders">
-              <summary id="dashboard-reminders-title">Due soon</summary>
-              {upcoming.length > 0 ? renderReminderList(upcoming)
-                : deadlines.isSuccess && payments.isSuccess && <p>No payments or manual deadlines due in the next {reminderWindowDays} days.</p>}
-              {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
-              {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
-                <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
+        </>}
+        <div className="dashboard-agenda">
+          <section aria-labelledby="dashboard-today-title">
+            <h2 id="dashboard-today-title">Today</h2>
+            <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time>
+          </section>
+          {profile && (nextCommitment || appointments.isError) &&
+            <section aria-labelledby="dashboard-next-title">
+              <h2 id="dashboard-next-title">Next commitment</h2>
+              {nextCommitment && <ul className="dashboard-card-list" role="list">{renderReminder(nextCommitment)}</ul>}
+              {appointments.isError && <p className="dashboard-reminder-notice">Appointments unavailable.{' '}
+                <button type="button" onClick={() => void appointments.refetch()}>Retry appointments</button>
               </p>}
-            </details>
-          </section>
-          </>}
+            </section>}
         </div>
-        <div className="dashboard-reminder-stack">
-          <details className="dashboard-getting-started" open={gettingStarted}
-            onToggle={event => setGettingStarted(event.currentTarget.open)}>
-            <summary ref={gettingStartedToggle}>Getting started</summary>
-            <p>Pick one thing to try. Everything else can wait.</p>
-            <div className="dashboard-getting-started-actions">
-              <Link to={planPath} className="btn-primary">Add a task</Link>
-              <Link to="/dashboard/habits" className="btn-secondary">Track a habit</Link>
-              <Link to={`${financePath}?view=transactions`} className="btn-secondary">Log an expense</Link>
-              <button type="button" className="btn-secondary" onClick={() => {
-                setGettingStarted(false);
-                gettingStartedToggle.current?.focus();
-              }}>Skip for now</button>
-            </div>
+        {profile && <section aria-labelledby="dashboard-reminders-title">
+          <details className="dashboard-reminders" open={payments.isError || undefined}>
+            <summary id="dashboard-reminders-title">Due soon</summary>
+            {upcoming.length > 0 ? renderReminderList(upcoming)
+              : deadlines.isSuccess && payments.isSuccess && <p>No payments or manual deadlines due in the next {reminderWindowDays} days.</p>}
+            {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
+            {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
+              <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
+            </p>}
           </details>
-          <nav className="dashboard-quick-actions" aria-labelledby="dashboard-actions-title">
-            <h2 id="dashboard-actions-title">Quick actions</h2>
-            <div>
-              <Link to={planPath}>Plan tasks</Link>
-              <Link to="/dashboard/habits">View habits</Link>
-              <Link to={gracePath}>Grace log</Link>
-              <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
-              <details>
-                <summary>More · Finance</summary>
-                <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
-                <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
-                <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
-              </details>
-            </div>
-          </nav>
-          <section className="dashboard-quick-actions dashboard-quarter" aria-labelledby="dashboard-quarter-title">
-            <h2 id="dashboard-quarter-title">{formatQuarter(quarter.quarter, quarter.year)}</h2>
-            <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
-            <p>{quarter.daysUntilEnd === 0 ? 'Last day of the quarter' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</p>
-            <Link to="/dashboard/identity" state={{ editStatement: true }}>
-              {identityStatement ? 'Edit your identity statement' : 'Set your quarterly identity statement'}
-            </Link>
-          </section>
-        </div>
+        </section>}
       </div>
 
       <DashboardModules key={userId} userId={userId} modules={pillars} renderTile={pillar => (
@@ -324,42 +293,68 @@ const Dashboard = () => {
             key={pillar.id}
             className={pillar.status ? `pillar-tile ${pillar.status}` : 'pillar-tile'}
             to={pillar.path}
-            style={{ borderTopColor: pillar.color }}
           >
             <div className="pillar-header">
               <span className="pillar-icon" aria-hidden="true">{pillar.icon}</span>
               <h3 className="pillar-name">{pillar.name}</h3>
             </div>
             <div className="pillar-content">
-              <div className="pillar-focus">
-                <p>{pillar.currentFocus}</p>
-              </div>
-              {pillar.insight && <div className="pillar-insight">
-                <span className="insight-text">{pillar.insight}</span>
-              </div>}
+              <p className="pillar-focus">{pillar.currentFocus}</p>
+              {pillar.status && pillar.status !== 'active' && <p className="pillar-status">
+                {pillar.status === 'warning' ? 'Attention needed' : pillar.status === 'unavailable' ? 'Unavailable' : 'Checking…'}
+              </p>}
+              {pillar.insight && <p className="pillar-insight">{pillar.insight}</p>}
             </div>
-            {pillar.status && pillar.status !== 'active' && <div className="pillar-status-indicator">
-              <span className={`status-dot ${pillar.status}`}></span>
-              <span className="status-text">{pillar.status === 'warning' ? 'Attention needed'
-                : pillar.status === 'unavailable' ? 'Unavailable' : 'Checking…'}</span>
-            </div>}
           </Link>
       )} />
+
+      <nav className="dashboard-quick-actions" aria-labelledby="dashboard-actions-title">
+        <h2 id="dashboard-actions-title">Quick actions</h2>
+        <div>
+          <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
+          <Link to={gracePath}>Grace log</Link>
+          <Link to={planPath}>Plan tasks</Link>
+          <Link to="/dashboard/habits">View habits</Link>
+          <details>
+            <summary>More · Finance</summary>
+            <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
+            <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
+            <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
+          </details>
+        </div>
+      </nav>
+      <details className="dashboard-getting-started" open={gettingStarted}
+        onToggle={event => setGettingStarted(event.currentTarget.open)}>
+        <summary ref={gettingStartedToggle}>Getting started</summary>
+        <p>Pick one thing to try. Everything else can wait.</p>
+        <div className="dashboard-getting-started-actions">
+          <Link to={planPath} className="btn-primary">Add a task</Link>
+          <Link to="/dashboard/habits" className="btn-secondary">Track a habit</Link>
+          <Link to={`${financePath}?view=transactions`} className="btn-secondary">Log an expense</Link>
+          <button type="button" className="btn-secondary" onClick={() => {
+            setGettingStarted(false);
+            gettingStartedToggle.current?.focus();
+          }}>Skip for now</button>
+        </div>
+      </details>
 
       <section className="recent-evidence" aria-labelledby="dashboard-grace-title">
         <h2 id="dashboard-grace-title">Recent Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>
         {grace.isError ? <ErrorMessage message="Could not load the Grace Log preview." onRetry={() => void grace.refetch()} />
           : grace.isPending ? <p role="status">Loading Grace Log…</p>
           : grace.data?.length ? (
-          <div className="evidence-list">
-            {grace.data.map(evidence => (
-              <div key={evidence.id} className="evidence-item">
-                <span className="evidence-pillar">{evidence.pillar}</span>
-                <strong>{evidence.title}</strong>
-                <details><summary>Read entry</summary><p>{evidence.description}</p></details>
-              </div>
-            ))}
-          </div>
+          <details className="dashboard-evidence-preview">
+            <summary>Show recent entries ({grace.data.length})</summary>
+            <div className="evidence-list">
+              {grace.data.map(evidence => (
+                <div key={evidence.id} className="evidence-item">
+                  <span className="evidence-pillar">{evidence.pillar}</span>
+                  <strong>{evidence.title}</strong>
+                  <details><summary>Read entry</summary><p>{evidence.description}</p></details>
+                </div>
+              ))}
+            </div>
+          </details>
           ) : <p>{historyYear === null ? 'No Grace Log entries yet.' : `No Grace Log entries for ${historyYear}.`}</p>}
       </section>
     </div>

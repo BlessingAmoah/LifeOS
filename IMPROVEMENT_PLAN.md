@@ -14,9 +14,9 @@ The remaining theme, history, import, reconciliation, performance and
 job-recovery work also needs engineering and automated tests; it is not
 blocked entirely on manual review.
 
-Production database: migrations 001–076 are applied and verified, including
-073 (manual budget actuals), 074 (statement bank IDs), 075 (to-do due dates)
-and 076 (habit schedules).
+Production database: migrations 001–077 are applied and verified, including
+073 (manual budget actuals), 074 (statement bank IDs), 075 (to-do due dates),
+076 (habit schedules), and 077 (quarterly and yearly budgets).
 
 ## Daily-use audit — December 22, 2026 (after release `1fdc0ba`)
 
@@ -129,15 +129,24 @@ an info icon.**
 
 ### P1 — Compact, consistent cards
 
-- [ ] **Dashboard.** 2,840 px on a phone: seven tall module cards with one
-  line each (e.g., “Health logs and trends” in a 150 px card); the Today card
-  shows only the date; **Getting started** stays for returning users; “Due
-  soon” is a 32 px disclosure. On desktop the **LifeOS** logo appears twice
-  (top bar and sidebar). *Do:* two-column module tiles with one live value
-  each (Tasks “2 due in 48 h · 1 overdue”, Habits “1 of 2 today”, Health “Not
-  logged”, Finance net worth); merge Today and Next commitment; hide Getting
-  started after the first action or dismissal; keep one logo. Do not list
-  individual tasks on the Today card. Target ≤ 1,600 px at 390 px.
+- [x] **Quarter-first stewardship Home.** Based on the local dashboard
+  mockups (pages 11–12), put the quarterly identity statement and progress
+  first, followed by urgent reminders and a compact seven-pillar grid:
+  three columns on desktop, two on tablet and one on phones. Show focus,
+  status and insight where real data is available; preserve pin/hide/reorder,
+  direct links, reminder errors, upcoming commitments and onboarding.
+  Keep Quarterly Audit and Grace Log easy to reach. The first phase changes
+  signed-in Home only, not pillar workspaces or Budget Planner editing.
+  The [Dashboard browser check](frontend/tests/smoke-dashboard-personalization.mjs)
+  measured 1,580 px at 390 px in both themes with seven cards, a long
+  identity statement and an overdue reminder (target ≤ 1,600 px). It also
+  verified no horizontal overflow at 320 px and keyboard access to overdue
+  reminders. The [contrast audit](frontend/tests/smoke-card-contrast.mjs)
+  passed in light and dark mode. Recent Grace Log entries expand on demand.
+- [ ] **Dashboard follow-up.** Review the duplicate desktop logo and
+  onboarding persistence. Add richer pillar summaries only where meaningful
+  data exists. Apply the summary-first pattern inside pillar workspaces
+  separately without replacing workflow-specific tools.
 - [ ] **Tasks.** Eight view buttons wrap to three rows on phones (~130 px).
   Every task shows Edit, Move and Delete. *Do:* a primary row
   **Today · To-do · Overdue (n)** plus **Plans ▾** (Weekly, Monthly,

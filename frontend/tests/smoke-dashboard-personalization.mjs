@@ -7,7 +7,7 @@ try {
   const browser = await chromium.launch();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    const setup = async (timezoneId, timestamp, appointment = null) => {
+    const setup = async (timezoneId, timestamp, appointment = null, identityStatement = '') => {
       const page = await browser.newPage({ timezoneId, viewport: { width: 390, height: 844 } });
       page.setDefaultTimeout(5000);
       const time = new Date(timestamp);
@@ -21,7 +21,7 @@ try {
         }));
       });
       const calls = [];
-      let profile = {};
+      let profile = { identityStatement };
       const entries = [
         ...[1, 2, 3].map(id => ({ id, year: 2026, title: `Newer entry ${id}` })),
         { id: 4, year: 2024, title: 'Older entry in selected year' },
@@ -98,6 +98,41 @@ try {
     await utc.page.getByRole('region', { name: 'Today' }).locator('time[datetime="2027-01-01"]').waitFor();
     await utc.page.close();
 
+    const layout = await setup('America/Los_Angeles', '2027-01-01T18:00:00Z', null,
+      'Make room for steady progress, meaningful work, and time for the people who need me.');
+    await layout.page.goto(`${origin}/dashboard`);
+    const home = layout.page.locator('.stewardship-dashboard');
+    const banner = home.getByRole('heading', { name: 'Q1 2027', level: 1 });
+    const attention = home.getByRole('region', { name: /Needs attention/ });
+    const grid = home.getByRole('region', { name: 'Your modules' });
+    await attention.getByRole('link', { name: 'Deadline 2026-12-31' }).waitFor();
+    assert.equal(await grid.getByRole('link').count(), 7);
+    await banner.waitFor();
+    assert.ok(await home.locator('.dashboard-quarter').getByText(/Make room for steady progress/).isVisible());
+    await home.getByRole('link', { name: 'Edit your identity statement' }).focus();
+    await layout.page.keyboard.press('Tab');
+    assert.equal(await attention.locator('summary').evaluate(element => element === element.ownerDocument.activeElement), true);
+    for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
+      await layout.page.setViewportSize({ width, height: 844 });
+      for (const colorScheme of ['light', 'dark']) {
+        await layout.page.emulateMedia({ colorScheme });
+        const bounds = await grid.getByRole('link').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
+        assert.equal(bounds.filter(card => Math.abs(card.top - bounds[0].top) < 1).length, columns);
+        assert.ok((await banner.boundingBox()).y < (await attention.boundingBox()).y);
+        assert.ok((await attention.boundingBox()).y < bounds[0].top);
+        assert.ok(bounds.every(card => card.x >= 0 && card.right <= width));
+        assert.ok(await home.evaluate(element => element.scrollWidth <= element.clientWidth));
+        if (width === 390) {
+          const height = (await home.boundingBox()).height;
+          const sections = await home.locator(':scope > *').evaluateAll(elements => elements.map(element =>
+            [element.className || element.getAttribute('aria-labelledby'), Math.round(element.getBoundingClientRect().height)]));
+          assert.ok(height <= 1600, `${colorScheme} Home height at 390 px: ${height}px (${JSON.stringify(sections)})`);
+          console.log(`Dashboard Home at 390 px (${colorScheme}): ${Math.round(height)} px`);
+        }
+      }
+    }
+    await layout.page.close();
+
     const { page, calls } = await setup('America/Los_Angeles', '2026-10-19T06:59:40Z',
       { id: 'visit', title: 'Synthetic appointment', appointment_date: '2026-10-19', status: 'scheduled' });
     await page.goto(`${origin}/dashboard/tasks?view=weekly`);
@@ -109,9 +144,12 @@ try {
     await page.getByRole('link', { name: 'Quarterly Audit', exact: true }).waitFor();
     const nextAppointment = page.getByRole('region', { name: 'Next commitment' }).getByRole('link', { name: 'Synthetic appointment' });
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
+    const showRecentEntries = () => page.getByText(/^Show recent entries \(/).click();
+    await showRecentEntries();
     await page.getByText('Newer entry 3').waitFor();
     assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
     await page.goto(`${origin}/dashboard?year=2025&previous=1`);
+    await showRecentEntries();
     await page.getByText('Older entry in selected year').waitFor();
     assert.equal(await page.getByText('Newer entry 3').count(), 0);
     assert.ok(calls.some(([path, query]) => path === '/stewardship/evidence-of-grace' && query.year === '2024' && query.limit === '3'));
@@ -136,7 +174,7 @@ try {
     await tiles.first().waitFor();
     assert.deepEqual((await tiles.allTextContents()).slice(0, 4), ['Health', 'Identity', 'Immigration', 'Employment']);
     assert.equal(await tiles.getByText('Finance').count(), 0);
-    await page.getByRole('link', { name: 'Set your quarterly identity statement' }).click();
+    await page.getByRole('link', { name: 'Set your quarterly identity statement', exact: true }).click();
     await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Make steady progress');
     await page.getByRole('button', { name: 'Save statement' }).click();
     await page.getByText('Changes saved.').waitFor();
