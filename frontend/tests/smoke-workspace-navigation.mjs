@@ -12,7 +12,7 @@ try {
     await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'));
     await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
       state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
-        lastActivityAt: Date.now() },
+        lastActivityAt: Number(sessionStorage.getItem('fixture-activity') ?? Date.now()) },
       version: 0,
     })));
     const due = { id: 'overdue', title: 'Send paperwork', deadline_calendar_date: '2026-12-20', completed: false };
@@ -21,9 +21,12 @@ try {
       start_date: '2026-01-01', end_date: '2026-12-28' };
     const paystub = { id: 'pay', pay_date: '2026-12-10', gross: '100.00', taxes: '20.00', net: '80.00', deductions: [],
       deposits: [{ suffix: '0123', amount: '80.00' }], matched_accounts: 1, linked_deposits: 0 };
-    const task = { id: 'task', title: 'A task with a longer name to check wrapping', notes: '', completed_at: null };
+    const task = { id: 'task', title: 'A task with a longer name to check wrapping', notes: 'Bring the form', completed_at: null };
     let overdue = true;
     let applications = [];
+    let careerProfile = {};
+    let roles = [];
+    let skillsGate;
     let applicationDeleteAttempts = 0;
     let transactionRows = [];
     let linkedRefunds = [];
@@ -53,6 +56,7 @@ try {
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
       const options = Object.fromEntries(url.searchParams);
+      if (path === '/skills' && skillsGate) await skillsGate;
       if (request.method() === 'GET') reads.add(path);
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
       if (path === '/transactions/txn-2/refunds') {
@@ -127,6 +131,15 @@ try {
         }] : [] });
       }
       const habitPath = path.match(/^\/habits\/([^/]+)$/);
+      const habitLogPath = path.match(/^\/habits\/([^/]+)\/logs$/);
+      if (habitLogPath && request.method() === 'POST') {
+        const { completed_on, status } = request.postDataJSON();
+        habitRows = habitRows.map(habit => habit.id === habitLogPath[1] ? {
+          ...habit, calendarDataWithStatus: [...(habit.calendarDataWithStatus ?? []).filter(log => log.date !== completed_on),
+            { date: completed_on, status }],
+        } : habit);
+        return route.fulfill({ json: {} });
+      }
       if (habitPath && request.method() === 'PUT') {
         habitWrites.push(['PUT', habitPath[1], request.postDataJSON()]);
         habitRows = habitRows.map(habit => habit.id === habitPath[1] ? { ...habit, ...request.postDataJSON() } : habit);
@@ -179,9 +192,10 @@ try {
         '/deadlines-reminders': overdue ? [due] : [],
         '/immigration-appointments': [appointment],
         '/status-timeline': [status],
-        '/career-profile': {},
+        '/career-profile': careerProfile,
+        '/roles': roles,
         '/applications': applications,
-        '/habits': habitRows,
+        '/habits': options.identity_link ? habitRows.filter(habit => habit.identity_link === options.identity_link) : habitRows,
       };
       await route.fulfill({ json: fixtures[path] ?? [] });
     });
@@ -224,6 +238,17 @@ try {
     await allFinance.click();
     await finance.getByRole('button', { name: 'Payroll', exact: true }).click();
     await inFirstScreen(page.getByRole('button', { name: 'Preview paystub' }));
+    const payroll = page.getByRole('region', { name: 'Paystub import' });
+    const payrollHelp = payroll.getByRole('button', { name: 'About what is saved from a paystub' });
+    assert.equal(await payroll.getByLabel('USD paystub PDF').getAttribute('accept'), '.pdf,application/pdf');
+    await payroll.getByText('No transactions are created.', { exact: true }).waitFor();
+    const payrollDetails = payroll.getByText(/^The PDF is not saved/);
+    await payrollDetails.waitFor({ state: 'hidden' });
+    await payrollHelp.click();
+    await payroll.getByRole('tooltip').getByText(/masked deposit endings/).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await payrollHelp.press('Escape');
+    await payrollDetails.waitFor({ state: 'hidden' });
     assert.equal(await historyYear.count(), 0);
     assert.equal(await page.getByLabel('Pay year').inputValue(), '2026');
     await page.getByText('Bank accounts matched: 1 of 1 deposits').waitFor();
@@ -271,6 +296,22 @@ try {
     assert.match(await page.getByRole('tooltip').innerText(), /Based on recorded transactions/);
     await page.keyboard.press('Escape');
     await page.getByRole('tooltip').waitFor({ state: 'hidden' });
+
+    const metrics = page.getByLabel('Overview metrics');
+    for (const [label, amount, explanation] of [
+      ['Income', 'GHS 300.00', /recorded income for the selected period and currency/],
+      ['Expenses', 'GHS 100.00', /recorded expenses after refunds for the selected period and currency/],
+    ]) {
+      await metrics.getByText(amount, { exact: true }).waitFor();
+      const helpText = metrics.getByText(explanation);
+      await helpText.waitFor({ state: 'hidden' });
+      const help = metrics.getByRole('button', { name: `About ${label}`, exact: true });
+      await help.press('Enter');
+      await metrics.getByRole('tooltip').getByText(explanation).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await help.press('Escape');
+      await helpText.waitFor({ state: 'hidden' });
+    }
 
     await open('finance?view=budgets');
     const budgetTotals = page.getByLabel('Budget period totals');
@@ -465,8 +506,41 @@ try {
     await open('finance?view=budgets&budget=limits');
     await page.getByRole('heading', { name: 'No budgets yet' }).waitFor();
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), ['/budgets', '/budgets/summary']);
+    await page.getByRole('heading', { name: 'Existing budget limits (USD)', exact: true }).waitFor();
+    const limitsHelp = page.getByRole('button', { name: 'About recurring budget limits' });
+    const limitsRules = page.getByText(/^Weekly limits reset on Mondays/);
+    await limitsRules.waitFor({ state: 'hidden' });
+    await limitsHelp.focus();
+    await page.getByRole('tooltip').getByText(/Only USD expenses count toward limits/).waitFor();
+    await limitsHelp.press('Escape');
+    await limitsRules.waitFor({ state: 'hidden' });
+    await open('finance?view=budgets&budget=cashflow');
+    const cashFlowHelp = page.getByRole('button', { name: 'About cash flow calculations' });
+    const cashFlowRules = page.getByText(/^Income minus expenses gives net cash flow/);
+    await cashFlowHelp.waitFor();
+    await cashFlowRules.waitFor({ state: 'hidden' });
+    await cashFlowHelp.click();
+    await page.getByRole('tooltip').getByText(/averages skip blank amounts but count recorded zeros/).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await open('finance?view=summary');
     await page.getByRole('heading', { name: 'Total Income' }).waitFor();
+    await page.getByText('All dates · All categories · USD income and expenses', { exact: true }).waitFor();
+    const summaryHelp = page.getByRole('button', { name: 'About Financial Summary scope' });
+    const scopeRules = page.getByText('Transfers and non-USD transactions are excluded. No currency conversion is applied.', { exact: true });
+    await scopeRules.waitFor({ state: 'hidden' });
+    await summaryHelp.focus();
+    await page.getByRole('tooltip').getByText(/No currency conversion/).waitFor();
+    await summaryHelp.press('Escape');
+    await scopeRules.waitFor({ state: 'hidden' });
+    await historyYear.selectOption('2025');
+    await page.getByText('2025 · All categories · USD income and expenses', { exact: true }).waitFor();
+    await open('finance?view=cashflow&year=2025');
+    await page.getByText('2025 · Monthly · USD income and expenses', { exact: true }).waitFor();
+    await scopeRules.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'About Cash Flow scope' }).click();
+    await page.getByRole('tooltip').getByText(/Transfers and non-USD transactions/).waitFor();
+    await page.getByRole('heading', { name: 'Cash Flow Overview' }).click();
+    await scopeRules.waitFor({ state: 'hidden' });
     await open('finance?view=goals');
     await page.getByRole('heading', { name: 'No savings goals' }).waitFor();
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), scopedReads);
@@ -498,6 +572,23 @@ try {
     await open('tasks?view=daily');
     await inFirstScreen(page.getByRole('checkbox', { name: /Complete A task/ }));
     await page.setViewportSize({ width: 320, height: 844 });
+    const taskViews = page.getByRole('navigation', { name: 'Task views' });
+    const todayTab = taskViews.getByRole('button', { name: 'Today', exact: true });
+    const plans = taskViews.locator('summary');
+    const top = await inFirstScreen(todayTab);
+    for (const control of [taskViews.getByRole('button', { name: 'To-do', exact: true }),
+      taskViews.getByRole('button', { name: /Overdue/ }), plans]) {
+      const box = await inFirstScreen(control);
+      assert.equal(box.y, top.y, `${control} should stay in the primary row`);
+      assert.ok(box.height >= 44, `${control}: ${box.height}px`);
+    }
+    for (const label of ['Add notes', 'Notes']) {
+      assert.ok((await inFirstScreen(page.locator('summary').getByText(label, { exact: true }))).height >= 44);
+    }
+    await plans.press('Enter');
+    assert.deepEqual(await taskViews.locator('details button').allTextContents(), ['Weekly', 'Monthly', 'Quarterly', 'Yearly', 'Resolutions']);
+    await taskViews.getByRole('button', { name: 'Weekly' }).press('Escape');
+    assert.ok(await plans.evaluate(element => element === document.activeElement));
     const date = await inFirstScreen(page.getByLabel('Go to date'));
     for (const label of ['Previous day', 'Next day']) {
       const arrow = await inFirstScreen(page.getByRole('button', { name: label }));
@@ -514,6 +605,16 @@ try {
     await page.getByText('Added.', { exact: true }).waitFor();
     assert.deepEqual(taskWrites, [{ period: 'daily', date: '2026-12-21', title: 'Quick-add fixture', notes: 'Keep this note.' }]);
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Previous day' }).click();
+    await page.waitForURL(url => url.searchParams.get('date') === '2026-12-20');
+    const pastActions = page.getByRole('button', { name: `Actions for ${task.title}`, exact: true });
+    await pastActions.click();
+    await page.getByRole('button', { name: `Move ${task.title} to today`, exact: true }).waitFor();
+    await page.getByRole('button', { name: `Move ${task.title}`, exact: true }).click();
+    await page.getByRole('form', { name: 'Move task' }).getByLabel('Destination plan').waitFor();
+    await page.getByRole('form', { name: 'Move task' }).getByRole('button', { name: 'Cancel' }).click();
+    await todayTab.click();
+    await page.waitForURL(url => !url.searchParams.has('date'));
 
     await open('immigration?view=dashboard');
     const overdueLink = page.getByRole('link', { name: due.title });
@@ -555,7 +656,28 @@ try {
     await page.getByRole('button', { name: 'Add application', exact: true }).click();
     await page.getByRole('heading', { name: /Add Application/i }).waitFor();
     applications = [{ id: 'app', company: 'Example company', role: 'Example engineer', stage: 'applied', application_date: '2026-12-01' }];
-    await open('employment');
+    careerProfile = { current_theme: 'Interview readiness', current_focus: 'Practice examples' };
+    roles = [{ id: 'role', title: 'Engineer', company: 'Current company', role_type: 'current' }];
+    let releaseSkills;
+    skillsGate = new Promise(resolve => { releaseSkills = resolve; });
+    try {
+      await open('employment');
+      await page.getByText('Loading skills…', { exact: true }).waitFor();
+      const focus = page.getByRole('region', { name: 'Career Focus' });
+      await inFirstScreen(focus.getByText('Interview readiness', { exact: true }));
+      await page.getByText('at Current company', { exact: false }).filter({ visible: true }).waitFor();
+      await focus.getByRole('button', { name: 'Edit career focus' }).click();
+      assert.equal(await focus.getByLabel('Current Focus', { exact: true }).inputValue(), 'Practice examples');
+      await focus.getByRole('button', { name: 'Cancel' }).click();
+      assert.equal(await page.getByRole('region', { name: 'Application follow-up' })
+        .locator('time[datetime="2026-12-01"]').textContent(), 'Dec 1');
+      await page.setViewportSize({ width: 320, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.setViewportSize({ width: 390, height: 844 });
+    } finally {
+      releaseSkills();
+      skillsGate = undefined;
+    }
     await page.getByRole('link', { name: 'Open application' }).click();
     const application = page.getByRole('heading', { name: 'Example company - Example engineer' });
     await application.waitFor();
@@ -648,20 +770,24 @@ try {
     const dueSoon = page.getByRole('region', { name: 'Due in the next 48 hours (1)' });
     await dueSoon.getByRole('checkbox', { name: 'Complete Send a form' }).waitFor();
     assert.equal(await dueSoon.getByRole('checkbox').count(), 1);
-    await page.getByRole('region', { name: 'Other open to-dos (1)' }).getByText('Book a trip').waitFor();
+    await page.getByRole('region', { name: 'Other open to-dos (1)' }).getByText('Book a trip', { exact: true }).waitFor();
     await page.getByLabel('New task').fill('Buy light bulbs');
     await page.getByLabel('Due date (optional)').fill('2026-12-21');
     await page.getByRole('button', { name: 'Add task', exact: true }).click();
-    await page.getByRole('region', { name: 'Due in the next 48 hours (2)' }).getByText('Buy light bulbs').waitFor();
+    await page.getByRole('region', { name: 'Due in the next 48 hours (2)' }).getByText('Buy light bulbs', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Overdue (1)', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Complete Return a book' }).click();
     await page.getByText('No overdue to-dos.').waitFor();
     await page.getByRole('button', { name: 'To-do', exact: true }).click();
+    assert.ok((await page.getByText('Completed (2)', { exact: true }).boundingBox()).height >= 44);
+    const bulbActions = page.getByRole('button', { name: 'Actions for Buy light bulbs', exact: true });
+    await bulbActions.click();
     await page.getByRole('button', { name: 'Edit Buy light bulbs', exact: true }).click();
     const taskEdit = page.getByRole('form', { name: 'Edit task' }).getByLabel('Task name');
     await taskEdit.fill('Unsaved task title');
     const removeTask = page.getByRole('button', { name: 'Delete Buy light bulbs', exact: true });
     const taskConfirmation = page.getByRole('alertdialog', { name: 'Delete "Buy light bulbs"?' });
+    await bulbActions.click();
     await removeTask.click();
     await taskConfirmation.getByText(/unsaved task edits will also be discarded/).waitFor();
     await taskConfirmation.getByRole('button', { name: 'Cancel' }).click();
@@ -670,7 +796,7 @@ try {
     await removeTask.click();
     await taskConfirmation.getByRole('button', { name: 'Delete task' }).click();
     await page.getByText('Task deleted.', { exact: true }).waitFor();
-    await removeTask.waitFor({ state: 'detached' });
+    await bulbActions.waitFor({ state: 'detached' });
     assert.deepEqual(taskDeletes, ['new-todo']);
     habitRows = [{ id: 'h1', name: 'Daily Devotion', frequency: 'daily', status: 'active' }];
     for (const width of [390, 1280]) {
@@ -736,6 +862,100 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Edit Call parents' }).count(), 0);
     await page.getByRole('button', { name: 'New Habit' }).click();
     assert.equal(await page.locator('.predefined-habits-select option', { hasText: 'Morning Devotion' }).count(), 1);
+
+    habitRows = [
+      { id: 'walk', name: 'Walk outside', identity_link: 'Health', frequency: 'daily',
+        calendarDataWithStatus: logs([['2025-12-30', 'completed'], ['2026-12-19', 'partial'],
+          ['2026-12-20', 'completed'], ['2026-12-21', 'completed']]) },
+      { id: 'review', name: 'Weekly review', identity_link: 'Growth', frequency: 'weekly',
+        calendarDataWithStatus: logs([['2026-12-18', 'completed']]) },
+    ];
+    await page.setViewportSize({ width: 320, height: 844 });
+    await open('habits?view=list');
+    const strip = page.getByRole('list', { name: 'Seven-day check-ins for Walk outside' });
+    await strip.getByRole('listitem', { name: 'December 19, 2026: partially complete' }).waitFor();
+    assert.equal(await strip.getByRole('listitem').count(), 7);
+    await page.getByText('Streak: 2 check-ins', { exact: true }).waitFor();
+    await page.getByRole('listitem', { name: 'December 20, 2026: not scheduled' }).waitFor();
+    const logToday = page.getByRole('button', { name: 'Log Today', exact: true }).first();
+    const logBox = await logToday.boundingBox();
+    assert.ok(logBox.height >= 44, `Log Today target was ${logBox.height}px`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const walkActions = page.getByRole('button', { name: 'Actions for Walk outside' });
+    assert.ok((await walkActions.boundingBox()).width >= 44);
+    await walkActions.click();
+    const habitActions = page.getByRole('dialog', { name: 'Actions for Walk outside' });
+    await habitActions.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Delete "Walk outside"?' }).getByRole('button', { name: 'Cancel' }).click();
+    await habitActions.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('form', { name: 'Edit Walk outside' }).waitFor();
+    await page.getByRole('form', { name: 'Edit Walk outside' }).getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    await page.getByLabel('Filter by Identity Link').fill('Health');
+    await page.getByRole('button', { name: 'Apply filter' }).click();
+    const activeHabitFilter = page.getByRole('button', { name: 'Filter · Active' });
+    await page.getByRole('heading', { name: 'Weekly review' }).waitFor({ state: 'detached' });
+    await strip.waitFor();
+    await page.setViewportSize({ width: 1280, height: 844 });
+    const listWidth = (await page.locator('.habits-list').boundingBox()).width;
+    const cardWidth = (await page.locator('.habit-card').boundingBox()).width;
+    assert.ok(cardWidth >= listWidth - 1, 'A filtered card should fill the unused grid width.');
+    await activeHabitFilter.click();
+    await page.getByRole('button', { name: 'Clear filter' }).click();
+    await page.getByRole('heading', { name: 'Weekly review' }).waitFor();
+    await historyYear.selectOption('2025');
+    await strip.getByRole('listitem', { name: 'December 30, 2025: completed' }).waitFor();
+    assert.equal(await strip.getByRole('listitem', { name: /2026/ }).count(), 0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const newYear = new Date('2027-01-01T12:00:00Z');
+    await page.evaluate(time => sessionStorage.setItem('fixture-activity', String(time)), newYear.getTime());
+    await page.goto('about:blank');
+    await page.clock.setFixedTime(newYear);
+    habitRows = [
+      { id: 'weekly', name: 'Weekly review', frequency: 'weekly', calendarDataWithStatus: logs([['2026-12-31', 'completed']]) },
+      { id: 'monthly', name: 'Monthly review', frequency: 'monthly', calendarDataWithStatus: logs([['2026-12-01', 'completed']]) },
+      { id: 'quarterly', name: 'Quarterly review', frequency: 'quarterly', calendarDataWithStatus: logs([['2026-10-01', 'completed']]) },
+      { id: 'yearly', name: 'Yearly review', frequency: 'yearly', calendarDataWithStatus: logs([['2026-01-01', 'completed']]) },
+    ];
+    await open('habits?view=today');
+    await section('Weekly').getByRole('link', { name: 'Weekly review' }).waitFor();
+    assert.match(await section('Weekly').innerText(), /Done this week · Dec 31/);
+    for (const frequency of ['Monthly', 'Quarterly', 'Yearly']) {
+      await section(frequency).getByRole('link', { name: `${frequency} review`, exact: true }).waitFor();
+      await section(frequency).getByText('Not done today', { exact: true }).waitFor();
+    }
+
+    await section('Weekly').getByRole('link', { name: 'Weekly review' }).click();
+    const habitPicker = page.getByLabel('Select Habit:');
+    const habitCalendar = page.getByRole('region', { name: 'Habit calendar dates' });
+    assert.equal(await habitPicker.inputValue(), 'weekly');
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await habitCalendar.getByRole('button', { name: 'Weekly review, December 28, 2026: Yes' }).waitFor();
+    await page.getByRole('button', { name: 'Next month' }).click();
+    for (const frequency of ['Monthly', 'Quarterly', 'Yearly']) {
+      await habitPicker.selectOption(frequency.toLowerCase());
+      await habitCalendar.getByRole('button', { name: `${frequency} review, January 1, 2027: Not logged` }).waitFor();
+    }
+
+    await open('habits?view=today');
+    await section('Monthly').getByRole('button', { name: 'Mark Monthly review done' }).click();
+    await section('Monthly').getByText(/Done this month · Jan 1$/).waitFor();
+    await page.getByRole('button', { name: 'All habits', exact: true }).click();
+    const monthlyHabit = page.locator('.habit-card').filter({ has: page.getByRole('heading', { name: 'Monthly review' }) });
+    await monthlyHabit.getByText('Done this month · Jan 1', { exact: true }).waitFor();
+    await monthlyHabit.getByRole('button', { name: 'Actions for Monthly review' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Monthly review' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    const monthlyForm = page.getByRole('form', { name: 'Edit Monthly review' });
+    await monthlyForm.getByLabel('Start date (optional)').fill('2026-01-15');
+    await monthlyForm.getByRole('button', { name: 'Save changes' }).click();
+    await monthlyHabit.getByText('No check-in due today.', { exact: true }).waitFor();
+    await monthlyHabit.getByRole('listitem', { name: 'January 1, 2027: completed' }).waitFor();
+    await monthlyHabit.getByRole('link', { name: 'Calendar for Monthly review' }).click();
+    assert.equal(await habitPicker.inputValue(), 'monthly');
+    await habitCalendar.getByRole('button', { name: 'Monthly review, January 15, 2027: Not logged' }).waitFor();
+    await page.getByText('Saved check-ins (1)', { exact: true }).click();
+    await page.getByText('Jan 1, 2027 · Yes', { exact: true }).waitFor();
     console.log('Workspaces verified: navigation, responsive Finance grids, habit sections and editing, and to-do deadlines.');
   } finally {
     await browser.close();

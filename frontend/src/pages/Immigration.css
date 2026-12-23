@@ -147,11 +147,6 @@
 }
 
 .deadline-meta,
-.immigration-view-hint {
-  color: var(--text-light);
-  font-size: 0.875rem;
-}
-
 .deadline-critical-label {
   color: var(--negative);
   background: var(--negative-bg);
@@ -185,10 +180,6 @@
   display: block;
   color: var(--text-light);
   font-size: 0.875rem;
-}
-
-.immigration-view-hint {
-  margin-bottom: 1rem;
 }
 
 .immigration-text-button {

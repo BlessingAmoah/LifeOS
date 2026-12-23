@@ -197,10 +197,16 @@ try {
     await page.waitForURL(url => url.searchParams.get('date') === '2026-12-22');
     await page.getByRole('heading', { name: 'Tuesday, December 22, 2026' }).waitFor();
     assert.equal(await taskTitle.inputValue(), '');
+    const savedActions = page.getByRole('button', { name: 'Actions for Saved task' });
+    await savedActions.press('Enter');
+    await page.getByRole('dialog', { name: 'Actions for Saved task' }).press('Escape');
+    assert.ok(await savedActions.evaluate(element => element === document.activeElement));
+    await savedActions.click();
     await page.getByRole('button', { name: 'Edit Saved task' }).click();
     await page.getByLabel('Task name').fill('Edited task');
     await confirm(() => page.evaluate(() => history.back()), false, /unsaved task/);
     await page.waitForURL(url => url.searchParams.get('date') === '2026-12-22');
+    await page.getByRole('navigation', { name: 'Task views' }).getByText('Plans', { exact: false }).filter({ visible: true }).click();
     await confirm(() => page.getByRole('button', { name: 'Weekly', exact: true }).click(), false, /unsaved task/);
     assert.equal(await page.getByLabel('Task name').inputValue(), 'Edited task');
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved task/);
@@ -365,10 +371,14 @@ try {
     await historyYear.waitFor();
     const calendar = page.getByRole('region', { name: 'Habit calendar dates' });
     const picker = page.getByLabel('Select Habit:');
+    const legend = page.getByRole('list', { name: 'Calendar status legend' });
+    const legendHelp = page.getByRole('button', { name: 'About calendar statuses' });
+    assert.deepEqual(await legend.getByRole('listitem').allTextContents(), ['Yes', 'No', 'Part', 'Skip', '— Not logged']);
     assert.equal(await picker.inputValue(), 'habit');
     assert.equal(await calendar.getByRole('button', { name: /^Review goals/ }).count(), 0);
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
+      assert.ok(await legend.isVisible());
       assert.deepEqual(await calendar.locator('.habit-calendar-weekday').allTextContents(), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
       const firstWeek = await calendar.getByRole('button').evaluateAll(elements => elements.slice(0, 7).map(element => {
         const { left, right, width, height } = element.getBoundingClientRect();
@@ -379,6 +389,11 @@ try {
       assert.equal(await calendar.evaluate(region => region.scrollWidth > region.clientWidth), false);
       await noOverflow();
     }
+    await legendHelp.tap();
+    await page.getByRole('tooltip').getByText(/Plain dates have no scheduled check-in/).waitFor();
+    await noOverflow();
+    await legendHelp.press('Escape');
+    await page.getByRole('tooltip').waitFor({ state: 'hidden' });
     const habit = page.getByRole('button', { name: 'Walk outside, December 21, 2026: Not logged' });
     await habit.focus();
     await page.keyboard.press('Enter');

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { User } from '../context/AuthContext';
 import api from '../services/api';
 import { authRequestError } from '../utils/authForm';
 import AuthDialog from './AuthDialog';
@@ -7,7 +8,7 @@ interface VerificationModalProps {
   isOpen: boolean;
   onClose: () => void;
   email: string;
-  onSuccess: (token?: string, code?: string) => void;
+  onSuccess: (session?: { token?: string; user?: User }) => void;
   title?: string;
   message?: string;
   onSubmitCode?: (code: string) => Promise<void>;
@@ -31,10 +32,10 @@ function VerificationForm({
     try {
       if (onSubmitCode) {
         await onSubmitCode(code);
-        onSuccess(undefined, code);
+        onSuccess();
       } else {
-        const { data } = await api.post<{ token?: string }>('/auth/verify', { email, code });
-        onSuccess(data.token, code);
+        const { data } = await api.post<{ token?: string; user?: User }>('/auth/verify', { email, code });
+        onSuccess(data);
       }
     } catch (error) {
       setError(authRequestError(error, 'Could not verify the code. Try again.'));

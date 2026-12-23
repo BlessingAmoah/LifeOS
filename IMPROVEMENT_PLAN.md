@@ -47,16 +47,16 @@ an info icon.**
   Never hide errors, overdue dates, money-movement warnings or consent.
   Christian Life uses this panel for seven card-specific fictional examples.
   Opening an example leaves the reflection editor and saved entries unchanged.
-- [ ] **Move these texts behind ⓘ** (currently always visible):
+- [x] **Move these texts behind ⓘ:**
 
   | Screen | Text to move |
   | --- | --- |
-  | Finance Overview | “Reporting period: Current month (UTC), … through …”; each card’s formula (“Income minus expenses, floored at zero…”); “Next 7 days and past dates to verify.” |
-  | Budget tools | “Budgets reset on Mondays, the first of each month…”; “Income minus expenses gives net cash flow. Refunds reduce expenses…” |
-  | Payroll | “USD paystub PDFs only. The PDF is not saved…” |
-  | Cash Flow / Summary | “All dates · Monthly · USD income and expenses” disclosure → scope chip + ⓘ |
-  | Net Worth, Insurance, Immigration deadlines | “What’s counted”, “What counts toward net worth?”, “Which deadlines appear here?” disclosures → ⓘ |
-  | Habits calendar | Legend paragraph → small legend chips with ⓘ |
+  | Finance Overview (done) | Reporting dates, all four metric definitions, and the payment reminder window are behind ⓘ. Amounts, transaction counts, and due-date warnings stay visible. |
+  | Budget tools (done) | Recurring limit reset rules and Cash Flow calculations are behind ⓘ. USD scope and reported values stay visible. |
+  | Payroll (done) | Keep the USD PDF requirement and “No transactions are created” visible. Put what is retained and how deposits link behind ⓘ. |
+  | Cash Flow / Summary (done) | Keep the date, grouping, and USD scope in a visible chip. Put transfer exclusions and currency-conversion rules behind ⓘ. |
+  | Net Worth, Insurance, Immigration deadlines (done) | Move calculation and deadline-source explanations behind ⓘ. Keep source settings, double-counting warnings, coverage status, and deadline records accessible in place. |
+  | Habits calendar (done) | Show compact status chips above the calendar. Use ⓘ to explain the codes, how to check in, and why unscheduled dates are plain. |
 
 ### P0 — Fix before adding features
 
@@ -188,21 +188,23 @@ an info icon.**
   yearly record starting from the current profile or a previous record.
   Saving opens the new record; earlier records stay available for reference
   and do not change when the profile is edited.
-- [ ] **Dashboard follow-up.** Review the duplicate desktop logo and
-  onboarding persistence. Apply the summary-first pattern inside pillar
-  workspaces separately without replacing workflow-specific tools.
-- [ ] **Tasks.** Eight view buttons wrap to three rows on phones (~130 px).
-  Every task shows Edit, Move and Delete. *Do:* a primary row
-  **Today · To-do · Overdue (n)** plus **Plans ▾** (Weekly, Monthly,
-  Quarterly, Yearly, Resolutions); a ⋯ menu per task; 44 px disclosures for
-  Add notes, Notes and Completed.
-- [ ] **Habits list.** Desktop cards keep a fixed width and leave half the
-  screen empty; the 🗑️ button sits beside the frequency chip (36 × 33 px,
-  easy to hit by mistake); the stats block reads “ALL TIME: Not logged /
-  COMPLETED: — / NOT COMPLETED: —”; **Log Today** is 32 px tall; “Filter by
-  Identity Link” is always open. *Do:* auto-fill grid, delete inside ⋯, a
-  seven-day strip and streak instead of the stats block, 44 px log button,
-  filter behind a Filter button.
+- [x] **Dashboard branding and onboarding.** Keep one LifeOS brand link in
+  the dashboard header. Remember “Skip for now” per account on this browser,
+  while leaving Getting started available to reopen.
+- [ ] **Summary-first pillar workspaces.** Apply the Home pattern inside
+  pillar workspaces separately without replacing workflow-specific tools.
+  - [x] **Employment:** Keep the application follow-up first and surface
+    career focus and current role above the secondary summaries. Cards
+    show their own loading, empty, and unavailable states.
+- [x] **Tasks.** One row for **Today · To-do · Overdue (n) · Plans ▾**.
+  Weekly, Monthly, Quarterly, Yearly, and Resolutions remain available under
+  Plans. Edit, Move, and Delete are in each task’s ⋯ panel; completion stays
+  visible. Add notes, Notes, and Completed have 44 px minimum targets.
+- [x] **Habits list.** Cards fill the available grid; Edit and Delete are
+  under ⋯, Identity Link is under Filter, and Log Today has a 44 px target.
+  The seven-day strip uses saved check-in dates, ending today or on the
+  last day of the selected past year. The streak counts consecutive
+  completed schedule periods; an unfinished current period stays open.
 - [x] **Habits Today.** Compact horizontal card grid with Daily, Weekly,
   Monthly, Quarterly and Yearly sections, period-specific completion,
   editable cards and inline delete confirmation. “Morning Devotion” is
@@ -218,16 +220,15 @@ an info icon.**
   in Today through the current period; late check-ins show on their scheduled
   calendar date without changing stored history. Migration 076 was applied
   and verified in production before the updated API was pushed.
-- [ ] **Habits across views.** Verify that the same weekly, monthly,
-  quarterly and yearly habit is easy to find in Today, All habits and
-  Calendar, with clear period status. Test period boundaries and ensure
-  historical check-ins stay visible after edits.
-- [ ] **Employment overview.** Six emoji headings (the only workspace besides
-  Finance and Immigration that uses them); **Career Focus** puts Edit between
-  the title and the value while other cards put the action at the bottom;
-  the follow-up card shows “applied 2026-12-01”. *Do:* same card anatomy
-  everywhere — title row with ✎/⋯ at the right, value, one bottom action —
-  readable dates (“Dec 1”), and no emoji in headings across the app.
+- [x] **Habits across views.** Today and All habits show the same current
+  period status and link to that habit in Calendar. Saved check-ins under
+  Calendar show the original dates for the displayed month, even after
+  schedule edits. A check-in before the new due date does not complete the
+  newly scheduled occurrence. Browser coverage verifies the weekly crossover
+  and monthly, quarterly, and yearly resets at the new year.
+- [x] **Employment overview.** Plain-text headings, clearly labeled edit
+  actions beside summary titles, bottom links to detailed views, and readable
+  follow-up dates (“Dec 1”). Other workspaces are outside this change.
 - [ ] **Transactions.** Card metadata reads “2026-12-20 · Groceries · expense ·
   USD”. *Do:* “Dec 20 · Groceries”; show type through sign and color with a
   text label for screen readers; show currency only when it differs from the

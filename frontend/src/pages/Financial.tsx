@@ -169,6 +169,16 @@ function TransactionSummary({ transaction }: { transaction: Transaction }) {
 
 type CashMonth = { month: string; income: number; expenses: number; net: number; currency?: string };
 
+function FinancialReportScope({ year, report }: { year: number | null; report: 'cashflow' | 'summary' }) {
+  const cashFlow = report === 'cashflow';
+  return <div className="section-help">
+    <span className="finance-badge">{year ?? 'All dates'} · {cashFlow ? 'Monthly' : 'All categories'} · USD income and expenses</span>
+    <ShortHelp term={cashFlow ? 'Cash Flow scope' : 'Financial Summary scope'}>
+      Transfers and non-USD transactions are excluded. No currency conversion is applied.
+    </ShortHelp>
+  </div>;
+}
+
 function MonthlyComparison({ months }: { months: CashMonth[] }) {
   const maximum = Math.max(...months.flatMap(row => [row.income, row.expenses]));
   const compare = months.length > 1 && maximum > 0 && months.every(row =>
@@ -1303,8 +1313,10 @@ const Financial = () => {
                 )}
                 <div className="finance-overview-metrics" aria-label="Overview metrics">
                   {[
-                    { label: 'Income', value: overviewMoney(overview.income), tone: 'positive', count: overview.income_count },
-                    { label: 'Expenses', value: overviewMoney(overview.expenses), tone: 'negative', count: overview.expense_count },
+                    { label: 'Income', value: overviewMoney(overview.income), tone: 'positive', count: overview.income_count,
+                      help: 'Total of recorded income for the selected period and currency.' },
+                    { label: 'Expenses', value: overviewMoney(overview.expenses), tone: 'negative', count: overview.expense_count,
+                      help: 'Total of recorded expenses after refunds for the selected period and currency.' },
                     { label: 'Net Cash Flow', value: `${overview.net_cash_flow >= 0 ? '+' : ''}${overviewMoney(overview.net_cash_flow)}`,
                       tone: overview.net_cash_flow >= 0 ? 'positive' : 'negative', help: 'Income minus expenses, including deficits.' },
                     { label: 'Cash-flow Surplus', value: overviewMoney(overview.savings), tone: 'positive',
@@ -1312,7 +1324,7 @@ const Financial = () => {
                   ].map(metric => <div key={metric.label} className="stat-tile finance-overview-metric" data-tone={metric.tone}>
                     <div className="finance-overview-metric-label">
                       <h3>{metric.label}</h3>
-                      {metric.help && <ShortHelp term={metric.label}>{metric.help}</ShortHelp>}
+                      <ShortHelp term={metric.label}>{metric.help}</ShortHelp>
                     </div>
                     <strong>{metric.value}</strong>
                     {metric.count !== undefined && <small>{metric.count} {metric.count === 1 ? 'transaction' : 'transactions'}</small>}
@@ -1493,9 +1505,7 @@ const Financial = () => {
           ) : cashFlow && cashFlow.length > 0 ? (
             <div className="cashflow-view">
               <h2>Cash Flow Overview</h2>
-              <details><summary>{historyYear ?? 'All dates'} · Monthly · USD income and expenses</summary>
-                Transfers and non-USD transactions are excluded. No conversion is applied.
-              </details>
+              <FinancialReportScope year={historyYear} report="cashflow" />
               <MonthlyComparison months={cashFlow} />
             </div>
           ) : (
@@ -1514,9 +1524,7 @@ const Financial = () => {
       {viewMode === 'summary' && (
         <div className="financial-summary">
           <h2>{historyYear === null ? 'All-time Financial Summary' : `${historyYear} Financial Summary`}</h2>
-          <details><summary>All categories · USD income and expenses</summary>
-            Transfers and non-USD transactions are excluded. No conversion is applied.
-          </details>
+          <FinancialReportScope year={historyYear} report="summary" />
           {summaryLoading ? (
             <LoadingSpinner message="Loading financial summary..." size="large" />
           ) : summaryError ? (
@@ -1961,8 +1969,10 @@ const Financial = () => {
       {/* Budgets View */}
       {budgetWorkspaceVisible && (
         <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView}>
-          <h3>Existing budget limits</h3>
-          <p>Budgets reset on Mondays, the first of each month, the first of each calendar quarter, or January 1 (UTC). Only USD expenses count; transfers are excluded.</p>
+          <div className="section-help">
+            <h3>Existing budget limits (USD)</h3>
+            <ShortHelp term="recurring budget limits">Weekly limits reset on Mondays. Monthly, quarterly, and yearly limits reset on the first day of their calendar period (UTC). Only USD expenses count toward limits; transfers are excluded.</ShortHelp>
+          </div>
           <button onClick={handleCreateBudget} className="btn-primary" type="button">New recurring limit</button>
           {showBudgetForm && (
             <form onSubmit={handleBudgetSubmit(onBudgetSubmit)} className="financial-form">

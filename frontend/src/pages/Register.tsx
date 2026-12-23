@@ -98,9 +98,9 @@ const Register = () => {
         setShowVerification(false);
         requestAnimationFrame(() => verificationButton.current?.focus());
       }}
-        email={registeredEmail} onSuccess={token => {
-          if (token) {
-            setAuth({ id: '', email: registeredEmail, is_verified: true }, token);
+        email={registeredEmail} onSuccess={session => {
+          if (session?.token && session.user?.id) {
+            setAuth(session.user, session.token);
             navigate('/dashboard', { replace: true, state: { gettingStarted: true } });
           } else {
             navigate('/login', { replace: true, state: { gettingStarted: true } });

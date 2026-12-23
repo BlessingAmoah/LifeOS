@@ -23,7 +23,7 @@ try {
       const body = request.method() === 'POST' ? request.postDataJSON() : undefined;
       if (body) requests.push({ path, body });
       if (path === '/auth/verify') {
-        await route.fulfill(body.code === code ? { json: { token: 'fixture' } }
+        await route.fulfill(body.code === code ? { json: { token: 'fixture', user } }
           : { status: 400, json: { error: 'Invalid or expired verification code' } });
       } else if (path === '/auth/password-reset/confirm') {
         newPassword = body.newPassword;
@@ -82,9 +82,15 @@ try {
     await verification.getByRole('button', { name: 'Verify', exact: true }).click();
     await page.waitForURL('**/dashboard');
     await page.getByRole('button', { name: 'Skip for now' }).click();
-    await page.getByRole('link', { name: 'Add a task' }).waitFor({ state: 'hidden' });
-    await page.getByText('Getting started', { exact: true }).click();
-    await page.getByRole('link', { name: 'Add a task' }).click();
+    const gettingStarted = page.getByText('Getting started', { exact: true });
+    const addFirstTask = page.getByRole('link', { name: 'Add a task' });
+    await addFirstTask.waitFor({ state: 'hidden' });
+    assert.ok(await gettingStarted.evaluate(element => element === document.activeElement));
+    await page.reload();
+    await gettingStarted.waitFor();
+    await addFirstTask.waitFor({ state: 'hidden' });
+    await gettingStarted.click();
+    await addFirstTask.click();
     await page.getByLabel('New task', { exact: true }).fill('My first task');
     await page.getByRole('button', { name: 'Add task', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Complete My first task' }).waitFor();

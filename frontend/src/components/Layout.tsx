@@ -112,9 +112,6 @@ const Layout = () => {
       </div>
       <div className="layout-body">
         <aside className="sidebar">
-          <div className="sidebar-header">
-            <h1><strong>LifeOS</strong></h1>
-          </div>
           <nav className="sidebar-nav" aria-label="Dashboard sections">
             {sectionLinks(false)}
           </nav>

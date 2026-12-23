@@ -5,6 +5,7 @@ import { financeErrorMessage, financeMoney } from '../utils/finance';
 import { downloadBlob } from '../utils/exportUtils';
 import ErrorMessage from './ErrorMessage';
 import FinanceRecordCard from './FinanceRecordCard';
+import ShortHelp from './ShortHelp';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 
 type PayAmounts = {
@@ -243,17 +244,17 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       {onClose && <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close import</button>}
     </div>
     <form className="financial-form" onSubmit={submit}>
-      <label htmlFor="paystub-pdf">Paystub PDF</label>
-      <input id="paystub-pdf" ref={focusUpload ? focusFile : undefined} type="file" accept=".pdf,application/pdf" disabled={busy} required onChange={event => {
+      <div className="section-help">
+        <label htmlFor="paystub-pdf">USD paystub PDF</label>
+        <ShortHelp term="what is saved from a paystub">The PDF is not saved. LifeOS stores current and year-to-date amounts and masked deposit endings. Saving can link unambiguous deposits already recorded in your matched accounts. Taxes are not deducted again.</ShortHelp>
+      </div>
+      <input id="paystub-pdf" ref={focusUpload ? focusFile : undefined} type="file" accept=".pdf,application/pdf"
+        aria-describedby="paystub-upload-note" disabled={busy} required onChange={event => {
         setFile(event.target.files?.[0] ?? null); preview.reset(); save.reset();
       }} />
+      <small id="paystub-upload-note" className="finance-muted">No transactions are created.</small>
       <button type="submit" className="btn-primary" disabled={busy || !file}>{preview.isPending ? 'Reading…' : 'Preview paystub'}</button>
     </form>
-    <p className="finance-muted">USD paystub PDFs only. The PDF is not saved and no transactions are created.</p>
-    <details>
-      <summary>What is saved?</summary>
-      <p>Current and year-to-date amounts and masked deposit endings. Saving links any unambiguous deposits already recorded in your matched accounts. Taxes are not deducted again.</p>
-    </details>
     {preview.error && <ErrorMessage message={financeErrorMessage(preview.error)} />}
     {preview.data && <section aria-label="Paystub preview">
       <h3>Pay date: {preview.data.pay_date}</h3>

@@ -65,7 +65,9 @@ try {
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const pastPlan = `/dashboard/tasks?view=daily&date=${yesterday}`;
   const currentPlan = '/dashboard/tasks?view=daily';
+  const taskActions = page.getByRole('button', { name: `Actions for ${title}`, exact: true });
   const removeTask = async () => {
+    await taskActions.click();
     await page.getByRole('button', { name: `Delete ${title}`, exact: true }).click();
     await page.getByRole('alertdialog', { name: `Delete "${title}"?` })
       .getByRole('button', { name: 'Delete task', exact: true }).click();
@@ -80,6 +82,7 @@ try {
     mayHaveCreated = true;
     await page.getByRole('button', { name: 'Add task', exact: true }).click();
     await task.waitFor();
+    await taskActions.click();
     await page.getByRole('button', { name: `Move ${title} to today`, exact: true }).click();
     await page.getByRole('link', { name: 'Open plan' }).waitFor();
     await task.waitFor({ state: 'detached' });

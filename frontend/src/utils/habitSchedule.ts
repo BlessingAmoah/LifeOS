@@ -42,9 +42,28 @@ export function habitOccurrence(habit: HabitSchedule, day: Date) {
 
 export function habitOccurrenceLog(logs: HabitLog[], occurrence: NonNullable<ReturnType<typeof habitOccurrence>>, through?: string) {
   return logs.reduce<HabitLog | undefined>((latest, log) => {
-    if (log.date < occurrence.from || log.date >= occurrence.until || (through && log.date > through)) return latest;
+    if (log.date < occurrence.dueOn || log.date < occurrence.from || log.date >= occurrence.until || (through && log.date > through)) return latest;
     if (!latest || (log.status === 'completed' && latest.status !== 'completed')
       || ((log.status === 'completed') === (latest.status === 'completed') && log.date > latest.date)) return log;
     return latest;
   }, undefined);
+}
+
+export function habitStreak(habit: HabitSchedule, logs: HabitLog[], through: string) {
+  const completed = new Set(logs.flatMap(log => {
+    if (log.status !== 'completed' || log.date > through) return [];
+    const occurrence = habitOccurrence(habit, parseISO(log.date));
+    return occurrence && occurrence.dueOn <= log.date ? [occurrence.from] : [];
+  }));
+  let occurrence = habitOccurrence(habit, parseISO(through));
+  // An unfinished current period is still open for check-in.
+  if (occurrence && !completed.has(occurrence.from)) {
+    occurrence = habitOccurrence(habit, addDays(parseISO(occurrence.from), -1));
+  }
+  let streak = 0;
+  while (occurrence && completed.has(occurrence.from)) {
+    streak++;
+    occurrence = habitOccurrence(habit, addDays(parseISO(occurrence.from), -1));
+  }
+  return streak;
 }

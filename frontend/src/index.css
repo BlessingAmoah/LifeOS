@@ -75,10 +75,20 @@ a { color: var(--link); }
   color: var(--text);
   border-radius: .5rem;
 }
+.section-help { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.section-help > :is(h2, h3, h4, label, p) { margin: 0; }
+.section-help .short-help > [role="tooltip"] {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 0;
+  width: min(15rem, 100%);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+}
 dialog { background: var(--surface); color: var(--text); }
 
 /* Every card keeps a visible edge in both themes; shadows alone disappear in dark mode. */
-:where(.stat-tile, .dashboard-section, .goal-card, .budget-card, .skill-card, .habit-stats, .financial-summary,
+:where(.stat-tile, .dashboard-section, .goal-card, .budget-card, .skill-card, .financial-summary,
   .evidence-item, .transaction-card, .investment-card, .networth-card, .plan-card, .habit-card, .document-card,
   .milestone-card, .status-card, .deadline-card, .note-card, .upload-card, .finance-panel, .dashboard-module,
   .finance-metrics > div, .application-card, .trends-view, .weekly-summary-view, .documents-breadcrumb, .financial-form) {

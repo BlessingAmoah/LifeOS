@@ -32,6 +32,9 @@ try {
       }, email);
       await page.goto(`${origin}/dashboard/tasks`);
       const sections = page.getByRole('navigation', { name: 'Dashboard sections' });
+      const brand = page.getByRole('navigation', { name: 'Dashboard header' }).getByRole('link', { name: 'LifeOS', exact: true });
+      assert.equal(await brand.getAttribute('href'), '/dashboard');
+      assert.equal(await page.locator('.layout-body').getByRole('heading', { name: 'LifeOS', exact: true }).count(), 0);
       const sectionToggle = page.getByRole('button', { name: 'Sections', exact: true });
       const account = page.getByRole('button', { name: 'Account options' });
       const search = page.getByRole('button', { name: 'Global Search' });

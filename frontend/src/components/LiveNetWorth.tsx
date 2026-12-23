@@ -9,6 +9,7 @@ import { financeErrorMessage, financeMoney as money, refreshFinance } from '../u
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import FinanceRecordCard from './FinanceRecordCard';
+import ShortHelp from './ShortHelp';
 
 const choices = [
   ['', 'Use account total if recorded'],
@@ -105,7 +106,9 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
 
   return <section className="finance-panel">
     <div className="finance-panel-heading">
-      <div><h2>Live net worth</h2><p className="finance-muted">Account balances, investments, and insurance cash values, minus amounts owed. No re-entry needed.</p></div>
+      <div className="section-help"><h2>Live net worth</h2>
+        <ShortHelp term="what live net worth counts">Live net worth uses recorded account balances, investments, and insurance cash values, minus amounts owed. No re-entry is needed.</ShortHelp>
+      </div>
       {canSave && <button className="btn-primary" type="button" disabled={save.isPending || change.isPending || savedToday}
         onClick={() => save.mutate()}>{savedToday ? 'Saved for today' : save.isPending ? 'Saving…' : 'Save as snapshot'}</button>}
     </div>
@@ -116,7 +119,7 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
         <details open={showBreakdown} onToggle={event => {
           if (event.currentTarget.open !== showBreakdown) setBreakdownOpen(event.currentTarget.open);
         }}>
-          <summary>What’s counted</summary>
+          <summary>Sources and counting settings</summary>
           <p className="finance-muted">A brokerage total can already include the holdings. Only choose cash plus holdings if the recorded balance is cash alone.</p>
           <ul className="finance-sources">{report.lines.map(line => (
             <NetWorthLine key={`${line.kind}-${line.id}`} line={line} pending={change.isPending} onChange={input => {

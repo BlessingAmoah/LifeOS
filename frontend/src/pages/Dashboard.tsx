@@ -86,6 +86,49 @@ function growthSummary(pillar: 'christian_life' | 'personal_growth', label: stri
 const christianLifeSummary = growthSummary('christian_life', 'Christian Life');
 const personalGrowthSummary = growthSummary('personal_growth', 'Personal Growth');
 
+function GettingStarted({ userId, openOnArrival, planPath }: {
+  userId: string | undefined; openOnArrival: boolean; planPath: string;
+}) {
+  const key = userId ? `lifeos-getting-started-skipped:${userId}` : null;
+  const [preferences, setPreferences] = useState(() => {
+    try {
+      return { open: openOnArrival && (!key || localStorage.getItem(key) !== 'true'), error: '' };
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      return { open: openOnArrival, error: 'Could not load your Getting started preference on this browser.' };
+    }
+  });
+  const toggle = useRef<HTMLElement>(null);
+  const skip = () => {
+    let message = '';
+    try {
+      if (key) localStorage.setItem(key, 'true');
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      message = 'Getting started was closed, but your choice could not be saved on this browser.';
+    }
+    setPreferences({ open: false, error: message });
+    toggle.current?.focus();
+  };
+  return <>
+    <details className="dashboard-getting-started" open={preferences.open}
+      onToggle={event => {
+        const open = event.currentTarget.open;
+        setPreferences(previous => previous.open === open ? previous : { ...previous, open });
+      }}>
+      <summary ref={toggle}>Getting started</summary>
+      <p>Pick one thing to try. Everything else can wait.</p>
+      <div className="dashboard-getting-started-actions">
+        <Link to={planPath} className="btn-primary">Add a task</Link>
+        <Link to="/dashboard/habits" className="btn-secondary">Track a habit</Link>
+        <Link to={`${financePath}?view=transactions`} className="btn-secondary">Log an expense</Link>
+        <button type="button" className="btn-secondary" onClick={skip}>Skip for now</button>
+      </div>
+    </details>
+    {preferences.error && <p role="alert">{preferences.error}</p>}
+  </>;
+}
+
 function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId: string | undefined }) {
   const { data, isPending, isError } = useQuery({
     queryKey: [...summary.key, userId],
@@ -99,8 +142,6 @@ function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId
 const Dashboard = () => {
   const { state, search } = useLocation();
   const userId = useAuthStore(auth => auth.user?.id);
-  const [gettingStarted, setGettingStarted] = useState(Boolean(state?.gettingStarted));
-  const gettingStartedToggle = useRef<HTMLElement>(null);
   const today = useLocalCalendarDate();
   const planPath = `/dashboard/tasks?view=daily&date=${today}`;
   // Profile data
@@ -439,20 +480,7 @@ const Dashboard = () => {
           </details>
         </div>
       </nav>
-      <details className="dashboard-getting-started" open={gettingStarted}
-        onToggle={event => setGettingStarted(event.currentTarget.open)}>
-        <summary ref={gettingStartedToggle}>Getting started</summary>
-        <p>Pick one thing to try. Everything else can wait.</p>
-        <div className="dashboard-getting-started-actions">
-          <Link to={planPath} className="btn-primary">Add a task</Link>
-          <Link to="/dashboard/habits" className="btn-secondary">Track a habit</Link>
-          <Link to={`${financePath}?view=transactions`} className="btn-secondary">Log an expense</Link>
-          <button type="button" className="btn-secondary" onClick={() => {
-            setGettingStarted(false);
-            gettingStartedToggle.current?.focus();
-          }}>Skip for now</button>
-        </div>
-      </details>
+      <GettingStarted key={userId} userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} />
 
       <section className="recent-evidence" aria-labelledby="dashboard-grace-title">
         <h2 id="dashboard-grace-title">Recent Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>

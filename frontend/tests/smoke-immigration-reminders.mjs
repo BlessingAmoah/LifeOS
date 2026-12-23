@@ -84,6 +84,14 @@ try {
     await pillar.click();
     const selected = page.locator('[data-highlighted="true"]');
     await selected.getByRole('heading', { name: overdue.title }).waitFor();
+    const upcomingGroup = page.getByRole('region', { name: 'Upcoming deadlines' });
+    const deadlinesHelp = upcomingGroup.getByRole('button', { name: 'About which deadlines appear here' });
+    await upcomingGroup.getByText('Example status expires', { exact: true }).waitFor();
+    await deadlinesHelp.focus();
+    await upcomingGroup.getByRole('tooltip').getByText(/within 60 calendar days, including today/).waitFor();
+    await deadlinesHelp.press('Escape');
+    await upcomingGroup.getByRole('tooltip').waitFor({ state: 'hidden' });
+    assert.ok(await selected.getByRole('heading', { name: overdue.title }).isVisible());
     const remove = selected.getByRole('button', { name: 'Delete', exact: true });
     const confirmation = page.getByRole('alertdialog', { name: 'Delete deadline "Send paperwork"?' });
     await remove.click();

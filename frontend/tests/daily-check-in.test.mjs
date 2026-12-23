@@ -85,6 +85,24 @@ test('Habit dates follow calendar periods, custom anchors, and short-month bound
   assert.deepEqual(habitOccurrenceLog([
     { date: '2027-01-10', status: 'completed' }, { date: '2027-01-11', status: 'completed' },
   ], occurrence('weekly', '2027-01-05')), { date: '2027-01-10', status: 'completed' });
+  assert.equal(habitOccurrenceLog([{ date: '2027-01-01', status: 'completed' }],
+    occurrence('monthly', '2027-01-15', '2026-01-15')), undefined);
+});
+
+test('Habit streaks count consecutive completed schedule periods, not individual log dates', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { habitStreak } = await server.ssrLoadModule('/src/utils/habitSchedule.ts');
+  const logs = [
+    { date: '2026-12-09', status: 'completed' },
+    { date: '2026-12-16', status: 'completed' },
+    { date: '2026-12-19', status: 'completed' },
+    { date: '2026-12-21', status: 'not_today' },
+    { date: '2026-12-28', status: 'completed' },
+  ];
+  assert.equal(habitStreak({ frequency: 'weekly' }, logs, '2026-12-22'), 2);
+  assert.equal(habitStreak({ frequency: 'weekly' }, logs, '2026-12-28'), 1);
+  assert.equal(habitStreak({ frequency: 'daily' }, logs, '2026-12-22'), 0);
 });
 
 test('Health Today offers a new log or an edit based on the local calendar date', async (t) => {

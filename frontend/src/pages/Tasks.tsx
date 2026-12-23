@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, addWeeks, addYears, endOfWeek, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
@@ -10,6 +10,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
+import DetailPanel from '../components/DetailPanel';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './DailyCheckIn.css';
 import './Tasks.css';
@@ -21,6 +22,7 @@ const plans = [
 ] as const;
 const views = [...plans, { id: 'todo', label: 'To-do' }, { id: 'overdue', label: 'Overdue' }] as const;
 type Period = (typeof plans)[number]['id'] | 'todo';
+type TaskView = (typeof views)[number]['id'];
 type Task = { id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null };
 const dueSoonMs = 48 * 60 * 60 * 1000;
 const path = '/planner-tasks';
@@ -60,7 +62,7 @@ function periodLabel(period: Period, start: Date) {
 }
 
 export default function Tasks() {
-  const [view, selectPeriod] = useUrlView(views, 'daily');
+  const [view] = useUrlView(views, 'daily');
   const overdueView = view === 'overdue';
   const period = overdueView ? 'todo' : view;
   const todo = period === 'todo';
@@ -70,6 +72,8 @@ export default function Tasks() {
   const [params, setParams] = useSearchParams();
   const selectedDate = params.get('date') ?? '';
   const taskId = params.get('task');
+  const planDisclosure = useRef<HTMLDetailsElement>(null);
+  const planToggle = useRef<HTMLElement>(null);
   const focusTask = useCallback((element: HTMLLIElement | null) => { element?.focus(); }, []);
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -154,6 +158,27 @@ export default function Tasks() {
       return current;
     });
   };
+  const closePlans = () => {
+    if (planDisclosure.current?.open) {
+      planDisclosure.current.open = false;
+      planToggle.current?.focus();
+    }
+  };
+  const selectView = (nextView: TaskView) => {
+    closePlans();
+    if (nextView === view && (nextView !== 'daily' || (anchor === today && !taskId))) return;
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set('view', nextView);
+      next.delete('task');
+      if (nextView === 'daily') {
+        next.delete('date');
+        next.delete('year');
+        next.delete('previous');
+      }
+      return next;
+    });
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (title.trim() && !busy && (!todo || !dueOn || validDate(dueOn))) create.mutate();
@@ -214,41 +239,54 @@ export default function Tasks() {
   const renderTasks = (tasks: Task[]) => <ul className="dashboard-card-list task-list" role="list">
     {tasks.map(task => <li key={task.id} tabIndex={taskId === task.id ? -1 : undefined}
       ref={taskId === task.id ? focusTask : undefined}>
-      <label className="task-check">
-        <input type="checkbox" checked={Boolean(task.completed_at)} disabled={busy}
-          aria-label={task.completed_at ? `Reopen ${task.title}` : `Complete ${task.title}`}
-          onChange={event => update.mutate({ id: task.id, completed: event.target.checked })} />
-        <strong>{task.title}</strong>
-      </label>
+      <div className="task-card-heading">
+        <label className="task-check">
+          <input type="checkbox" checked={Boolean(task.completed_at)} disabled={busy}
+            aria-label={task.completed_at ? `Reopen ${task.title}` : `Complete ${task.title}`}
+            onChange={event => update.mutate({ id: task.id, completed: event.target.checked })} />
+          <strong>{task.title}</strong>
+        </label>
+        <DetailPanel title={`Actions for ${task.title}`} triggerLabel={`Actions for ${task.title}`}
+          trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary task-actions-toggle">
+          {close => <div className="task-actions">
+            <button type="button" className="btn-secondary" disabled={busy} aria-label={`Edit ${task.title}`} onClick={() => {
+              close();
+              if (editor?.id === task.id && editor.mode === 'edit') return;
+              confirmDraftDiscard(editorWarning, () => {
+                manage.reset();
+                setEditor({ ...task, period, date: anchor, mode: 'edit' });
+              });
+            }}>Edit</button>
+            {!todo && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
+              close();
+              if (editor?.id === task.id && editor.mode === 'move') return;
+              confirmDraftDiscard(editorWarning, () => {
+                manage.reset();
+                setEditor({ ...task, period, date: anchor, mode: 'move' });
+              });
+            }}>Move</button>}
+            {period === 'daily' && date < today && !task.completed_at &&
+              <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title} to today`}
+                onClick={() => {
+                  close();
+                  confirmDraftDiscard(editorWarning, () => {
+                    setEditor(undefined);
+                    manage.mutate({ kind: 'edit', draft: { ...task, period, date: today, mode: 'move' } });
+                  });
+                }}>Move to today</button>}
+            <ConfirmButton className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`}
+              confirmationTitle={`Delete "${task.title}"?`}
+              consequence={`This cannot be undone.${editorWarning ? ' Your unsaved task edits will also be discarded.' : ''}`}
+              confirmLabel="Delete task" onConfirm={() => {
+                close();
+                manage.mutate({ kind: 'delete', id: task.id });
+              }}>Delete</ConfirmButton>
+          </div>}
+        </DetailPanel>
+      </div>
       {taskId === task.id && <small>Selected task</small>}
       {task.due_on && <small>Due <time dateTime={task.due_on}>{format(parseISO(task.due_on), 'MMM d, yyyy')}</time></small>}
       {task.notes && <details open={taskId === task.id || undefined}><summary>Notes</summary><p>{task.notes}</p></details>}
-      <div className="task-actions task-card-actions">
-        <button type="button" className="btn-secondary" disabled={busy} aria-label={`Edit ${task.title}`} onClick={() => {
-          if (editor?.id === task.id && editor.mode === 'edit') return;
-          confirmDraftDiscard(editorWarning, () => {
-            manage.reset();
-            setEditor({ ...task, period, date: anchor, mode: 'edit' });
-          });
-        }}>Edit</button>
-        {!todo && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
-          if (editor?.id === task.id && editor.mode === 'move') return;
-          confirmDraftDiscard(editorWarning, () => {
-            manage.reset();
-            setEditor({ ...task, period, date: anchor, mode: 'move' });
-          });
-        }}>Move</button>}
-        {period === 'daily' && date < today && !task.completed_at &&
-          <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title} to today`}
-            onClick={() => confirmDraftDiscard(editorWarning, () => {
-              setEditor(undefined);
-              manage.mutate({ kind: 'edit', draft: { ...task, period, date: today, mode: 'move' } });
-            })}>Move to today</button>}
-        <ConfirmButton className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`}
-          confirmationTitle={`Delete "${task.title}"?`}
-          consequence={`This cannot be undone.${editorWarning ? ' Your unsaved task edits will also be discarded.' : ''}`}
-          confirmLabel="Delete task" onConfirm={() => manage.mutate({ kind: 'delete', id: task.id })}>Delete</ConfirmButton>
-      </div>
       {editor?.id === task.id && editorForm(editor)}
     </li>)}
   </ul>;
@@ -256,16 +294,26 @@ export default function Tasks() {
   return <div className="tasks-page">
     <header><h1>Tasks</h1></header>
     <nav className="daily-views task-periods" aria-label="Task views">
-      {views.map(item => <button type="button" key={item.id} disabled={busy} aria-pressed={view === item.id}
-        onClick={() => {
-          if (item.id === view) return;
-          if (taskId) {
-            const next = new URLSearchParams(params);
-            next.delete('task');
-            next.set('view', item.id);
-            setParams(next);
-          } else selectPeriod(item.id);
-        }}>{item.label}{item.id === 'overdue' && overdue.length > 0 ? ` (${overdue.length})` : ''}</button>)}
+      <button type="button" disabled={busy} aria-pressed={view === 'daily' && anchor === today}
+        onClick={() => selectView('daily')}>Today</button>
+      <button type="button" disabled={busy} aria-pressed={view === 'todo'} onClick={() => selectView('todo')}>To-do</button>
+      <button type="button" disabled={busy} aria-pressed={overdueView} onClick={() => selectView('overdue')}>
+        Overdue{overdue.length > 0 ? ` (${overdue.length})` : ''}
+      </button>
+      <details ref={planDisclosure} onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }} onKeyDown={event => {
+        if (event.key === 'Escape' && event.currentTarget.open) {
+          event.preventDefault();
+          closePlans();
+        }
+      }}>
+        <summary ref={planToggle}>Plans <span aria-hidden="true">▾</span></summary>
+        <div className="task-plan-options">
+          {plans.filter(plan => plan.id !== 'daily').map(plan => <button type="button" key={plan.id} disabled={busy}
+            aria-pressed={view === plan.id} onClick={() => selectView(plan.id)}>{plan.label}</button>)}
+        </div>
+      </details>
     </nav>
     {!todo && todoList.isError && <ErrorMessage message="Could not load upcoming to-dos." onRetry={() => void todoList.refetch()} />}
     {!todo && dueSoon.length > 0 && <section aria-labelledby="upcoming-todos">
@@ -332,7 +380,7 @@ export default function Tasks() {
             {open.length ? renderTasks(open) : <p>{todo ? 'No other open to-dos.' : resolution ? 'No open resolutions.' : 'No open tasks in this period.'}</p>}
           </section>
         </>}
-        {!overdueView && completed.length > 0 && <details open={completed.some(task => task.id === taskId) || undefined}>
+        {!overdueView && completed.length > 0 && <details className="task-completed" open={completed.some(task => task.id === taskId) || undefined}>
           <summary>Completed ({completed.length})</summary>
           {renderTasks(completed)}
         </details>}

@@ -1,9 +1,10 @@
 import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import './DetailPanel.css';
 
-export default function DetailPanel({ title, trigger, triggerClassName = 'btn-secondary', triggerRef, centered = false, children }: {
+export default function DetailPanel({ title, trigger, triggerLabel, triggerClassName = 'btn-secondary', triggerRef, centered = false, children }: {
   title: string;
   trigger: ReactNode;
+  triggerLabel?: string;
   triggerClassName?: string;
   triggerRef?: Ref<HTMLButtonElement>;
   centered?: boolean;
@@ -15,7 +16,7 @@ export default function DetailPanel({ title, trigger, triggerClassName = 'btn-se
   const close = () => dialog.current?.close();
 
   return <>
-    <button ref={triggerRef} type="button" className={triggerClassName} aria-haspopup="dialog" onClick={event => {
+    <button ref={triggerRef} type="button" className={triggerClassName} aria-label={triggerLabel} aria-haspopup="dialog" onClick={event => {
       event.currentTarget.focus({ preventScroll: true });
       dialog.current?.showModal();
       setOpen(true);

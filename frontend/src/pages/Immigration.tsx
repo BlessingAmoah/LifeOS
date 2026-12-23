@@ -12,6 +12,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import ImmigrationAppointments, { isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import DetailPanel from '../components/DetailPanel';
+import ShortHelp from '../components/ShortHelp';
 import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHistoryYear } from '../hooks/useHistoryYear';
@@ -1052,9 +1053,6 @@ const Immigration = () => {
             </form>
           )}
 
-          <details className="immigration-view-hint"><summary>Which deadlines appear here?</summary>
-            Active status and saved document expirations appear automatically within {statusExpirationWindow} calendar days, including today. Add other deadlines manually.
-          </details>
           {statusError && <ErrorMessage message="Could not check status expirations." onRetry={() => void refetchStatus()} />}
           {deadlinesError && <ErrorMessage message="Could not load manual deadlines." onRetry={() => void refetchDeadlines()} />}
           {readError(checklistQuery, 'checklist expirations')}
@@ -1069,7 +1067,10 @@ const Immigration = () => {
                 </section>
               )}
               <section className="deadline-group" aria-labelledby="upcoming-deadlines">
-                <h2 id="upcoming-deadlines">Upcoming deadlines</h2>
+                <div className="section-help">
+                  <h2 id="upcoming-deadlines">Upcoming deadlines</h2>
+                  <ShortHelp term="which deadlines appear here">{`Active status and saved document expirations appear automatically within ${statusExpirationWindow} calendar days, including today. Add other deadlines manually.`}</ShortHelp>
+                </div>
                 {upcoming.length > 0
                   ? <div className="deadlines-list">{upcoming.map(item =>
                     item.source === 'manual' ? renderDeadline(item.deadline) : renderExpiration(item))}</div>

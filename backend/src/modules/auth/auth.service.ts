@@ -147,7 +147,7 @@ export class AuthService {
       `UPDATE users 
        SET is_verified = TRUE, verification_code = NULL, verification_expires_at = NULL
        WHERE email = $1 AND verification_code = $2 AND verification_expires_at > NOW()
-       RETURNING id`,
+       RETURNING id, email, is_verified`,
       [email, code]
     );
 
@@ -156,11 +156,13 @@ export class AuthService {
     }
 
     // Generate token after verification
-    const token = generateToken({ userId: result.rows[0].id });
+    const user = result.rows[0];
+    const token = generateToken({ userId: user.id });
 
     return { 
       message: 'Email verified successfully',
       token,
+      user: { id: user.id, email: user.email, is_verified: user.is_verified },
     };
   }
 

@@ -21,7 +21,7 @@ test('sign-in keeps dashboard view context without forwarding private or externa
     '/dashboard/finance?view=transactions&panel=import');
 });
 
-test('a task link restores its dated plan and shows a delete action for open and completed tasks', async (t) => {
+test('a task link restores its dated plan and shows action panel triggers for open and completed tasks', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Tasks } = await server.ssrLoadModule('/src/pages/Tasks.tsx');
@@ -35,8 +35,7 @@ test('a task link restores its dated plan and shows a delete action for open and
     React.createElement(MemoryRouter, { initialEntries: ['/dashboard/tasks?view=weekly&date=2027-06-03&task=target'] },
       React.createElement(Tasks)))).replace(/<!--.*?-->/g, '');
   assert.match(html, /Selected task.*<details open="">.*Bring the form/);
-  assert.match(html, /aria-label="Move Call the office">Move<\/button>/);
-  assert.match(html, /<button\b(?=[^>]*aria-label="Delete Call the office")(?=[^>]*aria-haspopup="dialog")[^>]*>Delete<\/button>.*Completed \(1\).*<button\b(?=[^>]*aria-label="Delete Book the appointment")(?=[^>]*aria-haspopup="dialog")[^>]*>Delete<\/button>/);
+  assert.match(html, /aria-label="Actions for Call the office" aria-haspopup="dialog".*Completed \(1\).*aria-label="Actions for Book the appointment" aria-haspopup="dialog"/);
 });
 
 test('Immigration separates pending cases and shows active expirations through day 60', async (t) => {

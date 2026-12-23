@@ -11,31 +11,37 @@
 
 .habits-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: .75rem;
 }
+
+.habit-list-message { grid-column: 1 / -1; }
 
 .habit-card {
   background: var(--surface);
-  padding: 1.5rem;
+  min-width: 0;
+  padding: .8rem;
   border-radius: 0.5rem;
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
+  overflow-wrap: anywhere;
 }
 
 .habit-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 0.75rem;
+  gap: .5rem;
 }
 
 .habit-header h3 {
   font-size: 1.25rem;
   font-weight: 600;
+  margin: 0;
 }
 
 .habit-frequency {
+  display: inline-block;
   background: var(--secondary);
   color: white;
   padding: 0.25rem 0.75rem;
@@ -51,75 +57,53 @@
   font-size: 0.875rem;
 }
 
-.btn-log {
-  width: 100%;
-  padding: 0.5rem;
-  background: var(--success);
-  color: white;
-  border: none;
-  border-radius: 0.375rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s;
+.habits .habit-card .habit-actions-toggle {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 1.25rem;
 }
 
-.btn-log:hover:not(:disabled) {
-  background: #047857;
-}
+.habits .daily-actions .habit-filter-toggle,
+.habits .habit-card .habit-log-button { min-height: 44px; }
+.habits .habit-card .habit-log-button { width: 100%; }
+.habit-filter-form label { display: grid; gap: .35rem; margin-bottom: .75rem; }
+.habit-filter-form input { width: 100%; min-height: 44px; }
 
-.btn-log:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.habit-stats {
+.habit-history-heading {
   display: flex;
-  gap: 1rem;
-  margin-bottom: 1rem;
-  padding: 0.75rem;
-  background: var(--background);
-  border-radius: 0.375rem;
   flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem;
+  margin-top: .75rem;
+  font-size: .75rem;
 }
 
-.stat-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.habit-history-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .2rem;
+  padding: 0;
+  margin: .25rem 0 0;
+  list-style: none;
 }
 
-.stat-label {
-  font-size: 0.75rem;
-  color: var(--text-light);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+.habit-history-strip li {
+  display: grid;
+  gap: .15rem;
+  text-align: center;
+  font-size: .75rem;
 }
 
-.stat-value {
-  font-size: 1.125rem;
+.habit-history-strip li > span {
+  padding: .2rem 0;
+  border-radius: .25rem;
   font-weight: 600;
-  color: var(--text);
 }
 
 .predefined-habits-select {
   margin-bottom: 0.5rem;
-}
-
-.habit-delete-btn {
-  background: rgba(231, 76, 60, 0.1);
-  border: 1px solid rgba(231, 76, 60, 0.3);
-  color: var(--negative);
-  padding: 0.25rem 0.5rem;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  transition: all 0.2s;
-}
-
-.habit-delete-btn:hover {
-  background: #b91c1c;
-  color: white;
-  border-color: #b91c1c;
 }
 
 .habit-category {
@@ -139,6 +123,19 @@
 .habit-log-section {
   margin-top: 1rem;
 }
+
+.habit-current-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .35rem;
+  margin-bottom: .35rem;
+  font-size: .875rem;
+}
+
+.habit-saved-check-ins { margin-top: .5rem; }
+.habit-saved-check-ins summary { min-height: 44px; padding-block: .6rem; cursor: pointer; }
+.habit-saved-check-ins p { margin: 0; }
 
 .status-menu {
   background: var(--surface);
@@ -297,12 +294,20 @@
   border-radius: .75rem;
   font-size: .6875rem;
 }
-.habit-calendar-help {
+.habit-calendar-help { margin-bottom: .35rem; }
+.habit-calendar-legend {
   display: flex;
-  gap: .5rem;
-  align-items: center;
-  margin-top: .5rem;
-  color: var(--text-light);
+  flex-wrap: wrap;
+  gap: .25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.habit-calendar-legend li {
+  padding: .125rem .375rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  font-size: .75rem;
 }
 @media (max-width: 359px) {
   .habit-calendar-compact { margin-inline: -12px; }

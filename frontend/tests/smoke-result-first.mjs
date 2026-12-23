@@ -36,6 +36,12 @@ try {
             { id: 2, balance: '73.00', balance_as_of: '2026-11-30', recorded_at: '2026-12-02T10:00:00Z' },
             { id: 1, balance: '70.00', balance_as_of: '2026-11-30', recorded_at: '2026-12-01T10:00:00Z' },
           ] },
+          '/net-worth/live': { as_of: '2026-12-21', currencies: [
+            { currency: 'USD', assets: '73.00', liabilities: '0.00', net: '73.00', missing: 0, review: 1, stale: 0 },
+          ], lines: [
+            { id: 'holding', name: 'Sample holding', kind: 'holding', currency: 'USD', source: 'manual_price',
+              value: '73.00', status: 'review', stale: false, unlinked: true, standalone: null },
+          ] },
           '/budgets/planner': [{ period_start: '2026-12-01', entry_type: 'expense', category_key: 'groceries', category: 'Groceries',
             planned: currency === 'USD' ? '10.00' : currency === 'EUR' ? '0.00' : null,
             actual: currency === 'USD' ? '12.25' : null }],
@@ -162,7 +168,23 @@ try {
       await hint.waitFor({ state: 'hidden' });
       assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
       assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
+      await open('finance?view=networth');
+      await page.getByText('Known net worth', { exact: true }).waitFor();
+      const countHolding = page.getByLabel('How to count Sample holding');
+      await countHolding.waitFor();
+      await page.getByText(/Only choose cash plus holdings/).waitFor();
+      const netWorthHelp = page.getByRole('button', { name: 'About what live net worth counts' });
+      await netWorthHelp.click();
+      await page.getByRole('tooltip').getByText(/insurance cash values, minus amounts owed/).waitFor();
+      await netWorthHelp.press('Escape');
+      await page.getByRole('tooltip').waitFor({ state: 'hidden' });
+      assert.ok(await countHolding.isVisible());
+
       await open('finance?view=insurance');
+      await page.getByText(/Coverage not verified.*no alerts/).waitFor();
+      const insuranceHelp = page.getByRole('button', { name: 'About what insurance counts toward net worth' });
+      await insuranceHelp.click();
+      await page.getByRole('tooltip').getByText(/adds \$2,000, not \$50,000/).waitFor();
       await page.getByRole('button', { name: 'Add Policy' }).click();
       await page.getByRole('combobox', { name: 'Policy type', exact: true }).selectOption('life');
       await page.getByText('Leave blank if already counted in Accounts.').waitFor();

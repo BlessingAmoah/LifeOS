@@ -10,6 +10,7 @@ import BudgetPlanner from './BudgetPlanner';
 import ErrorMessage from './ErrorMessage';
 import GroupedViews from './GroupedViews';
 import LoadingSpinner from './LoadingSpinner';
+import ShortHelp from './ShortHelp';
 import type { Investment } from './InvestmentValuations';
 
 const groups = [
@@ -99,9 +100,10 @@ export function CashFlow({ activity, currency }: { activity: Activity[]; currenc
     return { sum, average: financeAverageCents(sum, observed.length), count: observed.length };
   };
   return <section aria-label="Spending and cash flow">
-    <h4>Spending & cash flow</h4>
-    <p>Income minus expenses gives net cash flow. Refunds reduce expenses. Transfers are excluded.
-      Only months with activity are listed; averages skip blank amounts but count recorded zeros.</p>
+    <div className="section-help">
+      <h4>Spending & cash flow</h4>
+      <ShortHelp term="cash flow calculations">Income minus expenses gives net cash flow. Refunds reduce expenses. Transfers are excluded. Only months with activity are listed; averages skip blank amounts but count recorded zeros.</ShortHelp>
+    </div>
     {!months.length ? <p>No income or expense transactions in this range and currency.</p> :
       <div className="budget-planner-scroll" role="region" aria-label="Cash flow by month" tabIndex={0}>
         <table>

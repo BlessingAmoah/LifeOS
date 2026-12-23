@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { isAxiosError } from 'axios';
+import { format, parseISO } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
@@ -1193,6 +1194,8 @@ const Career = () => {
   const oldestOpenApplication = viewMode === 'dashboard' ? applications
     ?.filter(application => application.stage !== 'rejected' && application.stage !== 'withdrawn')
     .sort((a, b) => a.application_date.localeCompare(b.application_date) || a.id.localeCompare(b.id))[0] : undefined;
+  const currentRole = dashboardRoles?.find(role => role.role_type === 'current');
+  const hasFocus = Boolean(profile?.current_theme || profile?.current_focus);
   const addApplication = () => {
     setShowApplicationForm(true);
     setIsEditing(false);
@@ -1252,7 +1255,8 @@ const Career = () => {
                   onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />
               ) : oldestOpenApplication ? (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
-                  {' '}({oldestOpenApplication.stage}, applied {oldestOpenApplication.application_date.slice(0, 10)}).</p>
+                  {' '}({oldestOpenApplication.stage}, applied <time dateTime={oldestOpenApplication.application_date.slice(0, 10)}>
+                    {format(parseISO(oldestOpenApplication.application_date.slice(0, 10)), 'MMM d')}</time>).</p>
               ) : null}
             </div>
             <div className="grouped-view-actions">
@@ -1264,50 +1268,47 @@ const Career = () => {
               }}>Add application</button>}
             </div>
           </section>
-          {showProfileForm && (
-            <form onSubmit={handleProfileSubmit(data => updateCareerProfile.mutate(data))} className="career-form">
-              <h3>Career Focus</h3>
-              <div className="form-group">
-                <label>Current Theme</label>
-                <input autoFocus type="text" {...registerProfile('current_theme')} placeholder="e.g., Interview readiness" />
+          <div className="career-dashboard">
+            <section className="dashboard-section" aria-labelledby="career-focus-title">
+              <div className="career-summary-heading">
+                <h2 id="career-focus-title">Career Focus</h2>
+                {!profileLoading && !profileError && <button type="button" className="btn-secondary"
+                  aria-expanded={showProfileForm} onClick={editFocus}>{hasFocus ? 'Edit career focus' : 'Set career focus'}</button>}
               </div>
-              <div className="form-group">
-                <label>Current Focus</label>
-                <textarea rows={3} {...registerProfile('current_focus')} placeholder="Description of your current career focus/season" />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={updateCareerProfile.isPending}>Save</button>
-                <button type="button" onClick={() => setShowProfileForm(false)} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {profileLoading || goalsLoading || overviewRolesLoading || overviewSkillsLoading || interviewsLoading || impactLoading || milestonesLoading ? (
-            <LoadingSpinner message="Loading dashboard..." size="large" />
-          ) : (
-            <div className="career-dashboard">
-              {/* Career Focus */}
-              <div className="dashboard-section">
-                <h2>🎯 Career Focus {profile && (profile.current_theme || profile.current_focus) && <button onClick={editFocus} style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', marginLeft: '1rem' }} className="btn-secondary">Edit</button>}</h2>
-                {profile && (profile.current_theme || profile.current_focus) ? (
-                  <div>
-                    {profile.current_theme && <p style={{ fontSize: '1.1rem', fontWeight: 500, marginBottom: '0.5rem' }}>{profile.current_theme}</p>}
-                    {profile.current_focus && <details><summary>View focus</summary><p>{profile.current_focus}</p></details>}
+              {profileLoading ? <p role="status">Loading career focus…</p> :
+                profileError ? <ErrorMessage message="Career focus unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-profile'] })} /> :
+                  hasFocus ? <>
+                    {profile?.current_theme && <p><strong>{profile.current_theme}</strong></p>}
+                    {profile?.current_focus && <details><summary>View focus</summary><p>{profile.current_focus}</p></details>}
+                  </> : <p>No career focus set.</p>}
+              {showProfileForm && (
+                <form onSubmit={handleProfileSubmit(data => updateCareerProfile.mutate(data))} className="career-form">
+                  <h3>Edit career focus</h3>
+                  <div className="form-group">
+                    <label htmlFor="career-current-theme">Current Theme</label>
+                    <input id="career-current-theme" autoFocus type="text" {...registerProfile('current_theme')} placeholder="e.g., Interview readiness" />
                   </div>
-                ) : (
-                  profileError ? <ErrorMessage message="Career focus unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-profile'] })} /> :
-                    <button type="button" className="btn-secondary" aria-expanded={showProfileForm} onClick={editFocus}>Set career focus</button>
-                )}
-              </div>
+                  <div className="form-group">
+                    <label htmlFor="career-current-focus">Current Focus</label>
+                    <textarea id="career-current-focus" rows={3} {...registerProfile('current_focus')} placeholder="Description of your current career focus/season" />
+                  </div>
+                  <div style={{ display: 'flex', gap: '1rem' }}>
+                    <button type="submit" className="btn-primary" disabled={updateCareerProfile.isPending}>Save</button>
+                    <button type="button" onClick={() => setShowProfileForm(false)} className="btn-secondary">Cancel</button>
+                  </div>
+                </form>
+              )}
+            </section>
 
               {/* Role Trajectory */}
               <div className={`dashboard-section${showQuickRoleForm ? ' career-role-open' : ''}`}>
-                <div className="career-role-heading">
-                  <h2>🧭 Role Trajectory</h2>
-                  {overviewRolesError ? <ErrorMessage message="Roles unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['roles'] })} /> : <button
+                <div className="career-summary-heading">
+                  <h2>Role Trajectory</h2>
+                  {!overviewRolesLoading && !overviewRolesError && <button
+                    type="button"
+                    aria-expanded={showQuickRoleForm}
                     onClick={() => { 
                       setShowQuickRoleForm(!showQuickRoleForm);
-                      const currentRole = dashboardRoles?.find(r => r.role_type === 'current');
                       if (currentRole) {
                         setQuickRoleTitle(currentRole.title);
                         setQuickRoleCompany(currentRole.company || '');
@@ -1318,9 +1319,12 @@ const Career = () => {
                     }} 
                     className="btn-secondary"
                   >
-                    {dashboardRoles?.some(r => r.role_type === 'current') ? 'Update Current Role' : 'Set Current Role'}
+                    {currentRole ? 'Update Current Role' : 'Set Current Role'}
                   </button>}
                 </div>
+                {overviewRolesLoading ? <p role="status">Loading roles…</p> :
+                  overviewRolesError ? <ErrorMessage message="Roles unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['roles'] })} /> :
+                    currentRole ? <p><strong>{currentRole.title}</strong>{currentRole.company && ` at ${currentRole.company}`}</p> : <p>No current role set.</p>}
 
                 {/* Quick Role Form */}
                 {showQuickRoleForm && (
@@ -1394,8 +1398,7 @@ const Career = () => {
                 {!overviewRolesError && dashboardRoles && dashboardRoles.length > 0 ? (
                   <details><summary>View roles ({dashboardRoles.length})</summary>
                   <div style={{ display: 'grid', gap: '1rem' }}>
-                    {dashboardRoles.filter(r => r.role_type === 'current').length > 0 ? (
-                      dashboardRoles.filter(r => r.role_type === 'current').map(role => (
+                    {dashboardRoles.filter(r => r.role_type === 'current').map(role => (
                         <div key={role.id} style={{ padding: '1rem', background: 'var(--info-bg)', borderRadius: '8px', border: '2px solid var(--primary)' }}>
                           <strong>Current:</strong> {role.title} {role.company && `at ${role.company}`}
                           {role.location && <span style={{ color: 'var(--text-light)', marginLeft: '0.5rem' }}>• {role.location}</span>}
@@ -1421,14 +1424,7 @@ const Career = () => {
                             Full Edit
                           </button>
                         </div>
-                      ))
-                    ) : (
-                      !showQuickRoleForm && (
-                        <p style={{ color: 'var(--text-light)', fontStyle: 'italic', padding: '1rem', background: 'var(--muted-bg)', borderRadius: '8px' }}>
-                          No current role set. Click "Set Current Role" to add one.
-                        </p>
-                      )
-                    )}
+                      ))}
                     {dashboardRoles.filter(r => r.role_type === 'next').map(role => (
                       <div key={role.id}><strong>Next:</strong> {role.title} {role.company && `at ${role.company}`}</div>
                     ))}
@@ -1442,8 +1438,9 @@ const Career = () => {
 
               {/* Skills Roadmap */}
               <div className="dashboard-section">
-                <h2>🛠 Skills Roadmap</h2>
-                {overviewSkillsError ? <ErrorMessage message="Skills unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['skills'] })} /> :
+                <h2>Skills Roadmap</h2>
+                {overviewSkillsLoading ? <p role="status">Loading skills…</p> :
+                  overviewSkillsError ? <ErrorMessage message="Skills unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['skills'] })} /> :
                   dashboardSkills && dashboardSkills.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
                     {dashboardSkills.slice(0, 1).map(skill => {
@@ -1464,14 +1461,15 @@ const Career = () => {
                       );
                     })}
                   </div>
-                ) : null}
+                ) : <p>No skills tracked yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('skills')}>View skills</button>
               </div>
 
               {/* Recent Career Wins */}
               <div className="dashboard-section">
-                <h2>🏆 Recent Career Wins</h2>
-                {impactError ? <p role="alert">Wins unavailable.</p> : impactNotes && impactNotes.length > 0 ? (
+                <h2>Recent Career Wins</h2>
+                {impactLoading ? <p role="status">Loading wins…</p> :
+                  impactError ? <p role="alert">Wins unavailable.</p> : impactNotes && impactNotes.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
                     {impactNotes.slice(0, 1).map(impact => (
                       <div key={impact.id} style={{ padding: '0.75rem', background: 'var(--info-bg)', borderRadius: '4px' }}>
@@ -1480,14 +1478,15 @@ const Career = () => {
                       </div>
                     ))}
                   </div>
-                ) : null}
+                ) : <p>No wins logged yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('impact')}>View wins</button>
               </div>
 
               {/* Interview & Prep Notes */}
               <div className="dashboard-section">
-                <h2>📝 Interview & Prep Notes</h2>
-                {interviewsError ? <p role="alert">Interviews unavailable.</p> : interviews && interviews.length > 0 ? (
+                <h2>Interview & Prep Notes</h2>
+                {interviewsLoading ? <p role="status">Loading interviews…</p> :
+                  interviewsError ? <p role="alert">Interviews unavailable.</p> : interviews && interviews.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
                     {interviews.slice(0, 1).map(interview => (
                       <div key={interview.id} style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
@@ -1495,14 +1494,15 @@ const Career = () => {
                       </div>
                     ))}
                   </div>
-                ) : null}
+                ) : <p>No interviews logged yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('interviews')}>View interviews</button>
               </div>
 
               {/* Milestones */}
               <div className="dashboard-section">
-                <h2>🚀 Milestones</h2>
-                {milestonesError ? <p role="alert">Milestones unavailable.</p> : milestones && milestones.length > 0 ? (
+                <h2>Milestones</h2>
+                {milestonesLoading ? <p role="status">Loading milestones…</p> :
+                  milestonesError ? <p role="alert">Milestones unavailable.</p> : milestones && milestones.length > 0 ? (
                   <div style={{ display: 'grid', gap: '0.75rem' }}>
                     {milestones.slice(0, 1).map(milestone => (
                       <div key={milestone.id} style={{ fontSize: '0.875rem' }}>
@@ -1510,11 +1510,10 @@ const Career = () => {
                       </div>
                     ))}
                   </div>
-                ) : null}
+                ) : <p>No milestones logged yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('milestones')}>View milestones</button>
               </div>
             </div>
-          )}
         </>
       )}
 
