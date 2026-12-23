@@ -46,6 +46,15 @@ try {
       await page.waitForURL('**/contact#account-support');
       await page.getByRole('heading', { name: /Account Support/ }).and(page.locator(':focus')).waitFor();
       await noOverflow();
+      if (width === 320) {
+        await page.addStyleTag({ content: '.contact-email a { letter-spacing: 1px; }' });
+        const address = page.locator('.contact-email a');
+        assert.ok(await address.evaluate(link => {
+          const { left, right } = link.parentElement.getBoundingClientRect();
+          return Array.from(link.getClientRects()).every(rect => rect.left >= left && rect.right <= right);
+        }), 'The email address must wrap inside its card with wider font metrics');
+        await noOverflow();
+      }
 
       for (const [path, title, sectionLink] of [
         ['privacy-policy', 'Privacy Policy', '7. Data Retention'],

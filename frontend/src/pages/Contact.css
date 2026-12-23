@@ -99,6 +99,7 @@
   color: var(--link);
   text-decoration: none;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .contact-email a:hover {
