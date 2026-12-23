@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
@@ -19,6 +20,9 @@ try {
     const identityRecords = [];
     let failSave = true;
     let growth = { content: { book_archive: 'Keep this book' } };
+    let resetRequests = 0;
+    let resetConfirmations = 0;
+    let emailConfirmations = 0;
     const writes = [];
     const healthReads = [];
     const habitLogs = [];
@@ -31,6 +35,27 @@ try {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/auth/password-reset/request') {
+        return ++resetRequests === 1
+          ? route.fulfill({ status: 503, json: { error: 'Could not send reset code.' } })
+          : route.fulfill({ json: {} });
+      }
+      if (path === '/auth/password-reset/confirm') {
+        const { email, code, newPassword } = request.postDataJSON();
+        assert.equal(email, profile.email);
+        assert.equal(newPassword, 'Fixture-password-123');
+        resetConfirmations++;
+        return code === '123456'
+          ? route.fulfill({ json: {} })
+          : route.fulfill({ status: 400, json: { error: 'Invalid or expired reset code.' } });
+      }
+      if (path === '/auth/email-change/request') return route.fulfill({ json: {} });
+      if (path === '/auth/email-change/confirm') {
+        emailConfirmations++;
+        return request.postDataJSON().code === '123456'
+          ? route.fulfill({ json: {} })
+          : route.fulfill({ status: 400, json: { error: 'Invalid or expired verification code.' } });
+      }
       if (path === '/profiles/identity-records' && request.method() === 'POST') {
         const { period, date, ...snapshot } = request.postDataJSON();
         const record = { id: String(identityRecords.length + 1), period, starts_on: date, snapshot, created_at: new Date().toISOString() };
@@ -77,13 +102,12 @@ try {
     });
 
     const open = path => page.goto(`${origin}/dashboard/${path}`);
+    const draftDialog = page.getByRole('alertdialog', { name: 'Unsaved changes' });
     const confirm = async (action, decision, wording) => {
-      const answer = page.waitForEvent('dialog').then(async dialog => {
-        assert.match(dialog.message(), wording);
-        if (decision) await dialog.accept();
-        else await dialog.dismiss();
-      });
-      await Promise.all([answer, action()]);
+      await action();
+      await draftDialog.getByText(wording).waitFor();
+      await draftDialog.getByRole('button', { name: decision ? 'Continue' : 'Keep editing', exact: true }).click();
+      await draftDialog.waitFor({ state: 'hidden' });
     };
     const noOverflow = async () => {
       const [width, viewport] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
@@ -112,6 +136,50 @@ try {
     await page.getByRole('dialog', { name: 'Change Email' }).getByLabel('New Email Address').waitFor();
     await page.keyboard.press('Escape');
     assert.ok(await changeEmail.evaluate(element => element === document.activeElement));
+    await changeEmail.click();
+    const emailEditor = page.getByRole('dialog', { name: 'Change Email' });
+    await emailEditor.getByLabel('New Email Address').fill('changed@example.test');
+    const closeEmail = emailEditor.getByRole('button', { name: 'Close', exact: true });
+    await closeEmail.click();
+    await draftDialog.getByText('Discard the new email address?').waitFor();
+    assert.ok(await draftDialog.getByRole('button', { name: 'Keep editing' }).evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    await draftDialog.waitFor({ state: 'hidden' });
+    assert.ok(await closeEmail.evaluate(el => el === document.activeElement));
+    assert.equal(await emailEditor.getByLabel('New Email Address').inputValue(), 'changed@example.test');
+    await emailEditor.getByRole('button', { name: 'Send Verification Code' }).click();
+    const emailVerification = page.getByRole('dialog', { name: 'Verify Email Change' });
+    await emailVerification.getByLabel('Verification code').fill('123455');
+    await emailVerification.getByRole('button', { name: 'Verify', exact: true }).click();
+    await emailVerification.getByRole('alert').getByText('Invalid or expired verification code.').waitFor();
+    await emailVerification.getByLabel('Verification code').fill('123456');
+    await emailVerification.getByRole('button', { name: 'Verify', exact: true }).click();
+    await page.waitForURL('**/login');
+    await page.getByRole('status').getByText('Email changed. Sign in with your new email address.').waitFor();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('lifeos-auth')).state),
+      { isAuthenticated: false, token: null, user: null, lastActivityAt: null });
+    assert.equal(emailConfirmations, 2);
+
+    await open('profile?view=password');
+    const resetButton = page.getByRole('button', { name: 'Reset Password', exact: true });
+    await resetButton.click();
+    await page.getByRole('alert').getByText('Could not send reset code.').waitFor();
+    await resetButton.click();
+    const resetDialog = page.getByRole('dialog', { name: 'Reset password', exact: true });
+    const password = resetDialog.getByLabel('New password', { exact: true });
+    assert.equal(await password.getAttribute('type'), 'password');
+    assert.equal(await resetDialog.getByRole('button', { name: 'Change email' }).count(), 0);
+    await resetDialog.getByLabel('Verification code').fill('123455');
+    await password.fill('Fixture-password-123');
+    await resetDialog.getByRole('button', { name: 'Reset password', exact: true }).click();
+    await resetDialog.getByRole('alert').getByText('Invalid or expired reset code.').waitFor();
+    await resetDialog.getByLabel('Verification code').fill('123456');
+    await resetDialog.getByRole('button', { name: 'Reset password', exact: true }).click();
+    await page.waitForURL('**/login');
+    await page.getByRole('status').getByText('Password reset. Sign in with your new password.').waitFor();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('lifeos-auth')).state),
+      { isAuthenticated: false, token: null, user: null, lastActivityAt: null });
+    assert.equal(resetConfirmations, 2);
 
     await open('tasks?view=daily');
     const taskTitle = page.getByLabel('New task', { exact: true });
@@ -119,12 +187,20 @@ try {
     const nextDay = page.getByRole('button', { name: 'Next day' });
     await confirm(() => nextDay.click(), false, /unsaved task/);
     assert.equal(await taskTitle.inputValue(), 'Keep this task draft');
+    const unload = page.waitForEvent('dialog').then(async dialog => {
+      assert.equal(dialog.type(), 'beforeunload');
+      await dialog.dismiss();
+    });
+    await Promise.all([unload, page.evaluate(() => { location.reload(); })]);
+    assert.equal(await taskTitle.inputValue(), 'Keep this task draft');
     await confirm(() => nextDay.click(), true, /unsaved task/);
     await page.waitForURL(url => url.searchParams.get('date') === '2026-12-22');
     await page.getByRole('heading', { name: 'Tuesday, December 22, 2026' }).waitFor();
     assert.equal(await taskTitle.inputValue(), '');
     await page.getByRole('button', { name: 'Edit Saved task' }).click();
     await page.getByLabel('Task name').fill('Edited task');
+    await confirm(() => page.evaluate(() => history.back()), false, /unsaved task/);
+    await page.waitForURL(url => url.searchParams.get('date') === '2026-12-22');
     await confirm(() => page.getByRole('button', { name: 'Weekly', exact: true }).click(), false, /unsaved task/);
     assert.equal(await page.getByLabel('Task name').inputValue(), 'Edited task');
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved task/);
@@ -183,6 +259,18 @@ try {
     assert.equal(await historyYear.count(), 0);
     assert.deepEqual(healthReads, []);
     await page.getByRole('button', { name: 'History', exact: true }).click();
+    const pdfModule = /\/assets\/jspdf\.es[^/]*\.js$/;
+    await page.route(pdfModule, route => route.abort());
+    await page.getByTitle('Export to PDF').click();
+    const exportError = page.getByRole('alert').getByText(/Could not export PDF/);
+    await exportError.waitFor();
+    const [healthCsv] = await Promise.all([
+      page.waitForEvent('download'), page.getByTitle('Export to CSV').click(),
+    ]);
+    assert.equal(healthCsv.suggestedFilename(), 'health-logs-export.csv');
+    assert.match(await readFile(await healthCsv.path(), 'utf8'), /2026-12-20/);
+    await exportError.waitFor({ state: 'hidden' });
+    await page.unroute(pdfModule);
     assert.equal(await historyYear.inputValue(), '2025');
     await historyYear.selectOption('');
     await page.getByText('Sleep: 0 h', { exact: true }).waitFor();
@@ -267,6 +355,12 @@ try {
     await open('habits');
     await page.getByRole('heading', { name: 'Today’s habits' }).waitFor();
     assert.equal(await historyYear.count(), 0);
+    await page.getByRole('button', { name: 'All habits', exact: true }).click();
+    const [habitsPdf] = await Promise.all([
+      page.waitForEvent('download'), page.getByTitle('Export to PDF').click(),
+    ]);
+    assert.equal(habitsPdf.suggestedFilename(), 'habits-export.pdf');
+    assert.equal((await readFile(await habitsPdf.path())).subarray(0, 5).toString(), '%PDF-');
     await page.getByRole('button', { name: 'Calendar', exact: true }).click();
     await historyYear.waitFor();
     const calendar = page.getByRole('region', { name: 'Habit calendar dates' });

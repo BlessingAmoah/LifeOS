@@ -18,10 +18,7 @@ export const downloadBlob = (blob: Blob, filename: string) => {
  * Export data to CSV
  */
 export const exportToCSV = (data: any[], filename: string, headers?: string[]) => {
-  if (!data || data.length === 0) {
-    alert('No data to export');
-    return;
-  }
+  if (!data.length) throw new Error('No data to export.');
 
   // Get headers from first object if not provided
   const csvHeaders = headers || Object.keys(data[0]);
@@ -54,7 +51,6 @@ export const exportToCSV = (data: any[], filename: string, headers?: string[]) =
 
 /**
  * Export data to PDF (simple text-based PDF using jsPDF)
- * Note: This requires jsPDF library to be installed
  */
 export const exportToPDF = async (
   title: string,
@@ -62,65 +58,40 @@ export const exportToPDF = async (
   columns: { key: string; label: string }[],
   filename: string
 ) => {
-  try {
-    // Dynamic import of jsPDF (install with: npm install jspdf)
-    const { jsPDF } = await import('jspdf');
-    const doc = new jsPDF();
-    
-    // Add title
-    doc.setFontSize(16);
-    doc.text(title, 14, 15);
-    
-    // Add date
-    doc.setFontSize(10);
-    doc.text(`Exported on: ${new Date().toLocaleDateString()}`, 14, 22);
-    
-    // Table data
-    const tableData = data.map(row => 
-      columns.map(col => {
-        const value = row[col.key];
-        if (Array.isArray(value)) {
-          return value.join('; ');
-        }
-        return value !== null && value !== undefined ? String(value) : '';
-      })
-    );
-    
-    // Add table (simple implementation)
-    let yPos = 30;
-    const lineHeight = 7;
-    const pageHeight = doc.internal.pageSize.height;
-    
-    // Headers
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF();
+
+  doc.setFontSize(16);
+  doc.text(title, 14, 15);
+  doc.setFontSize(10);
+  doc.text(`Exported on: ${new Date().toLocaleDateString()}`, 14, 22);
+
+  let yPos = 30;
+  const lineHeight = 7;
+  const pageHeight = doc.internal.pageSize.height;
+
+  doc.setFont('helvetica', 'bold');
+  columns.forEach((col, index) => {
+    doc.text(col.label, 14 + (index * 40), yPos);
+  });
+  yPos += lineHeight;
+
+  doc.setFont('helvetica', 'normal');
+  data.forEach(row => {
+    if (yPos > pageHeight - 20) {
+      doc.addPage();
+      yPos = 15;
+    }
+
     columns.forEach((col, index) => {
-      doc.text(col.label, 14 + (index * 40), yPos);
+      const value = row[col.key];
+      const text = Array.isArray(value) ? value.join('; ') : String(value ?? '');
+      doc.text(text.substring(0, 20), 14 + (index * 40), yPos);
     });
     yPos += lineHeight;
-    
-    // Data rows
-    doc.setFont('helvetica', 'normal');
-    tableData.forEach((row) => {
-      // Check if we need a new page
-      if (yPos > pageHeight - 20) {
-        doc.addPage();
-        yPos = 15;
-      }
-      
-      row.forEach((cell, colIndex) => {
-        const text = String(cell).substring(0, 20); // Truncate long text
-        doc.text(text, 14 + (colIndex * 40), yPos);
-      });
-      yPos += lineHeight;
-    });
-    
-    // Save
-    doc.save(`${filename}.pdf`);
-  } catch (error) {
-    console.error('Error generating PDF:', error);
-    alert('PDF export requires jsPDF library. Install with: npm install jspdf');
-  }
+  });
+
+  doc.save(`${filename}.pdf`);
 };
 
 /**

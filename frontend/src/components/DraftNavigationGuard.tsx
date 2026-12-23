@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useBlocker } from 'react-router-dom';
 import { useAuthStore } from '../context/AuthContext';
+import ConfirmationDialog from './ConfirmationDialog';
 
 type DraftWarning = {
   message: string;
@@ -8,9 +9,16 @@ type DraftWarning = {
   ignoreSearch?: string;
 };
 const DraftGuard = createContext<((id: string, warning: DraftWarning | null) => void) | null>(null);
+type DraftAction = { message: string; run: () => void };
+const DraftConfirmation = createContext<((action: DraftAction) => void) | null>(null);
 
-export function confirmDraftDiscard(message: string | null) {
-  return !message || window.confirm(message);
+export function useConfirmDraftDiscard() {
+  const request = useContext(DraftConfirmation);
+  return (message: string | null, run: () => void) => {
+    if (!message) return run();
+    if (!request) throw new Error('Draft confirmation requires DraftNavigationGuard.');
+    request({ message, run });
+  };
 }
 
 export function useDraftNavigationWarning(message: string | null, discard?: () => void, ignoreSearch?: string) {
@@ -44,6 +52,8 @@ function scopedSearch(search: string, ignore?: string) {
 export default function DraftNavigationGuard({ children }: { children: ReactNode }) {
   const warnings = useRef(new Map<string, DraftWarning>());
   const blocked = useRef<DraftWarning[]>([]);
+  const [action, setAction] = useState<DraftAction | null>(null);
+  const request = useCallback((next: DraftAction) => setAction(current => current ?? next), []);
   const setWarning = useCallback((id: string, next: DraftWarning | null) => {
     if (next) warnings.current.set(id, next);
     else warnings.current.delete(id);
@@ -55,16 +65,28 @@ export default function DraftNavigationGuard({ children }: { children: ReactNode
     return blocked.current.length > 0;
   });
 
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    const active = blocked.current;
-    const message = active.length > 1 ? 'Discard all unsaved changes on this page?' : active[0]?.message ?? null;
-    blocked.current = [];
-    if (!useAuthStore.getState().isAuthenticated || confirmDraftDiscard(message)) {
-      active.forEach(item => item.discard?.());
-      blocker.proceed();
-    } else blocker.reset();
-  }, [blocker]);
+  const navigation = blocker.state === 'blocked' ? blocker : null;
+  const active = blocked.current;
+  const message = navigation
+    ? active.length > 1 ? 'Discard all unsaved changes on this page?' : active[0]?.message
+    : action?.message;
 
-  return <DraftGuard.Provider value={setWarning}>{children}</DraftGuard.Provider>;
+  return <DraftGuard.Provider value={setWarning}>
+    <DraftConfirmation.Provider value={request}>
+      {children}
+      {message && <ConfirmationDialog key={navigation ? 'navigation' : 'action'} title="Unsaved changes"
+        consequence={message} cancelLabel="Keep editing" confirmLabel="Continue"
+        onCancel={() => {
+          if (navigation) navigation.reset();
+          else setAction(null);
+        }}
+        onConfirm={() => {
+          setAction(null);
+          if (navigation) {
+            active.forEach(item => item.discard?.());
+            navigation.proceed();
+          } else action?.run();
+        }} />}
+    </DraftConfirmation.Provider>
+  </DraftGuard.Provider>;
 }

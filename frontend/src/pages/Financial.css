@@ -255,6 +255,13 @@
   padding-top: 0.75rem;
 }
 
+.financial .finance-delete {
+  font-size: 0.875rem;
+  padding: 0.25rem 0.75rem;
+  background: var(--negative-bg);
+  color: var(--negative);
+}
+
 .finance-actions {
   display: flex;
   flex-wrap: wrap;

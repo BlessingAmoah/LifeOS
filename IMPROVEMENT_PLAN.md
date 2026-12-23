@@ -101,7 +101,7 @@ an info icon.**
   The monthly breakdown remains available separately with monthly plans and
   actuals. Migration 077 was applied and verified in production before
   releasing the updated planner.
-- [ ] **P0.6 Replace native browser pop-ups.** `confirm()`/`alert()` calls:
+- [x] **P0.6 Replace native browser pop-ups.** `confirm()`/`alert()` calls:
   original audit found calls in Career, Finance, Immigration, Projects,
   Documents, Habits, Vision, Profile, Health and Statement preview. They look different on
   every browser, cannot be styled for dark mode and errors disappear after
@@ -118,11 +118,22 @@ an info icon.**
     the shared dialog. Immigration writes report errors and deletion
     results in the current view. Cancelling task deletion preserves any
     unsaved edits; confirming warns when it will discard them.
-  - [ ] **Finish rollout:** Migrate the remaining Career, Finance,
-    Projects, Vision, Profile, and notification prompts.
-    Preserve browser-controlled warnings when leaving the site with an
-    unsaved draft; review in-app draft prompts separately.
-- [ ] **P0.7 Make Budget Planner spreadsheet-fast.**
+  - [x] **Employment:** Record deletions use named confirmation dialogs.
+    Write errors and deletion results stay in the originating view.
+  - [x] **Finance records:** Confirm transaction, refund, budget, savings goal,
+    holding, manual net worth snapshot, and plan removals in-app. Failed
+    removals stay visible next to their action, including in record details.
+  - [x] **Profile security and avatar:** Reset passwords in a masked
+    in-app form. Keep verification and upload errors visible. After a
+    successful email change or password reset, clear the session and show
+    the matching confirmation on Sign In.
+  - [x] **Shared exports:** Report CSV and PDF export failures in-app
+    in Habits, Health, and Finance without interrupting the current view.
+  - [x] **In-app draft prompts:** Use the shared dialog before discarding
+    unsaved changes in an editor or navigating within the app. Preserve
+    browser-controlled warnings on reload or when leaving the site.
+    Review prompts on inactive legacy screens only if those screens are restored.
+- [x] **P0.7 Make Budget Planner spreadsheet-fast.**
   - [x] **Edit in place.** Select the Planned amount or “Set amount” to edit
     in the row. Enter and Tab save and advance; Escape discards the edit.
     Errors and retry remain in the cell. Select Actual for transaction
@@ -131,11 +142,14 @@ an info icon.**
     show compact totals, and search Income and Expenses categories. Phones
     have editable rows by default, with optional two-column cards where
     space allows. Calculations and reconciliation are below the editing grid.
-  - [ ] **Add bulk tools after inline editing.** Preview Copy Previous Period and
-    spreadsheet paste before saving. Later, offer a desktop Monthly Sheet
-    with months as columns. It edits monthly targets only; quarterly and
-    yearly targets remain independent. Distinguish a blank plan, a planned
-    zero, no activity, and a recorded zero.
+  - [x] **Preview bulk edits.** Copy planned amounts from the previous period or
+    paste spreadsheet rows. Preview new and replacement targets before saving
+    them together. Skip blank pasted amounts, preserve planned zero, and leave
+    actuals and transactions unchanged.
+  - [x] **Desktop Monthly Sheet.** Compare all 12 months for one year and currency.
+    Edit monthly targets only; quarterly and yearly targets remain independent.
+    Actuals are read-only and distinguish no activity from a recorded zero.
+    A blank target is shown separately from a planned zero.
   - **Inline acceptance:** The [workspace browser check](frontend/tests/smoke-workspace-navigation.mjs)
     found the first editable amount at y = 768 px at 390 × 844 with 12 sample
     categories and verified five consecutive keyboard edits, in-cell

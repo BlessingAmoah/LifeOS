@@ -17,6 +17,13 @@
   overflow-wrap: anywhere;
 }
 
+.career .career-delete {
+  font-size: 0.875rem;
+  padding: 0.25rem 0.75rem;
+  background: var(--negative-bg);
+  color: var(--negative);
+}
+
 @media (max-width: 768px) {
   .career { padding: 0; }
 }

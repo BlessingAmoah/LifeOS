@@ -135,8 +135,8 @@ try {
     await manual.getByText(/Missing weekly periods starting: 2026-11-09, 2026-11-16, 2026-11-23, 2026-11-30/).waitFor();
     assert.equal(await utilities.getByLabel('Category').inputValue(), 'Utilities');
     assert.equal(await groceries.getByLabel('Amount (USD)').inputValue(), '8.00');
-    page.once('dialog', dialog => dialog.dismiss());
     await review.getByLabel('Review currency').selectOption('CAD');
+    await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Keep editing' }).click();
     assert.equal(await review.getByLabel('Review currency').inputValue(), 'USD');
     assert.equal(await utilities.getByLabel('Category').inputValue(), 'Utilities');
     assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Review from my statement');

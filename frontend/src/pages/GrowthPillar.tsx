@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -79,6 +79,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const hasChanges = editor && editor.value !== (savedContent[editor.key] ?? '');
   const warning = hasChanges ? 'Discard unsaved reflections?' : null;
   const discard = () => { setEditor(null); save.reset(); };
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning, discard);
   if (isLoading) return <LoadingSpinner message={`Loading ${title}...`} />;
   if (error && !hasChanges) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
@@ -120,21 +121,19 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
               {hasChanges && !editor.value.trim() && <p>Enter a reflection to save.</p>}
               <div className="growth-actions">
                 <button type="submit" className="btn-primary" disabled={!hasChanges || !editor.value.trim() || save.isPending}>Save reflection</button>
-                <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => {
-                  if (!confirmDraftDiscard(warning)) return;
+                <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => confirmDraftDiscard(warning, () => {
                   discard();
                   requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
-                }}>Cancel</button>
+                })}>Cancel</button>
               </div>
             </form> : <>
               {written && <details><summary>Saved · Read reflection</summary><p>{text}</p></details>}
               <div className="growth-actions">
                 <button type="button" className="btn-secondary" id={`reflection-${key}`} aria-label={`${action} ${title}`}
-                  disabled={save.isPending} onClick={() => {
-                    if (!confirmDraftDiscard(warning)) return;
+                  disabled={save.isPending} onClick={() => confirmDraftDiscard(warning, () => {
                     save.reset();
                     setEditor({ key, value: text });
-                  }}>{action}</button>
+                  })}>{action}</button>
                 {written && <ConfirmButton className="btn-secondary" aria-label={`Delete ${title}`}
                   disabled={!!editor || save.isPending} confirmationTitle={`Delete the saved ${title} reflection?`}
                   consequence="Other sections will not change." confirmLabel="Delete reflection"

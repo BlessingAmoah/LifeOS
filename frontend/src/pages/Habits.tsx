@@ -8,6 +8,7 @@ import api from '../services/api';
 import { PREDEFINED_HABITS, HABIT_CATEGORIES, HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
+import ExportButtons from '../components/ExportButtons';
 import EmptyState from '../components/EmptyState';
 import ShortHelp from '../components/ShortHelp';
 import { exportHabitsToCSV, exportToPDF } from '../utils/exportUtils';
@@ -189,31 +190,12 @@ const Habits = () => {
               {showForm ? 'Cancel' : 'New Habit'}
             </button>
             {viewMode === 'list' && habits && habits.length > 0 && (
-              <>
-                <button 
-                  onClick={() => exportHabitsToCSV(habits)} 
-                  className="btn-secondary"
-                  title="Export to CSV"
-                >
-                  📥 CSV
-                </button>
-                <button 
-                  onClick={() => exportToPDF(
-                    'Habits',
-                    habits,
-                    [
-                      { key: 'name', label: 'Name' },
-                      { key: 'category', label: 'Category' },
-                      { key: 'frequency', label: 'Frequency' },
-                    ],
-                    'habits-export'
-                  )} 
-                  className="btn-secondary"
-                  title="Export to PDF"
-                >
-                  📄 PDF
-                </button>
-              </>
+              <ExportButtons key={activeFilter} onCsv={() => exportHabitsToCSV(habits)}
+                onPdf={() => exportToPDF('Habits', habits, [
+                  { key: 'name', label: 'Name' },
+                  { key: 'category', label: 'Category' },
+                  { key: 'frequency', label: 'Frequency' },
+                ], 'habits-export')} />
             )}
       </div>
 

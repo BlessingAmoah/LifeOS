@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdirSync, rmSync, readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { Client } = require('pg');
+const { Client, Pool } = require('pg');
 const express = require('express');
 require('tsx/cjs');
 
@@ -14,8 +14,11 @@ test('planner actuals preserve record precedence and longer targets stay separat
   const dir = resolve(`.budget-${process.pid}`);
   mkdirSync(dir, { mode: 0o700 });
   let started = false;
-  const db = new Client({ host: dir, user: 'postgres', database: 'postgres', port: 5432, ssl: false });
+  const config = { host: dir, user: 'postgres', database: 'postgres', port: 5432, ssl: false };
+  const db = new Client(config);
+  const pool = new Pool(config);
   t.after(async () => {
+    await pool.end();
     await db.end();
     if (started) execFileSync(resolve(bin, 'pg_ctl'), ['-D', dir, '-m', 'fast', 'stop']);
     rmSync(dir, { recursive: true });
@@ -34,7 +37,7 @@ test('planner actuals preserve record precedence and longer targets stay separat
     await db.query(readFileSync(resolve(__dirname, '../../database/migrations', `${migration}.sql`), 'utf8'));
   }
   for (const [path, exports] of [
-    ['../src/config/db', db],
+    ['../src/config/db', pool],
     ['../src/middleware/auth.middleware', { authenticate(req, res, next) { req.userId = user; next(); } }],
   ]) require.cache[require.resolve(path)] = { exports, loaded: true };
   const app = express().use(express.json()).use(require('../src/routes/budgets').default);
@@ -110,6 +113,42 @@ test('planner actuals preserve record precedence and longer targets stay separat
   assert.equal((await target('yearly'))[0].planned, '400.00');
   assert.equal((await get())[0].planned, '30.00');
   assert.equal((await (await fetch(url('planner/targets', 'yearly').replace('currency=USD', 'currency=GHS'))).json()).length, 0);
+
+  const bulk = async (changes, status) => {
+    const response = await fetch(url('planner/bulk', 'monthly'), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ changes }),
+    });
+    assert.equal(response.status, status, await response.text());
+  };
+  const food = { entry_type: 'expense', category: 'fOoD', previous: '30.00', planned: '42.50' };
+  const rent = { entry_type: 'expense', category: 'Rent', previous: null, planned: '0' };
+  await bulk([food, { ...food, category: ' FOOD ' }], 400);
+  await bulk([rent, { ...food, previous: '29.00' }], 409);
+  assert.deepEqual((await target('monthly')).map(({ category, planned }) => [category, planned]), [['Food', '30.00']]);
+  await bulk([food, rent], 204);
+  assert.deepEqual((await target('monthly')).map(({ category, planned }) => [category, planned]),
+    [['Food', '42.50'], ['Rent', '0.00']]);
+  await bulk([{ ...food, previous: '42.50', planned: '50' }, rent], 409);
+  const finalFood = (await get()).find(line => line.category === 'Food');
+  assert.equal(finalFood.planned, '42.50');
+  assert.deepEqual(finalFood.records, row.records);
+  assert.equal((await target('yearly'))[0].planned, '400.00');
+  assert.equal((await target('weekly'))[0].planned, '5.00');
+  const manual = await fetch(url('planner/actual', 'monthly').replace('2026-12-16', '2026-11-01'), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entry_type: 'expense', category: 'Insurance', amount: '5' }),
+  });
+  assert.equal(manual.status, 204, await manual.text());
+  const sheetResponse = await fetch(`${url('planner', 'yearly')}&view=sheet`);
+  assert.equal(sheetResponse.status, 200);
+  const sheet = await sheetResponse.json();
+  assert.deepEqual(sheet.map(({ category, period_start, planned, actual }) => [category, period_start, planned, actual]), [
+    ['Insurance', '2026-11-01', null, '5.00'],
+    ['Food', '2026-12-01', '42.50', '0.00'],
+    ['Rent', '2026-12-01', '0.00', null],
+  ]);
+  assert.ok(sheet.every(line => !('records' in line)));
+  assert.equal((await fetch(`${url('planner', 'monthly')}&view=sheet`)).status, 400);
   await assert.rejects(db.query(`UPDATE budget_plans SET period_start = '2026-02-01' WHERE period = 'yearly'`),
     { code: '23514', constraint: 'budget_plans_start_check' });
 });

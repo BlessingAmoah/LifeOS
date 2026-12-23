@@ -5,7 +5,7 @@ import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useAuthStore } from '../context/AuthContext';
 import './Identity.css';
@@ -88,9 +88,10 @@ export default function Identity() {
   const warning = (statementDraft !== null && statementDraft.trim() !== statement.trim()) || itemChanged
     ? 'Discard unsaved identity changes?' : null;
   const discard = () => { begin(); setStatementDraft(null); setEditing(null); };
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning ?? (recordDraft ? 'Discard this unsaved Core Identity record?' : null),
     () => { discard(); setRecordDraft(null); });
-  const cancel = () => { if (confirmDraftDiscard(warning)) discard(); };
+  const cancel = () => confirmDraftDiscard(warning, discard);
   const submit = (patch: Patch) => {
     if (save.isPending || saveRecord.isPending || readOnly) return;
     setNotice('');
@@ -213,9 +214,10 @@ export default function Identity() {
             {editingDetails && <p>Apply or cancel the detail edit before saving the record.</p>}
             <div className="identity-actions">
               <button type="submit" className="btn-primary" disabled={editingDetails}>Save Core Identity record</button>
-              <button type="button" className="btn-secondary" onClick={() => {
-                if (confirmDraftDiscard('Discard this unsaved Core Identity record?')) { discard(); setRecordDraft(null); }
-              }}>Cancel record</button>
+              <button type="button" className="btn-secondary" onClick={() =>
+                confirmDraftDiscard('Discard this unsaved Core Identity record?', () => {
+                  discard(); setRecordDraft(null);
+                })}>Cancel record</button>
             </div>
           </fieldset>
         </form> : <div className="identity-fields">

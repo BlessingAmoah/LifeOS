@@ -352,7 +352,7 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     React.createElement(InvestmentHoldings, { investments: [holding, {
       ...holding, id: 'two', name: 'Legacy holding', currency: 'USD', financial_account_id: null,
       valuation_date: null, current_price: '45.00', market_value: null,
-    }], onEdit() {}, onDelete() {} }),
+    }], onEdit() {}, renderDelete: () => null }),
     React.createElement(InvestmentSummary, { totals: [{
       ...holding, total_investments: 2, missing_valuations: 1, missing_cost_basis: 2, stale_valuations: 1,
     }] })
@@ -371,7 +371,7 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
   }, {
     ...holding, id: 'fallback', currency: 'USD', financial_account_id: null, automatic_pricing: true,
     automatic_price_date: null,
-  }], onEdit() {}, onDelete() {} })).replace(/<!--.*?-->/g, '');
+  }], onEdit() {}, renderDelete: () => null })).replace(/<!--.*?-->/g, '');
   assert.match(quotes, /<strong>VOO<\/strong><span>\$5,000\.00<\/span><small>Older close/);
   assert.match(quotes, /Stale manual price/);
   assert.doesNotMatch(quotes, /2026-11-27|Used until a daily close is available/);
@@ -382,7 +382,7 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     { ...holding, id: 'even', currency: 'USD', gain_loss: '0.00' },
   ];
   const changes = renderToString(React.createElement(React.Fragment, null,
-    React.createElement(InvestmentHoldings, { investments: valuations, onEdit() {}, onDelete() {} }),
+    React.createElement(InvestmentHoldings, { investments: valuations, onEdit() {}, renderDelete: () => null }),
     React.createElement(InvestmentSummary, { totals: [{ ...valuations[0], total_investments: 3 }] }),
   )).replace(/<!--.*?-->/g, '');
   assert.equal((changes.match(/class="investment-gain">\+\$25\.00/g) ?? []).length, 1);

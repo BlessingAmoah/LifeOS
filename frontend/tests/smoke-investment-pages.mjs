@@ -22,6 +22,7 @@ try {
     let holdings = [...Array.from({ length: 100 }, (_, index) => ({
       ...base, id: `regular-${index + 1}`, name: `Regular holding ${index + 1}`,
     })), largest];
+    let deleteAttempts = 0;
     await page.route('**/api/**', async route => {
       const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/investments/page') {
@@ -39,6 +40,7 @@ try {
         ];
         await route.fulfill({ json: { holdings: sorted.slice(offset, offset + limit), total: matching.length, offset, accounts } });
       } else if (pathname.startsWith('/api/investments/') && route.request().method() === 'DELETE') {
+        if (++deleteAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Holding could not be removed.' } });
         holdings = holdings.filter(holding => holding.id !== pathname.split('/').at(-1));
         await route.fulfill({ json: { message: 'Deleted' } });
       } else if (pathname === '/api/investments/summary') {
@@ -79,8 +81,20 @@ try {
     await page.getByRole('button', { name: /Regular holding 100/ }).click();
     const details = page.getByRole('dialog', { name: 'Regular holding 100' });
     await details.waitFor();
-    page.on('dialog', dialog => dialog.accept());
-    await details.getByRole('button', { name: 'Delete Regular holding 100' }).click();
+    const remove = details.getByRole('button', { name: 'Delete Regular holding 100' });
+    const confirm = page.getByRole('alertdialog', { name: 'Delete holding "Regular holding 100"?' });
+    await remove.click();
+    await confirm.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await remove.and(page.locator(':focus')).waitFor();
+    assert.equal(deleteAttempts, 0);
+    await remove.click();
+    await confirm.getByRole('button', { name: 'Delete holding', exact: true }).click();
+    await details.getByRole('alert').getByText(/Holding could not be removed/).waitFor();
+    await remove.click();
+    await confirm.getByRole('button', { name: 'Delete holding', exact: true }).click();
+    await page.getByRole('status').getByText('Holding deleted.', { exact: true }).waitFor();
+    assert.equal(deleteAttempts, 2);
     await range(76, 100, 100).waitFor();
     await page.getByRole('heading', { name: /100 holdings/ }).waitFor();
     await pages.getByRole('button', { name: 'Previous', exact: true }).click();

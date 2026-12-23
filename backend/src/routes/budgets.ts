@@ -205,12 +205,17 @@ router.put('/planner/actual', authenticate, [
   }
 });
 
-router.get(['/planner', '/review'], authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
+router.get(['/planner', '/review'], authenticate, [
+  ...plannerPeriod(budgetPeriods),
+  query('view').optional().custom((value, { req }) => value === 'sheet' && req.query?.period === 'yearly'
+    && req.path === '/planner'),
+], async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
   try {
     const review = req.path === '/review';
+    const sheet = req.query.view === 'sheet';
     const periodFilter = `WHERE user_id = $1 AND currency = $3
       AND period = CASE WHEN $4 = 'weekly' THEN 'weekly' ELSE 'monthly' END
       AND period_start >= start_date AND period_start < start_date + duration`;
@@ -224,7 +229,7 @@ router.get(['/planner', '/review'], authenticate, plannerPeriod(budgetPeriods), 
            ELSE DATE_TRUNC('month', transaction_date::timestamp)::date END AS period_start,
            type AS entry_type, MIN(BTRIM(category)) AS category,
            LOWER(BTRIM(category)) AS category_key, SUM(amount) AS actual
-           ${review ? '' : `, JSON_AGG(JSON_BUILD_OBJECT(
+           ${review || sheet ? '' : `, JSON_AGG(JSON_BUILD_OBJECT(
              'id', id, 'date', TO_CHAR(transaction_date, 'YYYY-MM-DD'), 'currency', currency,
              'amount', amount::text, 'description', description,
              'source', CASE WHEN statement_import_batch_id IS NOT NULL THEN 'Statement import'
@@ -239,9 +244,9 @@ router.get(['/planner', '/review'], authenticate, plannerPeriod(budgetPeriods), 
        )`}
        SELECT TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start,
          entry_type, category_key, COALESCE(plan.category, actual.category${review ? '' : ', manual.category'}) AS category,
-         planned::text, ${review ? 'actual.actual::text, classification.spending_group' : `
-           COALESCE(actual.actual, manual.amount)::text AS actual, manual.amount::text AS manual_actual,
-           COALESCE(actual.records, '[]'::json) AS records`}
+         planned::text, ${review ? 'actual.actual::text, classification.spending_group'
+           : `COALESCE(actual.actual, manual.amount)::text AS actual${sheet ? '' : `,
+             manual.amount::text AS manual_actual, COALESCE(actual.records, '[]'::json) AS records`}`}
        FROM plan FULL JOIN actual USING (period_start, entry_type, category_key)
        ${review ? `LEFT JOIN (
          SELECT category_key AS group_key, spending_group FROM budget_category_groups WHERE user_id = $1
@@ -258,7 +263,7 @@ router.get(['/planner', '/review'], authenticate, plannerPeriod(budgetPeriods), 
 });
 
 const accountId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-router.get('/planner/targets', authenticate, plannerPeriod(['quarterly', 'yearly']), async (req: AuthRequest, res) => {
+router.get('/planner/targets', authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
   try {
@@ -297,11 +302,70 @@ router.get('/planner/balances', authenticate, [
   }
 });
 
+const nonnegativePlanAmount = (value: unknown) => isDecimalAmount(value) && !value.startsWith('-');
+
+router.put('/planner/bulk', authenticate, [
+  ...plannerPeriod(budgetPeriods),
+  body('changes').isArray({ min: 1, max: 200 }).withMessage('Submit between 1 and 200 targets.'),
+  body('changes.*').isObject(),
+  body('changes.*.entry_type').isString().isIn(['income', 'expense']),
+  body('changes.*.category').isString().bail().trim().isLength({ min: 1, max: 100 }),
+  body('changes.*.planned').custom(nonnegativePlanAmount),
+  body('changes.*.previous').custom(value => value === null || nonnegativePlanAmount(value)),
+], async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  const changes: { entry_type: 'income' | 'expense'; category: string; planned: string; previous: string | null }[] = req.body.changes;
+  const keys = new Set(changes.map(row => `${row.entry_type}:${row.category.toLowerCase()}`));
+  if (keys.size !== changes.length) return res.status(400).json({ error: 'Use each category only once per income or expense section.' });
+
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: [result] } = await client.query<{ applied: number }>(`
+        WITH bounds AS (${budgetPeriodBounds}), changes AS (
+          SELECT * FROM jsonb_to_recordset($5::jsonb)
+            AS row(entry_type text, category text, planned numeric, previous numeric)
+        ), added AS (
+          INSERT INTO budget_plans (user_id, period_start, currency, period, entry_type, category, planned)
+          SELECT $1, start_date, $3, $4, entry_type, category, planned FROM changes CROSS JOIN bounds
+          WHERE previous IS NULL
+          ORDER BY entry_type, LOWER(category)
+          ON CONFLICT (user_id, period, currency, period_start, entry_type, category_key) DO NOTHING
+          RETURNING 1
+        ), updated AS (
+          UPDATE budget_plans AS plan SET planned = changes.planned FROM changes CROSS JOIN bounds
+          WHERE changes.previous IS NOT NULL AND plan.planned = changes.previous
+            AND plan.user_id = $1 AND plan.period_start = start_date AND plan.currency = $3 AND plan.period = $4
+            AND plan.entry_type = changes.entry_type AND plan.category_key = LOWER(BTRIM(changes.category))
+          RETURNING 1
+        )
+        SELECT ((SELECT COUNT(*) FROM added) + (SELECT COUNT(*) FROM updated))::int AS applied`,
+      [req.userId, req.query.date, req.query.currency, req.query.period, JSON.stringify(changes)]);
+      if (result.applied !== changes.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'The budget changed after preview. Preview the changes again. Nothing was saved.' });
+      }
+      await client.query('COMMIT');
+      return res.sendStatus(204);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    console.error('Save bulk budget targets error:', error);
+    return res.status(500).json({ error: 'Could not save the budget targets.' });
+  }
+});
+
 router.put('/planner', authenticate, [
   ...plannerPeriod(budgetPeriods),
   body('entry_type').isString().isIn(['income', 'expense']),
   body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
-  body('planned').custom(value => value === null || (isDecimalAmount(value) && !value.startsWith('-'))),
+  body('planned').custom(value => value === null || nonnegativePlanAmount(value)),
 ], async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });

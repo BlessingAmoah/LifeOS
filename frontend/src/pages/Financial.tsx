@@ -8,6 +8,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import DetailPanel from '../components/DetailPanel';
+import ConfirmButton from '../components/ConfirmButton';
 import ShortHelp from '../components/ShortHelp';
 import GroupedViews from '../components/GroupedViews';
 import FinancialReview from '../components/FinancialReview';
@@ -305,6 +306,19 @@ const Financial = () => {
     : requestedView === 'review' && searchParams.get('review_mode') === 'worksheets' ? 'budgets'
       : financeViews.find(view => view.id === requestedView)?.id ?? 'dashboard';
   const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
+  const [writeNotices, setWriteNotices] = useState<Partial<Record<FinanceView, { message: string; error: boolean }>>>({});
+  const notice = writeNotices[activeFinanceView];
+  const setWriteNotice = (view: FinanceView, next?: { message: string; error: boolean }) => {
+    setWriteNotices(previous => ({ ...previous, [view]: next }));
+  };
+  const beginWrite = () => { setWriteNotice(activeFinanceView); return activeFinanceView; };
+  const reportWriteError = (error: unknown, _variables: unknown, origin: FinanceView | undefined) => {
+    setWriteNotice(origin ?? activeFinanceView, { message: financeErrorMessage(error), error: true });
+  };
+  const reportRemoval = (message: string, origin: FinanceView | undefined) => {
+    setWriteNotice(origin ?? activeFinanceView, { message, error: false });
+  };
+  const writeFeedback = { onMutate: beginWrite, onError: reportWriteError };
   const budgetWorkspaceVisible = viewMode === 'budgets';
   const recurringLimitsVisible = budgetWorkspaceVisible && searchParams.get('budget') === 'limits';
   const requestedPanel = searchParams.get('panel');
@@ -744,7 +758,7 @@ const Financial = () => {
       resetTransaction();
       closeEditor();
     },
-    onError: (err) => alert(financeErrorMessage(err)),
+    ...writeFeedback,
   });
 
   const updateTransactionMutation = useMutation({
@@ -758,21 +772,18 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedTransaction(null);
     },
-    onError: (err) => alert(financeErrorMessage(err)),
+    ...writeFeedback,
   });
 
   const deleteTransactionMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/transactions/${id}`),
-    onSuccess: (_, id) => {
+    onMutate: beginWrite,
+    onSuccess: (_, id, origin) => {
       invalidateTransactionReports();
       if (selectedTransaction?.id === id) {
         setSelectedTransaction(null);
       }
-      alert('Transaction deleted successfully!');
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to delete transaction';
-      alert(errorMessage);
+      reportRemoval('Transaction removed.', origin);
     },
   });
 
@@ -784,10 +795,7 @@ const Financial = () => {
       resetBudget();
       setShowBudgetForm(false);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to create budget';
-      alert(errorMessage);
-    },
+    ...writeFeedback,
   });
 
   const updateBudgetMutation = useMutation({
@@ -800,24 +808,18 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedBudget(null);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to update budget';
-      alert(errorMessage);
-    },
+    ...writeFeedback,
   });
 
   const deleteBudgetMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/budgets/${id}`),
-    onSuccess: (_, id) => {
+    onMutate: beginWrite,
+    onSuccess: (_, id, origin) => {
       void refreshFinance(queryClient, 'budgets');
       if (selectedBudget?.id === id) {
         setSelectedBudget(null);
       }
-      alert('Budget deleted successfully!');
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to delete budget';
-      alert(errorMessage);
+      reportRemoval('Budget deleted.', origin);
     },
   });
 
@@ -829,10 +831,7 @@ const Financial = () => {
       resetGoal();
       setShowGoalForm(false);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to create savings goal';
-      alert(errorMessage);
-    },
+    ...writeFeedback,
   });
 
   const updateGoalMutation = useMutation({
@@ -845,24 +844,18 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedGoal(null);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to update savings goal';
-      alert(errorMessage);
-    },
+    ...writeFeedback,
   });
 
   const deleteGoalMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/savings-goals/${id}`),
-    onSuccess: (_, id) => {
+    onMutate: beginWrite,
+    onSuccess: (_, id, origin) => {
       void refreshFinance(queryClient, 'goals');
       if (selectedGoal?.id === id) {
         setSelectedGoal(null);
       }
-      alert('Savings goal deleted successfully!');
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to delete savings goal';
-      alert(errorMessage);
+      reportRemoval('Savings goal deleted.', origin);
     },
   });
 
@@ -875,10 +868,7 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedPlan(null);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to create financial plan';
-      alert(errorMessage);
-    },
+    ...writeFeedback,
   });
 
   const updatePlanMutation = useMutation({
@@ -890,21 +880,15 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedPlan(null);
     },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to update financial plan';
-      alert(errorMessage);
-    },
+    ...writeFeedback,
   });
 
   const deletePlanMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/financial-plans/${id}`),
-    onSuccess: () => {
+    onMutate: beginWrite,
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['financial-plans'] });
-      alert('Financial plan deleted successfully!');
-    },
-    onError: (err: any) => {
-      const errorMessage = err?.response?.data?.error || 'Failed to delete financial plan';
-      alert(errorMessage);
+      reportRemoval('Financial plan deleted.', origin);
     },
   });
 
@@ -916,7 +900,7 @@ const Financial = () => {
       resetInvestment();
       setShowInvestmentForm(false);
     },
-    onError: (err) => alert(financeErrorMessage(err)),
+    ...writeFeedback,
   });
 
   const updateInvestmentMutation = useMutation({
@@ -929,20 +913,18 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedInvestment(null);
     },
-    onError: (err) => alert(financeErrorMessage(err)),
+    ...writeFeedback,
   });
 
   const deleteInvestmentMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/investments/${id}`),
-    onSuccess: (_, id) => {
+    onMutate: beginWrite,
+    onSuccess: (_, id, origin) => {
       void refreshFinance(queryClient, 'holdings');
       if (selectedInvestment?.id === id) {
         setSelectedInvestment(null);
       }
-      alert('Investment deleted successfully!');
-    },
-    onError: (err: any) => {
-      alert(err?.response?.data?.error || 'Failed to delete investment');
+      reportRemoval('Holding deleted.', origin);
     },
   });
 
@@ -955,9 +937,7 @@ const Financial = () => {
       resetNetWorth();
       setShowNetWorthForm(false);
     },
-    onError: (err: any) => {
-      alert(err?.response?.data?.error || 'Failed to create net worth snapshot');
-    },
+    ...writeFeedback,
   });
 
   const updateNetWorthMutation = useMutation({
@@ -971,25 +951,37 @@ const Financial = () => {
       setIsEditing(false);
       setSelectedNetWorth(null);
     },
-    onError: (err: any) => {
-      alert(err?.response?.data?.error || 'Failed to update net worth snapshot');
-    },
+    ...writeFeedback,
   });
 
   const deleteNetWorthMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/net-worth/${id}`),
-    onSuccess: (_, id) => {
+    onMutate: beginWrite,
+    onSuccess: (_, id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['net-worth'] });
       queryClient.invalidateQueries({ queryKey: ['latest-net-worth'] });
       if (selectedNetWorth?.id === id) {
         setSelectedNetWorth(null);
       }
-      alert('Net worth snapshot deleted successfully!');
-    },
-    onError: (err: any) => {
-      alert(err?.response?.data?.error || 'Failed to delete net worth snapshot');
+      reportRemoval('Net worth snapshot deleted.', origin);
     },
   });
+
+  const deleteRecord = (record: { id: string }, kind: string, name: string, mutation: {
+    isPending: boolean; variables: string | undefined; error: unknown; mutate: (id: string) => void;
+  }, refund = false) => {
+    const action = refund ? 'Remove refund' : `Delete ${kind}`;
+    return <>
+      <ConfirmButton className="btn-secondary finance-delete" disabled={mutation.isPending}
+        aria-label={refund ? action : `Delete ${name}`} confirmationTitle={`${action} "${name}"?`}
+        consequence={refund ? 'The original purchase will remain.' : 'This cannot be undone.'}
+        confirmLabel={action} onConfirm={() => mutation.mutate(record.id)}>
+        {refund ? action : 'Delete'}
+      </ConfirmButton>
+      {mutation.error && mutation.variables === record.id
+        ? <ErrorMessage message={`${action} failed: ${financeErrorMessage(mutation.error)}`} /> : null}
+    </>;
+  };
 
   const handleCreateTransaction = () => {
     setReceiptExpense(null);
@@ -1250,6 +1242,9 @@ const Financial = () => {
           )}
       </div>
 
+      {notice && (notice.error
+        ? <ErrorMessage message={notice.message} onDismiss={() => setWriteNotice(activeFinanceView)} />
+        : <p role="status">{notice.message}</p>)}
       {supportsUsd && viewMode !== 'dashboard' && (
         <p><label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label></p>
       )}
@@ -1601,13 +1596,12 @@ const Financial = () => {
                     <ul className="dashboard-card-list" role="list">{refunds.map(refund => <li key={refund.id}>
                       <time dateTime={refund.transaction_date}>{refund.transaction_date}</time>
                       <strong className="dashboard-card-value">{transactionAmount(refund)}</strong>
-                      <button type="button" className="btn-secondary" disabled={refundBusy}
-                        onClick={() => {
-                          if (confirm('Remove this refund? The original purchase will remain.')) {
-                            saveRefund.reset();
-                            removeRefund.mutate(refund.id);
-                          }
-                        }}>Remove refund</button>
+                      <ConfirmButton className="btn-secondary" disabled={refundBusy}
+                        confirmationTitle={`Remove refund of ${transactionAmount(refund)}?`}
+                        consequence="The original purchase will remain." confirmLabel="Remove refund"
+                        onConfirm={() => { saveRefund.reset(); removeRefund.mutate(refund.id); }}>
+                        Remove refund
+                      </ConfirmButton>
                     </li>)}</ul>
                     <p>Remove linked refunds before editing or deleting the original purchase.</p>
                   </>}
@@ -1934,17 +1928,8 @@ const Financial = () => {
                     >
                       Edit
                     </button>}
-                    {!transaction.has_refunds && <button
-                      onClick={() => {
-                        if (confirm('Are you sure you want to delete this transaction?')) {
-                          deleteTransactionMutation.mutate(transaction.id);
-                        }
-                      }}
-                      className="btn-secondary"
-                      style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}
-                    >
-                      {transaction.refund_of_id ? 'Remove refund' : 'Delete'}
-                    </button>}
+                    {!transaction.has_refunds && deleteRecord(transaction, 'transaction',
+                      transaction.description || transaction.category, deleteTransactionMutation, !!transaction.refund_of_id)}
                   </div>
                   </div>
                   )}</FinanceRecordCard>
@@ -2109,17 +2094,7 @@ const Financial = () => {
                       >
                         Edit
                       </button>
-                      <button
-                        onClick={() => {
-                          if (confirm('Are you sure you want to delete this budget?')) {
-                            deleteBudgetMutation.mutate(budget.id);
-                          }
-                        }}
-                        className="btn-secondary"
-                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}
-                      >
-                        Delete
-                      </button>
+                      {deleteRecord(budget, 'budget', budget.category, deleteBudgetMutation)}
                     </div>
                   </div>}</FinanceRecordCard>
                 );
@@ -2297,17 +2272,7 @@ const Financial = () => {
                       >
                         Edit
                       </button>
-                      <button
-                        onClick={() => {
-                          if (confirm('Are you sure you want to delete this savings goal?')) {
-                            deleteGoalMutation.mutate(goal.id);
-                          }
-                        }}
-                        className="btn-secondary"
-                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}
-                      >
-                        Delete
-                      </button>
+                      {deleteRecord(goal, 'savings goal', goal.name, deleteGoalMutation)}
                     </div>
                   </div>}</FinanceRecordCard>
                 );
@@ -2423,7 +2388,7 @@ const Financial = () => {
           </div>
 
           <InvestmentBrowser reportingDate={reportingDate} onAdd={handleCreateInvestment} onEdit={handleEditInvestment}
-            onDelete={id => { if (confirm('Are you sure you want to delete this holding?')) deleteInvestmentMutation.mutate(id); }} />
+            renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} />
         </>
       )}
 
@@ -2561,9 +2526,7 @@ const Financial = () => {
                       <button onClick={() => { close(); handleEditNetWorth(snapshot); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
                         Edit
                       </button>
-                      <button onClick={() => { if (confirm('Are you sure?')) deleteNetWorthMutation.mutate(snapshot.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>
-                        Delete
-                      </button>
+                      {deleteRecord(snapshot, 'net worth snapshot', display.date, deleteNetWorthMutation)}
                     </div>
                   </div>}</FinanceRecordCard>
                 );
@@ -2752,9 +2715,7 @@ const Financial = () => {
                       <button onClick={() => { close(); setSelectedPlan(plan); setIsEditing(true); setShowPlanForm(true); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
                         Edit
                       </button>
-                      <button onClick={() => { if (confirm('Are you sure?')) deletePlanMutation.mutate(plan.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>
-                        Delete
-                      </button>
+                      {deleteRecord(plan, 'financial plan', plan.title, deletePlanMutation)}
                     </div>
                   </div>}</FinanceRecordCard>
                 );

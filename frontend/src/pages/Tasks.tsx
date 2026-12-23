@@ -10,7 +10,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
-import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './DailyCheckIn.css';
 import './Tasks.css';
 
@@ -139,6 +139,7 @@ export default function Tasks() {
     || editor.title !== original?.title || editor.notes !== (original?.notes ?? '')
     || (editor.due_on || null) !== (original?.due_on || null)) ? 'Discard unsaved task edits?' : null;
   const clearEditor = () => { manage.reset(); setEditor(undefined); };
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(title.trim() || notes.trim() || dueOn || editorWarning ? 'Discard unsaved task changes?' : null, () => {
     setTitle(''); setNotes(''); setDueOn(''); clearEditor(); create.reset(); update.reset();
   });
@@ -206,7 +207,7 @@ export default function Tasks() {
           {moving ? 'Move task' : 'Save changes'}
         </button>
         <button type="button" className="btn-secondary" disabled={busy}
-          onClick={() => { if (confirmDraftDiscard(editorWarning)) clearEditor(); }}>Cancel</button>
+          onClick={() => confirmDraftDiscard(editorWarning, clearEditor)}>Cancel</button>
       </div>
     </form>;
   };
@@ -224,22 +225,25 @@ export default function Tasks() {
       {task.notes && <details open={taskId === task.id || undefined}><summary>Notes</summary><p>{task.notes}</p></details>}
       <div className="task-actions task-card-actions">
         <button type="button" className="btn-secondary" disabled={busy} aria-label={`Edit ${task.title}`} onClick={() => {
-          if ((editor?.id === task.id && editor.mode === 'edit') || !confirmDraftDiscard(editorWarning)) return;
-          manage.reset();
-          setEditor({ ...task, period, date: anchor, mode: 'edit' });
+          if (editor?.id === task.id && editor.mode === 'edit') return;
+          confirmDraftDiscard(editorWarning, () => {
+            manage.reset();
+            setEditor({ ...task, period, date: anchor, mode: 'edit' });
+          });
         }}>Edit</button>
         {!todo && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
-          if ((editor?.id === task.id && editor.mode === 'move') || !confirmDraftDiscard(editorWarning)) return;
-          manage.reset();
-          setEditor({ ...task, period, date: anchor, mode: 'move' });
+          if (editor?.id === task.id && editor.mode === 'move') return;
+          confirmDraftDiscard(editorWarning, () => {
+            manage.reset();
+            setEditor({ ...task, period, date: anchor, mode: 'move' });
+          });
         }}>Move</button>}
         {period === 'daily' && date < today && !task.completed_at &&
           <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title} to today`}
-            onClick={() => {
-              if (!confirmDraftDiscard(editorWarning)) return;
+            onClick={() => confirmDraftDiscard(editorWarning, () => {
               setEditor(undefined);
               manage.mutate({ kind: 'edit', draft: { ...task, period, date: today, mode: 'move' } });
-            }}>Move to today</button>}
+            })}>Move to today</button>}
         <ConfirmButton className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`}
           confirmationTitle={`Delete "${task.title}"?`}
           consequence={`This cannot be undone.${editorWarning ? ' Your unsaved task edits will also be discarded.' : ''}`}

@@ -5,7 +5,7 @@ import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import ConfirmButton from './ConfirmButton';
 import PaystubImport from './PaystubImport';
-import { useDraftNavigationWarning } from './DraftNavigationGuard';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
   type StatementReport, type StatementSource } from './StatementImportReport';
 
@@ -178,7 +178,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   useDraftNavigationWarning(!paystubMode && busy
     ? 'A statement request is still in progress. If you leave during an import, check Import history before trying again. Leave anyway?'
     : !paystubMode && hasDraft ? discardMessage : null);
-  const confirmDiscard = (message = discardMessage) => !hasDraft || window.confirm(message);
+  const confirmDraftDiscard = useConfirmDraftDiscard();
+  const confirmDiscard = (run: () => void, message = discardMessage) => confirmDraftDiscard(hasDraft ? message : null, run);
   const step = report ? 'report' : confirming ? 'confirmation' : result ? 'preview' : header ? 'mapping' : 'setup';
   useEffect(() => {
     (step === 'mapping' ? mappingHeadingRef : stepHeadingRef).current?.focus();
@@ -225,11 +226,12 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     resetResult();
   };
   const changeMode = (useCombined: boolean) => {
-    if (header && !confirmDiscard('Change the destination account and clear this statement mapping?')) return;
-    setCombined(useCombined);
-    setCombinedHeader(null);
-    setAccountId('');
-    reset();
+    confirmDraftDiscard(header && hasDraft ? 'Change the destination account and clear this statement mapping?' : null, () => {
+      setCombined(useCombined);
+      setCombinedHeader(null);
+      setAccountId('');
+      reset();
+    });
   };
   const selectFile = (index: number) => {
     setFileIndex(index);
@@ -329,13 +331,15 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       setRecoveryMessage(`Could not save this review: ${financeErrorMessage(failure)}`);
     } finally { setBusy(false); }
   };
-  const resumeReview = async () => {
+  const resumeReview = () => {
     if (!recovery || !recoveryFile || busy) return;
     if (!eligible.some(account => account.id === recovery.accountId)) {
       setRecoveryMessage('The saved destination account isn’t available. Start a new review.');
       return;
     }
-    if (!confirmDiscard()) return;
+    confirmDiscard(() => void restoreReview(recovery, recoveryFile));
+  };
+  const restoreReview = async (recovery: SavedReview, recoveryFile: File) => {
     setBusy(true);
     setRecoveryMessage('');
     try {
@@ -507,7 +511,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         disabled={busy} onChange={event => setRecoveryFile(event.target.files?.[0] ?? null)} /></label>
       <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={!recoveryFile || busy || loading}
-          onClick={() => void resumeReview()}>Resume review</button>
+          onClick={resumeReview}>Resume review</button>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => forgetReview(reviewId(recovery))}>Discard saved review</button>
       </div>
     </details>}
@@ -518,7 +522,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <label htmlFor="statement-queue">Statement to review ({fileIndex + 1} of {files.length})</label>
       <select id="statement-queue" value={fileIndex} disabled={busy} onChange={event => {
         const index = Number(event.target.value);
-        if (index !== fileIndex && confirmDiscard()) selectFile(index);
+        if (index !== fileIndex) confirmDiscard(() => selectFile(index));
       }}>
         {files.map((item, index) => <option key={index} value={index}>{item.name}</option>)}
       </select>
@@ -532,8 +536,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         {!combined && <div className="form-group">
           <label htmlFor="statement-account">Destination account</label>
           <select id="statement-account" required value={accountId} onChange={event => {
-            if (!confirmDiscard()) return;
-            setAccountId(event.target.value); reset();
+            const id = event.target.value;
+            confirmDiscard(() => { setAccountId(id); reset(); });
           }}>
             <option value="">{loading ? 'Loading accounts…' : 'Select an account'}</option>
             {eligible.map(account => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
@@ -550,10 +554,11 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
                 setError('Choose non-empty CSV or selectable-text PDF files up to 1 MiB each. No files were replaced or imported.');
                 return;
               }
-              if (!confirmDiscard()) return;
-              setError('');
-              setFiles(next);
-              selectFile(0);
+              confirmDiscard(() => {
+                setError('');
+                setFiles(next);
+                selectFile(0);
+              });
             }} />
           {file && <p>Selected file: {file.name}</p>}
           <small>CSV or selectable-text PDF · 1 MiB max</small>
@@ -561,8 +566,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         {combinedHeader && <>
           <label htmlFor="statement-match">Matched account to review</label>
           <select id="statement-match" required value={accountId} onChange={event => {
-            if ((result || header) && !confirmDiscard()) return;
-            selectMatch(event.target.value);
+            const id = event.target.value;
+            if (result || header) confirmDiscard(() => selectMatch(id));
+            else selectMatch(id);
           }}>
             <option value="">{combinedHeader.matches.length ? 'Select a matched account' : 'No unique account matches'}</option>
             {combinedHeader.matches.map(match => <option key={match.id} value={match.id}>
@@ -649,11 +655,10 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <a href={`${import.meta.env.BASE_URL}lifeos-sample-statement.csv`} download>Download sample CSV</a>
       {' — cancel before importing to keep fictional transactions out of your records.'}
     </details>
-    {!header && !combinedHeader && <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
-      if (!confirmDiscard()) return;
+    {!header && !combinedHeader && <button type="button" className="btn-secondary" disabled={busy} onClick={() => confirmDiscard(() => {
       setFiles([]);
       setPaystubMode(true);
-    }}>Import paystub</button>}
+    })}>Import paystub</button>}
     {!isPdf && templates.length > 0 && <details>
       <summary>Manage saved CSV templates</summary>
       <ul className="dashboard-card-list" role="list">{templates.map(template => <li key={template.id}>
@@ -685,7 +690,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <p role="status">{result.total} rows: {result.valid} valid, {result.rejected} rejected{result.previewOnly ? `, ${result.previewOnly} preview only` : ''}. {picked.size} selected{selectedWithWarnings > 0 ? ` (${selectedWithWarnings} with warnings)` : ''}.</p>
       {result.previewOnly ? <p>Preview-only activity cannot be selected or posted to your transactions.</p> : null}
       <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
-        if (confirmDiscard('Return to setup and clear row selections and category edits? The file and mapping will stay.')) resetResult();
+        confirmDiscard(resetResult, 'Return to setup and clear row selections and category edits? The file and mapping will stay.');
       }}>Back to import setup</button>
       {!isPdf && header?.header_signature && result.valid > 0 && <details>
         <summary>Save or update CSV template</summary>

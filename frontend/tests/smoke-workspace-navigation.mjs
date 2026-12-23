@@ -24,7 +24,10 @@ try {
     const task = { id: 'task', title: 'A task with a longer name to check wrapping', notes: '', completed_at: null };
     let overdue = true;
     let applications = [];
+    let applicationDeleteAttempts = 0;
     let transactionRows = [];
+    let linkedRefunds = [];
+    const refundDeletes = [];
     let habitRows = [];
     const habitWrites = [];
     const todos = [
@@ -34,6 +37,13 @@ try {
       { id: 'done', title: 'Completed deadline', notes: '', due_on: '2026-12-21', completed_at: '2026-12-20T12:00:00Z' },
     ];
     const budgetWrites = [];
+    const bulkWrites = [];
+    const sheetWrites = [];
+    const sheetReads = [];
+    let monthlySheetActive = false;
+    const sheetRows = [
+      { period_start: '2026-01-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '0.00', actual: '0.00' },
+    ];
     let spreadsheetBudget;
     const taskWrites = [];
     const taskDeletes = [];
@@ -44,7 +54,51 @@ try {
       const path = url.pathname.replace(/^\/api/, '');
       const options = Object.fromEntries(url.searchParams);
       if (request.method() === 'GET') reads.add(path);
+      if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
+      if (path === '/transactions/txn-2/refunds') {
+        return route.fulfill({ json: { purchase: transactionRows[1], refunds: linkedRefunds, remaining_refundable: '65.00' } });
+      }
+      if (path === '/transactions/refund' && request.method() === 'DELETE') {
+        refundDeletes.push(path);
+        linkedRefunds = [];
+        return route.fulfill({ status: 204 });
+      }
+      if (path === '/applications/app' && request.method() === 'DELETE') {
+        if (++applicationDeleteAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Application could not be deleted.' } });
+        applications = [];
+        return route.fulfill({ status: 204 });
+      }
+      if (spreadsheetBudget && path === '/budgets/planner/bulk') {
+        const { changes } = request.postDataJSON();
+        bulkWrites.push({ ...options, changes });
+        if (bulkWrites.length === 2) {
+          spreadsheetBudget[1].planned = '77.00';
+          return route.fulfill({ status: 409, json: { error: 'The budget changed after preview. Nothing was saved.' } });
+        }
+        for (const { entry_type, category, planned } of changes) {
+          const category_key = category.toLowerCase();
+          const current = spreadsheetBudget.find(row => row.entry_type === entry_type && row.category_key === category_key);
+          if (current) current.planned = planned;
+          else spreadsheetBudget.push({ entry_type, category, category_key, planned, period_start: options.date, actual: null });
+        }
+        return route.fulfill({ status: 204 });
+      }
       if (path === '/budgets/planner' || path === '/budgets/planner/targets') {
+        if (path === '/budgets/planner' && options.view === 'sheet') {
+          sheetReads.push(options);
+          return route.fulfill({ json: options.date === '2026-01-01' && options.currency === 'USD' ? sheetRows : [] });
+        }
+        if (monthlySheetActive && path === '/budgets/planner' && request.method() === 'PUT') {
+          const change = request.postDataJSON();
+          sheetWrites.push({ ...options, ...change });
+          if (change.planned === '999') return route.fulfill({ status: 422, json: { error: 'Test sheet save failed' } });
+          sheetRows[0].planned = change.planned;
+          return route.fulfill({ status: 204 });
+        }
+        if (spreadsheetBudget && path === '/budgets/planner/targets') {
+          assert.deepEqual(options, { period: 'monthly', date: '2026-11-30', currency: 'USD' });
+          return route.fulfill({ json: [{ period_start: '2026-11-01', entry_type: 'expense', category: 'Category 01', planned: '83.00' }] });
+        }
         if (spreadsheetBudget && path === '/budgets/planner') {
           if (request.method() === 'PUT') {
             const write = request.postDataJSON();
@@ -336,7 +390,76 @@ try {
     await page.keyboard.press('Escape');
     const seventh = page.getByRole('button', { name: 'Category 07 planned expense: $100.00' });
     await seventh.and(page.locator(':focus')).waitFor();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.getByText('Bulk plan tools', { exact: true }).click();
+    const preview = page.getByRole('region', { name: 'Budget changes preview' });
+    const saveTargets = page.getByRole('button', { name: 'Save previewed targets' });
+    await page.getByRole('button', { name: 'Copy Previous Period' }).click();
+    await preview.getByText('Replace target: $101.00 → $83.00').waitFor();
+    assert.deepEqual(bulkWrites, []);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await saveTargets.click();
+    await page.getByText('Saved 1 target.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Category 01 planned expense: $83.00' }).waitFor();
+    const paste = page.getByLabel('Paste spreadsheet rows');
+    const previewPaste = page.getByRole('button', { name: 'Preview paste' });
+    await paste.fill('Expense\tCategory 02\t1.255');
+    await previewPaste.click();
+    await page.getByRole('alert').getByText(/Row 1:/).waitFor();
+    assert.equal(bulkWrites.length, 1);
+    await paste.fill('Type\tCategory\tPlanned\r\nExpense\tCategory 01\t\r\nExpense\tCategory 02\t0\r\nIncome\tBonus\t20.50');
+    await previewPaste.click();
+    await preview.getByText('New target: Not planned → $20.50').waitFor();
+    await preview.getByText('Replace target: $102.00 → $0.00').waitFor();
+    assert.equal(await preview.getByText('Category 01', { exact: false }).count(), 0);
+    await saveTargets.click();
+    await page.getByRole('alert').getByText(/The budget changed after preview/).waitFor();
+    assert.equal(await saveTargets.count(), 0);
+    await previewPaste.click();
+    await preview.getByText('Replace target: $77.00 → $0.00').waitFor();
+    await saveTargets.click();
+    await page.getByText('Saved 2 targets.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Category 02 planned expense: $0.00' }).waitFor();
+    assert.equal(spreadsheetBudget[1].actual, '75.00');
+    assert.deepEqual(bulkWrites.map(({ date, period, currency, changes }) => [date, period, currency, changes.length]),
+      [['2026-12-01', 'monthly', 'USD', 1], ['2026-12-01', 'monthly', 'USD', 2], ['2026-12-01', 'monthly', 'USD', 2]]);
     spreadsheetBudget = undefined;
+    const openSheet = page.getByRole('button', { name: 'Monthly Sheet', exact: true });
+    assert.equal(await openSheet.isVisible(), false);
+    assert.deepEqual(sheetReads, []);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    monthlySheetActive = true;
+    await openSheet.click();
+    const sheetTable = page.getByRole('table', { name: '2026 monthly budget amounts in USD' });
+    await sheetTable.waitFor();
+    assert.deepEqual(await sheetTable.getByRole('columnheader').allTextContents(),
+      ['Category', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const sheetFood = sheetTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Food', exact: true }) });
+    await sheetFood.getByRole('cell').nth(0).getByText('Actual: $0.00', { exact: true }).waitFor();
+    await sheetFood.getByRole('cell').nth(1).getByText('No activity', { exact: true }).waitFor();
+    await sheetFood.getByRole('button', { name: 'Food expense, Feb 2026, planned: Not planned' }).waitFor();
+    await sheetFood.getByRole('button', { name: 'Food expense, Jan 2026, planned: $0.00' }).click();
+    const jan = sheetFood.getByRole('textbox', { name: 'Food expense, Jan 2026, planned amount' });
+    await jan.fill('999');
+    await jan.press('Enter');
+    await sheetFood.getByRole('alert').getByText('Test sheet save failed').waitFor();
+    assert.equal(await jan.inputValue(), '999');
+    await page.getByLabel('Sheet year').selectOption('2025');
+    await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await page.getByLabel('Sheet year').inputValue(), '2026');
+    await jan.fill('42.50');
+    await jan.press('Tab');
+    const feb = sheetFood.getByRole('textbox', { name: 'Food expense, Feb 2026, planned amount' });
+    await feb.and(page.locator(':focus')).waitFor();
+    await feb.fill('10');
+    await feb.press('Escape');
+    await sheetFood.getByRole('button', { name: 'Food expense, Feb 2026, planned: Not planned' }).and(page.locator(':focus')).waitFor();
+    assert.deepEqual(sheetWrites.map(({ period, currency, date, planned }) => [period, currency, date, planned]), [
+      ['monthly', 'USD', '2026-01-01', '999'], ['monthly', 'USD', '2026-01-01', '42.50'],
+    ]);
+    await page.getByRole('button', { name: 'Single-period planner' }).click();
+    monthlySheetActive = false;
     await page.setViewportSize({ width: 390, height: 844 });
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'The planner should not load unrelated reports or recurring limits');
     await open('finance?view=budgets&budget=limits');
@@ -439,6 +562,23 @@ try {
     assert.ok(await application.evaluate(element => element === document.activeElement));
     await page.goBack();
     await page.getByRole('link', { name: 'Open application' }).waitFor();
+    await page.getByRole('link', { name: 'Open application' }).click();
+    const deleteApplication = page.getByRole('button', { name: 'Delete application: Example engineer at Example company', exact: true });
+    const deletePrompt = page.getByRole('alertdialog', { name: 'Delete application "Example engineer at Example company"?' });
+    await deleteApplication.click();
+    await deletePrompt.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await deleteApplication.and(page.locator(':focus')).waitFor();
+    assert.equal(applicationDeleteAttempts, 0);
+    await deleteApplication.click();
+    await deletePrompt.getByRole('button', { name: 'Delete application', exact: true }).click();
+    await page.getByRole('alert').getByText('Application could not be deleted.', { exact: true }).waitFor();
+    await application.waitFor();
+    await deleteApplication.click();
+    await deletePrompt.getByRole('button', { name: 'Delete application', exact: true }).click();
+    await page.getByRole('status').getByText('Application deleted.', { exact: true }).waitFor();
+    await application.waitFor({ state: 'detached' });
+    assert.equal(applicationDeleteAttempts, 2);
 
     await page.setViewportSize({ width: 320, height: 844 });
     await open('finance?view=transactions');
@@ -455,6 +595,13 @@ try {
       { id: 'txn-1', transaction_date: '2026-11-30', category: 'Salary', description: 'Example transfer description '.repeat(3), amount: '200.00', type: 'income', currency: 'USD' },
       { id: 'txn-2', transaction_date: '2026-11-29', category: 'Groceries', description: 'Example grocery payment', amount: '75.00', type: 'expense', currency: 'USD' },
     ];
+    const pdfModule = /\/assets\/jspdf\.es[^/]*\.js$/;
+    await page.route(pdfModule, route => route.abort());
+    await open('finance?view=transactions');
+    await page.getByText('More actions', { exact: true }).click();
+    await page.getByRole('button', { name: 'Export PDF', exact: true }).click();
+    await page.getByRole('alert').getByText(/^Export failed:/).waitFor();
+    await page.unroute(pdfModule);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       for (const [view, selector] of [
@@ -477,6 +624,24 @@ try {
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    transactionRows[1].has_refunds = true;
+    linkedRefunds = [{ ...transactionRows[1], id: 'refund', amount: '10.00', refund_of_id: 'txn-2' }];
+    await open('finance?view=transactions');
+    await page.getByRole('button', { name: /Example grocery payment/ }).click();
+    const purchaseDetails = page.getByRole('dialog', { name: 'Example grocery payment' });
+    await purchaseDetails.getByRole('button', { name: 'View refunds', exact: true }).click();
+    const removeRefund = page.getByRole('button', { name: 'Remove refund', exact: true });
+    const refundConfirmation = page.getByRole('alertdialog', { name: /Remove refund of/ });
+    await removeRefund.click();
+    await refundConfirmation.getByText('The original purchase will remain.').waitFor();
+    await refundConfirmation.getByRole('button', { name: 'Cancel' }).click();
+    assert.deepEqual(refundDeletes, []);
+    await removeRefund.click();
+    await refundConfirmation.getByRole('button', { name: 'Remove refund', exact: true }).click();
+    await page.getByRole('status').getByText('Refund removed.', { exact: true }).waitFor();
+    await removeRefund.waitFor({ state: 'detached' });
+    await page.getByText(/Example grocery payment ·/).waitFor();
+    assert.deepEqual(refundDeletes, ['/transactions/refund']);
     await page.clock.setFixedTime(new Date('2026-12-21T00:00:00Z'));
     await open('tasks');
     await page.getByRole('link', { name: 'Send a form' }).click();

@@ -1,15 +1,18 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useQuery, useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import VerificationModal from '../components/VerificationModal';
+import PasswordResetModal from '../components/PasswordResetModal';
 import GroupedViews from '../components/GroupedViews';
 import ErrorMessage from '../components/ErrorMessage';
-import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import AuthDialog from '../components/AuthDialog';
 import FinanceDataExport from '../components/FinanceDataExport';
+import { authRequestError } from '../utils/authForm';
 import './Profile.css';
 
 interface ProfileData {
@@ -67,12 +70,11 @@ const profileViews = settings.flatMap<{ id: ProfileView }>(group => group.items)
 
 const Profile = () => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { logout } = useAuthStore();
-  const [showEmailChange, setShowEmailChange] = useState(false);
-  const [emailChangeStep, setEmailChangeStep] = useState<'request' | 'confirm'>('request');
+  const [emailChangeStep, setEmailChangeStep] = useState<'request' | 'confirm' | null>(null);
   const [newEmail, setNewEmail] = useState('');
-  const [showVerificationModal, setShowVerificationModal] = useState(false);
-  const [verificationType, setVerificationType] = useState<'password' | 'email'>('password');
+  const [resetEmail, setResetEmail] = useState('');
   const [activeTab, setActiveTab] = useUrlView(profileViews, 'account');
 
   const { data: profile, isLoading, error, refetch } = useQuery<ProfileData>({
@@ -121,51 +123,31 @@ const Profile = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['profile'] });
-      alert('Profile picture updated!');
     },
   });
 
   const passwordResetRequestMutation = useMutation({
     mutationFn: (email: string) => api.post('/auth/password-reset/request', { email }),
-    onSuccess: () => {
-      setVerificationType('password');
-      setShowVerificationModal(true);
-    },
-  });
-
-  const passwordResetConfirmMutation = useMutation({
-    mutationFn: (data: { email: string; code: string; newPassword: string }) =>
-      api.post('/auth/password-reset/confirm', data),
-    onSuccess: () => {
-      alert('Password reset successfully! You will be logged out for security.');
-      logout();
-      window.location.href = '/login';
-    },
+    onSuccess: (_response, email) => setResetEmail(email),
   });
 
   const emailChangeRequestMutation = useMutation({
     mutationFn: (newEmail: string) => api.post('/auth/email-change/request', { newEmail }),
-    onSuccess: () => {
-      setEmailChangeStep('confirm');
-      setVerificationType('email');
-      setShowVerificationModal(true);
-    },
+    onSuccess: () => setEmailChangeStep('confirm'),
   });
 
-  const emailChangeConfirmMutation = useMutation({
-    mutationFn: (code: string) => api.post('/auth/email-change/confirm', { code }),
-    onSuccess: () => {
-      alert('Email changed successfully! You will be logged out on all devices for security.');
-      logout();
-      window.location.href = '/login';
-    },
-  });
+  const finishSecurityChange = (accountChange: 'email' | 'password') => {
+    logout();
+    // Commit this redirect before the protected route can issue its own.
+    navigate('/login', { replace: true, flushSync: true, state: { accountChange } });
+  };
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       avatarMutation.mutate(file);
     }
+    e.currentTarget.value = '';
   };
 
   const handlePasswordReset = () => {
@@ -177,38 +159,6 @@ const Profile = () => {
   const handleEmailChangeRequest = (e: React.FormEvent) => {
     e.preventDefault();
     emailChangeRequestMutation.mutate(newEmail);
-  };
-
-  const handleVerificationSuccess = (_token?: string, code?: string) => {
-    if (!code) return;
-    
-    if (verificationType === 'password') {
-      const newPassword = prompt('Enter your new password (min 8 characters):');
-      if (newPassword && newPassword.length >= 8) {
-        passwordResetConfirmMutation.mutate({
-          email: profile?.email || '',
-          code,
-          newPassword,
-        });
-      }
-    } else if (verificationType === 'email') {
-      emailChangeConfirmMutation.mutate(code);
-    }
-    setShowVerificationModal(false);
-  };
-
-  const handlePasswordResetCode = async (code: string) => {
-    // Just validate the code format, actual reset happens in handleVerificationSuccess
-    if (code.length !== 6) {
-      throw new Error('Code must be 6 digits');
-    }
-  };
-
-  const handleEmailChangeCode = async (code: string) => {
-    // Just validate the code format, actual change happens in handleVerificationSuccess
-    if (code.length !== 6) {
-      throw new Error('Code must be 6 digits');
-    }
   };
 
   if (isLoading) return <div className="profile-loading">Loading profile...</div>;
@@ -239,7 +189,7 @@ const Profile = () => {
       </div>
 
       <GroupedViews<ProfileView> label="Profile settings" groups={settings} active={activeTab} onChange={setActiveTab}
-        disabled={updateMutation.isPending || avatarMutation.isPending} />
+        disabled={updateMutation.isPending || avatarMutation.isPending || passwordResetRequestMutation.isPending} />
 
       <div className="profile-content">
         {activeTab === 'privacy' && <FinanceDataExport />}
@@ -247,7 +197,7 @@ const Profile = () => {
           <AccountSection
             profile={profile}
             updateMutation={updateMutation}
-            onEmailChange={() => setShowEmailChange(true)}
+            onEmailChange={() => setEmailChangeStep('request')}
           />
         )}
 
@@ -261,6 +211,9 @@ const Profile = () => {
         {activeTab === 'password' && (
           <PasswordSection
             onPasswordReset={handlePasswordReset}
+            pending={passwordResetRequestMutation.isPending}
+            disabled={!profile?.email}
+            error={passwordResetRequestMutation.error}
           />
         )}
 
@@ -273,12 +226,11 @@ const Profile = () => {
         )}
       </div>
 
-      {showEmailChange && emailChangeStep === 'request' && (
+      {emailChangeStep === 'request' && (
         <EmailChangeModal
           onClose={() => {
-            setShowEmailChange(false);
+            setEmailChangeStep(null);
             setNewEmail('');
-            setEmailChangeStep('request');
             emailChangeRequestMutation.reset();
           }}
           onSubmit={handleEmailChangeRequest}
@@ -289,35 +241,14 @@ const Profile = () => {
         />
       )}
 
-      <VerificationModal
-        isOpen={showVerificationModal}
-        onClose={() => {
-          setShowVerificationModal(false);
-          if (verificationType === 'email') setEmailChangeStep('request');
-        }}
-        email={verificationType === 'password' ? profile?.email || '' : newEmail}
-        onResendCode={() => verificationType === 'password'
-          ? api.post('/auth/password-reset/request', { email: profile?.email })
-          : api.post('/auth/email-change/request', { newEmail })}
-        onSuccess={(token, code) => handleVerificationSuccess(token, code)}
-        onSubmitCode={
-          verificationType === 'password'
-            ? handlePasswordResetCode
-            : verificationType === 'email'
-            ? handleEmailChangeCode
-            : undefined
-        }
-        title={
-          verificationType === 'password'
-            ? 'Verify Password Reset'
-            : 'Verify Email Change'
-        }
-        message={
-          verificationType === 'password'
-            ? 'Enter the 6-digit code sent to your email. After verification, you will be asked to enter your new password.'
-            : 'Enter the 6-digit code sent to your new email address'
-        }
-      />
+      {resetEmail && <PasswordResetModal initialEmail={resetEmail} codeAlreadySent
+        onClose={() => setResetEmail('')} onSuccess={() => finishSecurityChange('password')} />}
+      <VerificationModal isOpen={emailChangeStep === 'confirm'}
+        onClose={() => setEmailChangeStep('request')} email={newEmail}
+        onResendCode={() => api.post('/auth/email-change/request', { newEmail })}
+        onSubmitCode={async code => { await api.post('/auth/email-change/confirm', { code }); }}
+        onSuccess={() => finishSecurityChange('email')}
+        title="Verify Email Change" message="Enter the 6-digit code sent to your new email address:" />
     </div>
   );
 };
@@ -342,6 +273,7 @@ const AccountSection = ({
   }, [profile, reset, isDirty]);
   const warning = isDirty ? 'Discard unsaved account changes?' : null;
   const discard = () => { reset(profileFormValues(profile)); updateMutation.reset(); };
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning, discard);
 
   return (
@@ -389,7 +321,7 @@ const AccountSection = ({
       </div>
 
       </fieldset>
-      <ProfileSave mutation={updateMutation} changes={isDirty ? changes : ''} discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
+      <ProfileSave mutation={updateMutation} changes={isDirty ? changes : ''} discard={() => confirmDraftDiscard(warning, discard)} />
     </form>
   );
 };
@@ -429,6 +361,7 @@ const ContactSection = ({
   const dirty = JSON.stringify(enteredPhones) !== JSON.stringify(savedPhones);
   const warning = dirty ? 'Discard unsaved contact changes?' : null;
   const discard = () => { setPhoneNumbers(null); updateMutation.reset(); };
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning, discard);
 
   const onSubmit = (e: React.FormEvent) => {
@@ -481,16 +414,19 @@ const ContactSection = ({
 
       </fieldset>
       <ProfileSave mutation={updateMutation} changes={dirty ? `Phone numbers (${enteredPhones.length})` : ''}
-        discard={() => { if (confirmDraftDiscard(warning)) discard(); }} />
+        discard={() => confirmDraftDiscard(warning, discard)} />
     </form>
   );
 };
 
 // Password Section Component
 const PasswordSection = ({
-  onPasswordReset,
+  onPasswordReset, pending, disabled, error,
 }: {
   onPasswordReset: () => void;
+  pending: boolean;
+  disabled: boolean;
+  error: Error | null;
 }) => {
   return (
     <div className="profile-form">
@@ -498,8 +434,9 @@ const PasswordSection = ({
         <h3>Password Reset</h3>
         <p>We’ll email you a verification code.</p>
       </div>
-      <button type="button" className="btn-primary" onClick={onPasswordReset}>
-        Reset Password
+      {error && <ErrorMessage message={authRequestError(error, 'Could not request a reset code.')} />}
+      <button type="button" className="btn-primary" disabled={pending || disabled} onClick={onPasswordReset}>
+        {pending ? 'Sending…' : 'Reset Password'}
       </button>
     </div>
   );
@@ -513,7 +450,7 @@ const AvatarSection = ({
 }: {
   profile: ProfileData | undefined;
   onAvatarUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  avatarMutation: any;
+  avatarMutation: Pick<UseMutationResult, 'isPending' | 'isSuccess' | 'error'>;
 }) => {
   return (
     <div className="profile-form">
@@ -543,6 +480,8 @@ const AvatarSection = ({
           </span>
         </label>
       </div>
+      {avatarMutation.error && <ErrorMessage message={authRequestError(avatarMutation.error, 'Could not upload your profile picture.')} />}
+      {avatarMutation.isSuccess && <p role="status">Profile picture updated.</p>}
     </div>
   );
 };
@@ -563,9 +502,10 @@ const EmailChangeModal = ({
   pending: boolean;
   failed: boolean;
 }) => {
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   return (
     <AuthDialog title="Change Email" onClose={() => {
-      if (!pending && confirmDraftDiscard(newEmail.trim() ? 'Discard the new email address?' : null)) onClose();
+      if (!pending) confirmDraftDiscard(newEmail.trim() ? 'Discard the new email address?' : null, onClose);
     }}>
           <form onSubmit={onSubmit}>
             <div className="form-group">

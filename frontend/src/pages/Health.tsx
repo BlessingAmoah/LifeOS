@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { confirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { useForm, useWatch } from 'react-hook-form';
 import { format, parseISO, subDays } from 'date-fns';
 import { isAxiosError } from 'axios';
@@ -8,6 +8,7 @@ import ConfirmButton from '../components/ConfirmButton';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
+import ExportButtons from '../components/ExportButtons';
 import EmptyState from '../components/EmptyState';
 import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
 import { useUrlView } from '../hooks/useUrlView';
@@ -63,6 +64,7 @@ function HealthGoalForm({ onSuccess, onCancel }: { onSuccess: () => void; onCanc
       defaultValues: { status: 'active', current_value: 0 },
     });
     const warning = isDirty ? 'Discard unsaved health goal changes?' : null;
+    const confirmDraftDiscard = useConfirmDraftDiscard();
     useDraftNavigationWarning(warning, onCancel);
 
     const createGoalMutation = useMutation({
@@ -117,7 +119,7 @@ function HealthGoalForm({ onSuccess, onCancel }: { onSuccess: () => void; onCanc
           <button type="submit" className="btn-primary" disabled={createGoalMutation.isPending}>
             Create Goal
           </button>
-          <button type="button" onClick={() => { if (confirmDraftDiscard(warning)) onCancel(); }} className="btn-secondary"
+          <button type="button" onClick={() => confirmDraftDiscard(warning, onCancel)} className="btn-secondary"
             disabled={createGoalMutation.isPending}>
             Cancel
           </button>
@@ -148,6 +150,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
     });
     const warning = isEditing && isDirty ? 'Discard unsaved health goal changes?' : null;
     const discard = () => { setIsEditing(false); reset(); };
+    const confirmDraftDiscard = useConfirmDraftDiscard();
     useDraftNavigationWarning(warning, discard);
 
     const updateMutation = useMutation({
@@ -219,7 +222,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
             <button type="submit" className="btn-primary" disabled={updateMutation.isPending}>
               Update
             </button>
-            <button type="button" onClick={() => { if (confirmDraftDiscard(warning)) discard(); }} className="btn-secondary"
+            <button type="button" onClick={() => confirmDraftDiscard(warning, discard)} className="btn-secondary"
               disabled={updateMutation.isPending}>
               Cancel
             </button>
@@ -315,6 +318,7 @@ const Health = () => {
   const logWarning = showForm && initialLog.current && (Object.keys(initialLog.current) as (keyof HealthLogForm)[]).some(key =>
     normalizedLogField(editedLog[key]) !== normalizedLogField(initialLog.current?.[key])) ? 'Discard unsaved health log changes?' : null;
   const discardLog = () => { reset(); setFormView(null); };
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(logWarning, discardLog);
 
   const createMutation = useMutation({
@@ -379,32 +383,13 @@ const Health = () => {
                 Add past log
               </button>
               {healthLogs && healthLogs.length > 0 && (
-                <>
-                  <button 
-                    onClick={() => exportHealthLogsToCSV(healthLogs)} 
-                    className="btn-secondary"
-                    title="Export to CSV"
-                  >
-                    📥 CSV
-                  </button>
-                  <button 
-                    onClick={() => exportToPDF(
-                      'Health Logs',
-                      healthLogs,
-                      [
-                        { key: 'logged_on', label: 'Date' },
-                        { key: 'sleep_hours', label: 'Sleep' },
-                        { key: 'energy_level', label: 'Energy' },
-                        { key: 'weight', label: 'Weight' },
-                      ],
-                      'health-logs-export'
-                    )} 
-                    className="btn-secondary"
-                    title="Export to PDF"
-                  >
-                    📄 PDF
-                  </button>
-                </>
+                <ExportButtons key={year} onCsv={() => exportHealthLogsToCSV(healthLogs)}
+                  onPdf={() => exportToPDF('Health Logs', healthLogs, [
+                    { key: 'logged_on', label: 'Date' },
+                    { key: 'sleep_hours', label: 'Sleep' },
+                    { key: 'energy_level', label: 'Energy' },
+                    { key: 'weight', label: 'Weight' },
+                  ], 'health-logs-export')} />
               )}
             </>
           )}
@@ -771,7 +756,7 @@ const Health = () => {
           <div className="daily-actions">
             <button type="submit" className="btn-primary" disabled={createMutation.isPending}>{createMutation.isPending ? 'Saving...' : 'Save log'}</button>
             <button type="button" className="btn-secondary" disabled={createMutation.isPending}
-              onClick={() => { if (confirmDraftDiscard(logWarning)) discardLog(); }}>Cancel</button>
+              onClick={() => confirmDraftDiscard(logWarning, discardLog)}>Cancel</button>
           </div>
         </form>
       )}

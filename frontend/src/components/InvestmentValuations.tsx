@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import { financeMoney as money } from '../utils/finance';
@@ -161,10 +161,10 @@ function holdingAccountLabel(holding: Investment) {
 }
 
 type HoldingActions = {
-  onEdit: (holding: Investment) => void; onDelete: (id: string) => void;
+  onEdit: (holding: Investment) => void; renderDelete: (holding: Investment) => ReactNode;
 };
 
-export function InvestmentBrowser({ reportingDate, onAdd, onEdit, onDelete }: HoldingActions & {
+export function InvestmentBrowser({ reportingDate, onAdd, onEdit, renderDelete }: HoldingActions & {
   reportingDate: string; onAdd: () => void;
 }) {
   const [type, setType] = useState<typeof holdingTypes[number]['value']>('all');
@@ -237,7 +237,7 @@ export function InvestmentBrowser({ reportingDate, onAdd, onEdit, onDelete }: Ho
       </nav>}
     </div>}
     {loading ? <LoadingSpinner message="Loading investments..." size="large" />
-      : data && data.total > 0 ? <InvestmentHoldings investments={data.holdings} sort={sort} onEdit={onEdit} onDelete={onDelete} />
+      : data && data.total > 0 ? <InvestmentHoldings investments={data.holdings} sort={sort} onEdit={onEdit} renderDelete={renderDelete} />
       : page.isSuccess && (type !== 'all' || account !== 'all'
         ? <p role="status">No holdings match these filters.</p>
         : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio."
@@ -245,7 +245,7 @@ export function InvestmentBrowser({ reportingDate, onAdd, onEdit, onDelete }: Ho
   </section>;
 }
 
-export function InvestmentHoldings({ investments, sort = 'account', onEdit, onDelete }: HoldingActions & {
+export function InvestmentHoldings({ investments, sort = 'account', onEdit, renderDelete }: HoldingActions & {
   investments: Investment[]; sort?: HoldingSort;
 }) {
   return <div className="investments-list">{investments.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
@@ -292,7 +292,7 @@ export function InvestmentHoldings({ investments, sort = 'account', onEdit, onDe
         </div>
         <div className="finance-actions">
           <button onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
-          <button onClick={() => onDelete(holding.id)} className="btn-secondary" aria-label={`Delete ${holding.name}`}>Delete</button>
+          {renderDelete(holding)}
         </div>
       </div>
     </article>}</FinanceRecordCard>)}</div>;

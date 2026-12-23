@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isAxiosError } from 'axios';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
@@ -9,6 +10,7 @@ import { useForm } from 'react-hook-form';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
+import ConfirmButton from '../components/ConfirmButton';
 import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
 import './Career.css';
@@ -32,6 +34,7 @@ const employmentGroups = [
   ] },
 ] as const;
 type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
+type MutationNotice = { error: boolean; message: string };
 const employmentViews = employmentGroups.flatMap<{ id: EmploymentView }>(group => group.items);
 
 interface CareerGoalForm {
@@ -266,6 +269,17 @@ const Career = () => {
   const resultId = params.get('record');
   const year = useHistoryYear()?.year ?? null;
   const [viewMode, setViewMode] = useUrlView(employmentViews, 'dashboard');
+  const [notices, setNotices] = useState<Partial<Record<EmploymentView, MutationNotice>>>({});
+  const setNotice = (view: EmploymentView, notice?: MutationNotice) => {
+    setNotices(previous => ({ ...previous, [view]: notice }));
+  };
+  const mutationFeedback = (fallback: string) => ({
+    onMutate: () => { setNotice(viewMode); return viewMode; },
+    onError: (error: unknown, _variables: unknown, origin: EmploymentView | undefined) => {
+      const message = isAxiosError<{ error?: unknown }>(error) ? error.response?.data?.error : null;
+      setNotice(origin ?? viewMode, { error: true, message: typeof message === 'string' && message.trim() ? message : fallback });
+    },
+  });
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [showRoleForm, setShowRoleForm] = useState(false);
@@ -494,7 +508,7 @@ const Career = () => {
       resetGoal();
       setShowGoalForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create career goal'),
+    ...mutationFeedback('Failed to create career goal'),
   });
 
   const updateGoalMutation = useMutation({
@@ -506,16 +520,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedGoal(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update career goal'),
+    ...mutationFeedback('Failed to update career goal'),
   });
 
   const deleteGoalMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/career-goals/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['career-goals'] });
-      alert('Career goal deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Career goal deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete career goal'),
+    ...mutationFeedback('Failed to delete career goal'),
   });
 
   const createSkillMutation = useMutation({
@@ -528,7 +542,7 @@ const Career = () => {
       resetSkill();
       setShowSkillForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create skill'),
+    ...mutationFeedback('Failed to create skill'),
   });
 
   const updateSkillMutation = useMutation({
@@ -547,16 +561,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedSkill(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update skill'),
+    ...mutationFeedback('Failed to update skill'),
   });
 
   const deleteSkillMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/skills/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['skills'] });
-      alert('Skill deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Skill deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete skill'),
+    ...mutationFeedback('Failed to delete skill'),
   });
 
   const createRoleMutation = useMutation({
@@ -598,12 +612,12 @@ const Career = () => {
       setQuickRoleTitle('');
       setQuickRoleCompany('');
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create role'),
+    ...mutationFeedback('Failed to create role'),
   });
 
   const quickCreateCurrentRole = () => {
     if (!quickRoleTitle.trim()) {
-      alert('Please enter a role title');
+      setNotice(viewMode, { error: true, message: 'Please enter a role title.' });
       return;
     }
     // Check if there's already a current role - if so, update it; otherwise create new
@@ -666,16 +680,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedRole(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update role'),
+    ...mutationFeedback('Failed to update role'),
   });
 
   const deleteRoleMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/roles/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['roles'] });
-      alert('Role deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Role deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete role'),
+    ...mutationFeedback('Failed to delete role'),
   });
 
   const createFeedbackMutation = useMutation({
@@ -689,7 +703,7 @@ const Career = () => {
       resetFeedback();
       setShowFeedbackForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create feedback note'),
+    ...mutationFeedback('Failed to create feedback note'),
   });
 
   const updateFeedbackMutation = useMutation({
@@ -710,16 +724,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedFeedback(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update feedback note'),
+    ...mutationFeedback('Failed to update feedback note'),
   });
 
   const deleteFeedbackMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/feedback-notes/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['feedback-notes'] });
-      alert('Feedback note deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Feedback note deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete feedback note'),
+    ...mutationFeedback('Failed to delete feedback note'),
   });
 
   const createResumeMutation = useMutation({
@@ -729,7 +743,7 @@ const Career = () => {
       resetResume();
       setShowResumeForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create resume version'),
+    ...mutationFeedback('Failed to create resume version'),
   });
 
   const updateResumeMutation = useMutation({
@@ -741,16 +755,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedResume(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update resume version'),
+    ...mutationFeedback('Failed to update resume version'),
   });
 
   const deleteResumeMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/resume-versions/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['resume-versions'] });
-      alert('Resume version deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Resume version deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete resume version'),
+    ...mutationFeedback('Failed to delete resume version'),
   });
 
   const createInterviewMutation = useMutation({
@@ -771,7 +785,7 @@ const Career = () => {
       resetInterview();
       setShowInterviewForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create interview prep'),
+    ...mutationFeedback('Failed to create interview prep'),
   });
 
   const updateInterviewMutation = useMutation({
@@ -796,16 +810,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedInterview(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update interview prep'),
+    ...mutationFeedback('Failed to update interview prep'),
   });
 
   const deleteInterviewMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/interview-prep/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['interview-prep'] });
-      alert('Interview prep deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Interview prep deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete interview prep'),
+    ...mutationFeedback('Failed to delete interview prep'),
   });
 
   const createMilestoneMutation = useMutation({
@@ -818,7 +832,7 @@ const Career = () => {
       resetMilestone();
       setShowMilestoneForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create milestone'),
+    ...mutationFeedback('Failed to create milestone'),
   });
 
   const updateMilestoneMutation = useMutation({
@@ -836,16 +850,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedMilestone(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update milestone'),
+    ...mutationFeedback('Failed to update milestone'),
   });
 
   const deleteMilestoneMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/career-milestones/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['career-milestones'] });
-      alert('Milestone deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Milestone deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete milestone'),
+    ...mutationFeedback('Failed to delete milestone'),
   });
 
   const createImpactMutation = useMutation({
@@ -859,7 +873,7 @@ const Career = () => {
       resetImpact();
       setShowImpactForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create impact note'),
+    ...mutationFeedback('Failed to create impact note'),
   });
 
   const updateImpactMutation = useMutation({
@@ -880,16 +894,16 @@ const Career = () => {
       setIsEditing(false);
       setSelectedImpact(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update impact note'),
+    ...mutationFeedback('Failed to update impact note'),
   });
 
   const deleteImpactMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/impact-notes/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['impact-notes'] });
-      alert('Impact note deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Impact note deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete impact note'),
+    ...mutationFeedback('Failed to delete impact note'),
   });
 
   const createApplicationMutation = useMutation({
@@ -899,7 +913,7 @@ const Career = () => {
       resetApplication();
       setShowApplicationForm(false);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to create application'),
+    ...mutationFeedback('Failed to create application'),
   });
 
   const updateApplicationMutation = useMutation({
@@ -911,16 +925,25 @@ const Career = () => {
       setIsEditing(false);
       setSelectedApplication(null);
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to update application'),
+    ...mutationFeedback('Failed to update application'),
   });
 
   const deleteApplicationMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/applications/${id}`),
-    onSuccess: () => {
+    onSuccess: (_response, _id, origin) => {
       queryClient.invalidateQueries({ queryKey: ['applications'] });
-      alert('Application deleted successfully!');
+      setNotice(origin ?? viewMode, { error: false, message: 'Application deleted.' });
     },
-    onError: (err: any) => alert(err?.response?.data?.error || 'Failed to delete application'),
+    ...mutationFeedback('Failed to delete application'),
+  });
+
+  const updateCareerProfile = useMutation({
+    mutationFn: (data: { current_theme: string; current_focus: string }) => api.put('/career-profile', data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['career-profile'] });
+      setShowProfileForm(false);
+    },
+    ...mutationFeedback('Failed to update career focus'),
   });
 
   // Handlers
@@ -1184,6 +1207,14 @@ const Career = () => {
   const applicationSearch = new URLSearchParams(params);
   applicationSearch.set('view', 'applications');
   if (oldestOpenApplication) applicationSearch.set('record', oldestOpenApplication.id);
+  const notice = notices[viewMode];
+  const deleteRecord = (record: { id: string }, kind: string, name: string,
+    mutation: { isPending: boolean; mutate: (id: string) => void }) => (
+    <ConfirmButton className="btn-secondary career-delete" disabled={mutation.isPending}
+      aria-label={`Delete ${kind}: ${name}`} confirmationTitle={`Delete ${kind} "${name}"?`}
+      consequence="This cannot be undone." confirmLabel={`Delete ${kind}`}
+      onConfirm={() => mutation.mutate(record.id)}>Delete</ConfirmButton>
+  );
 
   return (
     <div className="career">
@@ -1206,6 +1237,9 @@ const Career = () => {
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
         {viewMode === 'applications' && <button onClick={addApplication} className="btn-primary">+ Add Application</button>}
       </div>
+      {notice && (notice.error
+        ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
+        : <p role="status">{notice.message}</p>)}
 
       {/* Dashboard View */}
       {viewMode === 'dashboard' && (
@@ -1231,12 +1265,7 @@ const Career = () => {
             </div>
           </section>
           {showProfileForm && (
-            <form onSubmit={handleProfileSubmit((data) => {
-              api.put('/career-profile', data).then(() => {
-                queryClient.invalidateQueries({ queryKey: ['career-profile'] });
-                setShowProfileForm(false);
-              }).catch((err: any) => alert(err?.response?.data?.error || 'Failed to update profile'));
-            })} className="career-form">
+            <form onSubmit={handleProfileSubmit(data => updateCareerProfile.mutate(data))} className="career-form">
               <h3>Career Focus</h3>
               <div className="form-group">
                 <label>Current Theme</label>
@@ -1247,7 +1276,7 @@ const Career = () => {
                 <textarea rows={3} {...registerProfile('current_focus')} placeholder="Description of your current career focus/season" />
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary">Save</button>
+                <button type="submit" className="btn-primary" disabled={updateCareerProfile.isPending}>Save</button>
                 <button type="button" onClick={() => setShowProfileForm(false)} className="btn-secondary">Cancel</button>
               </div>
             </form>
@@ -1562,7 +1591,7 @@ const Career = () => {
                   {goal.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{goal.description}</p>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditGoal(goal)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteGoalMutation.mutate(goal.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(goal, 'career goal', goal.title, deleteGoalMutation)}
                   </div>
                 </div>
               ))}
@@ -1717,7 +1746,7 @@ const Career = () => {
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                       <button onClick={() => handleEditSkill(skill)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                      <button onClick={() => { if (confirm('Are you sure?')) deleteSkillMutation.mutate(skill.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                      {deleteRecord(skill, 'skill', skill.name, deleteSkillMutation)}
                     </div>
                   </div>
                 );
@@ -1826,7 +1855,7 @@ const Career = () => {
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditRole(role)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteRoleMutation.mutate(role.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(role, 'role', role.title, deleteRoleMutation)}
                   </div>
                 </div>
               ))}
@@ -1913,7 +1942,7 @@ const Career = () => {
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditFeedback(feedback)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteFeedbackMutation.mutate(feedback.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(feedback, 'feedback note', feedback.source, deleteFeedbackMutation)}
                   </div>
                 </div>
               ))}
@@ -1996,7 +2025,7 @@ const Career = () => {
                   {resume.notes && <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>{resume.notes}</p>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditResume(resume)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteResumeMutation.mutate(resume.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(resume, 'resume version', resume.version_name, deleteResumeMutation)}
                   </div>
                 </div>
               ))}
@@ -2120,7 +2149,7 @@ const Career = () => {
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditInterview(interview)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteInterviewMutation.mutate(interview.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(interview, 'interview prep', `${interview.role} at ${interview.company}`, deleteInterviewMutation)}
                   </div>
                 </div>
               ))}
@@ -2218,7 +2247,7 @@ const Career = () => {
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditMilestone(milestone)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteMilestoneMutation.mutate(milestone.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(milestone, 'milestone', milestone.title, deleteMilestoneMutation)}
                   </div>
                 </div>
               ))}
@@ -2315,7 +2344,7 @@ const Career = () => {
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditImpact(impact)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteImpactMutation.mutate(impact.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(impact, 'impact note', impact.title, deleteImpactMutation)}
                   </div>
                 </div>
               ))}
@@ -2416,7 +2445,7 @@ const Career = () => {
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
                     <button onClick={() => handleEditApplication(application)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    <button onClick={() => { if (confirm('Are you sure?')) deleteApplicationMutation.mutate(application.id); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', background: 'var(--negative-bg)', color: 'var(--negative)' }}>Delete</button>
+                    {deleteRecord(application, 'application', `${application.role} at ${application.company}`, deleteApplicationMutation)}
                   </div>
                 </div>
               ))}

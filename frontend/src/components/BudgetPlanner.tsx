@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { confirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { financeAverageCents, financeCents as cents, financeDecimalFromCents, financeErrorMessage, financeMoneyFromCents as money, financialCurrencies } from '../utils/finance';
@@ -8,6 +8,9 @@ import LoadingSpinner from './LoadingSpinner';
 import BudgetBalances from './BudgetBalances';
 import DetailPanel from './DetailPanel';
 import ConfirmButton from './ConfirmButton';
+import BudgetBulkTools from './BudgetBulkTools';
+import MonthlyBudgetSheet from './MonthlyBudgetSheet';
+import { budgetAmountPattern as amountPattern } from '../utils/budgetPlan';
 import { budgetCategories as categories } from '../data/budgetCategories';
 import './BudgetPlanner.css';
 
@@ -31,7 +34,6 @@ type BudgetLine = {
 };
 type PlanChange = Pick<BudgetLine, 'entry_type' | 'category' | 'planned'>;
 type PlanTarget = Pick<BudgetLine, 'period_start' | 'category_key'> & PlanChange;
-const amountPattern = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/;
 const isLongPeriod = (period: BudgetPeriod) => period === 'quarterly' || period === 'yearly';
 const usesManualActual = (line: BudgetLine) => line.manual_actual != null && !line.records?.length;
 
@@ -244,6 +246,8 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
   const [cards, setCards] = useState(false);
   const [editingLayout, setEditingLayout] = useState<PlanLayout>('wide');
   const [inputError, setInputError] = useState('');
+  const [bulkDirty, setBulkDirty] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const layouts = useRef<Record<PlanLayout, HTMLDivElement | null>>({ wide: null, compact: null });
   useEffect(() => {
     const media = window.matchMedia('(max-width: 768px)');
@@ -298,8 +302,10 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
   const dirty = editor === 'new' ? Boolean(category.trim() || newAmount) : !!editor && newAmount !== (editor.planned ?? '');
   const discard = () => { focusAfterSave.current = null; close(); save.reset(); };
   useDraftNavigationWarning(dirty ? budgetDiscardMessage : null, discard);
-  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
-  useEffect(() => { onBusy(save.isPending); return () => onBusy(false); }, [save.isPending, onBusy]);
+  const hasDraft = dirty || bulkDirty;
+  const busy = save.isPending || bulkBusy;
+  useEffect(() => { onDirty(hasDraft); return () => onDirty(false); }, [hasDraft, onDirty]);
+  useEffect(() => { onBusy(busy); return () => onBusy(false); }, [busy, onBusy]);
   const format = (amount: bigint) => money(currency, amount);
   const difference = (lines: BudgetLine[], amount: bigint, expense = false) => {
     if (!hasPlan(lines) || !hasActivity(lines)) return '—';
@@ -386,19 +392,19 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
         <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => leaveCell(key)}>Cancel</button>
         {error && <small id={errorId} role="alert">{error}</small>}
       </form> : <button type="button" className="btn-secondary budget-amount"
-        disabled={!!editor || save.isPending} aria-label={`${label}: ${value}`}
+        disabled={!!editor || busy} aria-label={`${label}: ${value}`}
         onClick={event => open(line.entry_type, line, event.currentTarget, layout)}>{value}</button>}
     </div>;
   };
   const visible = (lines: BudgetLine[]) => lines.filter(line => line.category.toLowerCase().includes(search.trim().toLowerCase()));
-  const rowActions = (line: BudgetLine) => line.planned !== null && <PlanRowActions line={line} disabled={!!editor || save.isPending}
+  const rowActions = (line: BudgetLine) => line.planned !== null && <PlanRowActions line={line} disabled={!!editor || busy}
     unit={{ weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' }[period]}
     onRemove={(button, close) => removePlan(line, button, close)} />;
 
   return <>
     <BudgetSummary data={data} selection={selection} />
     <div className="plan-actions" hidden={!!editor}>
-      {(['income', 'expense'] as const).map(type => <button key={type} type="button" className="btn-primary"
+      {(['income', 'expense'] as const).map(type => <button key={type} type="button" className="btn-primary" disabled={busy}
         onClick={event => open(type, 'new', event.currentTarget)}>+ Plan {type}</button>)}
     </div>
     {editor === 'new' && <form className="plan-card" onSubmit={submit}>
@@ -503,6 +509,8 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
           <td role="cell">{difference(data, actualNet - plannedNet)}</td></tr></tfoot>
       </table>
     </div>
+    <BudgetBulkTools selection={selection} current={data} editing={Boolean(editor) || save.isPending}
+      onDirty={setBulkDirty} onBusy={setBulkBusy} />
     <BudgetSpendingDetails data={data} selection={selection} />
   </>;
 }
@@ -632,6 +640,8 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
   const [year, setYear] = useState(initialDate.slice(0, 4));
   const [quarter, setQuarter] = useState(String(Math.ceil(Number(initialDate.slice(5, 7)) / 3)));
   const [currency, setCurrency] = useState<string>('USD');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetYear, setSheetYear] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const latestYear = Number(initialDate.slice(0, 4)) + 5;
@@ -641,30 +651,41 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
     : period === 'monthly' ? `${month}-01`
     : `${year}-${String(period === 'yearly' ? 1 : (Number(quarter) - 1) * 3 + 1).padStart(2, '0')}-01`;
   const selection = { date, currency, period };
+  const confirmDraftDiscard = useConfirmDraftDiscard();
   const changePlan = <T,>(current: T, next: T, apply: (value: T) => void) => {
-    if (!busy && current !== next && confirmDraftDiscard(dirty ? budgetDiscardMessage : null)) apply(next);
+    if (!busy && current !== next) confirmDraftDiscard(dirty ? budgetDiscardMessage : null, () => apply(next));
   };
   return <section className="budget-planner" aria-labelledby="budget-planner-title">
     <h3 id="budget-planner-title">Budget planner</h3>
     <div className="budget-scope-toolbar">
-    <div className="budget-planner-controls" role="group" aria-label="Budget period">
+    {!sheetOpen && <div className="budget-planner-controls" role="group" aria-label="Budget period">
       {(Object.keys(periods) as BudgetPeriod[]).map(option => <button key={option} type="button" className="btn-secondary"
         disabled={busy} aria-pressed={option === period} onClick={() => changePlan(period, option, setPeriod)}>{periods[option]}</button>)}
-    </div>
+    </div>}
+    <button type="button" className={`btn-secondary${sheetOpen ? '' : ' budget-sheet-launch'}`} disabled={busy}
+      onClick={() => changePlan(sheetOpen, !sheetOpen, next => {
+        if (next && sheetYear === undefined) setSheetYear(/^[1-9]\d{3}-/.test(date) ? date.slice(0, 4) : initialDate.slice(0, 4));
+        setSheetOpen(next);
+      })}>{sheetOpen ? 'Single-period planner' : 'Monthly Sheet'}</button>
     <div className="budget-planner-controls">
-      {period === 'weekly' && <label>Pick a day in the week <input type="date" value={week} disabled={busy}
+      {sheetOpen && sheetYear !== undefined && <label>Sheet year <select value={sheetYear} disabled={busy}
+        onChange={event => changePlan(sheetYear, event.target.value, setSheetYear)}>
+        {!yearOptions.some(option => String(option) === sheetYear) && <option value={sheetYear}>{sheetYear}</option>}
+        {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
+      </select></label>}
+      {!sheetOpen && period === 'weekly' && <label>Pick a day in the week <input type="date" value={week} disabled={busy}
         onChange={event => validWeek && /^\d{4}-\d{2}-\d{2}$/.test(event.target.value) && monday(event.target.value) === date
           ? setWeek(event.target.value) : changePlan(week, event.target.value, setWeek)} /></label>}
-      {period === 'monthly' && <label>Budget month <input type="month" value={month} disabled={busy}
+      {!sheetOpen && period === 'monthly' && <label>Budget month <input type="month" value={month} disabled={busy}
         onChange={event => changePlan(month, event.target.value, setMonth)} /></label>}
-      {(period === 'quarterly' || period === 'yearly') && <label>
+      {!sheetOpen && isLongPeriod(period) && <label>
         <span id="budget-year-label">Budget year</span>
         <select aria-labelledby="budget-year-label" value={year} disabled={busy}
           onChange={event => changePlan(year, event.target.value, setYear)}>
           {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
       </label>}
-      {period === 'quarterly' && <label>Quarter <select value={quarter} disabled={busy}
+      {!sheetOpen && period === 'quarterly' && <label>Quarter <select value={quarter} disabled={busy}
         onChange={event => changePlan(quarter, event.target.value, setQuarter)}>
         {['1', '2', '3', '4'].map(q => <option key={q} value={q}>Q{q}</option>)}
       </select></label>}
@@ -673,6 +694,9 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
       </select></label>
     </div>
     </div>
+    {sheetOpen && sheetYear !== undefined
+      ? <MonthlyBudgetSheet key={`${sheetYear}:${currency}`} year={sheetYear} currency={currency} onDirty={setDirty} onBusy={setBusy} />
+      : <>
     {period === 'weekly' && date && <p>Week of {date} · Separate from monthly plans</p>}
     {isLongPeriod(period) && <>
       <p>{periods[period]} targets are separate from weekly and monthly plans.</p>
@@ -689,5 +713,6 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
     {/^(?!0000)\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)
       ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} />
       : <p role="status">Choose a valid budget date to view your plan.</p>}
+    </>}
   </section>;
 }

@@ -37,6 +37,22 @@
 .budget-plan-compact { display: none; }
 .budget-rollup-details { display: none; }
 .budget-planner-scroll { overflow-x: auto; }
+.budget-sheet-scroll { margin-top: .5rem; scroll-padding-inline-start: 10rem; }
+.budget-sheet th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 9rem;
+  max-width: 10rem;
+  background: var(--surface);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.budget-sheet td { vertical-align: top; min-width: 8rem; }
+.budget-sheet-actual { display: block; margin-top: .35rem; }
+.budget-sheet-cell { display: grid; width: 8rem; gap: .25rem; }
+.budget-sheet-cell input { width: 100%; }
+.budget-sheet-cell [role="alert"] { color: var(--negative); text-align: start; white-space: normal; }
 .budget-planner table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .budget-planner th, .budget-planner td { padding: .5rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
 .budget-planner th:first-child { text-align: left; }
@@ -57,6 +73,7 @@
 .financial-review fieldset { min-width: 0; padding: .5rem; border: 1px solid var(--border); }
 .financial-review-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 768px) {
+  .budget-sheet-launch.btn-secondary { display: none; }
   .budget-workspace > .grouped-views { margin-bottom: .35rem; }
   .budget-category-toolbar { flex-wrap: nowrap; gap: .3rem; }
   .main-content .budget-category-toolbar button { padding-inline: .5rem; white-space: nowrap; }

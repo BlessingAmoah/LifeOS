@@ -63,6 +63,10 @@ try {
     assert.deepEqual(posts, []);
     await file.setInputFiles({ name: 'review.csv', mimeType: 'text/csv',
       buffer: Buffer.from(`${columns.join(',')}\nbad,Test,1,\n2026-12-01,Lunch,10,\n2026-12-01,Transfer,10,\n2026-12-02,Reversal,,10`) });
+    const draftDialog = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+    await file.setInputFiles({ name: 'replacement.csv', mimeType: 'text/csv', buffer: Buffer.from('new file') });
+    await draftDialog.getByRole('button', { name: 'Keep editing' }).click();
+    await page.getByText('Selected file: review.csv').waitFor();
     if (width < 768) await read.tap(); else await read.click();
     await button('Preview rows').click();
     await button('Rejected (1)').click();
@@ -97,12 +101,12 @@ try {
     await page.getByText(/Selected reversal credits will count as income/).waitFor();
     await page.getByText('Your selection includes possible duplicates.').waitFor();
     await page.getByText(/Recorded balances will not change/).waitFor();
-    page.once('dialog', dialog => dialog.dismiss());
     await button('Close statement import').click();
+    await draftDialog.getByRole('button', { name: 'Keep editing' }).click();
     assert.ok(await button('Import selected').isVisible());
     assert.deepEqual(posts, [previewPath, previewPath]);
-    page.once('dialog', dialog => dialog.accept());
     await button('Close statement import').click();
+    await draftDialog.getByRole('button', { name: 'Continue' }).click();
     await button('Import statement').waitFor();
     assert.ok(await button('Import statement').evaluate(el => el === document.activeElement));
     const nav = page.getByRole('navigation', { name: 'Finance views' });
