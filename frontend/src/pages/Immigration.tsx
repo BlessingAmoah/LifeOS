@@ -749,12 +749,12 @@ const Immigration = () => {
         active={viewMode} onChange={setViewMode} showAll
         compact={{ label: 'All Immigration views', shortcuts: ['deadlines', 'dashboard'] }} />
       <div className="daily-actions">
-          {viewMode === 'status' && !statusQuery.isError && !statusQuery.failureCount && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
-          {viewMode === 'documents' && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
+          {viewMode === 'status' && !!visibleStatuses?.length && !statusQuery.isError && !statusQuery.failureCount && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
+          {viewMode === 'documents' && !!documents?.length && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
           {viewMode === 'deadlines' && !deadlinesQuery.isError && !deadlinesQuery.failureCount && <button onClick={startDeadline} className="btn-primary">Add deadline</button>}
-          {viewMode === 'notes' && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
-          {viewMode === 'uploads' && !uploadsQuery.isError && !uploadsQuery.failureCount && <button onClick={() => { setShowUploadForm(true); setIsEditing(false); resetUpload(); }} className="btn-primary">+ Upload Document</button>}
-          {viewMode === 'milestones' && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
+          {viewMode === 'notes' && !!visibleNotes?.length && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
+          {viewMode === 'uploads' && !!visibleUploads?.length && !uploadsQuery.isError && !uploadsQuery.failureCount && <button onClick={() => { setShowUploadForm(true); setIsEditing(false); resetUpload(); }} className="btn-primary">+ Upload Document</button>}
+          {viewMode === 'milestones' && !!visibleMilestones?.length && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
       {notice && (notice.error
@@ -875,7 +875,7 @@ const Immigration = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
                   <label>Case Type *</label>
-                  <input type="text" {...registerStatus('case_type', { required: true })} placeholder="e.g., F-1, OPT, H-1B" />
+                  <input autoFocus={!visibleStatuses?.length} type="text" {...registerStatus('case_type', { required: true })} placeholder="e.g., F-1, OPT, H-1B" />
                 </div>
                 <div className="form-group">
                   <label>Current Status *</label>
@@ -932,8 +932,8 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : statusQuery.isSuccess && (
-            <EmptyState icon="🌍" title="No status timeline entries yet" message="Track your immigration status over time." actionLabel="Add Status" onAction={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} />
+          ) : statusQuery.isSuccess && !statusQuery.failureCount && !showStatusForm && (
+            <EmptyState compact title="No status timeline entries yet" message="Track your immigration status over time." actionLabel="Add Status" onAction={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} />
           )}
         </>
       )}
@@ -947,7 +947,7 @@ const Immigration = () => {
               <h3>{isEditing ? 'Edit Document' : 'Add Document to Checklist'}</h3>
               <div className="form-group">
                 <label>Document Name *</label>
-                <input type="text" {...registerDocument('document_name', { required: true })} placeholder="e.g., Passport, I-20, I-94" />
+                <input autoFocus={!documents?.length} type="text" {...registerDocument('document_name', { required: true })} placeholder="e.g., Passport, I-20, I-94" />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
@@ -1011,8 +1011,8 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : checklistQuery.isSuccess && (
-            <EmptyState icon="📋" title="No documents in checklist yet" message="Add documents you need for your immigration process." actionLabel="Add Document" onAction={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} />
+          ) : checklistQuery.isSuccess && !checklistQuery.failureCount && !showDocumentForm && (
+            <EmptyState compact title="No documents in checklist yet" message="List a document you need to prepare or submit." actionLabel="Add checklist item" onAction={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} />
           )}
         </>
       )}
@@ -1109,8 +1109,8 @@ const Immigration = () => {
                 </div>
               </div>
               <div className="form-group">
-                <label>Title</label>
-                <input type="text" {...registerNote('title')} />
+                <label htmlFor="immigration-note-title">Title</label>
+                <input id="immigration-note-title" autoFocus={!visibleNotes?.length} type="text" {...registerNote('title')} />
               </div>
               <div className="form-group">
                 <label>Content *</label>
@@ -1158,8 +1158,8 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : notesQuery.isSuccess && (
-            <EmptyState icon="📝" title="No case notes yet" message="Record lawyer advice, phone calls, USCIS updates, and personal observations." actionLabel="Add Note" onAction={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} />
+          ) : notesQuery.isSuccess && !notesQuery.failureCount && !showNoteForm && (
+            <EmptyState compact title="No case notes yet" message="Keep track of advice, calls, or case updates." actionLabel="Add Note" onAction={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} />
           )}
         </>
       )}
@@ -1173,7 +1173,7 @@ const Immigration = () => {
               <h3>Upload Document</h3>
               <div className="form-group">
                 <label>File *</label>
-                <input type="file" name="file" required />
+                <input autoFocus={!visibleUploads?.length} type="file" name="file" required />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
@@ -1237,8 +1237,8 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : uploadsQuery.isSuccess && (
-            <EmptyState icon="📎" title="No uploaded documents yet" message="Upload passports, I-20, I-94, receipts, and approval notices." actionLabel="Upload Document" onAction={() => { setShowUploadForm(true); resetUpload(); }} />
+          ) : uploadsQuery.isSuccess && !uploadsQuery.failureCount && !showUploadForm && (
+            <EmptyState compact title="No uploaded documents yet" message="Upload a document, receipt, or approval notice." actionLabel="Upload Document" onAction={() => { setShowUploadForm(true); resetUpload(); }} />
           )}
         </>
       )}
@@ -1252,7 +1252,7 @@ const Immigration = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
                   <label>Milestone Type *</label>
-                  <input type="text" {...registerMilestone('milestone_type', { required: true })} placeholder="e.g., Filed, Received, Biometrics Completed, Approved" />
+                  <input autoFocus={!visibleMilestones?.length} type="text" {...registerMilestone('milestone_type', { required: true })} placeholder="e.g., Filed, Received, Biometrics Completed, Approved" />
                 </div>
                 <div className="form-group">
                   <label>Milestone Date *</label>
@@ -1327,8 +1327,8 @@ const Immigration = () => {
                 </div>
               ))}
             </div>
-          ) : milestonesQuery.isSuccess && (
-            <EmptyState icon="🎯" title="No milestones yet" message="Track visa/application milestones (filed, received, approved, etc.)." actionLabel="Add Milestone" onAction={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} />
+          ) : milestonesQuery.isSuccess && !milestonesQuery.failureCount && !showMilestoneForm && (
+            <EmptyState compact title="No milestones yet" message="Record a filing, receipt, approval, or other case milestone." actionLabel="Add Milestone" onAction={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} />
           )}
         </>
       )}

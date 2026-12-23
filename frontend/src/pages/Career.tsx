@@ -1241,7 +1241,7 @@ const Career = () => {
       <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode}
         compact={{ label: 'All Employment views', shortcuts: ['applications'] }} />
 
-      {!history?.error && <div className="grouped-view-actions">
+      {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
         {viewMode === 'goals' && <button onClick={handleCreateGoal} className="btn-primary">+ New Goal</button>}
         {viewMode === 'skills' && <button onClick={handleCreateSkill} className="btn-primary">+ Add Skill</button>}
         {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
@@ -1541,8 +1541,8 @@ const Career = () => {
             <form onSubmit={handleGoalSubmit(onGoalSubmit)} className="career-form">
               <h3>{isEditing ? 'Edit Career Goal' : 'New Career Goal'}</h3>
               <div className="form-group">
-                <label>Title *</label>
-                <input type="text" {...registerGoal('title', { required: true })} />
+                <label htmlFor="career-goal-title">Title *</label>
+                <input id="career-goal-title" autoFocus={!goals?.length} type="text" {...registerGoal('title', { required: true })} />
               </div>
               <div className="form-group">
                 <label>Description</label>
@@ -1610,8 +1610,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : goals && !goalsError && (
-            <EmptyState icon="🎯" title="No career goals yet" message="Set your first career goal to start tracking your progress." actionLabel="Create Goal" onAction={handleCreateGoal} />
+          ) : goals && !goalsError && !showGoalForm && (
+            <EmptyState compact title="No career goals yet" message="Set a goal to track what you want to achieve next." actionLabel="Create Goal" onAction={handleCreateGoal} />
           )}
         </>
       )}
@@ -1624,7 +1624,7 @@ const Career = () => {
               <h3>{isEditing ? 'Edit Skill' : 'Add Skill'}</h3>
               <div className="form-group">
                 <label>Skill Name *</label>
-                <input type="text" {...registerSkill('name', { required: true })} />
+                <input autoFocus={!skills?.length} type="text" {...registerSkill('name', { required: true })} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
@@ -1764,8 +1764,8 @@ const Career = () => {
                 );
               })}
             </div>
-          ) : skills && !skillsError && (
-            <EmptyState icon="💡" title="No skills yet" message="Start building your skills roadmap." actionLabel="Add Skill" onAction={handleCreateSkill} />
+          ) : skills && !skillsError && !showSkillForm && (
+            <EmptyState compact title="No skills yet" message="Add a skill you want to develop or track." actionLabel="Add Skill" onAction={handleCreateSkill} />
           )}
         </>
       )}
@@ -1778,7 +1778,7 @@ const Career = () => {
               <h3>{isEditing ? 'Edit Role' : 'Add Role'}</h3>
               <div className="form-group">
                 <label>Title *</label>
-                <input type="text" {...registerRole('title', { required: true })} />
+                <input autoFocus={!roles?.length} type="text" {...registerRole('title', { required: true })} />
               </div>
               <div className="form-group">
                 <label>Role Type *</label>
@@ -1870,8 +1870,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : roles && !rolesError && (
-            <EmptyState icon="💼" title="No roles yet" message="Track your current, next, and dream roles." actionLabel="Add Role" onAction={handleCreateRole} />
+          ) : roles && !rolesError && !showRoleForm && (
+            <EmptyState compact title="No roles yet" message="Track your current, next, and dream roles." actionLabel="Add Role" onAction={handleCreateRole} />
           )}
         </>
       )}
@@ -1884,8 +1884,9 @@ const Career = () => {
               <h3>{isEditing ? 'Edit Feedback Note' : 'Add Feedback Note'}</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
-                  <label>Source *</label>
-                  <input type="text" {...registerFeedback('source', { required: true })} placeholder="e.g., Manager, Peer" />
+                  <label htmlFor="career-feedback-source">Source *</label>
+                  <input id="career-feedback-source" autoFocus={!feedbackNotes?.length} type="text"
+                    {...registerFeedback('source', { required: true })} placeholder="e.g., Manager, Peer" />
                 </div>
                 <div className="form-group">
                   <label>Feedback Type</label>
@@ -1955,8 +1956,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : feedbackNotes && !feedbackError && (
-            <EmptyState icon="💬" title="No feedback notes yet" message="Start tracking feedback to improve your career." actionLabel="Add Feedback" onAction={handleCreateFeedback} />
+          ) : feedbackNotes && !feedbackError && !showFeedbackForm && (
+            <EmptyState compact title="No feedback notes yet" message="Record feedback and any actions you want to follow up on." actionLabel="Add Feedback" onAction={handleCreateFeedback} />
           )}
         </>
       )}
@@ -1969,7 +1970,7 @@ const Career = () => {
               <h3>{isEditing ? 'Edit Resume Version' : 'New Resume Version'}</h3>
               <div className="form-group">
                 <label>Version Name *</label>
-                <input type="text" {...registerResume('version_name', { required: true })} placeholder="e.g., Software Engineer v2" />
+                <input autoFocus={!resumeVersions?.length} type="text" {...registerResume('version_name', { required: true })} placeholder="e.g., Software Engineer v2" />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
@@ -2036,8 +2037,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : resumeVersions && !resumesError && (
-            <EmptyState icon="📄" title="No resume versions yet" message="Track different versions of your resume." actionLabel="Create Resume" onAction={handleCreateResume} />
+          ) : resumeVersions && !resumesError && !showResumeForm && (
+            <EmptyState compact title="No resume versions yet" message="Track the resume versions you use for applications." actionLabel="Create Resume" onAction={handleCreateResume} />
           )}
         </>
       )}
@@ -2051,7 +2052,7 @@ const Career = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
                   <label>Company *</label>
-                  <input type="text" {...registerInterview('company', { required: true })} />
+                  <input autoFocus={!interviews?.length} type="text" {...registerInterview('company', { required: true })} />
                 </div>
                 <div className="form-group">
                   <label>Role *</label>
@@ -2158,8 +2159,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : interviews && !interviewsError && (
-            <EmptyState icon="🎤" title="No interview prep yet" message="Prepare for your next interview." actionLabel="Create Interview Prep" onAction={handleCreateInterview} />
+          ) : interviews && !interviewsError && !showInterviewForm && (
+            <EmptyState compact title="No interview prep yet" message="Prepare for your next interview." actionLabel="Create Interview Prep" onAction={handleCreateInterview} />
           )}
         </>
       )}
@@ -2172,7 +2173,7 @@ const Career = () => {
               <h3>{isEditing ? 'Edit Milestone' : 'Add Milestone'}</h3>
               <div className="form-group">
                 <label>Title *</label>
-                <input type="text" {...registerMilestone('title', { required: true })} />
+                <input autoFocus={!milestones?.length} type="text" {...registerMilestone('title', { required: true })} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
@@ -2254,8 +2255,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : milestones && !milestonesError && (
-            <EmptyState icon="🏆" title="No milestones yet" message="Track your career achievements and growth." actionLabel="Add Milestone" onAction={handleCreateMilestone} />
+          ) : milestones && !milestonesError && !showMilestoneForm && (
+            <EmptyState compact title="No milestones yet" message="Track your career achievements and growth." actionLabel="Add Milestone" onAction={handleCreateMilestone} />
           )}
         </>
       )}
@@ -2268,7 +2269,7 @@ const Career = () => {
               <h3>{isEditing ? 'Edit Impact Note' : 'Add Impact Note'}</h3>
               <div className="form-group">
                 <label>Title *</label>
-                <input type="text" {...registerImpact('title', { required: true })} placeholder="e.g., Refactored auth flow" />
+                <input autoFocus={!impactNotes?.length} type="text" {...registerImpact('title', { required: true })} placeholder="e.g., Refactored auth flow" />
               </div>
               <div className="form-group">
                 <label>Description *</label>
@@ -2349,8 +2350,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : impactNotes && !impactError && (
-            <EmptyState icon="💪" title="No impact notes yet" message="Document your achievements and projects for resume and interviews." actionLabel="Add Impact" onAction={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} />
+          ) : impactNotes && !impactError && !showImpactForm && (
+            <EmptyState compact title="No impact notes yet" message="Capture a project or achievement to use in your resume or interviews." actionLabel="Add Impact" onAction={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} />
           )}
         </>
       )}
@@ -2364,7 +2365,7 @@ const Career = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
                 <div className="form-group">
                   <label>Company *</label>
-                  <input type="text" {...registerApplication('company', { required: true })} />
+                  <input autoFocus={!applications?.length} type="text" {...registerApplication('company', { required: true })} />
                 </div>
                 <div className="form-group">
                   <label>Role *</label>
@@ -2448,8 +2449,8 @@ const Career = () => {
                 </div>
               ))}
             </div>
-          ) : applications && !applicationsError && (
-            <EmptyState icon="📋" title="No applications yet" message="Track your job applications and their progress." actionLabel="Add Application" onAction={() => { setShowApplicationForm(true); setIsEditing(false); setSelectedApplication(null); resetApplication(); }} />
+          ) : applications && !applicationsError && !showApplicationForm && (
+            <EmptyState compact title="No applications yet" message="Track your job applications and their progress." actionLabel="Add Application" onAction={addApplication} />
           )}
         </>
       )}

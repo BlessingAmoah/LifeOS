@@ -2648,9 +2648,9 @@ const Financial = () => {
         <>
           <div className="grouped-view-actions">
             <h2>Financial Planning</h2>
-            <button type="button" onClick={() => { setShowPlanForm(true); setIsEditing(false); setSelectedPlan(null); }} className="btn-primary">
+            {!plansError && !!financialPlans?.length && !showPlanForm && <button type="button" onClick={() => { setShowPlanForm(true); setIsEditing(false); setSelectedPlan(null); }} className="btn-primary">
               + New Plan
-            </button>
+            </button>}
           </div>
 
           {showPlanForm && (
@@ -2678,10 +2678,10 @@ const Financial = () => {
                   createPlanMutation.mutate(data);
                 }
               }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="financial-plan-fields">
                   <div>
-                    <label>Plan Type *</label>
-                    <select name="plan_type" required defaultValue={selectedPlan?.plan_type || ''}>
+                    <label htmlFor="financial-plan-type">Plan Type *</label>
+                    <select id="financial-plan-type" autoFocus={!financialPlans?.length} name="plan_type" required defaultValue={selectedPlan?.plan_type || ''}>
                       <option value="">Select type</option>
                       <option value="retirement">Retirement</option>
                       <option value="education">Education</option>
@@ -2820,11 +2820,11 @@ const Financial = () => {
                 );
               })}
             </div>
-          ) : (
+          ) : financialPlans && !showPlanForm && (
             <EmptyState
-              icon="📊"
+              compact
               title="No financial plans yet"
-              message="Create a financial plan for retirement, education, major purchases, or other long-term goals."
+              message="Set a target for savings, a major purchase, or paying down debt."
               actionLabel="Create Plan"
               onAction={() => { setShowPlanForm(true); setIsEditing(false); setSelectedPlan(null); }}
             />

@@ -8,6 +8,7 @@ interface EmptyStateProps {
   actionLabel?: string;
   onAction?: () => void;
   actionRef?: Ref<HTMLButtonElement>;
+  compact?: boolean;
 }
 
 const EmptyState = ({ 
@@ -16,11 +17,12 @@ const EmptyState = ({
   message, 
   actionLabel, 
   onAction,
-  actionRef
+  actionRef,
+  compact = false,
 }: EmptyStateProps) => {
   return (
-    <div className="empty-state">
-      <div className="empty-icon">{icon}</div>
+    <div className={compact ? 'empty-state empty-state-compact' : 'empty-state'}>
+      {!compact && <div className="empty-icon">{icon}</div>}
       <h3 className="empty-title">{title}</h3>
       <p className="empty-message">{message}</p>
       {actionLabel && onAction && (

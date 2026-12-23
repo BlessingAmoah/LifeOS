@@ -7,9 +7,6 @@
   for longer examples, lists and breakdowns. Support hover, focus, tap,
   keyboard and Escape. Keep values, next actions, deadlines, errors,
   consent and financial warnings visible without opening help.
-- [ ] **Employment, Immigration and Financial Planning:** Remove duplicate
-  creation buttons and oversized illustrations from empty views. Use
-  one clear action and a short hint. Check Feedback, Goals, Notes and Plans.
 - [ ] **Immigration Overview:** Bring active status, pending cases and
   checklist counts closer to Next up. Link to details without pushing
   critical or overdue reminders out of view.

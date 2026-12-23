@@ -259,6 +259,38 @@ try {
       return summary;
     };
 
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const { path, title, action, openForm, field } of [
+        { path: 'employment?view=feedback', title: 'No feedback notes yet', action: /^\+? ?Add Feedback$/,
+          openForm: 'Add Feedback Note', field: 'Source *' },
+        { path: 'employment?view=goals', title: 'No career goals yet', action: /^(?:\+ New|Create) Goal$/,
+          openForm: 'New Career Goal', field: 'Title *' },
+        { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add Note$/,
+          openForm: 'Add Case Note', field: 'Title' },
+        { path: 'finance?view=planning', title: 'No financial plans yet', action: /^(?:\+ New|Create) Plan$/,
+          openForm: 'Create Financial Plan', field: 'Plan Type *' },
+      ]) {
+        await open(path);
+        const emptyHeading = page.getByRole('heading', { name: title, exact: true });
+        await emptyHeading.waitFor();
+        const create = page.getByRole('button', { name: action });
+        assert.equal(await create.count(), 1, `${path} should offer a single creation action`);
+        const box = await inFirstScreen(create);
+        const empty = page.locator('.empty-state').filter({ has: emptyHeading });
+        assert.equal(await empty.locator('.empty-icon').count(), 0);
+        assert.ok((await empty.boundingBox()).height < 200 && box.height >= 44, `${path} at ${width}px`);
+        await create.press('Enter');
+        await page.getByRole('heading', { name: openForm, exact: true }).waitFor();
+        await page.getByLabel(field, { exact: true }).and(page.locator(':focus')).waitFor();
+        assert.equal(await emptyHeading.count(), 0);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} must not overflow at ${width}px`);
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await create.waitFor();
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+
     await open('finance?view=transactions');
     await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
     await inFirstScreen(page.getByRole('heading', { name: 'No transactions yet' }));
@@ -914,7 +946,7 @@ try {
     assert.equal(await historyYear.count(), 0);
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
-    await page.getByRole('button', { name: /New Goal/ }).waitFor();
+    await page.getByRole('button', { name: 'Create Goal', exact: true }).waitFor();
     assert.equal(await historyYear.count(), 0);
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Overview', exact: true }).click();

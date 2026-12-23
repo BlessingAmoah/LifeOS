@@ -254,13 +254,15 @@ try {
     const emptyFeedback = feedbackPage.getByRole('heading', { name: 'No feedback notes yet' });
     await feedbackPage.getByRole('alert').getByText('Could not load feedback notes.').waitFor();
     assert.equal(await emptyFeedback.count(), 0);
-    assert.equal(await feedbackPage.getByRole('button', { name: '+ Add Feedback', exact: true }).count(), 0);
+    const addFeedback = feedbackPage.getByRole('button', { name: /^\+? ?Add Feedback$/ });
+    assert.equal(await addFeedback.count(), 0);
     feedbackUnavailable = false;
     await feedbackRetry.click();
     await feedbackRecord.waitFor();
     await feedbackPage.getByLabel('Year', { exact: true }).selectOption('2025');
     await emptyFeedback.waitFor();
     assert.equal(await feedbackRecord.count(), 0);
+    assert.equal(await addFeedback.count(), 1);
     feedbackUnavailable = true;
     await feedbackPage.getByLabel('Year', { exact: true }).selectOption('2026');
     const staleFeedback = feedbackPage.getByText('Could not refresh feedback notes. Showing previously loaded records.');
@@ -284,13 +286,14 @@ try {
     const nextAppointment = page.getByRole('region', { name: 'Next commitment' }).getByRole('link', { name: 'Synthetic appointment' });
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
     const showRecentEntries = () => page.getByText(/^Show recent entries \(/).click();
+    const recentGraceEntry = page.getByText('Newer entry 3', { exact: true });
     await showRecentEntries();
-    await page.getByText('Newer entry 3').waitFor();
+    await recentGraceEntry.waitFor();
     assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
     await page.goto(`${origin}/dashboard?year=2025&previous=1`);
     await showRecentEntries();
     await page.getByText('Older entry in selected year').waitFor();
-    assert.equal(await page.getByText('Newer entry 3').count(), 0);
+    assert.equal(await recentGraceEntry.count(), 0);
     assert.ok(calls.some(([path, query]) => path === '/stewardship/evidence-of-grace' && query.year === '2024' && query.limit === '3'));
     let graceUnavailable = true;
     await page.route(/\/api\/stewardship\/evidence-of-grace(?:\?[^#]*)?$/, route =>
@@ -307,7 +310,7 @@ try {
     assert.equal(await page.getByText('No grace entries yet', { exact: true }).count(), 0);
     graceUnavailable = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
-    await page.getByText('Newer entry 3').waitFor();
+    await recentGraceEntry.waitFor();
     const graceFilters = page.getByRole('button', { name: /^Filters/ });
     const filterDialog = page.getByRole('dialog', { name: 'Filter grace entries' });
     const applyGraceFilters = async (value, search = '') => {
@@ -320,7 +323,7 @@ try {
     await applyGraceFilters('identity', 'Newer entry 3');
     await page.getByText('Search: Newer entry 3', { exact: true }).waitFor();
     assert.equal(await graceYear.inputValue(), '2026');
-    await page.getByText('Newer entry 3').waitFor();
+    await recentGraceEntry.waitFor();
     await page.getByRole('button', { name: 'Clear search' }).click();
     await graceFilters.click();
     assert.equal(await filterDialog.getByLabel('Filter by pillar').inputValue(), 'identity');
@@ -329,7 +332,7 @@ try {
     graceUnavailable = true;
     await applyGraceFilters('');
     await page.getByRole('alert').getByText('Showing previously loaded entries.', { exact: false }).waitFor();
-    assert.ok(await page.getByText('Newer entry 3').isVisible());
+    await recentGraceEntry.waitFor();
     graceUnavailable = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.getByText('Showing previously loaded entries.', { exact: false }).waitFor({ state: 'hidden' });
