@@ -4,7 +4,7 @@ import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { addDays, format, parseISO } from 'date-fns';
+import { addDays, endOfWeek, format, parseISO, startOfWeek } from 'date-fns';
 import api from '../services/api';
 import { PREDEFINED_HABITS, HABIT_CATEGORIES, HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -49,9 +49,13 @@ const apiError = (error: unknown, fallback: string) => {
 const habitGroup = (habit: HabitSchedule) => habit.recurring === false ? oneTimeGroup
   : frequencyGroups.find(group => group.id === habit.frequency) ?? frequencyGroups[0];
 const shortDate = (date: string) => format(parseISO(date), 'MMM d');
+const weekOptions = { weekStartsOn: 1 } as const;
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const weekdayIndex = (day: Date) => (day.getDay() + 6) % 7;
 
 const habitViews = [
-  { id: 'today', label: 'Today' }, { id: 'list', label: 'All habits' }, { id: 'calendar', label: 'Calendar' },
+  { id: 'today', label: 'Today' }, { id: 'weekly', label: 'Weekly' },
+  { id: 'list', label: 'All habits' }, { id: 'calendar', label: 'Calendar' },
 ] as const;
 
 const Habits = () => {
@@ -73,6 +77,8 @@ const Habits = () => {
   const { register, handleSubmit, reset, setValue, watch } = useForm<HabitForm>({ defaultValues: emptyHabit });
   const recurring = watch('recurring');
   const frequency = watch('frequency');
+  const scheduledOn = watch('scheduled_on');
+  const weeklySchedule = recurring && frequency === 'weekly';
 
   const closeForm = () => {
     setShowForm(false);
@@ -120,6 +126,14 @@ const Habits = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['habits'] }),
   });
   const today = useLocalCalendarDate();
+  const localToday = parseISO(today);
+  const weekStart = startOfWeek(localToday, weekOptions);
+  const weekEnd = endOfWeek(localToday, weekOptions);
+  const upcomingWeekly = (habits ?? []).flatMap(habit => {
+    if (habit.recurring === false || habit.frequency !== 'weekly') return [];
+    const occurrence = habitOccurrence(habit, weekEnd);
+    return occurrence && occurrence.dueOn > today ? [{ habit, dueOn: occurrence.dueOn }] : [];
+  }).sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.habit.name.localeCompare(b.habit.name));
   const periodStatus = (habit: Habit) => {
     const state = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
     return state && { group: habitGroup(habit), ...state };
@@ -144,7 +158,7 @@ const Habits = () => {
   };
   const calendarSearch = (id: string) => {
     const next = new URLSearchParams(params);
-    if (viewMode === 'today') {
+    if (viewMode === 'today' || viewMode === 'weekly') {
       next.delete('year');
       next.delete('previous');
     }
@@ -152,14 +166,14 @@ const Habits = () => {
     next.set('record', id);
     return next.toString();
   };
-  const renderTodayCard = ({ habit, ...state }: typeof scheduledToday[number]) => (
-    <li key={habit.id} className={`daily-row${state.done ? ' is-done' : state.skipped ? ' is-skipped' : ''}`}>
+  const renderCheckInCard = (habit: Habit, status: string, state?: NonNullable<ReturnType<typeof periodStatus>>) => (
+    <li key={habit.id} className={`daily-row${state?.done ? ' is-done' : state?.skipped ? ' is-skipped' : ''}`}>
       <div>
         <strong><Link to={{ search: calendarSearch(habit.id) }}>{habit.name}</Link></strong>
-        <small>{state.done && <span aria-hidden="true">✓ </span>}{statusText(state)}</small>
+        <small>{state?.done && <span aria-hidden="true">✓ </span>}{status}</small>
       </div>
       <div className="habit-check-in-actions">
-        {!state.done && <button type="button" className="btn-primary"
+        {state && !state.done && <button type="button" className="btn-primary"
           aria-label={`Mark ${habit.name} done`} disabled={logMutation.isPending}
           onClick={() => logMutation.mutate({ habitId: habit.id, status: 'completed', completedOn: today })}>
           {logMutation.isPending && logMutation.variables.habitId === habit.id ? 'Saving...' : 'Mark done'}
@@ -174,7 +188,7 @@ const Habits = () => {
     <div className="habits">
       <div className="page-header history-heading">
         <h1>Habits</h1>
-        {viewMode !== 'today' && <HistoryYearPicker />}
+        {(viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
       </div>
       <nav className="daily-views" aria-label="Habit views">
         {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
@@ -187,8 +201,10 @@ const Habits = () => {
                 {habitGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
                   onClick={() => { close(); openForm(null, addHabitTrigger.current, group.id); }}>{group.label}</button>)}
               </div>}
-            </DetailPanel> : <button type="button" onClick={() => showForm ? closeForm() : openForm(null)} className="btn-primary">
-              {showForm ? 'Cancel' : 'New Habit'}
+            </DetailPanel> : <button type="button" ref={addHabitTrigger}
+              onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, viewMode === 'weekly' ? 'weekly' : 'daily')}
+              className="btn-primary">
+              {showForm ? 'Cancel' : viewMode === 'weekly' ? 'Add weekly habit' : 'New Habit'}
             </button>}
             {viewMode === 'list' && <DetailPanel title="Filter habits" trigger={filterIdentity ? 'Filter · Active' : 'Filter'}
               triggerClassName="btn-secondary habit-filter-toggle">
@@ -259,11 +275,24 @@ const Habits = () => {
               <option value="yearly">Yearly</option>
             </select>
           </div>}
+          {weeklySchedule && <div className="form-group">
+            <label htmlFor="habit-weekday">Repeat on</label>
+            <select id="habit-weekday" value={scheduledOn ? weekdayIndex(parseISO(scheduledOn)) : 0}
+              onChange={event => {
+                const start = scheduledOn && scheduledOn > today ? parseISO(scheduledOn) : localToday;
+                const offset = (Number(event.target.value) - weekdayIndex(start) + 7) % 7;
+                setValue('scheduled_on', format(addDays(start, offset), 'yyyy-MM-dd'), { shouldDirty: true });
+              }}>
+              {weekdays.map((day, index) => <option key={day} value={index}>{day}</option>)}
+            </select>
+          </div>}
           <div className="form-group">
             <label htmlFor="habit-scheduled-on">{recurring ? 'Start date (optional)' : 'Scheduled date *'}</label>
             <input id="habit-scheduled-on" type="date" min="0001-01-01" max="9998-12-31"
               required={!recurring} aria-describedby="habit-schedule-help" {...register('scheduled_on')} />
-            <small id="habit-schedule-help">{recurring
+            <small id="habit-schedule-help">{weeklySchedule
+              ? 'The start date is the first check-in and sets the day this habit repeats each week.'
+              : recurring
               ? `Default: ${frequencyGroups.find(group => group.id === frequency)?.defaultDate}. Set a date to start and anchor the repeat pattern. Shorter months use their last day.`
               : 'This habit appears only on the date you choose.'}</small>
           </div>
@@ -324,10 +353,20 @@ const Habits = () => {
                   <span>{group.done} of {group.scheduled} done {group.period}
                     {group.skipped > 0 && ` · ${group.skipped} skipped`}</span>
                 </div>
-                <ul className="daily-list dashboard-card-list" role="list">{group.items.map(renderTodayCard)}</ul>
+                <ul className="daily-list dashboard-card-list" role="list">
+                  {group.items.map(({ habit, ...state }) => renderCheckInCard(habit, statusText(state), state))}
+                </ul>
               </section>)}
             </div>}
           </> : <p>No habits yet. Choose Add habit to get started.</p>}
+        </section>
+      ) : viewMode === 'weekly' ? (
+        <section className="daily-panel" aria-labelledby="habits-weekly-title">
+          <h2 id="habits-weekly-title">Upcoming weekly habits</h2>
+          <p>{format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}. Check-ins move to Today once they’re due.</p>
+          {upcomingWeekly.length ? <ul className="daily-list dashboard-card-list" role="list">
+            {upcomingWeekly.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
+          </ul> : <p>No weekly habits are scheduled for the rest of this week.</p>}
         </section>
       ) : viewMode === 'list' && (
         <div className="habits-list">

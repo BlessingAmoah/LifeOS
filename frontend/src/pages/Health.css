@@ -81,3 +81,18 @@
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 1rem;
 }
+.health-views.daily-views {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.health-views > button,
+.health-views .daily-view-disclosure > summary {
+  font-size: .875rem;
+  padding-inline: .5rem;
+}
+
+.health-history-empty {
+  margin: 0;
+  color: var(--text-light);
+}

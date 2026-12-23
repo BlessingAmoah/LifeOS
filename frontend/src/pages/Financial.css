@@ -716,7 +716,7 @@
 
 .finance-overview-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .5rem;
 }
 
@@ -732,7 +732,6 @@
 .finance-overview-metric[data-tone="negative"] > strong { color: var(--negative); }
 .finance-overview-metric[data-tone="neutral"] { background: var(--muted-bg); }
 .finance-overview-metric[data-tone="neutral"] > strong { color: var(--text); }
-.finance-overview-net { grid-column: span 2; }
 
 .finance-overview-metric-label {
   display: flex;
@@ -753,7 +752,6 @@
   overflow-wrap: anywhere;
 }
 
-.finance-overview-net > strong { font-size: clamp(1.35rem, 4vw, 2rem); }
 .finance-overview-metric > small { color: var(--text-light); }
 
 :is(.finance-overview-metric, .finance-overview-heading) .short-help > [role="tooltip"] {
@@ -803,7 +801,33 @@
 .finance-overview-details[open] > summary { margin-bottom: .65rem; }
 
 @media (max-width: 600px) {
-  .finance-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-overview-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: 1fr;
+  }
+
+  .finance-overview-metric {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: .5rem;
+  }
+
+  .finance-overview-metric-label {
+    grid-row: span 2;
+    align-self: center;
+  }
+
+  .finance-overview-metric > strong {
+    align-self: end;
+    text-align: end;
+  }
+
+  .finance-overview-metric > small { text-align: end; }
+
+  .finance-overview-metric > strong:last-child {
+    grid-row: span 2;
+    align-self: center;
+  }
 }
 
 .dashboard-section {

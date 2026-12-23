@@ -87,7 +87,7 @@ const responsiveAudit = process.argv.includes('--responsive-audit');
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),
-  ...['today', 'list', 'calendar'].map(view => `habits?view=${view}`),
+  ...['today', 'weekly', 'list', 'calendar'].map(view => `habits?view=${view}`),
   ...['today', 'logs', 'trends', 'goals', 'summary'].map(view => `health?view=${view}`),
   ...['dashboard', 'goals', 'skills', 'milestones', 'applications', 'resumes', 'interviews', 'roles', 'feedback', 'impact']
     .map(view => `employment?view=${view}`),
@@ -345,16 +345,28 @@ try {
         for (const problem of await auditPage(page, appearance)) failures.push(`${appearance} Finance view picker: ${problem}`);
         await allViews.press('Escape');
         const metrics = page.locator('.finance-overview-metric');
-        const columns = async () => new Set(await metrics.evaluateAll(tiles =>
-          tiles.map(tile => tile.getBoundingClientRect().x))).size;
-        assert.equal(await columns(), 3);
+        const measureMetrics = () => metrics.evaluateAll(tiles => tiles.map(tile => ({
+          ...tile.getBoundingClientRect().toJSON(),
+          amountSize: getComputedStyle(tile.querySelector('strong')).fontSize,
+        })));
+        const assertEqualMetrics = (boxes, width) => {
+          const [net, income, expenses] = boxes;
+          assert.ok(Math.max(net.width, income.width, expenses.width) - Math.min(net.width, income.width, expenses.width) < 1
+            && net.height === income.height && net.height === expenses.height
+            && net.amountSize === income.amountSize && net.amountSize === expenses.amountSize,
+          `Overview cards and amounts should be equal-sized at ${width}px`);
+        };
+        const desktop = await measureMetrics();
+        assertEqualMetrics(desktop, 1280);
+        assert.equal(new Set(desktop.map(tile => tile.y)).size, 1);
         for (const width of [390, 320]) {
           await page.setViewportSize({ width, height: 844 });
-          assert.equal(await columns(), 2);
-          const [net, income, expenses] = await metrics.evaluateAll(tiles =>
-            tiles.map(tile => tile.getBoundingClientRect().toJSON()));
-          assert.ok(net.bottom <= income.top && income.top === expenses.top && net.width > income.width
-            && expenses.bottom <= 844, `Net cash flow should lead with all three amounts on screen at ${width}px`);
+          const boxes = await measureMetrics();
+          assertEqualMetrics(boxes, width);
+          const [net, income, expenses] = boxes;
+          assert.ok(net.x === income.x && net.x === expenses.x && net.bottom <= income.top
+            && income.bottom <= expenses.top && expenses.bottom <= 844,
+          `Overview cards should stack with all three amounts on screen at ${width}px`);
           const netHelp = page.getByRole('button', { name: 'About Net cash flow' });
           await netHelp.press('Enter');
           await page.getByRole('tooltip').getByText(/zero during a deficit/).waitFor();

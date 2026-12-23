@@ -536,7 +536,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(empty, /No upcoming payments to review/);
   assert.doesNotMatch(empty, /aria-label="Upcoming payments"/);
   assert.doesNotMatch(empty, /<h3>Cash-flow Surplus<\/h3>/);
-  assert.match(empty, /finance-overview-net" data-tone="neutral"[^>]*>.*?<strong>\$0\.00<\/strong>/);
+  assert.match(empty, /finance-overview-metric" data-tone="neutral"[^>]*>.*?<h3>Net cash flow<\/h3>.*?<strong>\$0\.00<\/strong>/);
   assert.match(empty, /Cash-flow surplus is \$0\.00: it counts only positive net cash flow and is zero during a deficit/);
   assert.match(empty, /not a savings account balance/);
   assert.match(empty, /2024-02-01/);

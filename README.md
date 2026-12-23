@@ -376,8 +376,9 @@ through Sunday), **Monthly**, **Quarterly**, or **Yearly**, then choose the date
 for that plan. New tasks belong only to the selected period and don't repeat.
 Check a task to move it to **Completed** below open tasks; uncheck it to reopen
 it. Use **Resolutions** for longer-term commitments without a due date.
-Use **To-do** for one-off tasks with optional due dates. Dates end at local
-midnight. Incomplete to-dos due within 48 hours appear on the Tasks page;
+Use **To-do** for one-off tasks with optional due dates. The info button beside
+**Due date** explains when the selected day ends in your local time.
+Incomplete to-dos due within 48 hours appear on the Tasks page;
 past-due items appear in **Overdue** until completed or rescheduled.
 
 Apply migrations `070_add_planner_tasks.sql` and `075_add_planner_todos.sql`
@@ -1328,7 +1329,7 @@ npm run migrate
 - `DELETE /api/journals/:id` - Delete journal entry
 
 ### Habits
-The **Today** view shows daily habits ready to check in, with completed and other habits in separate groups. Use **All habits** or **Calendar** to review or correct a check-in.
+The **Today** view shows check-ins that are due, including weekly habits once their scheduled day arrives. In a recurring weekly habit, use **Repeat on** to pick the day of the week. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins stay in **Today** instead of appearing in both tabs. Use **All habits** or **Calendar** to review or correct a check-in.
 
 - `GET /api/habits` - List habits (with identity filter)
 - `GET /api/habits/:id` - Get habit with logs
@@ -1383,7 +1384,7 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 
 **Grace Log** starts a short reflection from **New entry**, with testimony optional. Filter by pillar, search the entries, or expand a recent entry to read it. Links from Christian Life and Personal Growth preselect the pillar.
 
-**Core Identity** shows your statement and values first, with individual save controls for each section. **Profile** groups settings under Personal details, Security, and Privacy & data. **Health Trends** and **Weekly Summary** cover the last seven calendar days; blanks are not counted as zero.
+**Core Identity** shows your statement and values first, with individual save controls for each section. **Profile** groups settings under Personal details, Security, and Privacy & data. In **Health → Reports**, **Trends** and **Weekly Summary** cover the last seven calendar days; blanks are not counted as zero. Use **History → Add past log** to record an earlier check-in.
 
 ### Financial
 - `GET /api/transactions` - List transactions

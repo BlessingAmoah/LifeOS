@@ -88,7 +88,7 @@ try {
         '/profiles/identity-records': identityRecords,
         '/planner-tasks': [task],
         '/budgets/planner': [budget],
-        '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
+        '/health': url.searchParams.get('start_date') === '2024-01-01' ? [] : [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
           nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note' }],
         '/habits': [
           { id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] },
@@ -334,6 +334,41 @@ try {
     await confirm(() => page.getByRole('button', { name: 'History', exact: true }).click(), false, /unsaved health goal/);
     assert.equal(await page.getByLabel('Title *').inputValue(), 'Draft health goal');
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved health goal/);
+
+    const healthNav = page.getByRole('navigation', { name: 'Health views' });
+    const reports = healthNav.locator('summary');
+    const trends = healthNav.getByRole('button', { name: 'Trends', exact: true });
+    const weekly = healthNav.getByRole('button', { name: 'Weekly Summary', exact: true });
+    const healthViewTops = await healthNav.locator(':scope > button, :scope > details > summary').evaluateAll(items =>
+      items.map(item => item.getBoundingClientRect().top));
+    assert.equal(healthViewTops.length, 4);
+    assert.ok(Math.max(...healthViewTops) - Math.min(...healthViewTops) < 2, 'Health views fit on one row at 320px');
+    assert.equal(await trends.count(), 0);
+    await reports.tap();
+    await trends.tap();
+    await page.waitForURL(url => url.searchParams.get('view') === 'trends');
+    await page.getByRole('heading', { name: 'Health Trends' }).waitFor();
+    assert.equal(await reports.getAttribute('aria-label'), 'Reports: Trends');
+    await reports.press('Enter');
+    await weekly.focus();
+    await weekly.press('Escape');
+    assert.ok(await reports.evaluate(node => node === document.activeElement));
+    assert.equal(await weekly.count(), 0);
+    await reports.press('Enter');
+    await weekly.click();
+    await page.waitForURL(url => url.searchParams.get('view') === 'summary');
+    await page.getByRole('heading', { name: 'Weekly Health Summary' }).waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name: 'Weekly Health Summary' }).waitFor();
+    assert.equal(await reports.getAttribute('aria-label'), 'Reports: Weekly Summary');
+    await noOverflow();
+    await open('health?view=logs&year=2024');
+    const historyEmpty = page.getByText('No health logs for 2024.', { exact: true });
+    await historyEmpty.waitFor();
+    const addPastLog = historyEmpty.locator('..').getByRole('button', { name: 'Add past log', exact: true });
+    await addPastLog.click();
+    await page.getByRole('heading', { name: 'Add past log' }).waitFor();
+    assert.equal(await historyEmpty.count(), 0);
 
     await open('personal');
     await page.getByRole('button', { name: 'Create Learning Themes' }).click();

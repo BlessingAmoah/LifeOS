@@ -7,7 +7,8 @@
   margin-bottom: 1rem;
 }
 
-.daily-views button {
+.daily-views button,
+.daily-view-disclosure > summary {
   min-block-size: 44px;
   min-inline-size: 44px;
   padding: 0.35rem 0.65rem;
@@ -19,11 +20,35 @@
   cursor: pointer;
 }
 
-.daily-views button[aria-pressed='true'] {
+.daily-views button[aria-pressed='true'],
+.daily-view-disclosure > summary[data-active] {
   background: var(--info-bg);
   border-color: var(--link);
   color: var(--text);
   box-shadow: inset 0 -2px var(--link);
+}
+
+.daily-view-disclosure {
+  position: relative;
+}
+
+.daily-view-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+
+.daily-view-menu {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  display: grid;
+  gap: 8px;
+  padding: .35rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--surface);
+  white-space: nowrap;
 }
 
 .daily-panel {

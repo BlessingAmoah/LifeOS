@@ -7,10 +7,6 @@
   for longer examples, lists and breakdowns. Support hover, focus, tap,
   keyboard and Escape. Keep values, next actions, deadlines, errors,
   consent and financial warnings visible without opening help.
-- [ ] **Tasks:** Put local end-of-day rules beside Due date behind ⓘ.
-  Remove the redundant empty “Other open to-dos (0)” section.
-- [ ] **Health:** Group Trends and Weekly Summary under Reports to avoid
-  a lone second-row tab. Position the empty History message beside Add past log.
 - [ ] **Identity, Christian Life and Personal Growth:** Lead with the current
   statement or latest reflection. Move secondary prompts and explanations
   into help. Compact Grace Log filters without losing the selected scope.

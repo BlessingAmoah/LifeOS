@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, addWeeks, addYears, endOfWeek, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
@@ -12,6 +12,7 @@ import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
+import ShortHelp from '../components/ShortHelp';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './DailyCheckIn.css';
 import './Tasks.css';
@@ -58,6 +59,18 @@ function periodLabel(period: Period, start: Date) {
     case 'yearly': return format(start, 'yyyy');
     default: return format(start, 'EEEE, MMMM d, yyyy');
   }
+}
+
+function TodoDueDate({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (value: string) => void }) {
+  const id = useId();
+  return <div className="task-due-date">
+    <div className="section-help">
+      <label htmlFor={id}>Due date (optional)</label>
+      <ShortHelp term="due date">A to-do is due at the end of the selected day in your local time. Leave the date blank for an undated to-do.</ShortHelp>
+    </div>
+    <input id={id} type="date" min="1900-01-01" max="9998-12-31" value={value}
+      disabled={disabled} onChange={event => onChange(event.target.value)} />
+  </div>;
 }
 
 export default function Tasks() {
@@ -214,8 +227,8 @@ export default function Tasks() {
           onChange={event => setEditor({ ...draft, title: event.target.value })} /></label>
         <label>Notes <textarea rows={2} maxLength={2000} value={draft.notes} disabled={busy}
           onChange={event => setEditor({ ...draft, notes: event.target.value })} /></label>
-        {todo && <label>Due date (optional) <input type="date" min="1900-01-01" max="9998-12-31"
-          value={draft.due_on ?? ''} disabled={busy} onChange={event => setEditor({ ...draft, due_on: event.target.value || null })} /></label>}
+        {todo && <TodoDueDate value={draft.due_on ?? ''} disabled={busy}
+          onChange={value => setEditor({ ...draft, due_on: value || null })} />}
       </>}
       {manage.isError && <ErrorMessage message={taskActionError} />}
       <div className="task-actions">
@@ -315,7 +328,7 @@ export default function Tasks() {
         </li>)}
       </ul>
     </section>}
-    {overdueView ? null : todo ? <p>One-off tasks. Dates are optional and due at the end of the selected day in your local time.</p>
+    {overdueView || todo ? null
       : resolution ? <p>Long-term commitments without a daily due date.</p> : <section aria-label="Plan date">
       <h2>{periodLabel(period, start)}</h2>
       <div className="task-date-toolbar">
@@ -337,10 +350,7 @@ export default function Tasks() {
           type="text" required maxLength={160} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />
         <button type="submit" className="btn-primary" disabled={busy || !title.trim()}>{create.isPending ? 'Adding…' : resolution ? 'Add resolution' : 'Add task'}</button>
       </div>
-      {todo && <label className="task-due-date">Due date (optional)
-        <input type="date" min="1900-01-01" max="9998-12-31" value={dueOn} disabled={busy}
-          onChange={event => setDueOn(event.target.value)} />
-      </label>}
+      {todo && <TodoDueDate value={dueOn} disabled={busy} onChange={setDueOn} />}
       <details>
         <summary>{notes ? 'Notes added' : 'Add notes'}</summary>
         <textarea aria-label="Notes (optional)" rows={2} maxLength={2000} value={notes} disabled={busy}
@@ -367,9 +377,9 @@ export default function Tasks() {
           {todo && <section aria-labelledby="due-soon-tasks"><h2 id="due-soon-tasks">Due in the next 48 hours ({dueSoon.length})</h2>
             {dueSoon.length ? renderTasks(dueSoon) : <p>No to-dos due in the next 48 hours.</p>}
           </section>}
-          <section aria-labelledby="open-tasks"><h2 id="open-tasks">{todo ? 'Other open to-dos' : 'Open'} ({open.length})</h2>
-            {open.length ? renderTasks(open) : <p>{todo ? 'No other open to-dos.' : resolution ? 'No open resolutions.' : 'No open tasks in this period.'}</p>}
-          </section>
+          {(!todo || open.length > 0) && <section aria-labelledby="open-tasks"><h2 id="open-tasks">{todo ? 'Other open to-dos' : 'Open'} ({open.length})</h2>
+            {open.length ? renderTasks(open) : <p>{resolution ? 'No open resolutions.' : 'No open tasks in this period.'}</p>}
+          </section>}
         </>}
         {!overdueView && completed.length > 0 && <details className="task-completed" open={completed.some(task => task.id === taskId) || undefined}>
           <summary>Completed ({completed.length})</summary>

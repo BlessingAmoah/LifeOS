@@ -192,7 +192,7 @@ function FinanceOverviewMetrics({ overview, currency }: { overview: Overview; cu
   const empty = overview.income_count === 0 && overview.expense_count === 0;
   return <>
     <div className="finance-overview-metrics" role="group" aria-label="Overview metrics">
-      <div className="stat-tile finance-overview-metric finance-overview-net"
+      <div className="stat-tile finance-overview-metric"
         data-tone={net < 0 ? 'negative' : net > 0 ? 'positive' : 'neutral'}>
         <div className="finance-overview-metric-label">
           <h3>Net cash flow</h3>

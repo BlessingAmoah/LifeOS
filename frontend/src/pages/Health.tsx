@@ -43,10 +43,13 @@ type HealthLog = {
 const logNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
 const normalizedLogField = (value: string | number | undefined) => typeof value === 'string' ? value.trim()
   : Number.isFinite(value) ? value : '';
-const healthViews = [
-  { id: 'today', label: 'Today' }, { id: 'logs', label: 'History' }, { id: 'trends', label: 'Trends' },
-  { id: 'goals', label: 'Goals' }, { id: 'summary', label: 'Weekly Summary' },
+const primaryHealthViews = [
+  { id: 'today', label: 'Today' }, { id: 'logs', label: 'History' }, { id: 'goals', label: 'Goals' },
 ] as const;
+const healthReports = [
+  { id: 'trends', label: 'Trends' }, { id: 'summary', label: 'Weekly Summary' },
+] as const;
+const healthViews = [...primaryHealthViews, ...healthReports] as const;
 
 interface HealthGoalForm {
   title: string;
@@ -293,6 +296,12 @@ const Health = () => {
   const [savedLog, setSavedLog] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [viewMode, setViewMode] = useUrlView(healthViews, 'today');
+  const reportDisclosure = useRef<HTMLDetailsElement>(null);
+  const reportsToggle = useRef<HTMLElement>(null);
+  const closeReports = () => {
+    if (reportDisclosure.current) reportDisclosure.current.open = false;
+    reportsToggle.current?.focus();
+  };
   const queryClient = useQueryClient();
   const today = format(new Date(), 'yyyy-MM-dd');
 
@@ -364,7 +373,8 @@ const Health = () => {
     const date = log.logged_on.slice(0, 10);
     return date >= firstDay && date <= today;
   });
-  const statsView = viewMode === 'trends' || viewMode === 'summary';
+  const activeReport = healthReports.find(report => report.id === viewMode);
+  const statsView = !!activeReport;
 
   return (
     <div className="health">
@@ -372,9 +382,26 @@ const Health = () => {
         <h1>Health</h1>
         {viewMode === 'logs' && <HistoryYearPicker />}
       </div>
-      <nav className="daily-views" aria-label="Health views">
-        {healthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
+      <nav className="daily-views health-views" aria-label="Health views">
+        {primaryHealthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           disabled={createMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
+        <details ref={reportDisclosure} className="daily-view-disclosure" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key === 'Escape' && event.currentTarget.open) {
+            event.preventDefault();
+            closeReports();
+          }
+        }}>
+          <summary ref={reportsToggle} data-active={statsView || undefined}
+            aria-label={activeReport ? `Reports: ${activeReport.label}` : 'Reports'}>
+            Reports <span aria-hidden="true">▾</span>
+          </summary>
+          <div className="daily-view-menu">
+            {healthReports.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
+              disabled={createMutation.isPending} onClick={() => { closeReports(); setViewMode(view.id); }}>{view.label}</button>)}
+          </div>
+        </details>
       </nav>
       <div className="daily-actions">
           {viewMode === 'logs' && (
@@ -382,6 +409,8 @@ const Health = () => {
               <button onClick={() => openLog('logs')} className="btn-primary" disabled={isLoading || !!error || showForm}>
                 Add past log
               </button>
+              {!isLoading && !error && !showForm && healthLogs?.length === 0 &&
+                <p className="health-history-empty">{logYear === null ? 'No health logs yet' : `No health logs for ${logYear}.`}</p>}
               {healthLogs && healthLogs.length > 0 && (
                 <ExportButtons key={year} onCsv={() => exportHealthLogsToCSV(healthLogs)}
                   onPdf={() => exportToPDF('Health Logs', healthLogs, [
@@ -763,8 +792,7 @@ const Health = () => {
 
       {viewMode === 'logs' && !showForm && !isLoading && !error && (
         <div className="health-logs">
-          {healthLogs && healthLogs.length > 0 ? (
-            healthLogs.map(log => (
+          {healthLogs?.map(log => (
               <div key={log.id} className="health-card">
                 <div className="health-header">
                   <h3>{format(parseISO(log.logged_on.slice(0, 10)), 'P')}</h3>
@@ -811,10 +839,7 @@ const Health = () => {
                 )}
                 <button type="button" className="btn-secondary" onClick={() => openLog('logs', log)}>Edit log</button>
               </div>
-            ))
-          ) : (
-            <p className="empty-state">{logYear === null ? 'No health logs yet' : `No health logs for ${logYear}.`}</p>
-          )}
+          ))}
           <div role="status">{logView && savedLog && 'Health log saved.'}</div>
         </div>
       )}
