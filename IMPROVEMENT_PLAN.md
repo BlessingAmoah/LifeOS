@@ -169,6 +169,10 @@ an info icon.**
   next 60 days for active statuses and saved Immigration documents with
   expiry dates, with links back to the source records. Home lists them
   separately from the seven-day payment and manual deadline reminders.
+- [x] **Core Identity history.** Save a full weekly, monthly, quarterly, or
+  yearly record starting from the current profile or a previous record.
+  Saving opens the new record; earlier records stay available for reference
+  and do not change when the profile is edited.
 - [ ] **Dashboard follow-up.** Review the duplicate desktop logo and
   onboarding persistence. Apply the summary-first pattern inside pillar
   workspaces separately without replacing workflow-specific tools.

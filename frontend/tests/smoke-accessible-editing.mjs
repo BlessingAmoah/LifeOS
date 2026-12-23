@@ -16,6 +16,7 @@ try {
       version: 0,
     })));
     let profile = { fullName: 'Saved profile', email: 'example@example.test' };
+    const identityRecords = [];
     let failSave = true;
     let growth = { content: { book_archive: 'Keep this book' } };
     const writes = [];
@@ -30,6 +31,13 @@ try {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/profiles/identity-records' && request.method() === 'POST') {
+        const { period, date, ...snapshot } = request.postDataJSON();
+        const record = { id: String(identityRecords.length + 1), period, starts_on: date, snapshot, created_at: new Date().toISOString() };
+        identityRecords.unshift(record);
+        await route.fulfill({ status: 201, json: record });
+        return;
+      }
       if (path === '/health' && request.method() === 'GET') healthReads.push(url.search);
       if (path === '/habits/review/logs' && request.method() === 'POST') {
         const { completed_on, status } = request.postDataJSON();
@@ -48,6 +56,7 @@ try {
       }
       const fixtures = {
         '/profiles': profile,
+        '/profiles/identity-records': identityRecords,
         '/planner-tasks': [task],
         '/budgets/planner': [budget],
         '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
@@ -323,6 +332,35 @@ try {
     await noOverflow();
 
     await open('identity');
+    profile = { ...profile, identityStatement: 'Be present', coreValues: [{ value: 'Patience', description: 'Listen first' }] };
+    await page.reload();
+    const addRecord = page.getByRole('button', { name: 'Add Core Identity record' });
+    const history = page.getByRole('combobox', { name: 'View Core Identity' });
+    const saveRecord = page.getByRole('button', { name: 'Save Core Identity record' });
+    await addRecord.click();
+    const period = page.getByRole('combobox', { name: 'Period', exact: true });
+    assert.deepEqual(await period.locator('option').allTextContents(), ['Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    await period.selectOption('weekly');
+    await saveRecord.click();
+    await page.getByText('Listen first', { exact: true }).waitFor();
+    assert.equal(await history.inputValue(), '1');
+    await addRecord.click();
+    await period.selectOption('yearly');
+    await page.getByRole('button', { name: 'Edit statement' }).click();
+    await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Serve consistently');
+    assert.equal(await saveRecord.isDisabled(), true);
+    await page.getByRole('button', { name: 'Apply statement' }).click();
+    await saveRecord.click();
+    await page.getByText('Serve consistently', { exact: true }).waitFor();
+    assert.deepEqual(identityRecords.map(({ period, snapshot }) => [period, snapshot.identity_statement]),
+      [['yearly', 'Serve consistently'], ['weekly', 'Be present']]);
+    await page.reload();
+    await history.selectOption('1');
+    await page.getByText('Be present', { exact: true }).waitFor();
+    await page.getByText('Listen first', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Edit statement' }).count(), 0);
+    await noOverflow();
+    await history.selectOption('');
     await page.getByRole('button', { name: 'Edit statement' }).click();
     await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Private draft, never persisted');
     await page.clock.fastForward(6 * 60_000 + 1000);

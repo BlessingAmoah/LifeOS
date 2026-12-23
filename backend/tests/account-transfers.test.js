@@ -70,6 +70,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('020_add_career_enhancements.sql');
   await migrate('070_add_planner_tasks.sql');
   await migrate('075_add_planner_todos.sql');
+  await migrate('078_add_core_identity_records.sql');
   await migrate('024_add_immigration_module.sql');
   await migrate('032_add_financial_accounts.sql');
   await migrate('033_add_insurance_policies.sql');
@@ -100,6 +101,35 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     method,
     headers: { Authorization: `Bearer ${generateToken({ userId: owner })}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
+  });
+  await t.test('Core Identity records preserve period snapshots and stay private to their owner', async () => {
+    const url = '/profiles/identity-records';
+    const snapshot = {
+      identity_statement: 'Listen carefully', core_values: [{ value: 'Patience', description: 'Listen first' }],
+      life_pillars: ['Family'], personal_rules: ['Follow through'], strengths: ['Planning'], growth_areas: ['Rest'],
+    };
+    const date = '2027-01-03';
+    assert.equal((await call(url, 'POST', { period: ['weekly'], date, ...snapshot })).status, 400);
+    assert.equal((await call(url, 'POST', { period: 'weekly', date: '2027-02-29', ...snapshot })).status, 400);
+    const saved = new Map();
+    for (const [period, start] of [
+      ['weekly', '2026-12-28'], ['monthly', '2027-01-01'],
+      ['quarterly', '2027-01-01'], ['yearly', '2027-01-01'],
+    ]) {
+      const response = await call(url, 'POST', { period, date, ...snapshot });
+      assert.equal(response.status, 201);
+      const record = await response.json();
+      assert.equal(record.starts_on, start);
+      assert.deepEqual(record.snapshot, snapshot);
+      saved.set(period, record.id);
+    }
+    const newer = await call(url, 'POST', { period: 'weekly', date, ...snapshot, identity_statement: 'Make room for rest' });
+    assert.equal(newer.status, 201);
+    const history = await (await call(url)).json();
+    assert.equal(history.length, 5);
+    assert.equal(history[0].snapshot.identity_statement, 'Make room for rest');
+    assert.deepEqual(history.find(record => record.id === saved.get('weekly')).snapshot, snapshot);
+    assert.deepEqual(await (await call(url, 'GET', null, other)).json(), []);
   });
   await t.test('planner tasks stay in their selected period and can be reopened', async () => {
     const planner = '/planner-tasks';

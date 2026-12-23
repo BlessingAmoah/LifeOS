@@ -67,6 +67,7 @@
 }
 
 .identity-fields input,
+.identity-fields select,
 .identity-fields textarea {
   display: block;
   width: 100%;

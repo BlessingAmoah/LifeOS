@@ -1,8 +1,10 @@
 import express from 'express';
 import multer from 'multer';
-import { body } from 'express-validator';
+import { body, matchedData, validationResult } from 'express-validator';
 import { UsersController } from './users.controller';
-import { authenticate } from '../../middleware/auth.middleware';
+import { authenticate, AuthRequest } from '../../middleware/auth.middleware';
+import pool from '../../config/db';
+import { isCalendarDate } from '../../utils/financeValidation';
 
 const router = express.Router();
 const usersController = new UsersController();
@@ -12,6 +14,8 @@ const isIdentityItem = (item: unknown) =>
     'value' in item && typeof item.value === 'string' &&
     (!('title' in item) || typeof item.title === 'string') &&
     (!('description' in item) || typeof item.description === 'string'));
+const periodUnits = { weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' } as const;
+const identityRecordColumns = 'id, period, starts_on::text, snapshot, created_at';
 
 // Configure multer for memory storage
 const upload = multer({
@@ -23,6 +27,31 @@ const upload = multer({
 
 // Get profile
 router.get('/', authenticate, (req, res) => usersController.getProfile(req as any, res));
+
+router.get('/identity-records', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${identityRecordColumns} FROM core_identity_records
+      WHERE user_id = $1 ORDER BY created_at DESC, id DESC`, [req.userId]);
+    res.set('Cache-Control', 'no-store').json(rows);
+  } catch (error) { next(error); }
+});
+
+router.post('/identity-records', authenticate, [
+  body('period').isString().bail().isIn(Object.keys(periodUnits)),
+  body('date').custom(isCalendarDate),
+  body('identity_statement').isString(),
+  ...identityLists.map(field => body(field).isArray().bail()
+    .custom((items: unknown[]) => items.every(isIdentityItem))),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a valid period, date, and Core Identity details.' });
+  const { period, date, ...snapshot } = matchedData<{ period: keyof typeof periodUnits; date: string } & Record<string, unknown>>(req);
+  try {
+    const { rows } = await pool.query(`INSERT INTO core_identity_records (user_id, period, starts_on, snapshot)
+      VALUES ($1, $2, date_trunc($3, $4::date::timestamp)::date, $5) RETURNING ${identityRecordColumns}`,
+    [req.userId, period, periodUnits[period], date, snapshot]);
+    res.set('Cache-Control', 'no-store').status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
 
 // Update profile
 router.put(
