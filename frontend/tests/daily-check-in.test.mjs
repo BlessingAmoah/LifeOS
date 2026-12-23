@@ -27,7 +27,7 @@ test('Tasks place completed records below open tasks and show resolutions separa
   assert.doesNotMatch(resolutions, /Go to date|Send report/);
 });
 
-test('Today groups habits by frequency with period status, skips and edit actions', async (t) => {
+test('Habits separates long-period check-ins from Today while preserving statuses and actions', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 12) });
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
@@ -59,13 +59,18 @@ test('Today groups habits by frequency with period status, skips and edit action
   assert.match(section('daily'), /1 of 2 done today · 1 skipped.*Walk.*Partially complete today.*Mark Walk done.*Rest.*Skipped today.*Write.*Done today/);
   assert.match(section('weekly'), /0 of 1 done this week.*Read.*Overdue · Dec 21.*Mark Read done/);
   assert.match(section('once'), /Mark One-time appointment done/);
-  assert.doesNotMatch(html, /Call on Friday|Past one-time appointment/);
-  assert.ok(section('quarterly').includes(`Done this quarter · ${format(now, 'MMM d')}`));
-  for (const name of ['monthly', 'yearly']) assert.equal(section(name), '');
+  assert.doesNotMatch(html, /Call on Friday|Past one-time appointment|Review goals/);
+  const quarterly = render('/dashboard/habits?view=quarterly');
+  assert.match(quarterly, /aria-pressed="true"[^>]*>Quarterly<\/button>/);
+  assert.ok(quarterly.includes(`Done this quarter · ${format(now, 'MMM d')}`));
+  assert.doesNotMatch(quarterly, /Mark Review goals done|Mark Walk done/);
+  for (const [view, period] of [['monthly', 'month'], ['yearly', 'year']]) {
+    assert.ok(render(`/dashboard/habits?view=${view}`).includes(`No ${view} habits are scheduled this ${period}.`));
+  }
   assert.match(html, /aria-haspopup="dialog">Add habit<\/button>/);
   assert.match(section('daily'), /aria-label="Actions for Write"/);
   assert.doesNotMatch(section('daily'), /aria-label="(?:Edit|Delete) Write"/);
-  assert.doesNotMatch(html, /Mark (Write|Review goals) done/);
+  assert.doesNotMatch(html, /Mark Write done/);
   assert.match(render('/dashboard/habits?view=list'), /aria-pressed="true"[^>]*>All habits<\/button>/);
 });
 

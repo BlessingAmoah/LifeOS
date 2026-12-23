@@ -1380,7 +1380,7 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 
 **Immigration** opens on **Deadlines**, with overdue items flagged separately, upcoming dates ordered soonest first, and completed items collapsed. In **Status Timeline**, mark the status you currently hold as `Active` and enter its effective start and end dates. While it is active, its end date appears automatically in **Deadlines** from 60 calendar days before expiration through the expiration date itself. Filing dates and other reminders still need to be added manually. **Overview** separates current statuses from pending cases, and **Appointments** tracks interviews, biometrics, and other visits separately without creating reminders. Use **Document Checklist** to track requirements and **Uploaded Files** to manage attachments.
 
-**Quarterly Audit** opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving, **Mark pillar complete** to record completion, and **Saved next steps** to review commitments across pillars. A pillar-specific audit links back to that pillar.
+**Quarterly Audit** shows the period and completion count together and opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving and **Mark pillar complete** to record completion. Once you save a commitment, **Saved next steps** appears below the editor so you can review commitments across pillars. A pillar-specific audit links back to that pillar.
 
 **Grace Log** starts a short reflection from **New entry**, with testimony optional. Open **Filters** to choose a pillar or search. The active scope stays visible, and links from Christian Life and Personal Growth preselect the pillar.
 

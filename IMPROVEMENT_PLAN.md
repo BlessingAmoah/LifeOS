@@ -7,9 +7,6 @@
   for longer examples, lists and breakdowns. Support hover, focus, tap,
   keyboard and Escape. Keep values, next actions, deadlines, errors,
   consent and financial warnings visible without opening help.
-- [ ] **Quarterly Audit:** Combine period and progress, hide empty Saved
-  next steps and remove repeated pillar status. Bring the first editable
-  field higher without obscuring it behind the sticky Save bar.
 - [ ] **Employment, Immigration and Financial Planning:** Remove duplicate
   creation buttons and oversized illustrations from empty views. Use
   one clear action and a short hint. Check Feedback, Goals, Notes and Plans.

@@ -214,22 +214,17 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
           Back to {requested >= 0 ? pillar.label : 'Dashboard'}
         </Link>
         <h1>Quarterly Audit</h1>
-        {periodControls}
-        <p>{formatQuarter(quarter, year)}{readOnly && ' · Saved audit, read-only.'}</p>
-        <div className="audit-progress">
-          <progress aria-label="Pillars completed" value={completed} max={pillars.length} />
-          <span>{completed} of {pillars.length} pillars completed</span>
+        <div className="audit-summary">
+          <div className="audit-progress">
+            <p><strong>{formatQuarter(quarter, year)}</strong>{readOnly && ' · Saved audit, read-only.'}</p>
+            <span>{completed} of {pillars.length} pillars completed</span>
+            <progress aria-label="Pillars completed" value={completed} max={pillars.length} />
+          </div>
+          {periodControls}
         </div>
         {unknownCount > 0 && <ErrorMessage message="Some pillar statuses could not load."
           onRetry={() => audits.forEach(query => { if (query.isError) void query.refetch(); })} />}
       </header>
-
-      <details className="audit-panel audit-next-steps">
-        <summary>Saved next steps ({commitments.length})</summary>
-        {commitments.length > 0 ? <ul className="dashboard-card-list" role="list">{commitments.map(({ item, action }, position) =>
-          <li key={`${item.value}-${position}`}><strong className="dashboard-card-title">{item.label}</strong>{action}</li>
-        )}</ul> : <p>Add next-quarter commitments in any pillar. Saved commitments appear here.</p>}
-      </details>
 
       <div className="audit-workspace">
         <label className="audit-picker">Current pillar
@@ -252,28 +247,27 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
           ))}
         </nav>
         <section ref={editorRef} className="audit-panel audit-editor" aria-labelledby={headingId}>
-          <h2 id={headingId}>{pillar.label}</h2>
+          <div className="audit-editor-heading">
+            <h2 id={headingId}>{pillar.label}</h2>
+            {!audits[index].isError && <div className="audit-actions" role="group" aria-label="Pillar review section">
+              {(['Reflect', 'Plan'] as const).map(name => (
+                <button key={name} type="button" className={section === name ? 'btn-primary' : 'btn-secondary'}
+                  aria-pressed={section === name} onClick={() => setSections({ ...sections, [pillar.value]: name })}>
+                  {name}
+                </button>
+              ))}
+            </div>}
+          </div>
           {audits[index].isError ? <p>This pillar’s review isn’t available. Retry above before editing it.</p> : (
             <>
-              <p>{status(pillar.value, index)}</p>
-              <div className="audit-actions">
-                {(['Reflect', 'Plan'] as const).map(name => (
-                  <button key={name} type="button" className={section === name ? 'btn-primary' : 'btn-secondary'}
-                    aria-pressed={section === name} onClick={() => setSections({ ...sections, [pillar.value]: name })}>
-                    {name}
-                  </button>
-                ))}
-              </div>
-              <fieldset hidden={section !== 'Reflect'} disabled={save.isPending} key={pillar.value}>
-                <legend>1. Reflect</legend>
+              <fieldset aria-label="Reflect" hidden={section !== 'Reflect'} disabled={save.isPending} key={pillar.value}>
                 <div className="audit-fields">{reflectionFields.map(([field, , label, prompt]) => (
                   <label key={field}>{label}
                     <textarea rows={3} readOnly={readOnly} value={fields[field]} placeholder={readOnly ? undefined : prompt} onChange={event => update(field, event.target.value)} />
                   </label>
                 ))}</div>
               </fieldset>
-              <fieldset hidden={section !== 'Plan'} disabled={save.isPending}>
-                <legend>2. Plan your next steps</legend>
+              <fieldset aria-label="Plan your next steps" hidden={section !== 'Plan'} disabled={save.isPending}>
                 {!readOnly && <p>Write one action per line. Leave any list blank if it doesn’t apply.</p>}
                 <div className="audit-fields">{actionFields.map(([field, , label, prompt]) => (
                   <label key={field}>{label}
@@ -297,6 +291,12 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
           {completed === pillars.length && <Link to="/dashboard">Back to dashboard</Link>}
         </section>
       </div>
+      {commitments.length > 0 && <details className="audit-panel audit-next-steps">
+        <summary>Saved next steps ({commitments.length})</summary>
+        <ul className="dashboard-card-list" role="list">{commitments.map(({ item, action }, position) =>
+          <li key={`${item.value}-${position}`}><strong className="dashboard-card-title">{item.label}</strong>{action}</li>
+        )}</ul>
+      </details>}
     </div>
   );
 }

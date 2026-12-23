@@ -37,7 +37,7 @@ try {
         auditRequests++;
         if (req.method() === 'POST') {
           posts.push(req.postDataJSON());
-          return route.fulfill({ json: { vision: 'Hope', start_items: ['Walk'] } });
+          return route.fulfill({ json: { vision: 'Hope', start_items: ['Walk'], next_commitments: ['Walk each Friday'] } });
         }
         return route.fulfill({ json: null });
       }
@@ -79,12 +79,24 @@ try {
     quarterUnavailable = false;
     await button('Retry').click();
     await button('Reflect').waitFor();
+    assert.equal(await page.getByText(/^Saved next steps/).count(), 0);
+    await page.locator('.audit-summary').getByText('0 of 7 pillars completed').waitFor();
     await fits(button('Save progress'));
-    await page.getByLabel('Vision', { exact: true }).fill('Hope');
+    const vision = page.getByLabel('Vision', { exact: true });
+    if (width < 768) {
+      const field = await vision.boundingBox();
+      const bar = await page.locator('.audit-save').boundingBox();
+      assert.ok(field && bar && field.y <= 470 && field.y + field.height < bar.y,
+        `${width}px: the first field should be above y=470 and clear of Save; got ${JSON.stringify(field)}`);
+      console.log(`Quarterly Audit at ${width}px: first editable field starts at y=${Math.round(field.y)}`);
+    }
+    await vision.fill('Hope');
     if (width < 768) await button('Plan').tap();
     else await button('Plan').click();
     const start = page.getByRole('textbox', { name: 'Start', exact: true });
     await start.fill('Walk');
+    const commitment = page.getByRole('textbox', { name: 'Next-quarter commitments' });
+    await commitment.fill('Walk each Friday');
     if (width < 768) {
       const picker = page.getByRole('combobox', { name: 'Current pillar' });
       await picker.selectOption('employment');
@@ -96,9 +108,14 @@ try {
     assert.equal(posts.length, 1);
     assert.equal(posts[0].vision, 'Hope');
     assert.deepEqual(posts[0].startItems, ['Walk']);
+    const savedSteps = page.getByText('Saved next steps (1)', { exact: true });
+    await savedSteps.waitFor();
+    assert.ok(await savedSteps.evaluate(summary =>
+      !!(document.querySelector('.audit-editor')?.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    'Saved steps should not push the active editor down');
     if (width < 768) {
       const bar = page.locator('.audit-save');
-      const lastField = page.getByRole('textbox', { name: 'Next-quarter commitments' });
+      const lastField = commitment;
       await lastField.evaluate(field => field.parentElement.scrollIntoView({ block: 'end' }));
       const barBox = await bar.boundingBox();
       const fieldBox = await lastField.boundingBox();

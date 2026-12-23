@@ -4,10 +4,8 @@
   padding: clamp(0rem, 3vw, 2rem);
 }
 
-.audit-header,
-.audit-next-steps {
-  margin-bottom: 1rem;
-}
+.audit-header { margin-bottom: .65rem; }
+.audit-header h1 { margin-block: .2rem .4rem; }
 
 .audit-header p,
 .audit-editor p,
@@ -15,17 +13,26 @@
   color: var(--text-light);
 }
 
-.audit-progress {
+.audit-summary,
+.audit-progress,
+.audit-period-controls,
+.audit-editor-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1rem;
-  margin-top: 0.75rem;
+  gap: .35rem .65rem;
 }
+
+.audit-summary,
+.audit-editor-heading { justify-content: space-between; }
+.audit-progress p,
+.audit-editor-heading h2,
+.audit-editor-heading .audit-actions { margin: 0; }
+.audit-progress p { color: var(--text); }
 
 .audit-progress progress {
   accent-color: var(--primary);
-  width: min(100%, 14rem);
+  width: min(100%, 5rem);
 }
 
 .audit-workspace {
@@ -71,12 +78,10 @@
   font-weight: 600;
 }
 
-.audit-next-steps ul,
-.audit-next-steps p {
-  margin: 0.75rem 0 0;
-}
+.audit-next-steps { margin-top: .75rem; }
 
 .audit-next-steps ul {
+  margin: 0.75rem 0 0;
   padding-inline-start: 1.25rem;
 }
 
@@ -84,12 +89,7 @@
   min-width: 0;
   border: 0;
   padding: 0;
-  margin: 1.25rem 0;
-}
-
-.audit-editor legend {
-  font-weight: 700;
-  margin-bottom: 0.5rem;
+  margin: .65rem 0;
 }
 
 .audit-fields {
@@ -139,6 +139,7 @@
 @media (max-width: 768px) {
   .audit-workspace {
     grid-template-columns: minmax(0, 1fr);
+    gap: .6rem;
   }
 
   .audit-pillars { display: none; }
@@ -151,7 +152,6 @@
     font: inherit;
   }
   .quarterly-audit-page { padding: 0; }
-  .audit-editor h2 { margin: 0; }
   .audit-editor { padding-block-end: calc(clamp(.75rem, 2vw, 1rem) + var(--audit-save-height, 0px)); }
   .audit-editor fieldset { margin-block: .5rem; }
   .audit-editor :is(.audit-fields label, .audit-fields textarea, .audit-actions button) {
