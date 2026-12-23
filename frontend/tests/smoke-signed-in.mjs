@@ -57,7 +57,7 @@ try {
     await editHabit.getByRole('button', { name: 'Save changes' }).click();
     await page.getByText('Habit saved.', { exact: true }).waitFor();
     await page.reload();
-    const quarterly = page.getByRole('region', { name: 'Quarterly', exact: true });
+    const quarterly = page.getByRole('region', { name: 'Quarterly habits', exact: true });
     await quarterly.getByText(habitName, { exact: true }).waitFor();
     await quarterly.getByText(/Done this quarter/).waitFor();
     console.log('Scheduled habit and its existing check-in persisted through a schedule change.');

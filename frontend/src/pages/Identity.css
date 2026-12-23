@@ -5,10 +5,10 @@
   gap: 1rem;
 }
 
-.identity-grid {
+.identity-view-panel {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .75rem;
+  gap: 1rem;
+  min-width: 0;
 }
 
 .identity-panel {
@@ -20,24 +20,12 @@
   overflow-wrap: anywhere;
 }
 
-.identity-panel > .identity-heading {
-  flex-direction: column;
-  align-items: start;
-  height: 100%;
-}
-.identity-panel:has(details, form) > .identity-heading { height: auto; }
 .identity-panel h2 { font-size: 1.05rem; scroll-margin-top: var(--dashboard-header-height); }
-.identity-panel summary { cursor: pointer; padding-block: .65rem; overflow-wrap: anywhere; }
-.identity-panel:has(form, details[open]) { grid-column: 1 / -1; }
 .identity-panel:focus-within, .identity-panel:has(:target) { border-color: var(--primary); }
 @media (max-width: 1000px) {
-  .identity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .identity-panel { padding: .65rem; }
   .identity-panel button { max-width: 100%; white-space: normal; padding-inline: .4rem; }
   .identity-panel h2 { font-size: 1rem; }
-}
-@media (max-width: 300px) {
-  .identity-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .identity-heading,
@@ -48,14 +36,47 @@
   gap: 0.5rem 1rem;
 }
 
+.identity-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: .35rem;
+}
+
+.identity-periods {
+  grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));
+}
+
+.identity-view-card {
+  min-height: 2.75rem;
+  border-radius: .65rem;
+  white-space: normal;
+  padding-inline: .35rem;
+}
+
+.identity-view-card[aria-selected="true"] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.identity-panel > .identity-fields { margin-bottom: .65rem; }
+
 .identity-heading {
   justify-content: space-between;
 }
 
-.identity-statement,
-.identity-items p {
+.identity-entry {
+  margin-top: .65rem;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+}
+
+.identity-entry p {
   white-space: pre-wrap;
 }
+
+.identity-date-group { margin-top: .85rem; }
+.identity-date-group h3 { font-size: 1rem; }
 
 .identity-fields {
   display: grid;
@@ -78,6 +99,23 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
+}
+
+.identity-period-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.identity-all-dates {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+
+.identity-all-dates input {
+  width: auto;
+  margin: 0;
 }
 
 .identity-feedback:empty {

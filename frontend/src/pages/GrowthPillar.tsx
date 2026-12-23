@@ -7,11 +7,14 @@ import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
 import DetailPanel from '../components/DetailPanel';
 import ConfirmButton from '../components/ConfirmButton';
+import ReadingPreview from '../components/ReadingPreview';
+import ShortHelp from '../components/ShortHelp';
 import './GrowthPillar.css';
 
 type Pillar = 'christian_life' | 'personal_growth';
 interface GrowthContent {
   content: Record<string, string>;
+  latest_section?: string | null;
   updated_at: string | null;
 }
 
@@ -76,6 +79,12 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   });
 
   const savedContent = data?.content ?? {};
+  const isWritten = (key: string) => !!savedContent[key]?.trim();
+  const latest = data?.latest_section;
+  const byResult = (key: string) => isWritten(key) ? key === latest ? 0 : 1 : 2;
+  const orderedGroups = groups.map(group => ({
+    ...group, sections: [...group.sections].sort((a, b) => byResult(a.key) - byResult(b.key)),
+  })).sort((a, b) => byResult(a.sections[0].key) - byResult(b.sections[0].key));
   const hasChanges = editor && editor.value !== (savedContent[editor.key] ?? '');
   const warning = hasChanges ? 'Discard unsaved reflections?' : null;
   const discard = () => { setEditor(null); save.reset(); };
@@ -88,23 +97,21 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
       <header className="growth-hero">
         <h1>{title}</h1>
       </header>
-      {christian && (
-        <details className="growth-scripture">
-          <summary>Isaiah 43:19 (WEB)</summary>
-          <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
-        </details>
-      )}
-      {groups.map(group => <section className="growth-group" key={group.title}>
+      {orderedGroups.map(group => <section className="growth-group" key={group.title}>
         <h2>{group.title}</h2>
         <div className="growth-grid">{group.sections.map(({ key, title, prompt, example }) => {
           const text = savedContent[key] ?? '';
-          const written = !!text.trim();
+          const written = isWritten(key);
+          const featured = written && key === latest;
           const editing = editor?.key === key;
           const action = written ? 'Edit' : 'Create';
           const deleting = save.variables?.key === key && save.variables.value === null;
-          return <article key={key} className="growth-card" aria-labelledby={`title-${key}`}>
-            <h3 id={`title-${key}`}>{title}</h3>
-            <p id={`prompt-${key}`}>{prompt}</p>
+          return <article key={key} className={`growth-card${featured ? ' growth-card-featured' : ''}`} aria-labelledby={`title-${key}`}>
+            {featured && <small>Latest saved reflection</small>}
+            <div className="section-help">
+              <h3 id={`title-${key}`}>{title}</h3>
+              <ShortHelp term={title}>{prompt}</ShortHelp>
+            </div>
             {editing ? <form onSubmit={event => {
               event.preventDefault();
               if (hasChanges && editor.value.trim() && !save.isPending) save.mutate(editor);
@@ -113,6 +120,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
                 <strong>Fictional example</strong>
                 <p>{example ?? 'Next time I will check my calendar before taking on another task.'}</p>
               </>}</DetailPanel>
+              <p id={`prompt-${key}`} hidden>{prompt}</p>
               <textarea autoFocus aria-labelledby={`title-${key}`} aria-describedby={`prompt-${key}`}
                 rows={5} maxLength={5000} required disabled={save.isPending} value={editor.value}
                 onChange={event => { save.reset(); setEditor({ key, value: event.target.value }); }} />
@@ -127,7 +135,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
                 })}>Cancel</button>
               </div>
             </form> : <>
-              {written && <details><summary>Saved · Read reflection</summary><p>{text}</p></details>}
+              {written && <ReadingPreview text={text} title={`${title} reflection`} action="Read full reflection" />}
               <div className="growth-actions">
                 <button type="button" className="btn-secondary" id={`reflection-${key}`} aria-label={`${action} ${title}`}
                   disabled={save.isPending} onClick={() => confirmDraftDiscard(warning, () => {
@@ -147,6 +155,12 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
           </article>;
         })}</div>
       </section>)}
+      {christian && (
+        <details className="growth-scripture">
+          <summary>Isaiah 43:19 (WEB)</summary>
+          <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
+        </details>
+      )}
       <nav className="growth-related" aria-labelledby="growth-related-title">
         <h2 id="growth-related-title">Keep reflecting</h2>
         <div>

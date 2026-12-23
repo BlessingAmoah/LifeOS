@@ -1,6 +1,6 @@
 import express from 'express';
 import multer from 'multer';
-import { body, matchedData, validationResult } from 'express-validator';
+import { body, matchedData, param, validationResult } from 'express-validator';
 import { UsersController } from './users.controller';
 import { authenticate, AuthRequest } from '../../middleware/auth.middleware';
 import pool from '../../config/db';
@@ -16,6 +16,11 @@ const isIdentityItem = (item: unknown) =>
     (!('description' in item) || typeof item.description === 'string'));
 const periodUnits = { weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' } as const;
 const identityRecordColumns = 'id, period, starts_on::text, snapshot, created_at';
+const identitySnapshotFields = [
+  body('identity_statement').isString(),
+  ...identityLists.map(field => body(field).isArray().bail()
+    .custom((items: unknown[]) => items.every(isIdentityItem))),
+];
 
 // Configure multer for memory storage
 const upload = multer({
@@ -39,9 +44,7 @@ router.get('/identity-records', authenticate, async (req: AuthRequest, res, next
 router.post('/identity-records', authenticate, [
   body('period').isString().bail().isIn(Object.keys(periodUnits)),
   body('date').custom(isCalendarDate),
-  body('identity_statement').isString(),
-  ...identityLists.map(field => body(field).isArray().bail()
-    .custom((items: unknown[]) => items.every(isIdentityItem))),
+  ...identitySnapshotFields,
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a valid period, date, and Core Identity details.' });
   const { period, date, ...snapshot } = matchedData<{ period: keyof typeof periodUnits; date: string } & Record<string, unknown>>(req);
@@ -52,6 +55,24 @@ router.post('/identity-records', authenticate, [
     res.set('Cache-Control', 'no-store').status(201).json(rows[0]);
   } catch (error) { next(error); }
 });
+
+router.patch('/identity-records/:id', authenticate, [
+  param('id').isUUID(),
+  body('identity_statement').optional().isString(),
+  ...identityLists.map(field => body(field).optional().isArray().bail()
+    .custom((items: unknown[]) => items.every(isIdentityItem))),
+],
+  async (req: AuthRequest, res, next) => {
+    const section = matchedData(req, { locations: ['body'] });
+    if (!validationResult(req).isEmpty() || Object.keys(section).length !== 1)
+      return res.status(400).json({ error: 'Enter valid details for one Core Identity section.' });
+    try {
+      const { rows } = await pool.query(`UPDATE core_identity_records SET snapshot = snapshot || $3::jsonb
+        WHERE user_id = $1 AND id = $2 RETURNING ${identityRecordColumns}`, [req.userId, req.params.id, section]);
+      if (!rows.length) return res.status(404).json({ error: 'Core Identity record not found.' });
+      res.set('Cache-Control', 'no-store').json(rows[0]);
+    } catch (error) { next(error); }
+  });
 
 // Update profile
 router.put(

@@ -5,6 +5,7 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
+import DetailPanel from '../components/DetailPanel';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import './EvidenceOfGrace.css';
@@ -113,11 +114,7 @@ function EvidenceOfGrace() {
         <button ref={newEntry} type="button" className="btn-primary" aria-expanded={!!draft}
           onClick={() => { if (draft) titleField.current?.focus(); else openEditor(); }}>New entry</button>
       </header>
-      <details className="grace-scripture">
-        <summary>Isaiah 43:19 (WEB)</summary>
-        <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
-      </details>
-      <p role="status">{notice}</p>
+      {notice && <p role="status">{notice}</p>}
 
       {draft && (
         <form className="grace-panel grace-form" onSubmit={submit} aria-labelledby="grace-editor-title">
@@ -150,18 +147,40 @@ function EvidenceOfGrace() {
       )}
 
       <section aria-labelledby="grace-entries-title">
-        <h2 id="grace-entries-title">Recent entries</h2>
-        <div className="grace-filters">
-          <label htmlFor="grace-filter">Filter by pillar
-            <select id="grace-filter" value={selectedPillar} disabled={create.isPending} onChange={event => selectPillar(event.target.value)}>
-              <option value="">All pillars</option>{pillarOptions}
-            </select>
-          </label>
-          <label htmlFor="grace-search">Search entries
-            <input id="grace-search" type="search" value={search} onChange={event => setSearch(event.target.value)}
-              placeholder="Search title, reflection, or testimony" />
-          </label>
-          {search && <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>}
+        <div className="grace-results-heading">
+          <h2 id="grace-entries-title">Recent entries</h2>
+          <DetailPanel title="Filter grace entries" trigger={selectedPillar || keyword ? 'Filters · Active' : 'Filters'}>
+            {close => <form className="grace-filters" onSubmit={event => {
+              event.preventDefault();
+              if (create.isPending) return;
+              const values = new FormData(event.currentTarget);
+              const pillar = values.get('pillar');
+              const term = values.get('search');
+              if (typeof pillar === 'string' && typeof term === 'string') {
+                if (pillar !== selectedPillar) selectPillar(pillar);
+                setSearch(term.trim());
+                close();
+              }
+            }}>
+              <label htmlFor="grace-filter">Filter by pillar
+                <select id="grace-filter" name="pillar" defaultValue={selectedPillar} disabled={create.isPending}>
+                  <option value="">All pillars</option>{pillarOptions}
+                </select>
+              </label>
+              <label htmlFor="grace-search">Search entries
+                <input id="grace-search" name="search" type="search" defaultValue={search} maxLength={200}
+                  placeholder="Search title, reflection, or testimony" />
+              </label>
+              <button type="submit" className="btn-primary" disabled={create.isPending}>Apply filters</button>
+            </form>}
+          </DetailPanel>
+        </div>
+        <div className="grace-filter-scope">
+          <span>{pillars.find(pillar => pillar.value === selectedPillar)?.label ?? 'All pillars'}</span>
+          {keyword && <>
+            <span>Search: {search}</span>
+            <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>
+          </>}
         </div>
         {isLoading && <LoadingSpinner message="Loading grace entries..." />}
         {error && <ErrorMessage message={visible.length
@@ -191,6 +210,10 @@ function EvidenceOfGrace() {
             message={keyword ? 'Try another search or choose a different pillar.' : 'Use New entry to record a moment you want to remember.'} />
         )}
       </section>
+      <details className="grace-scripture">
+        <summary>Isaiah 43:19 (WEB)</summary>
+        <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
+      </details>
     </div>
   );
 }

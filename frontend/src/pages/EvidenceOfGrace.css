@@ -6,16 +6,28 @@
 
 .grace-header,
 .grace-actions,
-.grace-meta {
+.grace-meta,
+.grace-results-heading,
+.grace-filter-scope {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
 }
 
-.grace-header {
+.grace-header,
+.grace-results-heading {
   justify-content: space-between;
 }
+
+.grace-results-heading h2 { margin: 0; }
+.grace-filter-scope {
+  color: var(--text-light);
+  overflow-wrap: anywhere;
+}
+
+.grace-results-heading { margin-top: .75rem; }
+.grace-filter-scope { margin-bottom: .65rem; }
 
 .grace-header p,
 .grace-meta {

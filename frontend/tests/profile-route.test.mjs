@@ -108,7 +108,7 @@ test('the navbar profile destination renders the profile without ending the sess
         React.createElement(EvidenceOfGrace))
     )).replace(/<!--.*?-->/g, '');
     assert.match(html, /href="\/dashboard\/christian-life">Back to Christian Life/);
-    assert.match(html, /value="christian_life" selected="">Christian Life/);
+    assert.match(html, /Filters · Active.*class="grace-filter-scope"><span>Christian Life<\/span>/);
     assert.match(html, /<details><summary><strong>A timely call<\/strong>.*Christian Life.*<\/summary>.*I felt less alone/);
   });
 
@@ -237,7 +237,9 @@ test('the navbar profile destination renders the profile without ending the sess
     ['/dashboard/personal', 'personal_growth', 'Learning Themes'],
   ]) {
     client.setQueryData(['growth-content', pillar], {
-      content: { [pillar === 'christian_life' ? 'upward' : 'learning_themes']: 'Saved reflection' },
+      content: { [pillar === 'christian_life' ? 'upward' : 'learning_themes']: 'Saved reflection',
+        [pillar === 'christian_life' ? 'scripture_anchors' : 'character_notes']: 'Featured reflection' },
+      latest_section: pillar === 'christian_life' ? 'scripture_anchors' : 'character_notes',
       updated_at: '2026-01-01T10:00:00Z',
     });
     globalThis.window.location.pathname = path;
@@ -245,7 +247,7 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.ok(page.includes(heading), `${path} must render the intended page`);
     assert.match(page, /Saved reflection/);
     assert.doesNotMatch(page, /<textarea\b|History year/);
-    assert.match(page, /Saved · Read reflection/);
+    assert.match(page, /Latest saved reflection.*?<p[^>]*>Featured reflection<\/p>.*?<p[^>]*>Saved reflection<\/p>/);
     assert.match(page, /aria-label="Edit (Upward|Learning Themes)"/);
     assert.match(page, /aria-label="Delete (Upward|Learning Themes)"/);
     assert.match(page, /aria-label="Create (Inward|Book Archive)"/);

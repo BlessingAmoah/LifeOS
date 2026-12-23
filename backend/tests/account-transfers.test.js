@@ -102,6 +102,27 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     headers: { Authorization: `Bearer ${generateToken({ userId: owner })}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
   });
+  await t.test('growth reflections persist the latest known section without guessing for older records', async () => {
+    await migrate('031_add_growth_content.sql');
+    await pg.query(`INSERT INTO growth_content (user_id, pillar, content)
+      VALUES ($1, 'personal_growth', '{"learning_themes":"Existing themes","book_archive":"Existing books"}')`, [user]);
+    await migrate('080_track_latest_growth_reflection.sql');
+    const path = '/stewardship/growth/personal_growth';
+    const existing = (await (await call(path)).json());
+    assert.equal(existing.latest_section, null);
+    const save = async content => {
+      const response = await call(path, 'PUT', { content });
+      assert.equal(response.status, 200);
+      return (await response.json()).latest_section;
+    };
+    const content = { ...existing.content, character_notes: 'New reflection' };
+    assert.equal(await save(content), 'character_notes');
+    assert.equal(await save(content), 'character_notes');
+    assert.equal((await (await call(path)).json()).latest_section, 'character_notes');
+    assert.equal(await save({ learning_themes: content.learning_themes, character_notes: content.character_notes }), 'character_notes');
+    assert.equal(await save({ learning_themes: content.learning_themes }), null);
+    assert.equal((await (await call(path, 'GET', null, other)).json()).latest_section, null);
+  });
   await t.test('Core Identity records preserve period snapshots and stay private to their owner', async () => {
     const url = '/profiles/identity-records';
     const snapshot = {
@@ -130,6 +151,19 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(history[0].snapshot.identity_statement, 'Make room for rest');
     assert.deepEqual(history.find(record => record.id === saved.get('weekly')).snapshot, snapshot);
     assert.deepEqual(await (await call(url, 'GET', null, other)).json(), []);
+    for (const id of saved.values()) {
+      const path = `${url}/${id}`;
+      assert.equal((await call(path, 'PATCH', { identity_statement: 'Updated statement' }, other)).status, 404);
+      assert.equal((await call(path, 'PATCH', { identity_statement: '', core_values: [] })).status, 400);
+      const updated = await call(path, 'PATCH', { identity_statement: 'Updated statement' });
+      assert.equal(updated.status, 200);
+      const before = history.find(record => record.id === id);
+      assert.deepEqual(await updated.json(), { ...before, snapshot: { ...snapshot, identity_statement: 'Updated statement' } });
+      const cleared = await call(path, 'PATCH', { core_values: [] });
+      assert.equal(cleared.status, 200);
+      assert.deepEqual(await cleared.json(), { ...before, snapshot: { ...snapshot, identity_statement: 'Updated statement', core_values: [] } });
+    }
+    assert.deepEqual((await (await call(url)).json()).find(record => record.id === history[0].id), history[0]);
   });
   await t.test('planner tasks stay in their selected period and can be reopened', async () => {
     const planner = '/planner-tasks';

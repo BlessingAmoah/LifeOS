@@ -1329,7 +1329,7 @@ npm run migrate
 - `DELETE /api/journals/:id` - Delete journal entry
 
 ### Habits
-The **Today** view shows check-ins that are due, including weekly habits once their scheduled day arrives. Choose **Every weekday (Mon–Fri)** for a separate check-in each weekday; weekends are not scheduled and do not break a streak. In a recurring weekly habit, use **Repeat on** to pick one day of the week. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins stay in **Today** instead of appearing in both tabs. Use **All habits** or **Calendar** to review or correct a check-in.
+The **Today** view shows daily, weekday, one-time, and due weekly check-ins. Choose **Every weekday (Mon–Fri)** for a separate check-in each weekday; weekends are not scheduled and do not break a streak. In a recurring weekly habit, use **Repeat on** to pick one day of the week. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins move to **Today**. **Monthly**, **Quarterly**, and **Yearly** each have their own tab for upcoming and due check-ins in the current period. Those check-ins stay in their own tabs, even when due. Use **All habits** or **Calendar** to review or correct a check-in.
 
 - `GET /api/habits` - List habits (with identity filter)
 - `GET /api/habits/:id` - Get habit with logs
@@ -1382,9 +1382,9 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 
 **Quarterly Audit** opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving, **Mark pillar complete** to record completion, and **Saved next steps** to review commitments across pillars. A pillar-specific audit links back to that pillar.
 
-**Grace Log** starts a short reflection from **New entry**, with testimony optional. Filter by pillar, search the entries, or expand a recent entry to read it. Links from Christian Life and Personal Growth preselect the pillar.
+**Grace Log** starts a short reflection from **New entry**, with testimony optional. Open **Filters** to choose a pillar or search. The active scope stays visible, and links from Christian Life and Personal Growth preselect the pillar.
 
-**Core Identity** shows your statement and values first, with individual save controls for each section. **Profile** groups settings under Personal details, Security, and Privacy & data. In **Health → Reports**, **Trends** and **Weekly Summary** cover the last seven calendar days; blanks are not counted as zero. Use **History → Add past log** to record an earlier check-in.
+**Core Identity** has tabs for Identity Statement, Core Values, Life Pillars, Rules & Principles, Strengths, and Growth Areas. Within each section, choose Current or a Weekly, Monthly, Quarterly, or Yearly period to add, edit, or delete entries. Select a week (starting Monday), month and year, quarter and year, or year. **Show all dates** groups older entries in the selected section and period. Changing a dated entry leaves Current and other sections unchanged. **Christian Life** and **Personal Growth** show saved reflections before empty prompts. Migration `080_track_latest_growth_reflection.sql` lets new edits appear first as the latest saved reflection; older sections without a known order are not labeled latest. **Profile** groups settings under Personal details, Security, and Privacy & data. In **Health → Reports**, **Trends** and **Weekly Summary** cover the last seven calendar days; blanks are not counted as zero. Use **History → Add past log** to record an earlier check-in.
 
 ### Financial
 - `GET /api/transactions` - List transactions

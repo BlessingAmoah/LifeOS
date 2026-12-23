@@ -4,7 +4,7 @@ import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { addDays, endOfWeek, format, parseISO, startOfWeek } from 'date-fns';
+import { addDays, endOfMonth, endOfQuarter, endOfWeek, endOfYear, format, parseISO, startOfWeek } from 'date-fns';
 import api from '../services/api';
 import { PREDEFINED_HABITS, HABIT_CATEGORIES, HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -56,8 +56,12 @@ const weekdayIndex = (day: Date) => (day.getDay() + 6) % 7;
 
 const habitViews = [
   { id: 'today', label: 'Today' }, { id: 'weekly', label: 'Weekly' },
+  { id: 'monthly', label: 'Monthly' }, { id: 'quarterly', label: 'Quarterly' }, { id: 'yearly', label: 'Yearly' },
   { id: 'list', label: 'All habits' }, { id: 'calendar', label: 'Calendar' },
 ] as const;
+const periodEnds = { monthly: endOfMonth, quarterly: endOfQuarter, yearly: endOfYear } as const;
+const isLongPeriod = (frequency: string): frequency is keyof typeof periodEnds =>
+  frequency === 'monthly' || frequency === 'quarterly' || frequency === 'yearly';
 
 const Habits = () => {
   const [params, setParams] = useSearchParams();
@@ -94,9 +98,11 @@ const Habits = () => {
       const payload = { ...data, scheduled_on: data.scheduled_on || null };
       return editing ? api.put(`/habits/${editing.id}`, payload) : api.post('/habits', payload);
     },
-    onSuccess: () => {
+    onSuccess: (_, saved) => {
       queryClient.invalidateQueries({ queryKey: ['habits'] });
       closeForm();
+      if (viewMode !== 'list' && viewMode !== 'calendar' && saved.recurring && isLongPeriod(saved.frequency))
+        setViewMode(saved.frequency);
     },
   });
   const openForm = (habit: Habit | null, trigger: HTMLButtonElement | null = null, group: HabitFrequency | 'once' = 'daily') => {
@@ -130,25 +136,33 @@ const Habits = () => {
   const localToday = parseISO(today);
   const weekStart = startOfWeek(localToday, weekOptions);
   const weekEnd = endOfWeek(localToday, weekOptions);
-  const upcomingWeekly = (habits ?? []).flatMap(habit => {
-    if (habit.recurring === false || habit.frequency !== 'weekly') return [];
-    const occurrence = habitOccurrence(habit, weekEnd);
+  const activePeriod = isLongPeriod(viewMode) ? viewMode : null;
+  const addFrequency = activePeriod ?? (viewMode === 'weekly' ? 'weekly' : null);
+  const upcoming = (frequency: HabitFrequency, end: Date) => (habits ?? []).flatMap(habit => {
+    if (habit.recurring === false || habit.frequency !== frequency) return [];
+    const occurrence = habitOccurrence(habit, end);
     return occurrence && occurrence.dueOn > today ? [{ habit, dueOn: occurrence.dueOn }] : [];
   }).sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.habit.name.localeCompare(b.habit.name));
   const periodStatus = (habit: Habit) => {
     const state = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
     return state && { group: habitGroup(habit), ...state };
   };
-  const scheduledToday = (habits ?? []).flatMap(habit => {
+  const scheduled = (habits ?? []).flatMap(habit => {
     const state = periodStatus(habit);
     return state ? [{ habit, ...state }] : [];
   });
+  const scheduledToday = scheduled.filter(item => !isLongPeriod(item.group.id));
   const sections = habitGroups.map(group => {
     const items = scheduledToday.filter(item => item.group.id === group.id)
       .sort((a, b) => Number(a.done || a.skipped) - Number(b.done || b.skipped) || a.habit.name.localeCompare(b.habit.name));
     const skipped = items.filter(item => item.skipped).length;
     return { ...group, items, skipped, scheduled: items.length - skipped, done: items.filter(item => item.done).length };
   }).filter(group => group.items.length > 0);
+  const periodCheckIns = activePeriod ? scheduled.filter(item => item.group.id === activePeriod)
+    .sort((a, b) => Number(a.done || a.skipped) - Number(b.done || b.skipped) || a.habit.name.localeCompare(b.habit.name)) : [];
+  const futureCheckIns = activePeriod ? upcoming(activePeriod, periodEnds[activePeriod](localToday))
+    : viewMode === 'weekly' ? upcoming('weekly', weekEnd) : [];
+  const periodGroup = frequencyGroups.find(group => group.id === activePeriod);
   const remaining = sections.reduce((sum, group) => sum + group.scheduled - group.done, 0);
   const statusText = ({ group, dueOn, log, done, skipped }: NonNullable<ReturnType<typeof periodStatus>>) => {
     if (done && log) return group.period === 'today' ? 'Done today' : `Done ${group.period} · ${shortDate(log.date)}`;
@@ -159,7 +173,7 @@ const Habits = () => {
   };
   const calendarSearch = (id: string) => {
     const next = new URLSearchParams(params);
-    if (viewMode === 'today' || viewMode === 'weekly') {
+    if (viewMode !== 'list' && viewMode !== 'calendar') {
       next.delete('year');
       next.delete('previous');
     }
@@ -205,9 +219,9 @@ const Habits = () => {
                 </button>)}
               </div>}
             </DetailPanel> : <button type="button" ref={addHabitTrigger}
-              onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, viewMode === 'weekly' ? 'weekly' : 'daily')}
+              onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, addFrequency ?? 'daily')}
               className="btn-primary">
-              {showForm ? 'Cancel' : viewMode === 'weekly' ? 'Add weekly habit' : 'New Habit'}
+              {showForm ? 'Cancel' : addFrequency ? `Add ${addFrequency} habit` : 'New Habit'}
             </button>}
             {viewMode === 'list' && <DetailPanel title="Filter habits" trigger={filterIdentity ? 'Filter · Active' : 'Filter'}
               triggerClassName="btn-secondary habit-filter-toggle">
@@ -367,9 +381,26 @@ const Habits = () => {
         <section className="daily-panel" aria-labelledby="habits-weekly-title">
           <h2 id="habits-weekly-title">Upcoming weekly habits</h2>
           <p>{format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}. Check-ins move to Today once they’re due.</p>
-          {upcomingWeekly.length ? <ul className="daily-list dashboard-card-list" role="list">
-            {upcomingWeekly.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
+          {futureCheckIns.length ? <ul className="daily-list dashboard-card-list" role="list">
+            {futureCheckIns.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
           </ul> : <p>No weekly habits are scheduled for the rest of this week.</p>}
+        </section>
+      ) : periodGroup ? (
+        <section className="daily-panel" aria-labelledby="habits-period-title">
+          <h2 id="habits-period-title">{periodGroup.label} habits</h2>
+          {periodCheckIns.length > 0 && <>
+            <p>{periodCheckIns.filter(item => item.done).length} of {periodCheckIns.filter(item => !item.skipped).length} due check-ins done {periodGroup.period}</p>
+            <ul className="daily-list dashboard-card-list" role="list">
+              {periodCheckIns.map(({ habit, ...state }) => renderCheckInCard(habit, statusText(state), state))}
+            </ul>
+          </>}
+          {futureCheckIns.length > 0 && <>
+            <h3>Upcoming {periodGroup.period}</h3>
+            <ul className="daily-list dashboard-card-list" role="list">
+              {futureCheckIns.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
+            </ul>
+          </>}
+          {!periodCheckIns.length && !futureCheckIns.length && <p>No {periodGroup.label.toLowerCase()} habits are scheduled {periodGroup.period}.</p>}
         </section>
       ) : viewMode === 'list' && (
         <div className="habits-list">

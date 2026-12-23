@@ -21,10 +21,10 @@ router.get('/:pillar', pillarValidation, async (req: AuthRequest, res) => {
   }
   try {
     const result = await db.query(
-      'SELECT content, updated_at FROM growth_content WHERE user_id = $1 AND pillar = $2',
+      'SELECT content, latest_section, updated_at FROM growth_content WHERE user_id = $1 AND pillar = $2',
       [req.userId, req.params.pillar]
     );
-    res.json(result.rows[0] || { content: {}, updated_at: null });
+    res.json(result.rows[0] || { content: {}, latest_section: null, updated_at: null });
   } catch (error) {
     console.error('Get growth content error:', error);
     res.status(500).json({ error: 'Failed to load growth content' });
@@ -53,11 +53,24 @@ router.put(
     }
     try {
       const result = await db.query(
-        `INSERT INTO growth_content (user_id, pillar, content)
-         VALUES ($1, $2, $3)
+        `INSERT INTO growth_content (user_id, pillar, content, latest_section)
+         VALUES ($1, $2, $3, (
+           SELECT CASE WHEN COUNT(*) = 1 THEN MIN(key) END
+           FROM jsonb_each_text($3::jsonb) WHERE BTRIM(value) <> ''
+         ))
          ON CONFLICT (user_id, pillar) DO UPDATE
-         SET content = EXCLUDED.content, updated_at = CURRENT_TIMESTAMP
-         RETURNING content, updated_at`,
+         SET content = EXCLUDED.content, updated_at = CURRENT_TIMESTAMP,
+             latest_section = (
+               SELECT CASE
+                 WHEN COUNT(*) = 0 THEN growth_content.latest_section
+                 WHEN COUNT(*) = 1 AND NULLIF(BTRIM(EXCLUDED.content->>MIN(key)), '') IS NOT NULL THEN MIN(key)
+                 WHEN COUNT(*) = 1 AND MIN(key) IS DISTINCT FROM growth_content.latest_section
+                   THEN growth_content.latest_section
+               END
+               FROM jsonb_object_keys(growth_content.content || EXCLUDED.content) AS changed(key)
+               WHERE growth_content.content->key IS DISTINCT FROM EXCLUDED.content->key
+             )
+         RETURNING content, latest_section, updated_at`,
         [req.userId, req.params.pillar, JSON.stringify(req.body.content)]
       );
       res.json(result.rows[0]);

@@ -7,9 +7,6 @@
   for longer examples, lists and breakdowns. Support hover, focus, tap,
   keyboard and Escape. Keep values, next actions, deadlines, errors,
   consent and financial warnings visible without opening help.
-- [ ] **Identity, Christian Life and Personal Growth:** Lead with the current
-  statement or latest reflection. Move secondary prompts and explanations
-  into help. Compact Grace Log filters without losing the selected scope.
 - [ ] **Quarterly Audit:** Combine period and progress, hide empty Saved
   next steps and remove repeated pillar status. Bring the first editable
   field higher without obscuring it behind the sticky Save bar.

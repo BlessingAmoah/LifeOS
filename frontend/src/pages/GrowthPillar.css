@@ -23,9 +23,8 @@
   border: 1px solid var(--border);
   background: var(--surface);
 }
-.growth-card > p { font-size: .9rem; color: var(--text-light); }
-.growth-card:has(form, details[open]) { grid-column: 1 / -1; }
-.growth-card details p { white-space: pre-wrap; }
+.growth-card > small { color: var(--text-light); }
+.growth-card-featured, .growth-card:has(form) { grid-column: 1 / -1; }
 .growth-card form { display: grid; justify-items: start; gap: .6rem; }
 .growth-card textarea {
   width: 100%;

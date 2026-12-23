@@ -810,21 +810,23 @@ try {
 
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const [path, selector] of [['employment', '.career-dashboard > .dashboard-section'], ['identity', '.identity-grid > section']]) {
+      for (const [path, selector] of [['employment', '.career-dashboard > .dashboard-section'], ['identity', '.identity-sections > button']]) {
         await open(path);
         const cards = page.locator(selector);
         await cards.last().waitFor();
         const boxes = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-        assert.equal(boxes.length, path === 'identity' ? 5 : 6);
-        assert.equal(boxes.filter(box => box.top === boxes[0].top).length, width === 1280 ? 3 : 2, `${path} at ${width}`);
+        assert.equal(boxes.length, 6);
+        assert.equal(boxes.filter(box => box.top === boxes[0].top).length,
+          width === 1280 ? (path === 'identity' ? 6 : 3) : 2, `${path} at ${width}`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} overflow at ${width}`);
         if (path === 'employment') {
           await page.getByRole('button', { name: 'Set Current Role' }).click();
           await inFirstScreen(page.getByRole('textbox', { name: 'Role title' }));
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         } else {
-          await inFirstScreen(page.getByRole('region', { name: 'Identity statement & records' })
-            .getByRole('button', { name: 'Add new record', exact: true }));
+          await inFirstScreen(page.getByRole('region', { name: 'Identity Statement' })
+            .getByRole('button', { name: 'Add statement', exact: true }));
+          await page.getByRole('tab', { name: 'Core Values', exact: true }).click();
           await page.getByRole('button', { name: 'Add value' }).click();
           await inFirstScreen(page.getByRole('textbox', { name: 'Name', exact: true }));
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -1138,15 +1140,29 @@ try {
       { id: 'h3', name: 'Call parents', frequency: 'weekly', calendarDataWithStatus: logs([['2026-12-18', 'completed']]) },
       { id: 'h4', name: 'Budget review', frequency: 'monthly', calendarDataWithStatus: logs([['2026-12-05', 'completed']]) },
       { id: 'h5', name: 'Retreat', frequency: 'yearly', calendarDataWithStatus: [] },
+      { id: 'h6', name: 'Quarterly planning', frequency: 'quarterly', scheduled_on: '2026-12-29', calendarDataWithStatus: [] },
     ];
     await open('habits?view=today');
     const section = name => page.getByRole('region', { name, exact: true });
+    const habitViews = page.getByRole('navigation', { name: 'Habit views' });
+    const selectHabitView = name => habitViews.getByRole('button', { name, exact: true }).click();
     await section('Daily').getByText('1 of 2 done today').waitFor();
     await section('Weekly').getByText('Not done today').waitFor();
-    await section('Monthly').getByText('Done this month · Dec 5').waitFor();
-    await section('Yearly').getByText('0 of 1 done this year').waitFor();
-    await section('Yearly').getByText(/Overdue · Jan 1/).waitFor();
-    assert.equal(await section('Quarterly').count(), 0);
+    for (const name of ['Budget review', 'Quarterly planning', 'Retreat']) {
+      assert.equal(await section('Today’s habits').getByRole('link', { name, exact: true }).count(), 0);
+    }
+    await selectHabitView('Monthly');
+    await section('Monthly habits').getByText('Done this month · Dec 5').waitFor();
+    assert.equal(await section('Monthly habits').getByRole('button', { name: 'Mark Budget review done' }).count(), 0);
+    await selectHabitView('Quarterly');
+    await section('Quarterly habits').getByText('Due Tuesday, Dec 29').waitFor();
+    assert.equal(await section('Quarterly habits').getByRole('button', { name: 'Mark Quarterly planning done' }).count(), 0);
+    await selectHabitView('Yearly');
+    await section('Yearly habits').getByText(/Overdue · Jan 1/).waitFor();
+    await page.getByRole('button', { name: 'Add yearly habit' }).click();
+    assert.equal(await page.getByRole('form', { name: 'New habit' }).getByLabel('Frequency *').inputValue(), 'yearly');
+    await page.getByRole('form', { name: 'New habit' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+    await selectHabitView('Today');
     const addHabit = page.getByRole('button', { name: 'Add habit', exact: true });
     const schedulePicker = page.getByRole('dialog', { name: 'Choose a habit schedule' });
     const newHabit = page.getByRole('form', { name: 'New habit' });
@@ -1164,8 +1180,7 @@ try {
     assert.equal(await newHabit.getByLabel('Recurring', { exact: true }).isChecked(), false);
     assert.ok(await newHabit.getByLabel('Scheduled date *').evaluate(input => input.required));
     await newHabit.getByRole('button', { name: 'Cancel', exact: true }).click();
-    assert.equal(await section('Monthly').getByRole('button', { name: 'Mark Budget review done' }).count(), 0);
-    await page.getByText('3 habits still to check in').waitFor();
+    await page.getByText('2 habits still to check in').waitFor();
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -1273,8 +1288,11 @@ try {
     await section('Weekly').getByRole('link', { name: 'Weekly review' }).waitFor();
     assert.match(await section('Weekly').innerText(), /Done this week · Dec 31/);
     for (const frequency of ['Monthly', 'Quarterly', 'Yearly']) {
-      await section(frequency).getByRole('link', { name: `${frequency} review`, exact: true }).waitFor();
-      await section(frequency).getByText('Not done today', { exact: true }).waitFor();
+      assert.equal(await section('Today’s habits').getByRole('link', { name: `${frequency} review`, exact: true }).count(), 0);
+      await selectHabitView(frequency);
+      await section(`${frequency} habits`).getByRole('link', { name: `${frequency} review`, exact: true }).waitFor();
+      await section(`${frequency} habits`).getByText('Not done today', { exact: true }).waitFor();
+      await selectHabitView('Today');
     }
 
     await section('Weekly').getByRole('link', { name: 'Weekly review' }).click();
@@ -1289,9 +1307,9 @@ try {
       await habitCalendar.getByRole('button', { name: `${frequency} review, January 1, 2027: Not logged` }).waitFor();
     }
 
-    await open('habits?view=today');
-    await section('Monthly').getByRole('button', { name: 'Mark Monthly review done' }).click();
-    await section('Monthly').getByText(/Done this month · Jan 1$/).waitFor();
+    await open('habits?view=monthly');
+    await section('Monthly habits').getByRole('button', { name: 'Mark Monthly review done' }).click();
+    await section('Monthly habits').getByText(/Done this month · Jan 1$/).waitFor();
     await page.getByRole('button', { name: 'All habits', exact: true }).click();
     const monthlyHabit = page.locator('.habit-card').filter({ has: page.getByRole('heading', { name: 'Monthly review' }) });
     await monthlyHabit.getByText('Done this month · Jan 1', { exact: true }).waitFor();
@@ -1333,7 +1351,6 @@ try {
     }]);
     assert.equal(await weeklyHabits.getByRole('link').count(), 1);
     assert.equal(await weeklyHabits.getByRole('button', { name: /Mark .* done/ }).count(), 0);
-    const habitViews = page.getByRole('navigation', { name: 'Habit views' });
     await habitViews.getByRole('button', { name: 'Today', exact: true }).click();
     await section('Weekly').getByRole('button', { name: 'Mark Monday planning done' }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Wednesday planning', exact: true }).count(), 0);
