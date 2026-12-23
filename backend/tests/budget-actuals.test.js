@@ -99,7 +99,7 @@ test('planner actuals preserve record precedence and longer targets stay separat
   await setTarget('yearly', '400');
   const target = period => get(period, 'planner/targets');
   assert.deepEqual(await target('quarterly'), [{
-    period_start: '2026-10-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '90.00',
+    period_start: '2026-10-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '90.00', spending_group: null,
   }]);
   assert.equal((await target('yearly'))[0].period_start, '2026-01-01');
   assert.equal((await target('yearly'))[0].planned, '400.00');

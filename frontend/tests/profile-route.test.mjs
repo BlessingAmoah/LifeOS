@@ -27,7 +27,7 @@ test('a task link restores its dated plan and shows action panel triggers for op
   const { default: Tasks } = await server.ssrLoadModule('/src/pages/Tasks.tsx');
   const client = new QueryClient();
   t.after(() => client.clear());
-  client.setQueryData(['planner-tasks', 'weekly', '2027-05-31'], [
+  client.setQueryData(['planner-tasks', 'weekly', '2027-05-31', undefined], [
     { id: 'target', title: 'Call the office', notes: 'Bring the form', completed_at: null },
     { id: 'done', title: 'Book the appointment', notes: '', completed_at: '2027-05-31T12:00:00Z' },
   ]);
