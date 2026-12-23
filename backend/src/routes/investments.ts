@@ -145,6 +145,52 @@ router.get('/summary', async (req: AuthRequest, res) => {
   }
 });
 
+router.get('/cash-activity', async (req: AuthRequest, res) => {
+  const endDate = utcDate();
+  const startDate = `${endDate.slice(0, 4)}-01-01`;
+  try {
+    const { rows } = await pool.query(`WITH activity AS (
+      SELECT t.currency, t.amount, CASE
+        WHEN t.type = 'transfer' AND source.account_type <> 'investment' AND destination.account_type = 'investment'
+          THEN 'contribution'
+        WHEN t.type = 'transfer' AND source.account_type = 'investment' AND destination.account_type <> 'investment'
+          THEN 'withdrawal'
+        WHEN t.type = 'income' AND source.account_type = 'investment'
+          AND LOWER(BTRIM(t.category)) IN ('dividend', 'dividends') THEN 'dividend'
+      END AS kind
+      FROM transactions t
+      JOIN financial_accounts source ON source.id = t.financial_account_id AND source.user_id = t.user_id AND source.currency = t.currency
+      LEFT JOIN financial_accounts destination ON destination.id = t.destination_account_id
+        AND destination.user_id = t.user_id AND destination.currency = t.currency
+      WHERE t.user_id = $1 AND t.transaction_date BETWEEN $2::date AND $3::date AND t.type IN ('income', 'transfer')
+    ), flows AS (
+      SELECT currency,
+        ROUND(SUM(amount) FILTER (WHERE kind = 'contribution'), 2)::text AS contributions,
+        ROUND(SUM(amount) FILTER (WHERE kind = 'withdrawal'), 2)::text AS withdrawals,
+        ROUND(SUM(amount) FILTER (WHERE kind = 'dividend'), 2)::text AS dividends
+      FROM activity WHERE kind IS NOT NULL GROUP BY currency
+    ), brokerage_cash AS (
+      SELECT a.id, a.name, a.currency, ROUND(b.balance, 2)::text AS balance,
+        TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_date
+      FROM financial_accounts a
+      LEFT JOIN LATERAL (
+        SELECT balance, balance_as_of FROM financial_account_balances
+        WHERE account_id = a.id AND balance_as_of <= $3::date
+        ORDER BY balance_as_of DESC, id DESC LIMIT 1
+      ) b ON TRUE
+      WHERE a.user_id = $1 AND a.account_type = 'investment' AND a.net_worth_source = 'cash_and_holdings'
+        AND NOT a.is_archived
+    )
+    SELECT COALESCE((SELECT json_agg(flows ORDER BY currency) FROM flows), '[]'::json) AS flows,
+      COALESCE((SELECT json_agg(brokerage_cash ORDER BY currency, name, id) FROM brokerage_cash), '[]'::json) AS brokerage_cash`,
+    [req.userId, startDate, endDate]);
+    res.set('Cache-Control', 'no-store').json({ start_date: startDate, end_date: endDate, ...rows[0] });
+  } catch (error) {
+    console.error('Get investment cash activity error:', error);
+    res.status(500).json({ error: 'Could not load investment cash activity.' });
+  }
+});
+
 router.get('/price-check', async (req: AuthRequest, res) => {
   try {
     const now = new Date();

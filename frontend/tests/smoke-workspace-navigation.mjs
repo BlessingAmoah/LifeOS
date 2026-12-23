@@ -226,6 +226,10 @@ try {
         '/applications': applications,
         '/habits': options.identity_link ? habitRows.filter(habit => habit.identity_link === options.identity_link) : habitRows,
       };
+      if (path === '/transactions' && options.view === 'page' && options.search) {
+        const rows = transactionRows.filter(row => row.description?.toLowerCase().includes(options.search.toLowerCase()));
+        return route.fulfill({ json: { rows, total: rows.length, categories: [] } });
+      }
       await route.fulfill({ json: fixtures[path] ?? [] });
     });
 
@@ -262,8 +266,11 @@ try {
     ]);
     assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
     assert.equal(await finance.getByRole('button').count(), 1);
-    await page.getByText('Filter transactions', { exact: true }).click();
+    const filterTransactions = page.getByRole('button', { name: /^Filter transactions/ });
+    await filterTransactions.click();
     await page.getByLabel('Filter by transaction type').selectOption('expense');
+    await page.keyboard.press('Escape');
+    await filterTransactions.and(page.locator(':focus')).waitFor();
     const allFinance = await checkViewDisclosure('All Finance views', 'Financial Review');
     await allFinance.focus();
     await page.keyboard.press('Enter');
@@ -311,7 +318,7 @@ try {
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'Unrelated Finance requests should not run in Transactions or Payroll');
     await page.goBack();
     assert.equal(await historyYear.inputValue(), '2025');
-    await page.getByText('Filter transactions · Active').click();
+    await page.getByRole('button', { name: 'Filter transactions · Active', exact: true }).click();
     assert.equal(await page.getByLabel('Filter by transaction type').inputValue(), 'expense');
 
     await open('finance?year=2025&view=dashboard');
@@ -974,7 +981,7 @@ try {
     const pdfModule = /\/assets\/jspdf\.es[^/]*\.js$/;
     await page.route(pdfModule, route => route.abort());
     await open('finance?view=transactions');
-    await page.getByText('More actions', { exact: true }).click();
+    await page.getByLabel('More actions', { exact: true }).click();
     await page.getByRole('button', { name: 'Export PDF', exact: true }).click();
     await page.getByRole('alert').getByText(/^Export failed:/).waitFor();
     await page.unroute(pdfModule);
@@ -994,6 +1001,12 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           `${view} should not overflow at ${width}px`);
         if (view === 'transactions') {
+          if (width === 390) {
+            assert.ok(first.y >= 0 && first.y <= 450, `First transaction should start by y=450; got y=${first.y}`);
+            await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
+            await inFirstScreen(page.getByRole('button', { name: 'Import statement', exact: true }));
+            console.log(`Transactions at 390px: first record starts at y=${Math.round(first.y)}`);
+          }
           await cards.nth(1).click();
           await page.getByRole('dialog').getByRole('button', { name: 'Edit', exact: true }).waitFor();
         }
@@ -1003,6 +1016,15 @@ try {
     transactionRows[1].has_refunds = true;
     linkedRefunds = [{ ...transactionRows[1], id: 'refund', amount: '10.00', refund_of_id: 'txn-2' }];
     await open('finance?view=transactions');
+    const resultsHeader = page.getByRole('region', { name: 'Transactions', exact: true });
+    await resultsHeader.getByRole('status').getByText('2 transactions', { exact: true }).waitFor();
+    await filterTransactions.click();
+    const transactionFiltersPanel = page.getByRole('dialog', { name: 'Transaction filters' });
+    await transactionFiltersPanel.getByRole('searchbox').fill('grocery');
+    await transactionFiltersPanel.getByRole('button', { name: 'Search', exact: true }).click();
+    await transactionFiltersPanel.getByRole('button', { name: 'Close details' }).click();
+    await resultsHeader.getByRole('status').getByText('1 transaction', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Filter transactions · Active', exact: true }).and(page.locator(':focus')).waitFor();
     const groceryCard = page.getByRole('button', { name: /Example grocery payment.*expense.*Nov 29/s });
     await groceryCard.getByText('Nov 29 · Groceries', { exact: true }).waitFor();
     await groceryCard.click();

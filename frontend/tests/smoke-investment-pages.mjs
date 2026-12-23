@@ -23,6 +23,7 @@ try {
       ...base, id: `regular-${index + 1}`, name: `Regular holding ${index + 1}`,
     })), largest];
     let deleteAttempts = 0;
+    let cashUnavailable = true;
     await page.route('**/api/**', async route => {
       const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/investments/page') {
@@ -48,6 +49,14 @@ try {
           market_value: '1500.00', cost_basis: null, gain_loss: null, missing_cost_basis: holdings.length }] });
       } else if (pathname === '/api/investments/price-check') {
         await route.fulfill({ json: null });
+      } else if (pathname === '/api/investments/cash-activity') {
+        await route.fulfill(cashUnavailable
+          ? { status: 503, json: { error: 'Could not load investment cash activity.' } }
+          : { json: {
+            start_date: '2026-01-01', end_date: '2026-11-05',
+            flows: [{ currency: 'USD', contributions: '120.00', withdrawals: null, dividends: '7.00' }],
+            brokerage_cash: [{ id: 'cash', name: 'Cash account', currency: 'USD', balance: '0.00', balance_date: '2026-11-04' }],
+          } });
       } else {
         await route.fulfill({ json: [] });
       }
@@ -58,6 +67,26 @@ try {
     await range(1, 25, 101).waitFor();
     await page.getByText('Missing purchase cost: 101 of 101 holdings.').waitFor();
     await page.locator('.investment-currency-grid').getByText('Not available', { exact: true }).waitFor();
+    await page.getByText('Unrealized gain / loss', { exact: true }).waitFor();
+    const activity = page.locator('details').filter({ has: page.getByText('Investment cash activity', { exact: true }) });
+    await activity.locator('summary').click();
+    await activity.getByRole('alert').getByText('Could not load investment cash activity.').waitFor();
+    cashUnavailable = false;
+    await activity.getByRole('button', { name: /retry/i }).click();
+    await activity.getByText('$120.00', { exact: true }).waitFor();
+    await activity.getByText('$7.00', { exact: true }).waitFor();
+    await activity.getByText('Not recorded', { exact: true }).waitFor();
+    await activity.getByText('$0.00 · as of 2026-11-04', { exact: true }).waitFor();
+    await activity.getByRole('button', { name: 'About brokerage cash' }).focus();
+    await activity.getByRole('tooltip').filter({ hasText: 'last recorded cash balance' }).waitFor();
+    await page.keyboard.press('Escape');
+    await activity.getByRole('tooltip').filter({ hasText: 'last recorded cash balance' }).waitFor({ state: 'hidden' });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await activity.evaluate(node => node.scrollWidth <= node.clientWidth), `Cash activity overflows at ${width}px`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await activity.locator('summary').click();
     const accountFilter = page.getByLabel('Account', { exact: true });
     const largestCard = page.getByRole('button', { name: /Largest holding/ });
     assert.equal(await largestCard.count(), 0);

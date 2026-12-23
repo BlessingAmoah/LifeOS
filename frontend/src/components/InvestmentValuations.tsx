@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
-import { financeMoney as money } from '../utils/finance';
+import { financeErrorMessage, financeMoney as money } from '../utils/finance';
 import EmptyState from './EmptyState';
 import ErrorMessage from './ErrorMessage';
 import FinanceRecordCard from './FinanceRecordCard';
 import LoadingSpinner from './LoadingSpinner';
+import ShortHelp from './ShortHelp';
 
 export interface Investment {
   id: string;
@@ -94,8 +95,8 @@ export function InvestmentPriceCheck({ report }: { report: InvestmentPriceCheckR
 function GainLossAmount({ currency, value, fallback }: { currency: string; value: string | null; fallback?: string }) {
   const formatted = money(currency, value, fallback);
   const change = Number(value);
-  if (change > 0) return <span className="investment-gain">+{formatted}</span>;
-  if (change < 0) return <span className="investment-loss">{formatted}</span>;
+  if (change > 0) return <span className="investment-gain"><span aria-hidden="true">↑</span> +{formatted}</span>;
+  if (change < 0) return <span className="investment-loss"><span aria-hidden="true">↓</span> {formatted}</span>;
   return formatted;
 }
 
@@ -105,9 +106,8 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
     <h2>Portfolio overview</h2>
     <details>
       <summary>How to read gain / loss</summary>
-      <p>Gain / loss compares a holding’s value with its recorded cost, not total return.
-        Contributions and withdrawals move cash; they are not price gains or losses.
-        Dividends and brokerage cash are separate from price changes.</p>
+      <p>Unrealized gain / loss is the current value of holdings minus their recorded purchase cost.
+        It does not include realized gains, dividends, fees, or cash flows and is not total return.</p>
     </details>
     <div className="finance-tile-grid investment-currency-grid">
       {totals.map(total => <section key={total.currency} className="finance-source-row">
@@ -115,9 +115,9 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
       <dl className="finance-metrics">
         <div><dt>{total.missing_valuations && total.market_value !== null ? 'Known value' : 'Market value'}</dt>
           <dd>{money(total.currency, total.market_value, 'Awaiting prices')}</dd></div>
-        <div><dt>{total.missing_cost_basis && total.cost_basis !== null ? 'Known amount invested' : 'Amount invested'}</dt>
+        <div><dt>{total.missing_cost_basis && total.cost_basis !== null ? 'Known purchase cost' : 'Purchase cost'}</dt>
           <dd>{money(total.currency, total.cost_basis, 'Not recorded')}</dd></div>
-        <div><dt>Gain / loss</dt><dd><GainLossAmount currency={total.currency} value={total.gain_loss} fallback="Not available" /></dd></div>
+        <div><dt>Unrealized gain / loss</dt><dd><GainLossAmount currency={total.currency} value={total.gain_loss} fallback="Not available" /></dd></div>
       </dl>
       {total.missing_valuations > 0 && <p className="finance-muted">
         {total.missing_valuations === 1 ? '1 holding is' : `${total.missing_valuations} holdings are`} waiting for a price.
@@ -132,11 +132,59 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
   </section>;
 }
 
+interface InvestmentCashReport {
+  start_date: string;
+  end_date: string;
+  flows: { currency: string; contributions: string | null; withdrawals: string | null; dividends: string | null }[];
+  brokerage_cash: { id: string; name: string; currency: string; balance: string | null; balance_date: string | null }[];
+}
+
+export function InvestmentCashActivity({ reportingDate, ownerId }: { reportingDate: string; ownerId?: string }) {
+  const report = useQuery({
+    queryKey: ['investment-cash-activity', reportingDate, ownerId],
+    queryFn: async ({ signal }) => (await api.get<InvestmentCashReport>('/investments/cash-activity', { signal })).data,
+  });
+  return <details className="finance-panel finance-panel-compact investment-cash-activity">
+    <summary>Investment cash activity</summary>
+    <div className="section-help">
+      <h3>Recorded cash movements</h3>
+      <ShortHelp term="investment cash activity">Contributions and withdrawals are recorded transfers between an investment account and a non-investment account. Dividends are income categorized as Dividend or Dividends in an investment account. Transfers between investment accounts and preview-only trades are excluded.</ShortHelp>
+    </div>
+    {report.isPending ? <LoadingSpinner message="Loading investment cash activity..." />
+      : report.isError ? <ErrorMessage message={financeErrorMessage(report.error)} onRetry={() => void report.refetch()} />
+      : <>
+        <p className="finance-muted">Year to date: {report.data.start_date} – {report.data.end_date} (UTC)</p>
+        {report.data.flows.length ? <div className="finance-tile-grid investment-currency-grid">
+          {report.data.flows.map(flow => <section key={flow.currency} className="finance-source-row" aria-label={`${flow.currency} investment cash activity`}>
+            <h3>{flow.currency}</h3>
+            <dl className="finance-metrics">
+              <div><dt>Contributions</dt><dd>{money(flow.currency, flow.contributions, 'Not recorded')}</dd></div>
+              <div><dt>Withdrawals</dt><dd>{money(flow.currency, flow.withdrawals, 'Not recorded')}</dd></div>
+              <div><dt>Dividends</dt><dd>{money(flow.currency, flow.dividends, 'Not recorded')}</dd></div>
+            </dl>
+          </section>)}
+        </div> : <p>No linked investment transfers or categorized dividends recorded for this period.</p>}
+        <div className="section-help">
+          <h3>Brokerage cash</h3>
+          <ShortHelp term="brokerage cash">Only accounts set to Cash and holdings are shown. Each amount is the last recorded cash balance, not the full brokerage account value or an estimate from transactions.</ShortHelp>
+        </div>
+        {report.data.brokerage_cash.length ? <dl className="finance-metrics">
+          {report.data.brokerage_cash.map(account => <div key={account.id}>
+            <dt>{account.name} · {account.currency}</dt>
+            <dd>{money(account.currency, account.balance, 'Not recorded')}
+              {account.balance_date && <small> · as of <time dateTime={account.balance_date}>{account.balance_date}</time></small>}
+            </dd>
+          </div>)}
+        </dl> : <p>No investment accounts are set to track cash separately from holdings.</p>}
+      </>}
+  </details>;
+}
+
 const holdingSortOptions = [
   { value: 'account', label: 'Account name' },
   { value: 'market_value', label: 'Market value (highest first)' },
-  { value: 'gain_loss', label: 'Gain / loss (highest first)' },
-  { value: 'largest_loss', label: 'Gain / loss (largest loss first)' },
+  { value: 'gain_loss', label: 'Unrealized gain / loss (highest first)' },
+  { value: 'largest_loss', label: 'Unrealized gain / loss (largest loss first)' },
 ] as const;
 type HoldingSort = typeof holdingSortOptions[number]['value'];
 const holdingTypes = [
@@ -237,7 +285,7 @@ export function InvestmentBrowser({ reportingDate, onAdd, onEdit, renderDelete }
       </nav>}
     </div>}
     {loading ? <LoadingSpinner message="Loading investments..." size="large" />
-      : data && data.total > 0 ? <InvestmentHoldings investments={data.holdings} sort={sort} onEdit={onEdit} renderDelete={renderDelete} />
+      : data && data.total > 0 ?       <InvestmentHoldings investments={data.holdings} onEdit={onEdit} renderDelete={renderDelete} />
       : page.isSuccess && (type !== 'all' || account !== 'all'
         ? <p role="status">No holdings match these filters.</p>
         : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio."
@@ -245,8 +293,8 @@ export function InvestmentBrowser({ reportingDate, onAdd, onEdit, renderDelete }
   </section>;
 }
 
-export function InvestmentHoldings({ investments, sort = 'account', onEdit, renderDelete }: HoldingActions & {
-  investments: Investment[]; sort?: HoldingSort;
+export function InvestmentHoldings({ investments, onEdit, renderDelete }: HoldingActions & {
+  investments: Investment[];
 }) {
   return <div className="investments-list">{investments.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
       summary={<>
@@ -256,8 +304,8 @@ export function InvestmentHoldings({ investments, sort = 'account', onEdit, rend
           : holding.valuation_stale && holding.valuation_date ? 'Stale manual price' : holding.valuation_date ? 'Manual price' : null]
           .filter(Boolean).join(' · ') || holding.type.replace('_', ' ')}</small>
         <small className="holding-account">{holdingAccountLabel(holding)}</small>
-        {(sort === 'gain_loss' || sort === 'largest_loss') && <small>
-          Gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} fallback="Not available" />
+        {holding.gain_loss != null && <small>
+          Unrealized: <GainLossAmount currency={holding.currency} value={holding.gain_loss} />
         </small>}
       </>}>{close => <article className="investment-card">
       <div className="finance-panel-heading">
@@ -284,8 +332,8 @@ export function InvestmentHoldings({ investments, sort = 'account', onEdit, rend
       <div className="finance-card-footer">
         <div>
           <h4>Holding details</h4>
-          <p>Amount invested: {money(holding.currency, holding.cost_basis, 'Not recorded')}</p>
-          <p>Gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} /></p>
+          <p>Purchase cost: {money(holding.currency, holding.cost_basis, 'Not recorded')}</p>
+          <p>Unrealized gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} /></p>
           {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
           <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
           {holding.notes && <p>{holding.notes}</p>}

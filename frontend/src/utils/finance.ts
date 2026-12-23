@@ -30,11 +30,11 @@ export function financeAverageCents(total: bigint, entries: number) {
 }
 
 const dependentFinanceQueries = {
-  transactions: [['transactions'], ['transaction-summary'], ['financial-dashboard'], ['cash-flow'], ['budget-summary'], ['budget-planner'], ['budget-balances'], ['budget-activity'], ['usd-report'], ['statement-reconciliation'], ['live-net-worth']],
+  transactions: [['transactions'], ['transaction-summary'], ['financial-dashboard'], ['cash-flow'], ['budget-summary'], ['budget-planner'], ['budget-balances'], ['budget-activity'], ['usd-report'], ['statement-reconciliation'], ['live-net-worth'], ['investment-cash-activity']],
   budgets: [['budgets'], ['budget-summary'], ['financial-dashboard'], ['usd-report', 'budgets']],
   goals: [['savings-goals'], ['financial-dashboard'], ['goal-allocations']],
   allocations: [['goal-allocations']],
-  accounts: [['financial-accounts'], ['financial-account'], ['goal-allocations'], ['investments'], ['live-net-worth'], ['statement-reconciliation'], ['budget-balances'], ['payment-reminders']],
+  accounts: [['financial-accounts'], ['financial-account'], ['goal-allocations'], ['investments'], ['live-net-worth'], ['statement-reconciliation'], ['budget-balances'], ['payment-reminders'], ['investment-cash-activity']],
   holdings: [['investments'], ['investment-summary'], ['investment-price-check'], ['live-net-worth']],
   insurance: [['insurance-policies'], ['live-net-worth']],
   liveNetWorth: [['live-net-worth']],

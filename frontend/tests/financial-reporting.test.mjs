@@ -389,7 +389,7 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
   assert.match(html, /<strong>Cedi ETF<\/strong><span>GHS 500\.00<\/span><small>Stale manual price/);
   assert.match(html, /Holdings without an account/);
   assert.match(html, /<strong>Legacy holding<\/strong><span>Awaiting price/);
-  assert.doesNotMatch(html, /Gain \/ loss:|Purchase date:|Saved price:/);
+  assert.doesNotMatch(html, /Unrealized:|Purchase date:|Saved price:/);
   assert.match(html, /Known value<\/dt><dd>GHS 500\.00/);
   assert.match(html, /1 holding is waiting for a price/);
   const quotes = renderToString(React.createElement(InvestmentHoldings, { investments: [{
@@ -413,8 +413,9 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     React.createElement(InvestmentHoldings, { investments: valuations, onEdit() {}, renderDelete: () => null }),
     React.createElement(InvestmentSummary, { totals: [{ ...valuations[0], total_investments: 3 }] }),
   )).replace(/<!--.*?-->/g, '');
-  assert.equal((changes.match(/class="investment-gain">\+\$25\.00/g) ?? []).length, 1);
-  assert.doesNotMatch(changes, /class="investment-loss"|Gain \/ loss:/);
+  assert.match(changes, /Unrealized: <span class="investment-gain"><span aria-hidden="true">↑<\/span> \+\$25\.00/);
+  assert.match(changes, /Unrealized: <span class="investment-loss"><span aria-hidden="true">↓<\/span> -\$10\.50/);
+  assert.match(changes, /Unrealized: \$0\.00<\/small>/);
 });
 
 test('Live net worth distinguishes counted investments from possible overlap and preserves currencies', async (t) => {

@@ -811,6 +811,50 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(live.lines.find(line => line.id === legacyHolding).value, null);
   assert.equal((await call(`${livePath}/snapshots`, 'POST')).status, 422);
 
+  await t.test('investment cash activity reports only recorded owner and currency scoped movements and cash', async cashTest => {
+    const previousTime = Date.now();
+    t.mock.timers.setTime(Date.parse('2026-11-05T12:00:00Z'));
+    cashTest.after(() => t.mock.timers.setTime(previousTime));
+    const [owner, bank, cash, full, missing, archived, cedi] = Array.from({ length: 7 }, () => randomUUID());
+    await pg.query('INSERT INTO users VALUES ($1)', [owner]);
+    cashTest.after(() => pg.query('DELETE FROM users WHERE id = $1', [owner]));
+    await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency, net_worth_source, is_archived)
+      VALUES ($2,$1,'Bank','checking','USD',NULL,false),
+        ($3,$1,'Cash account','investment','USD','cash_and_holdings',false),
+        ($4,$1,'Full account','investment','USD','balance',false),
+        ($5,$1,'Missing balance','investment','USD','cash_and_holdings',false),
+        ($6,$1,'Archived','investment','USD','cash_and_holdings',true),
+        ($7,$1,'Cedi brokerage','investment','GHS','holdings',false)`, [owner, bank, cash, full, missing, archived, cedi]);
+    await pg.query(`INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
+      VALUES ($1,70,'2026-10-31'), ($1,0,'2026-11-04'), ($1,99,'2026-11-06'),
+        ($2,1000,'2026-11-04'), ($3,50,'2026-11-04')`, [cash, full, archived]);
+    await pg.query(`INSERT INTO transactions (user_id, type, amount, category, transaction_date, financial_account_id, destination_account_id, currency)
+      VALUES ($1,'transfer',120,'Transfer','2026-01-01',$2,$3,'USD'),
+        ($1,'transfer',40,'Transfer','2026-11-05',$3,$2,'USD'),
+        ($1,'transfer',50,'Transfer','2026-11-04',$3,$4,'USD'),
+        ($1,'transfer',500,'Transfer','2025-12-31',$2,$3,'USD'),
+        ($1,'transfer',500,'Transfer','2026-11-06',$2,$3,'USD'),
+        ($1,'income',7,' Dividends ','2026-11-03',$3,NULL,'USD'),
+        ($1,'income',90,'Sale proceeds','2026-11-03',$3,NULL,'USD'),
+        ($1,'income',90,'Dividend','2026-11-03',$2,NULL,'USD'),
+        ($1,'income',19,'Dividend','2026-11-03',$5,NULL,'GHS')`, [owner, bank, cash, full, cedi]);
+    const response = await call('/investments/cash-activity', 'GET', null, owner);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      start_date: '2026-01-01', end_date: '2026-11-05',
+      flows: [
+        { currency: 'GHS', contributions: null, withdrawals: null, dividends: '19.00' },
+        { currency: 'USD', contributions: '120.00', withdrawals: '40.00', dividends: '7.00' },
+      ],
+      brokerage_cash: [
+        { id: cash, name: 'Cash account', currency: 'USD', balance: '0.00', balance_date: '2026-11-04' },
+        { id: missing, name: 'Missing balance', currency: 'USD', balance: null, balance_date: null },
+      ],
+    });
+    const isolated = await (await call('/investments/cash-activity', 'GET', null, other)).json();
+    assert.deepEqual([isolated.flows, isolated.brokerage_cash], [[], []]);
+  });
+
   await t.test('investment pages sort and filter the full portfolio before pagination', async t => {
     const [owner, base, archived, ghana] = Array.from({ length: 4 }, () => randomUUID());
     await pg.query('INSERT INTO users VALUES ($1)', [owner]);

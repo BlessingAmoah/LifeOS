@@ -2,12 +2,10 @@
 
 ## Priority 2 — Budget and Finance
 
-- [ ] **Transactions:** Combine the repeated heading, filter and result
-  count. Aim for the first record by y=450 at 390 px, without hiding
-  New Transaction or Import.
-- [ ] **Investment reporting:** Separate contributions, withdrawals,
-  dividends, brokerage cash and price changes. Do not present gain/loss
-  as total return. Keep unsupported trades preview-only pending approval.
+- [ ] **Investment price history:** Add price change over a selected period
+  when comparable historical prices are available. Keep it separate from
+  unrealized gain/loss and recorded cash activity. Do not infer total return
+  or post unsupported trades.
 
 ## Priority 2 — Compact cards and navigation
 

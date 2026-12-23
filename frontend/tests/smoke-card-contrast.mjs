@@ -52,6 +52,7 @@ const fixtures = {
     missing_opening: 0, missing_closing: 0, beginning_balance: '1000.00', money_in: '3200.00', money_out: '84.12',
     net_change: '3115.88', ending_balance: '4115.88', recorded_ending: null, difference: null },
   '/investments/page': { holdings: [], total: 0, offset: 0, accounts: [] },
+  '/investments/cash-activity': { start_date: '2026-01-01', end_date: '2026-11-05', flows: [], brokerage_cash: [] },
   '/investments/price-check': null,
   '/integrations/gmail': { available: true, connections: [] },
   '/habits': [{ id: 'h1', name: 'Morning prayer', frequency: 'daily', status: 'active',

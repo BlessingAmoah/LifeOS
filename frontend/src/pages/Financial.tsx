@@ -20,7 +20,7 @@ import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
 import BudgetWorkspace, { budgetGroups, budgetViews, type BudgetView } from '../components/BudgetWorkspace';
-import { InvestmentBrowser, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
+import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import PaystubImport from '../components/PaystubImport';
@@ -1277,7 +1277,7 @@ const Financial = () => {
     <input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates
   </label>;
   return (
-    <div className="financial">
+    <div className={`financial${viewMode === 'transactions' && !transactionPanel ? ' financial-transaction-list' : ''}`}>
       <div className="page-header history-heading">
         <h1>Finance</h1>
         {((activeFinanceView === 'transactions' && !transactionPanel)
@@ -1323,7 +1323,8 @@ const Financial = () => {
           </>}
         </DetailPanel>
       </div> : <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
-        compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'], hideActiveLabel: viewMode === 'summary' }}
+        compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'],
+          hideActiveLabel: viewMode === 'summary' || (viewMode === 'transactions' && !transactionPanel) }}
         onChange={selectFinanceView} disabled={refundBusy} />}
       <div className="grouped-view-actions">
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
@@ -1334,7 +1335,10 @@ const Financial = () => {
               <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy}
                 onClick={() => selectFinanceView('transactions', 'import')}>Import statement</button>
               <details className="transaction-more-actions">
-                <summary ref={moreTransactionActionsRef} className="btn-secondary">More actions</summary>
+                <summary ref={moreTransactionActionsRef} className="btn-secondary" aria-label="More actions">
+                  <span className="transaction-more-label">More actions</span>
+                  <span className="transaction-more-icon" aria-hidden="true">⋯</span>
+                </summary>
                 <div className="finance-actions">
                   <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
                     onClick={event => {
@@ -1372,7 +1376,8 @@ const Financial = () => {
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setWriteNotice(activeFinanceView)} />
         : <p role="status">{notice.message}</p>)}
-      {supportsUsd && viewMode !== 'dashboard' && viewMode !== 'budgets' && viewMode !== 'summary' && <p>{usdEstimateToggle}</p>}
+      {supportsUsd && viewMode !== 'dashboard' && viewMode !== 'budgets' && viewMode !== 'summary'
+        && (viewMode !== 'transactions' || transactionPanel) && <p>{usdEstimateToggle}</p>}
       {showUsd && viewMode === 'cashflow' && <UsdReport scope="cashflow" reportingDate={reportingDate} range={yearRange} />}
       {showUsd && supportsUsd && transactionRates.isError && <ErrorMessage message={financeErrorMessage(transactionRates.error)}
         onRetry={() => { void transactionRates.refetch(); }} />}
@@ -1864,11 +1869,18 @@ const Financial = () => {
             </form>
           )}
 
-          {!transactionPanel && <div>
-          <h2>Transactions</h2>
-          <details className="transaction-filters">
-            <summary>Filter transactions{hasTransactionFilters && ' · Active'}</summary>
-            <div className="finance-actions">
+          {!transactionPanel && <section aria-labelledby="transaction-list-title">
+          <div className="transaction-list-header">
+            <div>
+              <h2 id="transaction-list-title">Transactions</h2>
+              {!invalidDateRange && !transactionPageOutOfRange && transactionQuery.isSuccess && transactionTotal !== undefined &&
+                <p className="finance-muted" role="status">{transactionTotal === 0 ? '0 matches'
+                  : transactions.length === transactionTotal ? `${transactionTotal} ${transactionTotal === 1 ? 'transaction' : 'transactions'}`
+                  : `Showing ${transactionOffset + 1}–${transactionOffset + transactions.length} of ${transactionTotal}`}</p>}
+            </div>
+            <DetailPanel title="Transaction filters" trigger={`Filter transactions${hasTransactionFilters ? ' · Active' : ''}`}>
+              {() => <>
+              <div className="finance-actions transaction-filters">
             <select
               aria-label="Filter by transaction type"
               value={filterType}
@@ -1923,9 +1935,13 @@ const Financial = () => {
             {(hasTransactionFilters || descriptionInput) && (
               <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Reset filters</button>
             )}
-            </div>
-            <p className="finance-muted">Transfers move money between accounts without counting as spending.</p>
-          </details>
+              </div>
+              {supportsUsd && usdEstimateToggle}
+              {invalidDateRange && <p role="alert">Start date must be on or before end date.</p>}
+              <p className="finance-muted">Transfers move money between accounts without counting as spending.</p>
+              </>}
+            </DetailPanel>
+          </div>
           {filterStorageFailed && <p role="status">This browser tab couldn’t remember your transaction filters.</p>}
           {accountQuery.isError && <ErrorMessage message={`Could not load accounts: ${financeErrorMessage(accountQuery.error)}`}
             onRetry={() => void accountQuery.refetch()} />}
@@ -1942,9 +1958,6 @@ const Financial = () => {
             />
           ) : transactions.length > 0 ? (
             <div className="transactions-list">
-              <p role="status">
-                Showing {transactionOffset + 1}-{transactionOffset + transactions.length} of {transactionTotal} matching transactions
-              </p>
               {transactions.map((transaction) => (
                 <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
                   summary={<TransactionSummary transaction={transaction} accountCurrency={findAccount(transaction.financial_account_id)?.currency} />}>{close => (
@@ -2033,7 +2046,7 @@ const Financial = () => {
               onAction={handleCreateTransaction}
             />
           )}
-          </div>}
+          </section>}
         </>
       )}
 
@@ -2468,6 +2481,7 @@ const Financial = () => {
               : priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
           </div>
 
+          <InvestmentCashActivity reportingDate={reportingDate} ownerId={ownerId} />
           <InvestmentBrowser reportingDate={reportingDate} onAdd={handleCreateInvestment} onEdit={handleEditInvestment}
             renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} />
         </>
