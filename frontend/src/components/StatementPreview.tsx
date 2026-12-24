@@ -3,6 +3,7 @@ import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import { financeMoney, financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
+import CardActions from './CardActions';
 import ConfirmButton from './ConfirmButton';
 import PaystubImport from './PaystubImport';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
@@ -663,11 +664,13 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       <summary>Manage saved CSV templates</summary>
       <ul className="dashboard-card-list" role="list">{templates.map(template => <li key={template.id}>
         <strong className="dashboard-card-title">{template.name}</strong>
-        <ConfirmButton className="btn-secondary" disabled={busy}
-          confirmationTitle={`Delete the CSV template "${template.name}"?`} consequence="Previous imports will not change."
-          confirmLabel="Delete template" onConfirm={() => { void deleteTemplate(template); }}>
-          Delete <span>{template.name}</span>
-        </ConfirmButton>
+        <CardActions name={template.name}>{close =>
+          <ConfirmButton className="btn-secondary" disabled={busy}
+            confirmationTitle={`Delete the CSV template "${template.name}"?`} consequence="Previous imports will not change."
+            confirmLabel="Delete template" onConfirm={() => { close(); void deleteTemplate(template); }}>
+            Delete template
+          </ConfirmButton>
+        }</CardActions>
       </li>)}</ul>
     </details>}
     </div>

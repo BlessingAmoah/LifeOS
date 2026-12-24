@@ -168,10 +168,20 @@ export default function InsurancePolicies() {
                 const renewal = renewalNotice(policy);
                 return (
                   <FinanceRecordCard key={policy.id} title={`${policy.name}${policy.is_archived ? ' (Archived)' : ''}`}
+                    actions={close => <>
+                      <button type="button" className="btn-secondary" aria-label={`Edit ${policy.name}`}
+                        disabled={policy.is_archived || save.isPending || archive.isPending}
+                        onClick={() => { close(); openForm(policy); }}>Edit</button>
+                      <button type="button" className="btn-secondary" aria-label={`${policy.is_archived ? 'Restore' : 'Archive'} ${policy.name}`}
+                        disabled={save.isPending || archive.isPending}
+                        onClick={() => { close(); archive.mutate({ id: policy.id, archived: !policy.is_archived }); }}>
+                        {policy.is_archived ? 'Restore' : 'Archive'}
+                      </button>
+                    </>}
                     summary={<>
                       <span>{policyTypes.find(([value]) => value === policy.policy_type)?.[1]} · {policyStatuses.find(([value]) => value === policy.status)?.[1]}</span>
                       {renewal && <small>{renewal}</small>}
-                    </>}>{close => <article className="insurance-card">
+                    </>}>{() => <article className="insurance-card">
                     <p>{policyTypes.find(([value]) => value === policy.policy_type)?.[1]} - {policy.insurer_name}{policy.policy_suffix ? ` - ending ${policy.policy_suffix}` : ''}</p>
                     <p>Recorded status: <strong>{policyStatuses.find(([value]) => value === policy.status)?.[1]}</strong></p>
                     {renewal && <p className="insurance-renewal">{renewal}</p>}
@@ -183,10 +193,6 @@ export default function InsurancePolicies() {
                       <div><dt>Renewal date</dt><dd><time dateTime={policy.renewal_date ?? undefined}>{policy.renewal_date ?? 'N/A'}</time></dd></div>
                     </dl>
                     {policy.notes && <p className="insurance-notes">{policy.notes}</p>}
-                    <div className="insurance-actions">
-                      <button className="btn-secondary" aria-label={`Edit ${policy.name}`} disabled={policy.is_archived || save.isPending || archive.isPending} onClick={() => { close(); openForm(policy); }}>Edit</button>
-                      <button className="btn-secondary" aria-label={`${policy.is_archived ? 'Restore' : 'Archive'} ${policy.name}`} disabled={save.isPending || archive.isPending} onClick={() => { close(); archive.mutate({ id: policy.id, archived: !policy.is_archived }); }}>{policy.is_archived ? 'Restore' : 'Archive'}</button>
-                    </div>
                   </article>}</FinanceRecordCard>
                 );
               })}</div>

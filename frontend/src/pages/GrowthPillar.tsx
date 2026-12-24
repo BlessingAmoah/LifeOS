@@ -7,6 +7,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
 import DetailPanel from '../components/DetailPanel';
 import ConfirmButton from '../components/ConfirmButton';
+import CardActions from '../components/CardActions';
 import ReadingPreview from '../components/ReadingPreview';
 import ShortHelp from '../components/ShortHelp';
 import './GrowthPillar.css';
@@ -104,7 +105,10 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
           const written = isWritten(key);
           const featured = written && key === latest;
           const editing = editor?.key === key;
-          const action = written ? 'Edit' : 'Create';
+          const editReflection = () => confirmDraftDiscard(warning, () => {
+            save.reset();
+            setEditor({ key, value: text });
+          });
           const deleting = save.variables?.key === key && save.variables.value === null;
           return <article key={key} className={`growth-card${featured ? ' growth-card-featured' : ''}`} aria-labelledby={`title-${key}`}>
             {featured && <small>Latest saved reflection</small>}
@@ -137,15 +141,15 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
             </form> : <>
               {written && <ReadingPreview text={text} title={`${title} reflection`} action="Read full reflection" />}
               <div className="growth-actions">
-                <button type="button" className="btn-secondary" id={`reflection-${key}`} aria-label={`${action} ${title}`}
-                  disabled={save.isPending} onClick={() => confirmDraftDiscard(warning, () => {
-                    save.reset();
-                    setEditor({ key, value: text });
-                  })}>{action}</button>
-                {written && <ConfirmButton className="btn-secondary" aria-label={`Delete ${title}`}
-                  disabled={!!editor || save.isPending} confirmationTitle={`Delete the saved ${title} reflection?`}
-                  consequence="Other sections will not change." confirmLabel="Delete reflection"
-                  onConfirm={() => save.mutate({ key, value: null })}>Delete</ConfirmButton>}
+                {written ? <CardActions name={title} triggerId={`reflection-${key}`}>{close => <>
+                  <button type="button" className="btn-secondary" aria-label={`Edit ${title}`}
+                    disabled={save.isPending} onClick={() => { close(); editReflection(); }}>Edit</button>
+                  <ConfirmButton className="btn-secondary" aria-label={`Delete ${title}`}
+                    disabled={!!editor || save.isPending} confirmationTitle={`Delete the saved ${title} reflection?`}
+                    consequence="Other sections will not change." confirmLabel="Delete reflection"
+                    onConfirm={() => { close(); save.mutate({ key, value: null }); }}>Delete</ConfirmButton>
+                </>}</CardActions> : <button type="button" className="btn-secondary" id={`reflection-${key}`}
+                  aria-label={`Create ${title}`} disabled={save.isPending} onClick={editReflection}>Create</button>}
               </div>
               {save.variables?.key === key && <span role="status">{save.isPending ? 'Deleting…' :
                 save.isSuccess && (deleting ? 'Reflection deleted.' : 'Reflection saved.')}</span>}

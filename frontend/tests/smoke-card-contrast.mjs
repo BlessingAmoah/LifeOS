@@ -325,8 +325,8 @@ try {
           assert.deepEqual(small, [], `${target} at ${width}px has undersized audited controls`);
           layouts.push(await measureLayout(page));
           if (target === 'finance?view=planning') {
-            await page.getByRole('button', { name: /^Emergency savings/ }).press('Enter');
-            await page.getByRole('dialog', { name: 'Emergency savings' }).getByRole('button', { name: 'Edit', exact: true }).click();
+            await page.getByRole('button', { name: 'Actions for Emergency savings', exact: true }).press('Enter');
+            await page.getByRole('dialog', { name: 'Actions for Emergency savings' }).getByRole('button', { name: 'Edit', exact: true }).click();
             const title = page.getByRole('textbox', { name: 'Title *', exact: true });
             await firstViewport(title, 'Financial plan title editor', width);
             assert.equal(await title.inputValue(), 'Emergency savings');

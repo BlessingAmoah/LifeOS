@@ -120,14 +120,17 @@ try {
     await deadlinesHelp.press('Escape');
     await upcomingGroup.getByRole('tooltip').waitFor({ state: 'hidden' });
     assert.ok(await selected.getByRole('heading', { name: overdue.title }).isVisible());
-    const remove = selected.getByRole('button', { name: 'Delete', exact: true });
+    const actions = selected.getByRole('button', { name: `Actions for ${overdue.title}`, exact: true });
+    const remove = page.getByRole('dialog', { name: `Actions for ${overdue.title}` }).getByRole('button', { name: 'Delete', exact: true });
     const confirmation = page.getByRole('alertdialog', { name: 'Delete deadline "Send paperwork"?' });
+    await actions.click();
     await remove.click();
     await confirmation.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await remove.and(page.locator(':focus')).waitFor();
     assert.equal(deleteAttempts, 0);
     for (let attempt = 1; attempt <= 2; attempt++) {
+      if (attempt === 2) await actions.click();
       await remove.click();
       await confirmation.getByRole('button', { name: 'Delete deadline' }).click();
       if (attempt === 1) await page.getByRole('alert').getByText('Could not remove this deadline.').waitFor();

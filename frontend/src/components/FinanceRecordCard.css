@@ -2,6 +2,23 @@
   min-width: 0;
 }
 
+.finance-record-with-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.finance-record-with-actions > .finance-record-trigger {
+  border-color: transparent;
+}
+
+.finance-record-with-actions > .card-actions-trigger {
+  margin: .35rem .35rem 0 0;
+}
+
 .finance-record-trigger {
   display: grid;
   justify-items: start;

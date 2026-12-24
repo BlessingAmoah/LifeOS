@@ -10,6 +10,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
+import CardActions from '../components/CardActions';
 import ImmigrationAppointments, { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import DetailPanel from '../components/DetailPanel';
 import ShortHelp from '../components/ShortHelp';
@@ -680,14 +681,18 @@ const Immigration = () => {
     }] : []),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
   const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); };
-  const deleteRecord = (record: { id: string }, name: string, title: string | null,
+  const recordActions = (record: { id: string }, name: string, title: string | null,
     mutation: { isPending: boolean; mutate: (id: string) => void },
-    consequence = 'This cannot be undone.') => (
-    <ConfirmButton className="btn-secondary" disabled={mutation.isPending}
-      confirmationTitle={title ? `Delete ${name} "${title}"?` : `Delete this ${name}?`}
-      consequence={consequence} confirmLabel={`Delete ${name}`} onConfirm={() => mutation.mutate(record.id)}>
-      Delete
-    </ConfirmButton>
+    edit?: () => void, consequence = 'This cannot be undone.') => (
+    <CardActions name={title || name}>{close => <>
+      {edit && <button type="button" className="btn-secondary" disabled={mutation.isPending}
+        onClick={() => { close(); edit(); }}>Edit</button>}
+      <ConfirmButton className="btn-secondary" disabled={mutation.isPending}
+        confirmationTitle={title ? `Delete ${name} "${title}"?` : `Delete this ${name}?`}
+        consequence={consequence} confirmLabel={`Delete ${name}`} onConfirm={() => { close(); mutation.mutate(record.id); }}>
+        Delete
+      </ConfirmButton>
+    </>}</CardActions>
   );
 
   const renderExpiration = (expiration: ImmigrationExpiration) => {
@@ -703,7 +708,8 @@ const Immigration = () => {
         <span className="deadline-critical-label">{source === 'status' ? 'Status expiration' : 'Document expiration'}</span>
       </header>
       <div className="daily-actions deadline-actions">
-        {status ? <button type="button" className="btn-secondary" onClick={() => { handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>
+        {status ? <CardActions name={expiration.title}>{close => <button type="button" className="btn-secondary"
+          onClick={() => { close(); handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>}</CardActions>
           : <Link className="btn-secondary" to={expirationLink(expiration)}>View source document</Link>}
       </div>
     </article>
@@ -729,8 +735,7 @@ const Immigration = () => {
       <div className="daily-actions deadline-actions">
         {!deadline.completed && <button type="button" className="btn-secondary" disabled={updateDeadlineMutation.isPending}
           onClick={() => updateDeadlineMutation.mutate({ id: deadline.id, data: { completed: true, completed_date: today } })}>Mark complete</button>}
-        <button type="button" onClick={() => handleEditDeadline(deadline)} className="btn-secondary">Edit</button>
-        {deleteRecord(deadline, 'deadline', deadline.title, deleteDeadlineMutation, 'This also removes its reminder.')}
+        {recordActions(deadline, 'deadline', deadline.title, deleteDeadlineMutation, () => handleEditDeadline(deadline), 'This also removes its reminder.')}
       </div>
     </article>
   );
@@ -926,8 +931,7 @@ const Immigration = () => {
                   </div>
                   {status.notes && <details><summary>Notes</summary><p>{status.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditStatus(status)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(status, 'status entry', status.case_type, deleteStatusMutation, 'Its status expiration reminder will also be removed if one exists.')}
+                    {recordActions(status, 'status entry', status.case_type, deleteStatusMutation, () => handleEditStatus(status), 'Its status expiration reminder will also be removed if one exists.')}
                   </div>
                 </div>
               ))}
@@ -1005,8 +1009,7 @@ const Immigration = () => {
                   )}
                   {doc.notes && <details><summary>Notes</summary><p>{doc.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditDocument(doc)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(doc, 'checklist item', doc.document_name, deleteDocumentMutation)}
+                    {recordActions(doc, 'checklist item', doc.document_name, deleteDocumentMutation, () => handleEditDocument(doc))}
                   </div>
                 </div>
               ))}
@@ -1152,8 +1155,7 @@ const Immigration = () => {
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditNote(note)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(note, 'case note', note.title, deleteNoteMutation)}
+                    {recordActions(note, 'case note', note.title, deleteNoteMutation, () => handleEditNote(note))}
                   </div>
                 </div>
               ))}
@@ -1232,7 +1234,7 @@ const Immigration = () => {
                     {doc.access_url && (
                       <a href={doc.access_url} target="_blank" rel="noopener noreferrer" className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', textDecoration: 'none' }}>View</a>
                     )}
-                    {deleteRecord(doc, 'uploaded document', doc.file_name, deleteUploadMutation)}
+                    {recordActions(doc, 'uploaded document', doc.file_name, deleteUploadMutation)}
                   </div>
                 </div>
               ))}
@@ -1321,8 +1323,7 @@ const Immigration = () => {
                     {milestone.notes && <p>{milestone.notes}</p>}
                   </details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditMilestone(milestone)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(milestone, 'milestone', milestone.title, deleteMilestoneMutation)}
+                    {recordActions(milestone, 'milestone', milestone.title, deleteMilestoneMutation, () => handleEditMilestone(milestone))}
                   </div>
                 </div>
               ))}

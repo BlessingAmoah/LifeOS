@@ -73,8 +73,8 @@ try {
       const planLink = date => page.getByRole('region', { name: 'Today' }).getByRole('link', { name: `Next task Task for ${date}` });
       await planLink('2026-12-31').waitFor();
       await page.getByRole('heading', { name: 'Q4 2026' }).waitFor();
-      await page.getByRole('region', { name: 'Year statement' }).getByText('Theme for 2026', { exact: true }).waitFor();
-      await page.getByRole('region', { name: 'Quarter statement' }).getByText('Quarter focus on 2026-12-31', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Year theme' }).getByText('Theme for 2026', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2026-12-31', { exact: true }).waitFor();
       await page.getByText('Last day of the quarter').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
       const dueDate = (region, date) => page.getByRole('region', { name: region }).locator(`time[datetime="${date}"]`);
@@ -88,14 +88,14 @@ try {
       assert.deepEqual(calls.filter(([path]) => path === '/planner-tasks').map(([, query]) => [query.period, query.date]),
         [['daily', '2026-12-31'], ['daily', '2027-01-01']]);
       await page.getByRole('heading', { name: 'Q1 2027' }).waitFor();
-      await page.getByRole('region', { name: 'Year statement' }).getByText('Theme for 2027', { exact: true }).waitFor();
-      await page.getByRole('region', { name: 'Quarter statement' }).getByText('Quarter focus on 2027-01-01', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Year theme' }).getByText('Theme for 2027', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2027-01-01', { exact: true }).waitFor();
       await page.getByText('89 days remaining').waitFor();
       assert.equal(await dueDate('Needs attention', '2026-12-31').textContent(), '1 day overdue');
       assert.equal(await dueDate(next, '2027-01-01').textContent(), 'Today');
       assert.ok(calls.filter(([path]) => path === '/financial-dashboard').every(([, query]) => query.month === afterFinanceMonth));
       assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
-      await page.getByRole('link', { name: 'Open quarter statement' }).click();
+      await page.getByRole('link', { name: 'Open quarter theme' }).click();
       const period = page.getByRole('combobox', { name: 'Period', exact: true });
       await period.waitFor();
       assert.equal(await period.inputValue(), 'quarterly');
@@ -144,8 +144,10 @@ try {
     await attention.getByRole('link', { name: 'Deadline 2026-12-31' }).waitFor();
     assert.equal(await grid.getByRole('link').count(), 7);
     await banner.waitFor();
-    assert.ok(await home.locator('.dashboard-quarter').getByText(/Make room for steady progress/).isVisible());
-    await home.getByRole('link', { name: 'Edit your identity statement' }).focus();
+    const quarterHeader = home.locator('.dashboard-quarter');
+    await quarterHeader.getByRole('link', { name: 'Open quarter theme' }).focus();
+    assert.deepEqual(await quarterHeader.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme']);
+    assert.equal(await quarterHeader.getByText(/Make room for steady progress|Edit current/).count(), 0);
     await layout.page.keyboard.press('Tab');
     assert.equal(await attention.locator('summary').evaluate(element => element === element.ownerDocument.activeElement), true);
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
@@ -367,12 +369,15 @@ try {
     assert.deepEqual((await tiles.allTextContents()).slice(0, 4), ['Health', 'Identity', 'Immigration', 'Employment']);
     assert.equal(await tiles.getByText('Finance').count(), 0);
     await expenseAction.waitFor({ state: 'hidden' });
-    await page.getByRole('link', { name: 'Set your current identity statement', exact: true }).click();
+    await modules.locator('a[href="/dashboard/identity"]').click();
+    await page.getByRole('button', { name: 'Add statement', exact: true }).click();
     await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Make steady progress');
     await page.getByRole('button', { name: 'Save statement' }).click();
     await page.getByText('Changes saved.').waitFor();
-    await page.goBack();
     await page.getByText('Make steady progress', { exact: true }).waitFor();
+    await page.goBack();
+    await page.getByRole('link', { name: 'Open quarter theme' }).waitFor();
+    assert.equal(await page.getByText('Make steady progress', { exact: true }).count(), 0);
     await page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
     await page.reload();
     await tiles.first().waitFor();

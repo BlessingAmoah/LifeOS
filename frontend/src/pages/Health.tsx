@@ -5,6 +5,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { format, parseISO, subDays } from 'date-fns';
 import { isAxiosError } from 'axios';
 import ConfirmButton from '../components/ConfirmButton';
+import CardActions from '../components/CardActions';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -170,13 +171,12 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
         onDelete();
       },
     });
-    const renderDelete = (label: string, compact = false) => (
+    const renderDelete = (close?: () => void) => (
       <ConfirmButton confirmationTitle={`Delete "${goal.title}"?`}
         consequence="This goal will be permanently removed." confirmLabel="Delete goal"
-        onConfirm={() => deleteMutation.mutate()} className="btn-danger"
-        aria-label={`Delete ${goal.title}`} disabled={deleteMutation.isPending || updateMutation.isPending}
-        style={compact ? { padding: '0.25rem 0.75rem', fontSize: '0.875rem' } : undefined}>
-        {label}
+        onConfirm={() => { close?.(); deleteMutation.mutate(); }} className="btn-danger"
+        aria-label={`Delete ${goal.title}`} disabled={deleteMutation.isPending || updateMutation.isPending}>
+        Delete
       </ConfirmButton>
     );
 
@@ -229,7 +229,7 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
               disabled={updateMutation.isPending}>
               Cancel
             </button>
-            {renderDelete('Delete')}
+            {renderDelete()}
           </div>
         </form>
       );
@@ -239,13 +239,11 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
       <div className="goal-card" style={{ padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
           <h3>{goal.title}</h3>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button onClick={() => { reset(goalFormValues(goal)); setIsEditing(true); }}
-              className="btn-secondary" aria-label={`Edit ${goal.title}`} style={{ padding: '0.25rem 0.75rem', fontSize: '0.875rem' }}>
-              ✏️ Edit
-            </button>
-            {renderDelete('🗑️', true)}
-          </div>
+          <CardActions name={goal.title}>{close => <>
+            <button type="button" className="btn-secondary" disabled={deleteMutation.isPending}
+              onClick={() => { close(); reset(goalFormValues(goal)); setIsEditing(true); }}>Edit</button>
+            {renderDelete(close)}
+          </>}</CardActions>
         </div>
         {goal.description && <p style={{ marginBottom: '1rem', color: 'var(--text-light)' }}>{goal.description}</p>}
         {deleteMutation.isError && <ErrorMessage message="Could not delete the health goal." />}
@@ -798,6 +796,9 @@ const Health = () => {
                   <h3>{format(parseISO(log.logged_on.slice(0, 10)), 'P')}</h3>
                   <span className="health-sleep">Sleep: {log.sleep_hours == null ? 'Not logged' : `${log.sleep_hours} h`}</span>
                   <span className="health-energy">Energy: {log.energy_level == null ? 'Not logged' : `${log.energy_level}/10`}</span>
+                  <CardActions name={`health log ${format(parseISO(log.logged_on.slice(0, 10)), 'P')}`}>{close =>
+                    <button type="button" className="btn-secondary" onClick={() => { close(); openLog('logs', log); }}>Edit log</button>
+                  }</CardActions>
                 </div>
                 {log.exercise && (
                   <div className="health-section">
@@ -837,7 +838,6 @@ const Health = () => {
                     )}
                   </div>
                 )}
-                <button type="button" className="btn-secondary" onClick={() => openLog('logs', log)}>Edit log</button>
               </div>
           ))}
           <div role="status">{logView && savedLog && 'Health log saved.'}</div>

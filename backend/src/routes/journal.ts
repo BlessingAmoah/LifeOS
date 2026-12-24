@@ -32,6 +32,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const boundedInteger = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+const journalColors = ['blue', 'green', 'red', 'gold'];
+const validColor = (value: unknown): boolean => typeof value === 'string' && journalColors.includes(value);
+
+function validMark(mark: unknown) {
+  if (!isRecord(mark)) return false;
+  if (mark.type === 'bold' || mark.type === 'italic') return Object.keys(mark).length === 1;
+  return (mark.type === 'ink' || mark.type === 'highlight') && Object.keys(mark).length === 2
+    && isRecord(mark.attrs) && Object.keys(mark.attrs).length === 1 && validColor(mark.attrs.color);
+}
 
 function validCellAttributes(attrs: Record<string, unknown>) {
   const { rowspan = 1, colspan = 1, colwidth, align } = attrs;
@@ -50,8 +59,7 @@ function extractText(document: unknown) {
       || !types.includes(node.type)) return false;
     const { type, content, marks, attrs } = node;
     if (marks !== undefined && (!['text', 'hardBreak'].includes(type) || !Array.isArray(marks)
-      || marks.length > 2 || !marks.every(mark => isRecord(mark)
-        && Object.keys(mark).length === 1 && (mark.type === 'bold' || mark.type === 'italic')))) return false;
+      || marks.length > 4 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
     if (attrs !== undefined || type === 'heading') {
       if (!isRecord(attrs)) return false;
       if (type === 'heading') {
@@ -63,6 +71,8 @@ function extractText(document: unknown) {
           || (attrs.type != null && !['1', 'A', 'a', 'I', 'i'].includes(String(attrs.type)))) return false;
       } else if (type === 'tableCell' || type === 'tableHeader') {
         if (!validCellAttributes(attrs)) return false;
+      } else if (type === 'doc') {
+        if (Object.keys(attrs).length !== 1 || !validColor(attrs.paper)) return false;
       } else return false;
     }
     if (type === 'text') {
@@ -216,6 +226,21 @@ router.put('/entries/:id', [
         AND subtitle = $6 AND content = $7 AND body_text = $8 AND revision = $9 AND trashed_at IS NULL`, [...values, previous + 1]);
     if (!same.rowCount) return changed(res);
     res.json(same.rows[0]);
+  } catch (error) { rejected(res, error); }
+});
+
+router.patch('/entries/:id/folder', [id, revision(1),
+  body('folder_id').custom(value => value === null || (typeof value === 'string'
+    && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value))),
+], async (req: AuthRequest, res) => {
+  if (!valid(req, res)) return;
+  try {
+    const result = await pool.query(`UPDATE journal_workspace_entries SET folder_id = $4,
+          updated_at = CURRENT_TIMESTAMP, revision = revision + 1
+      WHERE user_id = $1 AND id = $2 AND revision = $3 AND trashed_at IS NULL RETURNING ${summary}`,
+    [req.userId, req.params.id, req.body.revision, req.body.folder_id]);
+    if (!result.rowCount) return changed(res);
+    res.json(result.rows[0]);
   } catch (error) { rejected(res, error); }
 });
 

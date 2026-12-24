@@ -364,7 +364,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       name: 'Identity',
       icon: '🧭',
       path: '/dashboard/identity',
-      currentFocus: identityStatement ? 'Values, vision, and quarterly commitments' : 'Set your quarterly identity statement',
+      currentFocus: identityStatement ? 'Values, vision, and quarterly commitments' : 'Set your quarter theme',
     },
     {
       id: 'employment',
@@ -428,28 +428,21 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           </div>
         </div>
         <div>
-          {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter statements unavailable.{' '}
-            <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry statements</button>
-          </p> : periodStatements.isPending ? <p role="status">Loading year and quarter statements…</p> :
-            <div className="dashboard-period-statements">
-              {([['yearly', 'Year statement'], ['quarterly', 'Quarter statement']] as const).map(([period, label]) => {
-                const statement = periodStatements.data[period];
-                return <section key={period} aria-labelledby={`dashboard-${period}-statement`}>
+          {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter themes unavailable.{' '}
+            <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry themes</button>
+          </p> : periodStatements.isPending ? <p role="status">Loading year and quarter themes…</p> :
+            <div className="dashboard-period-themes">
+              {([['yearly', 'Year theme'], ['quarterly', 'Quarter theme']] as const).map(([period, label]) => {
+                const theme = periodStatements.data[period];
+                return <section key={period} aria-labelledby={`dashboard-${period}-theme`}>
                   <Link to={`/dashboard/identity?period=${period}&date=${today}`}
-                    aria-label={statement ? `Open ${label.toLowerCase()}` : `Set ${label.toLowerCase()}`}>
-                    <h2 id={`dashboard-${period}-statement`}>{label}</h2>
-                    <p>{statement || 'Set a statement'}</p>
+                    aria-label={theme ? `Open ${label.toLowerCase()}` : `Set ${label.toLowerCase()}`}>
+                    <h2 id={`dashboard-${period}-theme`}>{label}</h2>
+                    <p>{theme || 'Set a theme'}</p>
                   </Link>
                 </section>;
               })}
             </div>}
-          <div className="dashboard-current-statement">
-            {identityStatement && <p className="dashboard-quarter-statement">{identityStatement}</p>}
-            <Link to="/dashboard/identity" state={{ editStatement: true }}
-              aria-label={identityStatement ? 'Edit your identity statement' : 'Set your current identity statement'}>
-              {identityStatement ? 'Edit current' : 'Set current statement'}
-            </Link>
-          </div>
         </div>
       </header>
 

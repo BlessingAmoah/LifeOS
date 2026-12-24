@@ -11,7 +11,7 @@ import { plannerTasksPath as path, usePlannerTasks, type Task } from '../hooks/u
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
-import DetailPanel from '../components/DetailPanel';
+import CardActions from '../components/CardActions';
 import ShortHelp from '../components/ShortHelp';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './DailyCheckIn.css';
@@ -250,8 +250,7 @@ export default function Tasks() {
             onChange={event => update.mutate({ id: task.id, completed: event.target.checked })} />
           <strong>{task.title}</strong>
         </label>
-        <DetailPanel title={`Actions for ${task.title}`} triggerLabel={`Actions for ${task.title}`}
-          trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary task-actions-toggle">
+        <CardActions name={task.title} triggerClassName="task-actions-toggle">
           {close => <div className="task-actions">
             <button type="button" className="btn-secondary" disabled={busy} aria-label={`Edit ${task.title}`} onClick={() => {
               close();
@@ -286,7 +285,7 @@ export default function Tasks() {
                 manage.mutate({ kind: 'delete', id: task.id });
               }}>Delete</ConfirmButton>
           </div>}
-        </DetailPanel>
+        </CardActions>
       </div>
       {taskId === task.id && <small>Selected task</small>}
       {task.due_on && <small>Due <time dateTime={task.due_on}>{format(parseISO(task.due_on), 'MMM d, yyyy')}</time></small>}

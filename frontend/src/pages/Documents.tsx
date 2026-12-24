@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { skipToken, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import api from '../services/api';
 import ConfirmButton from '../components/ConfirmButton';
-import DetailPanel from '../components/DetailPanel';
+import CardActions from '../components/CardActions';
 import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -31,6 +31,11 @@ interface Document {
   folder_id: string | null;
   created_at: string;
 }
+
+type DocumentHit = Pick<Document, 'id' | 'document_type' | 'folder_id'> & {
+  name: string;
+  folder_name: string | null;
+};
 
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
 
@@ -242,29 +247,29 @@ const Documents = () => {
 
   const keyword = search.trim().toLowerCase();
   const needsQuery = searchAll && keyword.length < 2;
-  const acrossFolders = useQuery({
+  const acrossFolders = useInfiniteQuery({
     queryKey: ['documents', 'search', keyword, documentType, year],
     enabled: searchAll && !needsQuery,
-    queryFn: async ({ signal }) => {
-      // Search returns at most ten summaries, without document_type.
-      type Hit = { id: string; name: string; created_at: string };
-      const { data } = await api.get<{ results: { documents: Hit[] } }>('/search', {
-        params: { q: keyword, modules: 'documents' }, signal,
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => {
+      const { data } = await api.get<{ results: { documents: DocumentHit[] }; document_next_offset: number | null }>('/search', {
+        params: { q: keyword, modules: 'documents', document_type: documentType === 'all' ? undefined : documentType,
+          year, offset: pageParam }, signal,
       });
-      const hits = data.results.documents.filter(hit => isInHistoryYear(year, hit.created_at));
-      if (documentType === 'all') return hits.map(hit => ({ id: hit.id, file_name: hit.name }));
-      const details = await Promise.all(hits.map(hit =>
-        api.get<Document>(`/documents/${encodeURIComponent(hit.id)}`, { signal }).then(res => res.data)));
-      return details.filter(doc => doc.document_type === documentType);
+      return data;
     },
+    getNextPageParam: lastPage => lastPage.document_next_offset ?? undefined,
   });
   const visibleFolders = searchAll ? [] : (folders ?? []).filter(folder => folder.name.toLowerCase().includes(keyword));
-  const visibleDocuments: Pick<Document, 'id' | 'file_name'>[] = searchAll ? acrossFolders.data ?? [] : (documents ?? []).filter(doc =>
+  const visibleDocuments: (Pick<Document, 'id' | 'file_name' | 'document_type'> & { folder_name?: string | null })[] = searchAll
+    ? [...new Map(acrossFolders.data?.pages.flatMap(page => page.results.documents.map(hit =>
+        [hit.id, { ...hit, file_name: hit.name }] as const))).values()]
+    : (documents ?? []).filter(doc =>
     isInHistoryYear(year, doc.created_at)
     && (documentType === 'all' || doc.document_type === documentType) && doc.file_name.toLowerCase().includes(keyword));
   const resultCount = visibleFolders.length + visibleDocuments.length;
   const loading = searchAll ? acrossFolders.isLoading : foldersLoading || documentsLoading;
-  const failed = searchAll ? acrossFolders.isError : foldersError || documentsError;
+  const failed = searchAll ? acrossFolders.isError && !acrossFolders.data : foldersError || documentsError;
   const noMatches = (year !== null || keyword || documentType !== 'all') && visibleDocuments.length === 0;
   const saveText = editingDocument ? updateTextDocMutation : createTextDocMutation;
   const deleteDocumentError = deleteMutation.isError && deleteMutation.variables === selectedDocument?.id
@@ -335,9 +340,8 @@ const Documents = () => {
           setSearch('');
           searchInput.current?.focus();
         }}>Clear search</button>}
-        {searchAll && <p>Filters apply to the 10 most recent search results.</p>}
         <p role="status">{needsQuery ? 'Enter at least two characters.' : (keyword || documentType !== 'all') && !loading && !failed
-          ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}` : ''}</p>
+          ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}${searchAll && acrossFolders.hasNextPage ? ' shown' : ''}` : ''}</p>
       </div>
 
       {/* Folder Form */}
@@ -459,14 +463,13 @@ const Documents = () => {
                   <span className="folder-icon" aria-hidden="true">📁</span>
                   {folder.name}
                 </button>
-                <DetailPanel title={`Actions for ${folder.name}`} triggerLabel={`Actions for ${folder.name}`}
-                  trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary document-actions-toggle">
+                <CardActions name={folder.name} triggerClassName="document-actions-toggle">
                   {close => <ConfirmButton className="btn-danger"
                     confirmationTitle={`Delete folder "${folder.name}"?`}
                     consequence="This also deletes the documents inside this folder."
                     confirmLabel="Delete folder" disabled={deleteFolderMutation.isPending}
                     onConfirm={() => { close(); deleteFolderMutation.mutate(folder.id); }}>Delete folder</ConfirmButton>}
-                </DetailPanel>
+                </CardActions>
                 {deleteFolderMutation.isError && deleteFolderMutation.variables === folder.id &&
                   <ErrorMessage message={documentRequestError(deleteFolderMutation.error, 'Failed to delete folder')} />}
               </div>
@@ -480,6 +483,7 @@ const Documents = () => {
             {visibleDocuments.map((doc) => (
               <div key={doc.id} className="document-tile">
                 <button type="button" className="document-card document-name"
+                  aria-describedby={searchAll ? `document-meta-${doc.id}` : undefined}
                   aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
                     viewerTrigger.current = event.currentTarget;
                     setLastSelected(doc.id);
@@ -487,10 +491,12 @@ const Documents = () => {
                     next.set('document', doc.id);
                     setParams(next, { replace: !!documentId });
                   }}><span>{doc.file_name}</span></button>
-                <DetailPanel title={`Actions for ${doc.file_name}`} triggerLabel={`Actions for ${doc.file_name}`}
-                  trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary document-actions-toggle">
+                <CardActions name={doc.file_name} triggerClassName="document-actions-toggle">
                   {close => renderDeleteDocument(doc, close)}
-                </DetailPanel>
+                </CardActions>
+                {searchAll && <small id={`document-meta-${doc.id}`} className="document-search-meta">
+                  {doc.document_type === 'text' ? 'Text' : 'File'} · {doc.folder_name ?? 'All files'}
+                </small>}
                 {doc.id !== selectedDocument?.id && deleteMutation.isError && deleteMutation.variables === doc.id &&
                   <ErrorMessage message={documentRequestError(deleteMutation.error, 'Failed to delete document')} />}
               </div>
@@ -522,6 +528,13 @@ const Documents = () => {
           />
         )}
       </div>
+      {searchAll && !needsQuery && acrossFolders.hasNextPage && <div className="documents-more">
+        {acrossFolders.isFetchNextPageError && <ErrorMessage message="Could not load more documents." />}
+        <button type="button" className="btn-secondary" aria-disabled={acrossFolders.isFetching}
+          onClick={() => { if (!acrossFolders.isFetching) void acrossFolders.fetchNextPage(); }}>
+          {acrossFolders.isFetchingNextPage ? 'Loading more...' : 'Load more documents'}
+        </button>
+      </div>}
     </div>
   );
 };

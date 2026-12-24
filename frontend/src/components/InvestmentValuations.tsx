@@ -336,6 +336,10 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete }: Holdin
   investments: Investment[];
 }) {
   return <div className="investments-list">{investments.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
+      actions={close => <>
+        <button type="button" onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
+        {renderDelete(holding)}
+      </>}
       summary={<>
         <span>{money(holding.currency, holding.market_value, 'Awaiting price')}</span>
         <small>{[holding.symbol, holding.automatic_price_date
@@ -346,7 +350,7 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete }: Holdin
         {holding.gain_loss != null && <small>
           Unrealized: <GainLossAmount currency={holding.currency} value={holding.gain_loss} />
         </small>}
-      </>}>{close => <article className="investment-card">
+      </>}>{() => <article className="investment-card">
       <div className="finance-panel-heading">
         <div><h4>{holding.name}</h4>
           <p className="finance-muted">{[holding.symbol, holding.type.replace('_', ' '), `${holding.quantity.replace(/(?:\.0+|(\.\d*?)0+)$/, '$1')} units`].filter(Boolean).join(' · ')}</p>
@@ -377,10 +381,6 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete }: Holdin
           {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
           <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
           {holding.notes && <p>{holding.notes}</p>}
-        </div>
-        <div className="finance-actions">
-          <button onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
-          {renderDelete(holding)}
         </div>
       </div>
     </article>}</FinanceRecordCard>)}</div>;

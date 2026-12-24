@@ -35,6 +35,8 @@ export const journalApi = {
   entry: async (id: string, signal?: AbortSignal) => (await api.get<JournalEntry>(`/journal/entries/${id}`, { signal })).data,
   save: async (id: string, revision: number, draft: JournalDraft) =>
     (await api.put<JournalSummary>(`/journal/entries/${id}`, { ...draft, revision })).data,
+  move: (entry: JournalSummary, folder: string | null) =>
+    api.patch(`/journal/entries/${entry.id}/folder`, { revision: entry.revision, folder_id: folder }),
   saveFolder: async (name: string, id?: string) => id
     ? (await api.put<JournalFolder>(`/journal/folders/${id}`, { name })).data
     : (await api.post<JournalFolder>('/journal/folders', { name })).data,

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
+import CardActions from '../components/CardActions';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ReadingPreview from '../components/ReadingPreview';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
@@ -222,13 +223,14 @@ export default function Identity() {
       const statement = statementOf(source);
       return statement ? <article className="identity-entry identity-statement dashboard-compact-card">
         <ReadingPreview text={statement} title="Identity statement" action="Read full statement" />
-        <div className="identity-actions">
-          <button type="button" className="btn-secondary" disabled={disabled} onClick={() => openStatement(statement, target)}>Edit statement</button>
+        <CardActions name={target ? `${periodLabel(target.period, target.date)} identity statement` : 'Identity statement'}>{close => <>
+          <button type="button" className="btn-secondary" disabled={disabled}
+            onClick={() => { close(); openStatement(statement, target); }}>Edit statement</button>
           <ConfirmButton className="btn-secondary" disabled={disabled}
             confirmationTitle="Delete this identity statement?"
             consequence="Other identity sections and dates won’t change."
-            confirmLabel="Delete statement" onConfirm={() => submit({ identity_statement: '' }, target, true)}>Delete statement</ConfirmButton>
-        </div>
+            confirmLabel="Delete statement" onConfirm={() => { close(); submit({ identity_statement: '' }, target, true); }}>Delete statement</ConfirmButton>
+        </>}</CardActions>
       </article> : null;
     }
     const entries = itemsOf(section, source);
@@ -237,15 +239,15 @@ export default function Identity() {
         <strong>{item.title || item.value}</strong>
         {item.title && item.title !== item.value && <p>{item.value}</p>}
         {item.description && <p>{item.description}</p>}
-        <div className="identity-actions">
+        <CardActions name={item.title || item.value}>{close => <>
           <button type="button" className="btn-secondary" disabled={disabled} aria-label={`Edit ${item.title || item.value}`}
-            onClick={() => openItem(index, item, target)}>Edit</button>
+            onClick={() => { close(); openItem(index, item, target); }}>Edit</button>
           <ConfirmButton className="btn-secondary" disabled={disabled} aria-label={`Delete ${item.title || item.value}`}
             confirmationTitle={`Delete "${item.title || item.value}"?`} consequence="Other entries, sections, and dates won’t change."
-            confirmLabel="Delete entry" onConfirm={() => submit({ [section.field]: entries.filter((_, position) => position !== index) }, target, true)}>
+            confirmLabel="Delete entry" onConfirm={() => { close(); submit({ [section.field]: entries.filter((_, position) => position !== index) }, target, true); }}>
             Delete
           </ConfirmButton>
-        </div>
+        </>}</CardActions>
       </li>)}
     </ul> : null;
   };

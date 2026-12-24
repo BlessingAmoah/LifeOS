@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
+import CardActions from '../components/CardActions';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { addDays, endOfMonth, endOfQuarter, endOfWeek, endOfYear, format, parseISO, startOfWeek } from 'date-fns';
@@ -711,15 +712,14 @@ function HabitActions({ name, onEdit, onDelete, isDeleting }: {
   name: string; onEdit: (trigger: HTMLButtonElement | null) => void; onDelete: () => void; isDeleting: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  return <DetailPanel title={`Actions for ${name}`} triggerLabel={`Actions for ${name}`}
-    trigger={<span aria-hidden="true">⋯</span>} triggerClassName="btn-secondary habit-actions-toggle" triggerRef={trigger}>
+  return <CardActions name={name} triggerClassName="habit-actions-toggle" triggerRef={trigger}>
     {close => <div className="daily-actions">
       <button type="button" onClick={() => { close(); onEdit(trigger.current); }} className="btn-secondary">Edit</button>
       <ConfirmButton className="btn-secondary" confirmationTitle={`Delete "${name}"?`}
         consequence="This habit and its check-in history will be removed." confirmLabel="Delete habit"
         onConfirm={() => { close(); onDelete(); }} disabled={isDeleting}>Delete</ConfirmButton>
     </div>}
-  </DetailPanel>;
+  </CardActions>;
 }
 
 const HabitCard = ({

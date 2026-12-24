@@ -23,6 +23,7 @@ const sourceDatabase = 'lifeos_candidate';
 const restoredDatabase = 'lifeos_candidate_restored';
 const documentName = 'Release rehearsal note';
 const documentContent = 'Text saved before the recovery point.';
+const documentSearchTerm = 'release archive fixture';
 const pgFlags = ['-h', socket, '-p', '55434'];
 const dumpFile = join(socket, 'candidate.dump');
 const runPostgres = (tool, args) => execFileSync(join(pgbin, tool), [...pgFlags, ...args], { stdio: 'inherit' });
@@ -43,6 +44,18 @@ try {
       VALUES ($1, $2, 'text://release-rehearsal', 'text', $3, 'plain') RETURNING id`,
     [user.id, documentName, documentContent],
   );
+  const { rows: [folder] } = await db.query(
+    "INSERT INTO folders (user_id, name) VALUES ($1, 'Release archive') RETURNING id", [user.id]);
+  await db.query(
+    `INSERT INTO documents (user_id, file_name, blob_url, document_type, folder_id, content, created_at)
+     VALUES ($1, 'Archived note', 'text://release-rehearsal', 'text', $2, $3, '2026-01-01')`,
+    [user.id, folder.id, documentSearchTerm]);
+  await db.query(
+    `INSERT INTO documents (user_id, file_name, blob_url, document_type, created_at)
+     SELECT $1, $2 || i, 'text://release-rehearsal', CASE WHEN i <= 5 THEN 'file' ELSE 'text' END,
+            CASE WHEN i <= 5 THEN TIMESTAMP '2026-07-01' ELSE TIMESTAMP '2027-01-01' END
+     FROM generate_series(1, 10) AS i`,
+    [user.id, documentSearchTerm]);
   recoveryPoint = new Date();
   runPostgres('pg_dump', ['--format=custom', '--file', dumpFile, '--dbname', sourceDatabase]);
   await db.query('UPDATE documents SET content = $1 WHERE id = $2', ['Change written after the recovery point.', document.id]);
@@ -79,6 +92,38 @@ try {
   const origin = `http://127.0.0.1:${await listening}`;
   const response = await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(3000) });
   assert.equal(response.status, 200, 'Migrated candidate should be ready');
+  const documentSearchAs = async email => {
+    const login = await fetch(`${origin}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: fixture.password }),
+    });
+    assert.equal(login.status, 200);
+    const { token } = await login.json();
+    assert.ok(token);
+    return async (filters = {}) => {
+      const params = new URLSearchParams({ q: documentSearchTerm, modules: 'documents', ...filters });
+      const response = await fetch(`${origin}/api/search?${params}`, { headers: { Authorization: `Bearer ${token}` } });
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+  };
+  const search = await documentSearchAs(fixture.email);
+  const firstPage = await search();
+  assert.equal(firstPage.results.documents.length, 10);
+  assert.equal(firstPage.document_next_offset, 10);
+  const secondPage = await search({ offset: '10' });
+  assert.deepEqual(secondPage.results.documents.map(hit => hit.name), ['Archived note']);
+  assert.equal(secondPage.document_next_offset, null);
+  const filtered = await search({ year: '2026', document_type: 'text' });
+  assert.deepEqual(filtered.results.documents, secondPage.results.documents);
+  assert.equal(filtered.document_next_offset, null);
+  const [hit] = filtered.results.documents;
+  assert.equal(hit.document_type, 'text');
+  assert.equal(hit.folder_name, 'Release archive');
+  assert.ok(hit.folder_id);
+  assert.equal(hit.content, undefined);
+  const peerSearch = await documentSearchAs(journalPeer);
+  assert.deepEqual((await peerSearch()).results.documents, []);
   browserServer = await preview({
     root: fileURLToPath(new URL('../', import.meta.url)),
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': { target: origin } } },

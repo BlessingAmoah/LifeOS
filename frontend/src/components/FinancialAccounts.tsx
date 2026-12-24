@@ -5,6 +5,7 @@ import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
+import CardActions from './CardActions';
 import { financialCurrencies as currencies, financeErrorMessage as message, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { getReportingDate } from '../utils/reportingPeriod';
@@ -323,18 +324,21 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
           </fieldset>
         </form>
       )}
+      {!selectedId && notice && <p role="status">{notice}</p>}
+      {!selectedId && status.error && <ErrorMessage message={message(status.error)} />}
       {accounts.isLoading ? <LoadingSpinner message="Loading accounts..." /> :
         accounts.error ? <ErrorMessage message={message(accounts.error)} onRetry={() => { void accounts.refetch(); }} /> :
           groupedAccounts.length ? groupedAccounts.map(({ group, heading, entries }) => (
             <section key={group} aria-label={heading}>
               <h3>{heading}</h3>
               <div className="account-list">{entries.map(account => (
-                <button type="button" className={`account-card${isOverTarget(account) ? ' account-card-over-target' : ''}`}
+                <div key={account.id} className={`account-card-shell${isOverTarget(account) ? ' account-card-over-target' : ''}`}>
+                <button type="button" className="account-card"
                   ref={node => {
                     if (node) cardRefs.current.set(account.id, node);
                     else cardRefs.current.delete(account.id);
                   }}
-                  key={account.id} aria-haspopup="dialog" disabled={record.isPending || status.isPending || save.isPending}
+                  aria-haspopup="dialog" disabled={record.isPending || status.isPending || save.isPending}
                   onClick={() => {
                     record.reset();
                     status.reset();
@@ -347,6 +351,18 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   {account.account_type === 'credit_card' &&
                     <small>{isOverTarget(account) ? 'Above 25% utilization' : `Utilization: ${utilization(account)}`}</small>}
                 </button>
+                <CardActions name={account.name}>{close => <>
+                  {!account.is_archived && <button type="button" className="btn-secondary"
+                    disabled={status.isPending || record.isPending || save.isPending}
+                    onClick={() => { close(); openForm(account); }}>Edit account</button>}
+                  <button type="button" className="btn-secondary" disabled={status.isPending || record.isPending || save.isPending}
+                    onClick={() => {
+                      close(); setNotice(''); status.mutate({ id: account.id, archived: !account.is_archived });
+                    }}>
+                    {account.is_archived ? 'Restore account' : 'Archive account'}
+                  </button>
+                </>}</CardActions>
+                </div>
               ))}</div>
             </section>
           )) : !showForm && (isFirstAccount
@@ -426,22 +442,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   {showUsd && detail.data.account.currency !== 'USD' && <p>{datedUsdEstimate(rates, balance.balance, detail.data.account.currency, balance.balance_as_of)}</p>}
                 </li>)}</ul>
                 </section>
-                <section className="account-detail-group" aria-labelledby="account-management-title">
-                  <h4 id="account-management-title">Manage account</h4>
-                  {notice && <p role="status">{notice}</p>}
-                  {status.error && <ErrorMessage message={message(status.error)} />}
-                  <div className="account-actions">
-                    <button type="button" className="btn-secondary"
-                      disabled={selectedAccount.is_archived || status.isPending || record.isPending} onClick={() => {
-                        dialogRef.current?.close();
-                        openForm(selectedAccount);
-                      }}>Edit account</button>
-                    <button type="button" className="btn-secondary" disabled={status.isPending || record.isPending}
-                      onClick={() => status.mutate({ id: selectedAccount.id, archived: !selectedAccount.is_archived })}>
-                      {selectedAccount.is_archived ? 'Restore account' : 'Archive account'}
-                    </button>
-                  </div>
-                </section>
+                {notice && <p role="status">{notice}</p>}
               </>}
         </dialog>
       )}

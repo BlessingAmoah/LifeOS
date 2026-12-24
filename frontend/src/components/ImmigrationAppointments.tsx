@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
+import CardActions from './CardActions';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
 
@@ -120,17 +121,18 @@ export default function ImmigrationAppointments({ today, highlightedId }: { toda
       {item.notes && <p>{item.notes}</p>}
     </details>}
     <div className="daily-actions deadline-actions">
-      <button type="button" className="btn-secondary" disabled={save.isPending || remove.isPending} onClick={() => open(item)}>Edit</button>
       {confirmDelete === item.id ? <>
         <button type="button" className="btn-secondary" disabled={remove.isPending || !!editor}
           onClick={() => remove.mutate(item.id)}>Confirm delete</button>
         <button type="button" className="btn-secondary" disabled={remove.isPending}
           onClick={() => { remove.reset(); setConfirmDelete(null); }}>Keep appointment</button>
-      </> : <button type="button" className="btn-secondary" disabled={remove.isPending || !!editor} onClick={() => {
-        remove.reset();
-        setNotice('');
-        setConfirmDelete(item.id);
-      }}>Delete</button>}
+      </> : <CardActions name={item.title}>{close => <>
+        <button type="button" className="btn-secondary" disabled={save.isPending || remove.isPending}
+          onClick={() => { close(); open(item); }}>Edit</button>
+        <button type="button" className="btn-secondary" disabled={remove.isPending || !!editor} onClick={() => {
+          close(); remove.reset(); setNotice(''); setConfirmDelete(item.id);
+        }}>Delete</button>
+      </>}</CardActions>}
     </div>
     {confirmDelete === item.id && remove.isError && <p role="alert">Could not delete the appointment. Try again.</p>}
   </article>;

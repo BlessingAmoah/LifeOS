@@ -12,6 +12,7 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
+import CardActions from '../components/CardActions';
 import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
 import './Career.css';
@@ -1223,12 +1224,16 @@ const Career = () => {
     impact: { key: 'impact-notes', label: 'impact notes', error: impactError, records: impactNotes },
     applications: { key: 'applications', label: 'applications', error: applicationsError, records: applications },
   }[viewMode];
-  const deleteRecord = (record: { id: string }, kind: string, name: string,
-    mutation: { isPending: boolean; mutate: (id: string) => void }) => (
-    <ConfirmButton className="btn-secondary career-delete" disabled={mutation.isPending}
-      aria-label={`Delete ${kind}: ${name}`} confirmationTitle={`Delete ${kind} "${name}"?`}
-      consequence="This cannot be undone." confirmLabel={`Delete ${kind}`}
-      onConfirm={() => mutation.mutate(record.id)}>Delete</ConfirmButton>
+  const recordActions = (record: { id: string }, kind: string, name: string,
+    edit: () => void, mutation: { isPending: boolean; mutate: (id: string) => void }) => (
+    <CardActions name={name}>{close => <>
+      <button type="button" className="btn-secondary" disabled={mutation.isPending}
+        onClick={() => { close(); edit(); }}>Edit</button>
+      <ConfirmButton className="btn-secondary career-delete" disabled={mutation.isPending}
+        aria-label={`Delete ${kind}: ${name}`} confirmationTitle={`Delete ${kind} "${name}"?`}
+        consequence="This cannot be undone." confirmLabel={`Delete ${kind}`}
+        onConfirm={() => { close(); mutation.mutate(record.id); }}>Delete</ConfirmButton>
+    </>}</CardActions>
   );
 
   return (
@@ -1289,8 +1294,10 @@ const Career = () => {
             <section className="dashboard-section" aria-labelledby="career-focus-title">
               <div className="career-summary-heading">
                 <h2 id="career-focus-title">Career Focus</h2>
-                {!profileLoading && !profileError && <button type="button" className="btn-secondary"
-                  aria-expanded={showProfileForm} onClick={editFocus}>{hasFocus ? 'Edit career focus' : 'Set career focus'}</button>}
+                {!profileLoading && !profileError && (hasFocus
+                  ? <CardActions name="Career Focus">{close => <button type="button" className="btn-secondary"
+                    onClick={() => { close(); editFocus(); }}>Edit career focus</button>}</CardActions>
+                  : <button type="button" className="btn-secondary" aria-expanded={showProfileForm} onClick={editFocus}>Set career focus</button>)}
               </div>
               {profileLoading ? <p role="status">Loading career focus…</p> :
                 profileError ? <ErrorMessage message="Career focus unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-profile'] })} /> :
@@ -1419,27 +1426,31 @@ const Career = () => {
                         <div key={role.id} style={{ padding: '1rem', background: 'var(--info-bg)', borderRadius: '8px', border: '2px solid var(--primary)' }}>
                           <strong>Current:</strong> {role.title} {role.company && `at ${role.company}`}
                           {role.location && <span style={{ color: 'var(--text-light)', marginLeft: '0.5rem' }}>• {role.location}</span>}
-                          <button 
-                            onClick={() => { 
+                          <CardActions name={role.title}>{close => <>
+                          <button
+                            onClick={() => {
+                              close();
                               setShowQuickRoleForm(true);
                               setQuickRoleTitle(role.title);
                               setQuickRoleCompany(role.company || '');
-                            }} 
+                            }}
                             className="btn-secondary"
                             style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', marginLeft: '1rem' }}
                           >
                             Quick Edit
                           </button>
-                          <button 
-                            onClick={() => { 
-                              setViewMode('roles'); 
+                          <button
+                            onClick={() => {
+                              close();
+                              setViewMode('roles');
                               handleEditRole(role);
-                            }} 
+                            }}
                             className="btn-secondary"
                             style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', marginLeft: '0.5rem' }}
                           >
                             Full Edit
                           </button>
+                          </>}</CardActions>
                         </div>
                       ))}
                     {dashboardRoles.filter(r => r.role_type === 'next').map(role => (
@@ -1604,8 +1615,7 @@ const Career = () => {
                   </div>
                   {goal.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{goal.description}</p>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditGoal(goal)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(goal, 'career goal', goal.title, deleteGoalMutation)}
+                    {recordActions(goal, 'career goal', goal.title, () => handleEditGoal(goal), deleteGoalMutation)}
                   </div>
                 </div>
               ))}
@@ -1757,8 +1767,7 @@ const Career = () => {
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      <button onClick={() => handleEditSkill(skill)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                      {deleteRecord(skill, 'skill', skill.name, deleteSkillMutation)}
+                      {recordActions(skill, 'skill', skill.name, () => handleEditSkill(skill), deleteSkillMutation)}
                     </div>
                   </div>
                 );
@@ -1864,8 +1873,7 @@ const Career = () => {
                     </p>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditRole(role)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(role, 'role', role.title, deleteRoleMutation)}
+                    {recordActions(role, 'role', role.title, () => handleEditRole(role), deleteRoleMutation)}
                   </div>
                 </div>
               ))}
@@ -1950,8 +1958,7 @@ const Career = () => {
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditFeedback(feedback)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(feedback, 'feedback note', feedback.source, deleteFeedbackMutation)}
+                    {recordActions(feedback, 'feedback note', feedback.source, () => handleEditFeedback(feedback), deleteFeedbackMutation)}
                   </div>
                 </div>
               ))}
@@ -2031,8 +2038,7 @@ const Career = () => {
                   )}
                   {resume.notes && <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>{resume.notes}</p>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditResume(resume)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(resume, 'resume version', resume.version_name, deleteResumeMutation)}
+                    {recordActions(resume, 'resume version', resume.version_name, () => handleEditResume(resume), deleteResumeMutation)}
                   </div>
                 </div>
               ))}
@@ -2153,8 +2159,7 @@ const Career = () => {
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditInterview(interview)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(interview, 'interview prep', `${interview.role} at ${interview.company}`, deleteInterviewMutation)}
+                    {recordActions(interview, 'interview prep', `${interview.role} at ${interview.company}`, () => handleEditInterview(interview), deleteInterviewMutation)}
                   </div>
                 </div>
               ))}
@@ -2249,8 +2254,7 @@ const Career = () => {
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditMilestone(milestone)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(milestone, 'milestone', milestone.title, deleteMilestoneMutation)}
+                    {recordActions(milestone, 'milestone', milestone.title, () => handleEditMilestone(milestone), deleteMilestoneMutation)}
                   </div>
                 </div>
               ))}
@@ -2344,8 +2348,7 @@ const Career = () => {
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditImpact(impact)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(impact, 'impact note', impact.title, deleteImpactMutation)}
+                    {recordActions(impact, 'impact note', impact.title, () => handleEditImpact(impact), deleteImpactMutation)}
                   </div>
                 </div>
               ))}
@@ -2443,8 +2446,7 @@ const Career = () => {
                     </a>
                   )}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    <button onClick={() => handleEditApplication(application)} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>Edit</button>
-                    {deleteRecord(application, 'application', `${application.role} at ${application.company}`, deleteApplicationMutation)}
+                    {recordActions(application, 'application', `${application.role} at ${application.company}`, () => handleEditApplication(application), deleteApplicationMutation)}
                   </div>
                 </div>
               ))}

@@ -21,11 +21,26 @@ try {
     let quarterUnavailable = true;
     let auditRequests = 0;
     const posts = [];
-    const file = { id: 'remote', file_name: `Outside${'VeryLongFilename'.repeat(10)}.pdf`, created_at: '2026-12-01', document_type: 'file' };
+    const file = { id: 'remote', file_name: `Outside${'VeryLongFilename'.repeat(10)}.pdf`, created_at: '2026-12-01',
+      document_type: 'file', folder_id: 'archive', folder_name: 'Archive' };
+    const newer = { id: 'newer', name: 'Outside newer.pdf', document_type: 'file', folder_name: null };
+    let searchAttempts = 0;
     await page.route('**/api/**', route => {
       const req = route.request();
       const url = new URL(req.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/search') {
+        assert.equal(url.searchParams.get('modules'), 'documents');
+        assert.equal(url.searchParams.get('q'), 'outside');
+        assert.equal(url.searchParams.get('document_type'), 'file');
+        if (url.searchParams.get('offset') === '0') {
+          return route.fulfill({ json: { results: { documents: [newer] }, document_next_offset: 10 } });
+        }
+        assert.equal(url.searchParams.get('offset'), '10');
+        if (++searchAttempts <= 2) return route.fulfill({ status: 503, json: {} });
+        return route.fulfill({ json: { results: { documents: documentDeletes === 2 ? [] : [{ ...file, name: file.file_name }] },
+          document_next_offset: null } });
+      }
       if (path === '/documents/remote' && req.method() === 'DELETE') {
         return ++documentDeletes === 1
           ? route.fulfill({ status: 503, json: { error: 'Document could not be deleted. Try again.' } })
@@ -46,7 +61,6 @@ try {
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'records', name: 'Records' }] : [],
         '/documents': [{ id: 'note', file_name: 'Local note', document_type: 'text', content: 'Saved text', created_at: file.created_at }],
-        '/search': { results: { documents: [{ id: file.id, name: file.file_name, created_at: file.created_at }] } },
         '/documents/remote': file,
         '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
       };
@@ -152,8 +166,17 @@ try {
     await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
     await page.locator('.document-card:focus').waitFor();
     await search.fill('Outside');
+    await type.selectOption('file');
     await scope.selectOption('all');
+    await button(newer.name).waitFor();
+    const more = button('Load more documents');
+    await more.click();
+    await page.getByText('Could not load more documents.').waitFor();
+    await button(newer.name).waitFor();
+    await more.click();
+    await more.waitFor({ state: 'hidden' });
     const tile = button(file.file_name);
+    await page.getByText('File · Archive', { exact: true }).waitFor();
     const fileActionLabel = `Actions for ${file.file_name}`;
     const fileActions = button(fileActionLabel);
     await fits(tile);
@@ -173,6 +196,10 @@ try {
     await page.getByRole('heading', { name: file.file_name, exact: true }).waitFor();
     await page.goBack();
     await page.locator('.document-card:focus').waitFor();
+    assert.equal(await search.inputValue(), 'Outside');
+    assert.equal(await scope.inputValue(), 'all');
+    assert.equal(await type.inputValue(), 'file');
+    await button(newer.name).waitFor();
     await tile.click();
     const viewer = page.getByRole('region', { name: 'Uploaded file' });
     const remove = viewer.getByRole('button', { name: 'Delete', exact: true });

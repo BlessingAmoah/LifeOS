@@ -18,6 +18,16 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     const moduleList: string[] = modules 
       ? (typeof modules === 'string' ? modules.split(',') : Array.isArray(modules) ? modules.map(m => String(m)) : [])
       : [];
+    const documentsOnly = moduleList.length === 1 && moduleList[0] === 'documents';
+    const { document_type: documentType, year, offset } = req.query;
+    if (documentsOnly && (
+      (documentType !== undefined && documentType !== 'file' && documentType !== 'text')
+      || (year !== undefined && (typeof year !== 'string' || !/^[1-9]\d{3}$/.test(year)))
+      || (offset !== undefined && (typeof offset !== 'string' || !/^\d{1,9}$/.test(offset)))
+    )) {
+      return res.status(400).json({ error: 'Invalid document search filters or offset' });
+    }
+    let documentNextOffset: number | null = null;
     
     const results: any = {
       journals: [],
@@ -83,14 +93,25 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
 
     // Search Documents
     if (moduleList.length === 0 || moduleList.includes('documents')) {
+      const pageSize = 10;
+      const start = documentsOnly ? Number(offset ?? 0) : 0;
+      const startYear = documentsOnly && typeof year === 'string' ? `${year}-01-01` : null;
+      const endYear = startYear ? `${Number(year) + 1}-01-01` : null;
       const documentsResult = await pool.query(
-        `SELECT id, file_name AS name, created_at, 'document' as type
-         FROM documents 
-         WHERE user_id = $1 AND (file_name ILIKE $2 OR content ILIKE $2)
-         ORDER BY created_at DESC LIMIT 10`,
-        [userId, searchTerm]
+        `SELECT d.id, d.file_name AS name, d.created_at, 'document' AS type,
+                d.document_type, d.folder_id, f.name AS folder_name
+         FROM documents d
+         LEFT JOIN folders f ON f.id = d.folder_id AND f.user_id = d.user_id
+         WHERE d.user_id = $1 AND (d.file_name ILIKE $2 OR d.content ILIKE $2)
+           AND ($3::text IS NULL OR d.document_type = $3)
+           AND ($4::timestamp IS NULL OR (d.created_at >= $4 AND d.created_at < $5::timestamp))
+         ORDER BY d.created_at DESC, d.id DESC
+         LIMIT $6 OFFSET $7`,
+        [userId, searchTerm, documentsOnly ? documentType ?? null : null, startYear, endYear,
+          documentsOnly ? pageSize + 1 : pageSize, start]
       );
-      results.documents = documentsResult.rows;
+      results.documents = documentsResult.rows.slice(0, pageSize);
+      if (documentsResult.rows.length > pageSize) documentNextOffset = start + pageSize;
     }
 
     // Search Projects
@@ -167,6 +188,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
       query: q,
       total_results: totalResults,
       results,
+      ...(documentsOnly && { document_next_offset: documentNextOffset }),
     });
   } catch (error: any) {
     console.error('Search error:', error);

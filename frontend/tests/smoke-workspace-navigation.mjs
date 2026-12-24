@@ -969,7 +969,8 @@ try {
       const focus = page.getByRole('region', { name: 'Career Focus' });
       await inFirstScreen(focus.getByText('Interview readiness', { exact: true }));
       await page.getByText('at Current company', { exact: false }).filter({ visible: true }).waitFor();
-      await focus.getByRole('button', { name: 'Edit career focus' }).click();
+      await focus.getByRole('button', { name: 'Actions for Career Focus' }).click();
+      await page.getByRole('dialog', { name: 'Actions for Career Focus' }).getByRole('button', { name: 'Edit career focus' }).click();
       assert.equal(await focus.getByLabel('Current Focus', { exact: true }).inputValue(), 'Practice examples');
       await focus.getByRole('button', { name: 'Cancel' }).click();
       assert.equal(await page.getByRole('region', { name: 'Application follow-up' })
@@ -988,8 +989,11 @@ try {
     await page.goBack();
     await page.getByRole('link', { name: 'Open application' }).waitFor();
     await page.getByRole('link', { name: 'Open application' }).click();
+    const applicationActions = page.getByRole('button', { name: 'Actions for Example engineer at Example company', exact: true });
     const deleteApplication = page.getByRole('button', { name: 'Delete application: Example engineer at Example company', exact: true });
     const deletePrompt = page.getByRole('alertdialog', { name: 'Delete application "Example engineer at Example company"?' });
+    assert.equal(await deleteApplication.count(), 0);
+    await applicationActions.click();
     await deleteApplication.click();
     await deletePrompt.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
@@ -999,6 +1003,7 @@ try {
     await deletePrompt.getByRole('button', { name: 'Delete application', exact: true }).click();
     await page.getByRole('alert').getByText('Application could not be deleted.', { exact: true }).waitFor();
     await application.waitFor();
+    await applicationActions.click();
     await deleteApplication.click();
     await deletePrompt.getByRole('button', { name: 'Delete application', exact: true }).click();
     await page.getByRole('status').getByText('Application deleted.', { exact: true }).waitFor();
@@ -1049,8 +1054,8 @@ try {
             await inFirstScreen(page.getByRole('button', { name: 'Import statement', exact: true }));
             console.log(`Transactions at 390px: first record starts at y=${Math.round(first.y)}`);
           }
-          await cards.nth(1).click();
-          await page.getByRole('dialog').getByRole('button', { name: 'Edit', exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }).click();
+          await page.getByRole('dialog', { name: 'Actions for Example grocery payment' }).getByRole('button', { name: 'Edit', exact: true }).waitFor();
         }
       }
     }

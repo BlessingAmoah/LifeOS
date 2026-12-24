@@ -96,7 +96,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await activity.locator('summary').click();
     const accountFilter = page.getByLabel('Account', { exact: true });
-    const largestCard = page.getByRole('button', { name: /Largest holding/ });
+    const largestCard = page.getByRole('button', { name: /^Largest holding\b/ });
     assert.equal(await largestCard.count(), 0);
     await accountFilter.selectOption({ label: 'Archived brokerage (USD) — archived' });
     await range(1, 1, 1).waitFor();
@@ -108,6 +108,13 @@ try {
     await range(1, 25, 101).waitFor();
     await page.getByLabel('Sort by').selectOption('market_value');
     await largestCard.waitFor();
+    const largestActions = page.getByRole('button', { name: 'Actions for Largest holding', exact: true });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const bounds = await largestActions.boundingBox();
+      assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `Holding actions are too small at ${width}px`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await largestCard.click();
     const largestDetails = page.getByRole('dialog', { name: 'Largest holding' });
     await largestDetails.waitFor();
@@ -126,8 +133,8 @@ try {
       await range(start, end, 101).waitFor();
     }
     assert.ok(await next.isDisabled());
-    await page.getByRole('button', { name: /Regular holding 100/ }).click();
-    const details = page.getByRole('dialog', { name: 'Regular holding 100' });
+    await page.getByRole('button', { name: 'Actions for Regular holding 100', exact: true }).click();
+    const details = page.getByRole('dialog', { name: 'Actions for Regular holding 100' });
     await details.waitFor();
     const remove = details.getByRole('button', { name: 'Delete Regular holding 100' });
     const confirm = page.getByRole('alertdialog', { name: 'Delete holding "Regular holding 100"?' });

@@ -10,6 +10,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import DetailPanel from '../components/DetailPanel';
 import ConfirmButton from '../components/ConfirmButton';
+import CardActions from '../components/CardActions';
 import ShortHelp from '../components/ShortHelp';
 import GroupedViews from '../components/GroupedViews';
 import FinancialReview from '../components/FinancialReview';
@@ -1091,6 +1092,13 @@ const Financial = () => {
     </>;
   };
 
+  const recordActions = (record: { id: string }, kind: string, name: string,
+    edit: () => void, mutation: Parameters<typeof deleteRecord>[3]) => (close: () => void) => <>
+      <button type="button" className="btn-secondary" disabled={mutation.isPending}
+        onClick={() => { close(); edit(); }}>Edit</button>
+      {deleteRecord(record, kind, name, mutation)}
+    </>;
+
   const handleCreateTransaction = () => {
     setReceiptExpense(null);
     setTransactionPanel('editor');
@@ -1302,8 +1310,10 @@ const Financial = () => {
           <p>{linkedTransaction.data.transaction_date.slice(0, 10)} · {linkedTransaction.data.type} · {linkedTransaction.data.category}</p>
           {activeFinanceView === 'transactions' && !transactionPanel && linkedTransaction.isSuccess &&
             !linkedTransaction.data.refund_of_id && !linkedTransaction.data.has_refunds &&
-            <button type="button" className="btn-secondary" disabled={refundBusy || linkedTransaction.isFetching}
-              onClick={() => { if (linkedTransaction.data) handleEditTransaction(linkedTransaction.data); }}>Edit saved transaction</button>}
+            <CardActions name="saved transaction">{close =>
+              <button type="button" className="btn-secondary" disabled={refundBusy || linkedTransaction.isFetching}
+                onClick={() => { close(); if (linkedTransaction.data) handleEditTransaction(linkedTransaction.data); }}>Edit saved transaction</button>
+            }</CardActions>}
         </div>}
       </section>}
       {budgetWorkspaceVisible ? <div className="finance-budget-navigation">
@@ -1544,7 +1554,7 @@ const Financial = () => {
                   <h2>Recent Transactions</h2>
                   <div className="transactions-list">
                     {dashboardData.recent_transactions.slice(0, 10).map((transaction: Transaction) => (
-                      <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
+                            <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
                         summary={<TransactionSummary transaction={transaction} accountCurrency={findAccount(transaction.financial_account_id)?.currency} />}>{() => (
                       <div
                         className="transaction-card"
@@ -1964,6 +1974,12 @@ const Financial = () => {
             <div className="transactions-list">
               {transactions.map((transaction) => (
                 <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
+                  actions={transaction.has_refunds ? undefined : close => <>
+                    {!transaction.refund_of_id && <button type="button" className="btn-secondary"
+                      onClick={() => { close(); handleEditTransaction(transaction); }}>Edit</button>}
+                    {deleteRecord(transaction, 'transaction', transaction.description || transaction.category,
+                      deleteTransactionMutation, !!transaction.refund_of_id)}
+                  </>}
                   summary={<TransactionSummary transaction={transaction} accountCurrency={findAccount(transaction.financial_account_id)?.currency} />}>{close => (
                 <div
                   className="transaction-card"
@@ -2011,22 +2027,10 @@ const Financial = () => {
                       <span>🏷️ {transaction.tags.join(', ')}</span>
                     )}
                   </div>
-                  <h4>Actions</h4>
-                  <div className="finance-actions">
-                    {transaction.type === 'expense' && <button type="button" className="btn-secondary"
+                  {transaction.type === 'expense' && <button type="button" className="btn-secondary"
                       onClick={() => { close(); openRefunds(transaction.refund_of_id ?? transaction.id); }}>
                       {transaction.refund_of_id ? 'View original purchase' : transaction.has_refunds ? 'View refunds' : 'Record refund'}
-                    </button>}
-                    {!transaction.refund_of_id && !transaction.has_refunds && <button
-                      onClick={() => { close(); handleEditTransaction(transaction); }}
-                      className="btn-secondary"
-                      style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}
-                    >
-                      Edit
-                    </button>}
-                    {!transaction.has_refunds && deleteRecord(transaction, 'transaction',
-                      transaction.description || transaction.category, deleteTransactionMutation, !!transaction.refund_of_id)}
-                  </div>
+                  </button>}
                   </div>
                   )}</FinanceRecordCard>
               ))}
@@ -2151,10 +2155,11 @@ const Financial = () => {
                 const percentage = budget.percentage_used || 0;
                 const isOverBudget = percentage > 100;
                 return (
-                  <FinanceRecordCard key={budget.id} title={budget.category} summary={<>
+                  <FinanceRecordCard key={budget.id} title={budget.category}
+                    actions={recordActions(budget, 'budget', budget.category, () => handleEditBudget(budget), deleteBudgetMutation)} summary={<>
                     <span>${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}</span>
                     <small>{budget.period} · {budgetRemaining(budget.remaining)}</small>
-                  </>}>{close => <div className="budget-card">
+                  </>}>{() => <div className="budget-card">
                     <div className="budget-header">
                       <div>
                         <h3>{budget.category}</h3>
@@ -2184,16 +2189,6 @@ const Financial = () => {
                     {budget.description && (
                       <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{budget.description}</p>
                     )}
-                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      <button
-                        onClick={() => { close(); handleEditBudget(budget); }}
-                        className="btn-secondary"
-                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}
-                      >
-                        Edit
-                      </button>
-                      {deleteRecord(budget, 'budget', budget.category, deleteBudgetMutation)}
-                    </div>
                   </div>}</FinanceRecordCard>
                 );
               })}
@@ -2313,10 +2308,11 @@ const Financial = () => {
                 const progress = (parseFloat(goal.current_amount) / parseFloat(goal.target_amount)) * 100;
                 const isCompleted = goal.status === 'completed' || progress >= 100;
                 return (
-                  <FinanceRecordCard key={goal.id} title={goal.name} summary={<>
+                  <FinanceRecordCard key={goal.id} title={goal.name}
+                    actions={recordActions(goal, 'savings goal', goal.name, () => handleEditGoal(goal), deleteGoalMutation)} summary={<>
                     <span>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</span>
                     <small>{goal.status} · {progress.toFixed(1)}% complete</small>
-                  </>}>{close => <div className="goal-card">
+                  </>}>{() => <div className="goal-card">
                     <div className="goal-header">
                       <div>
                         <h3>{goal.name}</h3>
@@ -2362,16 +2358,6 @@ const Financial = () => {
                       <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{goal.description}</p>
                     )}
                     <GoalAllocations goalId={goal.id} currency={goal.currency || 'USD'} reportingDate={reportingDate} />
-                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      <button
-                        onClick={() => { close(); handleEditGoal(goal); }}
-                        className="btn-secondary"
-                        style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}
-                      >
-                        Edit
-                      </button>
-                      {deleteRecord(goal, 'savings goal', goal.name, deleteGoalMutation)}
-                    </div>
                   </div>}</FinanceRecordCard>
                 );
               })}
@@ -2584,7 +2570,8 @@ const Financial = () => {
                 const netWorth = display.netWorthValue;
                 return (
                   <FinanceRecordCard key={snapshot.id} title={`Net Worth Snapshot · ${display.date}`}
-                    summary={<span>{display.netWorth}</span>}>{close => <div className="networth-card">
+                    actions={recordActions(snapshot, 'net worth snapshot', display.date, () => handleEditNetWorth(snapshot), deleteNetWorthMutation)}
+                    summary={<span>{display.netWorth}</span>}>{() => <div className="networth-card">
                     <div className="networth-header">
                       <div>
                         <h3>Net Worth Snapshot</h3>
@@ -2621,12 +2608,6 @@ const Financial = () => {
                     {snapshot.notes && (
                       <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{snapshot.notes}</p>
                     )}
-                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      <button onClick={() => { close(); handleEditNetWorth(snapshot); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
-                        Edit
-                      </button>
-                      {deleteRecord(snapshot, 'net worth snapshot', display.date, deleteNetWorthMutation)}
-                    </div>
                   </div>}</FinanceRecordCard>
                 );
               })}
@@ -2766,10 +2747,13 @@ const Financial = () => {
               {financialPlans.map((plan: any) => {
                 const progress = plan.target_amount > 0 ? (plan.current_amount / plan.target_amount) * 100 : 0;
                 return (
-                  <FinanceRecordCard key={plan.id} title={plan.title} summary={<>
+                  <FinanceRecordCard key={plan.id} title={plan.title}
+                    actions={recordActions(plan, 'financial plan', plan.title, () => {
+                      setSelectedPlan(plan); setIsEditing(true); setShowPlanForm(true);
+                    }, deletePlanMutation)} summary={<>
                     <span>${parseFloat(plan.current_amount).toFixed(2)} / ${parseFloat(plan.target_amount).toFixed(2)}</span>
                     <small>{progress.toFixed(1)}% complete</small>
-                  </>}>{close => <div>
+                  </>}>{() => <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '1rem' }}>
                       <div>
                         <h3>{plan.title}</h3>
@@ -2810,12 +2794,6 @@ const Financial = () => {
                         Interest Rate: {parseFloat(plan.interest_rate).toFixed(2)}%
                       </p>
                     )}
-                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-                      <button onClick={() => { close(); setSelectedPlan(plan); setIsEditing(true); setShowPlanForm(true); }} className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem' }}>
-                        Edit
-                      </button>
-                      {deleteRecord(plan, 'financial plan', plan.title, deletePlanMutation)}
-                    </div>
                   </div>}</FinanceRecordCard>
                 );
               })}

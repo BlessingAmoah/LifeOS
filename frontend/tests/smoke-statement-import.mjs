@@ -31,17 +31,20 @@ try {
       version: 0,
     })));
     const posts = [];
+    const deletes = [];
     const previewPath = '/api/transactions-import/account-preview';
     await context.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (request.method() !== 'GET') posts.push(path);
+      if (request.method() === 'POST') posts.push(path);
+      if (request.method() === 'DELETE') deletes.push(path);
       const fixtures = {
         '/api/profiles': {},
         '/api/financial-accounts': [account],
         '/api/transactions/saved': { ...saved, transaction_date: saved.date, financial_account_id: account.id },
         '/api/transactions': { rows: [], total: 0, categories: [] },
-        [previewPath]: posts.length === 1 ? { account, columns, format: 'csv' }
+        [previewPath]: posts.length === 1 ? { account, columns, format: 'csv', header_signature: 'review',
+          templates: [{ id: 'template', name: 'Monthly statement', header_signature: 'older' }] }
           : { account, rows, total: 5, valid: 3, blocked: 1, rejected: 1, existingBatchId: null },
       };
       await route.fulfill({ json: fixtures[path] ?? [] });
@@ -68,6 +71,22 @@ try {
     await draftDialog.getByRole('button', { name: 'Keep editing' }).click();
     await page.getByText('Selected file: review.csv').waitFor();
     if (width < 768) await read.tap(); else await read.click();
+    if (width === 390) {
+      await page.getByText('Manage saved CSV templates', { exact: true }).click();
+      const actions = button('Actions for Monthly statement');
+      assert.equal(await button('Delete template').count(), 0);
+      await actions.click();
+      const menu = page.getByRole('dialog', { name: 'Actions for Monthly statement' });
+      const remove = menu.getByRole('button', { name: 'Delete template' });
+      const confirmation = page.getByRole('alertdialog', { name: 'Delete the CSV template "Monthly statement"?' });
+      await remove.click();
+      await confirmation.getByRole('button', { name: 'Cancel' }).click();
+      assert.deepEqual(deletes, []);
+      await remove.click();
+      await confirmation.getByRole('button', { name: 'Delete template' }).click();
+      await page.getByRole('status').getByText('CSV template "Monthly statement" deleted.', { exact: true }).waitFor();
+      assert.deepEqual(deletes, ['/api/transactions-import/accounts/checking/csv-templates/template']);
+    }
     await button('Preview rows').click();
     await button('Rejected (1)').click();
     await page.getByText('Original row', { exact: true }).click();
@@ -80,7 +99,9 @@ try {
     const popup = page.waitForEvent('popup');
     await page.getByRole('link', { name: /Review saved transaction/ }).click();
     const editor = await popup;
-    await editor.getByRole('button', { name: 'Edit saved transaction' }).click({ timeout: 5000 });
+    await editor.getByRole('button', { name: 'Actions for saved transaction', exact: true }).click({ timeout: 5000 });
+    await editor.getByRole('dialog', { name: 'Actions for saved transaction', exact: true })
+      .getByRole('button', { name: 'Edit saved transaction' }).click({ timeout: 5000 });
     await editor.getByRole('heading', { name: 'Edit Transaction' }).waitFor({ timeout: 5000 });
     await editor.close();
     await button('Possible duplicates (2)').click();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { isAxiosError } from 'axios';
@@ -7,12 +7,31 @@ import { journalApi, journalError, journalKinds, journalTitle, type JournalDraft
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import ErrorMessage from '../components/ErrorMessage';
+import JournalDropdown from './JournalDropdown';
+import JournalMoveDialog from './JournalMoveDialog';
 
+const colors = { blue: 'Blue', green: 'Green', red: 'Red', gold: 'Gold' } as const;
+type Color = keyof typeof colors;
+const readColor = (value: unknown): Color | undefined =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(colors, value) ? value as Color : undefined;
+const colorMark = (name: 'ink' | 'highlight', tag: 'span' | 'mark') => {
+  const attr = `data-journal-${name}`;
+  return Mark.create({
+    name,
+    addAttributes: () => ({ color: {
+      default: null,
+      parseHTML: (element: HTMLElement) => readColor(element.getAttribute(attr)) ?? null,
+      renderHTML: attributes => readColor(attributes.color) ? { [attr]: attributes.color } : {},
+    } }),
+    parseHTML: () => [{ tag: `${tag}[${attr}]`, getAttrs: node => readColor(node.getAttribute(attr)) ? null : false }],
+    renderHTML: ({ HTMLAttributes }) => [tag, HTMLAttributes, 0],
+  });
+};
 const extensions = [StarterKit.configure({
   heading: { levels: [2, 3] },
   blockquote: false, code: false, codeBlock: false, horizontalRule: false,
   link: false, strike: false, underline: false,
-}), TableKit.configure({ table: { renderWrapper: true } })];
+}), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark')];
 const symbols = ['%', '$', '¢', '€', '£', '₵', '₦', '¥', '₹', '₩', '₽', '₱', '₫', '₺', '₴', '₿'];
 const prompts = {
   diary: 'What happened today, and how did it feel?',
@@ -23,6 +42,8 @@ const draftWarning = 'Leave this entry without saving the latest changes?';
 const contentSize = (draft: JournalDraft) => new TextEncoder().encode(JSON.stringify(draft.content)).length;
 const asDraft = ({ folder_id, kind, title, subtitle, content }: JournalEntry): JournalDraft =>
   ({ folder_id, kind, title, subtitle, content });
+const withPaper = ({ attrs: _attrs, ...content }: JSONContent, paper?: Color): JSONContent =>
+  paper ? { ...content, attrs: { paper } } : content;
 
 export default function JournalEditor({ initial, folders, onClose, onSaved, onTrash, onReload }: {
   initial: JournalEntry;
@@ -39,6 +60,7 @@ export default function JournalEditor({ initial, folders, onClose, onSaved, onTr
   const [actionError, setActionError] = useState('');
   const [changingTrash, setChangingTrash] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [reloading, setReloading] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(asDraft(record));
   const readOnly = Boolean(record.trashed_at);
@@ -46,10 +68,12 @@ export default function JournalEditor({ initial, folders, onClose, onSaved, onTr
   const confirmDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning);
   const editor = useEditor({
-    extensions, content: initial.content, editable: !readOnly,
+    extensions, content: withPaper(initial.content), editable: !readOnly,
     shouldRerenderOnTransaction: true,
     editorProps: { attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true' } },
-    onUpdate: ({ editor: current }) => setDraft(value => ({ ...value, content: current.getJSON() })),
+    onUpdate: ({ editor: current }) => setDraft(value => ({
+      ...value, content: withPaper(current.getJSON(), readColor(value.content.attrs?.paper)),
+    })),
   });
   useEffect(() => {
     editor?.setEditable(!readOnly && !changingTrash, false);
@@ -101,6 +125,11 @@ export default function JournalEditor({ initial, folders, onClose, onSaved, onTr
         onClick={() => confirmDiscard(warning, onClose)}>Back to entries</button>
       <p role="status">{readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
         : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry'}</p>
+      {!readOnly && <JournalDropdown icon label="Entry options">{close => <>
+        <button type="button" disabled={changingTrash} onClick={() => { close(); setMoving(true); }}>Move to folder</button>
+        {record.revision > 0 && <button type="button" disabled={dirty || saving || changingTrash}
+          onClick={() => { close(); setConfirmTrash(true); }}>Send to Trash</button>}
+      </>}</JournalDropdown>}
     </div>
     <h2>{journalTitle(draft)}</h2>
     {record.revision > 0 && <p className="journal-date">Created <time dateTime={record.created_at}>
@@ -116,12 +145,8 @@ export default function JournalEditor({ initial, folders, onClose, onSaved, onTr
         onChange={event => field('kind', event.target.value as JournalDraft['kind'])}>
         {Object.entries(journalKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
       </select></label>
-      <label>Move to<select disabled={readOnly || changingTrash} value={draft.folder_id ?? ''}
-        onChange={event => field('folder_id', event.target.value || null)}>
-        <option value="">Unfiled</option>
-        {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
-      </select></label>
     </div>
+    <p className="journal-date">Folder: {folders.find(folder => folder.id === draft.folder_id)?.name ?? 'Unfiled'}</p>
     {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
     {!readOnly && editor && <div className="journal-toolbar" role="group" aria-label="Text formatting">
       {[
@@ -141,6 +166,24 @@ export default function JournalEditor({ initial, folders, onClose, onSaved, onTr
         <option value="">Insert symbol</option>
         {symbols.map(symbol => <option key={symbol}>{symbol}</option>)}
       </select>
+      <JournalDropdown label="Colors">{close => <div className="journal-color-options">
+        {([['ink', 'Text color'], ['highlight', 'Text highlight'], ['paper', 'Page background']] as const).map(([type, label]) =>
+          <label key={type}>{label}<select disabled={changingTrash}
+            value={(type === 'paper' ? readColor(draft.content.attrs?.paper) : readColor(editor.getAttributes(type).color)) ?? ''}
+            onChange={event => {
+              const color = readColor(event.target.value);
+              if (type === 'paper') setDraft(current => ({ ...current, content: withPaper(current.content, color) }));
+              else {
+                close();
+                const chain = editor.chain().focus();
+                if (color) chain.setMark(type, { color }).run();
+                else chain.unsetMark(type).run();
+              }
+            }}>
+            <option value="">{type === 'highlight' ? 'None' : 'Default'}</option>
+            {Object.entries(colors).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select></label>)}
+      </div>}</JournalDropdown>
     </div>}
     {!readOnly && editor && <div className="journal-row" role="group" aria-label="Table controls">
       {!editor.isActive('table') ? <button className="btn-secondary" type="button" disabled={changingTrash}
@@ -154,9 +197,9 @@ export default function JournalEditor({ initial, folders, onClose, onSaved, onTr
         ].map(({ label, can, apply }) => <button key={label} type="button" className="btn-secondary"
           disabled={!can || changingTrash} onClick={apply}>{label}</button>)}
     </div>}
-    <EditorContent editor={editor} className="journal-body" />
-    {!readOnly && record.revision > 0 && <button type="button" className="btn-danger"
-      disabled={dirty || saving || changingTrash} onClick={() => setConfirmTrash(true)}>Send to Trash</button>}
+    <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
+    {moving && <JournalMoveDialog currentFolder={draft.folder_id} folders={folders} onClose={() => setMoving(false)}
+      onMove={target => field('folder_id', target)} />}
     {confirmTrash && <ConfirmationDialog title="Send entry to Trash?"
       consequence="You can restore this entry from Trash." confirmLabel="Send to Trash"
       onCancel={() => setConfirmTrash(false)} onConfirm={() => { void trash(); }} />}

@@ -286,6 +286,12 @@
 }
 
 .documents .document-card[aria-current] { box-shadow: inset 0 0 0 2px var(--primary); }
+.documents .document-search-meta {
+  grid-column: 1 / -1;
+  color: var(--text-light);
+  overflow-wrap: anywhere;
+}
+.documents .documents-more { margin-top: 1rem; }
 .documents .document-viewer { padding: 1rem; overflow-wrap: anywhere; }
 .documents .document-content { overflow: auto; }
 .documents .document-meta { color: var(--text-light); }

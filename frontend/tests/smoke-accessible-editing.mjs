@@ -328,7 +328,9 @@ try {
       assert.equal(ratios.length, 3);
       assert.ok(ratios.every(ratio => ratio >= 4.5), `${colorScheme} health history: ${ratios}`);
     }
-    await page.getByRole('button', { name: 'Edit log' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Edit log' }).count(), 0);
+    await page.getByRole('button', { name: /^Actions for health log/ }).click();
+    await page.getByRole('dialog', { name: /^Actions for health log/ }).getByRole('button', { name: 'Edit log' }).click();
     const sleep = page.getByLabel('Sleep (hours)', { exact: true });
     await sleep.fill('7');
     await confirm(() => page.getByRole('button', { name: 'Today', exact: true }).click(), false, /unsaved health log/);
@@ -383,6 +385,8 @@ try {
     await page.getByRole('button', { name: 'Create Learning Themes' }).click();
     const reflection = page.getByRole('textbox').first();
     await reflection.fill('Remember this reflection');
+    const bookActions = page.getByRole('button', { name: 'Actions for Book Archive', exact: true });
+    await bookActions.click();
     await confirm(() => page.getByRole('button', { name: 'Edit Book Archive' }).click(), false, /unsaved reflections/);
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     const saveReflection = page.getByRole('button', { name: 'Save reflection' });
@@ -394,6 +398,8 @@ try {
     await saveReflection.click();
     await page.getByText('Reflection saved.').waitFor();
     await page.reload();
+    const learningActions = page.getByRole('button', { name: 'Actions for Learning Themes', exact: true });
+    await learningActions.click();
     await page.getByRole('button', { name: 'Edit Learning Themes' }).click();
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     await reflection.fill('Updated reflection');
@@ -402,6 +408,7 @@ try {
     assert.equal(growth.content.learning_themes, 'Updated reflection');
     const remove = page.getByRole('button', { name: 'Delete Learning Themes' });
     const removeReflection = page.getByRole('alertdialog', { name: 'Delete the saved Learning Themes reflection?' });
+    await learningActions.click();
     await remove.click();
     await removeReflection.getByRole('button', { name: 'Cancel' }).click();
     assert.equal(growth.content.learning_themes, 'Updated reflection');
@@ -572,7 +579,9 @@ try {
     assert.equal(await period.isDisabled(), true);
     await statement.fill('Be present');
     await saveStatement.click();
-    await identity.getByRole('button', { name: 'Edit statement' }).waitFor();
+    const currentStatementActions = identity.getByRole('button', { name: 'Actions for Identity statement', exact: true });
+    await currentStatementActions.waitFor();
+    assert.equal(await identity.getByRole('button', { name: 'Edit statement' }).count(), 0);
     const statementBox = await identity.getByRole('article').boundingBox();
     assert.ok(statementBox && Math.abs(statementBox.width - valueCardWidth) < 1,
       'A single Current statement should use the same grid width as a Core Values card');
@@ -595,6 +604,7 @@ try {
     await values.getByText('Kindness', { exact: true }).waitFor();
     assert.equal(identityRecords.length, 1);
     assert.equal(identityRecords[0].snapshot.identity_statement, 'Show up for others');
+    await values.getByRole('button', { name: 'Actions for Kindness', exact: true }).click();
     await values.getByRole('button', { name: 'Edit Kindness' }).click();
     await values.getByRole('textbox', { name: 'Name', exact: true }).fill('Generosity');
     await values.getByRole('button', { name: 'Save value' }).click();
@@ -643,6 +653,8 @@ try {
     await identity.getByRole('checkbox', { name: 'Show all dates' }).check();
     await identity.getByRole('heading', { name: 'Week of Dec 28, 2026' }).waitFor();
     await identity.getByText('Show up for others', { exact: true }).waitFor();
+    const weeklyStatementActions = identity.getByRole('article').getByRole('button', { name: /^Actions for/ });
+    await weeklyStatementActions.click();
     await identity.getByRole('button', { name: 'Edit statement' }).click();
     await statement.fill('Be present and listen');
     failSave = true;
@@ -652,6 +664,7 @@ try {
     failSave = false;
     await saveStatement.click();
     await identity.getByText('Be present and listen', { exact: true }).waitFor();
+    await weeklyStatementActions.click();
     await identity.getByRole('button', { name: 'Delete statement' }).click();
     await page.keyboard.press('Escape');
     await identity.getByText('Be present and listen', { exact: true }).waitFor();
@@ -659,6 +672,7 @@ try {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete statement' }).click();
     await identity.getByText('No saved entries for any date.').waitFor();
     await selectSection('Core Values');
+    await values.getByRole('button', { name: 'Actions for Generosity', exact: true }).click();
     await values.getByRole('button', { name: 'Delete Generosity' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete entry' }).click();
     await values.getByText('No saved entries for any date.').waitFor();
@@ -666,10 +680,12 @@ try {
     await noOverflow();
     await selectView('Current');
     assert.equal(await identity.getByRole('checkbox', { name: 'Show all dates' }).count(), 0);
+    await currentStatementActions.click();
     await page.getByRole('button', { name: 'Edit statement' }).click();
     await statement.fill('Be curious');
     await identity.getByRole('button', { name: 'Save statement' }).click();
     await identity.getByText('Be curious', { exact: true }).waitFor();
+    await currentStatementActions.click();
     await identity.getByRole('button', { name: 'Delete statement' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete statement' }).click();
     await identity.getByText('No statement saved yet.').waitFor();

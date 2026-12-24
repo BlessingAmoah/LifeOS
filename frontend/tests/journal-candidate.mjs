@@ -18,6 +18,15 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   assert.equal((await fetch(`${backend}/api/journal/folders`)).status, 401);
+  for (const name of ['Archive', 'Daily notes', 'Gratitude', 'Meditation', 'Work and personal plans for the next year']) {
+    assert.equal((await request(auth, '/folders', 'POST', { name })).status, 201);
+  }
+  for (const title of ['Morning check-in', 'Weekly notes']) {
+    assert.equal((await request(auth, `/entries/${randomUUID()}`, 'PUT', {
+      revision: 0, title, subtitle: '', kind: 'note', folder_id: null,
+      content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    })).status, 201);
+  }
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 844 }, hasTouch: true });
@@ -29,12 +38,57 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('button', { name: /Sections/ }).click();
     await page.getByRole('link', { name: 'Journal', exact: true }).click();
     await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Browse folders' }).click();
-    await page.getByRole('button', { name: 'New folder' }).click();
+    const folders = page.getByRole('list', { name: 'Personal folders' });
+    const archive = folders.getByRole('button', { name: 'Archive', exact: true });
+    const daily = folders.getByRole('button', { name: 'Daily notes', exact: true });
+    await archive.waitFor();
+    const moreFolders = page.getByRole('button', { name: 'Show all 5 folders' });
+    assert.equal(await folders.locator('.journal-folder-tile').count(), 4);
+    await moreFolders.click();
+    await folders.getByRole('button', { name: 'Work and personal plans for the next year', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Show fewer folders' }).click();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const [a, b] = await Promise.all([archive.boundingBox(), daily.boundingBox()]);
+      assert.equal(a.y, b.y, 'Folders should sit side by side');
+      assert.ok(Math.abs(a.width - b.width) < 1 && a.height >= 44 && a.x + a.width < b.x,
+        `${width}px: folder tiles should be uniform and tappable (${JSON.stringify([a, b])})`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      if (width === 390) {
+        for (const name of [/^Morning check-in/, /^Weekly notes/]) {
+          const item = page.getByRole('button', { name });
+          await item.waitFor();
+          const card = await item.boundingBox();
+          assert.ok(card.y >= 0 && card.y + card.height <= 844, 'Two entries should fit on the first mobile screen');
+        }
+      }
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    const newMenu = page.locator('.journal > header summary').getByText('New', { exact: true });
+    await newMenu.press('Enter');
+    const newFolder = page.getByRole('button', { name: 'Folder', exact: true });
+    await newFolder.focus();
+    await page.keyboard.press('Escape');
+    await newFolder.waitFor({ state: 'hidden' });
+    await newMenu.and(page.locator(':focus')).waitFor();
+    await newMenu.click();
+    await page.getByRole('heading', { name: 'Folders', exact: true }).tap({ position: { x: 4, y: 8 } });
+    await newFolder.waitFor({ state: 'hidden' });
+    await newMenu.click();
+    await newFolder.click();
     await page.getByRole('textbox', { name: 'Folder name' }).fill('Personal journal');
     await page.getByRole('button', { name: 'Save folder' }).click();
     await page.getByRole('heading', { name: 'Personal journal', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'New entry' }).click();
+    assert.equal(await folders.getByRole('button', { name: 'Personal journal', exact: true }).getAttribute('aria-pressed'), 'true');
+    await page.getByLabel('Options for folder Personal journal', { exact: true }).click();
+    await page.getByRole('button', { name: 'Rename folder' }).click();
+    await page.getByRole('textbox', { name: 'Folder name' }).fill('Personal reflections');
+    await page.getByRole('button', { name: 'Save folder' }).click();
+    await page.getByRole('heading', { name: 'Personal reflections', exact: true }).waitFor();
+    await newMenu.click();
+    const createChoices = page.locator('.journal > header .journal-dropdown-content').getByRole('button');
+    assert.deepEqual(await createChoices.allTextContents(), ['Diary', 'Note', 'Reflection', 'Meditation', 'Folder']);
+    await createChoices.getByText('Reflection', { exact: true }).click();
     let interrupted = false;
     await page.route('**/api/journal/entries/*', async route => {
       if (route.request().method() === 'PUT' && !interrupted) {
@@ -45,7 +99,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     });
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Evening reset');
     await page.getByRole('textbox', { name: 'Subtitle', exact: true }).fill('What helped me slow down');
-    await page.getByRole('combobox', { name: 'Entry type' }).selectOption('reflection');
+    assert.equal(await page.getByRole('combobox', { name: 'Entry type' }).inputValue(), 'reflection');
+    await page.getByText('Folder: Personal reflections', { exact: true }).waitFor();
     const editor = page.getByRole('textbox', { name: 'Entry body' });
     const waitForEditorFocus = () => editor.and(page.locator(':focus')).waitFor();
     const editWithToolbar = async name => {
@@ -84,6 +139,30 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await table.locator('td').last().click();
     await editWithToolbar('Delete column');
     assert.equal(await table.locator('tr').count(), 3);
+    const text = editor.locator('strong').getByText('Quiet walk', { exact: true });
+    const defaultInk = await text.evaluate(element => getComputedStyle(element).color);
+    const defaultPaper = await editor.evaluate(element => getComputedStyle(element).backgroundColor);
+    await text.click({ position: { x: 1, y: 5 } });
+    for (const _ of 'Quiet walk') await page.keyboard.press('Shift+ArrowRight');
+    assert.equal(await page.evaluate(() => getSelection().toString()), 'Quiet walk');
+    const colors = page.getByText('Colors', { exact: true });
+    await colors.click();
+    await page.getByRole('combobox', { name: 'Text color', exact: true }).selectOption('blue');
+    await waitForEditorFocus();
+    const ink = editor.locator('[data-journal-ink="blue"]');
+    assert.equal(await ink.textContent(), 'Quiet walk');
+    assert.notEqual(await ink.evaluate(element => getComputedStyle(element).color), defaultInk);
+    await colors.click();
+    await page.getByRole('combobox', { name: 'Text highlight', exact: true }).selectOption('gold');
+    await waitForEditorFocus();
+    assert.equal(await editor.locator('mark[data-journal-highlight="gold"]').first().textContent({ timeout: 3000 }), 'Quiet walk');
+    await colors.click();
+    await page.getByRole('combobox', { name: 'Page background', exact: true }).selectOption('green');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'green');
+    const paper = await editor.evaluate(element => getComputedStyle(element).backgroundColor);
+    assert.notEqual(paper, defaultPaper);
+    assert.notEqual(await editor.locator('mark').evaluate(element => getComputedStyle(element).backgroundColor), paper);
     await page.getByRole('alert').getByText(/Could not save your entry/).waitFor();
     assert.match(await editor.innerText(), /Quiet walk/);
     await page.getByRole('button', { name: 'Back to entries' }).click();
@@ -105,6 +184,10 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const endpoint = `/entries/${summary.id}`;
     const saved = await (await request(auth, endpoint)).json();
     assert.equal(saved.content.content[0].content[0].marks[0].type, 'bold');
+    assert.deepEqual(saved.content.content[0].content[0].marks.slice(1), [
+      { type: 'ink', attrs: { color: 'blue' } }, { type: 'highlight', attrs: { color: 'gold' } },
+    ]);
+    assert.equal(saved.content.attrs.paper, 'green');
     assert.equal(saved.content.content[1].type, 'orderedList');
     assert.match(JSON.stringify(saved.content), /₵10/);
     const savedTable = saved.content.content.find(node => node.type === 'table');
@@ -112,6 +195,11 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(savedTable.content[0].content.length, 4);
     assert.match(JSON.stringify(savedTable), /Minutes meditated/);
     assert.equal((await request(other, `/entries/${randomUUID()}`, 'PUT', { ...saved, revision: 0 })).status, 409);
+    const invalidPaper = { ...saved.content, attrs: { paper: '#fff' } };
+    assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidPaper })).status, 400);
+    const invalidMark = structuredClone(saved.content);
+    invalidMark.content[0].content[0].marks[1].attrs.color = '#fff';
+    assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidMark })).status, 400);
 
     const remote = { ...saved, title: 'Edited on another device' };
     const updated = await request(auth, endpoint, 'PUT', remote);
@@ -128,29 +216,71 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();
     assert.match(await editor.innerText(), /Quiet walk/);
     assert.equal(await table.locator('tr').count(), 3);
+    await editor.locator('[data-journal-ink="blue"]').waitFor();
+    await editor.locator('[data-journal-highlight="gold"]').waitFor();
+    assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'green');
 
     const folderPath = `/folders/${summary.folder_id}`;
     assert.equal((await request(auth, folderPath, 'DELETE')).status, 409, 'A nonempty folder must not delete active entries');
-    await page.getByRole('combobox', { name: 'Move to' }).selectOption('');
-    await page.waitForResponse(response => response.url().endsWith(endpoint) && response.request().method() === 'PUT' && response.ok());
+    const editorOptions = page.getByLabel('Entry options', { exact: true });
+    const move = async (menu, target) => {
+      await menu.click();
+      await page.getByRole('button', { name: 'Move to folder', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Move entry', exact: true });
+      await dialog.getByRole('combobox', { name: 'Move to', exact: true }).selectOption(target);
+      await dialog.getByRole('button', { name: 'Move entry', exact: true }).click();
+    };
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith(endpoint) && response.request().method() === 'PUT' && response.ok()),
+      move(editorOptions, ''),
+    ]);
     await page.getByRole('status').getByText('Saved', { exact: true }).waitFor();
-    assert.equal((await (await request(auth, endpoint)).json()).folder_id, null);
-    await page.getByRole('combobox', { name: 'Move to' }).selectOption(summary.folder_id);
-    await page.waitForResponse(response => response.url().endsWith(endpoint) && response.request().method() === 'PUT' && response.ok());
+    const unfiled = await (await request(auth, endpoint)).json();
+    assert.equal(unfiled.folder_id, null);
+    assert.equal((await request(other, `${endpoint}/folder`, 'PATCH', { revision: unfiled.revision, folder_id: null })).status, 409);
+    assert.equal((await request(auth, `${endpoint}/folder`, 'PATCH', { revision: unfiled.revision - 1, folder_id: null })).status, 409);
+    await page.getByRole('button', { name: 'Back to entries' }).click();
+    await page.getByRole('button', { name: 'All entries', exact: true }).click();
+    const cardOptions = page.getByLabel('Options for entry Edited on another device', { exact: true });
+    await move(cardOptions, summary.folder_id);
+    await page.getByText('Entry moved.', { exact: true }).waitFor();
+    const moved = await (await request(auth, endpoint)).json();
+    assert.equal(moved.folder_id, summary.folder_id);
+    assert.deepEqual(moved.content, unfiled.content);
+    await cardOptions.click();
+    await page.getByRole('button', { name: 'Edit entry', exact: true }).click();
+    await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();
+    await editorOptions.click();
     await page.getByRole('button', { name: 'Send to Trash' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Send to Trash' }).click();
     await page.getByText('Entry moved to Trash.', { exact: true }).waitFor();
     assert.equal((await request(auth, folderPath, 'DELETE')).status, 204);
     await page.getByRole('button', { name: 'Trash', exact: true }).click();
+    await cardOptions.click();
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
     await page.getByText('Entry restored.', { exact: true }).waitFor();
     const restored = await (await request(auth, endpoint)).json();
     assert.equal(restored.folder_id, null);
     assert.equal(restored.trashed_at, null);
+    await page.getByRole('button', { name: 'All entries', exact: true }).click();
+    const filters = page.locator('.journal-search summary');
+    await filters.click();
+    await page.getByRole('button', { name: 'Reflection', exact: true }).click();
+    assert.equal(await filters.textContent(), 'Filters (1)');
+    const search = page.getByLabel('Search entries', { exact: true });
+    await search.fill('Quiet walk');
+    await search.press('Enter');
+    const result = page.getByRole('button', { name: /^Edited on another device/ });
+    await result.click();
+    await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Back to entries' }).click();
+    await result.and(page.locator(':focus')).waitFor();
+    assert.equal(await filters.textContent(), 'Filters (1)');
+    assert.equal(await search.inputValue(), 'Quiet walk');
     assert.equal((await request(auth, `${endpoint}?revision=${restored.revision}`, 'DELETE')).status, 409);
     assert.equal((await request(auth, `${endpoint}/trash`, 'PATCH', { revision: restored.revision, trashed: true })).status, 200);
-    await page.getByRole('button', { name: 'All entries', exact: true }).click();
     await page.getByRole('button', { name: 'Trash', exact: true }).click();
+    await cardOptions.click();
     await page.getByRole('button', { name: 'Delete forever', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Permanently delete', exact: true }).click();
     await page.getByText('Entry permanently deleted.', { exact: true }).waitFor();
