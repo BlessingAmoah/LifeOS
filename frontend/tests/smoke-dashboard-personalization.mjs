@@ -46,6 +46,10 @@ try {
         const limit = Number(url.searchParams.get('limit') ?? entries.length);
         const fixtures = {
           '/profiles': profile,
+          '/profiles/identity-records/statements': {
+            yearly: `Theme for ${url.searchParams.get('date')?.slice(0, 4)}`,
+            quarterly: `Quarter focus on ${url.searchParams.get('date')}`,
+          },
           '/planner-tasks': [{ id: 'task', title: `Task for ${url.searchParams.get('date')}`, notes: '', completed_at: null }],
           '/stewardship/evidence-of-grace': entries.filter(entry => !year || entry.year === Number(year)).slice(0, limit),
           '/deadlines-reminders': ['2026-12-31', '2027-01-01'].map(date => ({
@@ -69,6 +73,8 @@ try {
       const planLink = date => page.getByRole('region', { name: 'Today' }).getByRole('link', { name: `Next task Task for ${date}` });
       await planLink('2026-12-31').waitFor();
       await page.getByRole('heading', { name: 'Q4 2026' }).waitFor();
+      await page.getByRole('region', { name: 'Year statement' }).getByText('Theme for 2026', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Quarter statement' }).getByText('Quarter focus on 2026-12-31', { exact: true }).waitFor();
       await page.getByText('Last day of the quarter').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
       const dueDate = (region, date) => page.getByRole('region', { name: region }).locator(`time[datetime="${date}"]`);
@@ -82,11 +88,19 @@ try {
       assert.deepEqual(calls.filter(([path]) => path === '/planner-tasks').map(([, query]) => [query.period, query.date]),
         [['daily', '2026-12-31'], ['daily', '2027-01-01']]);
       await page.getByRole('heading', { name: 'Q1 2027' }).waitFor();
+      await page.getByRole('region', { name: 'Year statement' }).getByText('Theme for 2027', { exact: true }).waitFor();
+      await page.getByRole('region', { name: 'Quarter statement' }).getByText('Quarter focus on 2027-01-01', { exact: true }).waitFor();
       await page.getByText('89 days remaining').waitFor();
       assert.equal(await dueDate('Needs attention', '2026-12-31').textContent(), '1 day overdue');
       assert.equal(await dueDate(next, '2027-01-01').textContent(), 'Today');
       assert.ok(calls.filter(([path]) => path === '/financial-dashboard').every(([, query]) => query.month === afterFinanceMonth));
       assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
+      await page.getByRole('link', { name: 'Open quarter statement' }).click();
+      const period = page.getByRole('combobox', { name: 'Period', exact: true });
+      await period.waitFor();
+      assert.equal(await period.inputValue(), 'quarterly');
+      assert.equal(await page.getByRole('spinbutton', { name: 'Year', exact: true }).inputValue(), '2027');
+      await page.goBack();
       await page.getByRole('link', { name: 'Grace log', exact: true }).click();
       await page.getByLabel('Year', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('Year', { exact: true }).locator('option[value="2028"]').count(), 1);
@@ -353,7 +367,7 @@ try {
     assert.deepEqual((await tiles.allTextContents()).slice(0, 4), ['Health', 'Identity', 'Immigration', 'Employment']);
     assert.equal(await tiles.getByText('Finance').count(), 0);
     await expenseAction.waitFor({ state: 'hidden' });
-    await page.getByRole('link', { name: 'Set your quarterly identity statement', exact: true }).click();
+    await page.getByRole('link', { name: 'Set your current identity statement', exact: true }).click();
     await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Make steady progress');
     await page.getByRole('button', { name: 'Save statement' }).click();
     await page.getByText('Changes saved.').waitFor();

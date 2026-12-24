@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
+import { verifyJournalCandidate } from './journal-candidate.mjs';
 
 const [socket, pgbin] = process.argv.slice(2);
 assert.ok(socket && resolve(socket) === socket && /\/lifeos-pg\.[a-zA-Z0-9]+$/.test(socket),
@@ -17,6 +18,7 @@ const requireBackend = createRequire(new URL('../../backend/package.json', impor
 const { Client } = requireBackend('pg');
 const { hashPassword } = requireBackend('./dist/utils/password');
 const fixture = { email: 'release-fixture@example.test', password: 'Local-fixture-password-42', account: 'Release fixture checking' };
+const journalPeer = 'journal-peer@example.test';
 const sourceDatabase = 'lifeos_candidate';
 const restoredDatabase = 'lifeos_candidate_restored';
 const documentName = 'Release rehearsal note';
@@ -32,6 +34,8 @@ try {
     'INSERT INTO users (email, password_hash, is_verified) VALUES ($1, $2, true) RETURNING id',
     [fixture.email, await hashPassword(fixture.password)],
   );
+  await db.query('INSERT INTO users (email, password_hash, is_verified) VALUES ($1, $2, true)',
+    [journalPeer, await hashPassword(fixture.password)]);
   await db.query("INSERT INTO financial_accounts (user_id, name, account_type, currency) VALUES ($1, $2, 'checking', 'USD')",
     [user.id, fixture.account]);
   const { rows: [document] } = await db.query(
@@ -79,13 +83,15 @@ try {
     root: fileURLToPath(new URL('../', import.meta.url)),
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': { target: origin } } },
   });
+  const frontend = `http://127.0.0.1:${browserServer.httpServer.address().port}`;
   const smoke = spawn(process.execPath, [fileURLToPath(new URL('./smoke-signed-in.mjs', import.meta.url))], {
     stdio: 'inherit',
-    env: { ...process.env, LIFEOS_STAGING_URL: `http://127.0.0.1:${browserServer.httpServer.address().port}`,
+    env: { ...process.env, LIFEOS_STAGING_URL: frontend,
       LIFEOS_SMOKE_EMAIL: fixture.email, LIFEOS_SMOKE_PASSWORD: fixture.password, LIFEOS_SMOKE_ACCOUNT: `${fixture.account} (USD)`,
       LIFEOS_SMOKE_RESTORED_DOCUMENT: documentName, LIFEOS_SMOKE_RESTORED_CONTENT: documentContent },
   });
   assert.deepEqual(await once(smoke, 'exit'), [0, null], 'Signed-in release candidate smoke failed');
+  await verifyJournalCandidate(frontend, origin, fixture, journalPeer);
   console.log(`Disposable database recovery verified: point=${recoveryPoint.toISOString()}, restore plus signed-in checks=${Math.round(performance.now() - recoveryStarted)}ms.`);
 } finally {
   try {

@@ -1,0 +1,32 @@
+.journal { max-width: 90rem; margin-inline: auto; overflow-wrap: anywhere; }
+.journal > header { margin-bottom: 1rem; }
+.journal h2 { font-size: 1.2rem; margin-bottom: .65rem; }
+.journal-layout { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 1.4fr) minmax(0, 3fr); gap: .75rem; align-items: start; }
+.journal-panel { min-width: 0; padding: .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
+.journal-row, .journal-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .55rem; }
+.journal-row summary { display: list-item; min-height: 44px; align-content: center; cursor: pointer; }
+.journal-items { list-style: none; padding: 0; margin: .55rem 0; display: grid; gap: .35rem; }
+.journal-pick { width: 100%; max-width: 100%; display: grid; text-align: start; justify-content: stretch; white-space: normal; }
+.journal-pick[aria-pressed='true'], .journal-toolbar button[aria-pressed='true'] { background: var(--primary); color: white; }
+.journal-entry span, .journal-date { font-size: .88rem; color: var(--text-light); }
+.journal-fields { display: grid; gap: .5rem; margin-block: .6rem; }
+.journal-fields label { display: grid; gap: .2rem; }
+.journal :is(input, select) { width: 100%; min-width: 0; min-height: 44px; padding: .4rem; color: var(--text); background: var(--background); border: 1px solid var(--border-strong); border-radius: .4rem; font: inherit; }
+.journal-toolbar select { width: auto; max-width: 100%; }
+.journal-body { margin-block: .65rem; }
+.journal-body .tiptap { min-height: 14rem; padding: .65rem; border: 1px solid var(--border-strong); border-radius: .4rem; background: var(--background); }
+.journal-body :is(ul, ol) { padding-inline-start: 1.5rem; }
+.journal-body .tableWrapper { overflow-x: auto; margin-block: .6rem; }
+.journal-body table { width: 100%; border-collapse: collapse; }
+.journal-body :is(th, td) { min-width: 5rem; border: 1px solid var(--border-strong); padding: .35rem; vertical-align: top; }
+.journal-body th, .journal-body .selectedCell { background: var(--muted-bg); }
+.journal-body :is(th, td) > :last-child { margin-bottom: 0; }
+.journal button { white-space: normal; max-width: 100%; }
+.journal-mobile-folders { display: none; }
+
+@media (max-width: 1100px) {
+  .journal-layout { grid-template-columns: minmax(0, 1fr); }
+  .journal .journal-panel { display: none; }
+  .journal-show-folders .journal-folders, .journal-show-list .journal-list, .journal-show-editor .journal-editor { display: block; }
+  .journal-mobile-folders { display: inline-flex; margin-bottom: .6rem; }
+}

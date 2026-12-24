@@ -113,7 +113,7 @@ function IdentityTabs<Key extends string>({ id, label, options, value, disabled,
 
 export default function Identity() {
   const client = useQueryClient();
-  const { state, hash } = useLocation();
+  const { state, hash, search } = useLocation();
   const today = useLocalCalendarDate();
   const userId = useAuthStore(store => store.user?.id);
   const recordsKey = ['core-identity-records', userId] as const;
@@ -128,8 +128,12 @@ export default function Identity() {
   const [sectionKey, setSection] = useState<SectionKey>(() =>
     (!state?.editStatement && sections.find(({ field }) => `#identity-${field}` === hash)?.field) || 'statement');
   const section = sections.find(({ field }) => field === sectionKey) ?? statementSection;
-  const [view, setView] = useState<View>('current');
-  const [date, setDate] = useState(today);
+  const params = new URLSearchParams(search);
+  const requestedPeriod = params.get('period');
+  const requestedDate = params.get('date') ?? today;
+  const [view, setView] = useState<View>(() => !state?.editStatement
+    && (requestedPeriod === 'yearly' || requestedPeriod === 'quarterly') ? requestedPeriod : 'current');
+  const [date, setDate] = useState(() => view !== 'current' && periodStart(view, requestedDate) ? requestedDate : today);
   const [allDates, setAllDates] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(() => state?.editStatement ? { kind: 'statement', original: '' } : null);
   const [notice, setNotice] = useState('');
@@ -161,6 +165,7 @@ export default function Identity() {
         client.setQueryData<IdentityRecord[]>(recordsKey, previous => previous?.some(item => item.id === record.id)
           ? previous.map(item => item.id === record.id ? record : item) : [record, ...(previous ?? [])]);
         void client.invalidateQueries({ queryKey: recordsKey });
+        void client.invalidateQueries({ queryKey: ['dashboard-identity-statements', userId] });
       }
       setDraft(null);
       setNotice(deleted ? 'Entry deleted.' : 'Changes saved.');

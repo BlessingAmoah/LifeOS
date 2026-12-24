@@ -53,6 +53,7 @@ const Layout = () => {
     { path: 'christian-life', label: 'Christian Life', icon: '🙏' },
     { path: 'personal', label: 'Personal Growth', icon: '🤝' },
     { path: 'habits', label: 'Habits', icon: '✅' },
+    { path: 'journal', label: 'Journal', icon: '📝' },
     { path: 'health', label: 'Health', icon: '💪' },
     { path: 'documents', label: 'Documents', icon: '📁' },
     { path: 'immigration', label: 'Immigration', icon: '🌍' },

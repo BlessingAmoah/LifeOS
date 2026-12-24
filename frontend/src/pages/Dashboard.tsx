@@ -30,6 +30,7 @@ type DashboardDeadline = {
 };
 type GraceEntry = { id: string; pillar: string; title: string; description: string };
 type DashboardProfile = { identityStatement?: string | null; identity_statement?: string | null };
+type PeriodStatements = { yearly: string | null; quarterly: string | null };
 type DashboardCareerGoal = { title: string };
 type DashboardHealthLog = { logged_on: string };
 type DashboardGrowthContent = { content: Record<string, string> };
@@ -185,8 +186,14 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     queryFn: () => api.get<DashboardProfile>('/profiles').then(res => res.data),
   });
 
-  // Get quarterly identity statement
   const identityStatement = profile?.identityStatement ?? profile?.identity_statement ?? '';
+  const periodStatements = useQuery({
+    queryKey: ['dashboard-identity-statements', userId, today],
+    queryFn: ({ signal }) => api.get<PeriodStatements>('/profiles/identity-records/statements', {
+      params: { date: today }, signal,
+    }).then(response => response.data),
+    enabled: !!userId,
+  });
   const [reportingDate, setReportingDate] = useState(getReportingDate);
   useEffect(() => subscribeToReportingDate(setReportingDate), []);
 
@@ -413,19 +420,36 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   return (
     <div className="stewardship-dashboard">
       <header className="dashboard-quarter">
+        <div className="dashboard-quarter-heading">
+          <h1 id="dashboard-quarter-title">{formatQuarter(quarter.quarter, quarter.year)}</h1>
+          <div className="dashboard-quarter-progress">
+            <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
+            <p>{quarter.daysUntilEnd === 0 ? 'Last day of the quarter' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</p>
+          </div>
+        </div>
         <div>
-          <div className="dashboard-quarter-heading">
-            <h1 id="dashboard-quarter-title">{formatQuarter(quarter.quarter, quarter.year)}</h1>
+          {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter statements unavailable.{' '}
+            <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry statements</button>
+          </p> : periodStatements.isPending ? <p role="status">Loading year and quarter statements…</p> :
+            <div className="dashboard-period-statements">
+              {([['yearly', 'Year statement'], ['quarterly', 'Quarter statement']] as const).map(([period, label]) => {
+                const statement = periodStatements.data[period];
+                return <section key={period} aria-labelledby={`dashboard-${period}-statement`}>
+                  <Link to={`/dashboard/identity?period=${period}&date=${today}`}
+                    aria-label={statement ? `Open ${label.toLowerCase()}` : `Set ${label.toLowerCase()}`}>
+                    <h2 id={`dashboard-${period}-statement`}>{label}</h2>
+                    <p>{statement || 'Set a statement'}</p>
+                  </Link>
+                </section>;
+              })}
+            </div>}
+          <div className="dashboard-current-statement">
+            {identityStatement && <p className="dashboard-quarter-statement">{identityStatement}</p>}
             <Link to="/dashboard/identity" state={{ editStatement: true }}
-              aria-label={identityStatement ? 'Edit your identity statement' : 'Set your quarterly identity statement'}>
-              {identityStatement ? 'Edit statement' : 'Set statement'}
+              aria-label={identityStatement ? 'Edit your identity statement' : 'Set your current identity statement'}>
+              {identityStatement ? 'Edit current' : 'Set current statement'}
             </Link>
           </div>
-          <p className="dashboard-quarter-statement">{identityStatement || 'What is your focus this quarter?'}</p>
-        </div>
-        <div className="dashboard-quarter-progress">
-          <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
-          <p>{quarter.daysUntilEnd === 0 ? 'Last day of the quarter' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</p>
         </div>
       </header>
 

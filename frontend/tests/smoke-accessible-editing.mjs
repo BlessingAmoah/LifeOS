@@ -527,6 +527,25 @@ try {
     assert.equal(await period.inputValue(), 'current');
     assert.deepEqual(await tabs.getByRole('tab').allTextContents(),
       ['Identity Statement', 'Core Values', 'Life Pillars', 'Rules & Principles', 'Strengths', 'Growth Areas']);
+    for (const [width, columns] of [[320, 2], [390, 2], [700, 3], [1280, 6]]) {
+      await page.setViewportSize({ width, height: 844 });
+      const boxes = await tabs.getByRole('tab').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      for (const [index, box] of boxes.entries()) {
+        const rowStart = boxes[index - index % columns];
+        const firstRowCell = boxes[index % columns];
+        assert.ok(box.height >= 44 && Math.abs(box.width - boxes[0].width) < 1,
+          `Identity tab ${index + 1} at ${width}px should be equally wide and at least 44px tall; got ${box.width} × ${box.height}`);
+        assert.equal(box.top, rowStart.top, `Identity tabs should form complete ${columns}-column rows at ${width}px`);
+        assert.equal(box.left, firstRowCell.left, 'Identity tabs should align across rows');
+        if (index % columns) {
+          const gap = box.left - boxes[index - 1].right;
+          assert.ok(gap > 0 && gap <= 8, `Identity tab gap should be compact at ${width}px; got ${gap}px`);
+        } else if (index) {
+          assert.ok(box.top > boxes[index - 1].bottom, 'Identity tabs should wrap between complete rows');
+        }
+      }
+      await noOverflow();
+    }
     assert.deepEqual(await period.getByRole('option').allTextContents(), ['Current', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
     const selectView = label => period.selectOption({ label });
     const selectSection = name => tabs.getByRole('tab', { name, exact: true }).click();

@@ -1,6 +1,6 @@
 import express from 'express';
 import multer from 'multer';
-import { body, matchedData, param, validationResult } from 'express-validator';
+import { body, matchedData, param, query, validationResult } from 'express-validator';
 import { UsersController } from './users.controller';
 import { authenticate, AuthRequest } from '../../middleware/auth.middleware';
 import pool from '../../config/db';
@@ -40,6 +40,26 @@ router.get('/identity-records', authenticate, async (req: AuthRequest, res, next
     res.set('Cache-Control', 'no-store').json(rows);
   } catch (error) { next(error); }
 });
+
+router.get('/identity-records/statements', authenticate, query('date').custom(isCalendarDate),
+  async (req: AuthRequest, res, next) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a valid calendar date.' });
+    const { date } = matchedData<{ date: string }>(req);
+    try {
+      const { rows } = await pool.query<{ period: 'yearly' | 'quarterly'; statement: string }>(
+        `SELECT DISTINCT ON (period) period, snapshot->>'identity_statement' AS statement
+         FROM core_identity_records
+         WHERE user_id = $1 AND (
+           (period = 'yearly' AND starts_on = date_trunc('year', $2::date::timestamp)::date)
+           OR (period = 'quarterly' AND starts_on = date_trunc('quarter', $2::date::timestamp)::date))
+           AND btrim(snapshot->>'identity_statement') <> ''
+         ORDER BY period, created_at DESC, id DESC`, [req.userId, date]);
+      return res.set('Cache-Control', 'no-store').json({
+        yearly: rows.find(row => row.period === 'yearly')?.statement ?? null,
+        quarterly: rows.find(row => row.period === 'quarterly')?.statement ?? null,
+      });
+    } catch (error) { next(error); }
+  });
 
 router.post('/identity-records', authenticate, [
   body('period').isString().bail().isIn(Object.keys(periodUnits)),

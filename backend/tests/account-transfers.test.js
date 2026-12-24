@@ -164,6 +164,14 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       assert.deepEqual(await cleared.json(), { ...before, snapshot: { ...snapshot, identity_statement: 'Updated statement', core_values: [] } });
     }
     assert.deepEqual((await (await call(url)).json()).find(record => record.id === history[0].id), history[0]);
+    const statements = date => `${url}/statements?date=${date}`;
+    assert.equal((await call(statements('2027-02-29'))).status, 400);
+    assert.equal((await call(url, 'POST', { period: 'quarterly', date, ...snapshot, identity_statement: 'Focus this quarter' })).status, 201);
+    assert.equal((await call(url, 'POST', { period: 'yearly', date, ...snapshot, identity_statement: '' })).status, 201);
+    assert.deepEqual(await (await call(statements(date))).json(), { yearly: 'Updated statement', quarterly: 'Focus this quarter' });
+    assert.deepEqual(await (await call(statements('2027-04-01'))).json(), { yearly: 'Updated statement', quarterly: null });
+    assert.deepEqual(await (await call(statements('2028-01-01'))).json(), { yearly: null, quarterly: null });
+    assert.deepEqual(await (await call(statements(date), 'GET', null, other)).json(), { yearly: null, quarterly: null });
   });
   await t.test('planner tasks stay in their selected period and can be reopened', async () => {
     const planner = '/planner-tasks';

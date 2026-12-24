@@ -98,9 +98,8 @@
 
 .dashboard-quarter {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(9rem, 13rem);
-  gap: 0.75rem 1.5rem;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .35rem;
   padding: clamp(0.85rem, 2.5vw, 1.5rem);
   margin-bottom: 0.65rem;
   border: 1px solid var(--border);
@@ -117,9 +116,37 @@
 }
 
 .dashboard-quarter-statement {
-  margin: 0.15rem 0;
-  font: 600 clamp(1.25rem, 3vw, 1.85rem)/1.2 Georgia, serif;
+  margin: 0;
+  font-size: .875rem;
 }
+
+.dashboard-period-statements { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+.dashboard-period-statements a {
+  display: grid;
+  align-content: start;
+  padding: .3rem .4rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  text-decoration: none;
+}
+.dashboard-period-statements a:hover h2 { text-decoration: underline; }
+.dashboard-period-statements h2 { font-size: .9rem; margin: 0; }
+.dashboard-period-statements p { margin: 0; color: var(--text); white-space: pre-wrap; }
+.dashboard-period-statements p, .dashboard-quarter-statement {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.dashboard-current-statement {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.dashboard-current-statement a { flex-shrink: 0; }
 
 .dashboard-quarter-heading, .dashboard-today-heading {
   display: flex;
@@ -129,13 +156,14 @@
   column-gap: .5rem;
 }
 
-.dashboard-quarter a {
+.dashboard-current-statement a {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
   color: var(--link);
   font-size: 0.875rem;
 }
+.dashboard-quarter a { min-height: 44px; }
+.dashboard-quarter-progress { width: min(60%, 15rem); }
 
 .dashboard-quick-actions,
 .dashboard-reminders,
@@ -455,8 +483,7 @@
 }
 
 @media (max-width: 640px) {
-  .stewardship-grid,
-  .dashboard-quarter {
+  .stewardship-grid {
     grid-template-columns: 1fr;
   }
 
@@ -466,10 +493,9 @@
     padding-block: 8px;
   }
 
-  .dashboard-quarter { row-gap: 8px; }
   .dashboard-quarter-progress {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(2rem, 1fr) auto;
     align-items: center;
     gap: .5rem;
   }

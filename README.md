@@ -21,6 +21,32 @@ A private, cloud-hosted personal dashboard designed to help individuals intentio
 
 ## Features
 
+**Dashboard focus:** Home shows the latest saved Core Identity statements
+for the current calendar year and quarter, in that order. Open either one
+to go directly to its period in Core Identity. The undated Current statement
+is separate.
+
+### Journal
+
+Open **Dashboard → Journal** to write a private Diary, Note, Reflection, or
+Meditation entry. Add a title and subtitle, format the body with headings,
+bold, italic, lists, and currency symbols, or leave it untitled. Choose **Insert
+table** to add editable cells with a header row. Select a cell to add or remove
+rows and columns; wide tables scroll inside the editor. Use **All
+entries** to search across folders, or choose a folder to search it alone.
+Change **Move to** to organize an entry, and use **Trash** to restore or
+permanently delete it. Empty a folder before deleting it; entries already
+in Trash restore to **Unfiled** if their original folder has been removed.
+
+The editor autosaves to the signed-in account. If saving fails, keep the
+editor open and retry; unsaved drafts are not stored on the device. If a
+newer revision exists, copy any unsaved writing before reloading the entry.
+Sketches, meditation timers, and audio are not included.
+
+Apply database migration `081_add_journal.sql` before deploying the Journal
+API and dashboard tab. This creates new tables; it does not migrate or
+modify existing notes, reflections, or documents.
+
 ### Manual receipt drafts (pilot)
 
 In **Finance → Activity → Receipt drafts**, paste one receipt or bill as

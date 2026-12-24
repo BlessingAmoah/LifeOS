@@ -23,6 +23,7 @@ const Habits = lazy(() => import('./pages/Habits'));
 const Tasks = lazy(() => import('./pages/Tasks'));
 const Health = lazy(() => import('./pages/Health'));
 const Documents = lazy(() => import('./pages/Documents'));
+const Journal = lazy(() => import('./pages/Journal'));
 const Financial = lazy(() => import('./pages/Financial'));
 const Career = lazy(() => import('./pages/Career'));
 const Immigration = lazy(() => import('./pages/Immigration'));
@@ -61,6 +62,7 @@ export const appRoutes = createRoutesFromElements(
         <Route path="tasks" element={<Tasks />} />
         <Route path="health" element={<Health />} />
         <Route path="documents" element={<Documents />} />
+        <Route path="journal" element={<Journal />} />
         <Route path="immigration" element={<Immigration />} />
         <Route path="evidence-of-grace" element={<EvidenceOfGrace />} />
         <Route path="quarterly-audit" element={<QuarterlyAudit />} />
