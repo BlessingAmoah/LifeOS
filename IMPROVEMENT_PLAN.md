@@ -19,8 +19,9 @@ merging records. Keep old links working and restore filters, focus and
 scroll position on return.
 
 **Completed layout fixes:** Planner Today and Tasks use compact, wrapping
-cards. The Journal browsing panel stays centered with larger folder and
-file tiles that resize on narrow screens. Dashboard
+cards. The Journal browsing panel is centered horizontally and vertically
+when it fits, with larger folder and file tiles that resize on narrow
+screens. Tall content scrolls normally. Dashboard
 history arrows stay off the home page and appear only for available
 destinations elsewhere.
 
@@ -102,9 +103,11 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   Tasks and habits link to their Planner records; payment reminders,
   appointments and deadlines link to their original records without creating
   tasks. Existing Planner habit-calendar links still resolve.
-- [ ] **One Add button:** Replace “Task for today” and “To-do” with Task
-  and an optional date. Preselect type and date from the current view;
-  remove competing creation buttons. Opening or cancelling creates nothing.
+- **One Add button (implemented):** Planner has one Add button for Task
+  and Habit. Task accepts an optional date, and type, date and habit
+  frequency default from the current view where applicable. Competing
+  creation buttons were removed from Planner. Opening or cancelling
+  creates nothing.
 - [ ] **Add and repeat:** Route new one-time activities to Tasks. A planning
   period is not a repeat rule: a task on this week's plan must not repeat
   unless requested. Completing a recurring task closes only that occurrence.

@@ -91,8 +91,9 @@ try {
     await addFirstTask.waitFor({ state: 'hidden' });
     await gettingStarted.click();
     await addFirstTask.click();
-    await page.getByLabel('New task', { exact: true }).fill('My first task');
-    await page.getByRole('button', { name: 'Add task', exact: true }).click();
+    const addActivity = page.getByRole('dialog', { name: 'Add an activity' });
+    await addActivity.getByLabel('Task name', { exact: true }).fill('My first task');
+    await addActivity.getByRole('button', { name: 'Add task', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Complete My first task' }).waitFor();
 
     await page.getByRole('button', { name: 'Account options' }).click();

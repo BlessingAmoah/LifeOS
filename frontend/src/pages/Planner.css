@@ -27,10 +27,15 @@
   font-weight: 600;
 }
 .planner-tabs summary { gap: .25rem; }
-.planner-more, .planner-add-options { display: flex; flex-wrap: wrap; gap: .4rem; padding: .35rem 0; }
+.planner-more { display: flex; flex-wrap: wrap; gap: .4rem; padding: .35rem 0; }
 .planner-tabs details[open] { flex-basis: 100%; }
 .planner-more-plans { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.planner-add-options a { min-height: 44px; display: inline-flex; align-items: center; }
+.planner-add-status { flex-basis: 100%; margin: 0; }
+.planner-add-status:empty { display: none; }
+.planner-add-dialog .detail-panel-heading h2 { margin: 0; }
+.planner-add-fields { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+.planner-add-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.planner-add-actions button, .planner-add-dialog .detail-panel-heading button { min-height: 44px; }
 .planner-today { display: grid; gap: .75rem; }
 .planner-today h3, .planner-progress :is(h2, p) { margin: 0; }
 .planner-progress h2 {
@@ -98,17 +103,22 @@
 .planner-month { max-inline-size: 36rem; margin-block: .8rem; }
 .planner-month-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
   gap: .2rem;
+  overflow-x: auto;
   text-align: center;
 }
-.planner-month-grid > button {
+.main-content .planner-month-grid > button.btn-secondary {
   display: grid;
   place-content: center;
-  min-inline-size: 0;
+  inline-size: 100%;
   min-block-size: 44px;
   padding: .1rem;
 }
+.planner-month-grid > button:focus-visible { outline-offset: -2px; }
 .planner-month-grid > button[aria-current="date"] { border-color: var(--link); }
 .planner-month-grid > button[aria-pressed="true"] { background: var(--info-bg); box-shadow: inset 0 0 0 2px var(--link); }
 .planner-month-grid > button small { font-size: .75rem; }
+@media (max-width: 360px) {
+  .planner-month-grid { margin-inline: -.75rem; column-gap: 0; }
+}

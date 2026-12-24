@@ -7,7 +7,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { addDays, endOfMonth, endOfQuarter, endOfWeek, endOfYear, format, parseISO, startOfWeek } from 'date-fns';
 import api from '../services/api';
-import { PREDEFINED_HABITS, HABIT_CATEGORIES, HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
+import { HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
+import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import ExportButtons from '../components/ExportButtons';
@@ -25,28 +26,10 @@ import { isPlannerCalendarDate, plannerHabitHistoryLink } from '../utils/planner
 import './Habits.css';
 import './DailyCheckIn.css';
 
-interface HabitForm {
-  name: string;
-  category: string;
-  frequency: HabitFrequency;
-  identity_link: string;
-  recurring: boolean;
-  scheduled_on: string;
-}
-
 type HabitStatus = HabitLog['status'];
 type HabitFrequencyFilter = HabitFrequency | 'once' | 'all';
-const frequencyGroups = [
-  { id: 'daily', label: 'Daily', period: 'today', defaultDate: 'Every day' },
-  { id: 'weekdays', label: 'Weekdays', period: 'today', defaultDate: 'Monday to Friday' },
-  { id: 'weekly', label: 'Weekly', period: 'this week', defaultDate: 'Monday' },
-  { id: 'monthly', label: 'Monthly', period: 'this month', defaultDate: 'The 1st of each month' },
-  { id: 'quarterly', label: 'Quarterly', period: 'this quarter', defaultDate: 'January 1, April 1, July 1, and October 1' },
-  { id: 'yearly', label: 'Yearly', period: 'this year', defaultDate: 'January 1' },
-] as const;
 const oneTimeGroup = { id: 'once', label: 'One-time', period: 'today' } as const;
 const habitGroups = [...frequencyGroups, oneTimeGroup] as const;
-const emptyHabit: HabitForm = { name: '', category: '', frequency: 'daily', identity_link: '', recurring: true, scheduled_on: '' };
 const apiError = (error: unknown, fallback: string) => {
   const data = (error as { response?: { data?: { error?: string; errors?: { msg: string }[] } } })?.response?.data;
   return data?.error || data?.errors?.[0]?.msg || fallback;
@@ -55,8 +38,6 @@ const habitGroup = (habit: HabitSchedule) => habit.recurring === false ? oneTime
   : frequencyGroups.find(group => group.id === habit.frequency) ?? frequencyGroups[0];
 const shortDate = (date: string) => format(parseISO(date), 'MMM d');
 const weekOptions = { weekStartsOn: 1 } as const;
-const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const weekdayIndex = (day: Date) => (day.getDay() + 6) % 7;
 
 const habitViews = [
   { id: 'today', label: 'Today' }, { id: 'weekly', label: 'Weekly' },
@@ -100,11 +81,8 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     return next;
   });
 
-  const { register, handleSubmit, reset, setValue, watch, formState: { isDirty } } = useForm<HabitForm>({ defaultValues: emptyHabit });
-  const recurring = watch('recurring');
-  const frequency = watch('frequency');
-  const scheduledOn = watch('scheduled_on');
-  const weeklySchedule = recurring && frequency === 'weekly';
+  const form = useForm<HabitForm>({ defaultValues: emptyHabit });
+  const { handleSubmit, reset, formState: { isDirty } } = form;
 
   const closeForm = () => {
     setShowForm(false);
@@ -129,11 +107,11 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   useDraftNavigationWarning(inPlanner && showForm && isDirty && !saveMutation.isPending
     ? 'Discard unsaved habit changes?' : null, closeForm);
   useEffect(() => {
-    if (hash === '#add-habit') setShowForm(true);
-  }, [hash, key]);
+    if (!inPlanner && hash === '#add-habit') setShowForm(true);
+  }, [hash, key, inPlanner]);
   useEffect(() => {
-    if (hash === '#add-habit' && showForm) habitForm.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
-  }, [hash, key, showForm]);
+    if (!inPlanner && hash === '#add-habit' && showForm) habitForm.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+  }, [hash, key, inPlanner, showForm]);
   const openForm = (habit: Habit | null, trigger: HTMLButtonElement | null = null,
     group: HabitFrequency | 'once' = 'daily', focusField = 'name') => {
     formTrigger.current = trigger;
@@ -250,7 +228,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
                 <option key={group.id} value={group.id}>{group.label}</option>)}
             </optgroup>
           </select></label>}
-        {viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
+        {!inPlanner && (viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
           triggerRef={addHabitTrigger}>
           {close => <div className="habit-schedule-options">
             {habitGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
@@ -262,7 +240,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
           onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, addFrequency ?? 'daily')}
           className="btn-primary">
           {showForm ? 'Cancel' : addFrequency ? `Add ${addFrequency === 'once' ? 'one-time' : addFrequency} habit` : 'New Habit'}
-        </button>}
+        </button>)}
         {viewMode === 'list' && <DetailPanel title="Filter habits" trigger={filterIdentity ? 'Filter · Active' : 'Filter'}
           triggerClassName="btn-secondary habit-filter-toggle">
           {close => <form className="habit-filter-form" onSubmit={event => {
@@ -289,84 +267,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         <form ref={habitForm} onSubmit={handleSubmit((data) => saveMutation.mutate(data))} className="habit-form"
           aria-labelledby="habit-form-title">
           <h2 id="habit-form-title">{editing ? `Edit ${editing.name}` : 'New habit'}</h2>
-          <div className="form-group">
-            <label htmlFor="habit-predefined">Select from predefined habits or type custom:</label>
-            <select
-              id="habit-predefined"
-              onChange={(e) => {
-                if (e.target.value) {
-                  setValue('name', e.target.value, { shouldDirty: true });
-                  e.target.value = '';
-                }
-              }}
-              className="predefined-habits-select"
-            >
-              <option value="">Select a predefined habit...</option>
-              {PREDEFINED_HABITS.map((habit) => (
-                <option key={habit} value={habit}>
-                  {habit}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              aria-label="Habit name"
-              placeholder="Or type custom habit name"
-              {...register('name', { required: true })}
-            />
-          </div>
-          <label className="habit-repeat-toggle"><input type="checkbox" {...register('recurring')} /> Recurring</label>
-          {recurring && <div className="form-group">
-            <label htmlFor="habit-frequency">Frequency *</label>
-            <select id="habit-frequency" {...register('frequency', { required: true })}>
-              {frequencyGroups.map(group => <option key={group.id} value={group.id}>
-                {group.id === 'weekdays' ? 'Every weekday (Mon–Fri)' : group.label}
-              </option>)}
-            </select>
-          </div>}
-          {weeklySchedule && <div className="form-group">
-            <label htmlFor="habit-weekday">Repeat on</label>
-            <select id="habit-weekday" value={scheduledOn ? weekdayIndex(parseISO(scheduledOn)) : 0}
-              onChange={event => {
-                const start = scheduledOn && scheduledOn > today ? parseISO(scheduledOn) : localToday;
-                const offset = (Number(event.target.value) - weekdayIndex(start) + 7) % 7;
-                setValue('scheduled_on', format(addDays(start, offset), 'yyyy-MM-dd'), { shouldDirty: true });
-              }}>
-              {daysOfWeek.map((day, index) => <option key={day} value={index}>{day}</option>)}
-            </select>
-          </div>}
-          <div className="form-group">
-            <label htmlFor="habit-scheduled-on">{recurring ? 'Start date (optional)' : 'Scheduled date *'}</label>
-            <input id="habit-scheduled-on" type="date" min="0001-01-01" max="9998-12-31"
-              required={!recurring} aria-describedby="habit-schedule-help" {...register('scheduled_on')} />
-            <small id="habit-schedule-help">{weeklySchedule
-              ? 'The start date is the first check-in and sets the day this habit repeats each week.'
-              : recurring && frequency === 'weekdays'
-                ? 'Repeats Monday to Friday on or after the optional start date.'
-              : recurring
-              ? `Default: ${frequencyGroups.find(group => group.id === frequency)?.defaultDate}. Set a date to start and anchor the repeat pattern. Shorter months use their last day.`
-              : 'This habit appears only on the date you choose.'}</small>
-          </div>
-          <div className="form-group">
-            <label htmlFor="habit-category">Category</label>
-            <select id="habit-category" {...register('category')}>
-              <option value="">Select category (optional)</option>
-              {HABIT_CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor="habit-identity">Identity Link (optional)</label>
-            <textarea
-              id="habit-identity"
-              rows={3}
-              placeholder="How does this habit connect to your identity?"
-              {...register('identity_link')}
-            />
-          </div>
+          <HabitFormFields form={form} today={today} />
           <div style={{ display: 'flex', gap: '1rem' }}>
             <button type="submit" className="btn-primary" disabled={saveMutation.isPending}>
               {saveMutation.isPending ? 'Saving…' : editing ? 'Save changes' : 'Create Habit'}
@@ -471,8 +372,8 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
               message={frequencyFilter !== 'all' ? 'Choose another frequency or show all habits.' : filterIdentity
                 ? "No habits match your filter. Try adjusting your search criteria."
                 : "Start building good habits by creating your first one."}
-              actionLabel={frequencyFilter !== 'all' ? 'Show all habits' : filterIdentity ? undefined : "Create Habit"}
-              onAction={frequencyFilter !== 'all' ? () => selectFrequency('all') : filterIdentity ? undefined : () => setShowForm(true)}
+              actionLabel={frequencyFilter !== 'all' ? 'Show all habits' : filterIdentity || inPlanner ? undefined : "Create Habit"}
+              onAction={frequencyFilter !== 'all' ? () => selectFrequency('all') : filterIdentity || inPlanner ? undefined : () => setShowForm(true)}
             />
           )}
         </div>

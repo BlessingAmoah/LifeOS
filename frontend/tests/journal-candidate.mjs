@@ -77,6 +77,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       ]);
       assert.ok(Math.abs((panel.x - journal.x) - (journal.width - panel.width) / 2) < 1,
         `${width}px: the Journal panel should be centered within the workspace`);
+      const workspace = await page.locator('.main-content').boundingBox();
+      assert.ok(Math.abs((panel.y - workspace.y) - (workspace.height - panel.height) / 2) < 1,
+        `${width}px: the Journal panel should sit midway down the workspace when it fits`);
       assert.ok(menu.x >= panel.x && menu.x + menu.width <= panel.x + panel.width && menu.y + menu.height < a.y,
         'New should sit inside the browsing panel above the folder cards');
       assert.ok(width === 1280 ? menu.y < heading.y + heading.height : menu.y >= heading.y + heading.height,

@@ -57,9 +57,21 @@ try {
     ];
     let dataAvailable = true;
     let paymentsAvailable = true;
+    let taskCreationAvailable = true;
+    const created = [];
     await page.route('**/api/**', async route => {
       const request = route.request();
       const { pathname, searchParams } = new URL(request.url());
+      if (request.method() === 'POST' && (pathname.endsWith('/planner-tasks') || pathname.endsWith('/habits'))) {
+        const body = request.postDataJSON();
+        if (pathname.endsWith('/planner-tasks') && !taskCreationAvailable) {
+          return route.fulfill({ status: 400, json: { error: 'Could not add task. Try again.' } });
+        }
+        created.push(body);
+        if (pathname.endsWith('/habits')) habits.push({ id: `created-${created.length}`, ...body, calendarDataWithStatus: [] });
+        else if (body.period === 'todo') todos.push(task(`created-${created.length}`, body.title, body.due_on));
+        return route.fulfill({ status: 201, json: body });
+      }
       const completion = pathname.match(/\/planner-tasks\/([^/]+)\/completion$/);
       if (completion) {
         [...daily, ...todos].find(item => item.id === completion[1]).completed_at = request.postDataJSON().completed ? `${today}T20:00:00Z` : null;
@@ -397,18 +409,27 @@ try {
     await page.waitForURL('**/dashboard/planner/calendar?view=habits&date=2026-12-24');
     await page.getByRole('button', { name: 'Go forward', exact: true }).click();
     await page.waitForURL('**/dashboard/planner/tasks?view=weekly');
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const addButton = page.getByRole('button', { name: 'Add', exact: true });
+    await addButton.click();
     const add = page.getByRole('dialog', { name: 'Add an activity' });
-    await add.getByRole('link', { name: 'Habit', exact: true }).click();
-    const habitName = page.getByRole('textbox', { name: 'Habit name' });
-    await habitName.and(page.locator(':focus')).waitFor();
+    const activity = add.getByRole('combobox', { name: 'Activity type' });
+    const newTaskName = add.getByRole('textbox', { name: 'Task name' });
+    const newTaskDate = add.getByLabel('Date (optional)', { exact: true });
+    assert.equal(await activity.inputValue(), 'task');
+    assert.equal(await newTaskDate.inputValue(), today);
+    await newTaskName.and(page.locator(':focus')).waitFor();
+    await activity.selectOption('habit');
+    const habitName = add.getByRole('textbox', { name: 'Habit name' });
     await habitName.fill('Keep this draft');
-    await todayLink.click();
+    await page.evaluate(() => history.back());
     const confirm = page.getByRole('alertdialog', { name: 'Unsaved changes' });
     await confirm.getByRole('button', { name: 'Keep editing' }).click();
     assert.equal(await habitName.inputValue(), 'Keep this draft');
-    await todayLink.click();
+    await page.evaluate(() => history.back());
     await confirm.getByRole('button', { name: 'Continue' }).click();
+    await add.waitFor({ state: 'hidden' });
+    assert.deepEqual(created, []);
+    await todayLink.click();
     await progressIs(3, 7);
 
     const beforeMidnight = Date.parse('2026-12-24T07:59:40Z');
@@ -506,6 +527,63 @@ try {
     assert.ok(names.includes('Morning prayer'));
     assert.ok(names.includes(firstLongName) && names.includes(lastLongName), 'Both long names survive wrapping');
     assert.equal(nameColumns.flat().filter(text => /^Audit row \d+$/.test(text)).length, 44);
+
+    await page.goto(`${origin}/dashboard/planner/calendar?date=2026-12-29&view=habits&mode=month`);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await addButton.click();
+    assert.equal(await activity.inputValue(), 'habit');
+    assert.equal(await add.getByLabel('Start date (optional)').inputValue(), '2026-12-29');
+    const box = await add.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 320 && box.y + box.height <= 844);
+    await activity.selectOption('task');
+    assert.equal(await newTaskDate.inputValue(), '2026-12-29');
+    await newTaskName.fill('No write on cancel');
+    await add.getByRole('button', { name: 'Cancel' }).click();
+    await addButton.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(created, []);
+    await addButton.click();
+    await activity.selectOption('task');
+    await newTaskName.fill('Confirm calendar booking');
+    taskCreationAvailable = false;
+    await add.getByRole('button', { name: 'Add task' }).click();
+    await add.getByRole('alert').getByText('Could not add task. Try again.').waitFor();
+    assert.equal(await newTaskName.inputValue(), 'Confirm calendar booking');
+    taskCreationAvailable = true;
+    await add.getByRole('button', { name: 'Add task' }).click();
+    await page.getByText('Task added.', { exact: true }).waitFor();
+    assert.deepEqual(created[0], {
+      title: 'Confirm calendar booking', notes: '', period: 'todo', date: '2026-12-29', due_on: '2026-12-29',
+    });
+    await page.getByRole('combobox', { name: 'Activity type' }).selectOption('all');
+    await page.getByRole('link', { name: 'Confirm calendar booking' }).waitFor();
+    await page.goto(`${origin}/dashboard/planner/tasks`);
+    assert.equal(await page.getByRole('button', { name: 'Add task', exact: true }).count(), 0);
+    await addButton.click();
+    assert.equal(await newTaskDate.inputValue(), '');
+    await newTaskName.fill('An undated task');
+    await add.getByRole('button', { name: 'Add task' }).click();
+    await page.getByRole('link', { name: 'An undated task' }).waitFor();
+    assert.equal(created[1].due_on, null);
+    await page.goto(`${origin}/dashboard/planner/tasks?view=weekly&date=2026-12-29`);
+    await addButton.click();
+    assert.equal(await newTaskDate.inputValue(), '2026-12-29');
+    await newTaskName.fill('Remember in next week’s plan');
+    await add.getByRole('button', { name: 'Add task' }).click();
+    await page.getByText('Task added.', { exact: true }).waitFor();
+    assert.deepEqual(created[2], {
+      title: 'Remember in next week’s plan', notes: '', period: 'weekly', date: '2026-12-29',
+    });
+    await page.goto(`${origin}/dashboard/planner/habits?frequency=monthly`);
+    assert.equal(await page.getByRole('button', { name: 'Add monthly habit', exact: true }).count(), 0);
+    await addButton.click();
+    assert.equal(await activity.inputValue(), 'habit');
+    assert.equal(await add.getByLabel('Frequency *', { exact: true }).inputValue(), 'monthly');
+    await habitName.fill('Read the monthly digest');
+    await add.getByRole('button', { name: 'Add habit' }).click();
+    await habitCard('Read the monthly digest').waitFor();
+    assert.equal(created[3].frequency, 'monthly');
+    assert.equal(created[3].scheduled_on, null);
+    assert.equal(created.length, 4);
 
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);

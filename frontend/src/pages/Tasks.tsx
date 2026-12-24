@@ -86,8 +86,8 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const { hash, key } = useLocation();
   const newTaskInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (hash === '#add-task') newTaskInput.current?.focus();
-  }, [hash, key]);
+    if (!inPlanner && hash === '#add-task') newTaskInput.current?.focus();
+  }, [hash, key, inPlanner]);
   const selectedDate = params.get('date') ?? '';
   const taskId = params.get('task');
   const planDisclosure = useRef<HTMLDetailsElement>(null);
@@ -359,7 +359,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
           disabled={busy} onClick={() => moveTo(today)}>Current {unit}</button>}
       </div>
     </section>}
-    {!overdueView && <form className="task-quick-add" onSubmit={submit}>
+    {!inPlanner && !overdueView && <form className="task-quick-add" onSubmit={submit}>
       <div className="task-quick-add-row">
         <input ref={newTaskInput} aria-label={resolution ? 'New resolution' : 'New task'} placeholder={resolution ? 'New resolution' : 'New task'}
           type="text" required maxLength={160} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />

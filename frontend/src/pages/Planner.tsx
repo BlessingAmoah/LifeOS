@@ -1,8 +1,8 @@
 import { useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import DetailPanel from '../components/DetailPanel';
 import { plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
 import Habits from './Habits';
+import PlannerAdd from './PlannerAdd';
 import PlannerCalendar, { LegacyPlannerHabitHistory } from './PlannerCalendar';
 import PlannerTaskOverview, { isTaskOverview } from './PlannerTaskOverview';
 import PlannerToday from './PlannerToday';
@@ -39,13 +39,7 @@ export default function Planner() {
   return <div className="planner">
     <header className="planner-heading">
       <h1>Planner</h1>
-      <DetailPanel title="Add an activity" trigger="Add" triggerClassName="btn-primary">
-        {close => <div className="planner-add-options">
-          <Link className="btn-secondary" to={`${plannerPaths.tasks}?view=daily#add-task`} onClick={close}>Task for today</Link>
-          <Link className="btn-secondary" to={`${plannerPaths.tasks}?view=todo#add-task`} onClick={close}>To-do</Link>
-          <Link className="btn-secondary" to={`${plannerPaths.habits}?view=list#add-habit`} onClick={close}>Habit</Link>
-        </div>}
-      </DetailPanel>
+      <PlannerAdd />
     </header>
     <nav className="planner-tabs" aria-label="Planner views">
       {tabs.map(tab => <Link key={tab.path} to={tab.path} aria-current={path === tab.path && !secondary ? 'page' : undefined}>

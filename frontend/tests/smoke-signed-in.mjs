@@ -34,16 +34,16 @@ try {
     await page.getByText(LIFEOS_SMOKE_RESTORED_CONTENT, { exact: true }).waitFor();
     console.log('Restored text document matches its backup, not the later edit.');
 
-    await open('/dashboard/habits');
     const habitName = `Scheduled smoke habit ${randomUUID()}`;
     const today = new Date().toISOString().slice(0, 10);
-    await page.getByRole('button', { name: 'Add habit', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Choose a habit schedule' }).getByRole('button', { name: 'One-time', exact: true }).click();
-    const createHabit = page.getByRole('form', { name: 'New habit' });
+    await open(`/dashboard/planner/calendar?view=habits&date=${today}`);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const createHabit = page.getByRole('dialog', { name: 'Add an activity' });
     await createHabit.getByLabel('Habit name').fill(habitName);
-    await createHabit.getByLabel('Scheduled date *').fill(today);
-    await createHabit.getByRole('button', { name: 'Create Habit' }).click();
-    await page.getByText('Habit saved.', { exact: true }).waitFor();
+    await createHabit.getByLabel('Recurring', { exact: true }).uncheck();
+    assert.equal(await createHabit.getByLabel('Scheduled date *').inputValue(), today);
+    await createHabit.getByRole('button', { name: 'Add habit' }).click();
+    await page.getByText('Habit added.', { exact: true }).waitFor();
     await open('/dashboard/planner');
     await page.getByRole('checkbox', { name: `Complete ${habitName}`, exact: true }).click();
     await page.getByRole('checkbox', { name: `Reopen ${habitName}`, exact: true }).waitFor();
@@ -83,11 +83,22 @@ try {
   };
   let mayHaveCreated = false;
   try {
-    await open(pastPlan);
-    await page.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
-    await page.getByLabel('New task', { exact: true }).fill(title);
-    mayHaveCreated = true;
-    await page.getByRole('button', { name: 'Add task', exact: true }).click();
+    if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
+      await open(`/dashboard/planner/tasks?view=daily&date=${yesterday}#add-task`);
+      const addTask = page.getByRole('dialog', { name: 'Add an activity' });
+      assert.equal(await addTask.getByLabel('Date (optional)').inputValue(), yesterday);
+      await addTask.getByLabel('Task name').fill(title);
+      mayHaveCreated = true;
+      await addTask.getByRole('button', { name: 'Add task', exact: true }).click();
+      await task.waitFor();
+      await open(pastPlan);
+    } else {
+      await open(pastPlan);
+      await page.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
+      await page.getByLabel('New task', { exact: true }).fill(title);
+      mayHaveCreated = true;
+      await page.getByRole('button', { name: 'Add task', exact: true }).click();
+    }
     await task.waitFor();
     await taskActions.click();
     await page.getByRole('button', { name: `Move ${title} to today`, exact: true }).click();
