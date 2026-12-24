@@ -7,7 +7,7 @@ import { isAxiosError } from 'axios';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { plannerTasksPath as path, usePlannerTasks, type Task } from '../hooks/usePlannerTasks';
+import { openTodosDueOn, plannerTasksPath as path, usePlannerTasks, type Task } from '../hooks/usePlannerTasks';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
@@ -109,6 +109,8 @@ export default function Tasks() {
   const planList = usePlannerTasks(period, date, !todo);
   const todoList = usePlannerTasks('todo', today);
   const list = todo ? todoList : planList;
+  const isToday = period === 'daily' && date === today;
+  const dueToday = openTodosDueOn(todoList.data, today);
   const create = useMutation({
     mutationFn: () => api.post(path, { period, date, title: title.trim(), notes: notes.trim(), ...(todo ? { due_on: dueOn || null } : {}) }),
     onSuccess: async () => {
@@ -142,8 +144,9 @@ export default function Tasks() {
       : 'The task action is not available on the server. Try again after refreshing the app.'
     : financeErrorMessage(manage.error);
   const busy = create.isPending || update.isPending || manage.isPending;
-  const original = editor && list.data?.find(task => task.id === editor.id);
-  const editorWarning = editor && (editor.period !== period || editor.date !== anchor
+  const originalTodo = editor?.period === 'todo' ? todoList.data?.find(task => task.id === editor.id) : undefined;
+  const original = editor?.period === 'todo' ? originalTodo : list.data?.find(task => task.id === editor?.id);
+  const editorWarning = editor && (editor.period !== (originalTodo ? 'todo' : period) || editor.date !== anchor
     || editor.title !== original?.title || editor.notes !== (original?.notes ?? '')
     || (editor.due_on || null) !== (original?.due_on || null)) ? 'Discard unsaved task edits?' : null;
   const clearEditor = () => { manage.reset(); setEditor(undefined); };
@@ -190,8 +193,9 @@ export default function Tasks() {
   const deadlines = (todoList.data ?? []).flatMap(task => task.completed_at || !task.due_on ? [] :
     [{ task, boundary: addDays(parseISO(task.due_on), 1).getTime() }]).sort((a, b) => a.boundary - b.boundary);
   const overdue = deadlines.filter(item => item.boundary <= now).map(item => item.task);
-  const dueSoon = deadlines.filter(item => item.boundary > now && item.boundary - now <= dueSoonMs).map(item => item.task);
-  const groupedIds = new Set([...overdue, ...dueSoon].map(task => task.id));
+  const dueSoon = deadlines.filter(item => (item.task.due_on !== today || (todo && item.task.id === editor?.id))
+    && item.boundary > now && item.boundary - now <= dueSoonMs).map(item => item.task);
+  const groupedIds = new Set([...overdue, ...dueSoon, ...dueToday].map(task => task.id));
   const open = list.data?.filter(task => !task.completed_at && (!todo || !groupedIds.has(task.id))) ?? [];
   const completed = list.data?.filter(task => task.completed_at) ?? [];
   const moved = manage.isSuccess && manage.variables.kind === 'edit' && manage.variables.draft.mode === 'move'
@@ -227,7 +231,7 @@ export default function Tasks() {
           onChange={event => setEditor({ ...draft, title: event.target.value })} /></label>
         <label>Notes <textarea rows={2} maxLength={2000} value={draft.notes} disabled={busy}
           onChange={event => setEditor({ ...draft, notes: event.target.value })} /></label>
-        {todo && <TodoDueDate value={draft.due_on ?? ''} disabled={busy}
+        {draft.period === 'todo' && <TodoDueDate value={draft.due_on ?? ''} disabled={busy}
           onChange={value => setEditor({ ...draft, due_on: value || null })} />}
       </>}
       {manage.isError && <ErrorMessage message={taskActionError} />}
@@ -240,7 +244,7 @@ export default function Tasks() {
       </div>
     </form>;
   };
-  const renderTasks = (tasks: Task[]) => <ul className="dashboard-card-list task-list" role="list">
+  const renderTasks = (tasks: Task[], taskPeriod = period) => <ul className="dashboard-card-list task-list" role="list">
     {tasks.map(task => <li key={task.id} tabIndex={taskId === task.id ? -1 : undefined}
       ref={taskId === task.id ? focusTask : undefined}>
       <div className="task-card-heading">
@@ -257,10 +261,10 @@ export default function Tasks() {
               if (editor?.id === task.id && editor.mode === 'edit') return;
               confirmDraftDiscard(editorWarning, () => {
                 manage.reset();
-                setEditor({ ...task, period, date: anchor, mode: 'edit' });
+                setEditor({ ...task, period: taskPeriod, date: anchor, mode: 'edit' });
               });
             }}>Edit</button>
-            {!todo && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
+            {taskPeriod !== 'todo' && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
               close();
               if (editor?.id === task.id && editor.mode === 'move') return;
               confirmDraftDiscard(editorWarning, () => {
@@ -268,7 +272,7 @@ export default function Tasks() {
                 setEditor({ ...task, period, date: anchor, mode: 'move' });
               });
             }}>Move</button>}
-            {period === 'daily' && date < today && !task.completed_at &&
+            {taskPeriod === 'daily' && date < today && !task.completed_at &&
               <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title} to today`}
                 onClick={() => {
                   close();
@@ -294,10 +298,23 @@ export default function Tasks() {
     </li>)}
   </ul>;
 
+  const upcomingSection = !todo && dueSoon.length > 0 && <section aria-labelledby="upcoming-todos">
+    <h2 id="upcoming-todos">To-dos due in the next 48 hours ({dueSoon.length})</h2>
+    <ul className="dashboard-card-list task-list" role="list">
+      {dueSoon.map(task => <li key={task.id}>
+        <Link to={{ search: new URLSearchParams({ view: 'todo', task: task.id }).toString() }}>{task.title}</Link>
+      </li>)}
+    </ul>
+  </section>;
+  // Keep a due-date edit visible if midnight passes while its form is open.
+  const todayRows = isToday ? dueToday : [];
+  const todayEditing = !todo && originalTodo && !todayRows.some(task => task.id === originalTodo.id) ? originalTodo : null;
+  const selectedDueToday = dueToday.find(task => task.id === taskId);
+
   return <div className="tasks-page">
     <header><h1>Tasks</h1></header>
     <nav className="daily-views task-periods" aria-label="Task views">
-      <button type="button" disabled={busy} aria-pressed={view === 'daily' && anchor === today}
+      <button type="button" disabled={busy} aria-pressed={isToday}
         onClick={() => selectView('daily')}>Today</button>
       <button type="button" disabled={busy} aria-pressed={view === 'todo'} onClick={() => selectView('todo')}>To-do</button>
       <button type="button" disabled={busy} aria-pressed={overdueView} onClick={() => selectView('overdue')}>
@@ -319,14 +336,7 @@ export default function Tasks() {
       </details>
     </nav>
     {!todo && todoList.isError && <ErrorMessage message="Could not load upcoming to-dos." onRetry={() => void todoList.refetch()} />}
-    {!todo && dueSoon.length > 0 && <section aria-labelledby="upcoming-todos">
-      <h2 id="upcoming-todos">To-dos due in the next 48 hours ({dueSoon.length})</h2>
-      <ul className="dashboard-card-list task-list" role="list">
-        {dueSoon.map(task => <li key={task.id}>
-          <Link to={{ search: new URLSearchParams({ view: 'todo', task: task.id }).toString() }}>{task.title}</Link>
-        </li>)}
-      </ul>
-    </section>}
+    {!isToday && upcomingSection}
     {overdueView || todo ? null
       : resolution ? <p>Long-term commitments without a daily due date.</p> : <section aria-label="Plan date">
       <h2>{periodLabel(period, start)}</h2>
@@ -358,7 +368,7 @@ export default function Tasks() {
     </form>}
     {create.isError && <ErrorMessage message={financeErrorMessage(create.error)} />}
     {update.isError && <ErrorMessage message={financeErrorMessage(update.error)} />}
-    {manage.isError && (manage.variables.kind === 'delete' || !list.data?.some(task => task.id === editor?.id))
+    {manage.isError && (manage.variables.kind === 'delete' || !original)
       && <ErrorMessage message={taskActionError} />}
     <div role="status">{moved && destination ? <>Moved to {moved.period === 'resolution' ? 'Resolutions' :
       periodLabel(moved.period, periodDate(moved.period, parseISO(moved.date)))}.{' '}
@@ -366,20 +376,32 @@ export default function Tasks() {
       : manage.isSuccess ? manage.variables.kind === 'edit' ? 'Task updated.' : 'Task deleted.'
       : update.isSuccess ? update.variables.completed ? 'Marked complete.' : 'Reopened.'
       : create.isSuccess ? 'Added.' : ''}</div>
+    {todayRows.length > 0 && <section aria-labelledby="due-today-tasks">
+      <h2 id="due-today-tasks">To-dos due today ({todayRows.length})</h2>
+      {renderTasks(todayRows, 'todo')}
+    </section>}
+    {todayEditing && renderTasks([todayEditing], 'todo')}
     {list.isPending ? <p role="status">Loading tasks…</p> :
       list.isError ? <ErrorMessage message={financeErrorMessage(list.error)} onRetry={() => void list.refetch()} /> : <>
-        {taskId && taskId !== removedTaskId && !list.data?.some(task => task.id === taskId) &&
+        {taskId && taskId !== removedTaskId && !list.data?.some(task => task.id === taskId)
+          && (!isToday || (!todoList.isPending && !todoList.data?.some(task => task.id === taskId && task.due_on === today))) &&
           <p role="status">This task is no longer in this plan.</p>}
         {overdueView ? <section aria-labelledby="overdue-tasks"><h2 id="overdue-tasks">Overdue to-dos ({overdue.length})</h2>
           {overdue.length ? renderTasks(overdue) : <p>No overdue to-dos.</p>}
         </section> : <>
-          {todo && <section aria-labelledby="due-soon-tasks"><h2 id="due-soon-tasks">Due in the next 48 hours ({dueSoon.length})</h2>
-            {dueSoon.length ? renderTasks(dueSoon) : <p>No to-dos due in the next 48 hours.</p>}
-          </section>}
+          {todo && <>
+            {dueToday.length > 0 && <p><Link to={{ search: new URLSearchParams({
+              view: 'daily', ...(selectedDueToday ? { task: selectedDueToday.id } : {}),
+            }).toString() }}>Due today in Today ({dueToday.length})</Link></p>}
+            <section aria-labelledby="due-soon-tasks"><h2 id="due-soon-tasks">Due in the next 48 hours ({dueSoon.length})</h2>
+              {dueSoon.length ? renderTasks(dueSoon) : <p>No other to-dos due in the next 48 hours.</p>}
+            </section>
+          </>}
           {(!todo || open.length > 0) && <section aria-labelledby="open-tasks"><h2 id="open-tasks">{todo ? 'Other open to-dos' : 'Open'} ({open.length})</h2>
             {open.length ? renderTasks(open) : <p>{resolution ? 'No open resolutions.' : 'No open tasks in this period.'}</p>}
           </section>}
         </>}
+    {isToday && upcomingSection}
         {!overdueView && completed.length > 0 && <details className="task-completed" open={completed.some(task => task.id === taskId) || undefined}>
           <summary>Completed ({completed.length})</summary>
           {renderTasks(completed)}

@@ -217,8 +217,9 @@ try {
           return route.fulfill({ status: 201, body: '' });
         }
       }
-      if (path === '/planner-tasks/late/completion') {
-        todos.find(task => task.id === 'late').completed_at = new Date().toISOString();
+      const todoCompletion = path.match(/^\/planner-tasks\/(late|deadline)\/completion$/);
+      if (todoCompletion) {
+        todos.find(task => task.id === todoCompletion[1]).completed_at = request.postDataJSON().completed ? new Date().toISOString() : null;
         return route.fulfill({ status: 204 });
       }
       if (path === '/planner-tasks/new-todo' && request.method() === 'DELETE') {
@@ -850,7 +851,7 @@ try {
     try {
       await winterAmount.press('Enter');
       await page.getByRole('button', { name: 'Saving…', exact: true }).waitFor();
-      assert.equal(await backToComparison.isDisabled(), true);
+      await backToComparison.and(page.locator(':disabled')).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).isDisabled(), true);
       await winterAmount.press('Escape');
       assert.equal(await winterAmount.inputValue(), '0');
@@ -1233,12 +1234,15 @@ try {
     await page.getByLabel('New task').fill('Buy light bulbs');
     await page.getByLabel('Due date (optional)').fill('2026-12-21');
     await page.getByRole('button', { name: 'Add task', exact: true }).click();
-    await page.getByRole('region', { name: 'Due in the next 48 hours (2)' }).getByText('Buy light bulbs', { exact: true }).waitFor();
+    const assignedToToday = page.getByRole('link', { name: 'Due today in Today (1)', exact: true });
+    await assignedToToday.waitFor();
+    assert.equal(await page.getByRole('checkbox', { name: 'Complete Buy light bulbs' }).count(), 0);
     await page.getByRole('button', { name: 'Overdue (1)', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Complete Return a book' }).click();
     await page.getByText('No overdue to-dos.').waitFor();
     await page.getByRole('button', { name: 'To-do', exact: true }).click();
     assert.ok((await page.getByText('Completed (2)', { exact: true }).boundingBox()).height >= 44);
+    await assignedToToday.click();
     const bulbActions = page.getByRole('button', { name: 'Actions for Buy light bulbs', exact: true });
     await bulbActions.click();
     await page.getByRole('button', { name: 'Edit Buy light bulbs', exact: true }).click();
@@ -1266,6 +1270,50 @@ try {
     await open('tasks?view=todo');
     await page.getByRole('region', { name: 'Due in the next 48 hours (1)' }).getByText('Send a form', { exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { name: /Other open to-dos/ }).count(), 0);
+    const visitBeforeMidnight = async date => {
+      const time = new Date(`${date}T23:59:40Z`);
+      await page.evaluate(value => sessionStorage.setItem('fixture-activity', String(value)), time.getTime());
+      await page.clock.setFixedTime(time);
+      await open('tasks');
+    };
+    await visitBeforeMidnight('2026-12-21');
+    await page.getByRole('link', { name: 'Send a form', exact: true }).waitFor();
+    const dueToday = page.getByRole('region', { name: 'To-dos due today (1)', exact: true });
+    assert.equal(await dueToday.count(), 0);
+    const writesBeforeDueDate = taskWrites.length;
+    await page.clock.setFixedTime(new Date('2026-12-22T00:00:00Z'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const finishForm = dueToday.getByRole('checkbox', { name: 'Complete Send a form' });
+    await finishForm.waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Send a form', exact: true }).count(), 0);
+    assert.equal(taskWrites.length, writesBeforeDueDate, 'Reaching the due date must not copy or move the record');
+    await page.getByRole('button', { name: 'To-do', exact: true }).click();
+    await assignedToToday.waitFor();
+    assert.equal(await page.getByRole('checkbox', { name: 'Complete Send a form' }).count(), 0);
+    await open('tasks?view=todo&task=deadline');
+    await assignedToToday.click();
+    await finishForm.waitFor();
+    await dueToday.getByRole('listitem').and(page.locator(':focus')).waitFor();
+    await dueToday.getByRole('button', { name: 'Actions for Send a form', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit Send a form', exact: true }).click();
+    assert.equal(await editor.getByLabel('Due date (optional)').inputValue(), '2026-12-22');
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await finishForm.click();
+    await dueToday.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'To-do', exact: true }).click();
+    await page.getByText('Completed (4)', { exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Reopen Send a form' }).click();
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    await finishForm.waitFor();
+    await visitBeforeMidnight('2026-12-22');
+    await finishForm.waitFor();
+    await page.clock.setFixedTime(new Date('2026-12-23T00:00:00Z'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await dueToday.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Overdue (1)', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Complete Send a form' }).waitFor();
+    await page.evaluate(() => sessionStorage.removeItem('fixture-activity'));
+    await page.clock.setFixedTime(new Date('2026-12-21T00:00:00Z'));
     const singleDailyWidths = new Map();
     const compactHabitCard = async (card, grid) => {
       await card.waitFor();

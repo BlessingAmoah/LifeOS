@@ -57,6 +57,39 @@ try {
       }
       await sections.getByRole('link', { name: 'Tasks' }).click();
       if (mobile) assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
+      else {
+        assert.deepEqual(await sections.getByRole('link').allTextContents().then(labels => labels.map(label => label.replace(/^[^\p{L}]+/u, ''))),
+          ['Dashboard', 'Tasks', 'Habits', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth']);
+        for (const [group, count] of [['Daily', 4], ['Management', 4], ['Growth', 3]]) {
+          assert.equal(await sections.getByRole('group', { name: group, exact: true }).getByRole('link').count(), count);
+        }
+        const tasks = sections.getByRole('link', { name: 'Tasks', exact: true });
+        await page.getByRole('button', { name: 'To-do', exact: true }).click();
+        await page.waitForURL('**/dashboard/tasks?view=todo');
+        assert.equal(await tasks.getAttribute('aria-current'), 'page');
+        const collapse = page.getByRole('button', { name: 'Collapse sidebar' });
+        const expandedWidth = (await sections.boundingBox()).width;
+        await collapse.press('Enter');
+        const expand = page.getByRole('button', { name: 'Expand sidebar' });
+        assert.equal(await expand.getAttribute('aria-expanded'), 'false');
+        assert.ok((await sections.boundingBox()).width < expandedWidth);
+        await expand.press('Tab');
+        await sections.getByRole('link', { name: 'Dashboard', exact: true }).and(page.locator(':focus')).waitFor();
+        await page.locator('.sidebar-section-label').getByText('Dashboard', { exact: true }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.locator('.sidebar-section-label').waitFor({ state: 'hidden' });
+        await page.setViewportSize({ width, height: 380 });
+        const last = sections.getByRole('link', { name: 'Personal Growth', exact: true });
+        await last.focus();
+        await page.locator('.sidebar-section-label').getByText('Personal Growth', { exact: true }).waitFor();
+        const [sidebar, link] = await Promise.all([page.locator('.sidebar').boundingBox(), last.boundingBox()]);
+        assert.ok(link.y >= sidebar.y && link.y + link.height <= 380 && link.height >= 44,
+          'Keyboard focus should scroll the last destination into a short viewport');
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.setViewportSize({ width, height: 844 });
+        await expand.press('Enter');
+        assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+      }
       profileReady();
       if (mobile) await account.click();
       await page.getByText(`Welcome back, ${preferredName}`, { exact: true }).filter({ visible: true }).waitFor();

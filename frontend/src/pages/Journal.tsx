@@ -201,7 +201,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
             }}>Cancel</button>
           </div>
         </form>}
-      <section className="journal-panel" aria-labelledby="journal-page-title">
+      <section className="journal-panel journal-browser" aria-labelledby="journal-page-title">
         {view === null && <>
         <h2>Folders</h2>
         {folders.isPending && <p role="status">Loading folders…</p>}

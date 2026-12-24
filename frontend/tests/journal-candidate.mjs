@@ -68,8 +68,11 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       await page.setViewportSize({ width, height: 844 });
       const [a, b] = await Promise.all([archive.locator('..').boundingBox(), daily.locator('..').boundingBox()]);
       assert.equal(a.y, b.y, 'Folders should sit side by side');
-      assert.ok(Math.abs(a.width - b.width) < 1 && Math.abs(a.width - a.height) < 2 && a.x + a.width < b.x,
+      assert.ok(a.width <= 112 && Math.abs(a.width - b.width) < 1 && Math.abs(a.width - a.height) < 2
+        && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12,
         `${width}px: folder tiles should be square and uniform (${JSON.stringify([a, b])})`);
+      if (width === 1280) assert.ok((await page.locator('.journal-browser').boundingBox()).width < 500,
+        'The Journal panel should wrap its contents instead of spanning the workspace');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
     await archive.click();
@@ -101,7 +104,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       for (const item of fileButtons) await item.getByText(/^File · /).waitFor();
       const boxes = await Promise.all(fileButtons.map(item => item.locator('..').boundingBox()));
       const [a, b] = boxes.sort((left, right) => left.x - right.x);
-      assert.ok(a.y === b.y && a.x + a.width < b.x && Math.abs(a.width - a.height) < 2
+      assert.ok(a.y === b.y && a.width <= 128 && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12
+        && Math.abs(a.width - a.height) < 2
         && Math.abs(b.width - b.height) < 2
         && a.y >= 0 && a.y + a.height <= 844, `${width}px: two square files must fit on the first screen (${JSON.stringify([a, b])})`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);

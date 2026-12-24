@@ -6,6 +6,28 @@ import Footer from './Footer';
 import './Layout.css';
 import './DashboardCards.css';
 
+const dashboard = { path: '', label: 'Dashboard', icon: '📊' };
+const sectionGroups = [
+  { label: 'Daily', items: [
+    { path: 'tasks', label: 'Tasks', icon: '☑️' },
+    { path: 'habits', label: 'Habits', icon: '✅' },
+    { path: 'journal', label: 'Journal', icon: '📝' },
+    { path: 'health', label: 'Health', icon: '💪' },
+  ] },
+  { label: 'Management', items: [
+    { path: 'finance', label: 'Finance', icon: '💰' },
+    { path: 'employment', label: 'Employment', icon: '💼' },
+    { path: 'documents', label: 'Documents', icon: '📁' },
+    { path: 'immigration', label: 'Immigration', icon: '🌍' },
+  ] },
+  { label: 'Growth', items: [
+    { path: 'identity', label: 'Identity', icon: '👤' },
+    { path: 'christian-life', label: 'Christian Life', icon: '🙏' },
+    { path: 'personal', label: 'Personal Growth', icon: '🤝' },
+  ] },
+];
+const navItems = [dashboard, ...sectionGroups.flatMap(group => group.items)];
+
 const Layout = () => {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -21,6 +43,8 @@ const Layout = () => {
     setParams(updated);
   };
   const [openLocationKey, setOpenLocationKey] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sectionLabel, setSectionLabel] = useState<{ label: string; top: number; left: number }>();
   const menuOpen = openLocationKey === location.key;
   const menuToggle = useRef<HTMLButtonElement>(null);
   const mobileSections = useRef<HTMLElement>(null);
@@ -44,36 +68,34 @@ const Layout = () => {
     }
   }, [menuOpen]);
 
-  const navItems = [
-    { path: '', label: 'Dashboard', icon: '📊' },
-    { path: 'tasks', label: 'Tasks', icon: '☑️' },
-    { path: 'identity', label: 'Identity', icon: '👤' },
-    { path: 'employment', label: 'Employment', icon: '💼' },
-    { path: 'finance', label: 'Finance', icon: '💰' },
-    { path: 'christian-life', label: 'Christian Life', icon: '🙏' },
-    { path: 'personal', label: 'Personal Growth', icon: '🤝' },
-    { path: 'habits', label: 'Habits', icon: '✅' },
-    { path: 'journal', label: 'Journal', icon: '📝' },
-    { path: 'health', label: 'Health', icon: '💪' },
-    { path: 'documents', label: 'Documents', icon: '📁' },
-    { path: 'immigration', label: 'Immigration', icon: '🌍' },
-  ];
-
-  const activeSection = navItems.find(item => `/dashboard${item.path ? `/${item.path}` : ''}` === location.pathname.replace(/\/$/, ''));
+  const activePath = location.pathname.split('/')[2] ?? '';
   const closeSections = () => {
     setOpenLocationKey(null);
     menuToggle.current?.focus();
   };
-  const sectionLinks = (mobile: boolean) => navItems.map(item => {
-    const isActive = item === activeSection;
+  const showSectionLabel = (element: HTMLAnchorElement, label: string) => {
+    const { top, right, height } = element.getBoundingClientRect();
+    setSectionLabel({ label, top: top + height / 2, left: right });
+  };
+  const sectionLink = (item: typeof dashboard, mobile = false) => {
+    const isActive = item.path === activePath;
+    const showLabel = (element: HTMLAnchorElement) => {
+      if (!mobile && sidebarCollapsed) showSectionLabel(element, item.label);
+    };
     return (
       <Link
         key={item.path || 'dashboard'}
         to={item.path}
         className={`nav-item ${isActive ? 'active' : ''}`}
         aria-current={isActive ? 'page' : undefined}
-        title={item.label}
+        aria-label={!mobile && sidebarCollapsed ? item.label : undefined}
+        onFocus={event => showLabel(event.currentTarget)}
+        onBlur={() => setSectionLabel(undefined)}
+        onPointerEnter={event => { if (event.pointerType === 'mouse') showLabel(event.currentTarget); }}
+        onPointerLeave={event => { if (!event.currentTarget.matches(':focus-visible')) setSectionLabel(undefined); }}
+        onKeyDown={event => { if (event.key === 'Escape') setSectionLabel(undefined); }}
         onClick={event => {
+          setSectionLabel(undefined);
           if (!mobile || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
           setOpenLocationKey(null);
           mainContent.current?.focus();
@@ -83,7 +105,7 @@ const Layout = () => {
         <span className="nav-label">{item.label}</span>
       </Link>
     );
-  });
+  };
 
   return (
     <div className="layout">
@@ -108,15 +130,36 @@ const Layout = () => {
               setOpenLocationKey(null);
             }
           }}>
-          {sectionLinks(true)}
+          {navItems.map(item => sectionLink(item, true))}
         </nav>
       </div>
       <div className="layout-body">
-        <aside className="sidebar">
-          <nav className="sidebar-nav" aria-label="Dashboard sections">
-            {sectionLinks(false)}
+        <aside className={`sidebar${sidebarCollapsed ? ' sidebar-collapsed' : ''}`} onScroll={event => {
+          if (!sidebarCollapsed) return;
+          const link = event.currentTarget.querySelector<HTMLAnchorElement>('a:focus-visible');
+          const label = link?.getAttribute('aria-label');
+          if (link && label) showSectionLabel(link, label);
+          else setSectionLabel(undefined);
+        }}>
+          <button type="button" className="sidebar-toggle btn-secondary"
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-controls="desktop-dashboard-sections" aria-expanded={!sidebarCollapsed}
+            onClick={() => { setSectionLabel(undefined); setSidebarCollapsed(!sidebarCollapsed); }}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
+            </svg>
+          </button>
+          <nav id="desktop-dashboard-sections" className="sidebar-nav" aria-label="Dashboard sections">
+            {sectionLink(dashboard)}
+            {sectionGroups.map(group => <div key={group.label} className="sidebar-group" role="group" aria-label={group.label}>
+              <p aria-hidden="true" className="sidebar-group-label">{group.label}</p>
+              {group.items.map(item => sectionLink(item))}
+            </div>)}
           </nav>
         </aside>
+        {sidebarCollapsed && sectionLabel && <span className="sidebar-section-label" aria-hidden="true"
+          style={{ top: sectionLabel.top, left: sectionLabel.left }}>{sectionLabel.label}</span>}
         <main className="main-content" ref={mainContent} tabIndex={-1}>
           <HistoryYearContext.Provider value={{ year, selectYear }}>
             <Suspense fallback={<p role="status">Loading section…</p>}>

@@ -13,7 +13,7 @@ import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useHabits } from '../hooks/useHabits';
-import { usePlannerTasks } from '../hooks/usePlannerTasks';
+import { openTodosDueOn, usePlannerTasks } from '../hooks/usePlannerTasks';
 import { habitCheckIn } from '../utils/habitSchedule';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
@@ -147,8 +147,10 @@ function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId
 
 function TodayActions({ today, planPath, showFinance }: { today: string; planPath: string; showFinance: boolean }) {
   const tasks = usePlannerTasks('daily', today);
+  const todos = usePlannerTasks('todo', today);
   const habits = useHabits();
-  const nextTask = tasks.isSuccess ? tasks.data.find(task => !task.completed_at) : undefined;
+  const dueTask = openTodosDueOn(todos.data, today)[0];
+  const nextTask = dueTask ?? tasks.data?.find(task => !task.completed_at);
   const remaining = habits.isSuccess ? habits.data.filter(habit => {
     const checkIn = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
     return checkIn && !checkIn.done && !checkIn.skipped;
@@ -160,9 +162,9 @@ function TodayActions({ today, planPath, showFinance }: { today: string; planPat
     </div>
     <div className="dashboard-today-actions">
       <Link to={nextTask ? `${planPath}&task=${encodeURIComponent(nextTask.id)}` : planPath}>
-        <strong>{nextTask ? 'Next task' : 'Plan tasks'}</strong>
-        <span aria-live="polite">{nextTask?.title ?? (tasks.isError ? 'Tasks unavailable'
-          : tasks.isPending ? 'Checking tasks…' : 'No open daily tasks')}</span>
+        <strong>{dueTask ? 'Due today' : nextTask ? 'Next task' : 'Plan tasks'}</strong>
+        <span aria-live="polite">{nextTask?.title ?? (tasks.isError || todos.isError ? 'Tasks unavailable'
+          : tasks.isPending || todos.isPending ? 'Checking tasks…' : 'No open daily tasks')}</span>
       </Link>
       <Link to={habitsPath}>
         <strong>Check in</strong>

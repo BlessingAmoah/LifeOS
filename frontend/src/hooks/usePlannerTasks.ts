@@ -5,6 +5,8 @@ import api from '../services/api';
 type TaskPeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'resolution' | 'todo';
 export type Task = { id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null };
 export const plannerTasksPath = '/planner-tasks';
+export const openTodosDueOn = (tasks: Task[] | undefined, date: string) =>
+  tasks?.filter(task => !task.completed_at && task.due_on === date) ?? [];
 
 export function usePlannerTasks(period: TaskPeriod, date: string, enabled = true) {
   const userId = useAuthStore(auth => auth.user?.id);

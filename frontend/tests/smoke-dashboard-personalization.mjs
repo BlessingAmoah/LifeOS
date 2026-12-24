@@ -7,7 +7,7 @@ try {
   const browser = await chromium.launch();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    const setup = async (timezoneId, timestamp, appointment = null, identityStatement = '', moduleFixtures = {}) => {
+    const setup = async (timezoneId, timestamp, appointment = null, identityStatement = '', moduleFixtures = {}, todos = []) => {
       const page = await browser.newPage({ timezoneId, viewport: { width: 390, height: 844 } });
       page.setDefaultTimeout(5000);
       const time = new Date(timestamp);
@@ -50,7 +50,8 @@ try {
             yearly: `Theme for ${url.searchParams.get('date')?.slice(0, 4)}`,
             quarterly: `Quarter focus on ${url.searchParams.get('date')}`,
           },
-          '/planner-tasks': [{ id: 'task', title: `Task for ${url.searchParams.get('date')}`, notes: '', completed_at: null }],
+          '/planner-tasks': url.searchParams.get('period') === 'todo' ? todos
+            : [{ id: 'task', title: `Task for ${url.searchParams.get('date')}`, notes: '', completed_at: null }],
           '/stewardship/evidence-of-grace': entries.filter(entry => !year || entry.year === Number(year)).slice(0, limit),
           '/deadlines-reminders': ['2026-12-31', '2027-01-01'].map(date => ({
             id: date, title: `Deadline ${date}`, deadline_calendar_date: date, completed: false,
@@ -88,8 +89,8 @@ try {
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
       await page.clock.runFor(21000);
       await planLink('2027-01-01').waitFor();
-      assert.deepEqual(calls.filter(([path]) => path === '/planner-tasks').map(([, query]) => [query.period, query.date]),
-        [['daily', '2026-12-31'], ['daily', '2027-01-01']]);
+      assert.deepEqual(calls.filter(([path, query]) => path === '/planner-tasks' && query.period === 'daily')
+        .map(([, query]) => query.date), ['2026-12-31', '2027-01-01']);
       await page.getByRole('heading', { name: 'Q1 2027' }).waitFor();
       await page.getByRole('region', { name: 'Year theme' }).getByText('Theme for 2027', { exact: true }).waitFor();
       await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2027-01-01', { exact: true }).waitFor();
@@ -122,6 +123,21 @@ try {
     ]);
     await utc.page.getByRole('region', { name: 'Today' }).locator('time[datetime="2027-01-01"]').waitFor();
     await utc.page.close();
+
+    const due = await setup('America/Los_Angeles', '2027-01-01T07:59:40Z', null, '', {}, [
+      { id: 'renew', title: 'Renew membership', due_on: '2027-01-01', notes: '', completed_at: null },
+    ]);
+    await due.page.goto(`${origin}/dashboard`);
+    const dueLink = due.page.getByRole('region', { name: 'Today', exact: true })
+      .getByRole('link', { name: 'Due today Renew membership', exact: true });
+    await due.page.getByRole('link', { name: 'Next task Task for 2026-12-31', exact: true }).waitFor();
+    assert.equal(await dueLink.count(), 0, 'The to-do is not due before local midnight even if the UTC date has rolled over');
+    await due.page.clock.runFor(21000);
+    await dueLink.click();
+    const dueCard = due.page.getByRole('region', { name: 'To-dos due today (1)', exact: true }).getByRole('listitem');
+    await dueCard.and(due.page.locator(':focus')).waitFor();
+    await dueCard.getByRole('checkbox', { name: 'Complete Renew membership' }).waitFor();
+    await due.page.close();
 
     const layout = await setup('America/Los_Angeles', '2027-01-03T01:00:00Z', null,
       'Make room for steady progress, meaningful work, and time for the people who need me.', {
