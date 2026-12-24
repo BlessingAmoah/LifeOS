@@ -250,7 +250,7 @@ const Documents = () => {
   };
 
   const navigateToFolder = (path: Folder[]) => {
-    const folder = path.at(-1);
+    const folder = path[path.length - 1];
     const next = new URLSearchParams(params);
     next.delete('document');
     if (folder) {

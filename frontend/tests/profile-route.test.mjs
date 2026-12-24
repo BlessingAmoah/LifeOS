@@ -177,7 +177,7 @@ test('the navbar profile destination renders the profile without ending the sess
     ]);
     const html = renderToString(React.createElement(QueryClientProvider, { client },
       React.createElement(MemoryRouter, null, React.createElement(Career)))).replace(/<!--.*?-->/g, '');
-    assert.match(html, /aria-label="Career Plan views"/);
+    assert.match(html, /aria-label="Employment views"/);
     assert.match(html, /Oldest open application: <strong>Developer at Open Company<\/strong>/);
     assert.doesNotMatch(html, /Closed Company|Later Company/);
   });

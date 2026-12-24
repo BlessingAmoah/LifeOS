@@ -79,6 +79,7 @@ try {
         '/stewardship/commitment-actions/Q3/2026': [{ id: 'previous', pillar: 'health', commitment: 'Book a checkup',
           destination: 'task', record_id: 'task', title: 'Book a checkup', task_period: 'todo', progress: 'Complete' }],
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'records', name: 'Records' }] : [],
+        '/documents/folders/records/path': [{ id: 'records', name: 'Records', parent_folder_id: null }],
         '/documents': [{ id: 'note', file_name: 'Local note', document_type: 'text', content: 'Saved text', created_at: file.created_at }],
         '/documents/remote': file,
         '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
