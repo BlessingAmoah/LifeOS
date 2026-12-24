@@ -45,14 +45,16 @@ export default function DashboardHistory() {
     setAvailable({ back: index > next.first, forward: index < next.last });
   }, [action, location]);
 
+  if (/^\/dashboard\/*$/i.test(location.pathname) || (!available.back && !available.forward)) return null;
+
   return <div className="navbar-history" role="group" aria-label="Dashboard history">
-    <button className="navigation-arrow" type="button" aria-label="Go back" title="Go back"
-      aria-disabled={!available.back} onClick={() => { if (available.back) navigate(-1); }}>
+    {available.back && <button className="navigation-arrow" type="button" aria-label="Go back" title="Go back"
+      onClick={() => navigate(-1)}>
       <NavigationArrow />
-    </button>
-    <button className="navigation-arrow" type="button" aria-label="Go forward" title="Go forward"
-      aria-disabled={!available.forward} onClick={() => { if (available.forward) navigate(1); }}>
+    </button>}
+    {available.forward && <button className="navigation-arrow" type="button" aria-label="Go forward" title="Go forward"
+      onClick={() => navigate(1)}>
       <NavigationArrow direction="forward" />
-    </button>
+    </button>}
   </div>;
 }

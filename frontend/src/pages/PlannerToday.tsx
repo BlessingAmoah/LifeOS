@@ -7,7 +7,7 @@ import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { useHabits } from '../hooks/useHabits';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { plannerTasksPath, usePlannerTasks } from '../hooks/usePlannerTasks';
+import { usePlannerTasks, useTaskCompletion } from '../hooks/usePlannerTasks';
 import api from '../services/api';
 import { habitStreak, type HabitLog } from '../utils/habitSchedule';
 import { plannerPaths, plannerTaskLink, todayHabitCheckIns, todayTodoTasks } from '../utils/planner';
@@ -38,11 +38,7 @@ export default function PlannerToday() {
   const selected = todayTasks.find(({ task }) => task.id === params.get('task'));
   const focusTask = useCallback((element: HTMLLIElement | null) => element?.focus(), []);
   const ready = tasks.isSuccess && todos.isSuccess && habits.isSuccess;
-  const updateTask = useMutation({
-    mutationFn: ({ id, completed }: { id: string; completed: boolean }) =>
-      api.patch(`${plannerTasksPath}/${id}/completion`, { completed }),
-    onSuccess: () => cache.invalidateQueries({ queryKey: ['planner-tasks'] }),
-  });
+  const updateTask = useTaskCompletion();
   const updateHabit = useMutation({
     mutationFn: ({ id, status, date }: { id: string; status: HabitLog['status']; date: string }) =>
       api.post(`/habits/${id}/logs`, { status, completed_on: date }),

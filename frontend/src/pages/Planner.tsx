@@ -8,6 +8,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePlannerTasks } from '../hooks/usePlannerTasks';
 import { dueHabitCheckIns, plannerPaths, plannerTaskLink } from '../utils/planner';
 import Habits from './Habits';
+import PlannerTaskOverview, { isTaskOverview } from './PlannerTaskOverview';
 import PlannerToday from './PlannerToday';
 import Tasks from './Tasks';
 import './Planner.css';
@@ -19,7 +20,6 @@ const tabs = [
   { label: 'Calendar', path: plannerPaths.calendar },
 ];
 const more = [
-  { label: 'Overdue', path: plannerPaths.tasks, view: 'overdue' },
   { label: 'Weekly plan', path: plannerPaths.tasks, view: 'weekly' },
   { label: 'Monthly plan', path: plannerPaths.tasks, view: 'monthly' },
   { label: 'Quarterly plan', path: plannerPaths.tasks, view: 'quarterly' },
@@ -31,7 +31,9 @@ const more = [
 export default function Planner() {
   const { pathname, search } = useLocation();
   const path = pathname.replace(/\/$/, '');
-  const currentView = new URLSearchParams(search).get('view');
+  const params = new URLSearchParams(search);
+  const currentView = params.get('view');
+  const legacyDate = currentView === null && (params.has('date') || params.has('year'));
   const secondary = more.find(item => item.path === path && item.view === currentView);
   const disclosure = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
@@ -66,12 +68,20 @@ export default function Planner() {
           More{secondary ? `: ${secondary.label}` : ''} <span aria-hidden="true">▾</span>
         </summary>
         <div className="planner-more">
-          {more.map(item => <Link key={item.label} aria-current={item === secondary ? 'page' : undefined}
-            to={{ pathname: item.path, search: new URLSearchParams({ view: item.view }).toString() }} onClick={dismiss}>{item.label}</Link>)}
+          <div className="planner-more-plans" role="group" aria-label="Plans">
+            <strong>Plans</strong>
+            {more.filter(item => item.path === plannerPaths.tasks).map(item =>
+              <Link key={item.label} aria-current={item === secondary ? 'page' : undefined}
+                to={{ pathname: item.path, search: new URLSearchParams({ view: item.view }).toString() }} onClick={dismiss}>{item.label}</Link>)}
+          </div>
+          {more.filter(item => item.path !== plannerPaths.tasks).map(item =>
+            <Link key={item.label} aria-current={item === secondary ? 'page' : undefined}
+              to={{ pathname: item.path, search: new URLSearchParams({ view: item.view }).toString() }} onClick={dismiss}>{item.label}</Link>)}
         </div>
       </details>
     </nav>
-    {path === plannerPaths.tasks ? <Tasks inPlanner /> : path === plannerPaths.habits ? <Habits inPlanner />
+    {path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks inPlanner />)
+      : path === plannerPaths.habits ? <Habits inPlanner />
       : path === plannerPaths.calendar ? <PlannerCalendar /> : <PlannerToday />}
   </div>;
 }

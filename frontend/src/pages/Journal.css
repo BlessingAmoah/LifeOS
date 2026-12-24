@@ -74,7 +74,7 @@
 .journal .journal-search > button { padding: .35rem .55rem; min-height: 44px; }
 .journal h2.journal-files-heading { margin-top: .85rem; }
 .journal-items { list-style: none; padding: 0; margin: .55rem 0; display: grid; gap: .35rem; }
-.journal-browser { inline-size: fit-content; max-inline-size: 100%; }
+.journal-browser { inline-size: fit-content; max-inline-size: 100%; margin-inline: auto; }
 .journal-browser:has(.journal-search) { min-inline-size: min(100%, 17.5rem); }
 .journal :is(.journal-folder-grid, .journal-file-grid) { display: flex; flex-wrap: wrap; gap: .5rem; }
 .journal-folder-grid { --journal-tile-width: 6.5rem; max-inline-size: 27.5rem; }

@@ -94,6 +94,9 @@ try {
     if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
       await open('/dashboard/planner');
       await task.click();
+      await page.getByRole('checkbox', { name: `Reopen ${title}`, exact: true }).waitFor();
+      await open('/dashboard/planner/tasks');
+      await page.getByText(/^Recently completed \(/).click();
       const reopen = page.getByRole('checkbox', { name: `Reopen ${title}`, exact: true });
       await reopen.click();
       await task.waitFor();

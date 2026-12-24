@@ -226,6 +226,16 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(await getTasks('weekly', '2027-05-31'), [{
       id: resolution.id, title: moved.title, notes: moved.notes, completed_at: completedAt,
     }]);
+    const overview = `${planner}/overview`;
+    const overviewResponse = await call(overview);
+    assert.equal(overviewResponse.status, 200);
+    const allTasks = await overviewResponse.json();
+    assert.equal(allTasks.length, 8);
+    assert.deepEqual(allTasks.find(task => task.id === resolution.id), {
+      id: resolution.id, title: moved.title, notes: moved.notes, period: 'weekly',
+      starts_on: '2027-05-31', due_on: null, completed_at: completedAt,
+    });
+    assert.deepEqual(await (await call(overview, 'GET', null, other)).json(), []);
     const searchPath = '/search?q=Read%20weekly&modules=tasks';
     const search = await call(searchPath);
     assert.equal(search.status, 200);

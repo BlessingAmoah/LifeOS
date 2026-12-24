@@ -83,11 +83,15 @@ const fixtures = {
   '/financial-accounts': [{ id: 'acc-1', name: 'Checking', account_type: 'checking', currency: 'USD', balance: '4210.55',
     balance_as_of: '2026-12-20', is_archived: false }],
   '/planner-tasks': [{ id: 'p1', title: 'Renew license', notes: '', completed_at: null, due_on: '2026-12-23' }],
+  '/planner-tasks/overview': [
+    { id: 'p1', title: 'Renew license', period: 'todo', starts_on: null, due_on: '2026-12-23', completed_at: null },
+    { id: 'p2', title: 'Previous task', period: 'daily', starts_on: '2026-12-18', due_on: null, completed_at: '2026-12-18T18:00:00Z' },
+  ],
   '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
 };
 const responsiveAudit = process.argv.includes('--responsive-audit');
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
-  'planner', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
+  'planner', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),
   ...['today', 'weekly', 'list', 'calendar'].map(view => `habits?view=${view}`),

@@ -2,77 +2,35 @@
 
 ## Usability review — December 23, 2026
 
-**7.5/10 for daily use** (equal-weight expert assessment: daily actions 8,
-navigation 7, readability 8, mobile efficiency 7). Today puts tasks, habits
-and expense capture together. The main friction is finding the right view,
-seeing what is due without expanding cards, and reaching the first useful
-row on a small screen. This is not a measured retention or user-study score.
+**Goal: enter information once, find it quickly and act from the right
+screen.** Phases 1–4 address the biggest overlaps, 5–7 connect related
+workflows, and 8 covers navigation and everyday usability. Checkboxes
+track outstanding work only. Diagrams show proposed layouts with example data.
 
-Reviewed the local build in Chromium with synthetic data at 320, 390 and
-1280 CSS px, including public routes, signed-in modules, grouped views and
-Budget subviews. Positions below are fixture measurements, not universal
-breakpoints. This was not a production account, real-device or every-state
-test. Checked items are implemented and verified locally; production
-verification is tracked separately below.
+Local Chromium review with synthetic data, not a production user study:
+**7.6/10 overall** (navigation and daily use 8; compactness, Finance and
+mobile 7.5; organization 7). Validate improvements with the tasks at the end.
 
-**Budget verdict: usable for household budgeting; spreadsheet-style on
-desktop, not an Excel replacement.** Finance → Budgets → Planner is the
-everyday view for planned, actual and remaining amounts. It supports cards,
-previous-period copy and previewing up to 200 tab-separated target rows.
-The **12-month sheet** has category rows, sticky headers, editable monthly
-targets, Enter/Tab after changes and Escape to cancel. Actuals are read-only
-there; use Planner to inspect records or correct a manual actual. On phones,
-**Compare year** shows one category and year totals, not an editable grid.
-Don't mistake single-period paste for pasting a 12-column workbook.
+**Preserve existing behavior:** the grouped, collapsible sidebar and saved
+favorites, Dashboard themes and reminder status, Planner deep links and
+check-ins, paginated cross-folder search, Journal folders and formatting,
+and Budget editing are already in place. Combine views without silently
+merging records. Keep old links working and restore filters, focus and
+scroll position on return.
 
-## Priority 1 — Find the right record and act without hunting
+**Completed layout fixes:** Planner Today uses compact, wrapping task and
+habit cards. The compact Journal browsing panel is centered. Dashboard
+history arrows stay off the home page and appear only for available
+destinations elsewhere.
 
-- [x] **Documents → All folders:** The [server](./backend/src/routes/search.ts)
-  applies year/type filters before pagination.
-  [Results](./frontend/src/pages/Documents.tsx) show type and folder and offer
-  more results. Verified that the only match, originally hit 11, opens
-  correctly and Back restores the search.
-- [x] **Dashboard → Reminder counts:** Show counts in parentheses, such as
-  “Immigration expirations · next 60 days (2)”. Distinguish checking,
-  incomplete data and none due without opening the summaries.
-- [x] **Dashboard → Next due links:** Due soon and Immigration expirations
-  show the nearest item and date as a direct link, with the remaining items
-  behind “Show more”. Overdue items and Today stay above these summaries.
-  Verified a payment, appointment and expiring document together, including
-  a failed source and retry.
-- [x] **Dashboard → Year and quarter themes:** Show one Year theme and one
-  Quarter theme for the displayed period. The undated Current statement
-  remains editable in Core Identity but no longer repeats on Dashboard.
-  Verified period rollover and links to the correct dated editor.
-- [x] **Budget → Recurring limits:** Show “No recurring limits” and one
-  “Add recurring limit” action. Keep USD and reset frequency visible.
-  Verified that a saved monthly Planner target is separate from the empty
-  recurring limits list, and that creating a weekly limit updates the list.
-- [x] **Budget → Planner:** Group period, month and currency; put copy/paste
-  and display options under Tools. Keep remaining/over, category search and
-  edit accessible without opening Tools. With 12 expense categories, the
-  [browser layout check](./frontend/tests/smoke-workspace-navigation.mjs)
-  verified that the first editable amount ends at **650 / 608 / 692 px**
-  at **320×667 / 390×844 / 1280×720**, with at least a 44×44 px target.
-- [x] **Budget → Compare year:** Tapping a month opens that category in the
-  monthly Planner. Save or cancel restores the selected year, currency,
-  category, focus and scroll position. Verified a prior December in CAD,
-  blank versus zero, a pending save and unchanged actuals. The desktop
-  sheet retains its inline editing workflow.
-
-## Priority 2 — 📅 Planner: one place for Tasks and Habits
-
-**Core Planner implemented; the sketches also show proposed features.**
-Combine navigation and daily check-ins, not the records. A task has a
-finish line; a habit tracks consistency. A recurring task repeats without
-needing a streak.
+## 1. 📅 Planner — finish consolidating Tasks and Habits
 
 ### Desktop — Today
 
 ```text
 DAILY          │ 📅 Planner                         ＋ Add
 › 📅 Planner   │ [Today]   Tasks   Habits   Calendar   More ▾
-  📝 Journal   │
+  📝 Journal   │                              More → Plans, Goals
   💪 Health    │ Wed, Dec 23                3 of 5 done
                │ ██████░░░░ 60%       Tasks 1/2 · Habits 2/3
                │
@@ -103,8 +61,6 @@ DAILY          │ 📅 Planner                         ＋ Add
 ☐ Read for 30 minutes       🔥 10 days
 ▸ Completed (3)
 ──────────────────────────────────────
-🏠 Home   📅 Planner   💰 Finance   📝 Journal   ☰ More
-
              Tap ＋ Add
                  ↓
 ╭────────────────────────────────────╮
@@ -115,28 +71,38 @@ DAILY          │ 📅 Planner                         ＋ Add
 ╰────────────────────────────────────╯
 ```
 
-### Planner behavior
+### One set of controls and one calendar
 
-- [x] **One entry point:** Replace Tasks and Habits in Daily with Planner.
-  Keep old links, dates, selected records and pinned shortcuts working.
-  Dashboard shortcuts open the relevant Planner view, not a second copy.
-- [x] **Today:** Show daily tasks, to-dos due today and all due check-ins,
-  including monthly, quarterly and yearly habits. Use the same due rules
-  on Dashboard and Planner. Show each occurrence once. Keep overdue tasks
-  separate from today's progress; exclude skipped habits from the denominator.
-  Show “Nothing due” rather than 0% for an empty day.
-- [ ] **Compact rows:** One tap checks off an item; tapping its title opens
-  notes, schedule and history in a side panel or bottom sheet. Use `…` for
-  edit, move and conversion. Keep dates and overdue warnings visible. Label
-  icons for keyboard and screen reader users; never require hover.
-- [x] **Tasks / Habits / Calendar:** Keep To-do and Overdue shortcuts in
-  Tasks; keep streaks, partial check-ins and skips in Habits. Share one
-  dated calendar with type filters. Under More, offer Overdue, Plans
-  (weekly through yearly), Resolutions and Habit history. Show the
-  selected view when closed. Link weekly check-ins already due to Today
-  and show the next upcoming to-do separately from today's progress.
-- [x] **Add one-time tasks and habits:** Planner's Add menu opens the
-  existing task, to-do or habit editor without creating a record on entry.
+```text
+Tasks  → [All open ▾]  Scheduled · Unscheduled · Overdue
+Habits → [All ▾]       Daily · Weekdays · Weekly · Other ▾   ⋯ Export
+         ☐ Read for 30 minutes                🔥 10 days    ⋯
+More   → Plans (week/month/quarter/year, resolutions) · Goals
+
+📅 Calendar     ‹ December 2026 ›    [Month ▾] [All activities ▾]
+ Mo   Tu   We   Th   Fr   Sa   Su
+ 21   22  [23]  24   25   26   27
+           ••    •
+ Dec 23  ☐ Review budget · Task          ☐ Read · Habit
+ Dec 24  💳 Card payment → Finance
+```
+
+- **Tasks (implemented):** All open includes to-dos due today, with
+  Scheduled, Unscheduled and Overdue filters. The Today warning links to
+  Overdue, and dated plans remain editable under More → Plans. Original
+  dates, completion history and local midnight rollover are preserved.
+- [ ] **Habits:** Replace the second tab bar with a frequency filter;
+  include monthly, quarterly and yearly under Other. Put CSV/PDF under `⋯`.
+  Keep one-tap completion, partial logs, skip/undo and streaks. Open details
+  from the title; offer edit, move where applicable and conversion under `⋯`.
+- [ ] **Calendar:** Extend the dated view with Month and Habit history.
+  Replace the second Calendar tab and per-habit Calendar buttons with a
+  filtered history link. Include tasks, habits, payments, appointments and
+  deadlines. Show scheduled dates separately from actual check-in dates.
+  Link external events to their source instead of creating tasks.
+- [ ] **One Add button:** Replace “Task for today” and “To-do” with Task
+  and an optional date. Preselect type and date from the current view;
+  remove competing creation buttons. Opening or cancelling creates nothing.
 - [ ] **Add and repeat:** Route new one-time activities to Tasks. A planning
   period is not a repeat rule: a task on this week's plan must not repeat
   unless requested. Completing a recurring task closes only that occurrence.
@@ -164,58 +130,314 @@ Change suggestions only, not saved records. Keep custom names and schedules.
   as a category, drop generic Work, and replace the named contact preset
   with a customizable reminder. Remove duplicate Career and move frequency
   labels out of categories into the schedule picker.
-- [ ] **Acceptance:** Verify the example totals above, skip/undo, midnight
-  rollover, a missed recurring task, a due monthly habit, and conversion
-  with existing history. Check that Dashboard, Today and Calendar agree
-  after reload and that opening a saved link never creates another record.
+- [ ] **Acceptance:** Verify 3/5 above, skip/undo, midnight rollover, a
+  missed recurring task, a due monthly habit and conversion with history.
+  Count each occurrence once; exclude overdue tasks and skipped habits
+  from today's denominator. Show “Nothing due” for an empty day. Confirm
+  Dashboard, Today and Calendar agree after reload.
 
-## Priority 2 — Hybrid navigation
+## 2. 💰 Finance — one destination for each job
 
-Keep main destinations in the desktop sidebar. With Planner, the current
-12 top-level links become 11. Use horizontal tabs within modules and a
-bottom bar for frequent destinations on phones.
+```text
+💰 Finance                                      ＋ Record
+[Overview]  Transactions  Budget  Goals  More ▾
+December 2026                                      USD ▾
+Income $4,500    Expenses $2,350    Net cash flow +$2,150
+Budget left $650                            Open Budget →
+Upcoming payments    Rent · Dec 28                $1,200
+Recent activity      Groceries                      −$85
 
-- [x] **Desktop sidebar:** Keep Dashboard first. Group the remaining links
-  under **Daily** (Tasks, Habits, Journal, Health), **Management** (Finance,
-  Employment, Documents, Immigration) and **Growth** (Identity, Christian
-  Life, Personal Growth). Default to icons with labels. Keep Search, theme
-  and Profile in the header and all links reachable on short screens.
-- [x] **Collapse and orientation:** Add a keyboard-accessible collapse/expand
-  button. In icon-only mode, show names on hover and focus, retain accessible
-  names and let touch users expand the labels. Mark the current destination
-  with `aria-current="page"` and a visible indicator that doesn't rely on
-  color alone. Keep the parent module highlighted on nested views.
-- [x] **Favorites and shortcuts:** Pin, reorder and unpin favorite links
-  under Dashboard without removing destinations from their groups. Favorites
-  and sidebar state are saved per user on this browser, independently of
-  dashboard card visibility. Today groups tasks, habit check-ins, Log an
-  expense and New journal entry; hiding the Finance card still hides Log an
-  expense. Verified keyboard controls, reloads, account switching and direct
-  entry to a blank Journal editor.
-- [x] **Dashboard history arrows:** Use labeled Back and Forward icons in the
-  sticky header on desktop and phones. Follow visited dashboard views and
-  keep unsaved-change prompts. Journal's local Back actions also use an arrow.
+More → 🏦 Accounts       📈 Investments      💎 Net Worth
+       📊 Reports        🛡️ Insurance        💵 Payroll
+       📥 Imports & Receipts                📝 Manual Review
+```
+
+- [ ] Replace the combined Finance/Budget menu with the tabs above.
+  Finance → Budget opens the monthly planner in two selections from Home.
+  Group statement imports and receipt drafts without merging approval flows.
+  Keep Manual Review explicitly separate from transaction-derived figures.
+- [ ] Give empty financial lists one creation action. Separate live net
+  worth from saved manual snapshots. Keep currency, date, status, import
+  exceptions and unverified coverage visible; put calculations in details.
+
+### 🎯 Financial Goals
+
+```text
+Savings Goals ──────┐
+Financial Planning ─┴→ Goals    [Active ▾] [Currency ▾]   ＋ Goal
+   🛟 Emergency fund    $3,500 / $5,000   ███████░░░ 70%   ⋯
+      $1,500 remaining · Jun 2027
+   💳 Debt payoff       $2,000 paid of $4,000              ⋯
+   ▸ Completed (3)
+
+＋ Goal → Type · Name · Currency · Target · Date · Funding source
+          ▸ Priority and details                    Cancel | Save
+```
+
+- [ ] Present both existing record types in one list and editor. Keep
+  allocations, currencies, priorities, history and all plan types. Show debt
+  paid down separately from savings accumulated. Preview possible duplicates;
+  retire the old menu item only after verifying balances and old links.
+
+### 📊 Reports
+
+```text
+Income & Spending ─┐
+Finance Cash Flow ─┼→ Reports     [This year ▾] [USD ▾] [Export ▾]
+Budget Cash Flow ──┘  [Summary]  Cash Flow  Categories  Trends
+                      Income $54k · Expenses $32k · Net +$22k
+                      Jan  ████████     Housing  40% → Records
+                      Feb  █████        Food     20% → Records
+```
+
+- [ ] Share range and currency controls. Budget opens the relevant report
+  with its scope intact. Reconcile refunds and transfer exclusions for
+  matching scopes. Preserve USD-only, selected-currency and estimated USD
+  views with clear labels; never sum unlike currencies or manual worksheets.
+
+### 📈 Investments
+
+```text
+Portfolio | Activity | Performance | Income
+[Currency: All ▾]  [Market: All ▾]            ＋ Investment
+USD holdings    $12,500        GHS holdings    GH₵45,000
+▸ Stocks    ▸ Fixed deposits    ▸ Funds    ▸ Treasury bills
+```
+
+- [ ] Route Personal Portfolio to Investments and Ghana Investments to
+  a saved **GHS holdings** filter. Currency does not establish location;
+  show Market only with explicit market data. Link Budget contributions
+  to activity without treating portfolio value as a contribution.
+
+### 🧾 Budget — expandable household spreadsheet
+
+```text
+Budget     [Dec 2026 ▾] [USD ▾]   🔍 Category   Tools ▾
+[Planner]  Annual sheet  Limits  Reports ↗
+Category                  Planned    Actual   Left
+▾ Income                    4,500     4,500      —
+  Salary                    4,000     4,000      —
+  Other                       500       500      —
+▾ Essentials                2,000     1,750    250
+  Rent                      1,200     1,200      0
+  Utilities                   200       150     50
+  Groceries                   600       400    200
+▸ Transport                   400       250    150
+▸ Giving                      450       400     50
+▸ Family support              300       250     50
+▸ Debt                        300       300      0
+▸ Savings                     500       400    100
+▸ Investments                 300       250     50
+Total allocated             4,250     3,600    650
+Unallocated plan              250
+
+Phone → Compare year → Tap month → Edit target → Return to comparison
+```
+
+- [ ] Replace category-specific navigation with expandable groups. Open
+  the existing tracker from a row, leading with its total or “No matching
+  activity”. Keep active matching overrides visible under Adjust categories.
+  Preserve Needs/Wants/Debt reporting, tax, loans and car maintenance.
+- [ ] Count leaf rows once, never both group and child. Label allocations
+  separately from spending. Don't count savings transfers, loan principal
+  or investment transfers twice. Keep recurring USD limits distinct from
+  targets. “Unallocated” means planned income minus planned allocations.
+- [ ] On the desktop annual sheet show monthly totals and “Targets only ·
+  Actuals read-only ⓘ”. Put shortcuts in help. Return to the original cell
+  after creating a category. Preserve sticky headers, Enter/Tab, Escape,
+  blank versus zero, previous-period copy and single-period paste preview
+  (up to 200 rows). Keep cards on phones. The first amount must remain
+  fully visible at 320×667, 390×844 and 1280×720.
+
+## 3. 🏠 Dashboard — one timeline, not repeated reminders
+
+```text
+Wed, Dec 23      Today  ██████░░░░ 3/5     Open Planner →
+☐ Review budget                  ☐ Read for 30 minutes
+⚠ Needs attention (1)     Submit tax documents · 2 days late
+📅 Upcoming (4)
+  💳 Card payment         Tomorrow                  Finance →
+  🛂 Appointment          Dec 28 · 10:00 PST    Immigration →
+  🏠 Rent                 Jan 1                     Finance →
+  ▸ Show 1 more                               View Calendar →
+＋ Task    ＋ Expense    ＋ Journal    ＋ Health
+```
+
+- [ ] Combine Next commitment, Due soon, appointments and expirations in
+  date order. Show the nearest 3–4 with source links, time zones and a
+  total. Keep urgent/overdue items first and outside progress. Preserve
+  expiration lead times. Deduplicate by linked record and occurrence, not
+  title. Don't repeat a Today item in Upcoming.
+- [ ] Show loading or a failed source with Retry alongside available items.
+  Test two distinct reminders with the same name, one linked expiry and
+  an unavailable source. Keep Quick Add consistent with module preferences.
+
+## 4. 📁 Documents and Immigration — attach, don't re-upload
+
+```text
+📁 Documents      Personal / Employment / Immigration
+      └─ Passport.pdf ── linked to ──┐
+🛂 Immigration → Documents           ↓               ＋ Add
+Passport        ✅ Attached    Not submitted   May 2028   View
+Work permit     ⚠ Expiring    Submitted       Jan 2027   Renew
+Receipt         Missing       Not submitted       —      Attach
+2 of 3 files available
+
+Attach → [Choose from Documents] or [Upload new]
+          Stage ▾    Expiry date    Cancel | Attach
+```
+
+- [ ] Replace Checklist and Uploaded Files with one tracker. Keep unlinked
+  files discoverable. Link existing files by ID with explicit permission;
+  don't expose private case files in a general folder by default. Keep
+  attachment, submission and approval independent. Unlinking must not
+  delete shared files.
+- [ ] Use one authoritative expiry per linked document. Ask the user to
+  resolve conflicting dates before retiring duplicates. Keep case-status
+  expirations separate. Verify one reminder after linking and renewal.
+- [ ] On Overview replace three empty Next up messages with one confirmed
+  empty state. Keep deadlines, time zones and expiring status visible
+  above case details; preview long case notes and milestones.
+
+## 5. 💪 Health — combine Trends and Weekly Summary
+
+```text
+Today | History | Goals | [Insights]                 ＋ Log
+Last 7 days ▾                    7 days · 30 days · Custom
+😴 Sleep 7.2 h    ⚡ Energy 8/10    Exercise 4 days    Logged 6/7
+Sleep trend      ▅  ▆  —  ▇  ▅  ▆  ▇
+▸ Daily breakdown          ▸ Notes and observations
+```
+
+- [ ] Calculate both summary and daily trend from the same range.
+  Show missing measurements as gaps, not zeros; average only recorded
+  values. Keep one Add goal action. Test partial logs and no logs.
+
+## 6. 📋 Quarterly Audit — turn commitments into actions
+
+```text
+Q4 2026 · Career · 5/7 pillars     Current prompt ⓘ    Save
+Next-quarter commitments
+  Complete certification → [＋ Task] [＋ Goal]
+  Exercise regularly     → [＋ Habit]
+  Build emergency fund   → [Link financial goal]
+  Read three books       → ✅ Linked · Open goal ↗
+Next audit               ← Previous commitments and progress
+```
+
+- [ ] Let users select a destination, review details and link or create
+  once. Store a stable link per commitment, not its list position.
+  Reopening a linked action should not recreate it. Show progress in the
+  next audit without rewriting the original reflection. Keep the prompt,
+  progress and Save together; test all seven pillars with a phone keyboard.
+
+## 7. 📝 Shared writing and cross-module views
+
+### One editor, distinct records
+
+```text
+＋ Entry   [Journal ▾]                       Focus mode ⛶
+           Journal · Prayer · Scripture · Personal reflection
+           Book notes · Grace Log · Career reflection
+Title      [                                          ]
+           B   I   U   List   Table   Color
+           Start writing…
+Link to    [Optional module ▾]          Cancel | Save
+```
+
+- [ ] Reuse Journal editing controls where supported. Show the destination
+  and its required fields before saving. Keep dated Journal entries,
+  pillar-specific Grace Log testimonies and structured Growth fields
+  distinct. Link only by choice; never overwrite a reflection with an
+  entry. Show active pillar and filters beside the Grace Log result count.
+
+### 🌱 Growth — optional grouping, not a migration
+
+```text
+Personal Growth → [Identity] Learning | Books | Reflections
+👤 Statement preview … Read more                 ⋯
+▸ Core values (5)      ▸ Life pillars (7)     ▸ Principles (4)
+▸ Strengths (6)        ▸ Growth areas (3)
+```
+
+- [ ] Keep Identity directly accessible by default. Test the grouped
+  alternative above before removing a sidebar shortcut. On phones use
+  a labeled section picker instead of three rows of tabs. Keep Christian
+  Life separate. Show short previews, Create and `⋯` for editing.
+
+### 🎯 My Goals — optional overview under Planner → More
+
+```text
+My Goals      [All areas ▾]     3 active · 1 at risk
+💰 Emergency fund        ███████░░░ 70%       Finance →
+💼 Certification         Exam booked       Employment →
+💪 Exercise              3 of 4 sessions       Health →
+▸ Completed (2)
+```
+
+- [ ] Read linked goals, resolutions and audit commitments from their
+  owning modules. Show each goal once, edit at the source and use milestones
+  instead of invented percentages for nonnumeric goals. No extra sidebar tab.
+
+## 8. 🧭 Navigation and everyday usability
+
+```text
+LifeOS    ← →    🔍 Search anything        ＋ Add   🌙   👤
+──────────────────────┬─────────────────────────────────────
+📊 Dashboard          │ Workspace
+⭐ Favorites          │ [Primary]   Other views   More ▾
+   Budget · My Goals  │
+Daily                 │ 🔍 Results grouped by module
+   Planner            │    Finance → Budget → Groceries
+   Journal            │    Documents → Receipts → Market.pdf
+   Health             │
+Management            │ ＋ Add → Task / Habit / Expense /
+   Finance            │          Journal / Health log
+   Employment         │
+   Documents          │ 🕘 Recent → Reopen record
+   Immigration        │ ✓ Task completed            Undo
+Growth                │ Draft available    Resume | Discard
+   Identity           │
+   Christian Life     │ Settings → Compact / Comfortable
+   Personal Growth    │ Editor   → Focus / Exit focus
+▸ Review              │
+   Grace Log          │
+   Quarterly Audit    │
+⚙ Settings · Collapse │
+
+Phone:  🔍 Search                  ＋ Add   👤
+        ────────────────────────────────────
+        🏠 Home  📅 Planner  💰 Finance  📝 Journal  ☰ More
+```
+
+- [ ] **Sidebar and shortcuts:** Add a collapsible Review group and link
+  Settings to Profile. Extend per-user favorites to views and folders.
+  Group search results by module with direct record links. Global Add and
+  Dashboard shortcuts should open the same editors as their modules; show
+  only one Add trigger per action in a workspace.
+- [ ] **Recovery and preferences:** Offer recent records, Undo for reversible
+  changes, opt-in draft recovery where appropriate, focus mode and compact
+  or comfortable spacing. Keep private drafts and recent items isolated
+  by account. Test sign-out and shared devices.
 - [ ] **Module tabs:** Show frequent views first and group secondary views
   under More. Keep the selected view's name visible when it is in More.
   Preserve deep links, Back/Forward navigation and unsaved-change prompts.
-- [ ] **Finance:** Use **Overview | Transactions | Budget | Accounts | More**.
-  Budget opens the Budget Planner directly. Keep Financial Review and the remaining
-  views in More. Replace the combined 13 Finance and 16 Budget choices with
-  a separate Budget switcher and a clear return to Finance. Show the active
-  view, not just “Finance / Budget”. Distinguish Finance Cash Flow from
-  Budget Spending & cash flow by scope and retain date/currency.
-- [ ] **Mobile:** Replace the Sections toggle with a persistent, labeled
-  **Home | Planner | Finance | Journal | More** bottom bar. Home opens Dashboard;
+- [ ] **Mobile:** Replace Sections with the persistent bar above. Home opens Dashboard;
   More opens the remaining grouped links in a sheet. Show the active
   section, return focus on dismissal and keep the last row, editor and
   save controls clear of the bar, device safe area and on-screen keyboard.
 - [ ] **Acceptance:** At 320, 390, 768 and 1280 CSS px and 200% zoom, verify
   all destinations are reachable without horizontal page scrolling.
   Check keyboard and touch navigation, 44×44 px targets, account switching
-  and restored preferences. From Dashboard, Budget Planner should take at
-  most two selections: Finance → Budget.
+  and restored preferences.
 
-## Priority 2 — Compact cards and module details
+### Shared card and help behavior
+
+```text
+Title · value · status · date      ⓘ    Primary action    ⋯
+  ⓘ → Short definition       Title → Details panel / sheet
+  ⋯ → Edit · Move · Delete           Close → Return focus
+```
 
 Use [ShortHelp](./frontend/src/components/ShortHelp.tsx) for a definition
 on hover, keyboard focus or tap. Use [DetailPanel](./frontend/src/components/DetailPanel.tsx)
@@ -224,67 +446,14 @@ Give icon buttons specific accessible names and 44×44 px hit areas; test
 Escape, return focus, viewport edges, touch and scroll restoration. Never
 hide a primary action, amount, date, error, consent or warning behind help.
 
-- [ ] **Budget reports and trackers:** For Needs, wants & debt, bills,
-  giving, loans, savings and investment views, lead with the period total
-  or “No matching activity”. Move optional category matching under
-  “Adjust categories”; keep active overrides visible. On the desktop
-  sheet replace the instruction paragraph with “Targets only · Actuals
-  read-only” and a keyboard-help icon. Add a direct route to create a
-  category and return to the same cell. Consider a monthly totals row
-  before advanced spreadsheet features; never count blanks as recorded zero.
-- [ ] **Finance records:** Remove duplicate creation actions on empty
-  Savings Goals and manual Net Worth snapshots. Separate live balances
-  from manual history. Across Overview, Accounts, Transactions, Payroll,
-  Receipt Drafts, Income & Spending, Review, Investments, Insurance and
-  Financial Planning, check long populated rows with amount, currency,
-  date and status visible; put source history and calculation examples
-  in details. Keep import exceptions and unverified coverage inline.
-- [ ] **Health:** Show the selected Trends or Weekly Summary label on the
-  closed Reports trigger. Remove the competing
-  “New Goal” / “Create Goal” buttons on empty Health Goals.
-- [x] **To-dos due today:** Show open to-dos in Today instead of the active
-  To-do list on their local due date. Keep the original task and due date;
-  completed tasks remain in To-do history, and unfinished tasks appear in
-  Overdue after local midnight.
-- [x] **Journal:** Removed the recurring introduction and added New and
-  Filters menus. Compact, square folder and file tiles wrap at fixed widths
-  with even gaps; the browsing panel fits its contents rather than stretching
-  across the page. The Note type is labeled File without changing stored
-  entries. Verified tiles at 320, 390 and 1280 px and that returning from
-  the editor preserves folder, query, filter and focus.
-- [x] **Journal folder navigation:** Home shows folders and loose files in
-  one panel, without All entries or Unfiled shortcuts. Personal folders
-  open their own pages, and Trash is in the New dropdown. Verified old
-  shortcuts return home, Back to folders, browser history and folder reloads.
-  New sits inside the panel and moves below the title on narrow screens.
-  All folders are visible, wrapping after at most four tiles per row.
-- [x] **Journal formatting and organization:** Add tables, text color,
-  highlights and writing-area colors. Folder and entry actions are in
-  three-dot menus. Verified formatting persistence, moves, Trash and restore.
-- [x] **Card actions across tabs:** Put secondary actions such as Edit,
-  Delete and Move behind three-dot menus while keeping primary actions
-  visible. Verified keyboard access, mobile touch targets, and delete
-  confirmation and retry.
-- [ ] **Identity / Christian Life / Personal Growth:** At 390 px six
-  Identity choices take three rows before the period selector. Test a
-  single labeled section picker on narrow screens. Keep the current
-  statement or first value near the top. For long values and reflections
-  show a short preview and “Read more”; keep Create visible and Edit in the
-  card's action menu.
+- [ ] Use consistent icons with accessible names, visible focus and a
+  non-color active indicator. Treat emoji in these sketches as cues,
+  not replacements for labels.
 - [ ] **Employment:** At 390 px Overview shows six separate empty summaries
   below Next step. Show one setup action and compact links for empty areas.
   Prioritize the next interview or application follow-up over empty tiles.
   Check Goals, Skills, Milestones, Applications, Resumes, Interviews, Roles,
   Feedback and Impact with long titles; dates and actions must not collide.
-- [ ] **Immigration:** Overview stacks three negative “Next up” messages;
-  Case Details began near y=827 at 390 px. Combine confirmed empty states
-  into one line. Keep the earliest deadline, appointment time zone and
-  expiring status visible. Preserve checklist/upload cross-links; use
-  previews for case notes and milestones, not for critical dates.
-- [ ] **Grace Log / Quarterly Audit:** Show active pillar and filter
-  context beside the result count. Keep the audit's progress, current
-  prompt and save action together; move repeated writing guidance to
-  help. Check all seven pillars with long saved answers and a phone keyboard.
 - [ ] **Profile / public pages:** Keep Account, Contact, Picture, Password
   and Data export clearly labeled; don't collapse export exclusions.
   On Contact, turn the introductory copy into a direct support choice.

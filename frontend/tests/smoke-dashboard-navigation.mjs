@@ -66,8 +66,8 @@ try {
         }
         const planner = sections.getByRole('link', { name: 'Planner', exact: true });
         await page.getByRole('navigation', { name: 'Planner views' }).getByRole('link', { name: 'Tasks', exact: true }).click();
-        await page.getByRole('button', { name: 'To-do', exact: true }).click();
-        await page.waitForURL('**/dashboard/planner/tasks?view=todo');
+        await page.getByRole('combobox', { name: 'Show tasks' }).selectOption('unscheduled');
+        await page.waitForURL('**/dashboard/planner/tasks?view=unscheduled');
         assert.equal(await planner.getAttribute('aria-current'), 'page');
         const collapse = page.getByRole('button', { name: 'Collapse sidebar' });
         const expandedWidth = (await sections.boundingBox()).width;
@@ -171,24 +171,31 @@ try {
       const history = page.getByRole('group', { name: 'Dashboard history' });
       const back = history.getByRole('button', { name: 'Go back', exact: true });
       const forward = history.getByRole('button', { name: 'Go forward', exact: true });
-      for (const button of [back, forward]) {
+      await page.getByRole('button', { name: 'To-do', exact: true }).waitFor();
+      assert.equal(await history.count(), 0);
+
+      const checkArrow = async button => {
         const size = await button.boundingBox();
         assert.ok(size.width >= 44 && size.height >= 44);
         assert.equal(await button.innerText(), '');
-        assert.equal(await button.getAttribute('aria-disabled'), 'true');
-      }
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      };
       await page.getByRole('button', { name: 'To-do', exact: true }).click();
       await page.waitForURL('**/dashboard/tasks?view=todo');
+      await checkArrow(back);
+      assert.equal(await forward.count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await back.press('Enter');
       await page.waitForURL('**/dashboard/tasks');
+      await checkArrow(forward);
+      assert.equal(await back.count(), 0);
       await forward.click();
       await page.waitForURL('**/dashboard/tasks?view=todo');
       await page.goBack();
       await page.waitForURL('**/dashboard/tasks');
       await page.getByRole('button', { name: 'Overdue', exact: true }).click();
       await page.waitForURL('**/dashboard/tasks?view=overdue');
-      assert.equal(await forward.getAttribute('aria-disabled'), 'true');
+      await checkArrow(back);
+      assert.equal(await forward.count(), 0);
 
       const openSection = async name => {
         if (width <= 768) await page.getByRole('button', { name: 'Sections', exact: true }).click();
@@ -221,6 +228,13 @@ try {
       await page.waitForURL('**/dashboard/journal');
       await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
       assert.equal(await title.count(), 0);
+      await page.getByRole('navigation', { name: 'Dashboard header' }).getByRole('link', { name: 'LifeOS' }).click();
+      await page.waitForURL(url => url.pathname === '/dashboard');
+      assert.equal(await history.count(), 0);
+      await openSection('Planner');
+      await back.click();
+      await page.waitForURL(url => url.pathname === '/dashboard');
+      assert.equal(await history.count(), 0);
       await page.close();
     }
     console.log('Dashboard navigation verified at 320, 390, 768 and 1280 CSS px, including sidebar favorites, history arrows and draft protection.');

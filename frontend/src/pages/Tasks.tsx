@@ -7,7 +7,7 @@ import { isAxiosError } from 'axios';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { openTodosDueOn, plannerTasksPath as path, usePlannerTasks, type Task } from '../hooks/usePlannerTasks';
+import { openTodosDueOn, plannerTasksPath as path, usePlannerTasks, useTaskCompletion, type Task } from '../hooks/usePlannerTasks';
 import { financeErrorMessage } from '../utils/finance';
 import { plannerPaths } from '../utils/planner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -126,10 +126,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
       await client.invalidateQueries({ queryKey: ['planner-tasks'] });
     },
   });
-  const update = useMutation({
-    mutationFn: ({ id, completed }: { id: string; completed: boolean }) => api.patch(`${path}/${id}/completion`, { completed }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['planner-tasks'] }),
-  });
+  const update = useTaskCompletion();
   const manage = useMutation({
     mutationFn: (action: { kind: 'edit'; draft: NonNullable<typeof editor> } | { kind: 'delete'; id: string }) =>
       action.kind === 'edit' ? api.put(`${path}/${action.draft.id}`, action.draft) : api.delete(`${path}/${action.id}`),
@@ -202,7 +199,8 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const dueSoon = deadlines.filter(item => (item.task.due_on !== today || (todo && item.task.id === editor?.id))
     && item.boundary > now && item.boundary - now <= dueSoonMs).map(item => item.task);
   const groupedIds = new Set([...overdue, ...dueSoon, ...dueToday].map(task => task.id));
-  const open = list.data?.filter(task => !task.completed_at && (!todo || !groupedIds.has(task.id))) ?? [];
+  const open = list.data?.filter(task => !task.completed_at && (!todo || !groupedIds.has(task.id)
+    || (inPlanner && task.id === taskId && task.due_on && task.due_on < today))) ?? [];
   const completed = list.data?.filter(task => task.completed_at) ?? [];
   const moved = manage.isSuccess && manage.variables.kind === 'edit' && manage.variables.draft.mode === 'move'
     ? manage.variables.draft : null;
@@ -319,9 +317,9 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
 
   return <div className="tasks-page">
     {!inPlanner && <header><h1>Tasks</h1></header>}
-    <nav className="daily-views task-periods" aria-label="Task views">
+    {!inPlanner && <nav className="daily-views task-periods" aria-label="Task views">
       <button type="button" disabled={busy} aria-pressed={isToday}
-        onClick={() => selectView('daily')}>{inPlanner ? 'Daily' : 'Today'}</button>
+        onClick={() => selectView('daily')}>Today</button>
       <button type="button" disabled={busy} aria-pressed={view === 'todo'} onClick={() => selectView('todo')}>To-do</button>
       <button type="button" disabled={busy} aria-pressed={overdueView} onClick={() => selectView('overdue')}>
         Overdue{overdue.length > 0 ? ` (${overdue.length})` : ''}
@@ -334,14 +332,13 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
           closePlans();
         }
       }}>
-        <summary ref={planToggle}>{inPlanner && !todo && view !== 'daily'
-          ? plans.find(plan => plan.id === view)?.label : 'Plans'} <span aria-hidden="true">▾</span></summary>
+        <summary ref={planToggle}>Plans <span aria-hidden="true">▾</span></summary>
         <div className="task-plan-options">
           {plans.filter(plan => plan.id !== 'daily').map(plan => <button type="button" key={plan.id} disabled={busy}
             aria-pressed={view === plan.id} onClick={() => selectView(plan.id)}>{plan.label}</button>)}
         </div>
       </details>
-    </nav>
+    </nav>}
     {!todo && todoList.isError && <ErrorMessage message="Could not load upcoming to-dos." onRetry={() => void todoList.refetch()} />}
     {!isToday && upcomingSection}
     {overdueView || todo ? null

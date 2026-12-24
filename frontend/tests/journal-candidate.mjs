@@ -70,9 +70,12 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       assert.ok(a.width <= 112 && Math.abs(a.width - b.width) < 1 && Math.abs(a.width - a.height) < 2
         && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12,
         `${width}px: folder tiles should be square and uniform (${JSON.stringify([a, b])})`);
-      const [panel, menu, heading, last] = await Promise.all([
-        page.locator('.journal-browser').boundingBox(), newMenu.boundingBox(), title('Journal').boundingBox(), lastFolder.boundingBox(),
+      const [panel, journal, menu, heading, last] = await Promise.all([
+        page.locator('.journal-browser').boundingBox(), page.locator('.journal').boundingBox(),
+        newMenu.boundingBox(), title('Journal').boundingBox(), lastFolder.boundingBox(),
       ]);
+      assert.ok(Math.abs((panel.x - journal.x) - (journal.width - panel.width) / 2) < 1,
+        `${width}px: the compact Journal panel should be centered within the workspace`);
       assert.ok(menu.x >= panel.x && menu.x + menu.width <= panel.x + panel.width && menu.y + menu.height < a.y,
         'New should sit inside the browsing panel above the folder cards');
       assert.ok(width === 1280 ? menu.y < heading.y + heading.height : menu.y >= heading.y + heading.height,

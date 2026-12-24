@@ -33,6 +33,20 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
   } catch (error) { next(error); }
 });
 
+router.get('/overview', async (req: AuthRequest, res, next) => {
+  try {
+    const { rows } = await pool.query(`WITH recent AS (
+      SELECT id FROM planner_tasks
+      WHERE user_id = $1 AND completed_at IS NOT NULL
+      ORDER BY completed_at DESC, id LIMIT 25
+    )
+    SELECT id, title, notes, period, starts_on::text, due_on::text, completed_at FROM planner_tasks
+    WHERE user_id = $1 AND (completed_at IS NULL OR id IN (SELECT id FROM recent))
+    ORDER BY completed_at DESC NULLS FIRST, COALESCE(due_on, starts_on), created_at, id`, [req.userId]);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
 const taskPeriod = [body('period').isIn(periods), body('date').custom(isCalendarDate)];
 const taskFields = [
   ...taskPeriod,
