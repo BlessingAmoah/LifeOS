@@ -487,7 +487,7 @@ test('Accounts group by type and flag only active cards over the utilization tar
     assert.match(html, new RegExp(`<h3>${heading}</h3>`));
   }
   assert.match(html, /<h3>Retirement accounts<\/h3>(?:(?!<\/section>).)*<strong>401\(k\)<\/strong>/s);
-  assert.equal((html.match(/class="account-card account-card-over-target"/g) ?? []).length, 1);
+  assert.equal((html.match(/class="[^"]*\baccount-card-over-target\b[^"]*"/g) ?? []).length, 1);
   assert.match(html, /aria-haspopup="dialog"/);
 
   const renderAccounts = () => renderToString(React.createElement(QueryClientProvider, { client },

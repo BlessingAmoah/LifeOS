@@ -249,8 +249,10 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.match(page, /Saved reflection/);
     assert.doesNotMatch(page, /<textarea\b|History year/);
     assert.match(page, /Latest saved reflection.*?<p[^>]*>Featured reflection<\/p>.*?<p[^>]*>Saved reflection<\/p>/);
-    assert.match(page, /aria-label="Edit (Upward|Learning Themes)"/);
-    assert.match(page, /aria-label="Delete (Upward|Learning Themes)"/);
+    const reflection = pillar === 'christian_life' ? 'Upward' : 'Learning Themes';
+    assert.ok(page.includes(`aria-label="Actions for ${reflection}" aria-haspopup="dialog"`));
+    assert.ok(!page.includes(`aria-label="Edit ${reflection}"`));
+    assert.ok(!page.includes(`aria-label="Delete ${reflection}"`));
     assert.match(page, /aria-label="Create (Inward|Book Archive)"/);
     assert.ok(page.includes(`quarterly-audit?pillar=${pillar}`));
     if (pillar === 'christian_life') {
