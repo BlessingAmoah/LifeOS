@@ -1,0 +1,35 @@
+import { format, parseISO } from 'date-fns';
+import type { Habit } from '../hooks/useHabits';
+import type { Task } from '../hooks/usePlannerTasks';
+import { habitCheckIn } from './habitSchedule';
+
+export const plannerPaths = {
+  today: '/dashboard/planner',
+  tasks: '/dashboard/planner/tasks',
+  habits: '/dashboard/planner/habits',
+  calendar: '/dashboard/planner/calendar',
+} as const;
+
+export function dueHabitCheckIns(habits: Habit[] | undefined, date: string) {
+  return (habits ?? []).flatMap(habit => {
+    const state = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], date);
+    return state ? [{ habit, ...state }] : [];
+  });
+}
+
+export function todayHabitCheckIns(habits: Habit[] | undefined, date: string) {
+  return dueHabitCheckIns(habits, date).filter(item =>
+    (!item.done && !item.skipped) || item.log?.date === date);
+}
+
+export function todayTodoTasks(tasks: Task[] | undefined, date: string) {
+  return (tasks ?? []).filter(task => task.due_on === date &&
+    (!task.completed_at || format(parseISO(task.completed_at), 'yyyy-MM-dd') === date));
+}
+
+export function plannerTaskLink(task: Task, period: 'daily' | 'todo', date: string) {
+  return {
+    pathname: plannerPaths.tasks,
+    search: new URLSearchParams({ view: period, date, task: task.id }).toString(),
+  };
+}

@@ -44,9 +44,11 @@ try {
     await createHabit.getByLabel('Scheduled date *').fill(today);
     await createHabit.getByRole('button', { name: 'Create Habit' }).click();
     await page.getByText('Habit saved.', { exact: true }).waitFor();
-    await page.reload();
+    await open('/dashboard/planner');
+    await page.getByRole('checkbox', { name: `Complete ${habitName}`, exact: true }).click();
+    await page.getByRole('checkbox', { name: `Reopen ${habitName}`, exact: true }).waitFor();
+    await open('/dashboard/habits');
     const once = page.getByRole('region', { name: 'One-time', exact: true });
-    await once.getByRole('button', { name: `Mark ${habitName} done` }).click();
     await once.getByText(/Done today$/).waitFor();
     await once.getByRole('button', { name: `Actions for ${habitName}` }).click();
     await page.getByRole('dialog', { name: `Actions for ${habitName}` }).getByRole('button', { name: 'Edit', exact: true }).click();
@@ -89,6 +91,14 @@ try {
     await task.waitFor({ state: 'detached' });
     await page.getByRole('link', { name: 'Open plan' }).click();
     await task.waitFor();
+    if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
+      await open('/dashboard/planner');
+      await task.click();
+      const reopen = page.getByRole('checkbox', { name: `Reopen ${title}`, exact: true });
+      await reopen.click();
+      await task.waitFor();
+      await open(currentPlan);
+    }
     await removeTask();
     mayHaveCreated = false;
   } finally {

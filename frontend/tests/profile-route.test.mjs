@@ -19,6 +19,8 @@ test('sign-in keeps dashboard view context without forwarding private or externa
   assert.equal(signInDestination('/dashboard/unknown', ''), '/dashboard');
   assert.equal(signInDestination('/dashboard/finance', '?view=transactions&panel=import&gmail=private'),
     '/dashboard/finance?view=transactions&panel=import');
+  assert.equal(signInDestination('/dashboard/planner/calendar', `?view=habits&date=${date}`),
+    `/dashboard/planner/calendar?view=habits&date=${date}`);
 });
 
 test('a task link restores its dated plan and shows action panel triggers for open and completed tasks', async (t) => {

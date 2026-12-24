@@ -1,14 +1,19 @@
 .journal { max-width: 90rem; margin-inline: auto; overflow-wrap: anywhere; }
-.journal-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .7rem; }
-.journal-heading[hidden] { display: none; }
-.journal > header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.journal-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem .7rem;
   margin-bottom: .65rem;
 }
 .journal-heading-title { display: flex; align-items: center; gap: .45rem; min-width: 0; }
 .journal-heading-title h1 { min-width: 0; }
 .journal-heading-actions { display: flex; align-items: center; gap: .35rem; }
+@media (max-width: 480px) {
+  .journal-heading-actions { flex-basis: 100%; }
+  .journal-heading-actions .journal-dropdown-content { inset-inline: 0 auto; }
+}
 .journal h2 { font-size: 1.2rem; margin: 0; }
 .journal h1 { margin: 0; }
 .journal-panel { min-width: 0; padding: .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
@@ -72,7 +77,7 @@
 .journal-browser { inline-size: fit-content; max-inline-size: 100%; }
 .journal-browser:has(.journal-search) { min-inline-size: min(100%, 17.5rem); }
 .journal :is(.journal-folder-grid, .journal-file-grid) { display: flex; flex-wrap: wrap; gap: .5rem; }
-.journal-folder-grid { --journal-tile-width: 6.5rem; }
+.journal-folder-grid { --journal-tile-width: 6.5rem; max-inline-size: 27.5rem; }
 .journal-file-grid { --journal-tile-width: 7.5rem; }
 .journal-pick { width: 100%; max-width: 100%; display: grid; text-align: start; justify-content: stretch; white-space: normal; }
 .journal-folder-card, .journal-entry {
@@ -128,7 +133,6 @@
 }
 .journal .journal-file-subtitle { -webkit-line-clamp: 1; }
 .journal a[aria-disabled='true'] { opacity: .6; cursor: not-allowed; }
-.journal .journal-more-folders { min-height: 44px; }
 .journal .journal-dropdown-content button[aria-pressed='true'] {
   background: var(--info-bg);
   color: var(--text);

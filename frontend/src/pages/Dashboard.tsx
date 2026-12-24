@@ -14,7 +14,7 @@ import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useHabits } from '../hooks/useHabits';
 import { openTodosDueOn, usePlannerTasks } from '../hooks/usePlannerTasks';
-import { habitCheckIn } from '../utils/habitSchedule';
+import { plannerPaths, todayHabitCheckIns } from '../utils/planner';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -46,7 +46,7 @@ const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
 const immigrationDeadlinePath = (id: string) => `${immigrationDeadlinesPath}&deadline=${encodeURIComponent(id)}`;
 const financePath = '/dashboard/finance';
 const expensePath = `${financePath}?view=transactions`;
-const habitsPath = '/dashboard/habits?view=today';
+const habitsPath = `${plannerPaths.today}#planner-habits`;
 const visibleReminderCount = 3;
 
 const employmentSummary: PillarSummary = {
@@ -145,23 +145,20 @@ function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId
   </span>;
 }
 
-function TodayActions({ today, planPath, showFinance }: { today: string; planPath: string; showFinance: boolean }) {
+function TodayActions({ today, showFinance }: { today: string; showFinance: boolean }) {
   const tasks = usePlannerTasks('daily', today);
   const todos = usePlannerTasks('todo', today);
   const habits = useHabits();
   const dueTask = openTodosDueOn(todos.data, today)[0];
   const nextTask = dueTask ?? tasks.data?.find(task => !task.completed_at);
-  const remaining = habits.isSuccess ? habits.data.filter(habit => {
-    const checkIn = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
-    return checkIn && !checkIn.done && !checkIn.skipped;
-  }).length : undefined;
+  const remaining = habits.isSuccess ? todayHabitCheckIns(habits.data, today).filter(item => !item.done && !item.skipped).length : undefined;
   return <section className="dashboard-today" aria-labelledby="dashboard-today-title">
     <div className="dashboard-today-heading">
       <h2 id="dashboard-today-title">Today</h2>
       <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time>
     </div>
     <div className="dashboard-today-actions">
-      <Link to={nextTask ? `${planPath}&task=${encodeURIComponent(nextTask.id)}` : planPath}>
+      <Link to={nextTask ? `${plannerPaths.today}?task=${encodeURIComponent(nextTask.id)}` : `${plannerPaths.today}#planner-tasks`}>
         <strong>{dueTask ? 'Due today' : nextTask ? 'Next task' : 'Plan tasks'}</strong>
         <span aria-live="polite">{nextTask?.title ?? (tasks.isError || todos.isError ? 'Tasks unavailable'
           : tasks.isPending || todos.isPending ? 'Checking tasks…' : 'No open daily tasks')}</span>
@@ -182,7 +179,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const moduleSettings = useDashboardModuleSettings(userId);
   const showFinance = !moduleSettings.preferences.find(item => item.id === 'finance')?.hidden;
   const today = useLocalCalendarDate();
-  const planPath = `/dashboard/tasks?view=daily&date=${today}`;
+  const planPath = `${plannerPaths.tasks}?view=daily#add-task`;
   // Profile data
   const { data: profile, isLoading: profileLoading, error: profileError } = useQuery({
     queryKey: ['profile'],
@@ -474,7 +471,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           </section>}
         </>}
         <div className="dashboard-agenda">
-          <TodayActions today={today} planPath={planPath} showFinance={showFinance} />
+          <TodayActions today={today} showFinance={showFinance} />
           {profile && (nextCommitment || appointments.isError) &&
             <section aria-labelledby="dashboard-next-title">
               <h2 id="dashboard-next-title">Next commitment</h2>

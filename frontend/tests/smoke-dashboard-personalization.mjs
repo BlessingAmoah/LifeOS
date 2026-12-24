@@ -134,7 +134,8 @@ try {
     assert.equal(await dueLink.count(), 0, 'The to-do is not due before local midnight even if the UTC date has rolled over');
     await due.page.clock.runFor(21000);
     await dueLink.click();
-    const dueCard = due.page.getByRole('region', { name: 'To-dos due today (1)', exact: true }).getByRole('listitem');
+    const dueCard = due.page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('listitem')
+      .filter({ has: due.page.getByRole('checkbox', { name: 'Complete Renew membership' }) });
     await dueCard.and(due.page.locator(':focus')).waitFor();
     await dueCard.getByRole('checkbox', { name: 'Complete Renew membership' }).waitFor();
     await due.page.close();
@@ -198,7 +199,7 @@ try {
       }
     }
     await task.click();
-    await layout.page.getByText('Selected task', { exact: true }).waitFor();
+    await layout.page.getByText(/^Selected task · Daily task/).waitFor();
     await layout.page.goBack();
     await checkIn.click();
     await layout.page.getByText('2 habits still to check in', { exact: true }).waitFor();

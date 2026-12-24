@@ -50,24 +50,25 @@ try {
         assert.ok(await account.evaluate(element => element === document.activeElement));
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
         await sectionToggle.click();
-        await sections.getByRole('link', { name: 'Tasks' }).waitFor();
+        await sections.getByRole('link', { name: 'Planner' }).waitFor();
         await page.keyboard.press('Escape');
         assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
         assert.ok(await sectionToggle.evaluate(element => element === document.activeElement));
         await sectionToggle.press('Enter');
       }
-      await sections.getByRole('link', { name: 'Tasks' }).click();
+      await sections.getByRole('link', { name: 'Planner' }).click();
       if (mobile) assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
       else {
         assert.deepEqual(await sections.getByRole('link').allTextContents().then(labels => labels.map(label => label.replace(/^[^\p{L}]+/u, ''))),
-          ['Dashboard', 'Tasks', 'Habits', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth']);
-        for (const [group, count] of [['Daily', 4], ['Management', 4], ['Growth', 3]]) {
+          ['Dashboard', 'Planner', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth']);
+        for (const [group, count] of [['Daily', 3], ['Management', 4], ['Growth', 3]]) {
           assert.equal(await sections.getByRole('group', { name: group, exact: true }).getByRole('link').count(), count);
         }
-        const tasks = sections.getByRole('link', { name: 'Tasks', exact: true });
+        const planner = sections.getByRole('link', { name: 'Planner', exact: true });
+        await page.getByRole('navigation', { name: 'Planner views' }).getByRole('link', { name: 'Tasks', exact: true }).click();
         await page.getByRole('button', { name: 'To-do', exact: true }).click();
-        await page.waitForURL('**/dashboard/tasks?view=todo');
-        assert.equal(await tasks.getAttribute('aria-current'), 'page');
+        await page.waitForURL('**/dashboard/planner/tasks?view=todo');
+        assert.equal(await planner.getAttribute('aria-current'), 'page');
         const collapse = page.getByRole('button', { name: 'Collapse sidebar' });
         const expandedWidth = (await sections.boundingBox()).width;
         await collapse.press('Enter');
@@ -95,27 +96,27 @@ try {
         await manage.press('Enter');
         const choice = favorites.getByRole('combobox', { name: 'Section to pin' });
         const pin = favorites.getByRole('button', { name: 'Pin favorite', exact: true });
-        for (const path of ['finance', 'tasks']) {
+        for (const path of ['finance', 'planner']) {
           await choice.selectOption(path);
           await pin.press('Enter');
           await manage.and(page.locator(':focus')).waitFor();
         }
-        const moveTasks = favorites.getByRole('button', { name: 'Move Tasks up' });
-        await moveTasks.press('Enter');
-        await moveTasks.and(page.locator(':focus')).waitFor();
-        assert.equal(await moveTasks.getAttribute('aria-disabled'), 'true');
-        const moveTasksDown = favorites.getByRole('button', { name: 'Move Tasks down' });
-        await moveTasksDown.press('Enter');
-        await moveTasksDown.and(page.locator(':focus')).waitFor();
-        await moveTasks.press('Enter');
+        const movePlanner = favorites.getByRole('button', { name: 'Move Planner up' });
+        await movePlanner.press('Enter');
+        await movePlanner.and(page.locator(':focus')).waitFor();
+        assert.equal(await movePlanner.getAttribute('aria-disabled'), 'true');
+        const movePlannerDown = favorites.getByRole('button', { name: 'Move Planner down' });
+        await movePlannerDown.press('Enter');
+        await movePlannerDown.and(page.locator(':focus')).waitFor();
+        await movePlanner.press('Enter');
         assert.deepEqual(await favorites.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))),
-          ['/dashboard/tasks', '/dashboard/finance']);
+          ['/dashboard/planner', '/dashboard/finance']);
         assert.equal(await sections.getByRole('group', { name: 'Management' }).getByRole('link', { name: 'Finance' }).count(), 1);
         assert.equal(await sections.locator('[aria-current="page"]').count(), 1);
         await collapse.press('Enter');
         await page.reload();
         await expand.waitFor();
-        await favorites.getByRole('link', { name: 'Tasks', exact: true }).waitFor();
+        await favorites.getByRole('link', { name: 'Planner', exact: true }).waitFor();
         await favorites.getByRole('link', { name: 'Finance', exact: true }).click();
         await page.waitForURL('**/dashboard/finance');
         await page.evaluate(() => localStorage.setItem('fixture-user', 'another-account'));
@@ -126,13 +127,13 @@ try {
         await page.reload();
         await expand.waitFor();
         assert.deepEqual(await favorites.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('aria-label'))),
-          ['Tasks', 'Finance']);
+          ['Planner', 'Finance']);
         await expand.press('Enter');
         await manage.press('Enter');
-        await favorites.getByRole('button', { name: 'Unpin Tasks' }).press('Enter');
+        await favorites.getByRole('button', { name: 'Unpin Planner' }).press('Enter');
         await manage.and(page.locator(':focus')).waitFor();
-        assert.equal(await favorites.getByRole('link', { name: 'Tasks' }).count(), 0);
-        assert.equal(await sections.getByRole('group', { name: 'Daily' }).getByRole('link', { name: 'Tasks' }).count(), 1);
+        assert.equal(await favorites.getByRole('link', { name: 'Planner' }).count(), 0);
+        assert.equal(await sections.getByRole('group', { name: 'Daily' }).getByRole('link', { name: 'Planner' }).count(), 1);
       }
       profileReady();
       if (mobile) await account.click();
@@ -194,7 +195,7 @@ try {
         await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name, exact: true }).click();
       };
       await openSection('Journal');
-      const newJournal = page.locator('.journal > header summary').getByText('New', { exact: true });
+      const newJournal = page.locator('.journal-heading summary').getByText('New', { exact: true });
       await newJournal.click();
       await page.getByRole('button', { name: 'Trash', exact: true }).click();
       await page.waitForURL('**/dashboard/journal?view=trash');
@@ -202,7 +203,7 @@ try {
       assert.equal(await folders.innerText(), '');
       await folders.click();
       await page.waitForURL('**/dashboard/journal');
-      await openSection('Tasks');
+      await openSection('Planner');
       await back.click();
       await page.waitForURL('**/dashboard/journal');
       await newJournal.click();
@@ -215,7 +216,7 @@ try {
       assert.equal(await title.inputValue(), 'Unsaved navigation test');
       await forward.click();
       await confirmation.getByRole('button', { name: 'Continue' }).click();
-      await page.waitForURL('**/dashboard/tasks');
+      await page.waitForURL('**/dashboard/planner');
       await back.click();
       await page.waitForURL('**/dashboard/journal');
       await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();

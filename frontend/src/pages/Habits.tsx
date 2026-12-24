@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
 import CardActions from '../components/CardActions';
@@ -19,7 +19,9 @@ import { useHistoryYear } from '../hooks/useHistoryYear';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHabits, type Habit } from '../hooks/useHabits';
+import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
+import { plannerPaths } from '../utils/planner';
 import './Habits.css';
 import './DailyCheckIn.css';
 
@@ -64,8 +66,9 @@ const periodEnds = { monthly: endOfMonth, quarterly: endOfQuarter, yearly: endOf
 const isLongPeriod = (frequency: string): frequency is keyof typeof periodEnds =>
   frequency === 'monthly' || frequency === 'quarterly' || frequency === 'yearly';
 
-const Habits = () => {
+const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   const [params, setParams] = useSearchParams();
+  const { hash, key } = useLocation();
   const resultId = params.get('record');
   const year = useHistoryYear()?.year ?? null;
   const [showForm, setShowForm] = useState(false);
@@ -73,14 +76,14 @@ const Habits = () => {
   const habitForm = useRef<HTMLFormElement>(null);
   const addHabitTrigger = useRef<HTMLButtonElement>(null);
   const formTrigger = useRef<HTMLElement | null>(null);
-  const [viewMode, setViewMode] = useUrlView(habitViews, 'today');
+  const [viewMode, setViewMode] = useUrlView(habitViews, inPlanner ? 'list' : 'today');
   const [filterIdentity, setFilterIdentity] = useState('');
   const queryClient = useQueryClient();
 
   const activeFilter = viewMode === 'list' ? filterIdentity : '';
   const { data: habits, isLoading, error } = useHabits(activeFilter);
 
-  const { register, handleSubmit, reset, setValue, watch } = useForm<HabitForm>({ defaultValues: emptyHabit });
+  const { register, handleSubmit, reset, setValue, watch, formState: { isDirty } } = useForm<HabitForm>({ defaultValues: emptyHabit });
   const recurring = watch('recurring');
   const frequency = watch('frequency');
   const scheduledOn = watch('scheduled_on');
@@ -106,6 +109,14 @@ const Habits = () => {
         setViewMode(saved.frequency);
     },
   });
+  useDraftNavigationWarning(inPlanner && showForm && isDirty && !saveMutation.isPending
+    ? 'Discard unsaved habit changes?' : null, closeForm);
+  useEffect(() => {
+    if (hash === '#add-habit') setShowForm(true);
+  }, [hash, key]);
+  useEffect(() => {
+    if (hash === '#add-habit' && showForm) habitForm.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+  }, [hash, key, showForm]);
   const openForm = (habit: Habit | null, trigger: HTMLButtonElement | null = null, group: HabitFrequency | 'once' = 'daily') => {
     formTrigger.current = trigger;
     saveMutation.reset();
@@ -203,11 +214,11 @@ const Habits = () => {
   return (
     <div className="habits">
       <div className="page-header history-heading">
-        <h1>Habits</h1>
+        {inPlanner ? <h2>Habits</h2> : <h1>Habits</h1>}
         {(viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
       </div>
       <nav className="daily-views" aria-label="Habit views">
-        {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
+        {habitViews.filter(view => !inPlanner || view.id !== 'today').map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>
           <div className="daily-actions" hidden={viewMode === 'today' && showForm}>
@@ -262,7 +273,7 @@ const Habits = () => {
               id="habit-predefined"
               onChange={(e) => {
                 if (e.target.value) {
-                  setValue('name', e.target.value);
+                  setValue('name', e.target.value, { shouldDirty: true });
                   e.target.value = '';
                 }
               }}
@@ -382,6 +393,8 @@ const Habits = () => {
         <section className="daily-panel" aria-labelledby="habits-weekly-title">
           <h2 id="habits-weekly-title">Upcoming weekly habits</h2>
           <p>{format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}. Check-ins move to Today once they’re due.</p>
+          {inPlanner && scheduled.some(item => item.group.id === 'weekly' && !item.done && !item.skipped) &&
+            <p><Link to={`${plannerPaths.today}#planner-habits`}>Open today’s due habits</Link></p>}
           {futureCheckIns.length ? <ul className="dashboard-card-list dashboard-compact-grid" role="list">
             {futureCheckIns.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
           </ul> : <p>No weekly habits are scheduled for the rest of this week.</p>}

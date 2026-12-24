@@ -44,7 +44,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const title = name => page.getByRole('heading', { name, level: 1, exact: true });
     const search = page.getByLabel('Search entries', { exact: true });
     const backToFolders = page.getByRole('link', { name: 'Back to folders', exact: true });
-    const newMenu = page.locator('.journal > header summary').getByText('New', { exact: true });
+    const newMenu = page.locator('.journal-heading summary').getByText('New', { exact: true });
     const openTrash = async () => {
       await newMenu.click();
       await page.getByRole('button', { name: 'Trash', exact: true }).click();
@@ -59,11 +59,10 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await page.getByRole('button', { name: 'Trash', exact: true }).isVisible(), false);
     await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
     assert.equal(await page.locator('.journal-panel').count(), 1, 'Folders and loose files share one panel');
-    const moreFolders = page.getByRole('button', { name: 'Show all 5 folders' });
-    assert.equal(await folders.locator('.journal-folder-tile').count(), 4);
-    await moreFolders.click();
-    await folders.getByRole('link', { name: 'Work and personal plans for the next year', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Show fewer folders' }).click();
+    assert.equal(await folders.locator('.journal-folder-tile').count(), 5);
+    const lastFolder = folders.getByRole('link', { name: 'Work and personal plans for the next year', exact: true });
+    await lastFolder.waitFor();
+    assert.equal(await page.getByRole('button', { name: /Show (all|more|fewer).*folders/i }).count(), 0);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       const [a, b] = await Promise.all([archive.locator('..').boundingBox(), daily.locator('..').boundingBox()]);
@@ -71,10 +70,21 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       assert.ok(a.width <= 112 && Math.abs(a.width - b.width) < 1 && Math.abs(a.width - a.height) < 2
         && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12,
         `${width}px: folder tiles should be square and uniform (${JSON.stringify([a, b])})`);
-      if (width === 1280) assert.ok((await page.locator('.journal-browser').boundingBox()).width < 500,
-        'The Journal panel should wrap its contents instead of spanning the workspace');
+      const [panel, menu, heading, last] = await Promise.all([
+        page.locator('.journal-browser').boundingBox(), newMenu.boundingBox(), title('Journal').boundingBox(), lastFolder.boundingBox(),
+      ]);
+      assert.ok(menu.x >= panel.x && menu.x + menu.width <= panel.x + panel.width && menu.y + menu.height < a.y,
+        'New should sit inside the browsing panel above the folder cards');
+      assert.ok(width === 1280 ? menu.y < heading.y + heading.height : menu.y >= heading.y + heading.height,
+        'New should align with the title on desktop and sit below it on narrow screens');
+      assert.ok(last.y > a.y, 'Extra folders should wrap onto another row');
+      if (width === 1280) assert.ok(panel.width < 500, 'The Journal panel should fit the four-column folder grid');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
+    await lastFolder.click();
+    await title('Work and personal plans for the next year').waitFor();
+    await backToFolders.click();
+    await lastFolder.and(page.locator(':focus')).waitFor();
     await archive.click();
     await title('Archive').and(page.locator(':focus')).waitFor();
     const archiveUrl = page.url();
@@ -118,7 +128,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await newFolder.waitFor({ state: 'hidden' });
     await newMenu.and(page.locator(':focus')).waitFor();
     await newMenu.click();
-    await page.getByRole('heading', { name: 'Folders', exact: true }).tap({ position: { x: 4, y: 8 } });
+    await title('Journal').tap();
     await newFolder.waitFor({ state: 'hidden' });
     await newMenu.click();
     await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -139,7 +149,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('button', { name: 'Save folder' }).click();
     await page.getByRole('heading', { name: 'Personal reflections', exact: true }).waitFor();
     await newMenu.click();
-    const createChoices = page.locator('.journal > header .journal-dropdown-content').getByRole('button');
+    const createChoices = page.locator('.journal-heading .journal-dropdown-content').getByRole('button');
     assert.deepEqual(await createChoices.allTextContents(), ['Diary', 'File', 'Reflection', 'Meditation', 'Folder', 'Trash']);
     await createChoices.getByText('Reflection', { exact: true }).click();
     let interrupted = false;
@@ -302,7 +312,6 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(moved.folder_id, summary.folder_id);
     assert.deepEqual(moved.content, unfiled.content);
     await cardOptions.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Show all 6 folders', exact: true }).click();
     await folders.getByRole('link', { name: 'Personal reflections', exact: true }).click();
     await cardOptions.click();
     await page.getByRole('button', { name: 'Edit entry', exact: true }).click();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, addWeeks, addYears, endOfWeek, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
 import api from '../services/api';
@@ -9,6 +9,7 @@ import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { openTodosDueOn, plannerTasksPath as path, usePlannerTasks, type Task } from '../hooks/usePlannerTasks';
 import { financeErrorMessage } from '../utils/finance';
+import { plannerPaths } from '../utils/planner';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
@@ -73,7 +74,7 @@ function TodoDueDate({ value, disabled, onChange }: { value: string; disabled: b
   </div>;
 }
 
-export default function Tasks() {
+export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const [view] = useUrlView(views, 'daily');
   const overdueView = view === 'overdue';
   const period = overdueView ? 'todo' : view;
@@ -82,6 +83,11 @@ export default function Tasks() {
   const year = scope?.year ?? null;
   const today = useLocalCalendarDate();
   const [params, setParams] = useSearchParams();
+  const { hash, key } = useLocation();
+  const newTaskInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (hash === '#add-task') newTaskInput.current?.focus();
+  }, [hash, key]);
   const selectedDate = params.get('date') ?? '';
   const taskId = params.get('task');
   const planDisclosure = useRef<HTMLDetailsElement>(null);
@@ -307,15 +313,15 @@ export default function Tasks() {
     </ul>
   </section>;
   // Keep a due-date edit visible if midnight passes while its form is open.
-  const todayRows = isToday ? dueToday : [];
+  const todayRows = isToday ? inPlanner ? dueToday.filter(task => task.id === taskId) : dueToday : [];
   const todayEditing = !todo && originalTodo && !todayRows.some(task => task.id === originalTodo.id) ? originalTodo : null;
   const selectedDueToday = dueToday.find(task => task.id === taskId);
 
   return <div className="tasks-page">
-    <header><h1>Tasks</h1></header>
+    {!inPlanner && <header><h1>Tasks</h1></header>}
     <nav className="daily-views task-periods" aria-label="Task views">
       <button type="button" disabled={busy} aria-pressed={isToday}
-        onClick={() => selectView('daily')}>Today</button>
+        onClick={() => selectView('daily')}>{inPlanner ? 'Daily' : 'Today'}</button>
       <button type="button" disabled={busy} aria-pressed={view === 'todo'} onClick={() => selectView('todo')}>To-do</button>
       <button type="button" disabled={busy} aria-pressed={overdueView} onClick={() => selectView('overdue')}>
         Overdue{overdue.length > 0 ? ` (${overdue.length})` : ''}
@@ -328,7 +334,8 @@ export default function Tasks() {
           closePlans();
         }
       }}>
-        <summary ref={planToggle}>Plans <span aria-hidden="true">▾</span></summary>
+        <summary ref={planToggle}>{inPlanner && !todo && view !== 'daily'
+          ? plans.find(plan => plan.id === view)?.label : 'Plans'} <span aria-hidden="true">▾</span></summary>
         <div className="task-plan-options">
           {plans.filter(plan => plan.id !== 'daily').map(plan => <button type="button" key={plan.id} disabled={busy}
             aria-pressed={view === plan.id} onClick={() => selectView(plan.id)}>{plan.label}</button>)}
@@ -355,7 +362,7 @@ export default function Tasks() {
     </section>}
     {!overdueView && <form className="task-quick-add" onSubmit={submit}>
       <div className="task-quick-add-row">
-        <input aria-label={resolution ? 'New resolution' : 'New task'} placeholder={resolution ? 'New resolution' : 'New task'}
+        <input ref={newTaskInput} aria-label={resolution ? 'New resolution' : 'New task'} placeholder={resolution ? 'New resolution' : 'New task'}
           type="text" required maxLength={160} value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />
         <button type="submit" className="btn-primary" disabled={busy || !title.trim()}>{create.isPending ? 'Adding…' : resolution ? 'Add resolution' : 'Add task'}</button>
       </div>
@@ -390,9 +397,10 @@ export default function Tasks() {
           {overdue.length ? renderTasks(overdue) : <p>No overdue to-dos.</p>}
         </section> : <>
           {todo && <>
-            {dueToday.length > 0 && <p><Link to={{ search: new URLSearchParams({
-              view: 'daily', ...(selectedDueToday ? { task: selectedDueToday.id } : {}),
-            }).toString() }}>Due today in Today ({dueToday.length})</Link></p>}
+            {dueToday.length > 0 && <p><Link to={{ ...(inPlanner ? { pathname: plannerPaths.today } : {}),
+              search: new URLSearchParams({
+                ...(!inPlanner ? { view: 'daily' } : {}), ...(selectedDueToday ? { task: selectedDueToday.id } : {}),
+              }).toString() }}>Due today in Today ({dueToday.length})</Link></p>}
             <section aria-labelledby="due-soon-tasks"><h2 id="due-soon-tasks">Due in the next 48 hours ({dueSoon.length})</h2>
               {dueSoon.length ? renderTasks(dueSoon) : <p>No other to-dos due in the next 48 hours.</p>}
             </section>

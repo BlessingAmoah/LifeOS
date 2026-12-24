@@ -21,6 +21,7 @@ const Identity = lazy(() => import('./pages/Identity'));
 const GrowthPillar = lazy(() => import('./pages/GrowthPillar'));
 const Habits = lazy(() => import('./pages/Habits'));
 const Tasks = lazy(() => import('./pages/Tasks'));
+const Planner = lazy(() => import('./pages/Planner'));
 const Health = lazy(() => import('./pages/Health'));
 const Documents = lazy(() => import('./pages/Documents'));
 const Journal = lazy(() => import('./pages/Journal'));
@@ -60,6 +61,12 @@ export const appRoutes = createRoutesFromElements(
         <Route path="finance" element={<Financial />} />
         <Route path="habits" element={<Habits />} />
         <Route path="tasks" element={<Tasks />} />
+        <Route path="planner" element={<Planner />}>
+          <Route index element={null} />
+          <Route path="tasks" element={null} />
+          <Route path="habits" element={null} />
+          <Route path="calendar" element={null} />
+        </Route>
         <Route path="health" element={<Health />} />
         <Route path="documents" element={<Documents />} />
         <Route path="journal" element={<Journal />} />

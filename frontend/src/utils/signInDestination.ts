@@ -1,4 +1,4 @@
-const dashboardPath = /^\/dashboard(?:\/(?:identity|profile|christian-life|personal|employment|finance|habits|tasks|health|documents|immigration|evidence-of-grace|quarterly-audit|financial|career))?\/?$/;
+const dashboardPath = /^\/dashboard(?:\/(?:identity|profile|christian-life|personal|employment|finance|habits|tasks|planner(?:\/(?:tasks|habits|calendar))?|health|documents|immigration|evidence-of-grace|quarterly-audit|financial|career))?\/?$/;
 const allowedParams: Readonly<Record<string, RegExp>> = {
   view: /^[a-z][a-z0-9-]{0,40}$/,
   panel: /^(import|history|upload)$/,

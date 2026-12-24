@@ -8,10 +8,13 @@ import './Layout.css';
 import './DashboardCards.css';
 
 const dashboard = { path: '', label: 'Dashboard', icon: '📊' };
+const legacyPlannerFavorites = [
+  { path: 'tasks', label: 'Tasks', icon: '☑️' },
+  { path: 'habits', label: 'Habits', icon: '✅' },
+];
 const sectionGroups = [
   { label: 'Daily', items: [
-    { path: 'tasks', label: 'Tasks', icon: '☑️' },
-    { path: 'habits', label: 'Habits', icon: '✅' },
+    { path: 'planner', label: 'Planner', icon: '📅' },
     { path: 'journal', label: 'Journal', icon: '📝' },
     { path: 'health', label: 'Health', icon: '💪' },
   ] },
@@ -29,7 +32,7 @@ const sectionGroups = [
 ];
 const destinations = sectionGroups.flatMap(group => group.items);
 const navItems = [dashboard, ...destinations];
-const destinationByPath = new Map(destinations.map(item => [item.path, item]));
+const destinationByPath = new Map([...destinations, ...legacyPlannerFavorites].map(item => [item.path, item]));
 type SidebarPreferences = { collapsed: boolean; favorites: string[] };
 
 function loadSidebarPreferences(key: string | null): SidebarPreferences {
@@ -117,7 +120,10 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     }
   }, [menuOpen]);
 
-  const activePath = location.pathname.split('/')[2] ?? '';
+  const [, , section = '', plannerView] = location.pathname.split('/');
+  const legacyView = legacyPlannerFavorites.some(item => item.path === section);
+  const activePath = legacyView ? 'planner' : section;
+  const availableFavorites = destinations.filter(item => !favorites.includes(item.path));
   const closeSections = () => {
     setOpenLocationKey(null);
     menuToggle.current?.focus();
@@ -128,14 +134,16 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   };
   const sectionLink = (item: typeof dashboard, placement: 'desktop' | 'favorite' | 'mobile' = 'desktop') => {
     const mobile = placement === 'mobile';
-    const isActive = item.path === activePath;
+    const legacyFavorite = placement === 'favorite' && legacyPlannerFavorites.some(saved => saved.path === item.path);
+    const isActive = legacyFavorite ? item.path === (legacyView ? section : activePath === 'planner' ? plannerView : null)
+      : item.path === activePath;
     const showLabel = (element: HTMLAnchorElement) => {
       if (!mobile && sidebarCollapsed) showSectionLabel(element, item.label);
     };
     return (
       <Link
         key={item.path || 'dashboard'}
-        to={item.path}
+        to={legacyFavorite ? `planner/${item.path}` : item.path}
         className={`nav-item ${isActive ? 'active' : ''}`}
         aria-current={isActive && placement !== 'favorite' ? 'page' : undefined}
         aria-label={!mobile && sidebarCollapsed ? item.label : undefined}
@@ -217,9 +225,9 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
                 }}>
                   <label htmlFor="sidebar-favorite-choice">Section to pin</label>
                   <select id="sidebar-favorite-choice" value={favoriteChoice} onChange={event => setFavoriteChoice(event.target.value)}
-                    disabled={favorites.length === destinations.length}>
-                    <option value="">{favorites.length === destinations.length ? 'All sections pinned' : 'Choose a section'}</option>
-                    {destinations.filter(item => !favorites.includes(item.path)).map(item =>
+                    disabled={availableFavorites.length === 0}>
+                    <option value="">{availableFavorites.length === 0 ? 'All sections pinned' : 'Choose a section'}</option>
+                    {availableFavorites.map(item =>
                       <option key={item.path} value={item.path}>{item.label}</option>)}
                   </select>
                   <button type="submit" className="btn-secondary" disabled={!favoriteChoice}>Pin favorite</button>

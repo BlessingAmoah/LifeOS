@@ -105,8 +105,8 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
       return;
     }
     const routeMap: { [key: string]: string } = {
-      tasks: '/dashboard/tasks',
-      habits: '/dashboard/habits',
+      tasks: '/dashboard/planner/tasks',
+      habits: '/dashboard/planner/habits',
       documents: '/dashboard/documents',
       financial: '/dashboard/finance',
       career: '/dashboard/employment',

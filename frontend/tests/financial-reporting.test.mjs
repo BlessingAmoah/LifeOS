@@ -310,7 +310,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const todayCard = dashboard.match(/<section[^>]*aria-labelledby="dashboard-today-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
   assert.ok(todayCard.includes(`<time dateTime="${today}">`));
   assert.doesNotMatch(todayCard, /<ul|Second task|Finished task/);
-  assert.match(todayCard, /href="\/dashboard\/tasks\?view=daily&amp;date=[\d-]+&amp;task=0"[\s\S]*First task/);
+  assert.match(todayCard, /href="\/dashboard\/planner\?task=0"[\s\S]*First task/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts">Review receipts<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import">Import statement<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload">Upload paystub<\/a>/);

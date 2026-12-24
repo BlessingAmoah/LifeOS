@@ -119,7 +119,7 @@ try {
     await page.getByRole('status').getByText('Password reset. Sign in with your new password.').waitFor();
     await page.getByLabel('Password', { exact: true }).fill(newPassword);
     await signIn.click();
-    await page.waitForURL(url => url.pathname === '/dashboard/tasks');
+    await page.waitForURL(url => url.pathname === '/dashboard/planner/tasks');
     assert.equal(requests.filter(({ path }) => path === '/auth/register').length, 1);
     assert.equal(requests.filter(({ path }) => path === '/auth/resend-verification').length, 1);
     assert.equal(requests.filter(({ path }) => path === '/auth/password-reset/request').length, 2);
