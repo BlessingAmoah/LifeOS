@@ -91,10 +91,11 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   Scheduled, Unscheduled and Overdue filters. The Today warning links to
   Overdue, and dated plans remain editable under More → Plans. Original
   dates, completion history and local midnight rollover are preserved.
-- [ ] **Habits:** Replace the second tab bar with a frequency filter;
-  include monthly, quarterly and yearly under Other. Put CSV/PDF under `⋯`.
-  Keep one-tap completion, partial logs, skip/undo and streaks. Open details
-  from the title; offer edit, move where applicable and conversion under `⋯`.
+- **Habits (implemented):** Planner uses one frequency filter, with monthly,
+  quarterly, yearly and existing one-time habits under Other. CSV/PDF export
+  the filtered list from `⋯`. Titles open details; cards keep one-tap
+  completion and streaks, with partial logs, skip/undo, edit and eligible
+  date moves in card actions. Conversion remains open below.
 - [ ] **Calendar:** Extend the dated view with Month and Habit history.
   Replace the second Calendar tab and per-habit Calendar buttons with a
   filtered history link. Include tasks, habits, payments, appointments and
@@ -109,6 +110,7 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   Offer “This occurrence” and “This and future occurrences” when editing.
 - [ ] **Conversion and duplicates:** Keep existing one-time habits and logs
   readable. Preview conversion in either direction and require confirmation.
+  Offer conversion from the record's `⋯` actions where applicable.
   Preserve history and dates; don't invent streaks from task completions.
   Suggest an existing match before creation, never merge on title alone.
 - [ ] **Optional links:** Let users explicitly link a Finance, Health or

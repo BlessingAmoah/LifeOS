@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
@@ -21,7 +21,6 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
-import { plannerPaths } from '../utils/planner';
 import './Habits.css';
 import './DailyCheckIn.css';
 
@@ -35,6 +34,7 @@ interface HabitForm {
 }
 
 type HabitStatus = HabitLog['status'];
+type HabitFrequencyFilter = HabitFrequency | 'once' | 'all';
 const frequencyGroups = [
   { id: 'daily', label: 'Daily', period: 'today', defaultDate: 'Every day' },
   { id: 'weekdays', label: 'Weekdays', period: 'today', defaultDate: 'Monday to Friday' },
@@ -76,12 +76,26 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   const habitForm = useRef<HTMLFormElement>(null);
   const addHabitTrigger = useRef<HTMLButtonElement>(null);
   const formTrigger = useRef<HTMLElement | null>(null);
-  const [viewMode, setViewMode] = useUrlView(habitViews, inPlanner ? 'list' : 'today');
+  const [urlView, setViewMode] = useUrlView(habitViews, inPlanner ? 'list' : 'today');
+  const viewMode = inPlanner && urlView !== 'calendar' ? 'list' : urlView;
+  const requestedFrequency = params.get('frequency') ?? urlView;
+  const frequencyFilter: HabitFrequencyFilter = inPlanner
+    ? habitGroups.find(group => group.id === requestedFrequency)?.id ?? 'all'
+    : 'all';
   const [filterIdentity, setFilterIdentity] = useState('');
   const queryClient = useQueryClient();
 
   const activeFilter = viewMode === 'list' ? filterIdentity : '';
   const { data: habits, isLoading, error } = useHabits(activeFilter);
+  const visibleHabits = frequencyFilter === 'all' ? habits : habits?.filter(habit => habitGroup(habit).id === frequencyFilter);
+  const selectFrequency = (filter: string) => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.delete('view');
+    next.delete('record');
+    if (filter === 'all') next.delete('frequency');
+    else next.set('frequency', filter);
+    return next;
+  });
 
   const { register, handleSubmit, reset, setValue, watch, formState: { isDirty } } = useForm<HabitForm>({ defaultValues: emptyHabit });
   const recurring = watch('recurring');
@@ -117,7 +131,8 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   useEffect(() => {
     if (hash === '#add-habit' && showForm) habitForm.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
   }, [hash, key, showForm]);
-  const openForm = (habit: Habit | null, trigger: HTMLButtonElement | null = null, group: HabitFrequency | 'once' = 'daily') => {
+  const openForm = (habit: Habit | null, trigger: HTMLButtonElement | null = null,
+    group: HabitFrequency | 'once' = 'daily', focusField = 'name') => {
     formTrigger.current = trigger;
     saveMutation.reset();
     setEditing(habit);
@@ -127,7 +142,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     setShowForm(true);
     requestAnimationFrame(() => {
       habitForm.current?.scrollIntoView({ block: 'start' });
-      habitForm.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus({ preventScroll: true });
+      habitForm.current?.querySelector<HTMLInputElement>(`input[name="${focusField}"]`)?.focus({ preventScroll: true });
     });
   };
 
@@ -149,7 +164,8 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   const weekStart = startOfWeek(localToday, weekOptions);
   const weekEnd = endOfWeek(localToday, weekOptions);
   const activePeriod = isLongPeriod(viewMode) ? viewMode : null;
-  const addFrequency = activePeriod ?? (viewMode === 'weekly' ? 'weekly' : null);
+  const addFrequency = frequencyFilter !== 'all' && viewMode === 'list'
+    ? frequencyFilter : activePeriod ?? (viewMode === 'weekly' ? 'weekly' : null);
   const upcoming = (frequency: HabitFrequency, end: Date) => (habits ?? []).flatMap(habit => {
     if (habit.recurring === false || habit.frequency !== frequency) return [];
     const occurrence = habitOccurrence(habit, end);
@@ -185,6 +201,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   };
   const calendarSearch = (id: string) => {
     const next = new URLSearchParams(params);
+    if (inPlanner && frequencyFilter !== 'all') next.set('frequency', frequencyFilter);
     if (viewMode !== 'list' && viewMode !== 'calendar') {
       next.delete('year');
       next.delete('previous');
@@ -193,6 +210,9 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     next.set('record', id);
     return next.toString();
   };
+  const listSearch = new URLSearchParams(params);
+  listSearch.delete('view');
+  listSearch.delete('record');
   const renderCheckInCard = (habit: Habit, status: string, state?: NonNullable<ReturnType<typeof periodStatus>>) => (
     <li key={habit.id} className={`daily-row${state?.done ? ' is-done' : state?.skipped ? ' is-skipped' : ''}`}>
       <div>
@@ -217,50 +237,55 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         {inPlanner ? <h2>Habits</h2> : <h1>Habits</h1>}
         {(viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
       </div>
-      <nav className="daily-views" aria-label="Habit views">
-        {habitViews.filter(view => !inPlanner || view.id !== 'today').map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
+      {!inPlanner && <nav className="daily-views" aria-label="Habit views">
+        {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
-      </nav>
-          <div className="daily-actions" hidden={viewMode === 'today' && showForm}>
-            {viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
-              triggerRef={addHabitTrigger}>
-              {close => <div className="habit-schedule-options">
-                {habitGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
-                  onClick={() => { close(); openForm(null, addHabitTrigger.current, group.id); }}>
-                  {group.id === 'weekdays' ? 'Every weekday (Mon–Fri)' : group.label}
-                </button>)}
-              </div>}
-            </DetailPanel> : <button type="button" ref={addHabitTrigger}
-              onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, addFrequency ?? 'daily')}
-              className="btn-primary">
-              {showForm ? 'Cancel' : addFrequency ? `Add ${addFrequency} habit` : 'New Habit'}
-            </button>}
-            {viewMode === 'list' && <DetailPanel title="Filter habits" trigger={filterIdentity ? 'Filter · Active' : 'Filter'}
-              triggerClassName="btn-secondary habit-filter-toggle">
-              {close => <form className="habit-filter-form" onSubmit={event => {
-                event.preventDefault();
-                const value = new FormData(event.currentTarget).get('identity');
-                if (typeof value === 'string') setFilterIdentity(value.trim());
+      </nav>}
+      <div className="daily-actions" hidden={viewMode === 'today' && showForm}>
+        {inPlanner && (viewMode === 'calendar'
+          ? <Link className="btn-secondary habit-list-link" to={{ search: listSearch.toString() }}>Back to habits</Link>
+          : <label className="habit-frequency-filter">Frequency <select value={frequencyFilter}
+            onChange={event => selectFrequency(event.currentTarget.value)}>
+            <option value="all">All habits</option>
+            {frequencyGroups.slice(0, 3).map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
+            <optgroup label="Other">
+              {[...frequencyGroups.slice(3), oneTimeGroup].map(group =>
+                <option key={group.id} value={group.id}>{group.label}</option>)}
+            </optgroup>
+          </select></label>)}
+        {viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
+          triggerRef={addHabitTrigger}>
+          {close => <div className="habit-schedule-options">
+            {habitGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
+              onClick={() => { close(); openForm(null, addHabitTrigger.current, group.id); }}>
+              {group.id === 'weekdays' ? 'Every weekday (Mon–Fri)' : group.label}
+            </button>)}
+          </div>}
+        </DetailPanel> : <button type="button" ref={addHabitTrigger}
+          onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, addFrequency ?? 'daily')}
+          className="btn-primary">
+          {showForm ? 'Cancel' : addFrequency ? `Add ${addFrequency === 'once' ? 'one-time' : addFrequency} habit` : 'New Habit'}
+        </button>}
+        {viewMode === 'list' && <DetailPanel title="Filter habits" trigger={filterIdentity ? 'Filter · Active' : 'Filter'}
+          triggerClassName="btn-secondary habit-filter-toggle">
+          {close => <form className="habit-filter-form" onSubmit={event => {
+            event.preventDefault();
+            const value = new FormData(event.currentTarget).get('identity');
+            if (typeof value === 'string') setFilterIdentity(value.trim());
+            close();
+          }}>
+            <label>Filter by Identity Link <input type="text" name="identity" defaultValue={filterIdentity} /></label>
+            <div className="daily-actions">
+              <button type="submit" className="btn-primary">Apply filter</button>
+              {filterIdentity && <button type="button" className="btn-secondary" onClick={() => {
+                setFilterIdentity('');
                 close();
-              }}>
-                <label>Filter by Identity Link <input type="text" name="identity" defaultValue={filterIdentity} /></label>
-                <div className="daily-actions">
-                  <button type="submit" className="btn-primary">Apply filter</button>
-                  {filterIdentity && <button type="button" className="btn-secondary" onClick={() => {
-                    setFilterIdentity('');
-                    close();
-                  }}>Clear filter</button>}
-                </div>
-              </form>}
-            </DetailPanel>}
-            {viewMode === 'list' && habits && habits.length > 0 && (
-              <ExportButtons key={activeFilter} onCsv={() => exportHabitsToCSV(habits)}
-                onPdf={() => exportToPDF('Habits', habits, [
-                  { key: 'name', label: 'Name' },
-                  { key: 'category', label: 'Category' },
-                  { key: 'frequency', label: 'Frequency' },
-                ], 'habits-export')} />
-            )}
+              }}>Clear filter</button>}
+            </div>
+          </form>}
+        </DetailPanel>}
+        {viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
+          <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} inPlanner={inPlanner} />}
       </div>
 
       {showForm && (
@@ -393,8 +418,6 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         <section className="daily-panel" aria-labelledby="habits-weekly-title">
           <h2 id="habits-weekly-title">Upcoming weekly habits</h2>
           <p>{format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d, yyyy')}. Check-ins move to Today once they’re due.</p>
-          {inPlanner && scheduled.some(item => item.group.id === 'weekly' && !item.done && !item.skipped) &&
-            <p><Link to={`${plannerPaths.today}#planner-habits`}>Open today’s due habits</Link></p>}
           {futureCheckIns.length ? <ul className="dashboard-card-list dashboard-compact-grid" role="list">
             {futureCheckIns.map(({ habit, dueOn }) => renderCheckInCard(habit, `Due ${format(parseISO(dueOn), 'EEEE, MMM d')}`))}
           </ul> : <p>No weekly habits are scheduled for the rest of this week.</p>}
@@ -418,10 +441,10 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         </section>
       ) : viewMode === 'list' && (
         <div className="habits-list dashboard-compact-grid">
-          {resultId && habits && !habits.some(habit => habit.id === resultId) &&
+          {resultId && visibleHabits && !visibleHabits.some(habit => habit.id === resultId) &&
             <p className="habit-list-message" role="status">The habit isn’t available in this list.</p>}
-          {habits && habits.length > 0 ? (
-            habits.map(habit => {
+          {visibleHabits && visibleHabits.length > 0 ? (
+            visibleHabits.map(habit => {
               const status = periodStatus(habit);
               return (
                 <HabitCard
@@ -430,10 +453,14 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
                   year={year}
                   today={today}
                   selected={resultId === habit.id}
+                  inPlanner={inPlanner}
+                  checkIn={status}
                   currentStatus={status && statusText(status)}
                   calendarSearch={calendarSearch(habit.id)}
-                  onLog={(status: string) => logMutation.mutate({ habitId: habit.id, status, completedOn: today })}
-                  onEdit={() => openForm(habit)}
+                  onLog={(status, date = today) => logMutation.mutate({ habitId: habit.id, status, completedOn: date })}
+                  onEdit={trigger => openForm(habit, trigger)}
+                  onMove={inPlanner && habit.recurring === false && !habit.calendarDataWithStatus?.length
+                    ? trigger => openForm(habit, trigger, 'once', 'scheduled_on') : undefined}
                   onDelete={() => deleteMutation.mutate(habit)}
                   isDeleting={deleteMutation.isPending}
                   isLogging={logMutation.isPending}
@@ -443,12 +470,12 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
           ) : (
             <EmptyState
               icon="✅"
-              title="No habits yet"
-              message={filterIdentity 
+              title={frequencyFilter === 'all' ? 'No habits yet' : 'No habits at this frequency'}
+              message={frequencyFilter !== 'all' ? 'Choose another frequency or show all habits.' : filterIdentity
                 ? "No habits match your filter. Try adjusting your search criteria."
                 : "Start building good habits by creating your first one."}
-              actionLabel={filterIdentity ? undefined : "Create Habit"}
-              onAction={filterIdentity ? undefined : () => setShowForm(true)}
+              actionLabel={frequencyFilter !== 'all' ? 'Show all habits' : filterIdentity ? undefined : "Create Habit"}
+              onAction={frequencyFilter !== 'all' ? () => selectFrequency('all') : filterIdentity ? undefined : () => setShowForm(true)}
             />
           )}
         </div>
@@ -705,7 +732,7 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
 };
 
 // Habit Card Component with Status Selection
-const focusHabit = (element: HTMLHeadingElement | null) => element?.focus();
+const focusHabit = (element: HTMLElement | null) => element?.focus();
 const habitStatusDisplay = (status: HabitStatus | null) => {
   switch (status) {
     case 'completed':
@@ -721,13 +748,31 @@ const habitStatusDisplay = (status: HabitStatus | null) => {
   }
 };
 
-function HabitActions({ name, onEdit, onDelete, isDeleting }: {
+function HabitExport({ habits, inPlanner }: { habits: Habit[]; inPlanner: boolean }) {
+  const buttons = <ExportButtons onCsv={() => exportHabitsToCSV(habits)}
+    onPdf={() => exportToPDF('Habits', habits, [
+      { key: 'name', label: 'Name' },
+      { key: 'category', label: 'Category' },
+      { key: 'frequency', label: 'Frequency' },
+    ], 'habits-export')} />;
+  return inPlanner ? <DetailPanel title="Export habits" trigger={<span aria-hidden="true">⋯</span>}
+    triggerLabel="Export habits" triggerClassName="btn-secondary habit-actions-toggle">
+    {() => <div className="daily-actions">{buttons}</div>}
+  </DetailPanel> : buttons;
+}
+
+function HabitActions({ name, onEdit, onMove, onDelete, isDeleting, checkInActions }: {
   name: string; onEdit: (trigger: HTMLButtonElement | null) => void; onDelete: () => void; isDeleting: boolean;
+  onMove?: (trigger: HTMLButtonElement | null) => void;
+  checkInActions?: (close: () => void) => ReactNode;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return <CardActions name={name} triggerClassName="habit-actions-toggle" triggerRef={trigger}>
     {close => <div className="daily-actions">
+      {checkInActions?.(close)}
       <button type="button" onClick={() => { close(); onEdit(trigger.current); }} className="btn-secondary">Edit</button>
+      {onMove && <button type="button" onClick={() => { close(); onMove(trigger.current); }}
+        className="btn-secondary">Move scheduled date</button>}
       <ConfirmButton className="btn-secondary" confirmationTitle={`Delete "${name}"?`}
         consequence="This habit and its check-in history will be removed." confirmLabel="Delete habit"
         onConfirm={() => { close(); onDelete(); }} disabled={isDeleting}>Delete</ConfirmButton>
@@ -739,24 +784,30 @@ const HabitCard = ({
   habit,
   onLog,
   onEdit,
+  onMove,
   onDelete,
   isDeleting,
   isLogging,
   selected,
   year,
   today,
+  inPlanner,
+  checkIn,
   currentStatus,
   calendarSearch,
 }: {
   habit: Habit;
-  onLog: (status: string) => void;
-  onEdit: () => void;
+  onLog: (status: string, date?: string) => void;
+  onEdit: (trigger: HTMLButtonElement | null) => void;
+  onMove?: (trigger: HTMLButtonElement | null) => void;
   onDelete: () => void;
   isDeleting: boolean;
   isLogging: boolean;
   selected: boolean;
   year: number | null;
   today: string;
+  inPlanner: boolean;
+  checkIn: ReturnType<typeof habitCheckIn>;
   currentStatus: string | null;
   calendarSearch: string;
 }) => {
@@ -770,45 +821,80 @@ const HabitCard = ({
   const week = Array.from({ length: 7 }, (_, index) => addDays(parseISO(end), index - 6));
   const streak = habit.recurring === false || futureYear ? null : habitStreak(habit, logs, end);
 
+  const details = <>
+    <span className="habit-frequency">{habitGroup(habit).label}</span>
+    {habit.category && (
+      <div className="habit-category">
+        <span className="category-badge">{habit.category}</span>
+      </div>
+    )}
+    {habit.identity_link && (
+      <p className="habit-identity">{habit.identity_link}</p>
+    )}
+    {habit.scheduled_on && <p className="habit-identity">
+      {habit.recurring === false ? 'Scheduled: ' : 'Repeats from: '}
+      {format(parseISO(habit.scheduled_on), 'MMM d, yyyy')}
+    </p>}
+    {futureYear ? <p>No check-ins yet for {year}.</p> : <>
+      <div className="habit-history-heading">
+        <span>7 days through {shortDate(end)}</span>
+        {streak !== null && <strong>Streak: {streak} {streak === 1 ? 'check-in' : 'check-ins'}</strong>}
+      </div>
+      <ul className="habit-history-strip" role="list" aria-label={`Seven-day check-ins for ${habit.name}`}>
+        {week.map(day => {
+          const date = format(day, 'yyyy-MM-dd');
+          const status = byDate.get(date) ?? null;
+          const outside = yearStart !== null && date < yearStart;
+          const { bg, color, code, meaning } = habitStatusDisplay(status);
+          const unscheduled = !status && habitOccurrence(habit, day)?.dueOn !== date;
+          const label = outside ? 'outside selected year' : unscheduled ? 'not scheduled' : meaning;
+          return <li key={date} aria-label={`${format(day, 'MMMM d, yyyy')}: ${label}`}>
+            <time dateTime={date} aria-hidden="true">{format(day, 'd')}</time>
+            <span aria-hidden="true" style={{ backgroundColor: bg, color }}>{outside || unscheduled ? '·' : code}</span>
+          </li>;
+        })}
+      </ul>
+    </>}
+  </>;
+
+  if (inPlanner) return <article className="habit-card dashboard-compact-card planner-habit-card">
+    <div className="habit-header" tabIndex={selected ? -1 : undefined} ref={selected ? focusHabit : undefined}>
+      {checkIn && <label className="planner-check">
+        <input type="checkbox" checked={checkIn.done} disabled={isLogging}
+          aria-label={`${checkIn.done ? 'Reopen' : 'Complete'} ${habit.name}`}
+          onChange={event => event.target.checked ? onLog('completed') : onLog('not_completed', checkIn.log?.date)} />
+      </label>}
+      <DetailPanel title={habit.name} trigger={habit.name} triggerClassName="planner-detail">
+        {close => <>
+          {details}
+          <Link className="habit-list-link" to={{ search: calendarSearch }} onClick={close}>Open habit history</Link>
+        </>}
+      </DetailPanel>
+      <HabitActions name={habit.name} onEdit={onEdit} onMove={onMove} onDelete={onDelete} isDeleting={isDeleting}
+        checkInActions={checkIn && !checkIn.done ? close => <>
+          <button type="button" className="btn-secondary" disabled={isLogging} onClick={() => { close(); onLog('partial'); }}>
+            Log partial
+          </button>
+          <button type="button" className="btn-secondary" disabled={isLogging} onClick={() => {
+            close();
+            if (checkIn.skipped) onLog('not_completed', checkIn.log?.date);
+            else onLog('not_today');
+          }}>{checkIn.skipped ? 'Undo skip' : 'Skip check-in'}</button>
+        </> : undefined} />
+    </div>
+    <div className="habit-current-status">
+      <span>{habitGroup(habit).label} · {currentStatus ?? 'No check-in due today.'}</span>
+      {streak !== null && <span>Streak: {streak}</span>}
+    </div>
+  </article>;
+
   return (
     <div className="habit-card dashboard-compact-card">
       <div className="habit-header">
         <h3 tabIndex={selected ? -1 : undefined} ref={selected ? focusHabit : undefined}>{habit.name}</h3>
         <HabitActions name={habit.name} onEdit={onEdit} onDelete={onDelete} isDeleting={isDeleting} />
       </div>
-      <span className="habit-frequency">{habitGroup(habit).label}</span>
-      {habit.category && (
-        <div className="habit-category">
-          <span className="category-badge">{habit.category}</span>
-        </div>
-      )}
-      {habit.identity_link && (
-        <p className="habit-identity">{habit.identity_link}</p>
-      )}
-      {habit.scheduled_on && <p className="habit-identity">
-        {habit.recurring === false ? 'Scheduled: ' : 'Repeats from: '}
-        {format(parseISO(habit.scheduled_on), 'MMM d, yyyy')}
-      </p>}
-      {futureYear ? <p>No check-ins yet for {year}.</p> : <>
-        <div className="habit-history-heading">
-          <span>7 days through {shortDate(end)}</span>
-          {streak !== null && <strong>Streak: {streak} {streak === 1 ? 'check-in' : 'check-ins'}</strong>}
-        </div>
-        <ul className="habit-history-strip" role="list" aria-label={`Seven-day check-ins for ${habit.name}`}>
-          {week.map(day => {
-            const date = format(day, 'yyyy-MM-dd');
-            const status = byDate.get(date) ?? null;
-            const outside = yearStart !== null && date < yearStart;
-            const { bg, color, code, meaning } = habitStatusDisplay(status);
-            const unscheduled = !status && habitOccurrence(habit, day)?.dueOn !== date;
-            const label = outside ? 'outside selected year' : unscheduled ? 'not scheduled' : meaning;
-            return <li key={date} aria-label={`${format(day, 'MMMM d, yyyy')}: ${label}`}>
-              <time dateTime={date} aria-hidden="true">{format(day, 'd')}</time>
-              <span aria-hidden="true" style={{ backgroundColor: bg, color }}>{outside || unscheduled ? '·' : code}</span>
-            </li>;
-          })}
-        </ul>
-      </>}
+      {details}
       <div className="habit-log-section">
         <div className="habit-current-status">
           <span>{currentStatus ?? 'No check-in due today.'}</span>

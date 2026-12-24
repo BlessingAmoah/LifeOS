@@ -61,6 +61,11 @@
 .habits .habit-card .habit-log-button { width: 100%; }
 .habit-filter-form label { display: grid; gap: .35rem; margin-bottom: .75rem; }
 .habit-filter-form input { width: 100%; min-height: 44px; }
+.habit-frequency-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.habit-frequency-filter select { min-height: 44px; padding: .35rem; }
+.habit-list-link { display: inline-flex; align-items: center; min-height: 44px; }
+.planner-habit-card .habit-header > .planner-detail { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.planner-habit-card .habit-current-status { margin-block: .35rem 0; }
 
 .habit-history-heading {
   display: flex;
