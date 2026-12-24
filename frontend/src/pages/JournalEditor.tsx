@@ -5,6 +5,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { isAxiosError } from 'axios';
 import { journalApi, journalError, journalKinds, journalTitle, type JournalDraft, type JournalEntry, type JournalFolder, type JournalSummary } from '../api/journal';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import NavigationArrow from '../components/NavigationArrow';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import ErrorMessage from '../components/ErrorMessage';
 import JournalDropdown from './JournalDropdown';
@@ -122,8 +123,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
 
   return <>
     <div className="journal-row">
-      <button type="button" className="btn-secondary" disabled={saving || changingTrash}
-        onClick={() => confirmDiscard(warning, onClose)}>{backLabel}</button>
+      <button type="button" className="navigation-arrow" aria-label={backLabel} title={backLabel}
+        disabled={saving || changingTrash} onClick={() => confirmDiscard(warning, onClose)}><NavigationArrow /></button>
       <p role="status">{readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
         : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry'}</p>
       {!readOnly && <JournalDropdown icon label="Entry options">{close => <>

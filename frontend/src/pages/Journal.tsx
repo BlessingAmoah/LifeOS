@@ -5,6 +5,7 @@ import { journalApi, journalError, journalKinds, journalTitle, type JournalEntry
 import { useAuthStore } from '../context/AuthContext';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import ErrorMessage from '../components/ErrorMessage';
+import NavigationArrow from '../components/NavigationArrow';
 import JournalEditor from './JournalEditor';
 import JournalDropdown from './JournalDropdown';
 import JournalMoveDialog from './JournalMoveDialog';
@@ -179,9 +180,11 @@ function JournalWorkspace({ userId }: { userId: string }) {
 
   return <div className="journal">
     <header className="journal-heading" hidden={editing}>
-      {view !== null && <Link className="btn-secondary journal-back" to={journalHome}
-        aria-disabled={busy || undefined} onClick={followCollection}>Back to folders</Link>}
-      <h1 id="journal-page-title" ref={pageHeading} tabIndex={-1}>{view === null ? 'Journal' : listName}</h1>
+      <div className="journal-heading-title">
+        {view !== null && <Link className="navigation-arrow" to={journalHome} aria-label="Back to folders"
+          title="Back to folders" aria-disabled={busy || undefined} onClick={followCollection}><NavigationArrow /></Link>}
+        <h1 id="journal-page-title" ref={pageHeading} tabIndex={-1}>{view === null ? 'Journal' : listName}</h1>
+      </div>
       <div className="journal-heading-actions">
         {folder && folderActions(folder)}
         <JournalDropdown label="New" primary>{close => <>
@@ -304,7 +307,8 @@ function JournalWorkspace({ userId }: { userId: string }) {
               setSelection({ id, initial: latest }); setEditorVersion(version => version + 1);
             }} />
           : <>
-            <button type="button" className="btn-secondary" onClick={closeEditor}>Back to entries</button>
+            <button type="button" className="navigation-arrow" aria-label="Back to entries" title="Back to entries"
+              onClick={closeEditor}><NavigationArrow /></button>
             {selected.isError ? <ErrorMessage message="Could not load this entry." onRetry={() => { void selected.refetch(); }} retrying={selected.isFetching} />
               : <p role="status">Loading entry…</p>}
           </>}

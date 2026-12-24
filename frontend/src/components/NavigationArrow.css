@@ -1,0 +1,24 @@
+.navigation-arrow {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 1px solid var(--secondary);
+  border-radius: .5rem;
+  background: var(--surface);
+  color: var(--link);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.navigation-arrow[aria-disabled="true"],
+.navigation-arrow:disabled {
+  color: var(--text-light);
+  border-color: var(--border);
+  cursor: default;
+}
+
+.navigation-arrow:not(:disabled, [aria-disabled="true"]):hover { background: var(--info-bg); }
+.navigation-arrow:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }

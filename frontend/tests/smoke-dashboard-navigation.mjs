@@ -151,7 +151,78 @@ try {
       await page.waitForURL(url => url.pathname === '/login');
       await page.close();
     }
-    console.log('Dashboard navigation verified at 320, 390, 768 and 1280 CSS px, with keyboard favorites and per-user sidebar preferences.');
+    for (const [width, useFallback] of [[320, false], [1280, true]]) {
+      const page = await browser.newPage({ viewport: { width, height: 840 } });
+      page.setDefaultTimeout(5000);
+      await page.addInitScript(useFallback => {
+        if (useFallback) Object.defineProperty(window, 'navigation', { value: undefined });
+        localStorage.setItem('lifeos-auth', JSON.stringify({
+          state: { isAuthenticated: true, token: 'fixture', user: { id: 'history-fixture', is_verified: true },
+            lastActivityAt: Date.now() },
+          version: 0,
+        }));
+      }, useFallback);
+      await page.route('**/api/**', route => route.fulfill({
+        json: new URL(route.request().url()).pathname.endsWith('/journal/entries/search')
+          ? { entries: [], hasMore: false } : [],
+      }));
+      await page.goto(`${origin}/dashboard/tasks`);
+      const history = page.getByRole('group', { name: 'Dashboard history' });
+      const back = history.getByRole('button', { name: 'Go back', exact: true });
+      const forward = history.getByRole('button', { name: 'Go forward', exact: true });
+      for (const button of [back, forward]) {
+        const size = await button.boundingBox();
+        assert.ok(size.width >= 44 && size.height >= 44);
+        assert.equal(await button.innerText(), '');
+        assert.equal(await button.getAttribute('aria-disabled'), 'true');
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.getByRole('button', { name: 'To-do', exact: true }).click();
+      await page.waitForURL('**/dashboard/tasks?view=todo');
+      await back.press('Enter');
+      await page.waitForURL('**/dashboard/tasks');
+      await forward.click();
+      await page.waitForURL('**/dashboard/tasks?view=todo');
+      await page.goBack();
+      await page.waitForURL('**/dashboard/tasks');
+      await page.getByRole('button', { name: 'Overdue', exact: true }).click();
+      await page.waitForURL('**/dashboard/tasks?view=overdue');
+      assert.equal(await forward.getAttribute('aria-disabled'), 'true');
+
+      const openSection = async name => {
+        if (width <= 768) await page.getByRole('button', { name: 'Sections', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name, exact: true }).click();
+      };
+      await openSection('Journal');
+      const newJournal = page.locator('.journal > header summary').getByText('New', { exact: true });
+      await newJournal.click();
+      await page.getByRole('button', { name: 'Trash', exact: true }).click();
+      await page.waitForURL('**/dashboard/journal?view=trash');
+      const folders = page.getByRole('link', { name: 'Back to folders', exact: true });
+      assert.equal(await folders.innerText(), '');
+      await folders.click();
+      await page.waitForURL('**/dashboard/journal');
+      await openSection('Tasks');
+      await back.click();
+      await page.waitForURL('**/dashboard/journal');
+      await newJournal.click();
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      const title = page.getByRole('textbox', { name: 'Title', exact: true });
+      await title.fill('Unsaved navigation test');
+      const confirmation = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+      await back.click();
+      await confirmation.getByRole('button', { name: 'Keep editing' }).click();
+      assert.equal(await title.inputValue(), 'Unsaved navigation test');
+      await forward.click();
+      await confirmation.getByRole('button', { name: 'Continue' }).click();
+      await page.waitForURL('**/dashboard/tasks');
+      await back.click();
+      await page.waitForURL('**/dashboard/journal');
+      await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
+      assert.equal(await title.count(), 0);
+      await page.close();
+    }
+    console.log('Dashboard navigation verified at 320, 390, 768 and 1280 CSS px, including sidebar favorites, history arrows and draft protection.');
   } finally {
     await browser.close();
   }

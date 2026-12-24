@@ -6,7 +6,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   margin-bottom: .65rem;
 }
-.journal-back { grid-column: 1 / -1; justify-self: start; }
+.journal-heading-title { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.journal-heading-title h1 { min-width: 0; }
 .journal-heading-actions { display: flex; align-items: center; gap: .35rem; }
 .journal h2 { font-size: 1.2rem; margin: 0; }
 .journal h1 { margin: 0; }

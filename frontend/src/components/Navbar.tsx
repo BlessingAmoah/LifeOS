@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
+import DashboardHistory from './DashboardHistory';
 import GlobalSearch from './GlobalSearch';
 // Notifications removed per design doc - only immigration deadlines are kept (handled in Immigration module)
 import './Navbar.css';
@@ -59,9 +60,12 @@ const Navbar = ({ sectionsToggle }: { sectionsToggle: ReactNode }) => {
   return (
     <nav className="navbar navbar-dashboard" aria-label="Dashboard header">
       <div className="navbar-container">
-        <Link to="/dashboard" className="navbar-brand">
-          <strong>LifeOS</strong>
-        </Link>
+        <div className="navbar-start">
+          <Link to="/dashboard" className="navbar-brand">
+            <strong>LifeOS</strong>
+          </Link>
+          <DashboardHistory />
+        </div>
         <div className="navbar-links">
           <button ref={searchToggle} type="button" onClick={() => setShowSearch(true)}
             className="navbar-search-btn" aria-label="Global Search">

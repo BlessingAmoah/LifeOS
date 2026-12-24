@@ -23,6 +23,13 @@
   position: relative;
 }
 
+.navbar-start, .navbar-history {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: .375rem;
+}
+
 .navbar-dashboard .navbar-links,
 .navbar-dashboard .navbar-welcome {
   min-width: 0;
@@ -267,10 +274,19 @@
     gap: 0.25rem;
   }
 
+  .navbar-start, .navbar-history { gap: .125rem; }
+
   .navbar-dashboard .navbar-search-btn {
     width: 2.75rem;
     min-height: 2.75rem;
     padding: 0;
+  }
+
+  @media (max-width: 360px) {
+    .navbar-dashboard .navbar-container { padding-inline: .375rem; }
+    .navbar-dashboard .navbar-brand { font-size: 1.125rem; }
+    .navbar-dashboard .mobile-section-toggle { padding-inline: .25rem; font-size: .875rem; }
+    .navbar-dashboard .mobile-section-toggle > span { display: none; }
   }
 
   .navbar-dashboard :is(.navbar-welcome, .navbar-avatar-link, .navbar-link-logout) {

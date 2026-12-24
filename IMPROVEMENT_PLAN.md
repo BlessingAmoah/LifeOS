@@ -83,6 +83,9 @@ module and a bottom bar for frequent destinations on phones.
   expense and New journal entry; hiding the Finance card still hides Log an
   expense. Verified keyboard controls, reloads, account switching and direct
   entry to a blank Journal editor.
+- [x] **Dashboard history arrows:** Use labeled Back and Forward icons in the
+  sticky header on desktop and phones. Follow visited dashboard views and
+  keep unsaved-change prompts. Journal's local Back actions also use an arrow.
 - [ ] **Module tabs:** Show frequent views first and group secondary views
   under More. Keep the selected view's name visible when it is in More.
   Preserve deep links, Back/Forward navigation and unsaved-change prompts.
