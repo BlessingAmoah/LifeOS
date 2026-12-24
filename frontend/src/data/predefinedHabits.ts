@@ -1,45 +1,39 @@
 export const PREDEFINED_HABITS = [
   'Sleep 6.5 - 7 hours',
-  'Daily Devotion',
-  'Morning Devotion',
-  'Spiritual Life',
+  'Devotion',
+  'Prayer',
   'Eat healthy',
   'Social Media < 90 minutes',
   'Drink 2L Water',
-  'Work',
   'Exercise 30 minutes',
   'Read 1 hour',
   'Journal & Reflect',
-  "Plan tomorrow's tasks",
   'Review 1 technical concept',
   'Listen to a sermon or podcast',
-  'Document Something you learned',
   'Read 1 engineering article',
-  'Financial Review',
-  'Clean Room',
-  'Track Expenses',
-  'Review Budget',
-  'Update Savings/Investments',
-  'Check Tax Document',
-  'Laundry',
-  'Review Calendar + Tasks',
-  'Reach Out to a Friend',
-  'Communicate With Connie',
-  'Review Your Goals',
-  'Weekly Review',
-  'Monthly Review',
-  'Tithe',
-  'Offering',
+  'Check in with a friend',
   '3 Hours of Deep Work',
   'Flossing',
-  'Quarterly Review',
-  'Quarterly Plan',
-  'Prayer Life',
-  'Health Check-up',
 ];
 
+export const PLANNER_TASK_PRESETS = [
+  'Document a lesson', 'Check tax documents', 'Book a health check-up', 'Prepare a quarterly plan',
+];
+
+export const PLANNER_REPEAT_PRESETS = [
+  { title: 'Plan tomorrow', repeat: 'daily' },
+  { title: 'Review calendar', repeat: 'weekly' },
+  { title: 'Clean room', repeat: 'weekly' },
+  { title: 'Laundry', repeat: 'weekly' },
+  { title: 'Review finances or budget', repeat: 'monthly' },
+  { title: 'Update investments', repeat: 'monthly' },
+  { title: 'Review goals', repeat: 'monthly' },
+  { title: 'Weekly review', repeat: 'weekly' },
+  { title: 'Monthly review', repeat: 'monthly' },
+] as const;
+
 export const HABIT_CATEGORIES = [
-  'Spiritual life',
+  'Spiritual Life',
   'Spiritual growth log',
   'Financial',
   'Articles',
@@ -48,7 +42,6 @@ export const HABIT_CATEGORIES = [
   'Christian Life',
   'Career',
   'Hobby',
-  'Career',
   'Immigration',
   'Journaling',
   'Deep technical practice (DSA, system design, team\'s tech stack)',
@@ -61,13 +54,8 @@ export const HABIT_CATEGORIES = [
   'Short-term',
   'Long-term',
   'Reviews',
-  'Quarterly',
-  'Weekly',
   'Routine',
   'Identity reminder',
-  'Daily',
-  'Monthly',
-  'Yearly'
 ];
 
 export const HABIT_STATUS_OPTIONS = [

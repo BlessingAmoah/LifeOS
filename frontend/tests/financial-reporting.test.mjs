@@ -531,7 +531,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const overviewNav = financeNav(empty);
   assert.match(overviewNav, /aria-pressed="true"[^>]*>Overview<\/button>/);
   assert.equal((overviewNav.match(/aria-pressed="true"/g) ?? []).length, 1);
-  for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt Drafts', 'Income &amp; Spending', 'Budgets', 'Investments']) {
+  for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt Drafts', 'Income &amp; Spending', 'Budget', 'Goals', 'Investments']) {
     assert.ok(overviewNav.includes(`>${destination}</button>`), `${destination} should be visible from Overview`);
   }
   assert.doesNotMatch(empty, /receipts? to review/);

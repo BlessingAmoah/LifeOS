@@ -69,6 +69,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), habit_id uuid NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
       completed_on date NOT NULL, created_at timestamp DEFAULT now(), UNIQUE (habit_id, completed_on)
     );
+    CREATE TABLE health_logs (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      logged_on date NOT NULL
+    );
     CREATE FUNCTION update_updated_at_column() RETURNS trigger LANGUAGE plpgsql
       AS $$ BEGIN NEW.updated_at = CURRENT_TIMESTAMP; RETURN NEW; END; $$;
   `);
@@ -82,6 +86,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('082_add_recurring_planner_tasks.sql');
   await migrate('076_add_habit_schedule.sql');
   await migrate('083_archive_converted_planner_activities.sql');
+  await migrate('081_add_journal.sql');
+  await migrate('084_add_habit_check_in_links.sql');
   await migrate('078_add_core_identity_records.sql');
   await migrate('024_add_immigration_module.sql');
   await migrate('032_add_financial_accounts.sql');
@@ -338,6 +344,41 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(await events('2028-05-31'), []);
     assert.equal((await events(third))[0].repeat_ended, true);
     assert.equal((await events(third))[0].title, futureEdit.title);
+  });
+  await t.test('a Planner check-in can link one owned source without changing or deleting either record', async () => {
+    const api = '/planner-activities';
+    const day = '2027-01-03';
+    const { rows: [{ id: habit }] } = await pg.query(
+      "INSERT INTO habits (user_id, name, frequency) VALUES ($1, 'Evidence habit', 'daily') RETURNING id", [user]);
+    const path = `${api}/check-ins/${habit}/${day}/link`;
+    const { rows: [health, peerHealth] } = await pg.query(
+      'INSERT INTO health_logs (user_id, logged_on) VALUES ($1,$3), ($2,$3) RETURNING id', [user, other, day]);
+    const { rows: [journal] } = await pg.query(`INSERT INTO journal_workspace_entries
+      (id,user_id,kind,title,subtitle,content,body_text) VALUES (gen_random_uuid(),$1,'note','Evidence note','','{}','') RETURNING id`, [user]);
+    assert.equal((await call(path, 'PUT', { kind: 'health', id: health.id })).status, 404, 'Linking does not create a check-in');
+    const logged = await call(`/habits/${habit}/logs`, 'POST', { completed_on: day, status: 'completed' });
+    assert.equal(logged.status, 201);
+    const { id: logId } = await logged.json();
+    assert.deepEqual((await (await call(`${api}/check-in-sources?kind=health`)).json()).rows,
+      [{ id: health.id, title: 'Health log', day }]);
+    assert.equal((await call(path, 'PUT', { kind: 'health', id: peerHealth.id })).status, 404);
+    assert.equal((await call(path, 'PUT', { kind: 'health', id: peerHealth.id }, other)).status, 404);
+    assert.equal((await call(path, 'PUT', { kind: 'health', id: health.id })).status, 204);
+    assert.equal((await call(path, 'PUT', { kind: 'finance', id: legacy })).status, 204, 'Replacement does not add a second link');
+    assert.equal((await (await call(path)).json()).source.id, legacy);
+    assert.equal((await call(path, 'GET', null, other)).status, 404);
+    assert.equal((await call(path, 'DELETE', null, other)).status, 404);
+    assert.equal((await call(path, 'DELETE')).status, 204);
+    assert.equal((await (await call(path)).json()).source, null);
+    assert.equal((await pg.query('SELECT id FROM transactions WHERE id = $1', [legacy])).rowCount, 1);
+    assert.deepEqual((await (await call(`/habits/${habit}`)).json()).logs.map(log => [log.id, log.status]), [[logId, 'completed']]);
+    assert.equal((await call(path, 'PUT', { kind: 'journal', id: journal.id })).status, 204);
+    await pg.query('UPDATE journal_workspace_entries SET trashed_at = now() WHERE id = $1', [journal.id]);
+    assert.equal((await (await call(path)).json()).source.id, null);
+    assert.equal((await (await call(`${api}/check-in-sources?kind=journal`)).json()).rows.length, 0);
+    assert.equal((await call(`/habits/${habit}/logs/${logId}`, 'DELETE')).status, 200);
+    assert.equal((await pg.query('SELECT log_id FROM habit_check_in_links WHERE log_id = $1', [logId])).rowCount, 0);
+    assert.equal((await pg.query('SELECT id FROM journal_workspace_entries WHERE id = $1', [journal.id])).rowCount, 1);
   });
   await t.test('Planner conversion archives the original atomically and only suggests same-account duplicates', async () => {
     const planner = '/planner-tasks';

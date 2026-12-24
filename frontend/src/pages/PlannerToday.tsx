@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import CardActions from '../components/CardActions';
 import PlannerConversionButton from '../components/PlannerConversionButton';
+import PlannerCheckInLink from '../components/PlannerCheckInLink';
 import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { useHabits } from '../hooks/useHabits';
@@ -125,6 +126,8 @@ export default function PlannerToday() {
                 {close => <>
                   <p>{habit.recurring === false ? 'One-time habit' : `${habit.frequency ?? 'daily'} habit`} · Due {format(parseISO(dueOn), 'MMM d, yyyy')}</p>
                   {habit.recurring !== false && <p>Current streak: {habitStreak(habit, habit.calendarDataWithStatus ?? [], today)}</p>}
+                  {log ? <PlannerCheckInLink key={log.date} habitId={habit.id} day={log.date} />
+                    : <p>Save a check-in before linking a record.</p>}
                   <Link className="btn-secondary" to={plannerHabitHistoryLink(habit.id, today)} onClick={close}>Open habit history</Link>
                   <Link className="btn-secondary" to={habitLink} onClick={close}>Open in Habits</Link>
                 </>}

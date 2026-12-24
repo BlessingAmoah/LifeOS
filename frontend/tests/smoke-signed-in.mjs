@@ -29,6 +29,9 @@ try {
   await page.waitForURL(url => url.pathname === '/dashboard');
 
   if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
+    await page.getByRole('main').locator('a[href="/dashboard/finance"]').click();
+    await page.getByRole('navigation', { name: 'Finance views' }).getByRole('button', { name: 'Budget', exact: true }).click();
+    await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
     await open('/dashboard/documents');
     await page.getByRole('button', { name: LIFEOS_SMOKE_RESTORED_DOCUMENT, exact: true }).click();
     await page.getByText(LIFEOS_SMOKE_RESTORED_CONTENT, { exact: true }).waitFor();
@@ -39,10 +42,28 @@ try {
     await open('/dashboard/planner');
     await page.getByRole('checkbox', { name: `Complete ${habitName}`, exact: true }).click();
     await page.getByRole('checkbox', { name: `Reopen ${habitName}`, exact: true }).waitFor();
+    const progress = page.getByRole('progressbar', { name: 'Today’s progress' });
+    assert.equal(await progress.getAttribute('value'), '1');
+    await page.getByRole('button', { name: habitName, exact: true }).click();
+    const habitDetails = page.getByRole('dialog', { name: habitName, exact: true });
+    await habitDetails.getByRole('button', { name: 'Link a record' }).click();
+    await habitDetails.getByLabel('Source module').selectOption('health');
+    await habitDetails.getByLabel('Source record').selectOption({ label: `${today} · Health log` });
+    await habitDetails.getByRole('button', { name: 'Save link' }).click();
+    await habitDetails.getByText('Record linked.', { exact: true }).waitFor();
+    await habitDetails.getByRole('button', { name: 'Close details' }).click();
+    assert.equal(await progress.getAttribute('value'), '1', 'A linked record does not count as another check-in');
     await open(`/dashboard/planner/calendar?mode=history&date=${today}`);
     const historyRow = page.getByRole('listitem').filter({ hasText: `${habitName} · Completed` });
     await historyRow.waitFor();
     assert.deepEqual(await historyRow.locator('time').evaluateAll(times => times.map(time => time.dateTime)), [today, today]);
+    await page.reload();
+    await historyRow.getByRole('button', { name: /^Linked record for Legacy one-time habit/ }).click();
+    const savedLink = page.getByRole('dialog', { name: /^Legacy one-time habit/ });
+    await savedLink.getByText(/Health · Health log/).waitFor();
+    await savedLink.getByRole('button', { name: 'Unlink record' }).click();
+    await savedLink.getByText('Record unlinked. The original was not deleted.').waitFor();
+    await savedLink.getByText('No record linked.', { exact: true }).waitFor();
     await open('/dashboard/habits');
     const once = page.getByRole('region', { name: 'One-time', exact: true });
     await once.getByText(/Done today$/).waitFor();

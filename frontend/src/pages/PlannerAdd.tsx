@@ -7,6 +7,7 @@ import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import ErrorMessage from '../components/ErrorMessage';
 import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
 import PlannerActivityMatches, { usePlannerActivityMatches } from '../components/PlannerActivityMatches';
+import { PLANNER_REPEAT_PRESETS, PLANNER_TASK_PRESETS } from '../data/predefinedHabits';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { plannerTasksPath, taskRepeatRules, type TaskPeriod, type TaskRepeat } from '../hooks/usePlannerTasks';
@@ -172,6 +173,19 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
             </select>
           </div>
           {type === 'habit' ? <HabitFormFields form={form} today={today} /> : <>
+            <label className="form-group">Task suggestions (optional)
+              <select value="" onChange={event => {
+                const suggestion = event.currentTarget.value;
+                if (!suggestion) return;
+                setTitle(suggestion);
+                const preset = PLANNER_REPEAT_PRESETS.find(item => item.title === suggestion);
+                if (type === 'repeat' && preset) setRepeat(preset.repeat);
+              }}>
+                <option value="">Choose a suggestion</option>
+                {(type === 'repeat' ? PLANNER_REPEAT_PRESETS.map(item => item.title) : PLANNER_TASK_PRESETS)
+                  .map(item => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
             <div className="form-group">
               <label htmlFor={`${id}-task`}>Task name</label>
               <input id={`${id}-task`} name="title" value={title} onChange={event => setTitle(event.currentTarget.value)}

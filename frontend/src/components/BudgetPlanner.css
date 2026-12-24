@@ -39,18 +39,6 @@
 .budget-scope-toolbar .budget-planner-controls { margin: 0; gap: .35rem; }
 .budget-period-controls label { min-width: 0; }
 .budget-period-controls :is(input, select) { min-width: 0; max-width: 100%; }
-.finance-budget-navigation {
-  display: flex;
-  justify-content: space-between;
-  align-items: start;
-  flex-wrap: wrap;
-  gap: .5rem;
-  margin-bottom: .5rem;
-}
-.finance-budget-navigation .budget-view-selector { flex: 1 1 11rem; flex-wrap: nowrap; min-width: 0; }
-.budget-view-selector .grouped-views { flex: 1 1 auto; }
-.finance-budget-navigation .grouped-views { min-width: 0; margin-bottom: 0; }
-.finance-budget-navigation .grouped-views-compact { padding-block: 0; }
 .budget-report-result { font-size: 1.05rem; }
 .budget-card-toggle.btn-secondary { display: none; }
 .budget-amount-cell { min-width: 0; }

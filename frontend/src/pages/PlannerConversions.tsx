@@ -3,6 +3,8 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import ErrorMessage from '../components/ErrorMessage';
+import DetailPanel from '../components/DetailPanel';
+import PlannerCheckInLink from '../components/PlannerCheckInLink';
 import { conversionLogStatus, type ConversionKind, type ConversionLog } from '../components/PlannerConversionButton';
 import { plannerConversionHistoryLink, plannerPaths } from '../utils/planner';
 
@@ -48,7 +50,12 @@ export default function PlannerConversions() {
           {entry.category && <p>Category: {entry.category}</p>}
           {entry.identity_link && <p>{entry.identity_link}</p>}
           {entry.kind === 'habit' && (entry.logs.length ? <ul aria-label="Original check-ins">
-            {entry.logs.map(log => <li key={log.day}><time dateTime={log.day}>{log.day}</time> · {conversionLogStatus[log.status]}</li>)}
+            {entry.logs.map(log => <li key={log.day}><time dateTime={log.day}>{log.day}</time> · {conversionLogStatus[log.status]}
+              {' '}<DetailPanel title={`${entry.title} · ${log.day}`} trigger="Linked record"
+                triggerLabel={`Linked record for ${entry.title} on ${log.day}`} centered>
+                {() => <PlannerCheckInLink habitId={entry.id} day={log.day} readOnly />}
+              </DetailPanel>
+            </li>)}
           </ul> : <p>No original check-ins.</p>)}
           {entry.destination ? <Link className="planner-detail planner-task-link" to={destinationLink(entry, entry.destination)}>
             {entry.destination_archived ? 'View next conversion' : entry.kind === 'task' ? 'Open new habit' : 'Open new task'}

@@ -390,7 +390,7 @@ try {
         await page.setViewportSize({ width: 1280, height: 900 });
       }
       if (target === 'finance?view=dashboard') {
-        const allViews = page.getByText('All Finance views', { exact: true });
+        const allViews = page.getByRole('navigation', { name: 'Finance views' }).getByText('More', { exact: true });
         await allViews.press('Enter');
         assert.ok(await allViews.evaluate(el => el.matches(':focus-visible')));
         await page.getByRole('button', { name: 'Overview', exact: true, pressed: true }).waitFor();

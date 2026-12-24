@@ -4,9 +4,11 @@ import type { Pool, PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import checkInLinks from './planner-check-in-links';
 
 const router = express.Router();
 router.use(authenticate);
+router.use(checkInLinks);
 const frequencies = ['daily', 'weekdays', 'weekly', 'monthly', 'quarterly', 'yearly'];
 const sourceParams = [param('kind').isIn(['task', 'habit']), param('id').isUUID()];
 const normalizedTitle = "lower(btrim(regexp_replace(%s, '[[:space:]]+', ' ', 'g')))";

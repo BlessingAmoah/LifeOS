@@ -34,6 +34,8 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
   const recurring = watch('recurring');
   const frequency = watch('frequency');
   const scheduledOn = watch('scheduled_on');
+  const category = watch('category');
+  const savedCategory = existing && category && !HABIT_CATEGORIES.includes(category);
   const weekly = recurring && frequency === 'weekly';
   return <>
     <div className="form-group">
@@ -41,6 +43,7 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
       <select id={`${id}-preset`} className="predefined-habits-select" onChange={event => {
         if (event.currentTarget.value) {
           setValue('name', event.currentTarget.value, { shouldDirty: true });
+          if (event.currentTarget.value === 'Devotion' && !category) setValue('category', 'Spiritual Life', { shouldDirty: true });
           event.currentTarget.value = '';
         }
       }}>
@@ -86,6 +89,7 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
       <label htmlFor={`${id}-category`}>Category</label>
       <select id={`${id}-category`} {...register('category')}>
         <option value="">Select category (optional)</option>
+        {savedCategory && <option value={category}>{category} (saved)</option>}
         {HABIT_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
       </select>
     </div>

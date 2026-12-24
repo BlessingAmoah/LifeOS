@@ -336,16 +336,20 @@ try {
       historyYear.selectOption('2025'),
     ]);
     assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
-    assert.equal(await finance.getByRole('button').count(), 1);
+    assert.deepEqual(await finance.getByRole('button').allTextContents(), ['Overview', 'Transactions', 'Budget', 'Goals']);
     const filterTransactions = page.getByRole('button', { name: /^Filter transactions/ });
     await filterTransactions.click();
     await page.getByLabel('Filter by transaction type').selectOption('expense');
     await page.keyboard.press('Escape');
     await filterTransactions.and(page.locator(':focus')).waitFor();
-    const allFinance = await checkViewDisclosure('All Finance views', 'Financial Review');
+    const allFinance = finance.getByText('More', { exact: true });
+    const moreTarget = await inFirstScreen(allFinance);
+    assert.ok(moreTarget.width >= 44 && moreTarget.height >= 44);
     await allFinance.focus();
     await page.keyboard.press('Enter');
-    assert.equal(await finance.locator('details').getByRole('button').count(), 14);
+    const importGroup = finance.getByRole('group', { name: 'Imports & Receipts' });
+    await importGroup.getByRole('button', { name: 'Import statement' }).waitFor();
+    await importGroup.getByRole('button', { name: 'Receipt Drafts' }).waitFor();
     await finance.getByRole('button', { name: 'Payroll', exact: true }).focus();
     await page.keyboard.press('Escape');
     assert.ok(await allFinance.evaluate(element => element === document.activeElement));
@@ -465,10 +469,17 @@ try {
       await netHelp.press('Escape');
     }
 
-    await open('finance?view=budgets');
     await page.setViewportSize({ width: 320, height: 844 });
-    const budgetNav = page.getByRole('navigation', { name: 'Finance and Budget views' });
-    const budgetMenu = budgetNav.getByText('Finance / Budget', { exact: true });
+    await open('finance');
+    await finance.getByRole('button', { name: 'Budget', exact: true }).click();
+    await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
+    const budgetNav = finance.locator('details[aria-label="Budget tools"]');
+    const budgetMenu = budgetNav.locator('summary');
+    const openBudgetTools = async () => {
+      await allFinance.press('Enter');
+      if (!(await budgetNav.evaluate(element => element.open))) await budgetMenu.press('Enter');
+    };
+    await openBudgetTools();
     const budgetScopeHelp = page.getByRole('button', { name: 'About budget targets and recurring limits' });
     await budgetScopeHelp.focus();
     const budgetScope = page.getByRole('tooltip').getByText(/Planner targets apply only to the selected period and currency/);
@@ -476,7 +487,7 @@ try {
     assert.match(await budgetScope.innerText(), /Recurring limits track USD spending.*does not create or change a cap/);
     await budgetScopeHelp.press('Escape');
     await budgetScope.waitFor({ state: 'hidden' });
-    await budgetMenu.press('Enter');
+    if (!(await budgetMenu.isVisible())) await openBudgetTools();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await budgetNav.getByRole('button', { name: 'Tax Payments', exact: true }).click();
     assert.equal(new URL(page.url()).searchParams.get('budget'), 'tax');
@@ -502,7 +513,7 @@ try {
     await reportScope.getByLabel('Report currency').selectOption('EUR');
     await reportScope.getByRole('button', { name: 'Close details' }).click();
     await inFirstScreen(tax.getByText('No matching activity in this range and currency.'));
-    await budgetMenu.click();
+    await openBudgetTools();
     await budgetNav.getByRole('button', { name: 'Budget planner', exact: true }).click();
     const plannerTools = page.getByText('Tools', { selector: 'summary', exact: true });
     const budgetDisplay = page.getByRole('button', { name: 'Display', exact: true });
@@ -1133,14 +1144,14 @@ try {
     await page.setViewportSize({ width: 320, height: 844 });
     await open('finance?view=transactions');
     await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
-    await inFirstScreen(finance.getByText('All Finance views', { exact: true }));
+    await inFirstScreen(finance.getByText('More', { exact: true }));
 
     await page.setViewportSize({ width: 1280, height: 844 });
     await open('finance?view=transactions');
     await page.getByRole('heading', { name: 'Finance', exact: true }).waitFor();
-    assert.equal(await finance.getByRole('button').count(), 1);
+    assert.deepEqual(await finance.getByRole('button').allTextContents(), ['Overview', 'Transactions', 'Budget', 'Goals']);
     await allFinance.click();
-    assert.equal(await finance.locator('details').getByRole('button').count(), 14);
+    await finance.getByRole('button', { name: 'Manual Review', exact: true }).waitFor();
     transactionRows = [
       { id: 'txn-1', transaction_date: '2026-11-30', category: 'Salary', description: 'Example transfer description '.repeat(3), amount: '200.00', type: 'income', currency: 'USD' },
       { id: 'txn-2', transaction_date: '2026-11-29', category: 'Groceries', description: 'Example grocery payment', amount: '75.00', type: 'expense', currency: 'USD' },
@@ -1461,7 +1472,8 @@ try {
     await parentActions.waitFor({ state: 'detached' });
     await addHabit.click();
     await schedulePicker.getByRole('button', { name: 'Daily', exact: true }).click();
-    assert.equal(await page.locator('.predefined-habits-select option', { hasText: 'Morning Devotion' }).count(), 1);
+    assert.equal(await page.locator('.predefined-habits-select option', { hasText: /^Devotion$/ }).count(), 1);
+    assert.equal(await page.locator('.predefined-habits-select option', { hasText: /Morning Devotion|Daily Devotion/ }).count(), 0);
 
     habitRows = [
       { id: 'walk', name: 'Walk outside', identity_link: 'Health', frequency: 'daily',

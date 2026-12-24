@@ -599,6 +599,11 @@ try {
     await addButton.click();
     assert.equal(await activity.inputValue(), 'habit');
     assert.equal(await add.getByLabel('Frequency *', { exact: true }).inputValue(), 'monthly');
+    const presets = add.getByLabel(/Select from predefined habits/);
+    await presets.selectOption('Devotion');
+    assert.equal(await habitName.inputValue(), 'Devotion');
+    assert.equal(await add.getByLabel('Category', { exact: true }).inputValue(), 'Spiritual Life');
+    assert.equal(await presets.getByRole('option', { name: /Morning Devotion|Daily Devotion|Track Expenses/ }).count(), 0);
     await habitName.fill('Read the monthly digest');
     await add.getByRole('button', { name: 'Add habit' }).click();
     await habitCard('Read the monthly digest').waitFor();
@@ -608,6 +613,8 @@ try {
 
     await page.goto(`${origin}/dashboard/planner/tasks`);
     await addButton.click();
+    await add.getByLabel('Task suggestions (optional)').selectOption('Check tax documents');
+    assert.equal(await newTaskName.inputValue(), 'Check tax documents');
     await newTaskName.fill('Renew membership');
     await add.getByRole('button', { name: 'Add task', exact: true }).click();
     const potentialMatch = add.getByRole('region', { name: 'Possible matches' });
@@ -625,6 +632,35 @@ try {
     await potentialMatch.getByRole('button', { name: 'Save separately' }).click();
     await page.getByText('Task added.', { exact: true }).waitFor();
     assert.equal(created.length, 5);
+
+    const acceptanceDay = '2026-12-30';
+    const acceptanceTime = Date.parse(`${acceptanceDay}T18:00:00Z`);
+    await page.evaluate(time => sessionStorage.setItem('fixture-activity', String(time)), acceptanceTime);
+    await page.clock.setSystemTime(acceptanceTime);
+    todos.splice(0, todos.length,
+      task('checked', 'Finished today', acceptanceDay, `${acceptanceDay}T17:00:00Z`),
+      task('due', 'Still due today', acceptanceDay),
+      { ...task('missed.2026-12-29', 'Missed repeating task', '2026-12-29'), repeat_rule: 'daily' });
+    const statusOn = (status) => [{ date: acceptanceDay, status }];
+    habits.splice(0, habits.length,
+      { ...habit('monthly-acceptance', 'Due monthly habit', 'monthly', '2026-09-30'), calendarDataWithStatus: statusOn('completed') },
+      { ...habit('checked-acceptance', 'Done daily habit', 'daily'), calendarDataWithStatus: statusOn('completed') },
+      habit('pending-acceptance', 'Pending daily habit', 'daily'),
+      { ...habit('skip-acceptance', 'Skipped daily habit', 'daily'), calendarDataWithStatus: statusOn('not_today') });
+    await page.goto(`${origin}/dashboard/planner`);
+    await progressIs(3, 5);
+    await page.getByRole('link', { name: 'Overdue (1)' }).waitFor();
+    await page.reload();
+    await progressIs(3, 5);
+    await page.goto(`${origin}/dashboard`);
+    const dashboardToday = page.getByRole('region', { name: 'Today', exact: true });
+    await dashboardToday.getByText('Still due today', { exact: true }).waitFor();
+    await dashboardToday.getByText('1 check-in left', { exact: true }).waitFor();
+    await page.goto(`${origin}/dashboard/planner/calendar?mode=day&date=${acceptanceDay}`);
+    const monthlyCard = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Due monthly habit', exact: true }) });
+    await monthlyCard.getByText(/Check-in:.*Completed/).waitFor();
+    await page.getByRole('link', { name: 'Still due today', exact: true }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Missed repeating task', exact: true }).count(), 0);
 
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);

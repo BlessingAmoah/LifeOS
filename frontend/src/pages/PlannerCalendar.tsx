@@ -1,7 +1,9 @@
 import { addDays, addMonths, eachDayOfInterval, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
+import PlannerCheckInLink from '../components/PlannerCheckInLink';
 import { formatAppointmentTime, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useHistoryYear } from '../hooks/useHistoryYear';
@@ -183,6 +185,10 @@ export default function PlannerCalendar() {
             <span>Check-in: <time dateTime={log.date}>{shortDate(log.date)}</time></span>
             <span>Scheduled: {scheduled ? <time dateTime={scheduled}>{shortDate(scheduled)}</time> : 'Unavailable'}</span>
           </div>
+          <DetailPanel title={`${habit.name} · ${shortDate(log.date)}`} trigger="Linked record"
+            triggerLabel={`Linked record for ${habit.name} on ${shortDate(log.date)}`} centered>
+            {() => <PlannerCheckInLink habitId={habit.id} day={log.date} />}
+          </DetailPanel>
         </li>)}
       </ul>}
       {habits.data && habits.data.length > 0 && <Link className="habit-list-link"

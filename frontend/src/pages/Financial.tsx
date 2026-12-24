@@ -12,7 +12,7 @@ import DetailPanel from '../components/DetailPanel';
 import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
 import ShortHelp from '../components/ShortHelp';
-import GroupedViews from '../components/GroupedViews';
+import '../components/GroupedViews.css';
 import FinancialReview from '../components/FinancialReview';
 import FinancialAccounts from '../components/FinancialAccounts';
 import FinanceRecordCard from '../components/FinanceRecordCard';
@@ -39,42 +39,85 @@ import './Financial.css';
 
 type TransactionType = 'income' | 'expense' | 'transfer';
 const transactionPageSize = 25;
-const financeGroups = [
-  { label: 'Balances', items: [
-    { id: 'dashboard', label: 'Overview' },
+const financePrimary = [
+  { id: 'dashboard', label: 'Overview' }, { id: 'transactions', label: 'Transactions' },
+  { id: 'budgets', label: 'Budget' }, { id: 'goals', label: 'Goals' },
+] as const;
+const financeMore = [
+  { label: 'Accounts and assets', items: [
     { id: 'accounts', label: 'Accounts' },
-    { id: 'networth', label: 'Net Worth' },
-  ] },
-  { label: 'Activity', items: [
-    { id: 'transactions', label: 'Transactions' },
-    { id: 'payroll', label: 'Payroll' },
-    { id: 'receipts', label: 'Receipt Drafts' },
-    { id: 'cashflow', label: 'Cash Flow' },
-    { id: 'summary', label: 'Income & Spending' },
-  ] },
-  { label: 'Planning', items: [
-    { id: 'review', label: 'Financial Review' },
-    { id: 'budgets', label: 'Budgets' },
-    { id: 'goals', label: 'Savings Goals' },
     { id: 'investments', label: 'Investments' },
+    { id: 'networth', label: 'Net Worth' },
     { id: 'insurance', label: 'Insurance' },
     { id: 'planning', label: 'Financial Planning' },
   ] },
+  { label: 'Reports', items: [
+    { id: 'summary', label: 'Income & Spending' },
+    { id: 'cashflow', label: 'Cash Flow' },
+    { id: 'review', label: 'Manual Review' },
+  ] },
+  { label: 'Imports & Receipts', items: [
+    { id: 'transactions', label: 'Import statement', panel: 'import' },
+    { id: 'transactions', label: 'Import history', panel: 'history' },
+    { id: 'receipts', label: 'Receipt Drafts' },
+    { id: 'payroll', label: 'Payroll' },
+  ] },
 ] as const;
-type FinanceView = typeof financeGroups[number]['items'][number]['id'];
-const financeViews = financeGroups.flatMap<{ id: FinanceView }>(group => group.items);
-const budgetNavItem = (item: { id: BudgetView; label: string }) => ({ ...item, id: `budget:${item.id}` as const });
-const financeBudgetGroups = [
-  financeGroups[0],
-  ...financeGroups.slice(1).map(({ label, items: [first, ...rest] }) => ({
-    label, items: [first, ...rest.filter(item => item.id !== 'budgets')] as const,
-  })),
-  ...budgetGroups.map(({ label, items: [first, ...rest] }) => ({
-    label: `Budget: ${label}`, items: [budgetNavItem(first), ...rest.map(budgetNavItem)] as const,
-  })),
-] as const;
+type FinanceView = typeof financePrimary[number]['id'] | typeof financeMore[number]['items'][number]['id'];
+const financeViews = [...financePrimary, ...financeMore.flatMap<{ id: FinanceView }>(group => group.items)];
 type RoutedPanel = 'import' | 'history';
 type LocalPanel = 'editor' | 'refunds';
+
+function FinanceNavigation({ active, routedPanel, disabled, onSelect, budget }: {
+  active: FinanceView; routedPanel: RoutedPanel | null; disabled: boolean; onSelect: (view: FinanceView, panel?: RoutedPanel) => void;
+  budget?: { view: BudgetView; onSelect: (view: BudgetView) => void };
+}) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const moreActive = Boolean(routedPanel) || !financePrimary.some(item => item.id === active);
+  const dismiss = () => {
+    if (disclosure.current) disclosure.current.open = false;
+    summary.current?.focus();
+  };
+  return <nav className="finance-main-nav grouped-views" aria-label="Finance views" data-budget={budget ? '' : undefined}>
+    <div className="finance-main-tabs">
+      {financePrimary.map(item => <button key={item.id} type="button"
+        aria-pressed={!routedPanel && active === item.id} disabled={disabled} onClick={() => onSelect(item.id)}>{item.label}</button>)}
+      <details ref={disclosure} onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
+      }} onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }}>
+        <summary ref={summary} data-current={moreActive ? '' : undefined}>More</summary>
+        <div className="grouped-views-all">
+          {budget && <details className="finance-budget-tools" aria-label="Budget tools">
+            <summary>Budget tools</summary>
+            <ShortHelp term="budget targets and recurring limits">Planner targets apply only to the selected period and currency. Recurring limits track USD spending against a cap that resets each period. A target does not create or change a cap.</ShortHelp>
+            {budgetGroups.map(group => <div key={group.label} className="grouped-views-category" role="group" aria-label={group.label}>
+              <span className="grouped-views-category-label" aria-hidden="true">{group.label}</span>
+              <div className="grouped-views-secondary">
+                {group.items.map(item => <button key={item.id} type="button" disabled={disabled}
+                  aria-pressed={budget.view === item.id}
+                  onClick={() => { dismiss(); budget.onSelect(item.id); }}>{item.label}</button>)}
+              </div>
+            </div>)}
+          </details>}
+          {financeMore.map(group => <div key={group.label} className="grouped-views-category" role="group" aria-label={group.label}>
+            <span className="grouped-views-category-label" aria-hidden="true">{group.label}</span>
+            <div className="grouped-views-secondary">
+              {group.items.map(item => {
+                const panel = 'panel' in item ? item.panel : undefined;
+                return <button key={item.label} type="button" disabled={disabled}
+                  aria-pressed={active === item.id && routedPanel === (panel ?? null)}
+                  onClick={() => { dismiss(); onSelect(item.id, panel); }}>{item.label}</button>;
+              })}
+            </div>
+          </div>)}
+        </div>
+      </details>
+    </div>
+  </nav>;
+}
 
 interface TransactionForm {
   type: TransactionType;
@@ -1322,25 +1365,13 @@ const Financial = () => {
             }</CardActions>}
         </div>}
       </section>}
-      {budgetWorkspaceVisible ? <div className="finance-budget-navigation">
-        <div className="section-help budget-view-selector">
-          <GroupedViews label="Finance and Budget views" groups={financeBudgetGroups}
-            active={`budget:${budgetView}`} compact={{ always: true, label: 'Finance / Budget', hideActiveLabel: true }}
-            disabled={refundBusy} onChange={selection => {
-              const budget = budgetViews.find(item => `budget:${item.id}` === selection);
-              if (budget) selectBudgetView(budget.id);
-              else {
-                const finance = financeViews.find(item => item.id === selection);
-                if (finance) selectFinanceView(finance.id);
-              }
-            }} />
-          <ShortHelp term="budget targets and recurring limits">Planner targets apply only to the selected period and currency. Recurring limits track USD spending against a cap that resets each period. A target does not create or change a cap.</ShortHelp>
-        </div>
-        {budgetView !== 'planner' && budgetDisplaySettings}
-      </div> : <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
-        compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'],
-          hideActiveLabel: viewMode === 'summary' || (viewMode === 'transactions' && !transactionPanel) }}
-        onChange={selectFinanceView} disabled={refundBusy} />}
+      <FinanceNavigation active={activeFinanceView} routedPanel={routedPanel} disabled={refundBusy}
+        budget={budgetWorkspaceVisible ? { view: budgetView, onSelect: selectBudgetView } : undefined}
+        onSelect={(view, panel) => {
+          if (view === 'budgets' && budgetWorkspaceVisible) selectBudgetView('planner');
+          else selectFinanceView(view, panel);
+        }} />
+      {budgetWorkspaceVisible && budgetView !== 'planner' && <div className="finance-budget-display">{budgetDisplaySettings}</div>}
       <div className="grouped-view-actions">
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">

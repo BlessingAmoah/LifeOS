@@ -43,6 +43,9 @@
 .planner-conversion-history > li { display: block; min-width: 0; overflow-wrap: anywhere; padding: .5rem; }
 .planner-conversion-history small { display: block; }
 .planner-conversion-history ul { padding-inline-start: 1.2rem; }
+.planner-check-in-link { overflow-wrap: anywhere; }
+.planner-check-in-link select { max-inline-size: 100%; }
+.planner-check-in-link .planner-add-actions + .planner-add-actions { margin-block-start: .5rem; }
 .planner-today { display: grid; gap: .75rem; }
 .planner-today h3, .planner-progress :is(h2, p) { margin: 0; }
 .planner-progress h2 {

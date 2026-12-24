@@ -124,7 +124,7 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   Offer conversion from the record's `⋯` actions where applicable.
   Preserve history and dates; don't invent streaks from task completions.
   Suggest an existing match before creation, never merge on title alone.
-- [ ] **Optional links:** Let users explicitly link a Finance, Health or
+- [x] **Optional links:** Let users explicitly link a Finance, Health or
   Journal record to a check-in. Count it once, show its source and allow
   unlinking without deleting the original record.
 
@@ -139,11 +139,11 @@ Change suggestions only, not saved records. Keep custom names and schedules.
 | 🔁 Recurring tasks | Plan tomorrow, review calendar, clean room, laundry, review finances or budget, update investments, review goals, weekly/monthly/quarterly reviews |
 | 💰 Finance | Record expenses, tithe and offering there; optionally link a reminder instead of entering the transaction twice |
 
-- [ ] Merge Daily and Morning Devotion into **Devotion**. Use Spiritual Life
+- [x] Merge Daily and Morning Devotion into **Devotion**. Use Spiritual Life
   as a category, drop generic Work, and replace the named contact preset
   with a customizable reminder. Remove duplicate Career and move frequency
   labels out of categories into the schedule picker.
-- [ ] **Acceptance:** Verify 3/5 above, skip/undo, midnight rollover, a
+- [x] **Acceptance:** Verify 3/5 above, skip/undo, midnight rollover, a
   missed recurring task, a due monthly habit and conversion with history.
   Count each occurrence once; exclude overdue tasks and skipped habits
   from today's denominator. Show “Nothing due” for an empty day. Confirm
@@ -165,7 +165,7 @@ More → 🏦 Accounts       📈 Investments      💎 Net Worth
        📥 Imports & Receipts                📝 Manual Review
 ```
 
-- [ ] Replace the combined Finance/Budget menu with the tabs above.
+- [x] Replace the combined Finance/Budget menu with the tabs above.
   Finance → Budget opens the monthly planner in two selections from Home.
   Group statement imports and receipt drafts without merging approval flows.
   Keep Manual Review explicitly separate from transaction-derived figures.
