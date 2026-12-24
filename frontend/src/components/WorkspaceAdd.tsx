@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { plannerPaths } from '../utils/planner';
+import { useWorkspaceCapture } from './WorkspaceCapture';
 
 export const workspaceShortcuts = {
   task: { to: `${plannerPaths.today}#add-task` },
@@ -14,6 +15,7 @@ export default function WorkspaceAdd() {
   const menu = useRef<HTMLDetailsElement>(null);
   const toggle = useRef<HTMLElement>(null);
   const { pathname, key } = useLocation();
+  const capture = useWorkspaceCapture();
   useEffect(() => { if (menu.current) menu.current.open = false; }, [key]);
   const section = pathname.split('/')[2];
   const activity = [
@@ -32,7 +34,12 @@ export default function WorkspaceAdd() {
     <summary ref={toggle} aria-label="Global Add">+ Add</summary>
     <div className="workspace-add-menu">
       {activity.filter(item => !(item.local as readonly string[]).includes(section)).map(item =>
-        <Link key={item.id} {...workspaceShortcuts[item.id]} onClick={close}>{item.label}</Link>)}
+        item.id === 'task' || item.id === 'expense' || item.id === 'journal'
+          ? <button key={item.id} type="button" onClick={() => {
+            close();
+            capture(item.id, toggle.current);
+          }}>{item.label}</button>
+          : <Link key={item.id} {...workspaceShortcuts[item.id]} onClick={close}>{item.label}</Link>)}
       {section !== 'journal' && <Link to="/dashboard/journal#choose-writing" onClick={close}>Writing destinations</Link>}
     </div>
   </details>;

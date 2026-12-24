@@ -5,7 +5,7 @@ import { isPlannerCalendarDate } from '../utils/planner';
 import { useLocalCalendarDate } from './useLocalCalendarDate';
 
 export type TaskPeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'resolution' | 'todo';
-export const taskRepeatRules = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' } as const;
+export const taskRepeatRules = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' } as const;
 export type TaskRepeat = keyof typeof taskRepeatRules;
 export type Task = {
   id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null;

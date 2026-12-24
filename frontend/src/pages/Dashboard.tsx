@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { addDays, format, parseISO } from 'date-fns';
@@ -12,9 +12,12 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
-import { useHabits } from '../hooks/useHabits';
-import { openTodosDueOn, useCalendarTasks, usePlannerTasks, type Task } from '../hooks/usePlannerTasks';
-import { plannerPaths, todayHabitCheckIns } from '../utils/planner';
+import { useCalendarTasks } from '../hooks/usePlannerTasks';
+import { plannerPaths } from '../utils/planner';
+import { useDailyActivity } from '../hooks/useDailyActivity';
+import { DailyProgress, DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
+import { readLocalWorkspace, useWorkspacePreferences, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import { useWorkspaceCapture } from '../components/WorkspaceCapture';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -99,13 +102,14 @@ function GettingStarted({ userId, openOnArrival, planPath, showFinance }: {
   const key = userId ? `lifeos-getting-started-skipped:${userId}` : null;
   const [preferences, setPreferences] = useState(() => {
     try {
-      return { open: openOnArrival && (!key || localStorage.getItem(key) !== 'true'), error: '' };
+      const skipped = Boolean(key && localStorage.getItem(key) === 'true');
+      return { open: openOnArrival && !skipped, skipped, error: '' };
     } catch (error) {
       if (!(error instanceof DOMException)) throw error;
-      return { open: openOnArrival, error: 'Could not load your Getting started preference on this browser.' };
+      return { open: openOnArrival, skipped: false, error: 'Could not load your Getting started preference on this browser.' };
     }
   });
-  const toggle = useRef<HTMLElement>(null);
+  const capture = useWorkspaceCapture();
   const skip = () => {
     let message = '';
     try {
@@ -114,21 +118,23 @@ function GettingStarted({ userId, openOnArrival, planPath, showFinance }: {
       if (!(error instanceof DOMException)) throw error;
       message = 'Getting started was closed, but your choice could not be saved on this browser.';
     }
-    setPreferences({ open: false, error: message });
-    toggle.current?.focus();
+    setPreferences({ open: false, skipped: true, error: message });
+    document.getElementById('dashboard-quarter-title')?.focus({ preventScroll: true });
   };
+  if (preferences.skipped) return preferences.error ? <p role="alert">{preferences.error}</p> : null;
   return <>
     <details className="dashboard-getting-started" open={preferences.open}
       onToggle={event => {
         const open = event.currentTarget.open;
         setPreferences(previous => previous.open === open ? previous : { ...previous, open });
       }}>
-      <summary ref={toggle}>Getting started</summary>
+      <summary>Getting started</summary>
       <p>Pick one thing to try. Everything else can wait.</p>
       <div className="dashboard-getting-started-actions">
         <Link to={planPath} className="btn-primary">Add a task</Link>
         <Link to={habitsPath} className="btn-secondary">Track a habit</Link>
-        {showFinance && <Link {...workspaceShortcuts.expense} className="btn-secondary">Log an expense</Link>}
+        {showFinance && <button type="button" className="btn-secondary"
+          onClick={event => capture('expense', event.currentTarget)}>Log an expense</button>}
         <button type="button" className="btn-secondary" onClick={skip}>Skip for now</button>
       </div>
     </details>
@@ -166,46 +172,91 @@ function useDashboardVisibility<T extends HTMLElement = HTMLDivElement>() {
   return { ref, visible };
 }
 
-function TodayActions({ today, showFinance, showHealth, nextTask, dueToday, status }: {
-  today: string; showFinance: boolean; showHealth: boolean; nextTask?: Task; dueToday: boolean; status: string;
+function TodayActions({ today, showFinance, showHealth, daily, actions, extra }: {
+  today: string; showFinance: boolean; showHealth: boolean; daily: ReturnType<typeof useDailyActivity>;
+  actions: ReturnType<typeof useDailyActivityActions>; extra?: ReactNode;
 }) {
-  const habits = useHabits();
-  const remaining = habits.isSuccess ? todayHabitCheckIns(habits.data, today).filter(item => !item.done && !item.skipped).length : undefined;
+  const capture = useWorkspaceCapture();
+  const remaining = daily.habits.isSuccess ? daily.habitsDue - daily.habitsDone : undefined;
+  const taskRow = ({ task, period }: typeof daily.todayTasks[number]) => <li key={`${period}:${task.id}`}>
+    <label><input type="checkbox" checked={Boolean(task.completed_at)} disabled={actions.busy || task.repeat_ended}
+      aria-label={`${task.completed_at ? 'Reopen' : 'Complete'} ${task.title}`}
+      onChange={event => actions.changeTask(task, event.currentTarget.checked)} /></label>
+    <Link to={`${plannerPaths.today}?task=${encodeURIComponent(task.id)}`}>{task.title}</Link><small>Task</small>
+  </li>;
+  const habitRow = ({ habit, log, done, skipped }: typeof daily.checkIns[number]) => <li key={habit.id}>
+    <label><input type="checkbox" checked={done} disabled={actions.busy || skipped}
+      aria-label={`${done ? 'Reopen' : 'Complete'} ${habit.name}`}
+      onChange={event => actions.changeHabit(habit, done ? log?.date ?? today : today,
+        event.currentTarget.checked ? 'completed' : 'not_completed')} /></label>
+    <Link to={{ pathname: plannerPaths.habits, search: `record=${habit.id}` }}>{habit.name}</Link>
+    <small>{skipped ? 'Skipped' : log?.status === 'partial' ? 'Habit · Partial' : 'Habit'}</small>
+    {skipped && <button type="button" className="btn-secondary" disabled={actions.busy}
+      onClick={() => actions.changeHabit(habit, log?.date ?? today, 'not_completed')}>Undo skip</button>}
+  </li>;
+  const openTasks = daily.todayTasks.filter(({ task }) => !task.completed_at);
+  const openHabits = daily.checkIns.filter(item => !item.done && !item.skipped);
+  const finishedTasks = daily.todayTasks.filter(({ task }) => task.completed_at);
+  const finishedHabits = daily.checkIns.filter(item => item.done || item.skipped);
   return <section className="dashboard-today" aria-labelledby="dashboard-today-title">
     <div className="dashboard-today-heading">
       <h2 id="dashboard-today-title">Today</h2>
-      <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time>
+      <time dateTime={today}>{format(parseISO(today), 'MMM d')}</time>
+      <Link to={plannerPaths.today}>Open Planner</Link>
     </div>
-    <div className="dashboard-today-actions" data-compact-quick={showFinance && showHealth || undefined}>
-      <Link to={nextTask ? `${plannerPaths.today}?task=${encodeURIComponent(nextTask.id)}` : `${plannerPaths.today}#planner-tasks`}>
-        <strong>{dueToday ? 'Due today' : nextTask ? 'Next task' : 'Plan tasks'}</strong>
-        <span aria-live="polite">{nextTask?.title ?? status}</span>
-      </Link>
-      <Link to={habitsPath}>
-        <strong>Check in</strong>
-        <span aria-live="polite">{habits.isError ? 'Habits unavailable' : remaining === undefined ? 'Checking habits…'
-          : `${remaining} ${remaining === 1 ? 'check-in' : 'check-ins'} left`}</span>
-      </Link>
-      {showFinance && <Link {...workspaceShortcuts.expense}><strong>Log an expense</strong></Link>}
-      <Link {...workspaceShortcuts.journal}><strong>New journal entry</strong></Link>
-      {showHealth && <Link {...workspaceShortcuts.health}><strong>Health check-in</strong></Link>}
+    <DailyProgress daily={daily} />
+    <DailyUndo actions={actions} />
+    {(openTasks.length > 0 || openHabits.length > 0) && <ul className="dashboard-day-items" role="list">
+      {openTasks.map(taskRow)}{openHabits.map(habitRow)}
+    </ul>}
+    {remaining !== undefined && remaining > 0 && <Link className="dashboard-habit-summary" to={habitsPath}>
+      {remaining} {remaining === 1 ? 'check-in' : 'check-ins'} left
+    </Link>}
+    {(finishedTasks.length > 0 || finishedHabits.length > 0) && <details>
+      <summary>Completed ({daily.tasksDone + daily.habitsDone})
+        {finishedHabits.length > daily.habitsDone && ` · ${finishedHabits.length - daily.habitsDone} skipped`}</summary>
+      <ul className="dashboard-day-items" role="list">{finishedTasks.map(taskRow)}{finishedHabits.map(habitRow)}</ul>
+    </details>}
+    <div className="dashboard-today-actions" aria-label="Daily shortcuts">
+      {showFinance && <button type="button" onClick={event => capture('expense', event.currentTarget)}>Log an expense</button>}
+      <button type="button" onClick={event => capture('journal', event.currentTarget)}>New journal entry</button>
+      {showHealth && <Link {...workspaceShortcuts.health}>Health check-in</Link>}
     </div>
+    {extra}
   </section>;
 }
 
 function DashboardHome({ userId }: { userId: string | undefined }) {
-  const { state, search } = useLocation();
+  const { state, search, key: locationKey } = useLocation();
   const moduleSettings = useDashboardModuleSettings(userId);
+  const [pinnedTarget, setPinnedTarget] = useState<HTMLDivElement | null>(null);
   const financeVisibility = useDashboardVisibility<HTMLAnchorElement>();
   const graceVisibility = useDashboardVisibility();
   const showFinance = !moduleSettings.preferences.find(item => item.id === 'finance')?.hidden;
   const showHealth = !moduleSettings.preferences.find(item => item.id === 'health')?.hidden;
+  const { preferences } = useWorkspacePreferences();
+  const [revealedOn, setRevealedOn] = useState<string>();
+  const reveal = revealedOn === locationKey;
+  useEffect(() => { setRevealedOn(undefined); }, [locationKey]);
+  useEffect(() => {
+    const remask = () => { if (document.visibilityState === 'hidden') setRevealedOn(undefined); };
+    document.addEventListener('visibilitychange', remask);
+    return () => document.removeEventListener('visibilitychange', remask);
+  }, []);
+  const balancesHidden = preferences.hideHomeBalances && !reveal;
   const today = useLocalCalendarDate();
-  const tasks = usePlannerTasks('daily', today);
-  const todos = usePlannerTasks('todo', today);
+  const daily = useDailyActivity(today);
+  const actions = useDailyActivityActions();
+  const { tasks, todos, habits } = daily;
+  const starterKey = userId ? `lifeos-getting-started-completed:${userId}` : null;
+  const [onboarded, setOnboarded] = useState(() => readLocalWorkspace(starterKey, false));
+  const completedStarter = daily.tasksDone + daily.habitsDone > 0;
+  useEffect(() => {
+    if (!completedStarter || onboarded) return;
+    setOnboarded(true);
+    writeLocalWorkspace(starterKey, true);
+  }, [completedStarter, onboarded, starterKey]);
   const calendar = useCalendarTasks(today, format(addDays(parseISO(today), reminderWindowDays), 'yyyy-MM-dd'), true);
-  const todayTodo = openTodosDueOn(todos.data, today)[0];
-  const todayTask = todayTodo ?? tasks.data?.find(task => !task.completed_at);
   const planPath = `${plannerPaths.tasks}?view=daily#add-task`;
   // Profile data
   const { data: profile, isLoading: profileLoading, error: profileError } = useQuery({
@@ -231,15 +282,15 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       signal,
       params: { year: Number(reportingDate.slice(0, 4)), month: Number(reportingDate.slice(5, 7)) },
     }).then(res => res.data),
-    enabled: !!profile && showFinance && financeVisibility.visible,
+    enabled: !!profile && showFinance && !balancesHidden && financeVisibility.visible,
   });
 
-  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile && showFinance && financeVisibility.visible, userId);
+  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile && showFinance && !balancesHidden && financeVisibility.visible, userId);
   const liveTotals = liveNetWorth.data?.currencies;
   const { data: manualSnapshot, isPending: manualPending, isError: manualError } = useQuery({
     queryKey: ['latest-net-worth', userId],
     queryFn: ({ signal }) => api.get('/net-worth/latest', { signal }).then(res => res.data),
-    enabled: !!profile && showFinance && financeVisibility.visible && !liveNetWorth.isError && liveTotals?.length === 0,
+    enabled: !!profile && showFinance && !balancesHidden && financeVisibility.visible && !liveNetWorth.isError && liveTotals?.length === 0,
   });
 
   const deadlines = useQuery({
@@ -338,16 +389,19 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const deadlineInsight = daysUntilDeadline === null
     ? expirationQueries.every(query => query.isSuccess) ? `No saved expirations in the next ${statusExpirationWindow} days` : undefined
     : priorityDeadline?.isExpiration ? `Expires ${format(parseISO(priorityDeadline.date), 'MMM d, yyyy')}`
-    : daysUntilDeadline < 0 ? 'Manual deadline overdue'
-    : daysUntilDeadline === 0 ? 'Manual deadline due today' : `Manual deadline in ${daysUntilDeadline} days`;
+    : daysUntilDeadline > 0 ? `Manual deadline in ${daysUntilDeadline} days` : undefined;
+  const plannerReminder = (task: NonNullable<typeof todos.data>[number], date: string, period = 'todo') => ({
+    id: `planner-${task.id}`, title: task.title, date,
+    path: `${plannerPaths.tasks}?${new URLSearchParams({ view: period, date, task: task.id })}`,
+    isExpiration: false, urgent: false, source: 'Planner',
+  });
   const calendarItems = (calendar.data ?? []).flatMap(task => {
     const date = task.due_on ?? task.scheduled_on ?? task.starts_on;
-    return !date || task.completed_at || (task.id === todayTask?.id && date === today) ? [] : [{
-      id: `planner-${task.id}`, title: task.title, date,
-      path: `${plannerPaths.tasks}?${new URLSearchParams({ view: task.period, date, task: task.id })}`,
-      isExpiration: false, urgent: false, source: 'Planner',
-    }];
+    return !date || task.completed_at || date === today && daily.todayTasks.some(item => item.task.id === task.id)
+      ? [] : [plannerReminder(task, date, task.period)];
   });
+  const overdueTodos = (todos.data ?? []).flatMap(task => !task.completed_at && task.due_on && task.due_on < today
+    ? [plannerReminder(task, task.due_on)] : []);
   type Reminder = { id: string; title: string; date: string; path: string; isExpiration: boolean; urgent: boolean;
     source: string; time?: string; sortTime?: string };
   const sources: Reminder[] = [
@@ -357,6 +411,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     })),
     ...immigrationReminders.map(item => ({ ...item, source: 'Immigration' })),
     ...calendarItems,
+    ...overdueTodos,
     ...(appointments.data ?? []).filter(item => isUpcomingAppointment(item, today)).map(item => ({
       id: `appointment-${item.id}`, title: item.title, date: item.appointment_date,
       path: `/dashboard/immigration?view=appointments&appointment=${encodeURIComponent(item.id)}`,
@@ -369,18 +424,26 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     .sort((a, b) => a.days - b.days || (a.sortTime ?? '').localeCompare(b.sortTime ?? '') || a.title.localeCompare(b.title));
   const needsAttention = (item: typeof reminders[number]) => item.days < 0 || (item.urgent && item.days <= reminderWindowDays);
   const overdue = reminders.filter(needsAttention);
-  const future = reminders.filter(item => !needsAttention(item));
+  const dueToday = reminders.filter(item => item.days === 0 && !needsAttention(item));
+  const future = reminders.filter(item => item.days > 0 && !needsAttention(item));
   const upcoming = future.filter((item, index) => index === 0 || item.days <= reminderWindowDays ||
     item.isExpiration || item.id.startsWith('appointment-'));
   const timelineSources = [
     { label: 'deadlines', query: deadlines }, { label: 'payments', query: payments },
     { label: 'appointments', query: appointments }, { label: 'Planner calendar', query: calendar },
     { label: 'Today’s tasks', query: tasks }, { label: 'to-dos', query: todos },
+    { label: 'habit check-ins', query: habits },
     { label: 'status expirations', query: immigrationStatuses }, { label: 'document checklist', query: immigrationChecklist },
     { label: 'private case files', query: immigrationUploads },
   ];
   const renderReminder = ({ id, title, path, date, days, source, time, urgent }: typeof reminders[number]) => (
     <li key={`${id}:${date}`}>
+      {days < 0 && source === 'Planner' && todos.data?.find(task => `planner-${task.id}` === id) && <input type="checkbox"
+        aria-label={`Complete ${title}`} checked={false} disabled={actions.busy}
+        onChange={() => {
+          const task = todos.data?.find(item => `planner-${item.id}` === id);
+          if (task) actions.changeTask(task, true);
+        }} />}
       <Link to={path}>{title}</Link>
       <span><time dateTime={date} title={date} className={days === 0 ? 'dashboard-due-today' : undefined}>
         {days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} overdue`
@@ -425,15 +488,15 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       name: 'Finance',
       icon: '💰',
       path: financePath,
-      currentFocus: netWorthFocus,
-      insight: savingsInsight,
+      currentFocus: balancesHidden ? 'Financial balances hidden' : netWorthFocus,
+      insight: balancesHidden ? undefined : savingsInsight,
     },
     {
       id: 'immigration',
       name: 'Immigration',
       icon: '🛂',
       path: priorityDeadline?.path ?? '/dashboard/immigration',
-      currentFocus: priorityDeadline?.title ?? (deadlines.isError ? 'Manual deadlines unavailable' :
+      currentFocus: priorityDeadline ? 'Deadline or expiry on the agenda' : (deadlines.isError ? 'Manual deadlines unavailable' :
         expirationFailures.length ? 'Some expirations unavailable' :
         deadlines.isPending || expirationLoading ? 'Checking deadlines and expirations…' : 'No open manual deadlines'),
       status: deadlines.isError || expirationFailures.length ? 'unavailable' : deadlines.isPending || expirationLoading ? 'loading'
@@ -464,17 +527,16 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     },
   ];
 
-  return (
-    <div className="stewardship-dashboard">
-      <header className="dashboard-quarter">
+  const dateStrip = <header className="dashboard-quarter">
         <div className="dashboard-quarter-heading">
-          <h1 id="dashboard-quarter-title">{formatQuarter(quarter.quarter, quarter.year)}</h1>
+          <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
           <div className="dashboard-quarter-progress">
             <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
-            <p>{quarter.daysUntilEnd === 0 ? 'Last day of the quarter' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</p>
+            <p>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</p>
           </div>
         </div>
-        <div>
+        <details>
+          <summary>Year and quarter themes</summary>
           {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter themes unavailable.{' '}
             <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry themes</button>
           </p> : periodStatements.isPending ? <p role="status">Loading year and quarter themes…</p> :
@@ -490,9 +552,11 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
                 </section>;
               })}
             </div>}
-        </div>
-      </header>
+        </details>
+      </header>;
 
+  return (
+    <div className="stewardship-dashboard">
       <div className="dashboard-reminder-stack">
         {profile && <>
           {overdue.length > 0 && <section aria-labelledby="dashboard-overdue-title">
@@ -502,11 +566,17 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             </details>
           </section>}
         </>}
-        <div className="dashboard-agenda">
-          <TodayActions today={today} showFinance={showFinance} showHealth={showHealth} nextTask={todayTask}
-            dueToday={!!todayTodo} status={tasks.isError || todos.isError ? 'Tasks unavailable' :
-              tasks.isPending || todos.isPending ? 'Checking tasks…' : 'No open daily tasks'} />
+        <div className="dashboard-day-layout">
+        <div>
+          {dateStrip}
+          <div className="dashboard-agenda">
+            <TodayActions today={today} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions}
+              extra={dueToday.length > 0 && <details className="dashboard-today-reminders">
+                <summary>Other items today ({dueToday.length})</summary>{renderReminderList(dueToday)}
+              </details>} />
+          </div>
         </div>
+        <aside className="dashboard-day-sidebar">
         {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
           <div className="dashboard-upcoming-heading">
             <h2 id="dashboard-reminders-title">Upcoming{timelineSources.every(({ query }) => query.isSuccess && !query.failureCount)
@@ -522,9 +592,18 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>Retry {label}</button>
           </p> : null)}
         </section>}
+        <div className="dashboard-pinned-slot" ref={setPinnedTarget} />
+        {showFinance && <section className="dashboard-reminders dashboard-finance-privacy" aria-label="Home financial balances">
+          {preferences.hideHomeBalances
+            ? <button type="button" className="btn-secondary" onClick={() => setRevealedOn(reveal ? undefined : locationKey)}>
+              {reveal ? 'Hide balances now' : 'Reveal balances temporarily'}</button>
+            : <Link to="/dashboard/profile">Balance privacy settings</Link>}
+        </section>}
+        </aside>
+        </div>
       </div>
 
-      <DashboardModules settings={moduleSettings} modules={pillars} renderTile={pillar => (
+      <DashboardModules settings={moduleSettings} modules={pillars} pinnedTarget={pinnedTarget} renderTile={pillar => (
           <Link
             key={pillar.id}
             ref={pillar.id === 'finance' ? financeVisibility.ref : undefined}
@@ -549,7 +628,6 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
         <h2 id="dashboard-actions-title">Quick actions</h2>
         <div>
           <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
-          <Link to={gracePath}>Grace log</Link>
           {showFinance && <details>
             <summary>More · Finance</summary>
             <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
@@ -558,10 +636,15 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           </details>}
         </div>
       </nav>
-      <GettingStarted userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} showFinance={showFinance} />
+      {!onboarded && !completedStarter && (Boolean(state?.gettingStarted) || daily.ready) &&
+        <GettingStarted userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} showFinance={showFinance} />}
 
       <div ref={graceVisibility.ref}><section className="recent-evidence" aria-labelledby="dashboard-grace-title">
-        <h2 id="dashboard-grace-title">Recent Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>
+        <h2 id="dashboard-grace-title">Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>
+        <div className="dashboard-grace-actions">
+          <Link to={{ ...gracePath, hash: '#new-entry' }}>Add a Grace Log entry</Link>
+          <Link to={gracePath}>View history</Link>
+        </div>
         {grace.isError ? <ErrorMessage message="Could not load the Grace Log preview." onRetry={() => void grace.refetch()} />
           : grace.isPending ? <p role="status">Loading Grace Log…</p>
           : grace.data?.length ? (

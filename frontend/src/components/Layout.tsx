@@ -3,6 +3,8 @@ import { Outlet, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { HistoryYearContext } from '../hooks/useHistoryYear';
 import { useAuthStore } from '../context/AuthContext';
 import { WorkspaceContext, defaultWorkspacePreferences, readLocalWorkspace, validWorkspacePath, writeLocalWorkspace, type WorkspaceLink } from '../hooks/useWorkspacePreferences';
+import { WorkspaceCaptureProvider } from './WorkspaceCapture';
+import { DailyActivityProvider } from './DailyActivityFeedback';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import WorkspaceIcon from './WorkspaceIcon';
@@ -88,7 +90,9 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   const known = new Map([...destinationByPath, ...folderFavorites.map(item =>
     [item.path.slice('/dashboard/'.length), { ...item, path: item.path.slice('/dashboard/'.length), icon: 'folder' }] as const)]);
   const [{ collapsed: sidebarCollapsed, favorites }, setSidebarPreferences] = useState(() => loadSidebarPreferences(sidebarKey, known));
-  const [preferences, setPreferences] = useState(() => readLocalWorkspace(workspaceKey, defaultWorkspacePreferences));
+  const [preferences, setPreferences] = useState(() => ({
+    ...defaultWorkspacePreferences, ...readLocalWorkspace(workspaceKey, defaultWorkspacePreferences),
+  }));
   const [recents, setRecents] = useState(() => readLocalWorkspace<WorkspaceLink[]>(recentKey, [])
     .filter(item => typeof item?.path === 'string' && typeof item.label === 'string' && validWorkspacePath(item.path)));
   const [reviewOpen, setReviewOpen] = useState(() => readLocalWorkspace(sidebarKey && `${sidebarKey}:review`, false));
@@ -230,6 +234,8 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
       setPreferences(value);
       if (!writeLocalWorkspace(workspaceKey, value)) setSidebarNotice('Workspace settings could not be saved on this browser.');
     }, remember, pin, isPinned: path => favorites.includes(path.slice('/dashboard/'.length)) }}>
+    <WorkspaceCaptureProvider>
+    <DailyActivityProvider>
     <div className="layout" data-density={preferences.density} data-keyboard-open={keyboardOpen || undefined}>
       <div className="layout-header" ref={header}>
         <Navbar />
@@ -348,6 +354,8 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
       </div>
       <Footer compact />
     </div>
+    </DailyActivityProvider>
+    </WorkspaceCaptureProvider>
     </WorkspaceContext.Provider>
   );
 };

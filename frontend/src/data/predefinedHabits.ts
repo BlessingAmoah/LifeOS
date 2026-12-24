@@ -30,6 +30,7 @@ export const PLANNER_REPEAT_PRESETS = [
   { title: 'Review goals', repeat: 'monthly' },
   { title: 'Weekly review', repeat: 'weekly' },
   { title: 'Monthly review', repeat: 'monthly' },
+  { title: 'Quarterly review', repeat: 'quarterly' },
 ] as const;
 
 export const HABIT_CATEGORIES = [

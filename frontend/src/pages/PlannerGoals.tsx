@@ -12,6 +12,7 @@ import { plannerPaths } from '../utils/planner';
 type SourceGoal = { id: string; title: string; status: string; target_date?: string | null;
   unit?: string };
 type SavingsGoal = Omit<SourceGoal, 'title'> & { name: string; current_amount: string; target_amount: string; currency: string };
+type FinancePlan = SourceGoal & { plan_type: string; current_amount: string | null; target_amount: string };
 type HealthGoal = SourceGoal & { current_value?: number | null; target_value?: number | null };
 type Area = 'Finance' | 'Employment' | 'Health' | 'Planner';
 type Goal = { path: string; title: string; area: Area; detail: string; complete: boolean; atRisk?: boolean; commitment?: string };
@@ -24,6 +25,8 @@ export default function PlannerGoals() {
   const [area, setArea] = useState<Area | ''>('');
   const savings = useQuery({ queryKey: ['savings-goals'], queryFn: ({ signal }) =>
     api.get<SavingsGoal[]>('/savings-goals', { signal }).then(response => response.data) });
+  const plans = useQuery({ queryKey: ['financial-plans'], queryFn: ({ signal }) =>
+    api.get<FinancePlan[]>('/financial-plans', { signal }).then(response => response.data) });
   const career = useQuery({ queryKey: ['career-goals'], queryFn: ({ signal }) =>
     api.get<SourceGoal[]>('/career-goals', { signal }).then(response => response.data) });
   const health = useQuery({ queryKey: ['health-goals'], queryFn: ({ signal }) =>
@@ -37,10 +40,19 @@ export default function PlannerGoals() {
   const goals = new Map<string, Goal>();
   const risk = (goal: SourceGoal) => goal.status === 'active' && Boolean(goal.target_date && goal.target_date.slice(0, 10) < today);
   for (const goal of savings.data ?? []) goals.set(`savings_goal:${goal.id}`, {
-    path: `/dashboard/finance?view=goals&goal=${encodeURIComponent(goal.id)}`, title: goal.name,
-    area: 'Finance', detail: `${financeMoney(goal.currency, goal.current_amount)} of ${financeMoney(goal.currency, goal.target_amount)} · ${goal.status}`,
+    path: `/dashboard/finance?view=goals&goal=${encodeURIComponent(goal.id)}&goalType=savings`, title: goal.name,
+    area: 'Finance', detail: `Saved: ${financeMoney(goal.currency, goal.current_amount)} of ${financeMoney(goal.currency, goal.target_amount)} · ${goal.status}`,
     complete: goal.status === 'completed', atRisk: risk({ ...goal, title: goal.name }),
   });
+  for (const plan of plans.data ?? []) {
+    if (plan.status === 'cancelled') continue;
+    const progress = plan.current_amount === null ? 'Not recorded' : financeMoney('USD', plan.current_amount);
+    goals.set(`financial_plan:${plan.id}`, {
+      path: `/dashboard/finance?view=goals&goal=${encodeURIComponent(plan.id)}&goalType=plan`, title: plan.title,
+      area: 'Finance', detail: `${plan.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress'}: ${progress} of ${financeMoney('USD', plan.target_amount)} · ${plan.status}`,
+      complete: plan.status === 'completed', atRisk: risk(plan),
+    });
+  }
   for (const goal of career.data ?? []) goals.set(`career_goal:${goal.id}`, {
     path: `/dashboard/employment?view=goals&record=${encodeURIComponent(goal.id)}`, title: goal.title,
     area: 'Employment', detail: `${goal.target_date ? `Target ${goal.target_date.slice(0, 10)} · ` : ''}${goal.status}`,
@@ -68,7 +80,7 @@ export default function PlannerGoals() {
       detail: action.progress ?? 'Linked action', complete: action.progress?.toLowerCase().startsWith('complete') ?? false,
     });
   }
-  const sources = [savings, career, health, resolutions, ...commitments];
+  const sources = [savings, plans, career, health, resolutions, ...commitments];
   const visible = [...goals.values()].filter(goal => !area || goal.area === area);
   const active = visible.filter(goal => !goal.complete);
   const completed = visible.filter(goal => goal.complete);

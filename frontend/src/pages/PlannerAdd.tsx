@@ -77,14 +77,21 @@ export default function PlannerAdd() {
   </>;
 }
 
-function AddDialog({ defaults, today, onClose, onDiscard }: {
-  defaults: Defaults; today: string; onClose: (saved?: Activity) => void; onDiscard: () => void;
+export function QuickTaskDialog({ onClose }: { onClose: (saved?: string) => void }) {
+  const today = useLocalCalendarDate();
+  return <AddDialog defaults={{ type: 'task', date: '', frequency: 'daily' }} today={today} quick
+    onClose={saved => onClose(saved ? saved === 'habit' ? 'Habit added.' : 'Task added.' : undefined)} onDiscard={() => onClose()} />;
+}
+
+function AddDialog({ defaults, today, onClose, onDiscard, quick }: {
+  defaults: Defaults; today: string; onClose: (saved?: Activity) => void; onDiscard: () => void; quick?: boolean;
 }) {
   const [type, setType] = useState(defaults.type);
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(defaults.date);
   const [notes, setNotes] = useState('');
   const [repeat, setRepeat] = useState<TaskRepeat>('weekly');
+  const [captureId] = useState(() => quick ? crypto.randomUUID() : undefined);
   const form = useForm<HabitForm>({
     defaultValues: { ...emptyHabit, frequency: defaults.frequency, scheduled_on: defaults.date },
   });
@@ -95,7 +102,8 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
   const save = useMutation({
     mutationFn: async (submission: Submission) => {
       if (submission.type === 'habit') await api.post('/habits', { ...submission.data, scheduled_on: submission.data.scheduled_on || null });
-      else await api.post(submission.type === 'repeat' ? `${plannerTasksPath}/recurring` : plannerTasksPath, submission.data);
+      else await api.post(submission.type === 'repeat' ? `${plannerTasksPath}/recurring` : plannerTasksPath,
+        { ...submission.data, ...(captureId && { capture_id: captureId }) });
     },
     onSuccess: (_, submission) => {
       void client.invalidateQueries({ queryKey: [submission.type === 'habit' ? 'habits' : 'planner-tasks'] });
@@ -105,7 +113,7 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
   });
   const match = usePlannerActivityMatches<Submission>(submission => save.mutate(submission));
   const checkMatches = (submission: Submission) =>
-    match.check({ submission, title: submission.type === 'habit' ? submission.data.name : submission.data.title });
+    match.check({ submission, title: submission.type === 'habit' ? submission.data.name : submission.data.title, exclude: captureId });
   useDraftNavigationWarning(!save.isPending && (title.trim() || notes.trim() || date !== defaults.date || repeat !== 'weekly' || habitDirty)
     ? 'Discard unsaved activity changes?' : null, () => {
     dialog.current?.close();
@@ -163,13 +171,13 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
         <fieldset className="planner-add-fields" disabled={save.isPending || match.checking || Boolean(match.review)}>
           <div className="form-group">
             <label htmlFor={`${id}-type`}>Activity type</label>
-            <select id={`${id}-type`} value={type} onChange={event => {
+            <select id={`${id}-type`} value={type} disabled={quick && save.isError} onChange={event => {
               save.reset();
               setType(event.currentTarget.value as Activity);
             }}>
               <option value="task">Task</option>
               <option value="repeat">Recurring task</option>
-              <option value="habit">Habit</option>
+              {!quick && <option value="habit">Habit</option>}
             </select>
           </div>
           {type === 'habit' ? <HabitFormFields form={form} today={today} /> : <>

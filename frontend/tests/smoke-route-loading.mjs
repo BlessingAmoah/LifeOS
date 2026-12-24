@@ -30,7 +30,7 @@ try {
         ['warm', () => page.reload()]]) {
         requests.length = 0;
         await navigate();
-        await page.getByRole('link', { name: /New journal entry/ }).waitFor();
+        await page.getByRole('button', { name: /New journal entry/ }).waitFor();
         const usefulMs = await page.evaluate(() => Math.round(performance.now()));
         await page.waitForLoadState('networkidle');
         samples[phase].push({ ...(await page.evaluate(() => {

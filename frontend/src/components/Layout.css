@@ -106,13 +106,38 @@
 .sidebar-review summary .nav-label { margin-inline-start: .35rem; }
 .sidebar-collapsed .sidebar-review summary { padding-inline: .15rem; text-align: center; }
 .workspace-recents ul { margin: 0; padding: 0; list-style: none; }
-.workspace-recents a, .workspace-add-menu a {
+.workspace-recents a, .workspace-add-menu :is(a, button) {
   display: flex;
   align-items: center;
   min-height: 44px;
   padding: .35rem .5rem;
   overflow-wrap: anywhere;
 }
+.workspace-add-menu button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  cursor: pointer;
+  text-align: start;
+  font: inherit;
+}
+.workspace-add-menu button:is(:hover, :focus-visible) { background: var(--info-bg); }
+.workspace-capture-status:not(:empty) {
+  position: fixed;
+  z-index: 6;
+  inset: auto 1rem max(5rem, env(safe-area-inset-bottom)) auto;
+  max-width: calc(100% - 2rem);
+  padding: .5rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--surface);
+  color: var(--text);
+}
+.workspace-capture-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.workspace-capture-fields :is(input, textarea, select) { display: block; width: 100%; min-height: 44px; }
+.workspace-capture .planner-add-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.workspace-capture .planner-add-actions button { min-height: 44px; }
 .workspace-add { position: relative; }
 .workspace-add summary { white-space: nowrap; list-style: none; }
 .workspace-add summary::-webkit-details-marker { display: none; }

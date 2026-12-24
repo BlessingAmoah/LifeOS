@@ -279,6 +279,8 @@ try {
           assert.ok(second.x > first.x && second.y === first.y, 'Today cards sit side by side on desktop');
         } else {
           assert.ok(second.y > first.y && second.x === first.x, 'Today cards stack on narrow screens');
+          assert.ok(await cards.first().evaluate(row => Math.abs(row.getBoundingClientRect().width -
+            row.parentElement.getBoundingClientRect().width) <= 1), `${width}px: Today cards use the full list width`);
         }
       }
     }

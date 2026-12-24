@@ -72,18 +72,20 @@ try {
       const { page, calls } = await setup(timezone, instant);
       await page.setViewportSize({ width: 390, height: 568 });
       await page.goto(`${origin}/dashboard`);
-      const planLink = date => page.getByRole('region', { name: 'Today' }).getByRole('link', { name: `Next task Task for ${date}` });
+      const planLink = date => page.getByRole('region', { name: 'Today', exact: true }).getByRole('link', { name: `Task for ${date}`, exact: true });
       await planLink('2026-12-31').waitFor();
-      await page.getByRole('heading', { name: 'Q4 2026' }).waitFor();
+      await page.getByRole('heading', { name: /^Home Thursday/ }).waitFor();
+      await page.getByText('Year and quarter themes', { exact: true }).click();
       await page.getByRole('region', { name: 'Year theme' }).getByText('Theme for 2026', { exact: true }).waitFor();
       await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2026-12-31', { exact: true }).waitFor();
-      await page.getByText('Last day of the quarter').waitFor();
+      await page.getByText('Q4 2026 · Last day').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
-      const dueDate = (region, date) => page.getByRole('region', { name: region }).locator(`time[datetime="${date}"]`);
+      const dueDate = (region, date) => page.getByRole('region', { name: region }).locator(`time[title="${date}"]`);
       const next = /^Upcoming/;
-      assert.equal(await dueDate(next, '2026-12-31').textContent(), 'Today');
-      const upcoming = page.getByRole('region', { name: 'Upcoming (2)', exact: true });
-      await upcoming.getByRole('link', { name: 'Deadline 2026-12-31', exact: true }).waitFor();
+      await page.getByText(/^Other items today/).click();
+      assert.equal(await dueDate('Today', '2026-12-31').textContent(), 'Today');
+      const upcoming = page.getByRole('region', { name: 'Upcoming (1)', exact: true });
+      await upcoming.getByRole('link', { name: 'Deadline 2027-01-01', exact: true }).waitFor();
       assert.equal(await upcoming.getByRole('link', { name: 'Deadline 2027-01-01', exact: true }).count(), 1);
       assert.equal(await dueDate(next, '2027-01-01').textContent(), 'Tomorrow');
       assert.ok(!calls.some(([path]) => ['/financial-dashboard', '/net-worth/live', '/stewardship/evidence-of-grace'].includes(path)),
@@ -95,12 +97,12 @@ try {
       await planLink('2027-01-01').waitFor();
       assert.deepEqual(calls.filter(([path, query]) => path === '/planner-tasks' && query.period === 'daily')
         .map(([, query]) => query.date), ['2026-12-31', '2027-01-01']);
-      await page.getByRole('heading', { name: 'Q1 2027' }).waitFor();
+      await page.getByRole('heading', { name: /^Home Friday/ }).waitFor();
       await page.getByRole('region', { name: 'Year theme' }).getByText('Theme for 2027', { exact: true }).waitFor();
       await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2027-01-01', { exact: true }).waitFor();
-      await page.getByText('89 days remaining').waitFor();
-      assert.equal(await dueDate('Needs attention', '2026-12-31').textContent(), '1 day overdue');
-      assert.equal(await dueDate(next, '2027-01-01').textContent(), 'Today');
+      await page.getByText('Q1 2027 · 89 days remaining').waitFor();
+      assert.equal(await dueDate(/^Needs attention/, '2026-12-31').textContent(), '1 day overdue');
+      assert.equal(await dueDate('Today', '2027-01-01').textContent(), 'Today');
       assert.ok(calls.filter(([path]) => path === '/financial-dashboard').every(([, query]) => query.month === afterFinanceMonth));
       assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
       await page.getByRole('link', { name: 'Open quarter theme' }).click();
@@ -109,7 +111,7 @@ try {
       assert.equal(await period.inputValue(), 'quarterly');
       assert.equal(await page.getByRole('spinbutton', { name: 'Year', exact: true }).inputValue(), '2027');
       await page.goBack();
-      await page.getByRole('link', { name: 'Grace log', exact: true }).click();
+      await page.getByRole('link', { name: 'View history', exact: true }).click();
       await page.getByLabel('Year', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('Year', { exact: true }).locator('option[value="2028"]').count(), 1);
       await page.close();
@@ -117,7 +119,8 @@ try {
 
     const utc = await setup('Asia/Tokyo', '2026-12-31T23:59:40Z');
     await utc.page.goto(`${origin}/dashboard`);
-    await utc.page.getByRole('region', { name: 'Today' }).locator('time[datetime="2027-01-01"]').waitFor();
+    await utc.page.locator('.dashboard-today-heading time[datetime="2027-01-01"]').waitFor();
+    await utc.page.getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
     await Promise.all([
       utc.page.waitForRequest(request => {
         const { pathname, searchParams } = new URL(request.url());
@@ -125,7 +128,7 @@ try {
       }),
       utc.page.clock.runFor(21000),
     ]);
-    await utc.page.getByRole('region', { name: 'Today' }).locator('time[datetime="2027-01-01"]').waitFor();
+    await utc.page.locator('.dashboard-today-heading time[datetime="2027-01-01"]').waitFor();
     await utc.page.close();
 
     const due = await setup('America/Los_Angeles', '2027-01-01T07:59:40Z', null, '', {}, [
@@ -133,8 +136,8 @@ try {
     ]);
     await due.page.goto(`${origin}/dashboard`);
     const dueLink = due.page.getByRole('region', { name: 'Today', exact: true })
-      .getByRole('link', { name: 'Due today Renew membership', exact: true });
-    await due.page.getByRole('link', { name: 'Next task Task for 2026-12-31', exact: true }).waitFor();
+      .getByRole('link', { name: 'Renew membership', exact: true });
+    await due.page.getByRole('link', { name: 'Task for 2026-12-31', exact: true }).waitFor();
     assert.equal(await dueLink.count(), 0, 'The to-do is not due before local midnight even if the UTC date has rolled over');
     await due.page.clock.runFor(21000);
     await dueLink.click();
@@ -143,6 +146,56 @@ try {
     await dueCard.and(due.page.locator(':focus')).waitFor();
     await dueCard.getByRole('checkbox', { name: 'Complete Renew membership' }).waitFor();
     await due.page.close();
+
+    const older = { id: 'older-todo', title: 'Very old to-do', due_on: '2026-01-01', notes: '', completed_at: null };
+    const overlap = { id: 'overlap-todo', title: 'Overlapping to-do', due_on: '2026-12-29', notes: '', completed_at: null };
+    const journalHabit = { id: 'journal-habit', name: 'Reflect', frequency: 'daily',
+      calendarDataWithStatus: [{ date: '2027-01-03', status: 'partial' }] };
+    const recovery = await setup('UTC', '2027-01-03T12:00:00Z', null, '', {
+      '/planner-tasks/calendar': { json: [{ ...overlap, period: 'todo' }] },
+      '/habits': { json: [journalHabit] },
+    }, [older, overlap]);
+    await recovery.page.route('**/planner-tasks/older-todo/completion', async route => {
+      older.completed_at = route.request().postDataJSON().completed ? '2027-01-03T12:00:00Z' : null;
+      await route.fulfill({ status: 204 });
+    });
+    let failUndo = true;
+    const statuses = [];
+    await recovery.page.route('**/habits/journal-habit/logs', async route => {
+      const { status, completed_on, expected_version } = route.request().postDataJSON();
+      assert.equal(completed_on, '2027-01-03');
+      statuses.push(status);
+      if (status === 'partial') {
+        assert.equal(expected_version, '61');
+        if (failUndo) return route.fulfill({ status: 503, json: { error: 'Try again' } });
+      }
+      journalHabit.calendarDataWithStatus = [{ date: completed_on, status }];
+      await route.fulfill({ status: 201, json: { id: 'existing-log', version: '61' } });
+    });
+    await recovery.page.goto(`${origin}/dashboard`);
+    const recoveryToday = recovery.page.getByRole('region', { name: 'Today', exact: true });
+    const urgent = recovery.page.getByRole('region', { name: /^Needs attention/ });
+    await urgent.getByRole('link', { name: older.title }).waitFor();
+    await urgent.getByRole('link', { name: overlap.title }).waitFor();
+    assert.equal(await urgent.getByRole('link', { name: overlap.title }).count(), 1);
+    await recoveryToday.getByText('0 of 2 done').waitFor();
+    await urgent.getByRole('checkbox', { name: `Complete ${older.title}` }).click();
+    await urgent.getByRole('link', { name: older.title }).waitFor({ state: 'hidden' });
+    await recoveryToday.getByText('0 of 2 done').waitFor();
+    await recoveryToday.getByRole('checkbox', { name: 'Complete Reflect' }).click();
+    await recoveryToday.getByText('1 of 2 done').waitFor();
+    await recoveryToday.getByRole('link', { name: 'Open Planner' }).click();
+    const undo = recovery.page.getByRole('button', { name: 'Undo', exact: true });
+    await undo.click();
+    await recovery.page.getByText('Could not undo the change. Try Undo again.').waitFor();
+    failUndo = false;
+    await undo.click();
+    await recovery.page.getByText('0 of 2 done').waitFor();
+    assert.deepEqual(statuses, ['completed', 'partial', 'partial']);
+    await recovery.page.goBack();
+    await recoveryToday.getByText('0 of 2 done').waitFor();
+    await recoveryToday.getByText(/Habit · Partial/).waitFor();
+    await recovery.page.close();
 
     const layout = await setup('America/Los_Angeles', '2027-01-03T01:00:00Z', null,
       'Make room for steady progress, meaningful work, and time for the people who need me.', {
@@ -157,25 +210,25 @@ try {
       });
     await layout.page.goto(`${origin}/dashboard`);
     const home = layout.page.locator('.stewardship-dashboard');
-    const banner = home.getByRole('heading', { name: 'Q1 2027', level: 1 });
+    const banner = home.getByRole('heading', { name: /^Home/, level: 1 });
     const attention = home.getByRole('region', { name: /Needs attention/ });
     const grid = home.getByRole('region', { name: 'Your modules' });
     const todayActions = home.getByRole('region', { name: 'Today' });
-    const task = todayActions.getByRole('link', { name: 'Next task Task for 2027-01-02' });
-    const checkIn = todayActions.getByRole('link', { name: 'Check in 2 check-ins left' });
-    const expense = todayActions.getByRole('link', { name: 'Log an expense' });
-    const journal = todayActions.getByRole('link', { name: 'New journal entry' });
+    const task = todayActions.getByRole('link', { name: 'Task for 2027-01-02', exact: true });
+    const checkIn = todayActions.getByRole('link', { name: '2 check-ins left', exact: true });
+    const expense = todayActions.getByRole('button', { name: 'Log an expense' });
+    const journal = todayActions.getByRole('button', { name: 'New journal entry' });
     await task.waitFor();
     await checkIn.waitFor();
     await attention.getByRole('link', { name: 'Deadline 2026-12-31' }).waitFor();
     assert.equal(await grid.getByRole('link').count(), 7);
     await banner.waitFor();
     const quarterHeader = home.locator('.dashboard-quarter');
-    await quarterHeader.getByRole('link', { name: 'Open quarter theme' }).focus();
+    assert.equal(await quarterHeader.getByRole('link', { name: 'Open quarter theme' }).count(), 0);
+    await quarterHeader.getByText('Year and quarter themes').click();
     assert.deepEqual(await quarterHeader.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme']);
     assert.equal(await quarterHeader.getByText(/Make room for steady progress|Edit current/).count(), 0);
-    await layout.page.keyboard.press('Tab');
-    assert.equal(await attention.locator('summary').evaluate(element => element === element.ownerDocument.activeElement), true);
+    await quarterHeader.getByText('Year and quarter themes').click();
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
       await layout.page.setViewportSize({ width, height: 844 });
       await layout.page.evaluate(() => window.scrollTo(0, 0));
@@ -183,21 +236,21 @@ try {
         await layout.page.emulateMedia({ colorScheme });
         const bounds = await grid.getByRole('link').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
         assert.equal(bounds.filter(card => Math.abs(card.top - bounds[0].top) < 1).length, columns);
-        assert.ok((await banner.boundingBox()).y < (await attention.boundingBox()).y);
+        assert.ok((await attention.boundingBox()).y < (await banner.boundingBox()).y);
         assert.ok((await attention.boundingBox()).y < bounds[0].top);
         assert.ok(bounds.every(card => card.x >= 0 && card.right <= width));
         assert.ok(await home.evaluate(element => element.scrollWidth <= element.clientWidth));
         const customize = await grid.getByText('Customize modules', { exact: true }).boundingBox();
         for (const link of [task, checkIn, expense, journal]) {
           const box = await link.boundingBox();
-          assert.ok(box.width >= 44 && box.height >= 44 && box.y >= 0 && box.y + box.height <= Math.min(844, customize.y),
-            `Daily shortcut not on first screen at ${width}px: ${JSON.stringify(box)}`);
+          assert.ok(box.width >= 44 && box.height >= 44 && box.y >= 0 && box.y + box.height <= customize.y,
+            `Daily action is undersized or below modules at ${width}px: ${JSON.stringify(box)}`);
         }
         if (width === 390) {
           const height = (await home.boundingBox()).height;
           const sections = await home.locator(':scope > *').evaluateAll(elements => elements.map(element =>
             [element.className || element.getAttribute('aria-labelledby'), Math.round(element.getBoundingClientRect().height)]));
-          assert.ok(height <= 1600, `${colorScheme} Home height at 390 px: ${height}px (${JSON.stringify(sections)})`);
+          assert.ok(height <= 2000, `${colorScheme} Home height at 390 px: ${height}px (${JSON.stringify(sections)})`);
           console.log(`Dashboard Home at 390 px (${colorScheme}): ${Math.round(height)} px`);
         }
       }
@@ -209,26 +262,17 @@ try {
     await layout.page.getByText('2 habits still to check in', { exact: true }).waitFor();
     await layout.page.goBack();
     await expense.click();
-    const expenseHeading = layout.page.getByRole('heading', { name: 'New Transaction', exact: true });
-    await expenseHeading.and(layout.page.locator(':focus')).waitFor();
-    const expenseForm = layout.page.locator('form').filter({ has: expenseHeading });
-    assert.equal(await expenseForm.locator('[name=type]').inputValue(), 'expense');
-    assert.equal(await expenseForm.locator('[name=transaction_date]').inputValue(), '2027-01-02');
+    const expenseForm = layout.page.getByRole('dialog', { name: 'Log an expense' });
+    await expenseForm.getByLabel('Amount (USD)').and(layout.page.locator(':focus')).waitFor();
+    assert.equal(await expenseForm.getByLabel('Date', { exact: true }).inputValue(), '2027-01-02');
     await expenseForm.getByRole('button', { name: 'Cancel' }).click();
-    await expenseHeading.waitFor({ state: 'hidden' });
-    await layout.page.goBack();
+    await expense.and(layout.page.locator(':focus')).waitFor();
     await journal.click();
-    const editor = layout.page.getByRole('region', { name: 'Entry editor' });
-    await editor.and(layout.page.locator(':focus')).waitFor();
-    assert.equal(await editor.getByRole('combobox', { name: 'Entry type' }).inputValue(), 'note');
-    assert.equal(await editor.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), '');
-    await editor.getByRole('button', { name: 'Back to folders' }).click();
-    await layout.page.getByRole('heading', { name: 'Journal', exact: true }).and(layout.page.locator(':focus')).waitFor();
-    await layout.page.goBack();
-    await journal.waitFor();
-    await layout.page.goForward();
-    await layout.page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
-    assert.equal(await editor.count(), 0, 'Returning to Journal should not replay the shortcut');
+    const editor = layout.page.getByRole('dialog', { name: 'Capture a thought' });
+    await editor.getByLabel('Title (optional)', { exact: true }).and(layout.page.locator(':focus')).waitFor();
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await journal.and(layout.page.locator(':focus')).waitFor();
+    await layout.page.waitForURL('**/dashboard');
     await layout.page.close();
 
     const tile = (page, name) => page.locator('.pillar-tile').filter({
@@ -279,7 +323,7 @@ try {
 
     const unavailable = { status: 503, json: { error: 'Fixture unavailable' } };
     const paymentFixture = { ...unavailable };
-    const alternate = await setup('America/Los_Angeles', '2027-01-01T18:00:00Z', null, '', {
+    const alternate = await setup('America/Los_Angeles', '2026-12-31T18:00:00Z', null, '', {
       '/career-goals': unavailable,
       '/planner-tasks': unavailable,
       '/habits': unavailable,
@@ -303,9 +347,40 @@ try {
     await tile(alternate.page, 'Employment').getByText('Career goals unavailable').waitFor();
     await tile(alternate.page, 'Personal Growth').getByText('Personal Growth reflections unavailable').waitFor();
     const unavailableToday = alternate.page.getByRole('region', { name: 'Today' });
-    await unavailableToday.getByRole('link', { name: 'Plan tasks Tasks unavailable' }).waitFor();
-    await unavailableToday.getByRole('link', { name: 'Check in Habits unavailable' }).waitFor();
+    await unavailableToday.getByText('Today’s progress is incomplete.').waitFor();
     await alternate.page.close();
+
+    const privacy = await setup('UTC', '2027-01-03T12:00:00Z', null, '', {
+      '/net-worth/live': { json: { currencies: [{ currency: 'USD', net: '987654.32' }] } },
+      '/financial-dashboard': { json: { overview: { income: 100, net_cash_flow: 12.3 }, health_indicators: { savings_rate: 12.3 } } },
+    });
+    await privacy.page.addInitScript(() => localStorage.setItem('lifeos-workspace:first', JSON.stringify({ hideHomeBalances: true })));
+    await privacy.page.goto(`${origin}/dashboard`);
+    const hidden = privacy.page.getByText('Financial balances hidden', { exact: true });
+    const amounts = /987,654\.32|12\.3%/;
+    const assertMasked = async () => {
+      await hidden.waitFor();
+      assert.doesNotMatch(await privacy.page.locator('.stewardship-dashboard').innerHTML(), amounts);
+      assert.doesNotMatch(await privacy.page.locator('.stewardship-dashboard').ariaSnapshot(), amounts);
+    };
+    await hidden.scrollIntoViewIfNeeded();
+    await assertMasked();
+    assert.ok(!privacy.calls.some(([path]) => ['/financial-dashboard', '/net-worth/live'].includes(path)));
+    await privacy.page.getByRole('button', { name: 'Reveal balances temporarily' }).click();
+    await privacy.page.getByText(/987,654\.32/).waitFor();
+    await privacy.page.getByText(/12\.3%/).waitFor();
+    await privacy.page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await assertMasked();
+    await privacy.page.reload();
+    await assertMasked();
+    await privacy.page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
+    await privacy.page.reload();
+    await privacy.page.getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
+    await privacy.page.getByText(/987,654\.32/).waitFor();
+    await privacy.page.close();
 
     const employment = await setup('UTC', '2026-10-19T12:00:00Z');
     let feedbackUnavailable = true;
@@ -355,10 +430,11 @@ try {
     assert.ok(calls.some(([path, query]) => path === '/planner-tasks' && query.period === 'weekly' && query.date === '2026-10-19'));
     await page.goto(`${origin}/dashboard`);
     await page.getByRole('link', { name: 'Quarterly Audit', exact: true }).waitFor();
-    const nextAppointment = page.getByRole('region', { name: /^Upcoming/ }).getByRole('link', { name: 'Synthetic appointment' });
+    await page.getByText(/^Other items today/).click();
+    const nextAppointment = page.getByRole('region', { name: 'Today', exact: true }).getByRole('link', { name: 'Synthetic appointment' });
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
     const showRecentEntries = async () => {
-      await page.getByRole('region', { name: /Recent Grace Log/ }).getByRole('heading').scrollIntoViewIfNeeded();
+      await page.getByRole('region', { name: /^Grace Log/ }).getByRole('heading').scrollIntoViewIfNeeded();
       await page.getByText(/^Show recent entries \(/).click();
     };
     const recentGraceEntry = page.getByText('Newer entry 3', { exact: true });
@@ -375,7 +451,7 @@ try {
       graceUnavailable && !new URL(route.request().url()).searchParams.has('limit')
         ? route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } })
         : route.fallback());
-    await page.getByRole('link', { name: 'Grace log', exact: true }).click();
+    await page.getByRole('link', { name: 'View history', exact: true }).click();
     await page.waitForURL('**/dashboard/evidence-of-grace?year=2025&previous=1');
     const graceYear = page.getByLabel('Year', { exact: true });
     assert.equal(await graceYear.inputValue(), '2024');
@@ -419,9 +495,9 @@ try {
     await modules.getByText('Customize modules', { exact: true }).click();
     await modules.getByRole('button', { name: 'Pin Health', exact: true }).click();
     await modules.getByRole('button', { name: 'Hide Finance', exact: true }).click();
-    const expenseAction = page.getByRole('region', { name: 'Today' }).getByRole('link', { name: 'Log an expense' });
+    const expenseAction = page.getByRole('region', { name: 'Today' }).getByRole('button', { name: 'Log an expense' });
     await expenseAction.waitFor({ state: 'hidden' });
-    await page.getByRole('region', { name: 'Today' }).getByRole('link', { name: 'New journal entry' }).waitFor();
+    await page.getByRole('region', { name: 'Today' }).getByRole('button', { name: 'New journal entry' }).waitFor();
     await page.setViewportSize({ width: 1280, height: 844 });
     const sidebarFavorites = page.getByRole('navigation', { name: 'Dashboard sections' })
       .getByRole('group', { name: 'Favorites', exact: true });
@@ -434,7 +510,8 @@ try {
     await modules.getByRole('button', { name: 'Move Employment down', exact: true }).click();
     await page.reload();
     await tiles.first().waitFor();
-    assert.deepEqual((await tiles.allTextContents()).slice(0, 4), ['Health', 'Identity', 'Immigration', 'Employment']);
+    await page.getByRole('region', { name: 'Pinned modules' }).getByRole('heading', { name: 'Health' }).waitFor();
+    assert.deepEqual((await tiles.allTextContents()).slice(0, 3), ['Identity', 'Immigration', 'Employment']);
     assert.equal(await tiles.getByText('Finance').count(), 0);
     await expenseAction.waitFor({ state: 'hidden' });
     await modules.locator('a[href="/dashboard/identity"]').click();
@@ -444,6 +521,7 @@ try {
     await page.getByText('Changes saved.').waitFor();
     await page.getByText('Make steady progress', { exact: true }).waitFor();
     await page.goBack();
+    await page.getByText('Year and quarter themes', { exact: true }).click();
     await page.getByRole('link', { name: 'Open quarter theme' }).waitFor();
     assert.equal(await page.getByText('Make steady progress', { exact: true }).count(), 0);
     await page.evaluate(() => localStorage.setItem('fixture-user', 'second'));

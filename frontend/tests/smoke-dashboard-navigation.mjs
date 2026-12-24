@@ -282,10 +282,12 @@ try {
     });
     let journalWrites = 0;
     let taskCompleted = false;
+    let plansUnavailable = true;
     const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
     await page.route('**/api/**', route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === '/financial-plans' && plansUnavailable) return route.fulfill({ status: 503, json: { error: 'Synthetic source failure' } });
       if (path === `/planner-tasks/${overviewTask.id}/completion` && request.method() === 'PATCH') {
         taskCompleted = request.postDataJSON().completed;
         return route.fulfill({ json: {} });
@@ -305,6 +307,11 @@ try {
         '/documents/folders': [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         [`/documents/folders/${folder}/path`]: [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: '25', target_amount: '100', status: 'active' }],
+        '/financial-plans': [
+          { id: savings, title: 'Emergency reserve', plan_type: 'debt_payoff', current_amount: '10', target_amount: '80', status: 'active' },
+          { id: 'finished-plan', title: 'Completed plan', plan_type: 'purchase', current_amount: '100', target_amount: '100', status: 'completed' },
+          { id: 'cancelled-plan', title: 'Cancelled plan', plan_type: 'purchase', current_amount: '5', target_amount: '100', status: 'cancelled' },
+        ],
         '/stewardship/commitment-actions/Q4/2026': [
           { id: 'action1', destination: 'savings_goal', record_id: savings, title: 'Emergency reserve', progress: 'active',
             commitment: 'Set aside the first $25' },
@@ -402,11 +409,32 @@ try {
     await go('planner?view=goals');
     const goals = page.getByRole('region', { name: 'My Goals' });
     await goals.getByRole('link', { name: 'Review next steps' }).waitFor();
+    await goals.getByRole('alert').waitFor();
     assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 1);
+    plansUnavailable = false;
+    await goals.getByRole('button', { name: 'Retry', exact: true }).click();
+    await goals.getByText(/Paid down:/).waitFor();
+    assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 2);
     await goals.getByText('Audit commitment: Book the certification exam').waitFor();
     await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
-    assert.equal(await goals.getByRole('link').count(), 1);
-    assert.equal(await goals.getByRole('link').getAttribute('href'), `/dashboard/finance?view=goals&goal=${savings}`);
+    assert.equal(await goals.getByRole('link').count(), 2);
+    assert.deepEqual(await goals.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), [
+      `/dashboard/finance?view=goals&goal=${savings}&goalType=savings`, `/dashboard/finance?view=goals&goal=${savings}&goalType=plan`,
+    ]);
+    assert.equal(await goals.getByText('Cancelled plan').count(), 0);
+    await goals.getByText('Completed (1)').click();
+    await goals.getByRole('link', { name: 'Completed plan' }).waitFor();
+    await page.reload();
+    await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
+    await goals.getByText('2 open · 0 past target').waitFor();
+    await goals.getByRole('link', { name: 'Emergency reserve' }).and(goals.locator('a[href$="goalType=plan"]')).click();
+    const highlighted = page.locator('.finance-record[data-highlighted="true"]');
+    await highlighted.getByText(/^Paid down:/).waitFor();
+    assert.equal(await highlighted.count(), 1);
+    await page.goBack();
+    await goals.locator('a[href$="goalType=savings"]').click();
+    await highlighted.getByText(/^Manual savings:/).waitFor();
+    assert.equal(await highlighted.count(), 1);
     await go('planner/tasks');
     const markComplete = page.getByRole('checkbox', { name: 'Complete Fixture overview task' });
     await markComplete.click();
@@ -425,19 +453,61 @@ try {
     const shortcut = async name => {
       await go('documents');
       await page.locator('summary[aria-label="Global Add"]').press('Enter');
-      await page.locator('.workspace-add').getByRole('link', { name, exact: true }).click();
+      await page.locator('.workspace-add').getByRole(['Task', 'Expense', 'Journal entry'].includes(name) ? 'button' : 'link',
+        { name, exact: true }).click();
+    };
+    const captures = new Map();
+    await page.route(/\/api\/(?:planner-tasks\/recurring|transactions|journal\/entries\/[\da-f-]{36})$/, async route => {
+      const request = route.request();
+      if (!['POST', 'PUT'].includes(request.method())) return route.fallback();
+      const data = request.postDataJSON();
+      const key = data.capture_id ?? new URL(request.url()).pathname.split('/').at(-1);
+      assert.match(key, /^[\da-f-]{36}$/);
+      if (!captures.has(key)) {
+        captures.set(key, data);
+        return route.abort('failed');
+      }
+      assert.deepEqual(data, captures.get(key));
+      return route.fulfill({ status: 201, json: { id: key, revision: 1 } });
+    });
+    const saveCapture = async (editor, field, value, notice) => {
+      const submit = editor.locator('button[type=submit]');
+      await submit.click();
+      await editor.getByRole('alert').waitFor();
+      assert.equal(await field.inputValue(), value);
+      await submit.click();
+      await page.getByRole('status').filter({ hasText: notice }).waitFor();
+      await page.locator('summary[aria-label="Global Add"]').and(page.locator(':focus')).waitFor();
+      await page.waitForURL('**/dashboard/documents');
     };
     for (const [name, type] of [['Task', 'task'], ['Habit', 'habit']]) {
       await shortcut(name);
       const editor = page.getByRole('dialog', { name: 'Add an activity' });
       assert.equal(await editor.getByLabel('Activity type').inputValue(), type);
-      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+      if (type === 'task') {
+        await page.waitForURL('**/dashboard/documents');
+        await editor.getByLabel('Activity type').selectOption('repeat');
+        const title = editor.getByLabel('Task name', { exact: true });
+        await editor.getByLabel('Task suggestions (optional)').selectOption('Quarterly review');
+        await editor.locator('input[type=date]').fill('2027-01-31');
+        assert.equal(await editor.getByLabel('Repeat', { exact: true }).inputValue(), 'quarterly');
+        await saveCapture(editor, title, 'Quarterly review', 'Task added.');
+      } else await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     }
     await shortcut('Expense');
-    const transaction = page.locator('form').filter({ has: page.getByRole('heading', { name: 'New Transaction' }) });
-    assert.equal(await transaction.getByRole('combobox').first().inputValue(), 'expense');
+    const transaction = page.getByRole('dialog', { name: 'Log an expense' });
+    const amount = transaction.getByLabel('Amount (USD)');
+    await amount.fill('12.50');
+    await transaction.getByLabel('Category').fill('Food');
+    await page.waitForURL('**/dashboard/documents');
+    await saveCapture(transaction, amount, '12.50', 'Expense saved.');
     await shortcut('Journal entry');
-    await body.waitFor();
+    const thought = page.getByRole('dialog', { name: 'Capture a thought' });
+    const thoughtBody = thought.getByLabel('Thought');
+    await thoughtBody.fill('A thought worth keeping.');
+    await page.waitForURL('**/dashboard/documents');
+    await saveCapture(thought, thoughtBody, 'A thought worth keeping.', 'Journal entry saved.');
+    assert.equal(captures.size, 3);
     await shortcut('Health log');
     await page.getByRole('heading', { name: 'Log today', exact: true }).waitFor();
     await shortcut('Writing destinations');

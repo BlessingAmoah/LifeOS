@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 type Module = { id: string; name: string };
 type Preference = { id: string; pinned: boolean; hidden: boolean };
@@ -34,10 +35,11 @@ export function useDashboardModuleSettings(userId: string | undefined) {
   return { ...settings, save, persistent: !!key };
 }
 
-export default function DashboardModules<T extends Module>({ settings, modules, renderTile }: {
+export default function DashboardModules<T extends Module>({ settings, modules, renderTile, pinnedTarget }: {
   settings: ReturnType<typeof useDashboardModuleSettings>;
   modules: T[];
   renderTile: (module: T) => ReactNode;
+  pinnedTarget?: HTMLElement | null;
 }) {
   const { preferences, save } = settings;
   const defaults = modules.map(({ id }) => ({ id, pinned: false, hidden: false }));
@@ -46,6 +48,12 @@ export default function DashboardModules<T extends Module>({ settings, modules, 
   for (const item of defaults) if (!byId.has(item.id)) byId.set(item.id, item);
   const ordered = [...byId.values()].sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(b.pinned) - Number(a.pinned));
   const visible = ordered.filter(item => !item.hidden);
+  const pinned = pinnedTarget ? visible.filter(item => item.pinned) : [];
+  const remaining = pinnedTarget ? visible.filter(item => !item.pinned) : visible;
+  const render = ({ id }: Preference) => {
+    const module = moduleById.get(id);
+    return module && renderTile(module);
+  };
   const change = (id: string, patch: Partial<Pick<Preference, 'pinned' | 'hidden'>>) =>
     save(ordered.map(item => item.id === id ? { ...item, ...patch } : item));
   const move = (index: number, direction: number) => {
@@ -84,11 +92,10 @@ export default function DashboardModules<T extends Module>({ settings, modules, 
     </details>
     </div>
     {settings.error && <p role="alert">{settings.error}</p>}
-    {visible.length ? <div className="stewardship-grid">
-      {visible.map(({ id }) => {
-        const module = moduleById.get(id);
-        return module && renderTile(module);
-      })}
-    </div> : <p>No modules shown. Open Customize modules to show them again.</p>}
+    {pinnedTarget && pinned.length > 0 && createPortal(<section className="dashboard-pinned-modules" aria-label="Pinned modules">
+      <h2>Pinned modules</h2>{pinned.map(render)}
+    </section>, pinnedTarget)}
+    {remaining.length > 0 && <div className="stewardship-grid">{remaining.map(render)}</div>}
+    {!visible.length && <p>No modules shown. Open Customize modules to show them again.</p>}
   </section>;
 }

@@ -122,6 +122,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('076_add_habit_schedule.sql');
   await migrate('083_archive_converted_planner_activities.sql');
   await migrate('087_review_planner_overlaps.sql');
+  await migrate('088_add_quarterly_planner_repeats.sql');
   await migrate('081_add_journal.sql');
   await migrate('084_add_habit_check_in_links.sql');
   await migrate('078_add_core_identity_records.sql');
@@ -320,6 +321,54 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(taskUrl, 'DELETE', null, other)).status, 404);
     assert.equal((await call(taskUrl, 'DELETE')).status, 204);
     assert.deepEqual(await getTasks('weekly', moved.date), []);
+  });
+  await t.test('quarterly repeats clamp short months without drifting and retrying capture saves once', async () => {
+    const capture_id = randomUUID();
+    const title = 'Quarterly capture';
+    const draft = { date: '2029-01-31', title, notes: '', repeat_rule: 'quarterly', capture_id };
+    const planner = '/planner-tasks';
+    for (const response of await Promise.all([call(`${planner}/recurring`, 'POST', draft), call(`${planner}/recurring`, 'POST', draft)])) {
+      assert.equal(response.status, 201);
+    }
+    const dates = ['2029-01-31', '2029-04-30', '2029-07-31', '2029-10-31', '2030-01-31'];
+    const read = async () => (await Promise.all(dates.map(async date => {
+      const response = await call(`${planner}/calendar?from=${date}&to=${date}`);
+      assert.equal(response.status, 200);
+      return (await response.json()).filter(row => row.title === title);
+    }))).flat();
+    assert.deepEqual((await read()).map(row => row.due_on), dates);
+    assert.equal((await call(`${planner}/${capture_id}.2029-04-30/completion`, 'PATCH', { completed: true })).status, 204);
+    assert.deepEqual((await read()).filter(row => row.completed_at).map(row => row.due_on), ['2029-04-30']);
+    assert.equal((await call(`${planner}/${capture_id}.2029-04-30/completion`, 'PATCH', { completed: false })).status, 204);
+    assert.equal((await read()).filter(row => row.completed_at).length, 0);
+  });
+  await t.test('expense capture retries return the first record without a second ledger entry', async () => {
+    const capture_id = randomUUID();
+    const draft = { capture_id, type: 'expense', amount: '12.50', category: 'Quick capture', transaction_date: '2026-11-05' };
+    const responses = await Promise.all([call('/transactions', 'POST', draft), call('/transactions', 'POST', draft)]);
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 201]);
+    assert.deepEqual(await Promise.all(responses.map(async response => (await response.json()).id)), [capture_id, capture_id]);
+    assert.equal((await call('/transactions', 'POST', draft, other)).status, 409);
+    const { rows: [{ count }] } = await pg.query('SELECT COUNT(*)::int AS count FROM transactions WHERE category = $1', [draft.category]);
+    assert.equal(count, 1);
+    await pg.query('DELETE FROM transactions WHERE id = $1', [capture_id]);
+  });
+  await t.test('habit reversal restores a partial log but rejects overwriting a newer version', async () => {
+    const { rows: [habit] } = await pg.query("INSERT INTO habits (user_id, name, frequency) VALUES ($1, 'Undo fixture', 'daily') RETURNING id", [user]);
+    const path = `/habits/${habit.id}/logs`;
+    const completed_on = '2026-11-05';
+    const write = (status, expected_version) => call(path, 'POST', { status, completed_on, expected_version });
+    const partial = await (await write('partial')).json();
+    const completed = await (await write('completed')).json();
+    assert.equal(completed.id, partial.id);
+    assert.notEqual(completed.version, partial.version);
+    const restored = await write('partial', completed.version);
+    assert.equal(restored.status, 200);
+    assert.equal((await restored.json()).id, partial.id);
+    assert.equal((await write('completed', completed.version)).status, 409);
+    assert.equal((await call(`${path}/${partial.id}?expected_version=${completed.version}`, 'DELETE')).status, 409);
+    assert.equal((await pg.query('SELECT status FROM habit_logs WHERE id = $1', [partial.id])).rows[0].status, 'partial');
+    await pg.query('DELETE FROM habits WHERE id = $1', [habit.id]);
   });
   await t.test('recurring tasks anchor to their first date and preserve independent occurrences and history', async () => {
     const planner = '/planner-tasks';

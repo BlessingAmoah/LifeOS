@@ -227,6 +227,40 @@
   margin-bottom: 0.75rem;
 }
 
+.dashboard-day-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  align-items: start;
+  gap: .65rem;
+}
+.dashboard-day-sidebar { display: grid; gap: .65rem; min-width: 0; }
+.dashboard-pinned-slot:empty { display: none; }
+.dashboard-pinned-modules { display: grid; gap: .45rem; }
+.dashboard-pinned-modules h2 { font-size: 1rem; margin: 0; }
+.dashboard-quarter-heading time { display: block; color: var(--text); font-size: 1rem; }
+.dashboard-quarter summary, .dashboard-today summary { cursor: pointer; min-height: 44px; padding-block: .55rem; }
+.dashboard-today p { margin: 0; }
+.dashboard-today progress { width: 100%; }
+.dashboard-habit-summary, .dashboard-today-heading a { display: inline-flex; align-items: center; min-height: 44px; }
+.dashboard-day-items { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; }
+.dashboard-day-items li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: .35rem;
+  align-items: center;
+  border-block-end: 1px solid var(--border);
+}
+.dashboard-day-items li label { display: grid; place-items: center; width: 44px; height: 44px; }
+.dashboard-day-items a { display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.dashboard-day-items small { color: var(--text-light); }
+.daily-undo, .dashboard-grace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.daily-undo p { margin: 0; }
+.daily-undo button, .dashboard-grace-actions a, .dashboard-finance-privacy :is(a, button) { min-height: 44px; }
+.dashboard-grace-actions a, .dashboard-finance-privacy a { display: inline-flex; align-items: center; }
+@media (max-width: 850px) {
+  .dashboard-day-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
 .dashboard-agenda {
   display: flex;
   flex-wrap: wrap;
@@ -268,7 +302,7 @@
   gap: 8px;
 }
 
-.dashboard-today-actions a {
+.dashboard-today-actions :is(a, button) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -278,11 +312,16 @@
   border: 1px solid var(--border);
   border-radius: .5rem;
   color: var(--link);
+  background: var(--surface);
+  font: inherit;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
   overflow-wrap: anywhere;
   text-decoration: none;
 }
 
-.dashboard-today-actions a:is(:hover, :focus-visible) { background: var(--info-bg); }
+.dashboard-today-actions :is(a, button):is(:hover, :focus-visible) { background: var(--info-bg); }
 .dashboard-today-actions span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -507,11 +546,7 @@
   }
   .dashboard-quarter-progress p { margin: 0; }
   .stewardship-grid .pillar-tile { padding-block: .55rem; }
-  .dashboard-today-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-today-actions > :first-child:nth-last-child(3) { grid-column: 1 / -1; }
-  .dashboard-today-actions[data-compact-quick] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .dashboard-today-actions[data-compact-quick] > a { grid-column: span 2; }
-  .dashboard-today-actions[data-compact-quick] > a:nth-child(-n + 2) { grid-column: span 3; }
+  .dashboard-today-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr)); }
 }
 
 .dashboard-quick-actions,

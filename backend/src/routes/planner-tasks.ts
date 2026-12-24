@@ -87,29 +87,40 @@ const taskFields = [
   body('due_on').optional({ values: 'null' }).custom((value, { req }) =>
     req.body.period === 'todo' && isCalendarDate(value)),
 ];
+const captureIdField = () => body('capture_id').optional().isUUID().toLowerCase();
+async function sameCapture(id: string | undefined, userId: string | undefined, recurring = false) {
+  if (!id) return false;
+  const { rowCount } = await pool.query(`SELECT id FROM ${recurring ? 'planner_task_series' : 'planner_tasks'}
+    WHERE id = $1 AND user_id = $2`, [id, userId]);
+  return Boolean(rowCount);
+}
 router.post('/recurring', [
-  ...taskText, body('date').custom(isCalendarDate), body('repeat_rule').isString().bail().isIn(taskRepeatRules),
+  ...taskText, body('date').custom(isCalendarDate), body('repeat_rule').isString().bail().isIn(taskRepeatRules), captureIdField(),
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json({ error: 'Enter a task name, first due date, and repeat rule.' });
   }
-  const { date, title, notes, repeat_rule } = req.body;
+  const { date, title, notes, repeat_rule, capture_id } = req.body;
   try {
-    await pool.query(`INSERT INTO planner_task_series (user_id, first_on, repeat_rule, title, notes)
-      VALUES ($1, $2, $3, $4, $5)`, [req.userId, date, repeat_rule, title, notes]);
+    const result = await pool.query(`INSERT INTO planner_task_series (user_id, first_on, repeat_rule, title, notes, id)
+      VALUES ($1, $2, $3, $4, $5, COALESCE($6::uuid, gen_random_uuid())) ON CONFLICT (id) DO NOTHING`,
+    [req.userId, date, repeat_rule, title, notes, capture_id ?? null]);
+    if (!result.rowCount && !await sameCapture(capture_id, req.userId, true)) return res.sendStatus(409);
     res.sendStatus(201);
   } catch (error) { next(error); }
 });
 
-router.post('/', taskFields, async (req: AuthRequest, res, next) => {
+router.post('/', [...taskFields, captureIdField()], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json({ error: 'Enter a task name, valid period, and valid due date if provided.' });
   }
-  const { period, date, title, notes, due_on, repeat_rule } = req.body;
+  const { period, date, title, notes, due_on, repeat_rule, capture_id } = req.body;
   if (repeat_rule !== undefined) return res.status(400).json({ error: 'Use the recurring task endpoint to start a repeat schedule.' });
   try {
-    await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, due_on)
-      VALUES ($1, $2, $3, $4, $5, $6)`, [req.userId, period, periodStart(period, date), title, notes, due_on ?? null]);
+    const result = await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, due_on, id)
+      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::uuid, gen_random_uuid())) ON CONFLICT (id) DO NOTHING`,
+    [req.userId, period, periodStart(period, date), title, notes, due_on ?? null, capture_id ?? null]);
+    if (!result.rowCount && !await sameCapture(capture_id, req.userId)) return res.sendStatus(409);
     res.sendStatus(201);
   } catch (error) { next(error); }
 });

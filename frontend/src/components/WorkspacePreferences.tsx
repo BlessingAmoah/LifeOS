@@ -30,6 +30,10 @@ export default function WorkspacePreferences() {
         }} /> Recover unsaved Journal drafts</label>
         <p id="workspace-draft-note">Saved in this browser for your account only. Leave off on shared devices.</p>
       </div>
+      <div className="workspace-draft-recovery">
+        <label><input type="checkbox" checked={preferences.hideHomeBalances} onChange={event =>
+          savePreferences({ ...preferences, hideHomeBalances: event.currentTarget.checked })} /> Hide financial balances on Home</label>
+      </div>
     </div>
   </details>;
 }

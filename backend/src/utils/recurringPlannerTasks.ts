@@ -1,7 +1,7 @@
 import pool from '../config/db';
 import { isCalendarDate } from './financeValidation';
 
-export const taskRepeatRules = ['daily', 'weekly', 'monthly', 'yearly'] as const;
+export const taskRepeatRules = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] as const;
 export const recurrenceId = (id: string) => {
   const parts = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.(\d{4}-\d{2}-\d{2})$/i.exec(id);
   return parts && isCalendarDate(parts[2]) ? { series: parts[1].toLowerCase(), scheduled: parts[2] } : null;

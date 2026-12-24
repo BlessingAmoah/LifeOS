@@ -214,6 +214,16 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
       await client?.query('ROLLBACK');
       return res.status(status).json({ error });
     };
+    const captureId = id ? undefined : req.body.capture_id;
+    if (captureId) {
+      if (input.type !== 'expense' || req.body.receipt_draft_id) return await reject(400, 'Capture IDs apply only to standalone expenses.');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`expense-capture:${captureId}`]);
+      const { rows: [prior] } = await client.query('SELECT * FROM transactions WHERE id = $1 AND user_id = $2', [captureId, userId]);
+      if (prior) {
+        await client.query('COMMIT');
+        return res.status(200).json(prior);
+      }
+    }
 
     let existing: StoredTransaction | undefined;
     if (id) {
@@ -290,9 +300,11 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
         [...values, id, userId]
       )
       : await client.query(
-        `INSERT INTO transactions (${transactionFields.join(', ')}, user_id) VALUES (${placeholders.join(', ')}, $14) RETURNING *`,
-        [...values, userId]
+        `INSERT INTO transactions (${transactionFields.join(', ')}, user_id, id)
+         VALUES (${placeholders.join(', ')}, $14, COALESCE($15::uuid, gen_random_uuid())) ON CONFLICT (id) DO NOTHING RETURNING *`,
+        [...values, userId, captureId ?? null]
       );
+    if (!result.rowCount) return await reject(409, 'This capture could not be saved. Close the form and try again.');
     if (receiptDraftId) {
       await client.query(`UPDATE finance_receipt_drafts SET transaction_id = $3, amount = $4, receipt_date = $5, currency = $6
         WHERE id = $1 AND user_id = $2`, [receiptDraftId, userId, result.rows[0].id, data.amount, data.transaction_date, currency]);
@@ -313,6 +325,7 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
 router.post('/', authenticate, [
   body('type').isString().isIn(transactionTypes),
   body('receipt_draft_id').optional().isUUID(),
+  body('capture_id').optional().isUUID().toLowerCase(),
   transactionAmount(),
   ...transactionValidators,
 ], saveTransaction);

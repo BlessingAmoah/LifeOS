@@ -38,7 +38,7 @@ import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
 
-type TransactionType = 'income' | 'expense' | 'transfer';
+import { createTransaction, transactionPayload, type TransactionForm, type TransactionType } from '../api/transactions';
 const transactionPageSize = 25;
 const financePrimary = [
   { id: 'dashboard', label: 'Overview' }, { id: 'transactions', label: 'Transactions' },
@@ -117,35 +117,6 @@ function FinanceNavigation({ active, routedPanel, disabled, onSelect, budget }: 
     </div>
   </nav>;
 }
-
-interface TransactionForm {
-  type: TransactionType;
-  amount: string;
-  category: string;
-  description: string;
-  transaction_date: string;
-  payment_method: string;
-  tags: string;
-  is_recurring: boolean;
-  frequency: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly' | '';
-  account: 'checking' | 'savings' | 'credit_card' | 'cash' | 'other' | '';
-  financial_account_id: string;
-  destination_account_id: string;
-}
-
-const transactionPayload = (data: TransactionForm) => {
-  const transfer = data.type === 'transfer';
-  return {
-    ...data,
-    category: transfer ? 'Transfer' : data.category,
-    tags: data.tags ? data.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
-    is_recurring: !transfer && data.is_recurring,
-    frequency: !transfer && data.is_recurring ? data.frequency || null : null,
-    account: transfer ? null : data.account || null,
-    financial_account_id: data.financial_account_id || null,
-    destination_account_id: transfer ? data.destination_account_id || null : null,
-  };
-};
 
 type BudgetPeriod = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 
@@ -433,6 +404,7 @@ const Financial = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedTransactionId = searchParams.get('transaction');
   const linkedGoalId = searchParams.get('goal');
+  const linkedGoalKind = searchParams.get('goalType');
   const linkedTransaction = useQuery({
     queryKey: ['linked-transaction', linkedTransactionId],
     enabled: Boolean(linkedTransactionId),
@@ -970,8 +942,7 @@ const Financial = () => {
 
   // Transaction mutations
   const createTransactionMutation = useMutation({
-    mutationFn: ({ data, draft }: { data: TransactionForm; draft: ExpenseDraft | null }) =>
-      api.post('/transactions', { ...transactionPayload(data), ...(draft && { receipt_draft_id: draft.id }) }),
+    mutationFn: ({ data, draft }: { data: TransactionForm; draft: ExpenseDraft | null }) => createTransaction(data, draft?.id),
     onSuccess: (_, { draft }) => {
       invalidateTransactionReports();
       if (draft) {
@@ -1421,8 +1392,10 @@ const Financial = () => {
     setShowGoalForm(false); setChooseGoalType(false); setShowPlanForm(true);
     setIsEditing(false); setSelectedPlan(null); setPlanName(''); setPlanType('');
   };
-  const visibleGoals = goalRows.filter(row => (goalStatus === 'all' || row.record.status === goalStatus)
-    && (goalCurrency === 'all' || row.currency === goalCurrency));
+  const isLinkedGoal = (row: { record: { id: string }; kind: 'savings' | 'plan' }) => row.record.id === linkedGoalId
+    && (!linkedGoalKind || row.kind === linkedGoalKind);
+  const visibleGoals = goalRows.filter(row => isLinkedGoal(row) || ((goalStatus === 'all' || row.record.status === goalStatus)
+    && (goalCurrency === 'all' || row.currency === goalCurrency)));
   const renderGoal = ({ record, kind, name, currency, type }: typeof goalRows[number]) => {
     const current = record.current_amount == null ? null : String(record.current_amount);
     const percent = current !== null && Number(record.target_amount) > 0 ? 100 * Number(current) / Number(record.target_amount) : null;
@@ -1433,7 +1406,7 @@ const Financial = () => {
       }, deletePlanMutation);
     const amountLabel = kind === 'savings' ? 'Manual savings' : record.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress';
     const outstanding = current === null ? null : financeCents(String(record.target_amount)) - financeCents(current);
-    return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} selected={record.id === linkedGoalId} summary={<>
+    return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} selected={isLinkedGoal({ record, kind })} summary={<>
       <span>{amountLabel}: {current === null ? 'Not recorded' : goalMoney(current, currency)} / {goalMoney(record.target_amount, currency)}</span>
       <small>{type} · {currency} · {record.status || 'Status not recorded'}{percent !== null && ` · ${percent.toFixed(1)}% complete`}</small>
       {outstanding !== null && <small>{financeMoneyFromCents(currency, outstanding > 0n ? outstanding : 0n)} remaining</small>}
@@ -2497,7 +2470,7 @@ const Financial = () => {
           {!showGoalForm && !showPlanForm && <section className="goals-list" aria-label="Financial goals list">
             {visibleGoals.filter(row => row.record.status !== 'completed').map(renderGoal)}
             {completedGoals.length > 0 && <details key={goalStatus}
-              open={goalStatus === 'completed' || completedGoals.some(row => row.record.id === linkedGoalId)}>
+              open={goalStatus === 'completed' || completedGoals.some(isLinkedGoal)}>
               <summary>Completed ({completedGoals.length})</summary>{completedGoals.map(renderGoal)}
             </details>}
           </section>}

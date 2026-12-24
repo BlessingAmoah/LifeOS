@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect } from 'react';
 
 export type WorkspaceLink = { path: string; label: string };
-export type WorkspacePreferences = { density: 'compact' | 'comfortable'; recoverDrafts: boolean };
-export const defaultWorkspacePreferences: WorkspacePreferences = { density: 'comfortable', recoverDrafts: false };
+export type WorkspacePreferences = { density: 'compact' | 'comfortable'; recoverDrafts: boolean; hideHomeBalances: boolean };
+export const defaultWorkspacePreferences: WorkspacePreferences = { density: 'comfortable', recoverDrafts: false, hideHomeBalances: false };
 export const WorkspaceContext = createContext<{
   preferences: WorkspacePreferences;
   savePreferences: (value: WorkspacePreferences) => void;

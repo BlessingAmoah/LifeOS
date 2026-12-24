@@ -195,6 +195,7 @@ router.post(
   [
     body('completed_on').optional().isString().bail().matches(/^\d{4}-\d{2}-\d{2}(?:T|$)/).bail().isISO8601({ strict: true }),
     body('status').optional().isIn(['completed', 'not_completed', 'partial', 'not_today']),
+    body('expected_version').optional().isString().bail().matches(/^\d{1,10}$/),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -233,13 +234,24 @@ router.post(
         }
       }
       const status = req.body.status || 'completed';
+      const expectedVersion = req.body.expected_version;
+      if (expectedVersion) {
+        const result = await pool.query(
+          `WITH active AS (SELECT id FROM habits WHERE id = $1 AND user_id = $4 AND converted_at IS NULL FOR SHARE)
+           UPDATE habit_logs l SET status = $3 FROM active
+           WHERE l.habit_id = active.id AND l.completed_on = $2 AND l.xmin::text = $5
+           RETURNING l.*, l.xmin::text AS version`,
+          [req.params.id, completedOn, status, req.userId, expectedVersion]
+        );
+        return result.rowCount ? res.json(result.rows[0]) : res.status(409).json({ error: 'This check-in has changed.' });
+      }
 
       const result = await pool.query(
         `INSERT INTO habit_logs (habit_id, completed_on, status)
          SELECT id, $2, $3 FROM habits WHERE id = $1 AND user_id = $4 AND converted_at IS NULL FOR SHARE
          ON CONFLICT (habit_id, completed_on) 
          DO UPDATE SET status = $3
-         RETURNING *`,
+         RETURNING *, xmin::text AS version`,
         [req.params.id, completedOn, status, req.userId]
       );
 
@@ -255,14 +267,19 @@ router.post(
 // Delete habit log
 router.delete('/:id/logs/:logId', authenticate, async (req: AuthRequest, res) => {
   try {
+    const version = req.query.expected_version;
+    if (version !== undefined && (typeof version !== 'string' || !/^\d{1,10}$/.test(version))) {
+      return res.status(400).json({ error: 'Choose a valid check-in version.' });
+    }
     const result = await pool.query(
       `WITH active AS (SELECT id FROM habits WHERE id = $2 AND user_id = $3 AND converted_at IS NULL FOR SHARE)
-       DELETE FROM habit_logs l USING active WHERE l.id = $1 AND l.habit_id = active.id RETURNING l.id`,
-      [req.params.logId, req.params.id, req.userId]
+       DELETE FROM habit_logs l USING active WHERE l.id = $1 AND l.habit_id = active.id
+         AND ($4::text IS NULL OR l.xmin::text = $4) RETURNING l.id`,
+      [req.params.logId, req.params.id, req.userId, version ?? null]
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Habit log not found' });
+      return res.status(version ? 409 : 404).json({ error: version ? 'This check-in has changed.' : 'Habit log not found' });
     }
 
     res.json({ message: 'Habit log deleted successfully' });
