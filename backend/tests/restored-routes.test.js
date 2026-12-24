@@ -126,10 +126,10 @@ test('habit scheduling validates calendar dates and preserves the exact date of 
   assert.equal((await send('', 'POST', base)).status, 400);
   assert.equal((await send('', 'POST', { ...base, scheduled_on: '2027-02-29' })).status, 400);
   assert.equal(calls.length, 0);
-  const created = await send('', 'POST', { ...base, scheduled_on: schedule.scheduled_on });
-  assert.equal(created.status, 201);
-  assert.deepEqual((await created.json()), schedule);
-  assert.deepEqual(calls.at(-1).params.slice(5), [false, '2027-01-01']);
+  const rejected = await send('', 'POST', { ...base, scheduled_on: schedule.scheduled_on });
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json()).error, /as a task in Planner/);
+  assert.equal(calls.length, 0);
   const updated = await send(`/${habitId}`, 'PUT', { recurring: true, scheduled_on: null });
   assert.equal(updated.status, 200);
   assert.deepEqual(calls.at(-1).params.slice(4), [true, true, null, habitId, userId]);

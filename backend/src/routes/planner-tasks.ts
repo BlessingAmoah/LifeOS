@@ -3,6 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import { changeOccurrence, listRecurringTasks, recurrenceId, taskRepeatRules } from '../utils/recurringPlannerTasks';
 
 const router = express.Router();
 router.use(authenticate);
@@ -22,20 +23,26 @@ function periodStart(period: string, value: string) {
   return period === 'monthly' ? `${value.slice(0, 7)}-01` : value;
 }
 
-router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarDate)], async (req: AuthRequest, res, next) => {
+router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarDate),
+  query('occurrence').optional().isString().bail().custom(value => Boolean(recurrenceId(value))),
+], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid task period and date.' });
   const { period, date } = req.query as { period: string; date: string };
   try {
-    const { rows } = await pool.query(`SELECT id, title, notes, completed_at${period === 'todo' ? ', due_on::text' : ''} FROM planner_tasks
+    const regular = pool.query(`SELECT id, title, notes, completed_at${period === 'todo' ? ', due_on::text' : ''} FROM planner_tasks
       WHERE user_id = $1 AND period = $2 AND starts_on IS NOT DISTINCT FROM $3::date
       ORDER BY created_at, id`, [req.userId, period, periodStart(period, date)]);
-    res.json(rows);
+    const [{ rows }, repeating] = await Promise.all([regular, period === 'todo'
+      ? listRecurringTasks(req.userId, { today: date, selected: req.query.occurrence as string | undefined }) : []]);
+    res.json([...rows, ...repeating]);
   } catch (error) { next(error); }
 });
 
-router.get('/overview', async (req: AuthRequest, res, next) => {
+router.get('/overview', query('date').optional().custom(isCalendarDate), async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid date.' });
+  const today = req.query.date as string | undefined ?? new Date().toISOString().slice(0, 10);
   try {
-    const { rows } = await pool.query(`WITH recent AS (
+    const regular = pool.query(`WITH recent AS (
       SELECT id FROM planner_tasks
       WHERE user_id = $1 AND completed_at IS NOT NULL
       ORDER BY completed_at DESC, id LIMIT 25
@@ -43,7 +50,13 @@ router.get('/overview', async (req: AuthRequest, res, next) => {
     SELECT id, title, notes, period, starts_on::text, due_on::text, completed_at FROM planner_tasks
     WHERE user_id = $1 AND (completed_at IS NULL OR id IN (SELECT id FROM recent))
     ORDER BY completed_at DESC NULLS FIRST, COALESCE(due_on, starts_on), created_at, id`, [req.userId]);
-    res.json(rows);
+    const [{ rows }, repeating] = await Promise.all([regular, listRecurringTasks(req.userId, { today })]);
+    const tasks = [...rows, ...repeating];
+    const open = tasks.filter(task => !task.completed_at).sort((a, b) =>
+      (a.due_on ?? a.starts_on ?? '9999').localeCompare(b.due_on ?? b.starts_on ?? '9999'));
+    const completed = tasks.filter(task => task.completed_at).sort((a, b) =>
+      new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime() || a.id.localeCompare(b.id));
+    res.json([...open, ...completed.slice(0, 25)]);
   } catch (error) { next(error); }
 });
 
@@ -53,27 +66,47 @@ router.get('/calendar', [query('from').custom(isCalendarDate), query('to').custo
   const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000;
   if (days < 0 || days > 30) return res.status(400).json({ error: 'Choose a calendar range of at most 31 days.' });
   try {
-    const { rows } = await pool.query(`
+    const regular = pool.query(`
       SELECT id, title, notes, period, starts_on::text, due_on::text, completed_at FROM planner_tasks
       WHERE user_id = $1 AND (starts_on BETWEEN $2::date AND $3::date OR due_on BETWEEN $2::date AND $3::date)
       ORDER BY COALESCE(due_on, starts_on), created_at, id`, [req.userId, from, to]);
-    res.json(rows);
+    const [{ rows }, repeating] = await Promise.all([regular, listRecurringTasks(req.userId, { from, to })]);
+    res.json([...rows, ...repeating].sort((a, b) =>
+      (a.due_on ?? a.starts_on).localeCompare(b.due_on ?? b.starts_on)));
   } catch (error) { next(error); }
 });
 
-const taskPeriod = [body('period').isIn(periods), body('date').custom(isCalendarDate)];
-const taskFields = [
-  ...taskPeriod,
-  body('due_on').optional({ values: 'null' }).custom((value, { req }) =>
-    req.body.period === 'todo' && isCalendarDate(value)),
+const taskText = [
   body('title').isString().bail().trim().isLength({ min: 1, max: 160 }),
   body('notes').isString().bail().trim().isLength({ max: 2000 }),
 ];
+const taskFields = [
+  ...taskText,
+  body('period').isIn(periods),
+  body('date').custom(isCalendarDate),
+  body('due_on').optional({ values: 'null' }).custom((value, { req }) =>
+    req.body.period === 'todo' && isCalendarDate(value)),
+];
+router.post('/recurring', [
+  ...taskText, body('date').custom(isCalendarDate), body('repeat_rule').isString().bail().isIn(taskRepeatRules),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) {
+    return res.status(400).json({ error: 'Enter a task name, first due date, and repeat rule.' });
+  }
+  const { date, title, notes, repeat_rule } = req.body;
+  try {
+    await pool.query(`INSERT INTO planner_task_series (user_id, first_on, repeat_rule, title, notes)
+      VALUES ($1, $2, $3, $4, $5)`, [req.userId, date, repeat_rule, title, notes]);
+    res.sendStatus(201);
+  } catch (error) { next(error); }
+});
+
 router.post('/', taskFields, async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json({ error: 'Enter a task name, valid period, and valid due date if provided.' });
   }
-  const { period, date, title, notes, due_on } = req.body;
+  const { period, date, title, notes, due_on, repeat_rule } = req.body;
+  if (repeat_rule !== undefined) return res.status(400).json({ error: 'Use the recurring task endpoint to start a repeat schedule.' });
   try {
     await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, due_on)
       VALUES ($1, $2, $3, $4, $5, $6)`, [req.userId, period, periodStart(period, date), title, notes, due_on ?? null]);
@@ -81,12 +114,24 @@ router.post('/', taskFields, async (req: AuthRequest, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/:id', [param('id').isUUID(), ...taskFields], async (req: AuthRequest, res, next) => {
+const validId = () => param('id').if((value: string) => !recurrenceId(value)).isUUID();
+const editScope = body('scope').if((_, { req }) => Boolean(recurrenceId(req.params?.id ?? ''))).isIn(['this', 'future']);
+const sendOccurrenceResult = (res: express.Response, status: number) => status === 404
+  ? res.status(404).json({ error: 'Task not found.' })
+  : status === 409 ? res.status(409).json({ error: 'This repeat schedule has ended.' }) : res.sendStatus(status);
+
+router.put('/:id', [validId(), ...taskFields, editScope], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json({ error: 'Enter a task name, valid period, and valid due date if provided.' });
   }
-  const { period, date, title, notes, due_on } = req.body;
+  const { period, date, title, notes, due_on, scope } = req.body;
+  const occurrence = recurrenceId(req.params.id);
+  if (occurrence && (period !== 'todo' || (scope === 'this' && !due_on))) {
+    return res.status(400).json({ error: 'A recurring task occurrence needs a due date.' });
+  }
   try {
+    if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
+      { kind: 'edit', scope, title, notes, dueOn: due_on }));
     const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6, due_on = $7
       WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id, period, periodStart(period, date), title, notes, due_on ?? null]);
     if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
@@ -94,9 +139,13 @@ router.put('/:id', [param('id').isUUID(), ...taskFields], async (req: AuthReques
   } catch (error) { next(error); }
 });
 
-router.delete('/:id', param('id').isUUID(), async (req: AuthRequest, res, next) => {
+router.delete('/:id', [validId(), query('scope').optional().isIn(['future'])], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid task.' });
   try {
+    const occurrence = recurrenceId(req.params.id);
+    if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
+      { kind: 'delete', future: req.query.scope === 'future' }));
+    if (req.query.scope) return res.status(400).json({ error: 'Only a recurring task has a repeat schedule.' });
     const { rowCount } = await pool.query('DELETE FROM planner_tasks WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
     if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
@@ -104,10 +153,13 @@ router.delete('/:id', param('id').isUUID(), async (req: AuthRequest, res, next) 
 });
 
 router.patch('/:id/completion', [
-  param('id').isUUID(), body('completed').custom(value => typeof value === 'boolean'),
+  validId(), body('completed').custom(value => typeof value === 'boolean'),
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid task and completion status.' });
   try {
+    const occurrence = recurrenceId(req.params.id);
+    if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
+      { kind: 'completion', completed: req.body.completed }));
     const { rowCount } = await pool.query(`UPDATE planner_tasks
       SET completed_at = CASE WHEN $3::boolean THEN COALESCE(completed_at, CURRENT_TIMESTAMP) END
       WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id, req.body.completed]);

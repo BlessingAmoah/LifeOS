@@ -34,16 +34,8 @@ try {
     await page.getByText(LIFEOS_SMOKE_RESTORED_CONTENT, { exact: true }).waitFor();
     console.log('Restored text document matches its backup, not the later edit.');
 
-    const habitName = `Scheduled smoke habit ${randomUUID()}`;
+    const habitName = 'Legacy one-time habit';
     const today = new Date().toISOString().slice(0, 10);
-    await open(`/dashboard/planner/calendar?view=habits&date=${today}`);
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
-    const createHabit = page.getByRole('dialog', { name: 'Add an activity' });
-    await createHabit.getByLabel('Habit name').fill(habitName);
-    await createHabit.getByLabel('Recurring', { exact: true }).uncheck();
-    assert.equal(await createHabit.getByLabel('Scheduled date *').inputValue(), today);
-    await createHabit.getByRole('button', { name: 'Add habit' }).click();
-    await page.getByText('Habit added.', { exact: true }).waitFor();
     await open('/dashboard/planner');
     await page.getByRole('checkbox', { name: `Complete ${habitName}`, exact: true }).click();
     await page.getByRole('checkbox', { name: `Reopen ${habitName}`, exact: true }).waitFor();
@@ -67,6 +59,37 @@ try {
     await quarterly.getByText(habitName, { exact: true }).waitFor();
     await quarterly.getByText(/Done this quarter/).waitFor();
     console.log('Scheduled habit and its existing check-in persisted through a schedule change.');
+
+    const recurring = `Review the daily plan ${randomUUID()}`;
+    const revised = `Update the daily plan ${randomUUID()}`;
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const following = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    await open('/dashboard/planner');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const add = page.getByRole('dialog', { name: 'Add an activity' });
+    await add.getByLabel('Activity type').selectOption({ label: 'Recurring task' });
+    assert.equal(await add.getByLabel('First due date').inputValue(), today);
+    await add.getByLabel('Repeat', { exact: true }).selectOption('daily');
+    await add.getByLabel('Task name').fill(recurring);
+    await add.getByRole('button', { name: 'Add recurring task' }).click();
+    await page.getByRole('checkbox', { name: `Complete ${recurring}` }).click();
+    await page.getByRole('checkbox', { name: `Reopen ${recurring}` }).waitFor();
+    await open(`/dashboard/planner/calendar?date=${tomorrow}`);
+    await page.getByRole('link', { name: recurring, exact: true }).click();
+    await page.getByRole('checkbox', { name: `Complete ${recurring}` }).waitFor();
+    await page.getByRole('button', { name: `Actions for ${recurring}` }).click();
+    await page.getByRole('button', { name: `Edit ${recurring}`, exact: true }).click();
+    const edit = page.getByRole('form', { name: 'Edit task' });
+    assert.equal(await edit.getByLabel('Apply changes to').inputValue(), 'this');
+    await edit.getByLabel('Apply changes to').selectOption({ label: 'This and future occurrences' });
+    await edit.getByLabel('Task name').fill(revised);
+    await edit.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('checkbox', { name: `Complete ${revised}` }).waitFor();
+    await open(`/dashboard/planner/calendar?date=${following}`);
+    await page.getByRole('link', { name: revised, exact: true }).waitFor();
+    await open('/dashboard/planner');
+    await page.getByRole('checkbox', { name: `Reopen ${recurring}` }).waitFor();
+    console.log('Recurring task saved, completed independently, and updated from a future occurrence.');
   }
 
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);

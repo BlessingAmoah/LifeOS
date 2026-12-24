@@ -1397,7 +1397,7 @@ try {
     const schedulePicker = page.getByRole('dialog', { name: 'Choose a habit schedule' });
     const newHabit = page.getByRole('form', { name: 'New habit' });
     await addHabit.press('Enter');
-    for (const schedule of ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly', 'One-time']) {
+    for (const schedule of ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']) {
       const option = await inFirstScreen(schedulePicker.getByRole('button', { name: schedule, exact: true }));
       assert.ok(option.width >= 44 && option.height >= 44);
     }
@@ -1406,11 +1406,12 @@ try {
     await newHabit.getByRole('button', { name: 'Cancel', exact: true }).click();
     await addHabit.and(page.locator(':focus')).waitFor();
     await addHabit.click();
-    await schedulePicker.getByRole('button', { name: 'One-time', exact: true }).click();
-    assert.equal(await newHabit.getByLabel('Recurring', { exact: true }).isChecked(), false);
-    assert.ok(await newHabit.getByLabel('Scheduled date *').evaluate(input => input.required));
-    await newHabit.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await addHabit.and(page.locator(':focus')).waitFor();
+    await schedulePicker.getByRole('link', { name: 'Add a one-time task' }).click();
+    const addTask = page.getByRole('dialog', { name: 'Add an activity' });
+    assert.equal(await addTask.getByLabel('Activity type').inputValue(), 'task');
+    assert.notEqual(await addTask.getByLabel('Date (optional)').inputValue(), '');
+    await addTask.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.goBack();
     await page.getByText('2 habits still to check in').waitFor();
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });

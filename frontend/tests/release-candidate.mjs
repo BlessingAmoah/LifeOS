@@ -39,6 +39,8 @@ try {
     [journalPeer, await hashPassword(fixture.password)]);
   await db.query("INSERT INTO financial_accounts (user_id, name, account_type, currency) VALUES ($1, $2, 'checking', 'USD')",
     [user.id, fixture.account]);
+  await db.query(`INSERT INTO habits (user_id, name, frequency, recurring, scheduled_on)
+    VALUES ($1, 'Legacy one-time habit', 'daily', false, $2)`, [user.id, new Date().toISOString().slice(0, 10)]);
   const { rows: [document] } = await db.query(
     `INSERT INTO documents (user_id, file_name, blob_url, document_type, content, content_format)
       VALUES ($1, $2, 'text://release-rehearsal', 'text', $3, 'plain') RETURNING id`,

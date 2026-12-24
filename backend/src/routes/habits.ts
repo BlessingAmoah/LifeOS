@@ -104,7 +104,7 @@ router.post(
       }
 
       const { name, category, frequency, identity_link, recurring = true, scheduled_on = null } = req.body;
-      if (!recurring && scheduled_on === null) return res.status(400).json({ error: missingScheduleDate });
+      if (!recurring) return res.status(400).json({ error: 'Add a one-time activity as a task in Planner.' });
 
       const result = await pool.query(
         `INSERT INTO habits (user_id, name, category, frequency, identity_link, recurring, scheduled_on)

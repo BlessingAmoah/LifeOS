@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { isAxiosError } from 'axios';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -7,17 +8,18 @@ import ErrorMessage from '../components/ErrorMessage';
 import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { plannerTasksPath, type TaskPeriod } from '../hooks/usePlannerTasks';
+import { plannerTasksPath, taskRepeatRules, type TaskPeriod, type TaskRepeat } from '../hooks/usePlannerTasks';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import { isPlannerCalendarDate, plannerPaths } from '../utils/planner';
 import '../components/DetailPanel.css';
 
-type Activity = 'task' | 'habit';
+type Activity = 'task' | 'repeat' | 'habit';
 type Plan = Exclude<TaskPeriod, 'todo'>;
-type Defaults = { type: Activity; date: string; plan?: Plan; frequency: HabitForm['frequency']; recurring: boolean };
+type Defaults = { type: Activity; date: string; plan?: Plan; frequency: HabitForm['frequency'] };
 type NewTask = { period: TaskPeriod; date: string; title: string; notes: string; due_on?: string | null };
-type Submission = { type: 'task'; data: NewTask } | { type: 'habit'; data: HabitForm };
+type Submission = { type: 'task'; data: NewTask } | { type: 'habit'; data: HabitForm }
+  | { type: 'repeat'; data: Pick<NewTask, 'date' | 'title' | 'notes'> & { repeat_rule: TaskRepeat } };
 const plans = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'resolution'] as const;
 
 export default function PlannerAdd() {
@@ -39,10 +41,10 @@ export default function PlannerAdd() {
       : undefined;
     const habitView = path === plannerPaths.habits || (path === plannerPaths.calendar && (view === 'habits' || params.get('mode') === 'history'));
     const frequency = path === plannerPaths.habits ? params.get('frequency') ?? view : null;
-    const type = hash === '#add-habit' ? 'habit' : hash === '#add-task' ? 'task' : habitView ? 'habit' : 'task';
+    const type = hash === '#add-habit' ? 'habit' : hash === '#add-task' ? 'task' : habitView && frequency !== 'once' ? 'habit' : 'task';
     const anchor = dated ? dateParam : year !== null && !today.startsWith(`${year}-`) ? `${year}-01-01` : today;
     return {
-      type, plan, recurring: frequency !== 'once',
+      type, plan,
       frequency: frequencyGroups.find(group => group.id === frequency)?.id ?? 'daily',
       date: plan === 'resolution' ? '' : dated || plan || path === plannerPaths.today || path === plannerPaths.calendar ? anchor : '',
     };
@@ -59,7 +61,7 @@ export default function PlannerAdd() {
   };
   const close = (saved?: Activity) => {
     clear();
-    if (saved) setNotice(saved === 'task' ? 'Task added.' : 'Habit added.');
+    if (saved) setNotice(saved === 'habit' ? 'Habit added.' : 'Task added.');
     if (hash === '#add-task' || hash === '#add-habit') navigate({ pathname, search, hash: '' }, { replace: true });
   };
 
@@ -80,24 +82,26 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(defaults.date);
   const [notes, setNotes] = useState('');
+  const [repeat, setRepeat] = useState<TaskRepeat>('weekly');
   const form = useForm<HabitForm>({
-    defaultValues: { ...emptyHabit, frequency: defaults.frequency, recurring: defaults.recurring, scheduled_on: defaults.date },
+    defaultValues: { ...emptyHabit, frequency: defaults.frequency, scheduled_on: defaults.date },
   });
   const habitDirty = form.formState.isDirty;
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (submission: Submission) => submission.type === 'task'
-      ? api.post(plannerTasksPath, submission.data)
-      : api.post('/habits', { ...submission.data, scheduled_on: submission.data.scheduled_on || null }),
+    mutationFn: (submission: Submission) => {
+      if (submission.type === 'habit') return api.post('/habits', { ...submission.data, scheduled_on: submission.data.scheduled_on || null });
+      return api.post(submission.type === 'repeat' ? `${plannerTasksPath}/recurring` : plannerTasksPath, submission.data);
+    },
     onSuccess: (_, submission) => {
-      void client.invalidateQueries({ queryKey: [submission.type === 'task' ? 'planner-tasks' : 'habits'] });
+      void client.invalidateQueries({ queryKey: [submission.type === 'habit' ? 'habits' : 'planner-tasks'] });
       dialog.current?.close();
       onClose(submission.type);
     },
   });
-  useDraftNavigationWarning(!save.isPending && (title.trim() || notes.trim() || date !== defaults.date || habitDirty)
+  useDraftNavigationWarning(!save.isPending && (title.trim() || notes.trim() || date !== defaults.date || repeat !== 'weekly' || habitDirty)
     ? 'Discard unsaved activity changes?' : null, () => {
     dialog.current?.close();
     onDiscard();
@@ -125,7 +129,9 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
         }
         save.mutate({ type, data: { ...data, name: data.name.trim() } });
       })(event);
-    } else if (title.trim() && (!date || isPlannerCalendarDate(date))) {
+    } else if (type === 'repeat' && title.trim() && isPlannerCalendarDate(date)) {
+      save.mutate({ type, data: { date, title: title.trim(), notes: notes.trim(), repeat_rule: repeat } });
+    } else if (type === 'task' && title.trim() && (!date || isPlannerCalendarDate(date))) {
       const period = date ? (defaults.plan && defaults.plan !== 'resolution' ? defaults.plan : 'todo')
         : defaults.plan === 'resolution' ? 'resolution' : 'todo';
       save.mutate({ type, data: {
@@ -134,7 +140,8 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
       } });
     }
   };
-  const dateHelp = defaults.plan === 'resolution' ? 'Leave blank to add this to Resolutions.'
+  const dateHelp = type === 'repeat' ? 'This date anchors the repeat schedule. Shorter months use their last day. Occurrences appear in Tasks and Calendar.'
+    : defaults.plan === 'resolution' ? 'Leave blank to add this to Resolutions.'
     : defaults.plan ? `Uses the ${defaults.plan} plan for the selected date. Leave blank for an undated task.`
       : 'Leave blank for an undated task.';
 
@@ -153,9 +160,10 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
             <label htmlFor={`${id}-type`}>Activity type</label>
             <select id={`${id}-type`} value={type} onChange={event => {
               save.reset();
-              setType(event.currentTarget.value === 'habit' ? 'habit' : 'task');
+              setType(event.currentTarget.value as Activity);
             }}>
               <option value="task">Task</option>
+              <option value="repeat">Recurring task</option>
               <option value="habit">Habit</option>
             </select>
           </div>
@@ -166,11 +174,17 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
                 required maxLength={160} />
             </div>
             <div className="form-group">
-              <label htmlFor={`${id}-date`}>Date (optional)</label>
+              <label htmlFor={`${id}-date`}>{type === 'repeat' ? 'First due date' : 'Date (optional)'}</label>
               <input id={`${id}-date`} type="date" min="1900-01-01" max="9998-12-31" aria-describedby={`${id}-help`}
-                value={date} onChange={event => setDate(event.currentTarget.value)} />
+                required={type === 'repeat'} value={date} onChange={event => setDate(event.currentTarget.value)} />
               <small id={`${id}-help`}>{dateHelp}</small>
             </div>
+            {type === 'repeat' && <div className="form-group">
+              <label htmlFor={`${id}-repeat`}>Repeat</label>
+              <select id={`${id}-repeat`} value={repeat} onChange={event => setRepeat(event.currentTarget.value as TaskRepeat)}>
+                {Object.entries(taskRepeatRules).map(([rule, name]) => <option key={rule} value={rule}>{name}</option>)}
+              </select>
+            </div>}
             <div className="form-group">
               <label htmlFor={`${id}-notes`}>Notes (optional)</label>
               <textarea id={`${id}-notes`} value={notes} onChange={event => setNotes(event.currentTarget.value)}
@@ -179,10 +193,12 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
           </>}
         </fieldset>
         {type === 'habit' && form.formState.errors.name?.message && <ErrorMessage message={form.formState.errors.name.message} />}
-        {save.isError && <ErrorMessage message={financeErrorMessage(save.error)} />}
+        {save.isError && <ErrorMessage message={type === 'repeat' && isAxiosError(save.error) && save.error.response?.status === 404
+          ? 'Recurring tasks are not available on the server yet. Try again after refreshing the app.'
+          : financeErrorMessage(save.error)} />}
         <div className="planner-add-actions">
-          <button type="submit" className="btn-primary" disabled={save.isPending || (type === 'task' && !title.trim())}>
-            {save.isPending ? 'Adding…' : type === 'task' ? 'Add task' : 'Add habit'}
+          <button type="submit" className="btn-primary" disabled={save.isPending || (type !== 'habit' && !title.trim()) || (type === 'repeat' && !date)}>
+            {save.isPending ? 'Adding…' : type === 'habit' ? 'Add habit' : type === 'repeat' ? 'Add recurring task' : 'Add task'}
           </button>
           <button type="button" className="btn-secondary" disabled={save.isPending} onClick={cancel}>Cancel</button>
         </div>

@@ -65,6 +65,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await page.getByRole('button', { name: /Show (all|more|fewer).*folders/i }).count(), 0);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const [a, b] = await Promise.all([archive.locator('..').boundingBox(), daily.locator('..').boundingBox()]);
       assert.equal(a.y, b.y, 'Folders should sit side by side');
       assert.ok(a.width >= (width === 1280 ? 140 : width === 320 ? 112 : 104) && a.width <= 146
@@ -128,6 +129,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const fileButtons = [/^Morning check-in/, /^Weekly notes/].map(name => page.getByRole('button', { name }));
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       for (const item of fileButtons) await item.getByText(/^File · /).waitFor();
       const boxes = await Promise.all(fileButtons.map(item => item.locator('..').boundingBox()));
       const [a, b] = boxes.sort((left, right) => left.x - right.x);

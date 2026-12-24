@@ -7,7 +7,7 @@ import { isAxiosError } from 'axios';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { openTodosDueOn, plannerTasksPath as path, usePlannerTasks, useTaskCompletion, type Task } from '../hooks/usePlannerTasks';
+import { openTodosDueOn, plannerTasksPath as path, taskRepeatRules, usePlannerTasks, useTaskCompletion, type Task } from '../hooks/usePlannerTasks';
 import { financeErrorMessage } from '../utils/finance';
 import { plannerPaths } from '../utils/planner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -62,15 +62,18 @@ function periodLabel(period: Period, start: Date) {
   }
 }
 
-function TodoDueDate({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (value: string) => void }) {
+function TodoDueDate({ value, disabled, onChange, required = false }: {
+  value: string; disabled: boolean; onChange: (value: string) => void; required?: boolean;
+}) {
   const id = useId();
   return <div className="task-due-date">
     <div className="section-help">
-      <label htmlFor={id}>Due date (optional)</label>
-      <ShortHelp term="due date">A to-do is due at the end of the selected day in your local time. Leave the date blank for an undated to-do.</ShortHelp>
+      <label htmlFor={id}>{required ? 'Due date' : 'Due date (optional)'}</label>
+      <ShortHelp term="due date">{required ? 'Move just this occurrence to another day.'
+        : 'A to-do is due at the end of the selected day in your local time. Leave the date blank for an undated to-do.'}</ShortHelp>
     </div>
     <input id={id} type="date" min="1900-01-01" max="9998-12-31" value={value}
-      disabled={disabled} onChange={event => onChange(event.target.value)} />
+      required={required} disabled={disabled} onChange={event => onChange(event.target.value)} />
   </div>;
 }
 
@@ -97,7 +100,8 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const [notes, setNotes] = useState('');
   const [dueOn, setDueOn] = useState('');
   const [now, setNow] = useState(Date.now);
-  const [editor, setEditor] = useState<{ mode: 'edit' | 'move'; id: string; title: string; notes: string; period: Period; date: string; due_on?: string | null }>();
+  const [editor, setEditor] = useState<{ mode: 'edit' | 'move'; id: string; title: string; notes: string; period: Period;
+    date: string; due_on?: string | null; scope?: 'this' | 'future'; repeat_ended?: boolean }>();
   useEffect(() => { setEditor(undefined); }, [view, selectedDate, year]);
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -113,7 +117,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const unit = plans.find(plan => plan.id === period)?.unit;
   const client = useQueryClient();
   const planList = usePlannerTasks(period, date, !todo);
-  const todoList = usePlannerTasks('todo', today);
+  const todoList = usePlannerTasks('todo', today, true, taskId);
   const list = todo ? todoList : planList;
   const isToday = period === 'daily' && date === today;
   const dueToday = openTodosDueOn(todoList.data, today);
@@ -128,8 +132,9 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   });
   const update = useTaskCompletion();
   const manage = useMutation({
-    mutationFn: (action: { kind: 'edit'; draft: NonNullable<typeof editor> } | { kind: 'delete'; id: string }) =>
-      action.kind === 'edit' ? api.put(`${path}/${action.draft.id}`, action.draft) : api.delete(`${path}/${action.id}`),
+    mutationFn: (action: { kind: 'edit'; draft: NonNullable<typeof editor> } | { kind: 'delete'; id: string; end?: boolean }) =>
+      action.kind === 'edit' ? api.put(`${path}/${action.draft.id}`, action.draft)
+        : api.delete(`${path}/${action.id}`, { params: action.end ? { scope: 'future' } : undefined }),
     onSuccess: async () => {
       setEditor(undefined);
       await client.invalidateQueries({ queryKey: ['planner-tasks'] });
@@ -151,7 +156,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const original = editor?.period === 'todo' ? originalTodo : list.data?.find(task => task.id === editor?.id);
   const editorWarning = editor && (editor.period !== (originalTodo ? 'todo' : period) || editor.date !== anchor
     || editor.title !== original?.title || editor.notes !== (original?.notes ?? '')
-    || (editor.due_on || null) !== (original?.due_on || null)) ? 'Discard unsaved task edits?' : null;
+    || editor.scope === 'future' || (editor.due_on || null) !== (original?.due_on || null)) ? 'Discard unsaved task edits?' : null;
   const clearEditor = () => { manage.reset(); setEditor(undefined); };
   const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(title.trim() || notes.trim() || dueOn || editorWarning ? 'Discard unsaved task changes?' : null, () => {
@@ -211,7 +216,8 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   });
   const editorForm = (draft: NonNullable<typeof editor>) => {
     const dated = draft.period !== 'resolution' && draft.period !== 'todo';
-    const valid = (!dated || validDate(draft.date)) && (!draft.due_on || validDate(draft.due_on));
+    const valid = (!dated || validDate(draft.date)) && (draft.scope === 'future'
+      || ((!draft.due_on && !draft.scope) || validDate(draft.due_on ?? '')));
     const targetStart = dated && valid ? periodDate(draft.period, parseISO(draft.date)) : null;
     const samePlan = draft.period === period && (!dated || (targetStart && calendarDate(targetStart) === date));
     const moving = draft.mode === 'move';
@@ -235,7 +241,13 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
           onChange={event => setEditor({ ...draft, title: event.target.value })} /></label>
         <label>Notes <textarea rows={2} maxLength={2000} value={draft.notes} disabled={busy}
           onChange={event => setEditor({ ...draft, notes: event.target.value })} /></label>
-        {draft.period === 'todo' && <TodoDueDate value={draft.due_on ?? ''} disabled={busy}
+        {draft.scope && !draft.repeat_ended && <label>Apply changes to <select value={draft.scope} disabled={busy}
+          onChange={event => setEditor({ ...draft, scope: event.target.value === 'future' ? 'future' : 'this' })}>
+          <option value="this">This occurrence</option>
+          <option value="future">This and future occurrences</option>
+        </select></label>}
+        {draft.scope === 'future' && <p>Changes the name and notes of this occurrence and future open occurrences. The repeat dates stay the same.</p>}
+        {draft.period === 'todo' && draft.scope !== 'future' && <TodoDueDate value={draft.due_on ?? ''} disabled={busy} required={Boolean(draft.scope)}
           onChange={value => setEditor({ ...draft, due_on: value || null })} />}
       </>}
       {manage.isError && <ErrorMessage message={taskActionError} />}
@@ -253,7 +265,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
       ref={taskId === task.id ? focusTask : undefined}>
       <div className="task-card-heading">
         <label className="task-check">
-          <input type="checkbox" checked={Boolean(task.completed_at)} disabled={busy}
+          <input type="checkbox" checked={Boolean(task.completed_at)} disabled={busy || task.repeat_ended}
             aria-label={task.completed_at ? `Reopen ${task.title}` : `Complete ${task.title}`}
             onChange={event => update.mutate({ id: task.id, completed: event.target.checked })} />
           <strong>{task.title}</strong>
@@ -265,7 +277,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
               if (editor?.id === task.id && editor.mode === 'edit') return;
               confirmDraftDiscard(editorWarning, () => {
                 manage.reset();
-                setEditor({ ...task, period: taskPeriod, date: anchor, mode: 'edit' });
+                setEditor({ ...task, period: taskPeriod, date: anchor, mode: 'edit', ...(task.repeat_rule ? { scope: 'this' } : {}) });
               });
             }}>Edit</button>
             {taskPeriod !== 'todo' && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
@@ -287,16 +299,24 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
                 }}>Move to today</button>}
             <ConfirmButton className="btn-secondary" disabled={busy} aria-label={`Delete ${task.title}`}
               confirmationTitle={`Delete "${task.title}"?`}
-              consequence={`This cannot be undone.${editorWarning ? ' Your unsaved task edits will also be discarded.' : ''}`}
+              consequence={`${task.repeat_rule ? 'Only this occurrence will be deleted.' : 'This cannot be undone.'}${editorWarning ? ' Your unsaved task edits will also be discarded.' : ''}`}
               confirmLabel="Delete task" onConfirm={() => {
                 close();
                 manage.mutate({ kind: 'delete', id: task.id });
               }}>Delete</ConfirmButton>
+            {task.repeat_rule && !task.repeat_ended && <ConfirmButton className="btn-secondary" disabled={busy}
+              aria-label={`End repeat for ${task.title}`} confirmationTitle={`End repeat for "${task.title}"?`}
+              consequence="Stops this and future open occurrences. Completed occurrences stay in your history."
+              confirmLabel="End repeat" onConfirm={() => {
+                close();
+                manage.mutate({ kind: 'delete', id: task.id, end: true });
+              }}>End repeat</ConfirmButton>}
           </div>}
         </CardActions>
       </div>
       {taskId === task.id && <small>Selected task</small>}
       {task.due_on && <small>Due <time dateTime={task.due_on}>{format(parseISO(task.due_on), 'MMM d, yyyy')}</time></small>}
+      {task.repeat_rule && <small>{task.repeat_ended ? 'Repeat ended' : `Repeats ${taskRepeatRules[task.repeat_rule].toLowerCase()}`}</small>}
       {inPlanner && taskId === task.id && task.completed_at &&
         <small>Done <time dateTime={task.completed_at}>{format(parseISO(task.completed_at), 'MMM d, yyyy')}</time></small>}
       {task.notes && <details open={taskId === task.id || undefined}><summary>Notes</summary><p>{task.notes}</p></details>}
@@ -379,7 +399,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
     <div role="status">{moved && destination ? <>Moved to {moved.period === 'resolution' ? 'Resolutions' :
       periodLabel(moved.period, periodDate(moved.period, parseISO(moved.date)))}.{' '}
       <Link to={{ search: destination.toString() }} onClick={() => manage.reset()}>Open plan</Link></>
-      : manage.isSuccess ? manage.variables.kind === 'edit' ? 'Task updated.' : 'Task deleted.'
+      : manage.isSuccess ? manage.variables.kind === 'edit' ? 'Task updated.' : manage.variables.end ? 'Repeat ended.' : 'Task deleted.'
       : update.isSuccess ? update.variables.completed ? 'Marked complete.' : 'Reopened.'
       : create.isSuccess ? 'Added.' : ''}</div>
     {todayRows.length > 0 && <section aria-labelledby="due-today-tasks">

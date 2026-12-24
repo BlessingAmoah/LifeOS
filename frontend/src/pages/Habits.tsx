@@ -22,7 +22,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
-import { isPlannerCalendarDate, plannerHabitHistoryLink } from '../utils/planner';
+import { isPlannerCalendarDate, plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
 import './Habits.css';
 import './DailyCheckIn.css';
 
@@ -95,7 +95,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   const saveMutation = useMutation({
     mutationFn: (data: HabitForm) => {
       const payload = { ...data, scheduled_on: data.scheduled_on || null };
-      return editing ? api.put(`/habits/${editing.id}`, payload) : api.post('/habits', payload);
+      return editing ? api.put(`/habits/${editing.id}`, payload) : api.post('/habits', { ...payload, recurring: true });
     },
     onSuccess: (_, saved) => {
       queryClient.invalidateQueries({ queryKey: ['habits'] });
@@ -113,13 +113,13 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     if (!inPlanner && hash === '#add-habit' && showForm) habitForm.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
   }, [hash, key, inPlanner, showForm]);
   const openForm = (habit: Habit | null, trigger: HTMLButtonElement | null = null,
-    group: HabitFrequency | 'once' = 'daily', focusField = 'name') => {
+    group: HabitFrequency = 'daily', focusField = 'name') => {
     formTrigger.current = trigger;
     saveMutation.reset();
     setEditing(habit);
     reset(habit ? { name: habit.name, category: habit.category ?? '', frequency: habit.frequency ?? 'daily',
       identity_link: habit.identity_link ?? '', recurring: habit.recurring !== false, scheduled_on: habit.scheduled_on ?? '' }
-      : { ...emptyHabit, frequency: group === 'once' ? 'daily' : group, recurring: group !== 'once' });
+      : { ...emptyHabit, frequency: group });
     setShowForm(true);
     requestAnimationFrame(() => {
       habitForm.current?.scrollIntoView({ block: 'start' });
@@ -145,8 +145,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   const weekStart = startOfWeek(localToday, weekOptions);
   const weekEnd = endOfWeek(localToday, weekOptions);
   const activePeriod = isLongPeriod(viewMode) ? viewMode : null;
-  const addFrequency = frequencyFilter !== 'all' && viewMode === 'list'
-    ? frequencyFilter : activePeriod ?? (viewMode === 'weekly' ? 'weekly' : null);
+  const addFrequency = activePeriod ?? (viewMode === 'weekly' ? 'weekly' : null);
   const upcoming = (frequency: HabitFrequency, end: Date) => (habits ?? []).flatMap(habit => {
     if (habit.recurring === false || habit.frequency !== frequency) return [];
     const occurrence = habitOccurrence(habit, end);
@@ -231,15 +230,18 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         {!inPlanner && (viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
           triggerRef={addHabitTrigger}>
           {close => <div className="habit-schedule-options">
-            {habitGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
+            {frequencyGroups.map(group => <button key={group.id} type="button" className="btn-secondary"
               onClick={() => { close(); openForm(null, addHabitTrigger.current, group.id); }}>
               {group.id === 'weekdays' ? 'Every weekday (Mon–Fri)' : group.label}
             </button>)}
+            <Link to={`${plannerPaths.calendar}?date=${calendarDate ?? today}#add-task`} className="btn-secondary" onClick={close}>
+              Add a one-time task
+            </Link>
           </div>}
         </DetailPanel> : <button type="button" ref={addHabitTrigger}
           onClick={event => showForm ? closeForm() : openForm(null, event.currentTarget, addFrequency ?? 'daily')}
           className="btn-primary">
-          {showForm ? 'Cancel' : addFrequency ? `Add ${addFrequency === 'once' ? 'one-time' : addFrequency} habit` : 'New Habit'}
+          {showForm ? 'Cancel' : addFrequency ? `Add ${addFrequency} habit` : 'New Habit'}
         </button>)}
         {viewMode === 'list' && <DetailPanel title="Filter habits" trigger={filterIdentity ? 'Filter · Active' : 'Filter'}
           triggerClassName="btn-secondary habit-filter-toggle">
@@ -267,7 +269,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         <form ref={habitForm} onSubmit={handleSubmit((data) => saveMutation.mutate(data))} className="habit-form"
           aria-labelledby="habit-form-title">
           <h2 id="habit-form-title">{editing ? `Edit ${editing.name}` : 'New habit'}</h2>
-          <HabitFormFields form={form} today={today} />
+          <HabitFormFields form={form} today={today} existing={Boolean(editing)} />
           <div style={{ display: 'flex', gap: '1rem' }}>
             <button type="submit" className="btn-primary" disabled={saveMutation.isPending}>
               {saveMutation.isPending ? 'Saving…' : editing ? 'Save changes' : 'Create Habit'}
@@ -358,7 +360,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
                   onLog={(status, date = today) => logMutation.mutate({ habitId: habit.id, status, completedOn: date })}
                   onEdit={trigger => openForm(habit, trigger)}
                   onMove={inPlanner && habit.recurring === false && !habit.calendarDataWithStatus?.length
-                    ? trigger => openForm(habit, trigger, 'once', 'scheduled_on') : undefined}
+                    ? trigger => openForm(habit, trigger, 'daily', 'scheduled_on') : undefined}
                   onDelete={() => deleteMutation.mutate(habit)}
                   isDeleting={deleteMutation.isPending}
                   isLogging={logMutation.isPending}

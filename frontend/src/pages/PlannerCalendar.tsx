@@ -90,7 +90,7 @@ export default function PlannerCalendar() {
       const planDate = dueToday ? today : task.starts_on;
       const search = new URLSearchParams({ view: dueToday ? 'daily' : task.period, task: task.id, ...(planDate ? { date: planDate } : {}) });
       return [{ id: task.id, title: task.title, date: scheduled, to: `${plannerPaths.tasks}?${search}`,
-        detail: `${task.period === 'todo' ? 'Due date' : 'Plan date'}${task.completed_at ? ' · Completed' : ''}` }];
+        detail: `${task.repeat_rule ? 'Recurring task' : task.period === 'todo' ? 'Due date' : 'Plan date'}${task.completed_at ? ' · Completed' : ''}` }];
     }),
     habits: !history && visible('habits') ? scheduledHabits(habits.data, mode === 'month' ? days : [day], today) : [],
     payments: (payments.data ?? []).map(payment => ({

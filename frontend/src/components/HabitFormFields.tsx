@@ -25,9 +25,10 @@ export const emptyHabit: HabitForm = { name: '', category: '', frequency: 'daily
 const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const weekdayIndex = (day: Date) => (day.getDay() + 6) % 7;
 
-export default function HabitFormFields({ form: { register, setValue, watch }, today }: {
+export default function HabitFormFields({ form: { register, setValue, watch }, today, existing = false }: {
   form: UseFormReturn<HabitForm>;
   today: string;
+  existing?: boolean;
 }) {
   const id = useId();
   const recurring = watch('recurring');
@@ -49,7 +50,7 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
       <input type="text" aria-label="Habit name" placeholder="Or type custom habit name"
         required {...register('name', { required: true })} />
     </div>
-    <label className="habit-repeat-toggle"><input type="checkbox" {...register('recurring')} /> Recurring</label>
+    {existing && <label className="habit-repeat-toggle"><input type="checkbox" {...register('recurring')} /> Recurring</label>}
     {recurring && <div className="form-group">
       <label htmlFor={`${id}-frequency`}>Frequency *</label>
       <select id={`${id}-frequency`} {...register('frequency', { required: true })}>

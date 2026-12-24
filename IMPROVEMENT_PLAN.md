@@ -108,10 +108,16 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   frequency default from the current view where applicable. Competing
   creation buttons were removed from Planner. Opening or cancelling
   creates nothing.
-- [ ] **Add and repeat:** Route new one-time activities to Tasks. A planning
-  period is not a repeat rule: a task on this week's plan must not repeat
-  unless requested. Completing a recurring task closes only that occurrence.
-  Offer “This occurrence” and “This and future occurrences” when editing.
+- **Add and repeat (implemented):** New one-time activities go to Tasks.
+  Choosing a planning period does not make a task repeat. Recurring tasks
+  have an explicit daily, weekly, monthly or yearly rule with a first due
+  date. Completion affects only the selected occurrence. Edit “This
+  occurrence” to change its name, notes or date, or “This and future
+  occurrences” to update the name and notes without changing repeat dates
+  or earlier history. You can delete one occurrence or end the repeat
+  without deleting completed occurrences. Tasks shows recent missed
+  occurrences and the next open occurrence; Calendar shows the full
+  schedule by date.
 - [ ] **Conversion and duplicates:** Keep existing one-time habits and logs
   readable. Preview conversion in either direction and require confirmation.
   Offer conversion from the record's `⋯` actions where applicable.

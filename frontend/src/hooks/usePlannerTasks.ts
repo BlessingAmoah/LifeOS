@@ -1,28 +1,39 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
+import { isPlannerCalendarDate } from '../utils/planner';
+import { useLocalCalendarDate } from './useLocalCalendarDate';
 
 export type TaskPeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'resolution' | 'todo';
-export type Task = { id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null };
+export const taskRepeatRules = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' } as const;
+export type TaskRepeat = keyof typeof taskRepeatRules;
+export type Task = {
+  id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null;
+  repeat_rule?: TaskRepeat; scheduled_on?: string; repeat_ended?: boolean;
+};
 export type OverviewTask = Task & { period: TaskPeriod; starts_on: string | null };
 export const plannerTasksPath = '/planner-tasks';
 export const openTodosDueOn = (tasks: Task[] | undefined, date: string) =>
   tasks?.filter(task => !task.completed_at && task.due_on === date) ?? [];
 
-export function usePlannerTasks(period: TaskPeriod, date: string, enabled = true) {
+export function usePlannerTasks(period: TaskPeriod, date: string, enabled = true, selection?: string | null) {
   const userId = useAuthStore(auth => auth.user?.id);
+  const occurrence = period === 'todo' && selection && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\.\d{4}-\d{2}-\d{2}$/i.test(selection)
+    && isPlannerCalendarDate(selection.slice(-10))
+    ? selection : undefined;
   return useQuery({
-    queryKey: ['planner-tasks', period, period === 'resolution' || period === 'todo' ? null : date, userId],
+    queryKey: ['planner-tasks', period, period === 'resolution' ? null : date, userId, ...(occurrence ? [occurrence] : [])],
     enabled,
-    queryFn: async ({ signal }) => (await api.get<Task[]>(plannerTasksPath, { signal, params: { period, date } })).data,
+    queryFn: async ({ signal }) => (await api.get<Task[]>(plannerTasksPath, { signal, params: { period, date, occurrence } })).data,
   });
 }
 
 export function useTaskOverview() {
   const userId = useAuthStore(auth => auth.user?.id);
+  const date = useLocalCalendarDate();
   return useQuery({
-    queryKey: ['planner-tasks', 'overview', userId],
-    queryFn: async ({ signal }) => (await api.get<OverviewTask[]>(`${plannerTasksPath}/overview`, { signal })).data,
+    queryKey: ['planner-tasks', 'overview', userId, date],
+    queryFn: async ({ signal }) => (await api.get<OverviewTask[]>(`${plannerTasksPath}/overview`, { signal, params: { date } })).data,
   });
 }
 

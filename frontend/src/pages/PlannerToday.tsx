@@ -7,7 +7,7 @@ import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { useHabits } from '../hooks/useHabits';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { usePlannerTasks, useTaskCompletion } from '../hooks/usePlannerTasks';
+import { taskRepeatRules, usePlannerTasks, useTaskCompletion } from '../hooks/usePlannerTasks';
 import api from '../services/api';
 import { habitStreak, type HabitLog } from '../utils/habitSchedule';
 import { plannerHabitHistoryLink, plannerPaths, plannerTaskLink, todayHabitCheckIns, todayTodoTasks } from '../utils/planner';
@@ -78,7 +78,7 @@ export default function PlannerToday() {
           return <li key={`${period}:${task.id}`} className={done ? 'is-done' : undefined}
             tabIndex={targeted ? -1 : undefined} ref={targeted ? focusTask : undefined}>
             <label className="planner-check">
-              <input type="checkbox" checked={done} disabled={updateTask.isPending}
+              <input type="checkbox" checked={done} disabled={updateTask.isPending || task.repeat_ended}
                 aria-label={`${done ? 'Reopen' : 'Complete'} ${task.title}`}
                 onChange={event => updateTask.mutate({ id: task.id, completed: event.target.checked })} />
             </label>
@@ -90,7 +90,9 @@ export default function PlannerToday() {
                   <Link className="btn-secondary" to={plannerTaskLink(task, done ? period : 'daily', today)} onClick={close}>Open in Tasks</Link>
                 </>}
               </DetailPanel>
-              <small>{targeted ? 'Selected task · ' : ''}{period === 'todo' ? 'Due today' : 'Daily task'}{done ? ' · Done' : ''}</small>
+              <small>{targeted ? 'Selected task · ' : ''}{period === 'todo' ? 'Due today' : 'Daily task'}
+                {task.repeat_rule && ` · ${task.repeat_ended ? 'Repeat ended' : `Repeats ${taskRepeatRules[task.repeat_rule].toLowerCase()}`}`}
+                {done ? ' · Done' : ''}</small>
             </div>
           </li>;
         })}

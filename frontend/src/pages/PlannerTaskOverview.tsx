@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import ErrorMessage from '../components/ErrorMessage';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { useTaskCompletion, useTaskOverview, type OverviewTask } from '../hooks/usePlannerTasks';
+import { taskRepeatRules, useTaskCompletion, useTaskOverview, type OverviewTask } from '../hooks/usePlannerTasks';
 import { plannerPaths } from '../utils/planner';
 
 const filters = [
@@ -49,7 +49,7 @@ export default function PlannerTaskOverview() {
       return <li key={task.id} className={done ? 'is-done' : undefined}
         tabIndex={selected === task.id ? -1 : undefined} ref={selected === task.id ? focus : undefined}>
         <label className="planner-check">
-          <input type="checkbox" checked={done} disabled={completion.isPending}
+          <input type="checkbox" checked={done} disabled={completion.isPending || task.repeat_ended}
             aria-label={`${done ? 'Reopen' : 'Complete'} ${task.title}`}
             onChange={event => completion.mutate({ id: task.id, completed: event.target.checked })} />
         </label>
@@ -59,6 +59,7 @@ export default function PlannerTaskOverview() {
           </Link>
           <small>{overdue ? 'Overdue · ' : ''}{task.period === 'todo' ? (date ? 'Due' : 'Unscheduled') : `${planNames[task.period]}${date ? ' plan ·' : ''}`}
             {date && <> <time dateTime={date}>{date === today ? 'Today' : format(parseISO(date), 'MMM d, yyyy')}</time></>}
+            {task.repeat_rule && ` · ${task.repeat_ended ? 'Repeat ended' : `Repeats ${taskRepeatRules[task.repeat_rule].toLowerCase()}`}`}
           </small>
         </div>
       </li>;
