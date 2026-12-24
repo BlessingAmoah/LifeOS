@@ -87,11 +87,15 @@ const fixtures = {
     { id: 'p1', title: 'Renew license', period: 'todo', starts_on: null, due_on: '2026-12-23', completed_at: null },
     { id: 'p2', title: 'Previous task', period: 'daily', starts_on: '2026-12-18', due_on: null, completed_at: '2026-12-18T18:00:00Z' },
   ],
+  '/planner-tasks/calendar': [
+    { id: 'p1', title: 'Renew license', period: 'todo', starts_on: null, due_on: '2026-12-23', completed_at: null },
+  ],
   '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
 };
 const responsiveAudit = process.argv.includes('--responsive-audit');
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
   'planner', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
+  'planner/calendar?mode=month&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),
   ...['today', 'weekly', 'list', 'calendar'].map(view => `habits?view=${view}`),

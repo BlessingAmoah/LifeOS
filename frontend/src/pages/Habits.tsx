@@ -21,6 +21,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
+import { isPlannerCalendarDate, plannerHabitHistoryLink } from '../utils/planner';
 import './Habits.css';
 import './DailyCheckIn.css';
 
@@ -71,13 +72,15 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   const { hash, key } = useLocation();
   const resultId = params.get('record');
   const year = useHistoryYear()?.year ?? null;
+  const dateParam = params.get('date') ?? '';
+  const calendarDate = isPlannerCalendarDate(dateParam) && (year === null || dateParam.startsWith(`${year}-`)) ? dateParam : undefined;
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Habit | null>(null);
   const habitForm = useRef<HTMLFormElement>(null);
   const addHabitTrigger = useRef<HTMLButtonElement>(null);
   const formTrigger = useRef<HTMLElement | null>(null);
   const [urlView, setViewMode] = useUrlView(habitViews, inPlanner ? 'list' : 'today');
-  const viewMode = inPlanner && urlView !== 'calendar' ? 'list' : urlView;
+  const viewMode = inPlanner ? 'list' : urlView;
   const requestedFrequency = params.get('frequency') ?? urlView;
   const frequencyFilter: HabitFrequencyFilter = inPlanner
     ? habitGroups.find(group => group.id === requestedFrequency)?.id ?? 'all'
@@ -201,7 +204,6 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   };
   const calendarSearch = (id: string) => {
     const next = new URLSearchParams(params);
-    if (inPlanner && frequencyFilter !== 'all') next.set('frequency', frequencyFilter);
     if (viewMode !== 'list' && viewMode !== 'calendar') {
       next.delete('year');
       next.delete('previous');
@@ -210,9 +212,6 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     next.set('record', id);
     return next.toString();
   };
-  const listSearch = new URLSearchParams(params);
-  listSearch.delete('view');
-  listSearch.delete('record');
   const renderCheckInCard = (habit: Habit, status: string, state?: NonNullable<ReturnType<typeof periodStatus>>) => (
     <li key={habit.id} className={`daily-row${state?.done ? ' is-done' : state?.skipped ? ' is-skipped' : ''}`}>
       <div>
@@ -242,9 +241,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>}
       <div className="daily-actions" hidden={viewMode === 'today' && showForm}>
-        {inPlanner && (viewMode === 'calendar'
-          ? <Link className="btn-secondary habit-list-link" to={{ search: listSearch.toString() }}>Back to habits</Link>
-          : <label className="habit-frequency-filter">Frequency <select value={frequencyFilter}
+        {inPlanner && <label className="habit-frequency-filter">Frequency <select value={frequencyFilter}
             onChange={event => selectFrequency(event.currentTarget.value)}>
             <option value="all">All habits</option>
             {frequencyGroups.slice(0, 3).map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
@@ -252,7 +249,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
               {[...frequencyGroups.slice(3), oneTimeGroup].map(group =>
                 <option key={group.id} value={group.id}>{group.label}</option>)}
             </optgroup>
-          </select></label>)}
+          </select></label>}
         {viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
           triggerRef={addHabitTrigger}>
           {close => <div className="habit-schedule-options">
@@ -485,8 +482,9 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
       <div role="status">{logMutation.isSuccess && 'Habit check-in saved.'}</div>
       {viewMode === 'calendar' && !isLoading && !error && (
         <HabitsCalendarView
-          key={year}
+          key={`${year}:${calendarDate ?? ''}`}
           year={year}
+          initialDate={calendarDate}
           habits={habits || []}
           selectedHabit={resultId}
           onSelectHabit={id => setParams(previous => {
@@ -503,8 +501,9 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
 };
 
 // Calendar View Component
-const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogHabit }: {
+const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelectHabit, onLogHabit }: {
   year: number | null;
+  initialDate?: string;
   habits: Habit[];
   selectedHabit: string | null;
   onSelectHabit: (id: string | null) => void;
@@ -527,6 +526,7 @@ const HabitsCalendarView = ({ year, habits, selectedHabit, onSelectHabit, onLogH
     return () => { if (element.open) element.close(); };
   }, [selected]);
   const [currentMonth, setCurrentMonth] = useState(() => {
+    if (initialDate) return parseISO(initialDate);
     const now = new Date();
     return year === null || year === now.getFullYear() ? now : new Date(year, 0, 1);
   });
@@ -863,7 +863,8 @@ const HabitCard = ({
       <DetailPanel title={habit.name} trigger={habit.name} triggerClassName="planner-detail">
         {close => <>
           {details}
-          <Link className="habit-list-link" to={{ search: calendarSearch }} onClick={close}>Open habit history</Link>
+          <Link className="habit-list-link" to={plannerHabitHistoryLink(habit.id,
+            year !== null && !today.startsWith(`${year}-`) ? `${year}-01-01` : today)} onClick={close}>Open habit history</Link>
         </>}
       </DetailPanel>
       <HabitActions name={habit.name} onEdit={onEdit} onMove={onMove} onDelete={onDelete} isDeleting={isDeleting}

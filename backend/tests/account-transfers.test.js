@@ -244,6 +244,25 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       [resolution.id, 'weekly', '2027-05-31'],
     ]);
     assert.equal((await (await call(searchPath, 'GET', null, other)).json()).total_results, 0);
+    const calendar = (from, to) => `${planner}/calendar?from=${from}&to=${to}`;
+    assert.equal((await call(calendar('2026-12-01', '2027-01-01'))).status, 400);
+    assert.equal((await call(calendar('2026-12-31', '2026-12-01'))).status, 400);
+    assert.equal((await call(calendar('2026-02-30', '2026-03-01'))).status, 400);
+    assert.equal((await call(`${planner}/${appointment.id}`, 'PUT', todo)).status, 204);
+    await pg.query(`UPDATE planner_tasks SET completed_at = '2026-12-01T10:00:00Z' WHERE user_id = $1 AND title = 'daily task'`, [user]);
+    await pg.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, completed_at)
+      SELECT $1, 'daily', '2027-01-01', 'Newer completion ' || n, '', '2027-01-01T10:00:00Z'
+      FROM generate_series(1, 26) n`, [user]);
+    assert.ok(!(await (await call(overview)).json()).some(task => task.title === 'daily task'));
+    const december = await call(calendar('2026-12-01', '2026-12-31'));
+    assert.equal(december.status, 200);
+    const dated = await december.json();
+    assert.deepEqual(dated.map(task => [task.title, task.starts_on ?? task.due_on]), [
+      ['monthly task', '2026-12-01'], ['Book appointment', '2026-12-23'],
+      ['weekly task', '2026-12-28'], ['daily task', '2026-12-31'],
+    ]);
+    assert.ok(dated.at(-1).completed_at, 'The calendar includes older completions omitted from the overview');
+    assert.deepEqual(await (await call(calendar('2026-12-01', '2026-12-31'), 'GET', null, other)).json(), []);
     assert.equal((await call(taskUrl, 'DELETE', null, other)).status, 404);
     assert.equal((await call(taskUrl, 'DELETE')).status, 204);
     assert.deepEqual(await getTasks('weekly', moved.date), []);

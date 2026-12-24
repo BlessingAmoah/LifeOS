@@ -51,10 +51,12 @@ try {
       habit('skip', 'Skipped walk', 'daily', null, 'not_today'),
       habit('future', 'Starts tomorrow', 'daily', tomorrow),
       habit('weekday', 'Weekday practice', 'weekdays', '2026-12-28'),
-      habit('weekly', 'Weekly practice', 'weekly', '2026-12-28'),
+      { ...habit('weekly', 'Weekly practice', 'weekly', '2026-12-21'),
+        calendarDataWithStatus: [{ date: '2026-12-22', status: 'completed' }] },
       { ...habit('once', 'One-time reminder', 'daily', '2026-12-28'), recurring: false },
     ];
     let dataAvailable = true;
+    let paymentsAvailable = true;
     await page.route('**/api/**', async route => {
       const request = route.request();
       const { pathname, searchParams } = new URL(request.url());
@@ -82,12 +84,33 @@ try {
           { ...weekly, period: 'weekly', starts_on: '2026-12-21' },
         ] });
       }
+      if (pathname.endsWith('/planner-tasks/calendar')) {
+        const from = searchParams.get('from'), to = searchParams.get('to');
+        return route.fulfill({ json: !dataAvailable ? [] : [
+          ...daily.map(item => ({ ...item, period: 'daily', starts_on: today })),
+          ...todos.map(item => ({ ...item, period: 'todo', starts_on: null })),
+          { ...weekly, period: 'weekly', starts_on: '2026-12-21' },
+        ].filter(item => {
+          const date = item.due_on ?? item.starts_on;
+          return date && date >= from && date <= to;
+        }) });
+      }
       if (pathname.endsWith('/planner-tasks')) {
         const period = searchParams.get('period');
         return route.fulfill({ json: !dataAvailable ? [] : period === 'todo' ? todos : period === 'weekly'
           ? [weekly] : searchParams.get('date') === today ? daily : [] });
       }
       if (pathname.endsWith('/habits')) return route.fulfill({ json: dataAvailable ? habits : [] });
+      if (pathname.endsWith('/financial-accounts/payment-reminders')) return paymentsAvailable
+        ? route.fulfill({ json: [{ id: 'card', name: 'Card payment', account_type: 'credit_card', payment_due_date: tomorrow }] })
+        : route.fulfill({ status: 500, json: { error: 'Payments unavailable' } });
+      if (pathname.endsWith('/immigration-appointments')) return route.fulfill({ json: [
+        { id: 'interview', title: 'Immigration interview', appointment_date: tomorrow,
+          appointment_time: '10:30:00', time_zone: 'America/Los_Angeles', status: 'scheduled' },
+      ] });
+      if (pathname.endsWith('/deadlines-reminders')) return route.fulfill({ json: [
+        { id: 'filing', title: 'File paperwork', deadline_calendar_date: tomorrow, completed: false },
+      ] });
       await route.fulfill({ json: pathname.endsWith('/profiles') ? {} : [] });
     });
 
@@ -144,8 +167,10 @@ try {
     const habitDetails = page.getByRole('dialog', { name: 'Monthly check-in', exact: true });
     await habitDetails.getByRole('list', { name: 'Seven-day check-ins for Monthly check-in' }).waitFor();
     await habitDetails.getByRole('link', { name: 'Open habit history' }).click();
-    await page.waitForURL(url => url.searchParams.get('view') === 'calendar' && url.searchParams.get('record') === 'monthly');
-    await page.getByRole('link', { name: 'Back to habits' }).click();
+    await page.waitForURL(url => url.pathname.endsWith('/planner/calendar') &&
+      url.searchParams.get('mode') === 'history' && url.searchParams.get('record') === 'monthly');
+    assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'monthly');
+    await page.goBack();
     await frequency.waitFor();
     assert.equal(await frequency.inputValue(), 'monthly');
     assert.equal(await page.getByRole('button', { name: /CSV|PDF/ }).count(), 0);
@@ -308,6 +333,63 @@ try {
     await page.getByRole('button', { name: 'Next day' }).click();
     assert.equal(await page.getByRole('link', { name: 'Monthly check-in', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Starts tomorrow', exact: true }).waitFor();
+    const calendarView = page.getByRole('combobox', { name: 'Calendar view' });
+    const activityType = page.getByRole('combobox', { name: 'Activity type' });
+    await calendarView.selectOption('month');
+    await activityType.selectOption('all');
+    const monthGrid = page.getByRole('region', { name: 'December 2026', exact: true });
+    const thursday = monthGrid.getByRole('button', { name: /Thursday, December 24, 2026/ });
+    await thursday.and(page.locator('[aria-pressed="true"]')).waitFor();
+    for (const [title, href] of [
+      ['Card payment', '/dashboard/finance?reminder=card'],
+      ['Immigration interview', '/dashboard/immigration?view=appointments&appointment=interview'],
+      ['File paperwork', '/dashboard/immigration?view=deadlines&deadline=filing'],
+    ]) {
+      const link = page.getByRole('link', { name: title, exact: true });
+      await link.waitFor();
+      assert.equal(await link.getAttribute('href'), href);
+    }
+    await page.getByText('Appointments · 10:30 AM PT', { exact: true }).waitFor();
+    await activityType.selectOption('payments');
+    assert.equal(await thursday.getAttribute('aria-label'), 'Thursday, December 24, 2026, 1 activity');
+    assert.equal(await page.getByRole('link', { name: 'Immigration interview', exact: true }).count(), 0);
+    await monthGrid.getByRole('button', { name: /Wednesday, December 23, 2026/ }).click();
+    await page.getByText('Nothing scheduled for this date.').waitFor();
+    await page.reload();
+    assert.equal(await calendarView.inputValue(), 'month');
+    assert.equal(await activityType.inputValue(), 'payments');
+    await page.getByRole('button', { name: 'Next month' }).click();
+    await page.getByRole('region', { name: 'January 2027', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await monthGrid.waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.ok((await thursday.boundingBox()).height >= 44);
+    }
+    paymentsAvailable = false;
+    await page.goto(`${origin}/dashboard/planner/calendar?date=${tomorrow}`);
+    const paymentError = page.locator('.error-message').filter({ hasText: 'Could not load payments.' });
+    await paymentError.waitFor({ timeout: 15_000 });
+    await page.getByRole('link', { name: 'File paperwork', exact: true }).waitFor();
+    paymentsAvailable = true;
+    await paymentError.getByRole('button', { name: 'Retry' }).click();
+    await page.getByRole('link', { name: 'Card payment', exact: true }).waitFor();
+    await page.goto(`${origin}/dashboard/planner/habits?view=calendar&record=weekly&year=2026&previous=1`);
+    await page.getByRole('heading', { name: 'Habit history · January 2025', exact: true }).waitFor();
+    await page.goto(`${origin}/dashboard/planner/habits?view=calendar&record=weekly&year=2026`);
+    await calendarView.waitFor();
+    assert.equal(await calendarView.inputValue(), 'history');
+    assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'weekly');
+    const historyRow = page.getByRole('listitem').filter({ hasText: 'Weekly practice' });
+    await historyRow.getByText('Weekly practice · Completed').waitFor();
+    assert.equal(await historyRow.locator('time').nth(0).getAttribute('datetime'), '2026-12-22');
+    assert.equal(await historyRow.locator('time').nth(1).getAttribute('datetime'), '2026-12-21');
+    await page.getByRole('link', { name: 'Manage habit check-ins' }).click();
+    await page.waitForURL(url => url.pathname === '/dashboard/habits');
+    assert.equal(await page.getByLabel('Select Habit:').inputValue(), 'weekly');
+    await page.goto(`${origin}/dashboard/planner/calendar?view=habits&date=2026-12-24`);
+    await calendarView.waitFor();
     await views.locator('summary').press('Enter');
     await views.getByRole('link', { name: 'Weekly plan' }).click();
     await views.getByText('More: Weekly plan', { exact: false }).waitFor();

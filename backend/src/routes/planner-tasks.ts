@@ -47,6 +47,20 @@ router.get('/overview', async (req: AuthRequest, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/calendar', [query('from').custom(isCalendarDate), query('to').custom(isCalendarDate)], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid calendar range.' });
+  const { from, to } = req.query as { from: string; to: string };
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000;
+  if (days < 0 || days > 30) return res.status(400).json({ error: 'Choose a calendar range of at most 31 days.' });
+  try {
+    const { rows } = await pool.query(`
+      SELECT id, title, notes, period, starts_on::text, due_on::text, completed_at FROM planner_tasks
+      WHERE user_id = $1 AND (starts_on BETWEEN $2::date AND $3::date OR due_on BETWEEN $2::date AND $3::date)
+      ORDER BY COALESCE(due_on, starts_on), created_at, id`, [req.userId, from, to]);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
 const taskPeriod = [body('period').isIn(periods), body('date').custom(isCalendarDate)];
 const taskFields = [
   ...taskPeriod,

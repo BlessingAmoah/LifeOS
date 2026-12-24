@@ -1,4 +1,4 @@
-import { format, parseISO } from 'date-fns';
+import { format, isValid, parseISO } from 'date-fns';
 import type { Habit } from '../hooks/useHabits';
 import type { Task } from '../hooks/usePlannerTasks';
 import { habitCheckIn } from './habitSchedule';
@@ -32,4 +32,15 @@ export function plannerTaskLink(task: Task, period: 'daily' | 'todo', date: stri
     pathname: plannerPaths.tasks,
     search: new URLSearchParams({ view: period, ...(period === 'daily' ? { date } : {}), task: task.id }).toString(),
   };
+}
+
+export function plannerHabitHistoryLink(record?: string, date?: string) {
+  return {
+    pathname: plannerPaths.calendar,
+    search: new URLSearchParams({ mode: 'history', ...(record ? { record } : {}), ...(date ? { date } : {}) }).toString(),
+  };
+}
+
+export function isPlannerCalendarDate(date: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '1900-01-01' && date <= '9998-12-31' && isValid(parseISO(date));
 }

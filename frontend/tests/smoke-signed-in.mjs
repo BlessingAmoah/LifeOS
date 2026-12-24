@@ -47,6 +47,10 @@ try {
     await open('/dashboard/planner');
     await page.getByRole('checkbox', { name: `Complete ${habitName}`, exact: true }).click();
     await page.getByRole('checkbox', { name: `Reopen ${habitName}`, exact: true }).waitFor();
+    await open(`/dashboard/planner/calendar?mode=history&date=${today}`);
+    const historyRow = page.getByRole('listitem').filter({ hasText: `${habitName} · Completed` });
+    await historyRow.waitFor();
+    assert.deepEqual(await historyRow.locator('time').evaluateAll(times => times.map(time => time.dateTime)), [today, today]);
     await open('/dashboard/habits');
     const once = page.getByRole('region', { name: 'One-time', exact: true });
     await once.getByText(/Done today$/).waitFor();
@@ -92,6 +96,10 @@ try {
     await page.getByRole('link', { name: 'Open plan' }).click();
     await task.waitFor();
     if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
+      await open('/dashboard/planner/calendar?mode=month');
+      const calendarTask = page.getByRole('link', { name: title, exact: true });
+      await calendarTask.click();
+      await task.waitFor();
       await open('/dashboard/planner');
       await task.click();
       await page.getByRole('checkbox', { name: `Reopen ${title}`, exact: true }).waitFor();

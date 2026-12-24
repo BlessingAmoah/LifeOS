@@ -11,10 +11,11 @@ export type Habit = HabitSchedule & {
   calendarDataWithStatus: HabitLog[];
 };
 
-export function useHabits(identity = '') {
+export function useHabits(identity = '', enabled = true) {
   const userId = useAuthStore(auth => auth.user?.id);
   return useQuery({
     queryKey: ['habits', identity, userId],
+    enabled,
     queryFn: async ({ signal }) => (await api.get<Habit[]>('/habits', {
       signal, params: { identity_link: identity || undefined },
     })).data,

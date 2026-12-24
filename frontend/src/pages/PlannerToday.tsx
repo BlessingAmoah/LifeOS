@@ -10,7 +10,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePlannerTasks, useTaskCompletion } from '../hooks/usePlannerTasks';
 import api from '../services/api';
 import { habitStreak, type HabitLog } from '../utils/habitSchedule';
-import { plannerPaths, plannerTaskLink, todayHabitCheckIns, todayTodoTasks } from '../utils/planner';
+import { plannerHabitHistoryLink, plannerPaths, plannerTaskLink, todayHabitCheckIns, todayTodoTasks } from '../utils/planner';
 
 export default function PlannerToday() {
   const today = useLocalCalendarDate();
@@ -119,6 +119,7 @@ export default function PlannerToday() {
                 {close => <>
                   <p>{habit.recurring === false ? 'One-time habit' : `${habit.frequency ?? 'daily'} habit`} · Due {format(parseISO(dueOn), 'MMM d, yyyy')}</p>
                   {habit.recurring !== false && <p>Current streak: {habitStreak(habit, habit.calendarDataWithStatus ?? [], today)}</p>}
+                  <Link className="btn-secondary" to={plannerHabitHistoryLink(habit.id, today)} onClick={close}>Open habit history</Link>
                   <Link className="btn-secondary" to={habitLink} onClick={close}>Open in Habits</Link>
                 </>}
               </DetailPanel>

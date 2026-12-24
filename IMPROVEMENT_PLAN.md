@@ -97,11 +97,11 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   the filtered list from `⋯`. Titles open details; cards keep one-tap
   completion and streaks, with partial logs, skip/undo, edit and eligible
   date moves in card actions. Conversion remains open below.
-- [ ] **Calendar:** Extend the dated view with Month and Habit history.
-  Replace the second Calendar tab and per-habit Calendar buttons with a
-  filtered history link. Include tasks, habits, payments, appointments and
-  deadlines. Show scheduled dates separately from actual check-in dates.
-  Link external events to their source instead of creating tasks.
+- **Calendar (implemented):** Planner has Day, Month and filtered Habit
+  history views. Scheduled dates and actual check-ins are labeled separately.
+  Tasks and habits link to their Planner records; payment reminders,
+  appointments and deadlines link to their original records without creating
+  tasks. Existing Planner habit-calendar links still resolve.
 - [ ] **One Add button:** Replace “Task for today” and “To-do” with Task
   and an optional date. Preselect type and date from the current view;
   remove competing creation buttons. Opening or cancelling creates nothing.

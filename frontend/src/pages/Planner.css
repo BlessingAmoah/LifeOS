@@ -83,4 +83,32 @@
 .planner-calendar-controls label { display: grid; gap: .2rem; }
 .planner-calendar-controls button { min-width: 44px; min-height: 44px; align-self: end; }
 .planner-calendar-controls :is(input, select) { min-height: 44px; max-width: 100%; }
+.planner-calendar .planner-calendar-items > li {
+  min-width: 0;
+  padding: .25rem .55rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
 .planner-calendar-items a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.planner-calendar-meta { display: flex; flex-wrap: wrap; gap: .15rem .65rem; color: var(--text-light); font-size: .875rem; }
+.planner-calendar-controls label { min-width: 0; }
+.planner-calendar-controls select { max-inline-size: 15rem; }
+.planner-month { max-inline-size: 36rem; margin-block: .8rem; }
+.planner-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .2rem;
+  text-align: center;
+}
+.planner-month-grid > button {
+  display: grid;
+  place-content: center;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: .1rem;
+}
+.planner-month-grid > button[aria-current="date"] { border-color: var(--link); }
+.planner-month-grid > button[aria-pressed="true"] { background: var(--info-bg); box-shadow: inset 0 0 0 2px var(--link); }
+.planner-month-grid > button small { font-size: .75rem; }

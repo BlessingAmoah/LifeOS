@@ -26,6 +26,16 @@ export function useTaskOverview() {
   });
 }
 
+export function useCalendarTasks(from: string, to: string, enabled: boolean) {
+  const userId = useAuthStore(auth => auth.user?.id);
+  return useQuery({
+    queryKey: ['planner-tasks', 'calendar', from, to, userId],
+    enabled,
+    queryFn: async ({ signal }) =>
+      (await api.get<OverviewTask[]>(`${plannerTasksPath}/calendar`, { signal, params: { from, to } })).data,
+  });
+}
+
 export function useTaskCompletion() {
   const client = useQueryClient();
   return useMutation({
