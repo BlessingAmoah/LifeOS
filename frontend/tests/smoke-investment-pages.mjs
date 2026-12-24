@@ -31,7 +31,8 @@ try {
       if (pathname === '/api/investments/page') {
         const type = searchParams.get('type');
         const accountId = searchParams.get('account');
-        const portfolio = holdings.filter(holding => !type || holding.type === type);
+        const currency = searchParams.get('currency');
+        const portfolio = holdings.filter(holding => (!type || holding.type === type) && (!currency || holding.currency === currency));
         const matching = portfolio.filter(holding => !accountId || (holding.financial_account_id ?? 'unlinked') === accountId);
         const limit = Number(searchParams.get('limit'));
         const offset = Math.min(Number(searchParams.get('offset')), Math.floor(Math.max(matching.length - 1, 0) / limit) * limit);
@@ -76,8 +77,8 @@ try {
     await page.getByText('Missing purchase cost: 101 of 101 holdings.').waitFor();
     await page.locator('.investment-currency-grid').getByText('Not available', { exact: true }).waitFor();
     await page.getByText('Unrealized gain / loss', { exact: true }).waitFor();
-    const activity = page.locator('details').filter({ has: page.getByText('Investment cash activity', { exact: true }) });
-    await activity.locator('summary').click();
+    const activity = page.getByRole('region', { name: 'Investment cash activity', exact: true });
+    await page.getByRole('button', { name: 'Activity', exact: true }).click();
     await activity.getByRole('alert').getByText('Could not load investment cash activity.').waitFor();
     cashUnavailable = false;
     await activity.getByRole('button', { name: /retry/i }).click();
@@ -94,7 +95,13 @@ try {
       assert.ok(await activity.evaluate(node => node.scrollWidth <= node.clientWidth), `Cash activity overflows at ${width}px`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    await activity.locator('summary').click();
+    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
+    await page.getByLabel('Holding currency').selectOption('GHS');
+    await page.getByRole('heading', { name: 'GHS holdings' }).waitFor();
+    await page.getByText('No holdings match these filters.').waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name: 'GHS holdings' }).waitFor();
+    await page.getByLabel('Holding currency').selectOption('all');
     const accountFilter = page.getByLabel('Account', { exact: true });
     const largestCard = page.getByRole('button', { name: /^Largest holding\b/ });
     assert.equal(await largestCard.count(), 0);

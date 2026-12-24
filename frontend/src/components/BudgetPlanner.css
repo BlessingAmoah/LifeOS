@@ -268,3 +268,29 @@
   cursor: pointer;
   padding-block: 0.4rem;
 }
+.budget-group-toggle {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.budget-group-toggle:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+
+.budget-planner th:has(> .budget-group-toggle) { padding-block: 0; }
+
+@media (max-width: 768px) {
+  .budget-plan-totals:has(.budget-group-toggle) { align-items: center; padding-block: 0; }
+  .budget-plan-toolbar { margin-block: 0; }
+  .budget-scope-toolbar, .budget-plan-compact, .budget-planner .finance-metrics { margin-block: .125rem; }
+  .budget-planner .finance-metrics > div { padding-block: .25rem; }
+}

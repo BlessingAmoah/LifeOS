@@ -43,19 +43,39 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
     { entry_type: 'expense', category_key: 'offering', category: 'Offering', planned: '0.00', actual: '-1.02', spending_group: 'wants' },
   ]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(Planner, { initialDate: '2026-11-05' })))
+    React.createElement(StaticRouter, { location: '/dashboard/finance?view=budgets' }, React.createElement(Planner, { initialDate: '2026-11-05' }))))
     .replace(/<!--.*?-->| role="(?:cell|rowheader)"/g, '');
   assert.match(html, /Actual income<\/dt><dd><strong>\$80\.01<\/strong><small>Planned \$100\.00/);
   assert.match(html, /Spent <strong>\$24\.01<\/strong>.*Planned <strong>\$20\.00<\/strong>.*<strong>\$4\.01<\/strong> over budget/);
   assert.match(html, /Net cash flow<\/dt><dd><strong>\$56\.00<\/strong><small>Planned \$80\.00/);
   assert.match(html, /Total income<\/th><td>\$100\.00<\/td><td>\$80\.01<\/td><td><span[^>]*>\$19\.99 below plan/);
-  assert.match(html, /Total expenses<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>\$4\.01 over plan/);
+  assert.match(html, /Total giving<\/th><td>\$20\.00<\/td><td>\$24\.01<\/td><td><span[^>]*>\$4\.01 over plan/);
+  assert.match(html, /Total allocated<\/th><td>\$20\.00<\/td>/);
+  assert.match(html, /Unallocated plan<\/th><td>\$80\.00<\/td>/);
   assert.match(html, /Net cash flow<\/th><td>\$80\.00<\/td><td>\$56\.00<\/td><td><span[^>]*>\$24\.00 below plan/);
   assert.match(html, /<th scope="row">Offering<\/th>.*?-\$1\.02.*?\$1\.02/);
   assert.match(html, /<th scope="row">Needs<\/th><td>\$20\.00<\/td><td>\$25\.03<\/td><td><strong[^>]*>\$5\.03 over plan/);
   assert.match(html, /<th scope="row">Wants<\/th><td>\$0\.00<\/td><td>-\$1\.02<\/td><td><strong>\$1\.02 remaining/);
   assert.doesNotMatch(html, /<th scope="row">Tax Payments<\/th>/);
   assert.match(html, /All categories/);
+});
+
+test('The legacy financial planning link shows debt and savings in the same list without combining balances', async t => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(['savings-goals'], [{ id: 'savings', name: 'Emergency buffer', currency: 'GHS',
+    current_amount: '300.00', target_amount: '900.00', status: 'active' }]);
+  client.setQueryData(['financial-plans'], [{ id: 'plan', title: 'Car loan', plan_type: 'debt_payoff',
+    current_amount: '120.00', target_amount: '480.00', status: 'active' }]);
+  const html = renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(StaticRouter, { location: '/dashboard/finance?view=planning' }, React.createElement(Financial))))
+    .replace(/<!--.*?-->/g, '');
+  const list = html.match(/<section[^>]*aria-label="Financial goals list".*?<\/section>/s)?.[0] ?? '';
+  assert.match(list, /Car loan.*?Paid down: \$120\.00 \/ \$480\.00.*?Emergency buffer.*?Manual savings: GHS 300\.00 \/ GHS 900\.00/);
+  assert.equal((html.match(/>\+ Goal<\/button>/g) ?? []).length, 1);
 });
 
 test('Spending groups distinguish zero, no target, and incomplete activity', async (t) => {
@@ -73,7 +93,8 @@ test('Spending groups distinguish zero, no target, and incomplete activity', asy
   ].map(row => ({ ...row, entry_type: 'expense', category_key: row.category.toLowerCase(), period_start: '2026-11-01' }));
   client.setQueryData(['budget-planner', { period: 'monthly', date: '2026-11-01', currency: 'USD' }], expenses);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(Planner, { initialDate: '2026-11-05' }))).replace(/<!--.*?-->/g, '');
+    React.createElement(StaticRouter, { location: '/dashboard/finance?view=budgets' }, React.createElement(Planner, { initialDate: '2026-11-05' }))))
+    .replace(/<!--.*?-->/g, '');
   assert.match(html, /<th scope="row">Needs<\/th><td>\$25\.00<\/td><td>\$3\.50<small>Recorded so far<\/small><\/td><td>—<\/td>/);
   assert.match(html, /<th scope="row">Wants<\/th><td>\$0\.00<\/td><td>\$0\.00<\/td><td><strong>\$0\.00 remaining/);
   assert.match(html, /<th scope="row">Debt<\/th><td>\$15\.00<\/td><td>No activity<\/td><td>—<\/td>/);
@@ -531,7 +552,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const overviewNav = financeNav(empty);
   assert.match(overviewNav, /aria-pressed="true"[^>]*>Overview<\/button>/);
   assert.equal((overviewNav.match(/aria-pressed="true"/g) ?? []).length, 1);
-  for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt Drafts', 'Income &amp; Spending', 'Budget', 'Goals', 'Investments']) {
+  for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt Drafts', 'Reports', 'Budget', 'Goals', 'Investments']) {
     assert.ok(overviewNav.includes(`>${destination}</button>`), `${destination} should be visible from Overview`);
   }
   assert.doesNotMatch(empty, /receipts? to review/);

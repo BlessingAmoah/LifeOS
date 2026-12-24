@@ -1144,6 +1144,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     });
     const isolated = await (await call('/investments/cash-activity', 'GET', null, other)).json();
     assert.deepEqual([isolated.flows, isolated.brokerage_cash], [[], []]);
+    const scoped = await call('/investments/cash-activity?start_date=2026-11-03&end_date=2026-11-04&currency=USD', 'GET', null, owner);
+    assert.equal(scoped.status, 200);
+    const scopedReport = await scoped.json();
+    assert.deepEqual(scopedReport.flows, [{ currency: 'USD', contributions: null, withdrawals: null, dividends: '7.00' }]);
+    assert.equal(scopedReport.end_date, '2026-11-04');
+    assert.equal((await call('/investments/cash-activity?start_date=2026-12-01&end_date=2026-11-04', 'GET', null, owner)).status, 400);
   });
 
   await t.test('investment pages sort and filter the full portfolio before pagination', async t => {
@@ -1180,6 +1186,11 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(first.holdings.slice(0, 2).map(row => [row.name, row.market_value, row.purchase_date]),
       [['Cedi holding', '5.00', '2026-10-11'], ['Highest USD', '500.00', '2026-01-01']]);
     assert.ok(first.accounts.some(option => option.id === archived && option.is_archived));
+    const cediOnly = await page('currency=GHS&limit=1&offset=50');
+    assert.equal(cediOnly.total, 1);
+    assert.equal(cediOnly.offset, 0);
+    assert.deepEqual(cediOnly.holdings.map(row => row.name), ['Cedi holding']);
+    assert.equal((await page('currency=GHS', other)).total, 0);
     assert.deepEqual((await page(`type=etf&account=${archived}`)).holdings.map(row => row.name), ['Highest USD']);
     assert.equal((await page(`type=stock&account=${archived}`)).total, 0);
     assert.equal((await page(`account=${archived}`, other)).total, 0);

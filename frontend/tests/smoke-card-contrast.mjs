@@ -330,8 +330,8 @@ try {
           }
           if (target === 'finance?view=planning') {
             const plan = page.getByRole('button', { name: /^Emergency savings/ });
-            await firstViewport(plan.getByText('$1250.00 / $5000.00', { exact: true }), 'Saved financial plan amounts', width);
-            await firstViewport(plan.getByText('25.0% complete', { exact: true }), 'Saved financial plan progress', width);
+            await firstViewport(plan.getByText('Recorded progress: $1250.00 / $5000.00', { exact: true }), 'Saved financial plan amounts', width);
+            await firstViewport(plan.getByText(/25\.0% complete$/), 'Saved financial plan progress', width);
           }
           const small = await page.locator(selectors.join(',')).filter({ visible: true }).evaluateAll(controls =>
             controls.flatMap(control => {

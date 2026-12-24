@@ -34,7 +34,7 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
     return route.fulfill({ json: [] });
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dashboard/finance?view=budgets`);
-  const row = page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').filter({ hasText: 'Food' });
+  const row = page.locator('.budget-plan-compact').getByRole('listitem').filter({ hasText: 'Food' });
   const panel = page.getByRole('dialog', { name: /Food · expense actual/ });
   const actual = row.getByRole('button', { name: /Food · expense actual/ });
   const openRecords = () => actual.click();

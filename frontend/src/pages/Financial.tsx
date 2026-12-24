@@ -20,7 +20,7 @@ import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
-import BudgetWorkspace, { budgetGroups, budgetViews, type BudgetView } from '../components/BudgetWorkspace';
+import BudgetWorkspace, { FinanceReports, budgetGroups, budgetViews, type BudgetView, type ReportFilters } from '../components/BudgetWorkspace';
 import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
@@ -30,9 +30,10 @@ import StatementImportHistory, { statementImportsKey } from '../components/State
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
-import { financeErrorMessage, financeMoney, financialCurrencies, refreshFinance } from '../utils/finance';
+import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import { budgetCategories } from '../data/budgetCategories';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
@@ -49,11 +50,9 @@ const financeMore = [
     { id: 'investments', label: 'Investments' },
     { id: 'networth', label: 'Net Worth' },
     { id: 'insurance', label: 'Insurance' },
-    { id: 'planning', label: 'Financial Planning' },
   ] },
   { label: 'Reports', items: [
-    { id: 'summary', label: 'Income & Spending' },
-    { id: 'cashflow', label: 'Cash Flow' },
+    { id: 'reports', label: 'Reports' },
     { id: 'review', label: 'Manual Review' },
   ] },
   { label: 'Imports & Receipts', items: [
@@ -63,7 +62,7 @@ const financeMore = [
     { id: 'payroll', label: 'Payroll' },
   ] },
 ] as const;
-type FinanceView = typeof financePrimary[number]['id'] | typeof financeMore[number]['items'][number]['id'];
+type FinanceView = typeof financePrimary[number]['id'] | typeof financeMore[number]['items'][number]['id'] | 'summary' | 'cashflow';
 const financeViews = [...financePrimary, ...financeMore.flatMap<{ id: FinanceView }>(group => group.items)];
 type RoutedPanel = 'import' | 'history';
 type LocalPanel = 'editor' | 'refunds';
@@ -367,6 +366,21 @@ interface SavingsGoal {
   updated_at: string;
 }
 
+interface FinancialPlan {
+  id: string;
+  title: string;
+  plan_type: string;
+  description: string | null;
+  target_amount: string;
+  current_amount: string | null;
+  target_date: string | null;
+  monthly_contribution: string | null;
+  interest_rate: string;
+  status: string;
+  priority: string;
+  notes: string | null;
+}
+
 const goalMoney = (amount: string, currency: string) =>
   `${currency === 'USD' || !currency ? '$' : `${currency} `}${Number(amount).toFixed(2)}`;
 
@@ -439,7 +453,12 @@ const Financial = () => {
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
   const requestedView = searchParams.get('view');
+  const requestedBudget = searchParams.get('budget');
+  const portfolioLink = requestedView === 'budgets' && (requestedBudget === 'ghana' || requestedBudget === 'portfolio');
   const activeFinanceView = ['error', 'finish'].includes(searchParams.get('gmail') ?? '') ? 'receipts'
+    : portfolioLink ? 'investments'
+      : requestedView === 'planning' ? 'goals'
+      : requestedView === 'summary' || requestedView === 'cashflow' ? requestedView
     : requestedView === 'review' && searchParams.get('review_mode') === 'worksheets' ? 'budgets'
       : financeViews.find(view => view.id === requestedView)?.id ?? 'dashboard';
   const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
@@ -462,7 +481,19 @@ const Financial = () => {
   const selectBudgetView = (view: BudgetView) => {
     if (view === budgetView) return;
     const next = new URLSearchParams(searchParams);
+    if (view === 'ghana' || view === 'portfolio') {
+      next.set('view', 'investments');
+      next.delete('budget');
+      next.delete('investment_tab');
+      next.delete('activity_from');
+      next.delete('activity_to');
+      if (view === 'ghana') next.set('holdings_currency', 'GHS');
+      else next.delete('holdings_currency');
+      setSearchParams(next);
+      return;
+    }
     next.set('budget', view);
+    next.delete('tracker_category');
     setSearchParams(next);
   };
   const requestedPanel = searchParams.get('panel');
@@ -479,6 +510,12 @@ const Financial = () => {
       next.delete('previous');
     }
     if (view !== 'budgets') next.delete('budget');
+    if (view !== 'reports' && view !== 'budgets') {
+      ['report', 'report_from', 'report_to', 'report_currency', 'tracker_category'].forEach(key => next.delete(key));
+    }
+    if (view !== 'investments') {
+      ['holdings_currency', 'investment_tab', 'activity_from', 'activity_to'].forEach(key => next.delete(key));
+    }
     if (panel) next.set('panel', panel);
     else next.delete('panel');
     setSearchParams(next);
@@ -488,12 +525,17 @@ const Financial = () => {
   const [showInvestmentForm, setShowInvestmentForm] = useState(false);
   const [showNetWorthForm, setShowNetWorthForm] = useState(false);
   const [showPlanForm, setShowPlanForm] = useState(false);
+  const [chooseGoalType, setChooseGoalType] = useState(false);
+  const [goalStatus, setGoalStatus] = useState('all');
+  const [goalCurrency, setGoalCurrency] = useState('all');
+  const [planName, setPlanName] = useState('');
+  const [planType, setPlanType] = useState('');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
   const [selectedGoal, setSelectedGoal] = useState<SavingsGoal | null>(null);
   const [selectedInvestment, setSelectedInvestment] = useState<Investment | null>(null);
   const [selectedNetWorth, setSelectedNetWorth] = useState<NetWorthSnapshot | null>(null);
-  const [selectedPlan, setSelectedPlan] = useState<any | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<FinancialPlan | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const filterStorageKey = ownerId ? `lifeos-transaction-filters:${ownerId}` : '';
   const [initialFilters] = useState(() => {
@@ -544,6 +586,36 @@ const Financial = () => {
     });
   }, [gmailResult, hash, queryClient]);
   const [reportingDate, setReportingDate] = useState(getReportingDate);
+  const holdingsCurrency = portfolioLink ? (requestedBudget === 'ghana' ? 'GHS' : 'all')
+    : financialCurrencies.find(code => code === searchParams.get('holdings_currency')) ?? 'all';
+  const investmentActivity = searchParams.get('investment_tab') === 'activity';
+  const investmentStart = searchParams.get('activity_from');
+  const investmentEnd = searchParams.get('activity_to');
+  const investmentRange = investmentStart && investmentEnd ? { start_date: investmentStart, end_date: investmentEnd } : undefined;
+  const openInvestment = (currency = 'all', activity = false, range?: ReportFilters) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('view', 'investments');
+    next.delete('budget');
+    if (currency === 'all') next.delete('holdings_currency');
+    else next.set('holdings_currency', currency);
+    if (activity) next.set('investment_tab', 'activity');
+    else next.delete('investment_tab');
+    if (range) {
+      next.set('activity_from', range.start_date);
+      next.set('activity_to', range.end_date);
+    }
+    setSearchParams(next);
+  };
+  const openReport = (tab: string, range: ReportFilters) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('view', 'reports');
+    next.set('report', tab);
+    next.set('report_from', range.start_date);
+    next.set('report_to', range.end_date);
+    next.set('report_currency', range.currency);
+    next.delete('budget');
+    setSearchParams(next);
+  };
   const quickExpense = activeFinanceView === 'transactions' && !routedPanel && locationState?.newExpense === true;
   const [localPanel, setLocalPanel] = useState<{ key: string; panel: LocalPanel } | null>(() =>
     quickExpense ? { key: locationKey, panel: 'editor' } : null);
@@ -776,10 +848,10 @@ const Financial = () => {
   });
 
   // Financial plans query
-  const { data: financialPlans, isLoading: plansLoading, error: plansError } = useQuery<any[]>({
+  const { data: financialPlans, isLoading: plansLoading, error: plansError } = useQuery<FinancialPlan[]>({
     queryKey: ['financial-plans'],
     queryFn: () => api.get('/financial-plans').then(res => res.data),
-    enabled: viewMode === 'planning',
+    enabled: viewMode === 'goals',
   });
 
   // Investment summary query
@@ -853,7 +925,7 @@ const Financial = () => {
   });
 
   // Savings goal form
-  const { register: registerGoal, handleSubmit: handleGoalSubmit, reset: resetGoal, setValue: setGoalValue } = useForm<SavingsGoalForm>({
+  const { register: registerGoal, handleSubmit: handleGoalSubmit, reset: resetGoal, setValue: setGoalValue, watch: watchGoal } = useForm<SavingsGoalForm>({
     defaultValues: {
       name: '',
       currency: 'USD',
@@ -1217,6 +1289,8 @@ const Financial = () => {
   };
 
   const handleCreateGoal = () => {
+    setShowPlanForm(false);
+    setChooseGoalType(false);
     setShowGoalForm(true);
     setIsEditing(false);
     setSelectedGoal(null);
@@ -1233,6 +1307,8 @@ const Financial = () => {
   };
 
   const handleEditGoal = (goal: SavingsGoal) => {
+    setShowPlanForm(false);
+    setChooseGoalType(false);
     setSelectedGoal(goal);
     setIsEditing(true);
     setShowGoalForm(true);
@@ -1328,6 +1404,54 @@ const Financial = () => {
   };
 
   const categories = transactionData?.categories ?? [];
+  const standardCategories = new Set([...budgetCategories.income, ...budgetCategories.expense].map(category => category.toLowerCase()));
+  const reviewCategories = categories.filter(category => category.trim() && !standardCategories.has(category.trim().toLowerCase()));
+  const goalRows = [
+    ...(savingsGoals ?? []).map(record => ({ kind: 'savings' as const, record, name: record.name, currency: record.currency || 'USD', type: record.is_emergency_fund ? 'Emergency fund' : 'Savings goal' })),
+    ...(financialPlans ?? []).map(record => ({ kind: 'plan' as const, record, name: record.title, currency: 'USD', type: record.plan_type.replace(/_/g, ' ') })),
+  ].sort((a, b) => a.name.localeCompare(b.name) || a.record.id.localeCompare(b.record.id));
+  const goalDuplicates = (name: string, currency: string, id?: string) => {
+    const key = name.trim().replace(/\s+/g, ' ').toLowerCase();
+    const matches = key ? goalRows.filter(row => row.record.id !== id && row.currency === currency &&
+      row.name.trim().replace(/\s+/g, ' ').toLowerCase() === key) : [];
+    return matches.length > 0 && <p role="status">Possible duplicate: {matches.map(row => `${row.name} (${row.type}, ${row.currency})`).join('; ')}. Saving will not merge records.</p>;
+  };
+  const startPlan = () => {
+    setShowGoalForm(false); setChooseGoalType(false); setShowPlanForm(true);
+    setIsEditing(false); setSelectedPlan(null); setPlanName(''); setPlanType('');
+  };
+  const visibleGoals = goalRows.filter(row => (goalStatus === 'all' || row.record.status === goalStatus)
+    && (goalCurrency === 'all' || row.currency === goalCurrency));
+  const renderGoal = ({ record, kind, name, currency, type }: typeof goalRows[number]) => {
+    const current = record.current_amount == null ? null : String(record.current_amount);
+    const percent = current !== null && Number(record.target_amount) > 0 ? 100 * Number(current) / Number(record.target_amount) : null;
+    const actions = kind === 'savings' ? recordActions(record, 'savings goal', name, () => handleEditGoal(record), deleteGoalMutation)
+      : recordActions(record, 'financial plan', name, () => {
+        setShowGoalForm(false); setChooseGoalType(false); setSelectedPlan(record);
+        setPlanName(name); setPlanType(record.plan_type); setIsEditing(true); setShowPlanForm(true);
+      }, deletePlanMutation);
+    const amountLabel = kind === 'savings' ? 'Manual savings' : record.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress';
+    const outstanding = current === null ? null : financeCents(String(record.target_amount)) - financeCents(current);
+    return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} summary={<>
+      <span>{amountLabel}: {current === null ? 'Not recorded' : goalMoney(current, currency)} / {goalMoney(record.target_amount, currency)}</span>
+      <small>{type} · {currency} · {record.status || 'Status not recorded'}{percent !== null && ` · ${percent.toFixed(1)}% complete`}</small>
+      {outstanding !== null && <small>{financeMoneyFromCents(currency, outstanding > 0n ? outstanding : 0n)} remaining</small>}
+      {record.target_date && <small>Target: {record.target_date.slice(0, 10)}</small>}
+    </>}>{() => <>
+      {percent !== null && <progress aria-label={`${name} progress`} max={100} value={Math.min(100, Math.max(0, percent))} />}
+      {record.description && <p>{record.description}</p>}
+      {kind === 'savings' ? <GoalAllocations goalId={record.id} currency={currency} reportingDate={reportingDate} />
+        : <>
+          <dl className="finance-metrics">
+            <div><dt>Priority</dt><dd>{record.priority}</dd></div>
+            {record.monthly_contribution != null && <div><dt>Monthly contribution</dt><dd>{goalMoney(record.monthly_contribution, currency)}</dd></div>}
+            {Number(record.interest_rate) > 0 && <div><dt>Interest rate</dt><dd>{record.interest_rate}%</dd></div>}
+          </dl>
+          {record.notes && <p>{record.notes}</p>}
+        </>}
+    </>}</FinanceRecordCard>;
+  };
+  const completedGoals = visibleGoals.filter(row => row.record.status === 'completed');
   const usdEstimateToggle = <label>
     <input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates
   </label>;
@@ -1392,6 +1516,12 @@ const Financial = () => {
                       if (details) details.open = false;
                       selectFinanceView('transactions', routedPanel === 'history' ? undefined : 'history');
                     }}>Import history</button>
+                  {reviewCategories.length > 0 && <DetailPanel title="Saved categories to review" trigger="Review saved categories">
+                    {() => <>
+                      <p>These names are already recorded but are not standard suggestions. No saved transactions or budget targets were renamed or merged.</p>
+                      <ul>{reviewCategories.map(category => <li key={category}>{category}</li>)}</ul>
+                    </>}
+                  </DetailPanel>}
                   {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal &&
                     (['csv', 'pdf'] as const).map(format =>
                       <button key={format} type="button" className="btn-secondary" disabled={transactionExport.isPending}
@@ -1401,21 +1531,6 @@ const Financial = () => {
                 </div>
               </details>
             </div>
-          )}
-          {viewMode === 'goals' && (
-            <button onClick={handleCreateGoal} className="btn-primary">
-              + New Goal
-            </button>
-          )}
-          {viewMode === 'investments' && (
-            <button onClick={handleCreateInvestment} className="btn-primary">
-              + Add Investment
-            </button>
-          )}
-          {viewMode === 'networth' && (
-            <button onClick={handleCreateNetWorth} className="btn-primary">
-              + New Manual Snapshot
-            </button>
           )}
       </div>
 
@@ -1636,6 +1751,8 @@ const Financial = () => {
       {viewMode === 'insurance' && <InsurancePolicies />}
 
       {/* Cash Flow View */}
+      {viewMode === 'reports' && <FinanceReports today={reportingDate} yearRange={yearRange} params={searchParams}
+        onChange={openReport} onLegacy={selectFinanceView} openFinance={selectFinanceView} />}
       {viewMode === 'cashflow' && (
         <>
           {cashFlowLoading ? (
@@ -1788,9 +1905,14 @@ const Financial = () => {
                 <input
                   type="text"
                   placeholder="e.g., Food, Salary, Rent"
+                  list="finance-transaction-categories"
                   required
                   {...registerTransaction('category', { required: !isTransfer })}
                 />
+                <datalist id="finance-transaction-categories">
+                  {budgetCategories[watchTransaction('type') === 'income' ? 'income' : 'expense']
+                    .map(category => <option key={category} value={category} />)}
+                </datalist>
               </div>}
               <div className="form-group">
                 <label>Description</label>
@@ -2082,8 +2204,6 @@ const Financial = () => {
               icon="💰"
               title={historyYear === null ? 'No transactions yet' : `No transactions for ${historyYear}`}
               message="Start tracking your finances by creating your first transaction."
-              actionLabel="Create Transaction"
-              onAction={handleCreateTransaction}
             />
           )}
           </section>}
@@ -2093,6 +2213,7 @@ const Financial = () => {
       {/* Budgets View */}
       {budgetWorkspaceVisible && (
         <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView} view={budgetView} setView={selectBudgetView}
+          openReport={openReport} openInvestment={openInvestment} params={searchParams}
           plannerDisplay={budgetDisplaySettings}>
           <div className="section-help">
             <h3>Recurring limits (USD)</h3>
@@ -2109,9 +2230,13 @@ const Financial = () => {
                   id="recurring-limit-category"
                   type="text"
                   autoFocus
+                  list="finance-limit-categories"
                   placeholder="e.g., Food, Transportation, Entertainment"
                   {...registerBudget('category', { required: true })}
                 />
+                <datalist id="finance-limit-categories">
+                  {budgetCategories.expense.map(category => <option key={category} value={category} />)}
+                </datalist>
               </div>
               <div className="form-group">
                 <label htmlFor="recurring-limit-amount">Limit amount (USD) *</label>
@@ -2252,10 +2377,24 @@ const Financial = () => {
       {/* Savings Goals View */}
       {viewMode === 'goals' && (
         <>
-          {historyYear !== null && <p className="finance-muted">Savings goals show your current progress in every year view.</p>}
+          <div className="budget-workspace-heading">
+            <h2>Financial Goals</h2>
+            {!showGoalForm && !showPlanForm && <button type="button" className="btn-primary" aria-expanded={chooseGoalType}
+              onClick={() => setChooseGoalType(value => !value)}>+ Goal</button>}
+          </div>
+          {chooseGoalType && <div className="finance-panel">
+            <h3>Choose goal type</h3>
+            <p>Savings goals can receive allocations in their own currency. Financial plans track USD targets, including debt payoff.</p>
+            <div className="finance-actions">
+              <button type="button" className="btn-secondary" onClick={handleCreateGoal}>Savings goal</button>
+              <button type="button" className="btn-secondary" onClick={startPlan}>Financial plan</button>
+            </div>
+          </div>}
+          {historyYear !== null && <p className="finance-muted">Goals show your current progress in every year view.</p>}
           {showGoalForm && (
             <form onSubmit={handleGoalSubmit(onGoalSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Savings Goal' : 'New Savings Goal'}</h3>
+              {goalDuplicates(watchGoal('name') ?? '', watchGoal('currency'), selectedGoal?.id)}
               <div className="form-group">
                 <label>Goal Name *</label>
                 <input
@@ -2333,88 +2472,45 @@ const Financial = () => {
             </form>
           )}
 
-          {goalsLoading ? (
-            <LoadingSpinner message="Loading savings goals..." size="large" />
-          ) : goalsError ? (
-            <ErrorMessage
-              message={goalsError instanceof Error ? goalsError.message : 'Failed to load savings goals'}
-              onRetry={() => queryClient.invalidateQueries({ queryKey: ['savings-goals'] })}
-            />
-          ) : savingsGoals && savingsGoals.length > 0 ? (
-            <div className="goals-list">
-              {savingsGoals.map((goal) => {
-                const progress = (parseFloat(goal.current_amount) / parseFloat(goal.target_amount)) * 100;
-                const isCompleted = goal.status === 'completed' || progress >= 100;
-                return (
-                  <FinanceRecordCard key={goal.id} title={goal.name}
-                    actions={recordActions(goal, 'savings goal', goal.name, () => handleEditGoal(goal), deleteGoalMutation)} summary={<>
-                    <span>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</span>
-                    <small>{goal.status} · {progress.toFixed(1)}% complete</small>
-                  </>}>{() => <div className="goal-card">
-                    <div className="goal-header">
-                      <div>
-                        <h3>{goal.name}</h3>
-                        {goal.target_date && (
-                          <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                            Target: {new Date(goal.target_date).toLocaleDateString()}
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        style={{
-                          padding: '0.25rem 0.75rem',
-                          background: goal.status === 'completed' ? 'var(--success)' : goal.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
-                          color: 'white',
-                          borderRadius: '1rem',
-                          fontSize: '0.875rem',
-                          textTransform: 'capitalize'
-                        }}
-                      >
-                        {goal.status}
-                      </span>
-                    </div>
-                    <div style={{ marginTop: '1rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                        <span>Manual progress:</span>
-                        <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
-                      </div>
-                      <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            width: `${Math.min(progress, 100)}%`,
-                            height: '100%',
-                            background: isCompleted ? 'var(--positive)' : 'var(--link)',
-                            transition: 'width 0.3s'
-                          }}
-                        />
-                      </div>
-                      <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                        {progress.toFixed(1)}% complete
-                      </p>
-                    </div>
-                    {goal.description && (
-                      <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{goal.description}</p>
-                    )}
-                    <GoalAllocations goalId={goal.id} currency={goal.currency || 'USD'} reportingDate={reportingDate} />
-                  </div>}</FinanceRecordCard>
-                );
-              })}
-            </div>
-          ) : (
-            <EmptyState
-              icon="🎯"
-              title="No savings goals yet"
-              message="Set your first savings goal to start tracking your progress."
-              actionLabel="Create Goal"
-              onAction={handleCreateGoal}
-            />
-          )}
+          {!showGoalForm && !showPlanForm && goalRows.length > 0 && <div className="budget-planner-controls">
+            <label>Status <select value={goalStatus} onChange={event => setGoalStatus(event.target.value)}>
+              <option value="all">All statuses</option>
+              {['active', 'paused', 'completed', 'cancelled'].map(status => <option key={status}>{status}</option>)}
+            </select></label>
+            <label>Goal currency <select value={goalCurrency} onChange={event => setGoalCurrency(event.target.value)}>
+              <option value="all">All currencies</option>
+              {[...new Set(goalRows.map(row => row.currency))].sort().map(currency => <option key={currency}>{currency}</option>)}
+            </select></label>
+          </div>}
+          {!goalsLoading && !plansLoading && !goalsError && !plansError && !showGoalForm && !showPlanForm &&
+            (!goalRows.length ? <EmptyState compact title="No financial goals yet" message="Set a savings target, plan a purchase, or track debt payoff." />
+              : !visibleGoals.length && <p role="status">No goals match these filters.</p>)}
+          {(goalsLoading || plansLoading) && <LoadingSpinner message="Loading financial goals..." />}
+          {goalsError && <ErrorMessage message={financeErrorMessage(goalsError)}
+            onRetry={() => queryClient.invalidateQueries({ queryKey: ['savings-goals'] })} />}
+          {plansError && <ErrorMessage message={financeErrorMessage(plansError)}
+            onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-plans'] })} />}
+          {!showGoalForm && !showPlanForm && <section className="goals-list" aria-label="Financial goals list">
+            {visibleGoals.filter(row => row.record.status !== 'completed').map(renderGoal)}
+            {completedGoals.length > 0 && <details key={goalStatus} open={goalStatus === 'completed'}>
+              <summary>Completed ({completedGoals.length})</summary>{completedGoals.map(renderGoal)}
+            </details>}
+          </section>}
         </>
       )}
 
       {/* Investments View */}
       {viewMode === 'investments' && (
         <>
+          <div className="budget-workspace-heading">
+            <h2>Investments</h2>
+            {!showInvestmentForm && <button type="button" className="btn-primary" onClick={handleCreateInvestment}>+ Add Investment</button>}
+          </div>
+          <div className="finance-actions" role="group" aria-label="Investment views">
+            {[false, true].map(activity => <button key={String(activity)} type="button"
+              className="btn-secondary" aria-pressed={investmentActivity === activity}
+              onClick={() => openInvestment(holdingsCurrency, activity)}>{activity ? 'Activity' : 'Portfolio'}</button>)}
+          </div>
           {historyYear !== null && <p className="finance-muted">Holdings and prices are current, not a {historyYear} portfolio snapshot.</p>}
           {showInvestmentForm && (
             <form onSubmit={handleInvestmentSubmit(onInvestmentSubmit)} className="financial-form">
@@ -2495,7 +2591,7 @@ const Financial = () => {
             </form>
           )}
 
-          <div className="investment-overview-grid">
+          {!investmentActivity && <div className="investment-overview-grid">
             {investmentSummaryLoading ? (
               <LoadingSpinner message="Loading investment summary..." size="medium" />
             ) : investmentSummaryError ? (
@@ -2503,15 +2599,17 @@ const Financial = () => {
                 message={investmentSummaryError instanceof Error ? investmentSummaryError.message : 'Failed to load investment summary'}
                 onRetry={() => queryClient.invalidateQueries({ queryKey: ['investment-summary'] })}
               />
-            ) : investmentSummary && <InvestmentSummary totals={investmentSummary} />}
+            ) : investmentSummary && <InvestmentSummary totals={investmentSummary.filter(total => holdingsCurrency === 'all' || total.currency === holdingsCurrency)} />}
             {priceCheck.isError ? <ErrorMessage message={`Could not load price check: ${financeErrorMessage(priceCheck.error)}`}
               onRetry={() => void priceCheck.refetch()} />
               : priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
-          </div>
+          </div>}
 
-          <InvestmentCashActivity reportingDate={reportingDate} ownerId={ownerId} />
-          <InvestmentBrowser reportingDate={reportingDate} onAdd={handleCreateInvestment} onEdit={handleEditInvestment}
-            renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} />
+          {investmentActivity ? <InvestmentCashActivity reportingDate={reportingDate} ownerId={ownerId} scope={investmentRange}
+            currency={holdingsCurrency === 'all' ? undefined : holdingsCurrency} />
+            : <InvestmentBrowser key={holdingsCurrency} reportingDate={reportingDate} currency={holdingsCurrency}
+              onCurrency={openInvestment} onEdit={handleEditInvestment}
+              renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} />}
         </>
       )}
 
@@ -2519,6 +2617,12 @@ const Financial = () => {
       {viewMode === 'networth' && (
         <>
           <LiveNetWorth reportingDate={reportingDate} />
+          <section aria-labelledby="manual-snapshot-heading">
+          <div className="budget-workspace-heading">
+            <h2 id="manual-snapshot-heading">Saved manual snapshots</h2>
+            {!showNetWorthForm && <button type="button" className="btn-primary" onClick={handleCreateNetWorth}>+ New Manual Snapshot</button>}
+          </div>
+          <p>These are the totals you entered on a particular date. They do not update or feed into live net worth.</p>
           {showNetWorthForm && (
             <form onSubmit={handleNetWorthSubmit(onNetWorthSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Net Worth Snapshot' : 'New Net Worth Snapshot'}</h3>
@@ -2655,26 +2759,21 @@ const Financial = () => {
               icon="💰"
               title="No manual snapshots yet"
               message="Create a manual snapshot only if you want to enter your own totals."
-              actionLabel="Create Manual Snapshot"
-              onAction={handleCreateNetWorth}
             />
           )}
+          </section>
         </>
       )}
 
-      {/* Financial Planning View */}
-      {viewMode === 'planning' && (
+      {/* Financial plan editor */}
+      {viewMode === 'goals' && showPlanForm && (
         <>
-          <div className="grouped-view-actions">
-            <h2>Financial Planning</h2>
-            {!plansError && !!financialPlans?.length && !showPlanForm && <button type="button" onClick={() => { setShowPlanForm(true); setIsEditing(false); setSelectedPlan(null); }} className="btn-primary">
-              + New Plan
-            </button>}
-          </div>
 
           {showPlanForm && (
             <div className="financial-form financial-plan-editor">
               <h3>{isEditing ? 'Edit Financial Plan' : 'Create Financial Plan'}</h3>
+              <p>Financial plans record amounts in USD.</p>
+              {goalDuplicates(planName, 'USD', selectedPlan?.id)}
               <form onSubmit={(e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
@@ -2700,7 +2799,7 @@ const Financial = () => {
                 <div className="financial-plan-fields">
                   <div>
                     <label htmlFor="financial-plan-type">Plan Type *</label>
-                    <select id="financial-plan-type" autoFocus={!financialPlans?.length} name="plan_type" required defaultValue={selectedPlan?.plan_type || ''}>
+                    <select id="financial-plan-type" autoFocus name="plan_type" required value={planType} onChange={event => setPlanType(event.target.value)}>
                       <option value="">Select type</option>
                       <option value="retirement">Retirement</option>
                       <option value="education">Education</option>
@@ -2713,19 +2812,19 @@ const Financial = () => {
                   </div>
                   <div>
                     <label htmlFor="financial-plan-title">Title *</label>
-                    <input id="financial-plan-title" type="text" name="title" required defaultValue={selectedPlan?.title || ''} />
+                    <input id="financial-plan-title" type="text" name="title" required value={planName} onChange={event => setPlanName(event.target.value)} />
                   </div>
                   <div>
                     <label htmlFor="financial-plan-target">Target Amount *</label>
                     <input id="financial-plan-target" type="number" name="target_amount" step="0.01" min="0" required defaultValue={selectedPlan?.target_amount || ''} />
                   </div>
                   <div>
-                    <label htmlFor="financial-plan-current">Current Amount</label>
+                    <label htmlFor="financial-plan-current">{planType === 'debt_payoff' ? 'Amount paid down (USD)' : 'Current Amount (USD)'}</label>
                     <input id="financial-plan-current" type="number" name="current_amount" step="0.01" min="0" defaultValue={selectedPlan?.current_amount || 0} />
                   </div>
                   <div>
                     <label htmlFor="financial-plan-date">Target Date</label>
-                    <input id="financial-plan-date" type="date" name="target_date" defaultValue={selectedPlan?.target_date || ''} />
+                    <input id="financial-plan-date" type="date" name="target_date" defaultValue={selectedPlan?.target_date?.slice(0, 10) || ''} />
                   </div>
                   <div>
                     <label htmlFor="financial-plan-contribution">Monthly Contribution</label>
@@ -2773,78 +2872,6 @@ const Financial = () => {
             </div>
           )}
 
-          {plansLoading ? (
-            <LoadingSpinner message="Loading financial plans..." size="large" />
-          ) : plansError ? (
-            <ErrorMessage
-              message={plansError instanceof Error ? plansError.message : 'Failed to load financial plans'}
-              onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-plans'] })}
-            />
-          ) : financialPlans && financialPlans.length > 0 ? (
-            <div className="plans-list">
-              {financialPlans.map((plan: any) => {
-                const progress = plan.target_amount > 0 ? (plan.current_amount / plan.target_amount) * 100 : 0;
-                return (
-                  <FinanceRecordCard key={plan.id} title={plan.title}
-                    actions={recordActions(plan, 'financial plan', plan.title, () => {
-                      setSelectedPlan(plan); setIsEditing(true); setShowPlanForm(true);
-                    }, deletePlanMutation)} summary={<>
-                    <span>${parseFloat(plan.current_amount).toFixed(2)} / ${parseFloat(plan.target_amount).toFixed(2)}</span>
-                    <small>{progress.toFixed(1)}% complete</small>
-                  </>}>{() => <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '1rem' }}>
-                      <div>
-                        <h3>{plan.title}</h3>
-                        <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', background: 'var(--border)', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
-                          {plan.plan_type.replace('_', ' ')}
-                        </span>
-                        {plan.priority && (
-                          <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginLeft: '0.5rem', background: plan.priority === 'high' ? 'var(--negative-bg)' : plan.priority === 'medium' ? 'var(--caution-bg)' : 'var(--positive-bg)', padding: '0.25rem 0.5rem', borderRadius: '4px' }}>
-                            {plan.priority}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <p style={{ fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--link)' }}>
-                          ${parseFloat(plan.current_amount).toFixed(2)} / ${parseFloat(plan.target_amount).toFixed(2)}
-                        </p>
-                        <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                          {progress.toFixed(1)}% complete
-                        </p>
-                      </div>
-                    </div>
-                    <div style={{ background: 'var(--border)', borderRadius: '4px', height: '8px', marginBottom: '1rem' }}>
-                      <div style={{ background: 'var(--primary)', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
-                    </div>
-                    {plan.description && <p style={{ marginBottom: '0.5rem', color: 'var(--text-light)' }}>{plan.description}</p>}
-                    {plan.target_date && (
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginBottom: '0.5rem' }}>
-                        Target Date: {new Date(plan.target_date).toLocaleDateString()}
-                      </p>
-                    )}
-                    {plan.monthly_contribution && (
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginBottom: '0.5rem' }}>
-                        Monthly Contribution: ${parseFloat(plan.monthly_contribution).toFixed(2)}
-                      </p>
-                    )}
-                    {plan.interest_rate > 0 && (
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginBottom: '0.5rem' }}>
-                        Interest Rate: {parseFloat(plan.interest_rate).toFixed(2)}%
-                      </p>
-                    )}
-                  </div>}</FinanceRecordCard>
-                );
-              })}
-            </div>
-          ) : financialPlans && !showPlanForm && (
-            <EmptyState
-              compact
-              title="No financial plans yet"
-              message="Set a target for savings, a major purchase, or paying down debt."
-              actionLabel="Create Plan"
-              onAction={() => { setShowPlanForm(true); setIsEditing(false); setSelectedPlan(null); }}
-            />
-          )}
         </>
       )}
     </div>

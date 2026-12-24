@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { adjustedUsPriceChanges, massiveKey } from '../jobs/usMarketPrices';
-import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
+import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import {
   effectiveInvestmentPricing as effectivePricing, investmentMarketDate as marketDate,
   investmentMarketValue as marketValue, staleInvestmentQuote as staleQuote, staleInvestmentValue as stale,
@@ -86,6 +86,7 @@ router.get('/', [
 
 router.get('/page', [
   query('type').optional().isString().bail().isIn(types),
+  query('currency').optional().isString().bail().isIn(financialCurrencies),
   query('account').optional().isString().bail().custom(value =>
     value === 'unlinked' || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)),
   query('sort').optional().isString().bail().custom(isHoldingOrder),
@@ -93,11 +94,12 @@ router.get('/page', [
   query('offset').optional().isString().bail().isInt({ min: 0, max: 2147483647 }),
 ], validate, async (req: AuthRequest, res) => {
   try {
-    const { type = null, account = null, sort = 'account', limit = 25, offset = 0 } = req.query;
+    const { type = null, account = null, currency = null, sort = 'account', limit = 25, offset = 0 } = req.query;
     const order = `${typeof sort === 'string' && isHoldingOrder(sort) ? holdingOrders[sort] : holdingOrders.account},
       p.purchase_order DESC, p.created_at DESC, p.id`;
     const { rows } = await pool.query(`WITH portfolio AS (
       SELECT id, financial_account_id FROM investments WHERE user_id = $1 AND ($3::text IS NULL OR type = $3)
+        AND ($7::text IS NULL OR currency = $7)
     ), filtered AS (
       SELECT id FROM portfolio WHERE $6::text IS NULL
         OR ($6 = 'unlinked' AND financial_account_id IS NULL)
@@ -115,7 +117,7 @@ router.get('/page', [
       FROM (${holdings(', i.purchase_date AS purchase_order')} WHERE i.user_id = $1 AND i.id IN (SELECT id FROM filtered)) p
       ORDER BY position LIMIT $4 OFFSET bounds.page_offset
     ) page ON TRUE
-    ORDER BY page.position`, [req.userId, marketDate(), type, limit, offset, account]);
+    ORDER BY page.position`, [req.userId, marketDate(), type, limit, offset, account, currency]);
     const { total, page_offset, accounts } = rows[0];
     res.json({
       total, offset: page_offset, accounts,
@@ -146,9 +148,15 @@ router.get('/summary', async (req: AuthRequest, res) => {
   }
 });
 
-router.get('/cash-activity', async (req: AuthRequest, res) => {
-  const endDate = utcDate();
-  const startDate = `${endDate.slice(0, 4)}-01-01`;
+router.get('/cash-activity', [
+  query('start_date').optional().custom(isCalendarDate),
+  query('end_date').optional().custom(isCalendarDate),
+  query('currency').optional().isString().bail().isIn(financialCurrencies),
+], validate, async (req: AuthRequest, res) => {
+  const endDate = typeof req.query.end_date === 'string' ? req.query.end_date : utcDate();
+  const startDate = typeof req.query.start_date === 'string' ? req.query.start_date : `${endDate.slice(0, 4)}-01-01`;
+  if (startDate > endDate) return res.status(400).json({ error: 'Start date must be on or before end date.' });
+  const currency = req.query.currency ?? null;
   try {
     const { rows } = await pool.query(`WITH activity AS (
       SELECT t.currency, t.amount, CASE
@@ -164,6 +172,7 @@ router.get('/cash-activity', async (req: AuthRequest, res) => {
       LEFT JOIN financial_accounts destination ON destination.id = t.destination_account_id
         AND destination.user_id = t.user_id AND destination.currency = t.currency
       WHERE t.user_id = $1 AND t.transaction_date BETWEEN $2::date AND $3::date AND t.type IN ('income', 'transfer')
+        AND ($4::text IS NULL OR t.currency = $4)
     ), flows AS (
       SELECT currency,
         ROUND(SUM(amount) FILTER (WHERE kind = 'contribution'), 2)::text AS contributions,
@@ -180,11 +189,11 @@ router.get('/cash-activity', async (req: AuthRequest, res) => {
         ORDER BY balance_as_of DESC, id DESC LIMIT 1
       ) b ON TRUE
       WHERE a.user_id = $1 AND a.account_type = 'investment' AND a.net_worth_source = 'cash_and_holdings'
-        AND NOT a.is_archived
+        AND NOT a.is_archived AND ($4::text IS NULL OR a.currency = $4)
     )
     SELECT COALESCE((SELECT json_agg(flows ORDER BY currency) FROM flows), '[]'::json) AS flows,
       COALESCE((SELECT json_agg(brokerage_cash ORDER BY currency, name, id) FROM brokerage_cash), '[]'::json) AS brokerage_cash`,
-    [req.userId, startDate, endDate]);
+    [req.userId, startDate, endDate, currency]);
     res.set('Cache-Control', 'no-store').json({ start_date: startDate, end_date: endDate, ...rows[0] });
   } catch (error) {
     console.error('Get investment cash activity error:', error);

@@ -169,7 +169,7 @@ More → 🏦 Accounts       📈 Investments      💎 Net Worth
   Finance → Budget opens the monthly planner in two selections from Home.
   Group statement imports and receipt drafts without merging approval flows.
   Keep Manual Review explicitly separate from transaction-derived figures.
-- [ ] Give empty financial lists one creation action. Separate live net
+- [x] Give empty financial lists one creation action. Separate live net
   worth from saved manual snapshots. Keep currency, date, status, import
   exceptions and unverified coverage visible; put calculations in details.
 
@@ -187,7 +187,7 @@ Financial Planning ─┴→ Goals    [Active ▾] [Currency ▾]   ＋ Goal
           ▸ Priority and details                    Cancel | Save
 ```
 
-- [ ] Present both existing record types in one list and editor. Keep
+- [x] Present both existing record types in one list and editor. Keep
   allocations, currencies, priorities, history and all plan types. Show debt
   paid down separately from savings accumulated. Preview possible duplicates;
   retire the old menu item only after verifying balances and old links.
@@ -203,7 +203,7 @@ Budget Cash Flow ──┘  [Summary]  Cash Flow  Categories  Trends
                       Feb  █████        Food     20% → Records
 ```
 
-- [ ] Share range and currency controls. Budget opens the relevant report
+- [x] Share range and currency controls. Budget opens the relevant report
   with its scope intact. Reconcile refunds and transfer exclusions for
   matching scopes. Preserve USD-only, selected-currency and estimated USD
   views with clear labels; never sum unlike currencies or manual worksheets.
@@ -217,7 +217,7 @@ USD holdings    $12,500        GHS holdings    GH₵45,000
 ▸ Stocks    ▸ Fixed deposits    ▸ Funds    ▸ Treasury bills
 ```
 
-- [ ] Route Personal Portfolio to Investments and Ghana Investments to
+- [x] Route Personal Portfolio to Investments and Ghana Investments to
   a saved **GHS holdings** filter. Currency does not establish location;
   show Market only with explicit market data. Link Budget contributions
   to activity without treating portfolio value as a contribution.
@@ -247,11 +247,11 @@ Unallocated plan              250
 Phone → Compare year → Tap month → Edit target → Return to comparison
 ```
 
-- [ ] Replace category-specific navigation with expandable groups. Open
+- [x] Replace category-specific navigation with expandable groups. Open
   the existing tracker from a row, leading with its total or “No matching
   activity”. Keep active matching overrides visible under Adjust categories.
   Preserve Needs/Wants/Debt reporting, tax, loans and car maintenance.
-- [ ] Count leaf rows once, never both group and child. Label allocations
+- [x] Count leaf rows once, never both group and child. Label allocations
   separately from spending. Don't count savings transfers, loan principal
   or investment transfers twice. Keep recurring USD limits distinct from
   targets. “Unallocated” means planned income minus planned allocations.

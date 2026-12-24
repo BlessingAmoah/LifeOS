@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
-import { financeErrorMessage, financeMoney as money } from '../utils/finance';
+import { financialCurrencies, financeErrorMessage, financeMoney as money } from '../utils/finance';
 import EmptyState from './EmptyState';
 import ErrorMessage from './ErrorMessage';
 import FinanceRecordCard from './FinanceRecordCard';
@@ -139,13 +139,15 @@ interface InvestmentCashReport {
   brokerage_cash: { id: string; name: string; currency: string; balance: string | null; balance_date: string | null }[];
 }
 
-export function InvestmentCashActivity({ reportingDate, ownerId }: { reportingDate: string; ownerId?: string }) {
+export function InvestmentCashActivity({ reportingDate, ownerId, scope, currency }: {
+  reportingDate: string; ownerId?: string; scope?: { start_date: string; end_date: string }; currency?: string;
+}) {
   const report = useQuery({
-    queryKey: ['investment-cash-activity', reportingDate, ownerId],
-    queryFn: async ({ signal }) => (await api.get<InvestmentCashReport>('/investments/cash-activity', { signal })).data,
+    queryKey: ['investment-cash-activity', reportingDate, ownerId, scope, currency],
+    queryFn: async ({ signal }) => (await api.get<InvestmentCashReport>('/investments/cash-activity', { signal, params: { ...scope, currency } })).data,
   });
-  return <details className="finance-panel finance-panel-compact investment-cash-activity">
-    <summary>Investment cash activity</summary>
+  return <section className="finance-panel finance-panel-compact investment-cash-activity" aria-labelledby="investment-activity-title">
+    <h3 id="investment-activity-title">Investment cash activity</h3>
     <div className="section-help">
       <h3>Recorded cash movements</h3>
       <ShortHelp term="investment cash activity">Contributions and withdrawals are recorded transfers between an investment account and a non-investment account. Dividends are income categorized as Dividend or Dividends in an investment account. Transfers between investment accounts and preview-only trades are excluded.</ShortHelp>
@@ -153,7 +155,7 @@ export function InvestmentCashActivity({ reportingDate, ownerId }: { reportingDa
     {report.isPending ? <LoadingSpinner message="Loading investment cash activity..." />
       : report.isError ? <ErrorMessage message={financeErrorMessage(report.error)} onRetry={() => void report.refetch()} />
       : <>
-        <p className="finance-muted">Year to date: {report.data.start_date} – {report.data.end_date} (UTC)</p>
+        <p className="finance-muted">{scope ? 'Selected period' : 'Year to date'}: {report.data.start_date} – {report.data.end_date} (UTC){currency && ` · ${currency}`}</p>
         {report.data.flows.length ? <div className="finance-tile-grid investment-currency-grid">
           {report.data.flows.map(flow => <section key={flow.currency} className="finance-source-row" aria-label={`${flow.currency} investment cash activity`}>
             <h3>{flow.currency}</h3>
@@ -177,7 +179,7 @@ export function InvestmentCashActivity({ reportingDate, ownerId }: { reportingDa
           </div>)}
         </dl> : <p>No investment accounts are set to track cash separately from holdings.</p>}
       </>}
-  </details>;
+  </section>;
 }
 
 const holdingSortOptions = [
@@ -251,19 +253,19 @@ function HoldingPriceHistory({ id, symbol }: { id: string; symbol: string }) {
   </details>;
 }
 
-export function InvestmentBrowser({ reportingDate, onAdd, onEdit, renderDelete }: HoldingActions & {
-  reportingDate: string; onAdd: () => void;
+export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit, renderDelete }: HoldingActions & {
+  reportingDate: string; currency: string; onCurrency: (currency: string) => void;
 }) {
   const [type, setType] = useState<typeof holdingTypes[number]['value']>('all');
   const [account, setAccount] = useState('all');
   const [sort, setSort] = useState<HoldingSort>('account');
   const [offset, setOffset] = useState(0);
   const page = useQuery<InvestmentPage>({
-    queryKey: ['investments', type, account, sort, offset, reportingDate],
+    queryKey: ['investments', type, account, sort, offset, reportingDate, currency],
     queryFn: ({ signal }) => api.get<InvestmentPage>('/investments/page', {
       signal,
       params: { type: type === 'all' ? undefined : type, account: account === 'all' ? undefined : account,
-        sort, offset, limit: holdingsPerPage },
+        currency: currency === 'all' ? undefined : currency, sort, offset, limit: holdingsPerPage },
     }).then(response => response.data),
     placeholderData: keepPreviousData,
     refetchInterval: 5 * 60 * 1000,
@@ -273,8 +275,12 @@ export function InvestmentBrowser({ reportingDate, onAdd, onEdit, renderDelete }
   const accountOptions = data?.accounts ?? [];
   const clearFilters = () => { setType('all'); setAccount('all'); setOffset(0); };
   return <section className="finance-holdings" aria-labelledby="investment-holdings-heading">
-    <h2 id="investment-holdings-heading">Holdings</h2>
+    <h2 id="investment-holdings-heading">{currency === 'all' ? 'Holdings' : `${currency} holdings`}</h2>
     <div className="investment-holding-controls">
+      <label>Holding currency <select value={currency} onChange={event => onCurrency(event.target.value)}>
+        <option value="all">All currencies</option>
+        {financialCurrencies.map(code => <option key={code}>{code}</option>)}
+      </select></label>
       <div>
         <label htmlFor="investment-type-filter">Show</label>
         <select id="investment-type-filter" value={type} onChange={event => {
@@ -325,10 +331,9 @@ export function InvestmentBrowser({ reportingDate, onAdd, onEdit, renderDelete }
     </div>}
     {loading ? <LoadingSpinner message="Loading investments..." size="large" />
       : data && data.total > 0 ?       <InvestmentHoldings investments={data.holdings} onEdit={onEdit} renderDelete={renderDelete} />
-      : page.isSuccess && (type !== 'all' || account !== 'all'
+      : page.isSuccess && (type !== 'all' || account !== 'all' || currency !== 'all'
         ? <p role="status">No holdings match these filters.</p>
-        : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio."
-            actionLabel="Add Investment" onAction={onAdd} />)}
+        : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio." />)}
   </section>;
 }
 

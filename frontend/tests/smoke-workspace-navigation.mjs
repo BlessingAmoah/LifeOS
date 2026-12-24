@@ -229,7 +229,7 @@ try {
       }
       const fixtures = {
         '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
-        '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [] },
+        '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [...new Set(transactionRows.map(row => row.category))] },
         '/financial-dashboard': {
           period: { start_date: '2026-11-01', end_date: '2026-11-30' },
           overview: { income: 200, expenses: 75, savings: 0, net_cash_flow: 125, income_count: 1, expense_count: 1 },
@@ -293,15 +293,15 @@ try {
 
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const { path, title, action, openForm, field } of [
+      for (const { path, title, action, openForm, field, choice } of [
         { path: 'employment?view=feedback', title: 'No feedback notes yet', action: /^\+? ?Add Feedback$/,
           openForm: 'Add Feedback Note', field: 'Source *' },
         { path: 'employment?view=goals', title: 'No career goals yet', action: /^(?:\+ New|Create) Goal$/,
           openForm: 'New Career Goal', field: 'Title *' },
         { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add Note$/,
           openForm: 'Add Case Note', field: 'Title' },
-        { path: 'finance?view=planning', title: 'No financial plans yet', action: /^(?:\+ New|Create) Plan$/,
-          openForm: 'Create Financial Plan', field: 'Plan Type *' },
+        { path: 'finance?view=planning', title: 'No financial goals yet', action: /^\+ Goal$/,
+          openForm: 'Create Financial Plan', field: 'Plan Type *', choice: 'Financial plan' },
       ]) {
         await open(path);
         const emptyHeading = page.getByRole('heading', { name: title, exact: true });
@@ -313,6 +313,7 @@ try {
         assert.equal(await empty.locator('.empty-icon').count(), 0);
         assert.ok((await empty.boundingBox()).height < 200 && box.height >= 44, `${path} at ${width}px`);
         await create.press('Enter');
+        if (choice) await page.getByRole('button', { name: choice, exact: true }).click();
         await page.getByRole('heading', { name: openForm, exact: true }).waitFor();
         await page.getByLabel(field, { exact: true }).and(page.locator(':focus')).waitFor();
         assert.equal(await emptyHeading.count(), 0);
@@ -323,6 +324,7 @@ try {
     }
     await page.setViewportSize({ width: 390, height: 844 });
 
+    reads.clear();
     await open('finance?view=transactions');
     await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
     await inFirstScreen(page.getByRole('heading', { name: 'No transactions yet' }));
@@ -489,7 +491,8 @@ try {
     await budgetScope.waitFor({ state: 'hidden' });
     if (!(await budgetMenu.isVisible())) await openBudgetTools();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await budgetNav.getByRole('button', { name: 'Tax Payments', exact: true }).click();
+    assert.equal(await budgetNav.getByRole('button', { name: 'Tax Payments', exact: true }).count(), 0);
+    await open('finance?view=budgets&budget=tax');
     assert.equal(new URL(page.url()).searchParams.get('budget'), 'tax');
     const tax = page.getByRole('region', { name: 'Tax Payments', exact: true });
     await inFirstScreen(tax.getByText('Total: -$25.00', { exact: true }));
@@ -561,6 +564,12 @@ try {
     const salaryRow = page.getByRole('region', { name: 'Income plan' }).getByRole('listitem').filter({ hasText: 'Salary' });
     await salaryRow.getByText('No activity', { exact: false }).waitFor();
     assert.doesNotMatch(await salaryRow.innerText(), /below plan|above plan|over plan/);
+    const incomeGroup = page.getByRole('region', { name: 'Income plan' }).getByRole('button', { name: 'Income', exact: true });
+    await incomeGroup.click();
+    assert.equal(await incomeGroup.getAttribute('aria-expanded'), 'false');
+    assert.equal(await salaryRow.count(), 0);
+    await incomeGroup.click();
+    await salaryRow.waitFor();
     await page.getByRole('button', { name: '+ Plan income' }).click();
     await page.getByPlaceholder('Choose or type a category').fill('salary');
     await page.getByRole('button', { name: 'Edit Salary · $100.00' }).click();
@@ -588,7 +597,7 @@ try {
     await confirmation.getByRole('button', { name: 'Remove plan', exact: true }).click();
     await page.getByText('Salary: plan cleared.').waitFor();
     assert.deepEqual(budgetWrites.map(item => item.planned), ['100', '0', null]);
-    const foodRow = page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').filter({ hasText: 'Food' });
+    const foodRow = page.locator('.budget-plan-compact').getByRole('listitem').filter({ hasText: 'Food' });
     for (const [label, amount] of [['Quarterly', '90'], ['Yearly', '400']]) {
       await budgetPeriod.selectOption(label.toLowerCase());
       await page.getByLabel('Budget year').selectOption('2026');
@@ -636,7 +645,7 @@ try {
       console.log(`Budget Planner at ${width}×${height}: first editable amount ends at y=${Math.round(box.y + box.height)} with 12 categories`);
     }
     await filter.fill('Category 12');
-    assert.equal(await page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').count(), 1);
+    assert.equal(await page.locator('.budget-plan-compact').getByRole('listitem').count(), 1);
     await filter.clear();
     await plannerTools.click();
     await page.getByRole('button', { name: 'Cards', exact: true }).click();
@@ -902,6 +911,11 @@ try {
     await limitsRules.waitFor({ state: 'hidden' });
     await addLimit.click();
     const limitForm = page.getByRole('form', { name: 'New recurring limit' });
+    assert.deepEqual(await limitForm.locator('#finance-limit-categories option').evaluateAll(options => options.map(option => option.value)), [
+      'Housing & Utilities', 'Insurance', 'Transportation', 'Groceries & Food Essentials', 'Grooming & Hygiene Essentials',
+      'Cleaning Supplies', 'Household Essentials', 'Faith-Based Giving', 'Debt payments', 'Family', 'Fees & Charges',
+      'Health & Medication', 'Dining & Entertainment', 'Car Maintainance', 'Shopping', 'Personal care', 'Travel', 'Miscellaneous',
+    ]);
     await limitForm.getByLabel('Category').and(page.locator(':focus')).fill('Groceries');
     await limitForm.getByLabel('Limit amount (USD)').fill('75');
     const resetFrequency = limitForm.getByLabel('Reset frequency');
@@ -920,6 +934,20 @@ try {
     await cashFlowHelp.click();
     await page.getByRole('tooltip').getByText(/averages skip blank amounts but count recorded zeros/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Open in Finance Reports' }).click();
+    const unifiedReports = page.getByRole('region', { name: 'Finance reports' });
+    await unifiedReports.getByRole('button', { name: 'Cash Flow', exact: true, pressed: true }).waitFor();
+    assert.equal(await unifiedReports.getByLabel('From').inputValue(), '2026-01-01');
+    assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'USD');
+    await unifiedReports.getByRole('button', { name: 'Summary', exact: true }).click();
+    await unifiedReports.getByText('-$575.00', { exact: true }).waitFor();
+    assert.deepEqual(await unifiedReports.locator('dd').allTextContents(), ['$0.00', '$575.00', '-$575.00']);
+    await unifiedReports.getByLabel('Report currency').selectOption('CAD');
+    await unifiedReports.getByText('CAD 0.00', { exact: true }).first().waitFor();
+    await unifiedReports.getByRole('button', { name: 'Categories', exact: true }).click();
+    assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'CAD');
+    await unifiedReports.getByText('Estimated Taxes · expense', { exact: true }).waitFor();
     await open('finance?view=summary');
     const incomeAndSpending = page.getByRole('region', { name: 'Income & Spending' });
     const summaryAmounts = incomeAndSpending.locator('dd > strong');
@@ -968,7 +996,7 @@ try {
     await page.getByRole('heading', { name: 'Cash Flow Overview' }).click();
     await scopeRules.waitFor({ state: 'hidden' });
     await open('finance?view=goals');
-    await page.getByRole('heading', { name: 'No savings goals' }).waitFor();
+    await page.getByRole('heading', { name: 'No financial goals yet' }).waitFor();
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), scopedReads);
 
     for (const width of [320, 390, 1280]) {
@@ -1160,6 +1188,11 @@ try {
     await page.route(pdfModule, route => route.abort());
     await open('finance?view=transactions');
     await page.getByLabel('More actions', { exact: true }).click();
+    await page.getByRole('button', { name: 'Review saved categories', exact: true }).click();
+    const categoryReview = page.getByRole('dialog', { name: 'Saved categories to review' });
+    await categoryReview.getByText('Groceries', { exact: true }).waitFor();
+    assert.equal(await categoryReview.getByText('Salary', { exact: true }).count(), 0);
+    await categoryReview.getByRole('button', { name: 'Close details' }).click();
     await page.getByRole('button', { name: 'Export PDF', exact: true }).click();
     await page.getByRole('alert').getByText(/^Export failed:/).waitFor();
     await page.unroute(pdfModule);

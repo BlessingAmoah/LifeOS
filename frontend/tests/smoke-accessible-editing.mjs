@@ -240,7 +240,7 @@ try {
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved task/);
 
     await open('finance?view=budgets');
-    const row = page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').filter({ hasText: category });
+    const row = page.locator('.budget-plan-compact').getByRole('listitem').filter({ hasText: category });
     const planned = page.getByRole('textbox', { name: /planned expense/ });
     const save = row.getByRole('button', { name: 'Save', exact: true });
     await row.scrollIntoViewIfNeeded();

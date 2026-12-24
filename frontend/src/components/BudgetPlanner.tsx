@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
@@ -11,7 +12,8 @@ import ConfirmButton from './ConfirmButton';
 import BudgetBulkTools from './BudgetBulkTools';
 import MonthlyBudgetSheet, { type ComparisonMonth } from './MonthlyBudgetSheet';
 import { budgetAmountPattern as amountPattern } from '../utils/budgetPlan';
-import { budgetCategories as categories } from '../data/budgetCategories';
+import { budgetCategories as categories, budgetHouseholdGroup, budgetTrackerFor } from '../data/budgetCategories';
+import type { ReportFilters } from './BudgetWorkspace';
 import { expenseGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import ShortHelp from './ShortHelp';
 import './BudgetPlanner.css';
@@ -23,6 +25,21 @@ type AmountField = 'planned' | 'actual';
 type PlanLayout = 'compact' | 'wide';
 const periods = { weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
 export type BudgetSelection = { period: BudgetPeriod; date: string; currency: string };
+function reportScope({ period, date, currency }: BudgetSelection): ReportFilters {
+  const end = new Date(`${date}T00:00:00Z`);
+  if (period === 'weekly') end.setUTCDate(end.getUTCDate() + 6);
+  else {
+    end.setUTCMonth(end.getUTCMonth() + (period === 'monthly' ? 1 : period === 'quarterly' ? 3 : 12));
+    end.setUTCDate(0);
+  }
+  return { start_date: date, end_date: end.toISOString().slice(0, 10), currency };
+}
+function trackerLocation(tracker: string, selection: BudgetSelection, category?: string) {
+  const { start_date, end_date, currency } = reportScope(selection);
+  const params = new URLSearchParams({ view: 'budgets', budget: tracker, report_from: start_date, report_to: end_date, report_currency: currency });
+  if (category) params.set('tracker_category', category);
+  return `?${params}`;
+}
 type BudgetLine = {
   period_start: string;
   entry_type: EntryType;
@@ -79,9 +96,12 @@ function ActualDetails({ line, selection, close }: { line: BudgetLine; selection
   const editable = period === 'weekly' || period === 'monthly';
   const manual = line.manual_actual != null;
   const recorded = !!line.records?.length;
-  const value = line.actual === null ? 'No activity' : money(currency, cents(line.actual));
+  const value = line.actual === null ? 'No matching activity' : money(currency, cents(line.actual));
+  const tracker = budgetTrackerFor(line.category_key) ?? (line.spending_group === 'debt' ? 'debt' : undefined);
+  const trackerLink = tracker && <Link onClick={close} to={trackerLocation(tracker, selection, line.category_key)}>Open category tracker</Link>;
   if (line.months) return <>
     <p><strong>{value}</strong> · {periods[period]} starting {line.period_start}</p>
+    {trackerLink}
     <p>Actuals add monthly activity, including manual actuals where no matching transactions exist. Weekly activity is not counted again.</p>
     {line.months.length ? line.months.map(month => <details className="budget-row-records" key={month.period_start}>
       <summary>{month.period_start.slice(0, 7)} · {money(currency, cents(month.actual))}</summary>
@@ -90,6 +110,7 @@ function ActualDetails({ line, selection, close }: { line: BudgetLine; selection
   </>;
   return <>
     <p><strong>{value}</strong> · {period === 'weekly' ? 'Week' : 'Month'} starting {line.period_start}</p>
+    {trackerLink}
     <p>Only recorded {line.entry_type} transactions matching this category, period and currency count.
       A saved paystub can link to a deposit but doesn’t create one.</p>
     {recorded ? <ul>{line.records!.map(record => <li key={record.id}>
@@ -247,6 +268,8 @@ function BudgetSpendingDetails({ data, selection }: { data: BudgetLine[]; select
         <p><strong>{periods[period]} · {date} · {currency}</strong></p>
         <p>Actuals include recorded income and expense transactions in this period and currency. Transfers and other currencies are excluded.
           {' The plan uses only targets saved for this period.'}</p>
+        <p>Unallocated is planned income minus planned allocations. Savings and investment transfers and transfers to linked debt accounts are not spending.
+          Do not also record the principal of a linked loan transfer as an expense; record interest or fees separately.</p>
         <p>Manual actuals fill missing activity only. Remaining is planned expenses minus actual expenses. Net cash flow is income minus expenses, not the account balance.
           Uncategorized or unplanned spending still counts toward total spending; blank plans are not shown as zero.</p>
         <p>Income difference is actual minus planned. Expense difference is planned minus actual.
@@ -287,6 +310,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
   const [cards, setCards] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [editingLayout, setEditingLayout] = useState<PlanLayout>(() =>
     comparisonEdit && window.matchMedia('(max-width: 768px)').matches ? 'compact' : 'wide');
   const [inputError, setInputError] = useState('');
@@ -371,9 +395,23 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
   };
   const plannedNet = sumBudgetLines(income, 'planned') - sumBudgetLines(expenses, 'planned');
   const actualNet = sumBudgetLines(income, 'actual') - sumBudgetLines(expenses, 'actual');
-  const sections = ([['Income', income, 1n], ['Expenses', expenses, -1n]] as const).map(([label, lines, direction]) => ({
+  const groupedExpenses = new Map<string, BudgetLine[]>();
+  for (const line of expenses) {
+    const key = budgetHouseholdGroup(line.category_key, line.spending_group);
+    const group = groupedExpenses.get(key) ?? [];
+    group.push(line);
+    groupedExpenses.set(key, group);
+  }
+  const sections = ([['Income', income, 1n], ...[...groupedExpenses].map(([label, lines]) =>
+    [label, lines, -1n] as const)] as const).map(([label, lines, direction]) => ({
     label, lines, direction, planned: sumBudgetLines(lines, 'planned'), actual: sumBudgetLines(lines, 'actual'),
   }));
+  const isExpanded = (label: string) => !!search.trim() || Boolean(comparisonEdit) || !collapsedGroups.includes(label);
+  const groupToggle = (label: string) => <button type="button" className="budget-group-toggle" aria-expanded={isExpanded(label)}
+    disabled={!!editor || busy || !!search.trim()} onClick={() => setCollapsedGroups(previous =>
+      previous.includes(label) ? previous.filter(key => key !== label) : [...previous, label])}>
+    {label}<span aria-hidden="true">{isExpanded(label) ? ' −' : ' +'}</span>
+  </button>;
   const comparison = (lines: BudgetLine[], actual: bigint, planned: bigint) => <>
     {hasActivity(lines) ? format(actual) : 'No activity'}
     {hasPlan(lines) ? <span> of {format(planned)}</span> : <span> · Not planned</span>}
@@ -487,12 +525,13 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
       <label>Category
         <input autoFocus required pattern=".*\S.*" maxLength={100} list="plan-options" placeholder="Choose or type a category"
           disabled={save.isPending} value={category} onChange={event => setCategory(event.target.value)} />
-        <datalist id="plan-options">{[...new Set([...categories[entryType], ...data.filter(line => line.entry_type === entryType)
-          .map(line => line.category)])].map(item => <option key={item} value={item} />)}</datalist>
+        <datalist id="plan-options">{categories[entryType].map(item => <option key={item} value={item} />)}</datalist>
       </label>
       {duplicate && existing ? <button type="button" className="btn-secondary" onClick={() => {
         setSearch('');
         discard();
+        setCollapsedGroups(previous => previous.filter(key => key !== (existing.entry_type === 'income'
+          ? 'Income' : budgetHouseholdGroup(existing.category_key, existing.spending_group))));
         requestAnimationFrame(() => focusCell('compact', planLineKey(existing), true));
       }}>
         Edit {existing.category} · {format(cents(existing.planned!))}
@@ -520,11 +559,11 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
     <div className={`budget-plan-compact${cards ? ' budget-plan-cards' : ''}`} ref={node => { layouts.current.compact = node; }}>
       {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => <section key={label} aria-label={`${label} plan`}>
         <header className="budget-plan-totals">
-          <h4>{label}</h4>
+          <h4>{comparisonEdit ? label : groupToggle(label)}</h4>
           <span>{comparison(lines, actual, planned)}</span>
           {hasActivity(lines) && hasPlan(lines) && <small>{difference(lines, (actual - planned) * direction, direction < 0n)}</small>}
         </header>
-        {visible(lines).length > 0 && <ul role="list">{visible(lines).map(line => {
+        {isExpanded(label) && visible(lines).length > 0 && <ul role="list">{visible(lines).map(line => {
           const actual = cents(line.actual ?? '0');
           const planned = cents(line.planned ?? '0');
           const progress = line.actual !== null && planned > 0n && actual >= 0n
@@ -547,9 +586,9 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
         })}</ul>}
       </section>)}
       {!comparisonEdit && <footer className="budget-plan-totals">
-        <h4>Net cash flow</h4>
-        <span>{comparison(data, actualNet, plannedNet)}</span>
-        {hasActivity(data) && hasPlan(data) && <small>{difference(data, actualNet - plannedNet)}</small>}
+        <h4>Unallocated plan</h4>
+        <span>{hasPlan(data) ? format(plannedNet) : 'Not planned'}</span>
+        <small>Planned income minus planned allocations</small>
       </footer>}
     </div>
     <div className="budget-planner-scroll budget-plan-wide" tabIndex={0} role="region" aria-label={`${periods[period]} budget table`}
@@ -558,8 +597,8 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Category</th><th scope="col" role="columnheader">Planned</th><th scope="col" role="columnheader">Actual</th><th scope="col" role="columnheader">Difference</th></tr></thead>
         {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => {
           return <tbody key={label} role="rowgroup">
-            <tr className="budget-planner-subtotal" role="row"><th colSpan={4} scope="rowgroup" role="rowheader">{label}</th></tr>
-            {visible(lines).map(line => <tr key={line.category_key} role="row">
+            <tr className="budget-planner-subtotal" role="row"><th colSpan={4} scope="rowgroup" role="rowheader">{comparisonEdit ? label : groupToggle(label)}</th></tr>
+            {isExpanded(label) && visible(lines).map(line => <tr key={line.category_key} role="row">
               <th scope="row" role="rowheader">{line.category}{line.category_key === 'rsu sale proceeds' &&
                 <small className="budget-planner-entry-note">Budget spendable sale proceeds, not vesting.</small>}</th>
               <td role="cell"><div className="budget-wide-amount">{planAmount(line, 'wide')}{rowActions(line)}</div></td>
@@ -572,10 +611,16 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
               <td role="cell">{difference(lines, (actual - planned) * direction, direction < 0n)}</td></tr>
           </tbody>;
         })}
-        {!comparisonEdit && <tfoot role="rowgroup"><tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Net cash flow</th>
-          <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td>
-          <td role="cell">{hasActivity(data) ? format(actualNet) : 'No activity'}</td>
-          <td role="cell">{difference(data, actualNet - plannedNet)}</td></tr></tfoot>}
+        {!comparisonEdit && <tfoot role="rowgroup">
+          <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Total allocated</th>
+            <td role="cell">{hasPlan(expenses) ? format(sumBudgetLines(expenses, 'planned')) : 'Not planned'}</td><td colSpan={2} role="cell">Planned expenses</td></tr>
+          <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Net cash flow</th>
+            <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td>
+            <td role="cell">{hasActivity(data) ? format(actualNet) : 'No activity'}</td>
+            <td role="cell">{difference(data, actualNet - plannedNet)}</td></tr>
+          <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Unallocated plan</th>
+            <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td><td colSpan={2} role="cell">Planned income minus planned allocations</td></tr>
+        </tfoot>}
       </table>
     </div>
     {!comparisonEdit && <>
@@ -706,7 +751,9 @@ function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, compari
   </>;
 }
 
-export default function BudgetPlanner({ initialDate, displayOptions }: { initialDate: string; displayOptions?: ReactNode }) {
+export default function BudgetPlanner({ initialDate, displayOptions, openReport }: {
+  initialDate: string; displayOptions?: ReactNode; openReport?: (tab: string, range: ReportFilters) => void;
+}) {
   const [period, setPeriod] = useState<BudgetPeriod>('monthly');
   const [month, setMonth] = useState(initialDate.slice(0, 7));
   const [week, setWeek] = useState(initialDate);
@@ -728,6 +775,7 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
     : period === 'monthly' ? `${month}-01`
     : `${year}-${String(period === 'yearly' ? 1 : (Number(quarter) - 1) * 3 + 1).padStart(2, '0')}-01`;
   const selection = { date, currency, period };
+  const validDate = /^(?!0000)\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date);
   const confirmDraftDiscard = useConfirmDraftDiscard();
   const changePlan = <T,>(current: T, next: T, apply: (value: T) => void) => {
     if (!busy && current !== next) confirmDraftDiscard(dirty ? budgetDiscardMessage : null, () => apply(next));
@@ -826,7 +874,7 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
         })}
       </select></label>
     </>}
-    {/^(?!0000)\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)
+    {validDate
       ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions} />
       : <p role="status">Choose a valid budget date to view your plan.</p>}
     </>}
@@ -836,5 +884,18 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
         onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions}
         comparisonEdit={{ month: comparisonMonth, finish: finishComparisonEdit }} />
     </>}
+    {!comparisonMonth && !sheetOpen && validDate && openReport && <button className="btn-secondary" type="button" disabled={busy}
+      onClick={() => confirmDraftDiscard(dirty ? budgetDiscardMessage : null, () => openReport('cashflow', reportScope(selection)))}>
+      Open period report
+    </button>}
+    {!comparisonMonth && !sheetOpen && validDate && <details className="budget-planner-reconcile">
+      <summary>Track categories without a planner row</summary>
+      <div className="finance-actions">
+        {([['rent', 'Rent & utilities'], ['car', 'Car maintenance'], ['debt', 'Debt payments'], ['tax', 'Tax Payments'],
+          ['giving', 'Tithe & offering'], ['family', 'Family support'], ['loans', 'Money lent'], ['savings', 'Savings'],
+          ['investments', 'Investment contributions']] as const).map(([tracker, label]) =>
+          <Link key={tracker} to={trackerLocation(tracker, selection)}>{label}</Link>)}
+      </div>
+    </details>}
   </section>;
 }

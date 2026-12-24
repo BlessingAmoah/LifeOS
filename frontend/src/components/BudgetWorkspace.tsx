@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
 import { useQuery } from '@tanstack/react-query';
-import { categoryGroup, debtCategories, expenseGroups, useBudgetCategoryGroup, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
+import { categoryGroup, expenseGroups, useBudgetCategoryGroup, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
+import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
 import BudgetPlanner from './BudgetPlanner';
@@ -10,21 +11,19 @@ import ErrorMessage from './ErrorMessage';
 import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
-import type { Investment } from './InvestmentValuations';
+import UsdReport from './UsdReport';
 
 export const budgetGroups = [
   { label: 'Planning', items: [{ id: 'planner', label: 'Budget planner' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
   { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'needs', label: 'Needs, wants & debt' }] },
-  { label: 'Bills & obligations', items: [{ id: 'debt', label: 'Debt' }, { id: 'rent', label: 'Rent & utilities' },
-    { id: 'car', label: 'Car maintenance' }, { id: 'tax', label: 'Tax Payments' }] },
-  { label: 'Giving & support', items: [{ id: 'giving', label: 'Tithe & offering' }, { id: 'family', label: 'Family support' }, { id: 'loans', label: 'Money lent' }] },
-  { label: 'Savings & investments', items: [{ id: 'savings', label: 'Savings' }, { id: 'investments', label: 'Contributions' },
-    { id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
+  { label: 'Investments', items: [{ id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
 ] as const;
-export type BudgetView = typeof budgetGroups[number]['items'][number]['id'];
-export const budgetViews = budgetGroups.flatMap<{ id: BudgetView }>(group => group.items);
+export type BudgetView = typeof budgetGroups[number]['items'][number]['id'] | TrackerView;
+export const budgetViews = [...budgetGroups.flatMap<{ id: BudgetView }>(group => group.items),
+  ...(['debt', 'rent', 'car', 'tax', 'giving', 'family', 'loans', 'savings', 'investments'] as const).map(id => ({ id }))];
 type Destination = 'accounts' | 'transactions' | 'goals' | 'investments';
-type Filters = { start_date: string; end_date: string; currency: string };
+export type ReportFilters = { start_date: string; end_date: string; currency: string };
+type Filters = ReportFilters;
 type Activity = {
   month: string;
   type: 'income' | 'expense';
@@ -37,18 +36,18 @@ type CategoryChoice = Pick<Activity, 'type' | 'category_key' | 'category'>;
 type CategoryTotal = CategoryChoice & Pick<Activity, 'spending_group'> & { total: bigint };
 
 const trackers = {
-  debt: { title: 'Debt payments', keys: debtCategories, destination: 'accounts', link: 'Open debt accounts' },
-  rent: { title: 'Rent & utilities', keys: ['rent', 'utilities', 'rent & utilities', 'rent and utilities', 'electricity', 'water', 'gas bill', 'internet'], destination: 'transactions', link: 'Open transactions' },
-  car: { title: 'Car maintenance', keys: ['car maintenance', 'car maintainance', 'vehicle maintenance', 'auto maintenance', 'car repairs', 'auto repair'], destination: 'transactions', link: 'Open transactions' },
-  tax: { title: 'Tax Payments', keys: ['tax payments', 'taxes', 'tax payment', 'estimated taxes', 'estimated tax payment'], destination: 'transactions', link: 'Open transactions' },
-  giving: { title: 'Tithe & offering', keys: ['tithe', 'offering', 'giving', 'donation', 'donations'], destination: 'transactions', link: 'Open transactions' },
-  family: { title: 'Family support', keys: ['family', 'family support'], destination: 'transactions', link: 'Open transactions' },
-  loans: { title: 'Money lent & repaid', keys: ['money lent', 'loan given', 'loan repayment received', 'money repaid'], destination: 'transactions', link: 'Open transactions' },
-  savings: { title: 'Savings contributions', keys: ['savings', 'savings contribution', 'emergency fund'], destination: 'goals', link: 'Open savings goals' },
-  investments: { title: 'Investment contributions', keys: ['investment', 'investments', 'investment contribution', 'ghana investment'], destination: 'investments', link: 'Open investment holdings' },
+  debt: { title: 'Debt payments', keys: matching.debt, destination: 'accounts', link: 'Open debt accounts' },
+  rent: { title: 'Rent & utilities', keys: matching.rent, destination: 'transactions', link: 'Open transactions' },
+  car: { title: 'Car maintenance', keys: matching.car, destination: 'transactions', link: 'Open transactions' },
+  tax: { title: 'Tax Payments', keys: matching.tax, destination: 'transactions', link: 'Open transactions' },
+  giving: { title: 'Tithe & offering', keys: matching.giving, destination: 'transactions', link: 'Open transactions' },
+  family: { title: 'Family support', keys: matching.family, destination: 'transactions', link: 'Open transactions' },
+  loans: { title: 'Money lent & repaid', keys: matching.loans, destination: 'transactions', link: 'Open transactions' },
+  savings: { title: 'Savings contributions', keys: matching.savings, destination: 'goals', link: 'Open savings goals' },
+  investments: { title: 'Investment contributions', keys: matching.investments, destination: 'investments', link: 'Open investment activity' },
 } as const satisfies Record<string, { title: string; keys: readonly string[]; destination: Destination; link: string }>;
 type TrackerView = keyof typeof trackers;
-type ActivityView = 'cashflow' | 'needs' | TrackerView;
+type ActivityView = 'summary' | 'cashflow' | 'categories' | 'trends' | 'needs' | TrackerView;
 
 const drilldownSize = 25;
 
@@ -122,11 +121,15 @@ export function CashFlow({ activity, currency }: { activity: Activity[]; currenc
   </section>;
 }
 
-function BudgetActivity({ view, filters, openFinance }: {
+function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCategory }: {
   view: ActivityView; filters: Filters; openFinance: (view: Destination) => void;
+  openInvestment?: (currency: string, activity: boolean, range?: ReportFilters) => void; trackerCategory?: string;
 }) {
   const [detail, setDetail] = useState<CategoryChoice | null>(null);
-  const [customCategory, setCustomCategory] = useState('');
+  const [customCategory, setCustomCategory] = useState(() => {
+    const config = trackers[view as TrackerView];
+    return config && trackerCategory && !(config.keys as readonly string[]).includes(trackerCategory) ? trackerCategory : '';
+  });
   const analysis = useQuery({
     queryKey: ['budget-activity', filters],
     queryFn: async ({ signal }) => (await api.get<Activity[]>('/budgets/report', { params: filters, signal })).data,
@@ -150,7 +153,25 @@ function BudgetActivity({ view, filters, openFinance }: {
   const expense = entries.filter(row => row.type === 'expense');
   const detailButton = (row: CategoryChoice) => <button type="button" className="btn-secondary"
     aria-label={`View ${row.category} ${row.type} transactions`} onClick={() => setDetail(row)}>View transactions</button>;
-  const tracker = view === 'needs' ? null : trackers[view];
+  if (view === 'summary') return <section aria-label="Income and spending summary">
+    <h3>Income &amp; Spending</h3>
+    {!entries.length ? <p>No income or expense transactions in this range and currency.</p>
+      : <dl className="finance-metrics">
+        <div><dt>Income</dt><dd>{money(sum(entries.filter(row => row.type === 'income')))}</dd></div>
+        <div><dt>Expenses</dt><dd>{money(sum(expense))}</dd></div>
+        <div><dt>Net cash flow</dt><dd>{money(sum(entries.filter(row => row.type === 'income')) - sum(expense))}</dd></div>
+      </dl>}
+  </section>;
+  if (view === 'trends') return <section aria-label="Spending trends">
+    <h3>Spending trends</h3>
+    {!expense.length ? <p>No expenses in this range and currency.</p> : <ul className="dashboard-card-list" role="list">
+      {expense.sort((a, b) => a.total === b.total ? a.category.localeCompare(b.category) : a.total > b.total ? -1 : 1)
+        .map(row => <li key={row.category_key}><strong>{row.category || 'Uncategorized'}</strong>
+          <div>{analysis.data.filter(item => item.type === 'expense' && item.category_key === row.category_key)
+            .map(item => <div key={item.month}>{item.month}: {financeMoney(filters.currency, item.amount)}</div>)}</div></li>)}
+    </ul>}
+  </section>;
+  const tracker = view === 'needs' || view === 'categories' ? null : trackers[view];
   const aliases = new Set<string>(tracker?.keys);
   const tracked = entries.filter(row => (view === 'loans' || row.type === 'expense') &&
     (aliases.has(row.category_key) || row.category_key === customCategory));
@@ -175,11 +196,13 @@ function BudgetActivity({ view, filters, openFinance }: {
         <span className="dashboard-card-value">{money(row.total)}</span>{detailButton(row)}
       </li>)}</ul>}
       <div className="budget-planner-controls">
-        <label>Also show a category <select value={customCategory} onChange={event => {
+        <label>Adjust categories <select value={customCategory} onChange={event => {
           setCustomCategory(event.target.value);
           setDetail(null);
         }}>
           <option value="">None</option>
+          {customCategory && !entries.some(row => row.category_key === customCategory && !aliases.has(row.category_key)) &&
+            <option value={customCategory}>{customCategory} (no matching activity)</option>}
           {[...new Map(entries.filter(row => (view === 'loans' || row.type === 'expense') && !aliases.has(row.category_key))
             .map(row => [row.category_key, row.category])).entries()].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
@@ -187,10 +210,20 @@ function BudgetActivity({ view, filters, openFinance }: {
           {() => <>
             {view === 'tax' && <p>Use Tax Payments for taxes paid separately so they match the planner row.</p>}
             <ul>{tracker.keys.map(key => <li key={key}>{key}</li>)}</ul>
+            {customCategory && <p>Additional matching category: {customCategory}</p>}
           </>}
         </DetailPanel>
-        <button type="button" className="btn-secondary" onClick={() => openFinance(tracker.destination)}>{tracker.link}</button>
+        <button type="button" className="btn-secondary" onClick={() => {
+          if (view === 'investments' && openInvestment) openInvestment(filters.currency, true, filters);
+          else openFinance(tracker.destination);
+        }}>{view === 'investments' ? 'Open investment activity' : tracker.link}</button>
       </div>
+    </section> : view === 'categories' ? <section aria-label="Report categories">
+      <h3>Categories</h3>
+      {!entries.length ? <p>No income or expense transactions in this range and currency.</p>
+        : <ul className="dashboard-card-list" role="list">{entries.map(row => <li key={`${row.type}:${row.category_key}`}>
+          <strong>{row.category || 'Uncategorized'} · {row.type}</strong><span>{money(row.total)}</span>{detailButton(row)}
+        </li>)}</ul>}
     </section> : <section aria-label="Needs, wants and debt">
       <div className="section-help">
         <h3>Needs, wants & debt</h3>
@@ -221,45 +254,76 @@ function BudgetActivity({ view, filters, openFinance }: {
   </>;
 }
 
-function Portfolio({ ghana, today, openFinance }: { ghana: boolean; today: string; openFinance: (view: Destination) => void }) {
-  const investments = useQuery({
-    queryKey: ['investments', 'all', today],
-    queryFn: async () => (await api.get<Investment[]>('/investments')).data,
-  });
-  const rows = investments.data?.filter(item => !ghana || item.currency === 'GHS') ?? [];
-  return <section aria-label={ghana ? 'Ghana investments' : 'Personal portfolio'}>
-    <div className="section-help">
-      <h3>{ghana ? 'Ghana investments' : 'Personal portfolio'}</h3>
-      <ShortHelp term="portfolio scope">{ghana ? 'Shows holdings denominated in Ghanaian cedis (GHS), not holdings identified by country.'
-        : 'Current recorded holdings and market values in their native currencies. These are balances, not budget income or contributions.'}</ShortHelp>
+const reportTabs = [['summary', 'Summary'], ['cashflow', 'Cash Flow'], ['categories', 'Categories'], ['trends', 'Trends'], ['needs', 'Needs, Wants & Debt']] as const;
+const reportRangeValid = (range: Filters) => /^\d{4}-\d{2}-\d{2}$/.test(range.start_date)
+  && /^\d{4}-\d{2}-\d{2}$/.test(range.end_date) && range.start_date <= range.end_date;
+
+function ReportScope({ range, setRange }: { range: Filters; setRange: (range: Filters) => void }) {
+  return <div className="budget-planner-controls">
+    <label>From <input type="date" value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
+    <label>Through <input type="date" value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
+    <label>Report currency <select value={range.currency} onChange={e => setRange({ ...range, currency: e.target.value })}>
+      {financialCurrencies.map(code => <option key={code}>{code}</option>)}
+    </select></label>
+  </div>;
+}
+
+export function FinanceReports({ today, yearRange, params, onChange, onLegacy, openFinance }: {
+  today: string; yearRange?: Omit<Filters, 'currency'>; params: URLSearchParams;
+  onChange: (tab: string, range: Filters) => void; onLegacy: (view: 'summary' | 'cashflow') => void;
+  openFinance: (view: Destination) => void;
+}) {
+  const [estimates, setEstimates] = useState(false);
+  const tab = reportTabs.find(([key]) => key === params.get('report'))?.[0] ?? 'summary';
+  const range = {
+    start_date: params.get('report_from') ?? yearRange?.start_date ?? `${today.slice(0, 4)}-01-01`,
+    end_date: params.get('report_to') ?? yearRange?.end_date ?? today,
+    currency: financialCurrencies.find(code => code === params.get('report_currency')) ?? 'USD',
+  };
+  return <section className="budget-planner" aria-label="Finance reports">
+    <h2>Reports</h2>
+    <ReportScope range={range} setRange={next => onChange(tab, next)} />
+    <div className="finance-actions" role="group" aria-label="Report views">
+      {reportTabs.map(([key, label]) => <button key={key} type="button" className="btn-secondary" aria-pressed={tab === key}
+        onClick={() => onChange(key, range)}>{label}</button>)}
     </div>
-    {investments.isLoading && <LoadingSpinner message="Loading holdings..." />}
-    {investments.error && <ErrorMessage message={financeErrorMessage(investments.error)} onRetry={() => void investments.refetch()} />}
-    {investments.isSuccess && (rows.length === 0 ? <p>No matching holdings recorded.</p> :
-      <ul className="dashboard-card-list" role="list">{rows.map(item => <li key={item.id}>
-        <strong className="dashboard-card-title">{item.name}</strong>{item.account_name}
-        <span className="dashboard-card-value">{financeMoney(item.currency, item.market_value, 'Awaiting price')}
-          {item.valuation_stale && ' (stale valuation)'}</span></li>)}</ul>)}
-    <button type="button" className="btn-secondary" onClick={() => openFinance('investments')}>Manage investments</button>
+    <p>{range.currency} transactions only. Refunds reduce expenses. Transfers and manual worksheets are excluded.</p>
+    {reportRangeValid(range) ? <>
+      <BudgetActivity view={tab} filters={range} openFinance={openFinance} />
+      <label><input type="checkbox" checked={estimates} onChange={event => setEstimates(event.target.checked)} /> Show separate estimated USD report</label>
+      {estimates && <UsdReport scope="cashflow" reportingDate={today} range={{ start_date: range.start_date, end_date: range.end_date }} />}
+    </> : <p role="status">Choose a valid date range to view this report.</p>}
+    <DetailPanel title="USD-only saved report views" trigger="USD-only report views">{() => <div className="finance-actions">
+      <button type="button" className="btn-secondary" onClick={() => onLegacy('summary')}>Income &amp; spending history</button>
+      <button type="button" className="btn-secondary" onClick={() => onLegacy('cashflow')}>Cash flow history</button>
+    </div>}</DetailPanel>
   </section>;
 }
 
-export default function BudgetWorkspace({ today, openFinance, view, setView, children, plannerDisplay }: {
+export default function BudgetWorkspace({ today, openFinance, view, setView, children, plannerDisplay, openReport, openInvestment, params }: {
   today: string; openFinance: (view: Destination) => void; view: BudgetView; setView: (view: BudgetView) => void;
   children: ReactNode; plannerDisplay?: ReactNode;
+  openReport: (tab: string, range: Filters) => void; openInvestment: (currency: string, activity: boolean, range?: ReportFilters) => void;
+  params: URLSearchParams;
 }) {
   const year = useHistoryYear()?.year ?? null;
-  const [filters, setFilters] = useState<{ year: number | null; range: Filters }>();
-  const range = filters?.year === year ? filters.range : {
-    ...(historyDateRange(year) ?? { start_date: `${today.slice(0, 4)}-01-01`, end_date: today }),
-    currency: filters?.range.currency ?? 'USD',
+  const [filters, setFilters] = useState<{ key: string; range: Filters }>();
+  const from = params.get('report_from');
+  const through = params.get('report_to');
+  const currency = params.get('report_currency');
+  const scopeKey = JSON.stringify([year, from, through, currency]);
+  const defaultRange = historyDateRange(year);
+  const range = filters?.key === scopeKey ? filters.range : {
+    start_date: from ?? defaultRange?.start_date ?? `${today.slice(0, 4)}-01-01`,
+    end_date: through ?? defaultRange?.end_date ?? today,
+    currency: financialCurrencies.find(code => code === currency) ?? filters?.range.currency ?? 'USD',
   };
-  const setRange = (next: Filters) => setFilters({ year, range: next });
-  const validRange = range.start_date && range.end_date && range.start_date <= range.end_date;
+  const setRange = (next: Filters) => setFilters({ key: scopeKey, range: next });
+  const validRange = reportRangeValid(range);
   const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
   return <section className="budget-workspace" aria-label="Budget workspace">
-    <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} displayOptions={plannerDisplay} /></div>
+    <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} displayOptions={plannerDisplay} openReport={openReport} /></div>
     {view === 'limits' && children}
     {view === 'start' && <section aria-label="Getting started with budgets">
       <h3>Start with your current month</h3>
@@ -274,19 +338,14 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
       <DetailPanel title="Report scope" trigger={validRange
         ? `${range.start_date} – ${range.end_date} · ${range.currency}`
         : `Set report dates · ${range.currency}`}>
-        {() => <div className="budget-planner-controls">
-          <label>From <input type="date" value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
-          <label>Through <input type="date" value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
-          <label>Report currency <select value={range.currency} onChange={e => setRange({ ...range, currency: e.target.value })}>
-            {financialCurrencies.map(code => <option key={code}>{code}</option>)}
-          </select></label>
-          {!validRange && <p role="status">Choose a valid date range to view this report.</p>}
-        </div>}
+        {() => <ReportScope range={range} setRange={setRange} />}
       </DetailPanel>
+      {validRange && (view === 'cashflow' || view === 'needs') && <button type="button" className="btn-secondary"
+        onClick={() => openReport(view, range)}>Open in Finance Reports</button>}
       {validRange
-        ? <BudgetActivity key={`${view}:${range.start_date}:${range.end_date}:${range.currency}`} view={view} filters={range} openFinance={openFinance} />
+        ? <BudgetActivity key={`${view}:${params.get('tracker_category') ?? ''}`} view={view} filters={range} openFinance={openFinance}
+          openInvestment={openInvestment} trackerCategory={params.get('tracker_category') ?? undefined} />
         : <p role="status">Choose a valid date range to view this report.</p>}
     </div>}
-    {(view === 'ghana' || view === 'portfolio') && <Portfolio ghana={view === 'ghana'} today={today} openFinance={openFinance} />}
   </section>;
 }
