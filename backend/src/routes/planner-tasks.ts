@@ -163,6 +163,26 @@ router.delete('/:id', [validId(), query('scope').optional().isIn(['future'])], a
   } catch (error) { next(error); }
 });
 
+router.patch('/:id/reschedule', [
+  validId(), body('from').custom(isCalendarDate),
+  body('to').custom((to, { req }) => isCalendarDate(to) && to > req.body.from),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a later date for this task.' });
+  const { from, to } = req.body;
+  try {
+    const occurrence = recurrenceId(req.params.id);
+    const status = occurrence ? await changeOccurrence(req.userId, occurrence, { kind: 'reschedule', from, to })
+      : (await pool.query(`UPDATE planner_tasks SET
+          starts_on = CASE WHEN period = 'daily' THEN $4::date ELSE starts_on END,
+          due_on = CASE WHEN period = 'todo' THEN $4::date ELSE due_on END
+        WHERE user_id = $1 AND id = $2 AND converted_at IS NULL AND completed_at IS NULL
+          AND CASE WHEN period = 'daily' THEN starts_on WHEN period = 'todo' THEN due_on END IN ($3::date, $4::date)`,
+      [req.userId, req.params.id, from, to])).rowCount ? 204 : 409;
+    return status === 204 ? res.sendStatus(204)
+      : res.status(status).json({ error: 'This task is no longer open on the reviewed date.' });
+  } catch (error) { next(error); }
+});
+
 router.patch('/:id/completion', [
   validId(), body('completed').custom(value => typeof value === 'boolean'),
 ], async (req: AuthRequest, res, next) => {

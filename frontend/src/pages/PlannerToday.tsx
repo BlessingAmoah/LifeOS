@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import CardActions from '../components/CardActions';
 import PlannerConversionButton, { MoveTaskButton } from '../components/PlannerConversionButton';
 import PlannerCheckInLink from '../components/PlannerCheckInLink';
+import PlannerDayReview from '../components/PlannerDayReview';
 import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { DailyProgress, DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
@@ -38,6 +39,7 @@ export default function PlannerToday() {
     <header className="planner-progress">
       <h2 id="planner-today">Today <time dateTime={today}>{format(parseISO(today), 'EEE, MMM d')}</time></h2>
       <DailyProgress daily={daily} />
+      <PlannerDayReview today={today} daily={daily} disabled={actions.busy} />
     </header>
     <DailyUndo actions={actions} />
     {overdue.length > 0 && <aside className="planner-overdue" aria-label="Overdue, outside today’s progress">

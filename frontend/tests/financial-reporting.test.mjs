@@ -261,10 +261,16 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
   assert.match(render(2027), /No saved paystubs for 2027/);
 });
 
+async function loadDashboard(server) {
+  const { default: Dashboard } = await server.ssrLoadModule('/src/pages/Dashboard.tsx');
+  const { DailyActivityProvider } = await server.ssrLoadModule('/src/components/DailyActivityFeedback.tsx');
+  return () => React.createElement(DailyActivityProvider, null, React.createElement(Dashboard));
+}
+
 test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
-  const { default: Dashboard } = await server.ssrLoadModule('/src/pages/Dashboard.tsx');
+  const Dashboard = await loadDashboard(server);
   const { getReportingDate } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   t.after(() => client.clear());
@@ -300,7 +306,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-30T12:00:00Z') });
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
-  const { default: Dashboard } = await server.ssrLoadModule('/src/pages/Dashboard.tsx');
+  const Dashboard = await loadDashboard(server);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false, gcTime: Infinity } } });
   t.after(() => client.clear());
   client.setQueryData(['profile'], {});
@@ -323,6 +329,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const { format } = await import('date-fns');
   const today = format(new Date(), 'yyyy-MM-dd');
   client.setQueryData(['planner-tasks', 'todo', today, undefined], []);
+  client.setQueryData(['habits', '', undefined], []);
   client.setQueryData(['planner-tasks', 'calendar', today, '2026-12-07', undefined], []);
   client.setQueryData(['immigration-appointments'], []);
   client.setQueryData(['planner-tasks', 'daily', today, undefined], ['First task', 'Second task', 'Third task', 'Fourth task', 'Finished task']
@@ -333,7 +340,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const dashboard = renderDashboard();
   const todayCard = dashboard.match(/<section[^>]*aria-labelledby="dashboard-today-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
   assert.ok(todayCard.includes(`<time dateTime="${today}">`));
-  assert.doesNotMatch(todayCard, /<ul|Second task|Finished task/);
+  assert.match(todayCard, /First task.*Second task.*Completed \(1\).*Finished task/);
   assert.match(todayCard, /href="\/dashboard\/planner\?task=0"[\s\S]*First task/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts"[^>]*>Review receipts<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import"[^>]*>Import statement<\/a>/);
@@ -343,15 +350,15 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   assert.doesNotMatch(attention, /Test card|Completed deadline|Private case notes/);
   assert.match(attention, /<details class="dashboard-reminders" open=""><summary[^>]*>Needs attention \(2\)<\/summary>/);
   const combined = renderReminders();
-  assert.match(combined, /<h2 id="dashboard-reminders-title">Upcoming \(3\)<\/h2>/);
-  assert.match(combined, /Test card[\s\S]*Car loan[\s\S]*Later deadline/);
-  assert.match(combined, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
+  assert.match(todayCard, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
+  assert.match(combined, /Upcoming \(2(?: shown)?\)/);
+  assert.match(combined, /Car loan[\s\S]*Later deadline/);
   assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines&amp;deadline=three"[^>]*>Later deadline<\/a><span><time datetime="2026-12-07"[^>]*>In 7 days<\/time>/i);
-  assert.doesNotMatch(combined, /Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00|Credit card payment/);
+  assert.doesNotMatch(combined, /Test card|Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00|Credit card payment/);
   client.setQueryData(paymentKey, [...cards, { ...card, id: 'tomorrow', name: 'Tomorrow card', payment_due_date: '2026-12-01' }]);
   const expandedList = renderReminders();
   assert.match(expandedList, /Tomorrow card<\/a><span><time[^>]*>Tomorrow<\/time>/);
-  assert.match(expandedList, /<details><summary>Show 1 more<\/summary>[\s\S]*Later deadline<\/a>/);
+  assert.match(expandedList, /Upcoming \(3(?: shown)?\)[\s\S]*Later deadline<\/a>/);
   client.setQueryData(paymentKey, cards);
   for (const [key, remaining, message] of [
     [paymentKey, 'Later deadline', 'Could not load payments.'],

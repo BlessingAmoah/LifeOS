@@ -62,13 +62,25 @@ try {
     const overlapTask = { kind: 'task', id: 'overlap-task', title: 'Review bills', notes: 'Keep the task notes', day: tomorrow, revision: 'task-revision' };
     const overlapHabit = { kind: 'habit', id: 'overlap-habit', title: 'Review bills', frequency: 'monthly', recurring: true,
       day: today, revision: 'habit-revision', logs: [{ day: today, status: 'partial' }] };
+    const duplicateHabit = { ...overlapHabit, id: 'duplicate-habit', frequency: 'weekly', revision: 'duplicate-revision',
+      logs: [{ day: '2026-12-22', status: 'completed' }] };
+    let kept = false;
     let combined;
     await page.context().route('**/api/**', async route => {
       const request = route.request();
       const { pathname, searchParams } = new URL(request.url());
       if (pathname.endsWith('/planner-activities/overlaps')) return route.fulfill({
-        json: { rows: combined ? [] : [{ task: overlapTask, habit: overlapHabit }], more: false },
+        json: { rows: combined ? [] : searchParams.get('group') === 'same'
+          ? (searchParams.get('dismissed') === 'true' ? [] : [{ task: overlapHabit, habit: duplicateHabit }])
+          : (searchParams.get('dismissed') === String(kept) ? [{ task: overlapTask, habit: overlapHabit }] : []), more: false },
       });
+      if (pathname.endsWith('/planner-activities/overlap-decision')) {
+        assert.equal(request.method(), 'PUT');
+        const { dismissed, ...pair } = request.postDataJSON();
+        assert.deepEqual(pair, { first: { kind: 'task', id: overlapTask.id }, second: { kind: 'habit', id: overlapHabit.id } });
+        kept = dismissed;
+        return route.fulfill({ status: 204 });
+      }
       if (pathname.endsWith('/conversion/habit/pending-acceptance')) return route.fulfill({
         json: { title: 'Pending daily habit', recurring: true, frequency: 'daily', revision: 'preview-only' },
       });
@@ -77,6 +89,7 @@ try {
       });
       if (pathname.endsWith('/conversion/task/overlap-task')) return route.fulfill({ json: overlapTask });
       if (pathname.endsWith('/conversion/habit/overlap-habit')) return route.fulfill({ json: overlapHabit });
+      if (pathname.endsWith('/conversion/habit/duplicate-habit')) return route.fulfill({ json: duplicateHabit });
       if (pathname.endsWith('/combine/habit/overlap-habit')) {
         combined = request.postDataJSON();
         return route.fulfill({ json: { id: overlapTask.id } });
@@ -705,6 +718,24 @@ try {
     await views.locator('summary').press('Enter');
     await views.getByRole('link', { name: 'Review overlaps' }).click();
     const overlap = page.getByRole('dialog', { name: 'Review overlap' });
+    const matchedType = page.getByLabel('Match type');
+    await matchedType.selectOption('same');
+    await page.getByRole('button', { name: 'Keep first record' }).click();
+    const checkIns = overlap.locator('summary').filter({ hasText: '1 saved check-ins' });
+    await checkIns.nth(0).click();
+    await checkIns.nth(1).click();
+    await overlap.getByText(/Partial/).waitFor();
+    await overlap.getByText(/Completed/).waitFor();
+    await overlap.getByRole('button', { name: 'Cancel' }).click();
+    await matchedType.selectOption('cross');
+    await page.getByRole('button', { name: 'Keep both' }).click();
+    await page.getByText('No overlaps found on this page.').waitFor();
+    await page.reload();
+    await page.getByText('No overlaps found on this page.').waitFor();
+    await page.getByRole('button', { name: 'Show kept pairs', pressed: false }).click();
+    await page.getByRole('button', { name: 'Return to review' }).click();
+    await page.getByText('No overlaps found on this page.').waitFor();
+    await page.getByRole('button', { name: 'Show kept pairs', pressed: true }).click();
     const keepHabit = page.getByRole('button', { name: 'Keep habit' });
     await keepHabit.click();
     await overlap.getByRole('heading', { name: 'Keep active' }).waitFor();
@@ -725,7 +756,7 @@ try {
 
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);
-    await page.getByText('Nothing due', { exact: true }).waitFor();
+    await page.getByText('Nothing scheduled.', { exact: true }).waitFor();
     assert.equal(await progress.count(), 0);
     console.log('Unified Planner verified: unique due rows, progress, check-ins, legacy links and favorites, calendar filters, drafts, and local midnight.');
   } finally {

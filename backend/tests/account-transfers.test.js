@@ -123,6 +123,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('083_archive_converted_planner_activities.sql');
   await migrate('087_review_planner_overlaps.sql');
   await migrate('088_add_quarterly_planner_repeats.sql');
+  await migrate('089_add_planner_overlap_decisions.sql');
   await migrate('081_add_journal.sql');
   await migrate('084_add_habit_check_in_links.sql');
   await migrate('078_add_core_identity_records.sql');
@@ -570,6 +571,19 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.ok(mine.every(pair => pair.task.id !== foreignTask.id && pair.habit.id !== otherHabit.id));
     assert.deepEqual(await overlapRows(other), []);
 
+    const decision = { first: { kind: 'task', id: task.id }, second: { kind: 'habit', id: habit.id }, dismissed: true };
+    assert.equal((await call(`${api}/overlap-decision`, 'PUT', decision, other)).status, 409);
+    assert.equal((await call(`${api}/overlap-decision`, 'PUT', decision)).status, 204);
+    const keptRows = async () => (await (await call(`${api}/overlaps?dismissed=true`)).json()).rows;
+    assert.ok(!(await overlapRows()).some(pair => pair.task.id === task.id));
+    assert.equal((await keptRows())[0].habit.id, habit.id);
+    assert.equal((await call(`${api}/overlap-decision`, 'PUT', { ...decision, dismissed: false })).status, 204);
+    assert.ok((await overlapRows()).some(pair => pair.task.id === task.id));
+    await call(`${api}/overlap-decision`, 'PUT', decision);
+    await pg.query('UPDATE habits SET scheduled_on = scheduled_on + 1 WHERE id = $1', [habit.id]);
+    assert.ok((await overlapRows()).some(pair => pair.task.id === task.id));
+    assert.equal((await keptRows()).length, 0);
+
     await call(`/habits/${habit.id}/logs`, 'POST', { completed_on: day, status: 'partial' });
     const savedHabit = await preview('habit', habit.id);
     const savedTask = await preview('task', task.id);
@@ -622,6 +636,47 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       { title: 'Review bills as a habit', revision: newPreview.revision, frequency: 'monthly', start: day });
     assert.equal(moveSeries.status, 201);
     assert.deepEqual((await preview('habit', (await moveSeries.json()).id)).logs, []);
+  });
+  await t.test('same-type duplicate review archives only the explicitly selected record', async () => {
+    const title = 'Same type fixture';
+    const day = '2041-04-05';
+    const { rows: [task, duplicate] } = await pg.query(`INSERT INTO planner_tasks (user_id, title, notes, period, due_on)
+      VALUES ($1, $2, 'Keep live', 'todo', $3), ($1, $2, 'Keep in history', 'todo', $3) RETURNING id`, [user, title, day]);
+    const activities = '/planner-activities';
+    const same = await (await call(`${activities}/overlaps?group=same`)).json();
+    assert.equal(same.rows.filter(pair => pair.task.title === title).length, 1);
+    const preview = async id => (await (await call(`${activities}/conversion/task/${id}`)).json()).revision;
+    assert.equal((await call(`${activities}/combine/task/${duplicate.id}`, 'POST', {
+      revision: await preview(duplicate.id), keep: { kind: 'task', id: task.id, revision: await preview(task.id) },
+    })).status, 200);
+    const { rows: [archived] } = await (await call(`${activities}/conversions?source=${duplicate.id}`)).json();
+    assert.equal(archived.notes, 'Keep in history');
+    assert.equal(archived.destination, task.id);
+    assert.equal(archived.destination_kind, 'task');
+    const active = async path => (await (await call(path)).json()).filter(row => row.title === title);
+    for (const path of ['/planner-tasks/overview', `/planner-tasks/calendar?from=${day}&to=${day}`,
+      `/planner-tasks?period=todo&date=${day}`]) {
+      assert.deepEqual((await active(path)).map(row => row.id), [task.id]);
+    }
+    const { results } = await (await call(`/search?q=${encodeURIComponent(title)}&modules=tasks`)).json();
+    assert.deepEqual(results.tasks.map(row => row.id), [task.id]);
+  });
+  await t.test('day review reschedules one occurrence without changing its title, series, or next occurrence', async () => {
+    const from = '2040-01-31';
+    const to = '2040-02-02';
+    const capture_id = randomUUID();
+    const title = 'Quarterly review reschedule';
+    const plan = '/planner-tasks';
+    assert.equal((await call(`${plan}/recurring`, 'POST', { date: from, repeat_rule: 'quarterly', title, notes: 'Keep notes', capture_id })).status, 201);
+    const path = `${plan}/${capture_id}.${from}/reschedule`;
+    for (let i = 0; i < 2; i++) assert.equal((await call(path, 'PATCH', { from, to })).status, 204);
+    assert.equal((await call(path, 'PATCH', { from, to: '2040-02-03' })).status, 409);
+    const events = async day => (await (await call(`${plan}/calendar?from=${day}&to=${day}`)).json()).filter(row => row.title === title);
+    assert.deepEqual(await events(from), []);
+    const [moved] = await events(to);
+    assert.equal(moved.id, `${capture_id}.${from}`);
+    assert.equal(moved.notes, 'Keep notes');
+    assert.equal((await events('2040-04-30'))[0].id, `${capture_id}.2040-04-30`);
   });
   await pg.query(`INSERT INTO applications (user_id, company, role, application_date) VALUES
     ($1, 'Outside range', 'Tester', '2027-01-01'), ($1, 'Last day', 'Tester', '2026-12-31'),

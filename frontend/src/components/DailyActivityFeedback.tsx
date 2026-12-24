@@ -18,9 +18,12 @@ export function DailyProgress({ daily }: { daily: ReturnType<typeof useDailyActi
   const count = daily.todayTasks.length + daily.habitsDue;
   const done = daily.tasksDone + daily.habitsDone;
   return daily.ready && count > 0 ? <>
-    <p><strong>{done} of {count} done</strong> · Tasks {daily.tasksDone}/{daily.todayTasks.length} · Habits {daily.habitsDone}/{daily.habitsDue}</p>
+    <p><strong>{done} of {count} done</strong> · Tasks {daily.tasksDone}/{daily.todayTasks.length} · Habits {daily.habitsDone}/{daily.habitsDue}
+      {daily.checkIns.some(item => item.skipped) && ` · ${daily.checkIns.filter(item => item.skipped).length} skipped`}</p>
+    {done === count && !daily.tasks.isFetching && !daily.todos.isFetching && !daily.habits.isFetching && <p role="status">All done for today.</p>}
     <progress aria-label="Today’s progress" value={done} max={count} />
-  </> : <p>{daily.ready ? 'Nothing due' : daily.tasks.isError || daily.todos.isError || daily.habits.isError
+  </> : <p>{daily.ready ? daily.checkIns.some(item => item.skipped) ? `${daily.checkIns.filter(item => item.skipped).length} skipped. Nothing else scheduled.`
+    : 'Nothing scheduled.' : daily.tasks.isError || daily.todos.isError || daily.habits.isError
     ? 'Today’s progress is incomplete.' : 'Checking today’s plan…'}</p>;
 }
 

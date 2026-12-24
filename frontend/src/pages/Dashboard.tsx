@@ -426,7 +426,9 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const overdue = reminders.filter(needsAttention);
   const dueToday = reminders.filter(item => item.days === 0 && !needsAttention(item));
   const future = reminders.filter(item => item.days > 0 && !needsAttention(item));
-  const upcoming = future.filter((item, index) => index === 0 || item.days <= reminderWindowDays ||
+  const nextAppointment = [...dueToday, ...future].find(item => item.id.startsWith('appointment-'));
+  const otherToday = nextAppointment?.days === 0 ? dueToday.filter(item => item !== nextAppointment) : dueToday;
+  const upcoming = future.filter(item => item !== nextAppointment).filter((item, index) => index === 0 || item.days <= reminderWindowDays ||
     item.isExpiration || item.id.startsWith('appointment-'));
   const timelineSources = [
     { label: 'deadlines', query: deadlines }, { label: 'payments', query: payments },
@@ -448,7 +450,8 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       <span><time dateTime={date} title={date} className={days === 0 ? 'dashboard-due-today' : undefined}>
         {days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} overdue`
           : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days <= reminderWindowDays ? `In ${days} days` : format(parseISO(date), 'MMM d, yyyy')}
-      </time>{time && ` · ${time}`} · {source}{urgent && ' · Critical'}</span>
+      </time>{time && ` · ${time}`} · {source}{urgent && ' · Critical'}
+        {nextAppointment?.id === id && ' · Next appointment'}</span>
     </li>
   );
   const renderReminderList = (items: typeof reminders) => <>
@@ -502,7 +505,8 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       status: deadlines.isError || expirationFailures.length ? 'unavailable' : deadlines.isPending || expirationLoading ? 'loading'
         : daysUntilDeadline !== null && daysUntilDeadline <= 30 ? 'warning' : 'active',
       insight: nextExpiration && !priorityDeadline?.isExpiration
-        ? `${deadlineInsight} · ${nextExpiration.title} ${format(parseISO(nextExpiration.date), 'MMM d')}` : deadlineInsight,
+        ? [deadlineInsight, `${nextExpiration.title} ${format(parseISO(nextExpiration.date), 'MMM d')}`].filter(Boolean).join(' · ')
+        : deadlineInsight,
     },
     {
       id: 'health',
@@ -571,9 +575,12 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           {dateStrip}
           <div className="dashboard-agenda">
             <TodayActions today={today} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions}
-              extra={dueToday.length > 0 && <details className="dashboard-today-reminders">
-                <summary>Other items today ({dueToday.length})</summary>{renderReminderList(dueToday)}
-              </details>} />
+              extra={<>
+                {nextAppointment && renderReminderList([nextAppointment])}
+                {otherToday.length > 0 && <details className="dashboard-today-reminders">
+                  <summary>Other items today ({otherToday.length})</summary>{renderReminderList(otherToday)}
+                </details>}
+              </>} />
           </div>
         </div>
         <aside className="dashboard-day-sidebar">
@@ -593,11 +600,9 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           </p> : null)}
         </section>}
         <div className="dashboard-pinned-slot" ref={setPinnedTarget} />
-        {showFinance && <section className="dashboard-reminders dashboard-finance-privacy" aria-label="Home financial balances">
-          {preferences.hideHomeBalances
-            ? <button type="button" className="btn-secondary" onClick={() => setRevealedOn(reveal ? undefined : locationKey)}>
-              {reveal ? 'Hide balances now' : 'Reveal balances temporarily'}</button>
-            : <Link to="/dashboard/profile">Balance privacy settings</Link>}
+        {showFinance && preferences.hideHomeBalances && <section className="dashboard-reminders dashboard-finance-privacy" aria-label="Home financial balances">
+          <button type="button" className="btn-secondary" onClick={() => setRevealedOn(reveal ? undefined : locationKey)}>
+            {reveal ? 'Hide balances now' : 'Reveal balances temporarily'}</button>
         </section>}
         </aside>
         </div>
@@ -633,6 +638,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
             <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
             <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
+            <Link to="/dashboard/profile">Balance privacy settings</Link>
           </details>}
         </div>
       </nav>

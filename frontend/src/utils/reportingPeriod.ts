@@ -32,11 +32,13 @@ const subscribeToDate = (onChange: (date: string) => void, local: boolean): (() 
   };
 
   window.addEventListener('focus', refresh);
+  window.addEventListener('pageshow', refresh);
   document.addEventListener('visibilitychange', onVisible);
   refresh();
   return () => {
     window.clearTimeout(timer);
     window.removeEventListener('focus', refresh);
+    window.removeEventListener('pageshow', refresh);
     document.removeEventListener('visibilitychange', onVisible);
   };
 };

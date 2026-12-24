@@ -283,11 +283,16 @@ try {
     let journalWrites = 0;
     let taskCompleted = false;
     let plansUnavailable = true;
+    let savedAmount = '25';
     const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
     await page.route('**/api/**', route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
       if (path === '/financial-plans' && plansUnavailable) return route.fulfill({ status: 503, json: { error: 'Synthetic source failure' } });
+      if (path === `/savings-goals/${savings}` && request.method() === 'PUT') {
+        savedAmount = String(request.postDataJSON().current_amount);
+        return route.fulfill({ status: 204 });
+      }
       if (path === `/planner-tasks/${overviewTask.id}/completion` && request.method() === 'PATCH') {
         taskCompleted = request.postDataJSON().completed;
         return route.fulfill({ json: {} });
@@ -306,7 +311,7 @@ try {
         [`/journal/entries/${secondEntry}`]: { ...record, id: secondEntry, title: 'Other entry' },
         '/documents/folders': [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         [`/documents/folders/${folder}/path`]: [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
-        '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: '25', target_amount: '100', status: 'active' }],
+        '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: savedAmount, target_amount: '100', status: 'active' }],
         '/financial-plans': [
           { id: savings, title: 'Emergency reserve', plan_type: 'debt_payoff', current_amount: '10', target_amount: '80', status: 'active' },
           { id: 'finished-plan', title: 'Completed plan', plan_type: 'purchase', current_amount: '100', target_amount: '100', status: 'completed' },
@@ -435,6 +440,16 @@ try {
     await goals.locator('a[href$="goalType=savings"]').click();
     await highlighted.getByText(/^Manual savings:/).waitFor();
     assert.equal(await highlighted.count(), 1);
+    await highlighted.getByRole('button', { name: 'Actions for Emergency reserve' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Emergency reserve' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('input[name="current_amount"]').fill('40');
+    await page.getByRole('button', { name: 'Update Goal', exact: true }).click();
+    await highlighted.getByText(/^Manual savings: \$40\.00/).waitFor();
+    await page.goBack();
+    await goals.getByText(/Saved: \$40\.00 of \$100\.00/).waitFor();
+    await page.reload();
+    await goals.getByText(/Saved: \$40\.00 of \$100\.00/).waitFor();
+    assert.equal(await goals.locator('a[href$="goalType=savings"]').count(), 1);
     await go('planner/tasks');
     const markComplete = page.getByRole('checkbox', { name: 'Complete Fixture overview task' });
     await markComplete.click();

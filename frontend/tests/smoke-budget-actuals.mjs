@@ -19,7 +19,7 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   const writes = [];
   let manual = null;
   const records = [];
-  await page.route('**/api/**', async route => {
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname.endsWith('/budgets/planner/actual')) {

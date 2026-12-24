@@ -19,13 +19,14 @@ export const conversionLogStatus = { completed: 'Completed', not_completed: 'Not
 type Source = {
   title: string; day: string | null; completed_at: string | null; revision: string;
   notes?: string; category?: string; identity_link?: string; logs?: ConversionLog[]; recurring?: boolean; frequency?: string;
+  occurrences?: { day: string; scheduled: string; completed_at: string | null; deleted: boolean }[];
 };
 type Draft = { title: string; revision: string; frequency?: string; start?: string; repeat?: TaskRepeat };
 const previewPath = ({ kind, id }: ActivityRef) => `/planner-activities/conversion/${kind}/${id}`;
 const useRefreshActivities = () => {
   const client = useQueryClient();
   return () => {
-    for (const key of ['planner-tasks', 'habits', 'planner-conversions', 'planner-overlaps']) {
+    for (const key of ['planner-tasks', 'habits', 'planner-conversions', 'planner-overlaps', 'global-search']) {
       void client.invalidateQueries({ queryKey: [key] });
     }
   };
@@ -36,15 +37,15 @@ export function MoveTaskButton({ task, closeActions }: { task: Task; closeAction
     id={task.id.split('.')[0]} closeActions={closeActions} />;
 }
 
-export default function PlannerConversionButton({ kind, id, closeActions, keep }: ActivityRef & {
-  closeActions?: () => void; keep?: ActivityRef;
+export default function PlannerConversionButton({ kind, id, closeActions, keep, choice }: ActivityRef & {
+  closeActions?: () => void; keep?: ActivityRef; choice?: string;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const dismiss = () => { setOpen(false); trigger.current?.focus(); };
   return <>
     <button ref={trigger} type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      {keep ? `Keep ${keep.kind === 'habit' ? 'habit' : 'task'}` : kind === 'habit' ? 'Move to Tasks' : 'Move to Habits'}
+      {choice ?? (keep ? `Keep ${keep.kind === 'habit' ? 'habit' : 'task'}` : kind === 'habit' ? 'Move to Tasks' : 'Move to Habits')}
     </button>
     {open && <ConversionDialog kind={kind} id={id} keep={keep} onCancel={dismiss} onDone={closeActions ?? dismiss} />}
   </>;
@@ -77,7 +78,7 @@ function ConversionDialog({ kind, id, keep, onCancel, onDone }: ActivityRef & {
   return <dialog ref={dialog} className="detail-panel detail-panel-centered planner-conversion" aria-label={keep ? 'Review overlap' : 'Preview move'}
     onCancel={event => { event.preventDefault(); cancel(); }}>
     <header className="detail-panel-heading">
-      <h2>{keep ? 'Combine task and habit' : kind === 'habit' ? 'Move habit to Tasks'
+      <h2>{keep ? 'Compare and combine activities' : kind === 'habit' ? 'Move habit to Tasks'
         : kind === 'series' ? 'Move repeating task to Habits' : 'Move task to Habits'}</h2>
       <button type="button" className="btn-secondary" disabled={busy} onClick={cancel}>Close</button>
     </header>
@@ -101,7 +102,15 @@ function ActivitySummary({ activity, kind }: { activity: Source; kind: Conversio
       {activity.completed_at && ' · Completed'}</p>
     {activity.notes && <p>Notes: {activity.notes}</p>}
     {activity.category && <p>Category: {activity.category}</p>}
-    {activity.logs && <p>{activity.logs.length} saved check-ins</p>}
+    {activity.logs && <details><summary>{activity.logs.length} saved check-ins</summary>
+      <ul>{activity.logs.map(log => <li key={log.day}>{log.day} · {conversionLogStatus[log.status]}</li>)}</ul>
+    </details>}
+    {activity.occurrences && <details><summary>{activity.occurrences.length} saved occurrences</summary>
+      <ul>{activity.occurrences.map(item => <li key={item.scheduled}>
+        {item.day}{item.day !== item.scheduled && ` (originally ${item.scheduled})`}
+        {' · '}{item.deleted ? 'Removed' : item.completed_at ? 'Completed' : 'Open'}
+      </li>)}</ul>
+    </details>}
   </>;
 }
 

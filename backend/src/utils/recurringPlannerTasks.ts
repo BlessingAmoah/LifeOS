@@ -66,6 +66,7 @@ export async function listRecurringTasks(userId: string | undefined, window: { f
 }
 
 type Action = { kind: 'edit'; scope: 'this' | 'future'; title: string; notes: string; dueOn?: string }
+  | { kind: 'reschedule'; from: string; to: string }
   | { kind: 'completion'; completed: boolean } | { kind: 'delete'; future: boolean };
 
 export async function changeOccurrence(userId: string | undefined, id: NonNullable<ReturnType<typeof recurrenceId>>, action: Action) {
@@ -94,6 +95,10 @@ export async function changeOccurrence(userId: string | undefined, id: NonNullab
       SELECT title, notes FROM planner_task_series_edits WHERE series_id = $1 AND effective_on <= $2
       ORDER BY effective_on DESC LIMIT 1`, key);
     const dueOn = occurrence?.due_on ?? id.scheduled;
+    if (action.kind === 'reschedule' && (series.ended || occurrence?.completed_at || (dueOn !== action.from && dueOn !== action.to))) {
+      await db.query('ROLLBACK');
+      return 409;
+    }
     if (action.kind === 'edit' && action.scope === 'future') {
       await db.query('DELETE FROM planner_task_series_edits WHERE series_id = $1 AND effective_on >= $2', key);
       await db.query('INSERT INTO planner_task_series_edits (series_id, effective_on, title, notes) VALUES ($1, $2, $3, $4)',
@@ -108,6 +113,10 @@ export async function changeOccurrence(userId: string | undefined, id: NonNullab
         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (series_id, scheduled_on) DO UPDATE
         SET due_on = EXCLUDED.due_on, title = EXCLUDED.title, notes = EXCLUDED.notes`,
       [...key, action.dueOn ?? dueOn, action.title, action.notes]);
+    } else if (action.kind === 'reschedule') {
+      await db.query(`INSERT INTO planner_task_occurrences (series_id, scheduled_on, due_on)
+        VALUES ($1, $2, $3) ON CONFLICT (series_id, scheduled_on) DO UPDATE SET due_on = EXCLUDED.due_on`,
+      [...key, action.to]);
     } else if (action.kind === 'completion') {
       if (action.completed) {
         await db.query(`INSERT INTO planner_task_occurrences (series_id, scheduled_on, due_on, title, notes, completed_at)

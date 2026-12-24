@@ -165,6 +165,8 @@ try {
     assert.equal(attached.data.approved, true);
     assert.equal((await request(`/uploaded-documents/${file.id}`, 'PUT', { expiry_date: '2027-02-01' })).status, 409);
     assert.equal((await request(checklist, 'PUT', { expiry_date: '2027-02-15' })).status, 200);
+    const renewed = (await request('/document-checklist')).data.find(entry => entry.id === item.id);
+    assert.equal(renewed.expiry_date.slice(0, 10), '2027-02-15');
     assert.equal((await request(`/uploaded-documents/${file.id}`)).data.expiry_date, null);
     assert.equal((await request('/documents/linkable-files')).data.some(entry => entry.id === file.id), false);
     assert.equal((await request(`${checklist}/attachment`, 'DELETE')).status, 200);
@@ -200,6 +202,11 @@ try {
     assert.equal(task.progress, 'Open');
     assert.equal((await request(`/planner-tasks/${task.record_id}/completion`, 'PATCH', { completed: true })).status, 204);
     assert.equal((await request(period)).data.find(item => item.id === task.id).progress, 'Complete');
+    const linkedGoal = actions.find(item => item.destination === 'savings_goal');
+    assert.ok(linkedGoal?.record_id);
+    assert.equal((await request(`/savings-goals/${linkedGoal.record_id}`, 'PUT', { current_amount: '25.00' })).status, 200);
+    const updatedGoals = (await request('/savings-goals')).data;
+    assert.equal(Number(updatedGoals.find(item => item.id === linkedGoal.record_id).current_amount), 25);
     assert.equal((await request(audit)).data.vision, reflection.vision);
     assert.deepEqual((await peer(period)).data, []);
     console.log('Verified document ownership, expiry conflict and renewal, safe unlink, and idempotent audit actions.');

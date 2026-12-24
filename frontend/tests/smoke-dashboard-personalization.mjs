@@ -151,7 +151,7 @@ try {
     const overlap = { id: 'overlap-todo', title: 'Overlapping to-do', due_on: '2026-12-29', notes: '', completed_at: null };
     const journalHabit = { id: 'journal-habit', name: 'Reflect', frequency: 'daily',
       calendarDataWithStatus: [{ date: '2027-01-03', status: 'partial' }] };
-    const recovery = await setup('UTC', '2027-01-03T12:00:00Z', null, '', {
+    const recovery = await setup('UTC', '2027-01-03T23:58:00Z', null, '', {
       '/planner-tasks/calendar': { json: [{ ...overlap, period: 'todo' }] },
       '/habits': { json: [journalHabit] },
     }, [older, overlap]);
@@ -195,7 +195,91 @@ try {
     await recovery.page.goBack();
     await recoveryToday.getByText('0 of 2 done').waitFor();
     await recoveryToday.getByText(/Habit · Partial/).waitFor();
+    await recoveryToday.getByRole('link', { name: 'Open Planner' }).click();
+    const reviewTrigger = recovery.page.getByRole('button', { name: 'Review day', exact: true });
+    const review = recovery.page.getByRole('dialog', { name: 'Review day' });
+    const dailyTask = review.getByRole('group', { name: 'Task for 2027-01-03' });
+    const habitChoice = review.getByRole('group', { name: 'Reflect' }).getByLabel('Action');
+    const writes = [];
+    const offlineWrite = Promise.withResolvers();
+    await recovery.page.route('**/planner-tasks/task/reschedule', route => {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204 });
+    });
+    await recovery.page.route('**/habits/journal-habit/logs', async route => {
+      writes.push(route.request().postDataJSON());
+      if (writes.length === 2) {
+        await offlineWrite.promise;
+        return route.fulfill({ status: 503, json: { error: 'Synthetic offline write' } });
+      }
+      journalHabit.calendarDataWithStatus = [{ date: '2027-01-03', status: 'not_today' }];
+      return route.fulfill({ status: 201, json: { id: 'existing-log', version: '62' } });
+    });
+    const previewReview = async () => {
+      await reviewTrigger.click();
+      await dailyTask.getByLabel('Action').selectOption('move');
+      await habitChoice.selectOption('skip');
+      await review.getByRole('button', { name: 'Preview changes' }).click();
+      await review.getByText(/Reschedule to 2027-01-04/).waitFor();
+    };
+    await previewReview();
+    await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(writes.length, 0);
+    assert.equal(await reviewTrigger.evaluate(button => button === document.activeElement), true);
+    await previewReview();
+    await review.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await review.getByRole('button', { name: 'Saving…' }).waitFor();
+    await recovery.page.keyboard.press('Escape');
+    assert.ok(await review.isVisible(), 'In-flight changes cannot be dismissed');
+    offlineWrite.resolve();
+    const retryReview = review.getByRole('button', { name: 'Retry failed changes' });
+    await retryReview.waitFor();
+    assert.equal(await review.getByText(/Reschedule to/).count(), 0);
+    await recovery.page.clock.setSystemTime(new Date('2027-01-04T00:01:00Z'));
+    await recovery.page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    await review.getByText(/Unfinished saves can still be retried for 2027-01-03/).waitFor();
+    await retryReview.click();
+    await recovery.page.getByText('Day review saved: 2 changes.').waitFor();
+    assert.deepEqual(writes, [
+      { from: '2027-01-03', to: '2027-01-04' },
+      { completed_on: '2027-01-03', status: 'not_today' },
+      { completed_on: '2027-01-03', status: 'not_today' },
+    ]);
     await recovery.page.close();
+
+    const completion = await setup('UTC', '2027-01-03T12:00:00Z', null, '', {
+      '/planner-tasks': { json: [] },
+      '/habits': { json: [{ id: 'water', name: 'Drink water', frequency: 'daily', calendarDataWithStatus: [] }] },
+    });
+    let waterLog = [];
+    await completion.page.route('**/api/habits', route => route.fulfill({
+      json: [{ id: 'water', name: 'Drink water', frequency: 'daily', calendarDataWithStatus: waterLog }],
+    }));
+    let writesOfLog = 0;
+    await completion.page.route('**/habits/water/logs', async route => {
+      writesOfLog++;
+      waterLog = [{ date: '2027-01-03', status: route.request().postDataJSON().status }];
+      await route.fulfill({ status: 201, json: { id: 'water-log', version: '91' } });
+    });
+    await completion.page.route(/\/habits\/water\/logs\/water-log\?expected_version=91$/, async route => {
+      assert.equal(route.request().method(), 'DELETE');
+      waterLog = [];
+      await route.fulfill({ json: {} });
+    });
+    await completion.page.goto(`${origin}/dashboard`);
+    const completionToday = completion.page.getByRole('region', { name: 'Today', exact: true });
+    const drink = completionToday.getByRole('checkbox', { name: 'Complete Drink water' });
+    await drink.evaluate(control => { control.click(); control.click(); });
+    await completionToday.getByText('All done for today.').waitFor();
+    assert.equal(writesOfLog, 1);
+    assert.ok(await completion.page.getByRole('region', { name: /^Needs attention/ }).isVisible());
+    await completionToday.getByRole('button', { name: 'Dismiss' }).click();
+    await completionToday.getByText('Completed (1)', { exact: true }).click();
+    await completionToday.getByRole('checkbox', { name: 'Reopen Drink water' }).click();
+    await drink.waitFor();
+    assert.equal((await completionToday.getByText('All done for today.').count()), 0);
+    assert.deepEqual(waterLog, []);
+    await completion.page.close();
 
     const layout = await setup('America/Los_Angeles', '2027-01-03T01:00:00Z', null,
       'Make room for steady progress, meaningful work, and time for the people who need me.', {
@@ -366,13 +450,25 @@ try {
     await hidden.scrollIntoViewIfNeeded();
     await assertMasked();
     assert.ok(!privacy.calls.some(([path]) => ['/financial-dashboard', '/net-worth/live'].includes(path)));
-    await privacy.page.getByRole('button', { name: 'Reveal balances temporarily' }).click();
-    await privacy.page.getByText(/987,654\.32/).waitFor();
-    await privacy.page.getByText(/12\.3%/).waitFor();
-    await privacy.page.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    const reveal = async () => {
+      await privacy.page.getByRole('button', { name: 'Reveal balances temporarily' }).click();
+      await privacy.page.getByText(/987,654\.32/).waitFor();
+      await privacy.page.getByText(/12\.3%/).waitFor();
+    };
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await reveal();
+      await privacy.page.evaluate(() => {
+        for (const value of ['hidden', 'visible']) {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+      });
+      await assertMasked();
+    }
+    await reveal();
+    await privacy.page.getByRole('link', { name: 'Open Planner' }).click();
+    await privacy.page.getByRole('button', { name: 'Review day', exact: true }).waitFor();
+    await privacy.page.goBack();
     await assertMasked();
     await privacy.page.reload();
     await assertMasked();
@@ -423,6 +519,11 @@ try {
 
     const { page, calls } = await setup('America/Los_Angeles', '2026-10-19T06:59:40Z',
       { id: 'visit', title: 'Synthetic appointment', appointment_date: '2026-10-19', status: 'scheduled' });
+    const nextAppointment = page.getByRole('region', { name: 'Today', exact: true }).getByRole('link', { name: 'Synthetic appointment' });
+    await page.goto(`${origin}/dashboard`);
+    await nextAppointment.waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Synthetic appointment', exact: true }).count(), 1);
+    assert.match(await nextAppointment.locator('..').innerText(), /Tomorrow/);
     await page.goto(`${origin}/dashboard/tasks?view=weekly`);
     await page.getByText('Oct 12 – Oct 18, 2026', { exact: true }).waitFor();
     await page.clock.runFor(21000);
@@ -430,9 +531,8 @@ try {
     assert.ok(calls.some(([path, query]) => path === '/planner-tasks' && query.period === 'weekly' && query.date === '2026-10-19'));
     await page.goto(`${origin}/dashboard`);
     await page.getByRole('link', { name: 'Quarterly Audit', exact: true }).waitFor();
-    await page.getByText(/^Other items today/).click();
-    const nextAppointment = page.getByRole('region', { name: 'Today', exact: true }).getByRole('link', { name: 'Synthetic appointment' });
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
+    assert.equal(await page.getByRole('link', { name: 'Synthetic appointment', exact: true }).count(), 1);
     const showRecentEntries = async () => {
       await page.getByRole('region', { name: /^Grace Log/ }).getByRole('heading').scrollIntoViewIfNeeded();
       await page.getByText(/^Show recent entries \(/).click();

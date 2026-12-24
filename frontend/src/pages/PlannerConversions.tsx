@@ -18,7 +18,9 @@ type Entry = {
 
 function destinationLink(entry: Entry, id: string) {
   if (entry.destination_archived) return plannerConversionHistoryLink(id);
-  if (entry.kind !== 'habit') return { pathname: plannerPaths.habits, search: `record=${id}` };
+  if (entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit')) {
+    return { pathname: plannerPaths.habits, search: `record=${id}` };
+  }
   if (entry.destination_kind === 'series' && !entry.destination_day) {
     return { pathname: plannerPaths.tasks, search: 'view=scheduled' };
   }
@@ -54,7 +56,8 @@ export default function PlannerConversions() {
       <ul className="planner-rows planner-conversion-history" role="list">
         {history.data.rows.map(entry => <li key={`${entry.kind}:${entry.id}`}>
           <strong>{entry.title}</strong>
-          <small>{entry.kind === 'habit' ? 'Habit → Task' : entry.kind === 'series' ? 'Recurring task → Habit' : 'Task → Habit'}
+          <small>{entry.kind === 'habit' ? 'Habit' : entry.kind === 'series' ? 'Recurring task' : 'Task'}
+            {' → '}{entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Habit' : 'Task'}
             {' · '}Converted on <time dateTime={entry.converted_at}>
             {new Date(entry.converted_at).toLocaleDateString()}</time></small>
           {entry.day && <p>Original date: <time dateTime={entry.day}>{entry.day}</time></p>}
@@ -83,7 +86,8 @@ export default function PlannerConversions() {
             </li>)}</ul>
           </details> : <p>No saved task occurrences.</p>)}
           {entry.destination ? <Link className="planner-detail planner-task-link" to={destinationLink(entry, entry.destination)}>
-            {entry.destination_archived ? 'View next conversion' : entry.kind !== 'habit' ? 'Open habit'
+            {entry.destination_archived ? 'View next conversion'
+              : entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Open habit'
               : entry.destination_kind === 'series' && !entry.destination_day ? 'Open scheduled tasks' : 'Open task'}
           </Link> : <p>The destination was deleted.</p>}
         </li>)}

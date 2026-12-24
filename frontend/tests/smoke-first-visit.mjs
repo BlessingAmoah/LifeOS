@@ -86,7 +86,7 @@ try {
     await gettingStarted.waitFor({ state: 'hidden' });
     await page.getByRole('heading', { name: /^Home/, level: 1 }).and(page.locator(':focus')).waitFor();
     await page.reload();
-    await page.getByRole('region', { name: 'Today', exact: true }).getByText('Nothing due').waitFor();
+    await page.getByRole('region', { name: 'Today', exact: true }).getByText('Nothing scheduled.').waitFor();
     assert.equal(await gettingStarted.count(), 0);
     await page.getByRole('link', { name: 'Open Planner' }).click();
     await page.getByRole('button', { name: 'Add', exact: true }).click();

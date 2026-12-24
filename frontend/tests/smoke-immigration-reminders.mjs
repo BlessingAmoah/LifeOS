@@ -29,7 +29,14 @@ try {
     let payments = [];
     let appointments = [];
     await page.route('**/api/**', async route => {
-      const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
+      const request = route.request();
+      const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === '/document-checklist/doc' && request.method() === 'PUT') {
+        assert.equal(request.postDataJSON().expiry_date, '2026-12-30');
+        checklist[0] = { ...checklist[0], ...request.postDataJSON() };
+        uploadedDocuments[0].expiry_date = checklist[0].expiry_date;
+        return route.fulfill({ json: checklist[0] });
+      }
       if (path === '/deadlines-reminders/overdue' && route.request().method() === 'DELETE') {
         if (++deleteAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Could not remove this deadline.' } });
         deadlines = deadlines.filter(deadline => deadline.id !== overdue.id);
@@ -117,10 +124,12 @@ try {
     await staleStatus.waitFor({ state: 'hidden' });
 
     const pillar = page.locator('.pillar-tile').filter({ has: page.getByRole('heading', { name: 'Immigration', exact: true }) });
+    const urgent = page.getByRole('region', { name: /^Needs attention/ });
     for (const data of [[overdue], [upcoming, overdue]]) {
       deadlines = data;
       await page.goto(`${origin}/dashboard`);
-      await pillar.getByText('Manual deadline overdue').waitFor();
+      await urgent.getByRole('link', { name: overdue.title, exact: true }).locator('..').getByText(/\d+ days? overdue/).waitFor();
+      await pillar.and(page.locator('a[href$="deadline=overdue"]')).waitFor();
       assert.match(await pillar.getAttribute('href'), /deadline=overdue$/);
     }
     await pillar.click();
@@ -157,16 +166,18 @@ try {
     deadlines = [{ ...overdue, completed: true }];
     failures.add('/deadlines-reminders');
     await page.goto(`${origin}/dashboard`);
-    await pillar.getByText('Example status expires', { exact: true }).waitFor();
+    const expirations = page.getByRole('region', { name: /^Upcoming/ });
+    const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
+    await statusExpiration.waitFor();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor();
     failures.clear();
     await page.getByRole('button', { name: 'Retry deadlines' }).click();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor({ state: 'hidden' });
-    await pillar.getByText('Example status expires', { exact: true }).waitFor();
+    await statusExpiration.waitFor();
     assert.equal(await pillar.getByText('All clear').count(), 0);
     uploadedDocuments = [{ id: 'card', file_name: 'Residence card', uploaded_date: '2024-01-03', expiry_date: '2026-12-22T00:00:00.000Z' }];
     await page.reload();
-    await pillar.getByText('Residence card expires', { exact: true }).waitFor();
+    await pillar.and(page.locator('a[href$="view=uploads&upload=card"]')).waitFor();
     assert.match(await pillar.getAttribute('href'), /view=uploads&upload=card$/);
     await pillar.click();
     await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
@@ -177,8 +188,6 @@ try {
       { ...uploadedDocuments[0], id: 'outside', file_name: 'Outside window card', expiry_date: '2027-02-20' },
     ];
     await page.goto(`${origin}/dashboard`);
-    const expirations = page.getByRole('region', { name: /^Upcoming/ });
-    const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
     await statusExpiration.waitFor();
     assert.match(await statusExpiration.getAttribute('href'), /view=status&status=status$/);
     const cardExpiration = expirations.getByRole('link', { name: 'Residence card expires' });
@@ -201,10 +210,11 @@ try {
     failures.add('/document-checklist');
     await page.goto(`${origin}/dashboard`);
     const rent = expirations.locator('[href="/dashboard/finance?reminder=rent"]');
-    const visit = expirations.getByRole('link', { name: 'Biometrics' });
+    const visit = page.getByRole('region', { name: 'Today', exact: true }).getByRole('link', { name: 'Biometrics' });
     const retryChecklist = expirations.getByRole('button', { name: 'Retry document checklist' });
     await retryChecklist.waitFor();
     await visit.locator('..').getByText(/10:00 AM PT/).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Biometrics', exact: true }).count(), 1);
     assert.equal(await expirations.getByRole('link', { name: 'Rent', exact: true }).count(), 2);
     assert.match(await visit.getAttribute('href'), /view=appointments&appointment=visit$/);
     assert.match(await rent.getAttribute('href'), /\/dashboard\/finance\?reminder=rent$/);
@@ -221,15 +231,23 @@ try {
 
     checklist = [{ ...checklist[0], document_name: 'Residence card', uploaded_document_id: 'card', expiry_date: '2026-12-23' }];
     uploadedDocuments = [{ ...uploadedDocuments[0], expiry_date: '2026-12-23', linked_checklist_id: 'doc' }];
-    for (const date of ['2026-12-23', '2026-12-30']) {
-      checklist[0].expiry_date = date;
-      await page.goto(`${origin}/dashboard`);
-      const renewal = expirations.getByRole('link', { name: 'Residence card expires' });
-      await renewal.waitFor();
-      assert.equal(await renewal.count(), 1);
-      assert.match(await renewal.getAttribute('href'), /view=documents&checklistItem=doc$/);
+    await page.goto(`${origin}/dashboard`);
+    const renewal = expirations.getByRole('link', { name: 'Residence card expires' });
+    const assertRenewal = async date => {
       await renewal.locator('..').locator(`time[datetime="${date}"]`).waitFor();
-    }
+      assert.match(await renewal.getAttribute('href'), /view=documents&checklistItem=doc$/);
+      assert.equal(await page.getByRole('link', { name: 'Residence card expires', exact: true }).count(), 1);
+    };
+    await assertRenewal('2026-12-23');
+    await renewal.click();
+    await page.getByRole('button', { name: 'Edit or renew' }).click();
+    await page.getByLabel('Expiry date', { exact: true }).fill('2026-12-30');
+    await page.getByRole('button', { name: 'Update Document', exact: true }).click();
+    await page.getByText('Expires: Dec 30, 2026', { exact: true }).waitFor();
+    await page.goBack();
+    await assertRenewal('2026-12-30');
+    await page.reload();
+    await assertRenewal('2026-12-30');
     checklist = [{ id: 'doc', document_name: 'Synthetic checklist record', status: 'submitted' }];
     uploadedDocuments = [];
     deadlines = [overdue, { ...upcoming, deadline_calendar_date: '2026-12-23', is_critical: true }];

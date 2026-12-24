@@ -255,8 +255,8 @@
 .dashboard-day-items small { color: var(--text-light); }
 .daily-undo, .dashboard-grace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .daily-undo p { margin: 0; }
-.daily-undo button, .dashboard-grace-actions a, .dashboard-finance-privacy :is(a, button) { min-height: 44px; }
-.dashboard-grace-actions a, .dashboard-finance-privacy a { display: inline-flex; align-items: center; }
+.daily-undo button, .dashboard-grace-actions a, .dashboard-finance-privacy button { min-height: 44px; }
+.dashboard-grace-actions a { display: inline-flex; align-items: center; }
 @media (max-width: 850px) {
   .dashboard-day-layout { grid-template-columns: minmax(0, 1fr); }
 }
@@ -529,6 +529,7 @@
 @media (max-width: 640px) {
   .stewardship-grid {
     grid-template-columns: 1fr;
+    gap: .4rem;
     margin-bottom: .65rem;
   }
 
@@ -538,14 +539,19 @@
     padding-block: 8px;
   }
 
-  .dashboard-quarter-progress {
+  .dashboard-quarter-heading {
     display: grid;
-    grid-template-columns: minmax(2rem, 1fr) auto;
-    align-items: center;
-    gap: .5rem;
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 1fr);
   }
-  .dashboard-quarter-progress p { margin: 0; }
-  .stewardship-grid .pillar-tile { padding-block: .55rem; }
+  .dashboard-quarter-progress { width: auto; }
+  .stewardship-grid .pillar-tile {
+    display: grid;
+    grid-template-columns: minmax(7rem, .85fr) minmax(0, 1.5fr);
+    align-items: center;
+    min-height: 44px;
+    gap: .5rem;
+    padding: .3rem .65rem;
+  }
   .dashboard-today-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr)); }
 }
 
