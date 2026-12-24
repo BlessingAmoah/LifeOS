@@ -9,6 +9,7 @@ import { addDays, endOfMonth, endOfQuarter, endOfWeek, endOfYear, format, parseI
 import api from '../services/api';
 import { HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
+import PlannerConversionButton from '../components/PlannerConversionButton';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import ExportButtons from '../components/ExportButtons';
@@ -660,16 +661,18 @@ function HabitExport({ habits, today, inPlanner }: { habits: Habit[]; today: str
   </DetailPanel> : buttons;
 }
 
-function HabitActions({ name, onEdit, onMove, onDelete, isDeleting, checkInActions }: {
+function HabitActions({ name, onEdit, onMove, onDelete, isDeleting, checkInActions, conversionId }: {
   name: string; onEdit: (trigger: HTMLButtonElement | null) => void; onDelete: () => void; isDeleting: boolean;
   onMove?: (trigger: HTMLButtonElement | null) => void;
   checkInActions?: (close: () => void) => ReactNode;
+  conversionId?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return <CardActions name={name} triggerClassName="habit-actions-toggle" triggerRef={trigger}>
     {close => <div className="daily-actions">
       {checkInActions?.(close)}
       <button type="button" onClick={() => { close(); onEdit(trigger.current); }} className="btn-secondary">Edit</button>
+      {conversionId && <PlannerConversionButton kind="habit" id={conversionId} closeActions={close} />}
       {onMove && <button type="button" onClick={() => { close(); onMove(trigger.current); }}
         className="btn-secondary">Move scheduled date</button>}
       <ConfirmButton className="btn-secondary" confirmationTitle={`Delete "${name}"?`}
@@ -771,6 +774,7 @@ const HabitCard = ({
         </>}
       </DetailPanel>
       <HabitActions name={habit.name} onEdit={onEdit} onMove={onMove} onDelete={onDelete} isDeleting={isDeleting}
+        conversionId={habit.recurring === false ? habit.id : undefined}
         checkInActions={checkIn && !checkIn.done ? close => <>
           <button type="button" className="btn-secondary" disabled={isLogging} onClick={() => { close(); onLog('partial'); }}>
             Log partial

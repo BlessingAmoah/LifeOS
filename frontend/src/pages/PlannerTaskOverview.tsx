@@ -2,6 +2,8 @@ import { useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import ErrorMessage from '../components/ErrorMessage';
+import CardActions from '../components/CardActions';
+import PlannerConversionButton from '../components/PlannerConversionButton';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { taskRepeatRules, useTaskCompletion, useTaskOverview, type OverviewTask } from '../hooks/usePlannerTasks';
 import { plannerPaths } from '../utils/planner';
@@ -62,6 +64,9 @@ export default function PlannerTaskOverview() {
             {task.repeat_rule && ` · ${task.repeat_ended ? 'Repeat ended' : `Repeats ${taskRepeatRules[task.repeat_rule].toLowerCase()}`}`}
           </small>
         </div>
+        {!task.repeat_rule && <CardActions name={task.title}>
+          {close => <PlannerConversionButton kind="task" id={task.id} closeActions={close} />}
+        </CardActions>}
       </li>;
     })}
   </ul>;

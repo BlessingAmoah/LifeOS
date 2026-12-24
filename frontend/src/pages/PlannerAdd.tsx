@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import ErrorMessage from '../components/ErrorMessage';
 import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
+import PlannerActivityMatches, { usePlannerActivityMatches } from '../components/PlannerActivityMatches';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { plannerTasksPath, taskRepeatRules, type TaskPeriod, type TaskRepeat } from '../hooks/usePlannerTasks';
@@ -101,6 +102,9 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
       onClose(submission.type);
     },
   });
+  const match = usePlannerActivityMatches<Submission>(submission => save.mutate(submission));
+  const checkMatches = (submission: Submission) =>
+    match.check({ submission, title: submission.type === 'habit' ? submission.data.name : submission.data.title });
   useDraftNavigationWarning(!save.isPending && (title.trim() || notes.trim() || date !== defaults.date || repeat !== 'weekly' || habitDirty)
     ? 'Discard unsaved activity changes?' : null, () => {
     dialog.current?.close();
@@ -120,21 +124,21 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || match.checking || match.review) return;
     if (type === 'habit') {
       void form.handleSubmit(data => {
         if (!data.name.trim()) {
           form.setError('name', { message: 'Enter a habit name.' }, { shouldFocus: true });
           return;
         }
-        save.mutate({ type, data: { ...data, name: data.name.trim() } });
+        checkMatches({ type, data: { ...data, name: data.name.trim() } });
       })(event);
     } else if (type === 'repeat' && title.trim() && isPlannerCalendarDate(date)) {
-      save.mutate({ type, data: { date, title: title.trim(), notes: notes.trim(), repeat_rule: repeat } });
+      checkMatches({ type, data: { date, title: title.trim(), notes: notes.trim(), repeat_rule: repeat } });
     } else if (type === 'task' && title.trim() && (!date || isPlannerCalendarDate(date))) {
       const period = date ? (defaults.plan && defaults.plan !== 'resolution' ? defaults.plan : 'todo')
         : defaults.plan === 'resolution' ? 'resolution' : 'todo';
-      save.mutate({ type, data: {
+      checkMatches({ type, data: {
         title: title.trim(), notes: notes.trim(), period, date: date || today,
         ...(period === 'todo' ? { due_on: date || null } : {}),
       } });
@@ -155,7 +159,7 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
     </header>
     <div className="detail-panel-content">
       <form aria-labelledby={`${id}-title`} onSubmit={submit}>
-        <fieldset className="planner-add-fields" disabled={save.isPending}>
+        <fieldset className="planner-add-fields" disabled={save.isPending || match.checking || Boolean(match.review)}>
           <div className="form-group">
             <label htmlFor={`${id}-type`}>Activity type</label>
             <select id={`${id}-type`} value={type} onChange={event => {
@@ -196,10 +200,13 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
         {save.isError && <ErrorMessage message={type === 'repeat' && isAxiosError(save.error) && save.error.response?.status === 404
           ? 'Recurring tasks are not available on the server yet. Try again after refreshing the app.'
           : financeErrorMessage(save.error)} />}
+        {match.review && <PlannerActivityMatches {...match.review} action="Save" onConfirm={match.confirm} onBack={match.clear} onRetry={match.retry} />}
         <div className="planner-add-actions">
-          <button type="submit" className="btn-primary" disabled={save.isPending || (type !== 'habit' && !title.trim()) || (type === 'repeat' && !date)}>
-            {save.isPending ? 'Adding…' : type === 'habit' ? 'Add habit' : type === 'repeat' ? 'Add recurring task' : 'Add task'}
-          </button>
+          {!match.review && <button type="submit" className="btn-primary"
+            disabled={save.isPending || match.checking || (type !== 'habit' && !title.trim()) || (type === 'repeat' && !date)}>
+            {save.isPending ? 'Adding…' : match.checking ? 'Checking for matches…' :
+              type === 'habit' ? 'Add habit' : type === 'repeat' ? 'Add recurring task' : 'Add task'}
+          </button>}
           <button type="button" className="btn-secondary" disabled={save.isPending} onClick={cancel}>Cancel</button>
         </div>
       </form>

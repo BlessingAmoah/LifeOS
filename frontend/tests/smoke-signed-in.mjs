@@ -60,6 +60,48 @@ try {
     await quarterly.getByText(/Done this quarter/).waitFor();
     console.log('Scheduled habit and its existing check-in persisted through a schedule change.');
 
+    const source = 'Convert this legacy habit';
+    const targetTask = 'Converted release task';
+    const targetHabit = 'Converted release routine';
+    const habitCheckbox = page.getByRole('checkbox', { name: `Complete ${source}`, exact: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open('/dashboard/planner');
+    await habitCheckbox.click();
+    await page.getByRole('checkbox', { name: `Reopen ${source}`, exact: true }).waitFor();
+    const preview = page.getByRole('dialog', { name: 'Preview conversion' });
+    const openConversion = async (name, action) => {
+      await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+      await page.getByRole('dialog', { name: `Actions for ${name}`, exact: true }).getByRole('button', { name: action }).click();
+      await preview.getByRole('button', { name: 'Confirm conversion' }).waitFor();
+    };
+    await openConversion(source, 'Convert to task');
+    assert.ok(await preview.getByRole('list', { name: 'Original check-ins' }).getByText(/Completed/).isVisible());
+    await page.keyboard.press('Escape');
+    await preview.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Convert to task' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('checkbox', { name: `Reopen ${source}`, exact: true }).waitFor();
+    await openConversion(source, 'Convert to task');
+    await preview.getByLabel('New task name').fill(targetTask);
+    await preview.getByRole('button', { name: 'Confirm conversion' }).click();
+    await page.getByRole('heading', { name: 'Conversion history' }).waitFor();
+    await page.reload();
+    await page.getByRole('list', { name: 'Original check-ins' }).getByText(/Completed/).waitFor();
+    await page.getByRole('link', { name: 'Open new task' }).click();
+    await page.getByRole('checkbox', { name: `Reopen ${targetTask}`, exact: true }).waitFor();
+    await openConversion(targetTask, 'Convert to habit');
+    await preview.getByLabel('New habit name').fill(targetHabit);
+    await preview.getByLabel('Habit frequency').selectOption('weekly');
+    assert.equal(await preview.getByLabel('Habit start date').inputValue(), today);
+    await preview.getByRole('button', { name: 'Confirm conversion' }).click();
+    await page.getByText('Task completed on', { exact: false }).waitFor();
+    await page.getByRole('link', { name: 'Open new habit' }).click();
+    const newHabit = page.getByRole('article').filter({ has: page.getByRole('button', { name: targetHabit, exact: true }) });
+    await newHabit.getByText('Streak: 0', { exact: true }).waitFor();
+    await newHabit.getByRole('checkbox', { name: `Complete ${targetHabit}`, exact: true }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 844 });
+    console.log('Converted a legacy habit into a completed task and then a new habit without losing history or inventing a streak.');
+
     const recurring = `Review the daily plan ${randomUUID()}`;
     const revised = `Update the daily plan ${randomUUID()}`;
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);

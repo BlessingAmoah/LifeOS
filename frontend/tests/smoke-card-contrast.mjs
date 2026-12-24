@@ -93,8 +93,14 @@ const fixtures = {
   '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
 };
 const responsiveAudit = process.argv.includes('--responsive-audit');
+fixtures['/planner-activities/conversions'] = { more: false, rows: [{
+  id: 'archived-task', kind: 'task', title: 'Review the weekly plan', notes: 'Keep the original notes.',
+  day: today, completed_at: `${today}T12:00:00Z`, converted_at: `${today}T18:00:00Z`,
+  logs: [], destination: 'new-habit', destination_archived: false,
+}] };
+
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
-  'planner', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
+  'planner', 'planner?view=conversions', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   'planner/calendar?mode=day&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),
@@ -281,7 +287,9 @@ try {
     for (const target of pages) {
       await page.goto(`${origin}/dashboard${target ? `/${target}` : ''}`);
       await page.waitForLoadState('networkidle');
-      await page.locator('main').waitFor();
+      await page.locator('main').waitFor().catch(error => {
+        throw new Error(`Could not load ${target || 'dashboard'} (${page.url()}): ${error.message}`);
+      });
       if (responsiveAudit) {
         for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 844 });

@@ -41,6 +41,13 @@ export function plannerHabitHistoryLink(record?: string, date?: string) {
   };
 }
 
+export function plannerConversionHistoryLink(source?: string, page?: number) {
+  return {
+    pathname: plannerPaths.today,
+    search: new URLSearchParams({ view: 'conversions', ...(source ? { source } : {}), ...(page && page > 1 ? { page: String(page) } : {}) }).toString(),
+  };
+}
+
 export function isPlannerCalendarDate(date: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '1900-01-01' && date <= '9998-12-31' && isValid(parseISO(date));
 }

@@ -61,9 +61,18 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
 
   await pg.query(`
     CREATE TABLE users (id UUID PRIMARY KEY);
+    CREATE TABLE habits (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name varchar(255) NOT NULL, category varchar(50), identity_link text, frequency varchar(20), created_at timestamp DEFAULT now()
+    );
+    CREATE TABLE habit_logs (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), habit_id uuid NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+      completed_on date NOT NULL, created_at timestamp DEFAULT now(), UNIQUE (habit_id, completed_on)
+    );
     CREATE FUNCTION update_updated_at_column() RETURNS trigger LANGUAGE plpgsql
       AS $$ BEGIN NEW.updated_at = CURRENT_TIMESTAMP; RETURN NEW; END; $$;
   `);
+  await migrate('010_add_habit_status.sql');
   await migrate('015_add_financial_module.sql');
   await migrate('017_add_investments_networth.sql');
   await migrate('018_add_financial_enhancements.sql');
@@ -71,6 +80,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('070_add_planner_tasks.sql');
   await migrate('075_add_planner_todos.sql');
   await migrate('082_add_recurring_planner_tasks.sql');
+  await migrate('076_add_habit_schedule.sql');
+  await migrate('083_archive_converted_planner_activities.sql');
   await migrate('078_add_core_identity_records.sql');
   await migrate('024_add_immigration_module.sql');
   await migrate('032_add_financial_accounts.sql');
@@ -327,6 +338,84 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(await events('2028-05-31'), []);
     assert.equal((await events(third))[0].repeat_ended, true);
     assert.equal((await events(third))[0].title, futureEdit.title);
+  });
+  await t.test('Planner conversion archives the original atomically and only suggests same-account duplicates', async () => {
+    const planner = '/planner-tasks';
+    const activities = '/planner-activities';
+    const name = 'Tax review';
+    const day = '2027-01-03';
+    const habits = '/habits';
+    const calendar = `${planner}/calendar?from=${day}&to=${day}`;
+    const { rows: [legacy, routine, partial] } = await pg.query(`INSERT INTO habits (user_id, name, category, frequency, recurring, scheduled_on)
+      VALUES ($1, $2, 'Personal', 'daily', false, $3), ($1, 'Recurring routine', null, 'daily', true, null),
+        ($1, 'Partial check-in', null, 'daily', false, $3) RETURNING id`,
+    [user, 'Tax   review', day]);
+    const firstCheckIn = await call(`${habits}/${legacy.id}/logs`, 'POST', { completed_on: day });
+    assert.equal(firstCheckIn.status, 201);
+    const { id: checkIn } = await firstCheckIn.json();
+    const habitPath = `${activities}/conversion/habit/${legacy.id}`;
+    assert.equal((await call(habitPath, 'GET', null, other)).status, 404);
+    assert.equal((await call(`${activities}/conversion/habit/${routine.id}`)).status, 404);
+    const preview = await (await call(habitPath)).json();
+    assert.equal(preview.day, day);
+    assert.deepEqual(preview.logs, [{ day, status: 'completed' }]);
+    const data = { title: name, revision: preview.revision };
+    assert.equal((await call(habitPath, 'POST', data, other)).status, 409);
+    assert.equal((await call(`${habits}/${legacy.id}/logs`, 'POST', { completed_on: day, status: 'partial' })).status, 201);
+    assert.equal((await call(habitPath, 'POST', data)).status, 409, 'A stale preview cannot convert changed check-ins');
+    assert.equal((await call(`${habits}/${legacy.id}/logs`, 'POST', { completed_on: day })).status, 201);
+    data.revision = (await (await call(habitPath)).json()).revision;
+    const attempts = await Promise.all([call(habitPath, 'POST', data), call(habitPath, 'POST', data)]);
+    assert.deepEqual(attempts.map(response => response.status).sort(), [201, 409]);
+    const { id } = await attempts.find(response => response.status === 201).json();
+    const dated = await (await call(calendar)).json();
+    const task = dated.find(row => row.id === id);
+    assert.equal(task.due_on, day);
+    assert.ok(task.completed_at);
+    assert.ok(!(await (await call(habits)).json()).some(row => row.id === legacy.id));
+    assert.equal((await call(`${habits}/${legacy.id}/logs`, 'POST', { completed_on: day })).status, 404);
+    assert.equal((await call(`${habits}/${legacy.id}/logs/${checkIn}`, 'DELETE')).status, 404);
+    assert.equal((await call(`${habits}/${legacy.id}`, 'DELETE')).status, 404);
+    const habitArchive = `${activities}/conversions?source=${legacy.id}`;
+    const { rows: [originalHabit] } = await (await call(habitArchive)).json();
+    assert.equal(originalHabit.destination, id);
+    assert.deepEqual(originalHabit.logs, [{ day, status: 'completed' }]);
+    assert.deepEqual((await (await call(habitArchive, 'GET', null, other)).json()).rows, []);
+
+    const partialPath = `${activities}/conversion/habit/${partial.id}`;
+    const partialLog = await call(`${habits}/${partial.id}/logs`, 'POST', { completed_on: day, status: 'partial' });
+    assert.equal(partialLog.status, 201);
+    const partialPreview = await (await call(partialPath)).json();
+    const partialConversion = await call(partialPath, 'POST', { title: 'Finish the check-in', revision: partialPreview.revision });
+    assert.equal(partialConversion.status, 201);
+    const { id: partialTask } = await partialConversion.json();
+    assert.equal((await (await call(calendar)).json()).find(row => row.id === partialTask).completed_at, null);
+
+    const taskPath = `${activities}/conversion/task/${id}`;
+    const taskPreview = await (await call(taskPath)).json();
+    const taskData = { title: 'Tax review', revision: taskPreview.revision, start: '2027-02-01', frequency: 'weekly' };
+    assert.equal((await call(taskPath, 'POST', { ...taskData, start: '2027-02-30' })).status, 400);
+    const converted = await call(taskPath, 'POST', taskData);
+    assert.equal(converted.status, 201);
+    const { id: habitId } = await converted.json();
+    const newHabit = await (await call(`${habits}/${habitId}`)).json();
+    assert.deepEqual([newHabit.frequency, newHabit.scheduled_on, newHabit.logs], ['weekly', '2027-02-01', []]);
+    assert.ok(!(await (await call(calendar)).json()).some(row => row.id === id));
+    assert.equal((await call(`${planner}/${id}/completion`, 'PATCH', { completed: false })).status, 404);
+    assert.equal((await call(`${planner}/${id}`, 'DELETE')).status, 404);
+    const { rows: [originalTask] } = await (await call(`${activities}/conversions?source=${id}`)).json();
+    assert.equal(originalTask.completed_at, task.completed_at);
+    assert.equal(originalTask.day, day);
+    assert.equal(originalTask.destination, habitId);
+    assert.equal((await (await call(habitArchive)).json()).rows[0].destination_archived, true);
+
+    await call(planner, 'POST', { title: name, notes: '', date: day, period: 'todo' });
+    await call(planner, 'POST', { title: name, notes: '', date: day, period: 'todo' }, other);
+    const query = `${activities}/matches?title=${encodeURIComponent('  TAX   review  ')}`;
+    const matches = await (await call(query)).json();
+    assert.deepEqual(new Set(matches.map(row => row.kind)), new Set(['task', 'habit']));
+    assert.equal(matches.length, 2, 'Archived, unrelated, and peer records do not become matches');
+    assert.deepEqual((await (await call(`${query}&exclude=${habitId}`)).json()).map(row => row.kind), ['task']);
   });
   await pg.query(`INSERT INTO applications (user_id, company, role, application_date) VALUES
     ($1, 'Outside range', 'Tester', '2027-01-01'), ($1, 'Last day', 'Tester', '2026-12-31'),

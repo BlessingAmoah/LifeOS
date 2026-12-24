@@ -48,7 +48,7 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
         {PREDEFINED_HABITS.map(habit => <option key={habit} value={habit}>{habit}</option>)}
       </select>
       <input type="text" aria-label="Habit name" placeholder="Or type custom habit name"
-        required {...register('name', { required: true })} />
+        required maxLength={255} {...register('name', { required: true, maxLength: 255 })} />
     </div>
     {existing && <label className="habit-repeat-toggle"><input type="checkbox" {...register('recurring')} /> Recurring</label>}
     {recurring && <div className="form-group">

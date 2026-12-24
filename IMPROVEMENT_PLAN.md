@@ -119,7 +119,7 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   without deleting completed occurrences. Tasks shows recent missed
   occurrences and the next open occurrence; Calendar shows the full
   schedule by date.
-- [ ] **Conversion and duplicates:** Keep existing one-time habits and logs
+- [x] **Conversion and duplicates:** Keep existing one-time habits and logs
   readable. Preview conversion in either direction and require confirmation.
   Offer conversion from the record's `⋯` actions where applicable.
   Preserve history and dates; don't invent streaks from task completions.

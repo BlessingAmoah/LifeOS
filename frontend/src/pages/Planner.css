@@ -36,6 +36,13 @@
 .planner-add-fields { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
 .planner-add-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .planner-add-actions button, .planner-add-dialog .detail-panel-heading button { min-height: 44px; }
+.planner-match-review { margin-block: .5rem; overflow-wrap: anywhere; }
+.planner-match-review a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.planner-conversion { overflow-wrap: anywhere; }
+.planner-conversion .detail-panel-heading h2 { margin: 0; }
+.planner-conversion-history > li { display: block; min-width: 0; overflow-wrap: anywhere; padding: .5rem; }
+.planner-conversion-history small { display: block; }
+.planner-conversion-history ul { padding-inline-start: 1.2rem; }
 .planner-today { display: grid; gap: .75rem; }
 .planner-today h3, .planner-progress :is(h2, p) { margin: 0; }
 .planner-progress h2 {

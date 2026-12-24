@@ -30,7 +30,7 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
   const { period, date } = req.query as { period: string; date: string };
   try {
     const regular = pool.query(`SELECT id, title, notes, completed_at${period === 'todo' ? ', due_on::text' : ''} FROM planner_tasks
-      WHERE user_id = $1 AND period = $2 AND starts_on IS NOT DISTINCT FROM $3::date
+      WHERE user_id = $1 AND converted_at IS NULL AND period = $2 AND starts_on IS NOT DISTINCT FROM $3::date
       ORDER BY created_at, id`, [req.userId, period, periodStart(period, date)]);
     const [{ rows }, repeating] = await Promise.all([regular, period === 'todo'
       ? listRecurringTasks(req.userId, { today: date, selected: req.query.occurrence as string | undefined }) : []]);
@@ -44,11 +44,11 @@ router.get('/overview', query('date').optional().custom(isCalendarDate), async (
   try {
     const regular = pool.query(`WITH recent AS (
       SELECT id FROM planner_tasks
-      WHERE user_id = $1 AND completed_at IS NOT NULL
+      WHERE user_id = $1 AND converted_at IS NULL AND completed_at IS NOT NULL
       ORDER BY completed_at DESC, id LIMIT 25
     )
     SELECT id, title, notes, period, starts_on::text, due_on::text, completed_at FROM planner_tasks
-    WHERE user_id = $1 AND (completed_at IS NULL OR id IN (SELECT id FROM recent))
+    WHERE user_id = $1 AND converted_at IS NULL AND (completed_at IS NULL OR id IN (SELECT id FROM recent))
     ORDER BY completed_at DESC NULLS FIRST, COALESCE(due_on, starts_on), created_at, id`, [req.userId]);
     const [{ rows }, repeating] = await Promise.all([regular, listRecurringTasks(req.userId, { today })]);
     const tasks = [...rows, ...repeating];
@@ -68,7 +68,7 @@ router.get('/calendar', [query('from').custom(isCalendarDate), query('to').custo
   try {
     const regular = pool.query(`
       SELECT id, title, notes, period, starts_on::text, due_on::text, completed_at FROM planner_tasks
-      WHERE user_id = $1 AND (starts_on BETWEEN $2::date AND $3::date OR due_on BETWEEN $2::date AND $3::date)
+      WHERE user_id = $1 AND converted_at IS NULL AND (starts_on BETWEEN $2::date AND $3::date OR due_on BETWEEN $2::date AND $3::date)
       ORDER BY COALESCE(due_on, starts_on), created_at, id`, [req.userId, from, to]);
     const [{ rows }, repeating] = await Promise.all([regular, listRecurringTasks(req.userId, { from, to })]);
     res.json([...rows, ...repeating].sort((a, b) =>
@@ -133,7 +133,7 @@ router.put('/:id', [validId(), ...taskFields, editScope], async (req: AuthReques
     if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
       { kind: 'edit', scope, title, notes, dueOn: due_on }));
     const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6, due_on = $7
-      WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id, period, periodStart(period, date), title, notes, due_on ?? null]);
+      WHERE user_id = $1 AND id = $2 AND converted_at IS NULL`, [req.userId, req.params.id, period, periodStart(period, date), title, notes, due_on ?? null]);
     if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }
@@ -146,7 +146,7 @@ router.delete('/:id', [validId(), query('scope').optional().isIn(['future'])], a
     if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
       { kind: 'delete', future: req.query.scope === 'future' }));
     if (req.query.scope) return res.status(400).json({ error: 'Only a recurring task has a repeat schedule.' });
-    const { rowCount } = await pool.query('DELETE FROM planner_tasks WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
+    const { rowCount } = await pool.query('DELETE FROM planner_tasks WHERE user_id = $1 AND id = $2 AND converted_at IS NULL', [req.userId, req.params.id]);
     if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }
@@ -162,7 +162,7 @@ router.patch('/:id/completion', [
       { kind: 'completion', completed: req.body.completed }));
     const { rowCount } = await pool.query(`UPDATE planner_tasks
       SET completed_at = CASE WHEN $3::boolean THEN COALESCE(completed_at, CURRENT_TIMESTAMP) END
-      WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id, req.body.completed]);
+      WHERE user_id = $1 AND id = $2 AND converted_at IS NULL`, [req.userId, req.params.id, req.body.completed]);
     if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }

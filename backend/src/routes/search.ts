@@ -60,7 +60,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
       const tasksResult = await pool.query(
         `SELECT id, title, notes AS description, period, starts_on::text AS starts_on, created_at, 'task' as type
          FROM planner_tasks
-         WHERE user_id = $1 AND (title ILIKE $2 OR notes ILIKE $2)
+         WHERE user_id = $1 AND converted_at IS NULL AND (title ILIKE $2 OR notes ILIKE $2)
          ORDER BY created_at DESC LIMIT 10`,
         [userId, searchTerm]
       );
@@ -72,7 +72,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
       const habitsResult = await pool.query(
         `SELECT id, name, category, created_at, 'habit' as type 
          FROM habits 
-         WHERE user_id = $1 AND (name ILIKE $2 OR category ILIKE $2)
+         WHERE user_id = $1 AND converted_at IS NULL AND (name ILIKE $2 OR category ILIKE $2)
          ORDER BY created_at DESC LIMIT 10`,
         [userId, searchTerm]
       );

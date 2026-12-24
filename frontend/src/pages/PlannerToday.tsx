@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import CardActions from '../components/CardActions';
+import PlannerConversionButton from '../components/PlannerConversionButton';
 import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { useHabits } from '../hooks/useHabits';
@@ -94,6 +95,9 @@ export default function PlannerToday() {
                 {task.repeat_rule && ` · ${task.repeat_ended ? 'Repeat ended' : `Repeats ${taskRepeatRules[task.repeat_rule].toLowerCase()}`}`}
                 {done ? ' · Done' : ''}</small>
             </div>
+            {!task.repeat_rule && <CardActions name={task.title}>
+              {close => <PlannerConversionButton kind="task" id={task.id} closeActions={close} />}
+            </CardActions>}
           </li>;
         })}
       </ul>}
@@ -128,6 +132,7 @@ export default function PlannerToday() {
               <small>{status || (dueOn < today ? `Due ${format(parseISO(dueOn), 'MMM d')}` : 'Due today')}</small>
             </div>
             <CardActions name={habit.name}>{close => <>
+              {habit.recurring === false && <PlannerConversionButton kind="habit" id={habit.id} closeActions={close} />}
               {!done && <button type="button" className="btn-secondary" disabled={updateHabit.isPending} onClick={() => {
                 close();
                 updateHabit.mutate({ id: habit.id, status: skipped ? 'not_completed' : 'not_today', date: skipped ? log?.date ?? today : today });

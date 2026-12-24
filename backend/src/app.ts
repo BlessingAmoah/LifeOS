@@ -12,6 +12,7 @@ import usersRoutes from './modules/users/users.routes';
 // TODO: Migrate these to modules structure
 import habitRoutes from './routes/habits';
 import plannerTaskRoutes from './routes/planner-tasks';
+import plannerActivityRoutes from './routes/planner-activities';
 import healthRoutes from './routes/health';
 import documentRoutes from './routes/documents';
 import journalRoutes from './routes/journal';
@@ -167,6 +168,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/profiles', usersRoutes);
 app.use('/api/habits', habitRoutes);
 app.use('/api/planner-tasks', plannerTaskRoutes);
+app.use('/api/planner-activities', plannerActivityRoutes);
 app.use('/api/journal', journalRoutes);
 app.use('/api/health', healthRoutes);
     app.use('/api/health-goals', healthGoalsRoutes);

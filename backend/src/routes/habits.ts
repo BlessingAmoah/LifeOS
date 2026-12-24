@@ -17,7 +17,7 @@ const missingScheduleDate = 'Choose a date for a one-time habit.';
 router.get('/', authenticate, async (req: AuthRequest, res) => {
   try {
     const { identity_link } = req.query;
-    let query = 'SELECT *, scheduled_on::text AS scheduled_on FROM habits WHERE user_id = $1';
+    let query = 'SELECT *, scheduled_on::text AS scheduled_on FROM habits WHERE user_id = $1 AND converted_at IS NULL';
     const params: any[] = [req.userId];
     
     if (identity_link) {
@@ -149,7 +149,7 @@ router.put(
              identity_link = COALESCE($4, identity_link),
              recurring = COALESCE($5, recurring),
              scheduled_on = CASE WHEN $6 THEN $7::date ELSE scheduled_on END
-         WHERE id = $8 AND user_id = $9
+         WHERE id = $8 AND user_id = $9 AND converted_at IS NULL
          RETURNING *, scheduled_on::text AS scheduled_on`,
         [name, category, frequency, identity_link, recurring, scheduled_on !== undefined, scheduled_on, req.params.id, req.userId]
       );
@@ -173,7 +173,7 @@ router.put(
 router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const result = await pool.query(
-      'DELETE FROM habits WHERE id = $1 AND user_id = $2 RETURNING id',
+      'DELETE FROM habits WHERE id = $1 AND user_id = $2 AND converted_at IS NULL RETURNING id',
       [req.params.id, req.userId]
     );
 
@@ -205,7 +205,7 @@ router.post(
 
       // Verify habit belongs to user
       const habitCheck = await pool.query(
-        'SELECT recurring, frequency, scheduled_on::text AS scheduled_on FROM habits WHERE id = $1 AND user_id = $2',
+        'SELECT recurring, frequency, scheduled_on::text AS scheduled_on FROM habits WHERE id = $1 AND user_id = $2 AND converted_at IS NULL',
         [req.params.id, req.userId]
       );
 
@@ -236,13 +236,14 @@ router.post(
 
       const result = await pool.query(
         `INSERT INTO habit_logs (habit_id, completed_on, status)
-         VALUES ($1, $2, $3)
+         SELECT id, $2, $3 FROM habits WHERE id = $1 AND user_id = $4 AND converted_at IS NULL FOR SHARE
          ON CONFLICT (habit_id, completed_on) 
          DO UPDATE SET status = $3
          RETURNING *`,
-        [req.params.id, completedOn, status]
+        [req.params.id, completedOn, status, req.userId]
       );
 
+      if (!result.rows.length) return res.status(404).json({ error: 'Habit not found' });
       res.status(201).json(result.rows[0]);
     } catch (error: any) {
       console.error('Log habit error:', error);
@@ -254,19 +255,10 @@ router.post(
 // Delete habit log
 router.delete('/:id/logs/:logId', authenticate, async (req: AuthRequest, res) => {
   try {
-    // Verify habit belongs to user
-    const habitCheck = await pool.query(
-      'SELECT id FROM habits WHERE id = $1 AND user_id = $2',
-      [req.params.id, req.userId]
-    );
-
-    if (habitCheck.rows.length === 0) {
-      return res.status(404).json({ error: 'Habit not found' });
-    }
-
     const result = await pool.query(
-      'DELETE FROM habit_logs WHERE id = $1 AND habit_id = $2 RETURNING id',
-      [req.params.logId, req.params.id]
+      `WITH active AS (SELECT id FROM habits WHERE id = $2 AND user_id = $3 AND converted_at IS NULL FOR SHARE)
+       DELETE FROM habit_logs l USING active WHERE l.id = $1 AND l.habit_id = active.id RETURNING l.id`,
+      [req.params.logId, req.params.id, req.userId]
     );
 
     if (result.rows.length === 0) {

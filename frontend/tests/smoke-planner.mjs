@@ -59,9 +59,13 @@ try {
     let paymentsAvailable = true;
     let taskCreationAvailable = true;
     const created = [];
-    await page.route('**/api/**', async route => {
+    await page.context().route('**/api/**', async route => {
       const request = route.request();
       const { pathname, searchParams } = new URL(request.url());
+      if (pathname.endsWith('/planner-activities/matches')) return route.fulfill({ json:
+        searchParams.get('title') === 'Renew membership' ? [
+          { id: 'renew', kind: 'task', title: 'Renew membership', day: today, period: 'todo', frequency: null, done: false },
+        ] : [] });
       if (request.method() === 'POST' && (pathname.endsWith('/planner-tasks') || pathname.endsWith('/habits'))) {
         const body = request.postDataJSON();
         if (pathname.endsWith('/planner-tasks') && !taskCreationAvailable) {
@@ -601,6 +605,26 @@ try {
     assert.equal(created[3].frequency, 'monthly');
     assert.equal(created[3].scheduled_on, null);
     assert.equal(created.length, 4);
+
+    await page.goto(`${origin}/dashboard/planner/tasks`);
+    await addButton.click();
+    await newTaskName.fill('Renew membership');
+    await add.getByRole('button', { name: 'Add task', exact: true }).click();
+    const potentialMatch = add.getByRole('region', { name: 'Possible matches' });
+    await potentialMatch.and(page.locator(':focus')).waitFor();
+    const [existing] = await Promise.all([page.waitForEvent('popup'),
+      potentialMatch.getByRole('link', { name: 'Renew membership' }).click()]);
+    await existing.waitForURL(url => url.searchParams.get('task') === 'renew');
+    await existing.getByText('Selected task', { exact: true }).waitFor();
+    await existing.close();
+    await page.bringToFront();
+    assert.equal(created.length, 4, 'Showing a possible duplicate never writes');
+    await potentialMatch.getByRole('button', { name: 'Back to editing' }).click();
+    assert.equal(await newTaskName.inputValue(), 'Renew membership');
+    await add.getByRole('button', { name: 'Add task', exact: true }).click();
+    await potentialMatch.getByRole('button', { name: 'Save separately' }).click();
+    await page.getByText('Task added.', { exact: true }).waitFor();
+    assert.equal(created.length, 5);
 
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);

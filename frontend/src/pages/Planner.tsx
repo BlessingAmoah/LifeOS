@@ -1,9 +1,10 @@
 import { useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
+import { plannerConversionHistoryLink, plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
 import Habits from './Habits';
 import PlannerAdd from './PlannerAdd';
 import PlannerCalendar, { LegacyPlannerHabitHistory } from './PlannerCalendar';
+import PlannerConversions from './PlannerConversions';
 import PlannerTaskOverview, { isTaskOverview } from './PlannerTaskOverview';
 import PlannerToday from './PlannerToday';
 import Tasks from './Tasks';
@@ -28,6 +29,7 @@ export default function Planner() {
   const path = pathname.replace(/\/$/, '');
   const params = new URLSearchParams(search);
   const currentView = params.get('view');
+  const conversions = path === plannerPaths.today && currentView === 'conversions';
   const legacyDate = currentView === null && (params.has('date') || params.has('year'));
   const secondary = more.find(item => item.path === path && item.view === currentView);
   const disclosure = useRef<HTMLDetailsElement>(null);
@@ -42,7 +44,7 @@ export default function Planner() {
       <PlannerAdd />
     </header>
     <nav className="planner-tabs" aria-label="Planner views">
-      {tabs.map(tab => <Link key={tab.path} to={tab.path} aria-current={path === tab.path && !secondary ? 'page' : undefined}>
+      {tabs.map(tab => <Link key={tab.path} to={tab.path} aria-current={path === tab.path && !secondary && !conversions ? 'page' : undefined}>
         {tab.label}
       </Link>)}
       <details ref={disclosure} onKeyDown={event => {
@@ -53,8 +55,8 @@ export default function Planner() {
       }} onBlur={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}>
-        <summary ref={summary} data-current={secondary ? '' : undefined}>
-          More{secondary ? `: ${secondary.label}` : ''} <span aria-hidden="true">▾</span>
+        <summary ref={summary} data-current={secondary || conversions ? '' : undefined}>
+          More{secondary ? `: ${secondary.label}` : conversions ? ': Conversion history' : ''} <span aria-hidden="true">▾</span>
         </summary>
         <div className="planner-more">
           <div className="planner-more-plans" role="group" aria-label="Plans">
@@ -64,11 +66,12 @@ export default function Planner() {
                 to={{ pathname: item.path, search: new URLSearchParams({ view: item.view }).toString() }} onClick={dismiss}>{item.label}</Link>)}
           </div>
           <Link to={plannerHabitHistoryLink()} onClick={dismiss}>Habit history</Link>
+          <Link to={plannerConversionHistoryLink()} aria-current={conversions ? 'page' : undefined} onClick={dismiss}>Conversion history</Link>
         </div>
       </details>
     </nav>
     {path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks inPlanner />)
       : path === plannerPaths.habits ? (currentView === 'calendar' ? <LegacyPlannerHabitHistory /> : <Habits inPlanner />)
-      : path === plannerPaths.calendar ? <PlannerCalendar /> : <PlannerToday />}
+      : path === plannerPaths.calendar ? <PlannerCalendar /> : conversions ? <PlannerConversions /> : <PlannerToday />}
   </div>;
 }
