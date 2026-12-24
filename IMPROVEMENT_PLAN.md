@@ -76,11 +76,13 @@ module and a bottom bar for frequent destinations on phones.
   names and let touch users expand the labels. Mark the current destination
   with `aria-current="page"` and a visible indicator that doesn't rely on
   color alone. Keep the parent module highlighted on nested views.
-- [ ] **Favorites and shortcuts:** Let users pin and reorder favorite links
-  near the top without removing destinations from their groups. Remember
-  favorites and sidebar state per user on this browser. Keep dashboard
-  card visibility independent. Put Tasks, Habits, Log expense and New
-  journal entry together in Today, respecting existing module preferences.
+- [x] **Favorites and shortcuts:** Pin, reorder and unpin favorite links
+  under Dashboard without removing destinations from their groups. Favorites
+  and sidebar state are saved per user on this browser, independently of
+  dashboard card visibility. Today groups tasks, habit check-ins, Log an
+  expense and New journal entry; hiding the Finance card still hides Log an
+  expense. Verified keyboard controls, reloads, account switching and direct
+  entry to a blank Journal editor.
 - [ ] **Module tabs:** Show frequent views first and group secondary views
   under More. Keep the selected view's name visible when it is in More.
   Preserve deep links, Back/Forward navigation and unsaved-change prompts.

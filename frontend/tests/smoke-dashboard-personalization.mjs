@@ -141,6 +141,7 @@ try {
 
     const layout = await setup('America/Los_Angeles', '2027-01-03T01:00:00Z', null,
       'Make room for steady progress, meaningful work, and time for the people who need me.', {
+        '/journal/entries/search': { json: { entries: [], hasMore: false } },
         '/habits': { json: [
           { id: 'walk', name: 'Walk', frequency: 'weekly', calendarDataWithStatus: [] },
           { id: 'read', name: 'Read', frequency: 'daily', calendarDataWithStatus: [{ date: '2027-01-02', status: 'partial' }] },
@@ -158,6 +159,7 @@ try {
     const task = todayActions.getByRole('link', { name: 'Next task Task for 2027-01-02' });
     const checkIn = todayActions.getByRole('link', { name: 'Check in 2 check-ins left' });
     const expense = todayActions.getByRole('link', { name: 'Log an expense' });
+    const journal = todayActions.getByRole('link', { name: 'New journal entry' });
     await task.waitFor();
     await checkIn.waitFor();
     await attention.getByRole('link', { name: 'Deadline 2026-12-31' }).waitFor();
@@ -181,7 +183,7 @@ try {
         assert.ok(bounds.every(card => card.x >= 0 && card.right <= width));
         assert.ok(await home.evaluate(element => element.scrollWidth <= element.clientWidth));
         const customize = await grid.getByText('Customize modules', { exact: true }).boundingBox();
-        for (const link of [task, checkIn, expense]) {
+        for (const link of [task, checkIn, expense, journal]) {
           const box = await link.boundingBox();
           assert.ok(box.width >= 44 && box.height >= 44 && box.y >= 0 && box.y + box.height <= Math.min(844, customize.y),
             `Daily shortcut not on first screen at ${width}px: ${JSON.stringify(box)}`);
@@ -209,6 +211,19 @@ try {
     assert.equal(await expenseForm.locator('[name=transaction_date]').inputValue(), '2027-01-02');
     await expenseForm.getByRole('button', { name: 'Cancel' }).click();
     await expenseHeading.waitFor({ state: 'hidden' });
+    await layout.page.goBack();
+    await journal.click();
+    const editor = layout.page.getByRole('region', { name: 'Entry editor' });
+    await editor.and(layout.page.locator(':focus')).waitFor();
+    assert.equal(await editor.getByRole('combobox', { name: 'Entry type' }).inputValue(), 'note');
+    assert.equal(await editor.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), '');
+    await editor.getByRole('button', { name: 'Back to folders' }).click();
+    await layout.page.getByRole('heading', { name: 'Journal', exact: true }).and(layout.page.locator(':focus')).waitFor();
+    await layout.page.goBack();
+    await journal.waitFor();
+    await layout.page.goForward();
+    await layout.page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
+    assert.equal(await editor.count(), 0, 'Returning to Journal should not replay the shortcut');
     await layout.page.close();
 
     const tile = (page, name) => page.locator('.pillar-tile').filter({
@@ -382,6 +397,16 @@ try {
     await modules.getByRole('button', { name: 'Hide Finance', exact: true }).click();
     const expenseAction = page.getByRole('region', { name: 'Today' }).getByRole('link', { name: 'Log an expense' });
     await expenseAction.waitFor({ state: 'hidden' });
+    await page.getByRole('region', { name: 'Today' }).getByRole('link', { name: 'New journal entry' }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 844 });
+    const sidebarFavorites = page.getByRole('navigation', { name: 'Dashboard sections' })
+      .getByRole('group', { name: 'Favorites', exact: true });
+    const financeFavorite = sidebarFavorites.getByRole('link', { name: 'Finance', exact: true });
+    await sidebarFavorites.getByText('Manage favorites', { exact: true }).click();
+    await sidebarFavorites.getByRole('combobox', { name: 'Section to pin' }).selectOption('finance');
+    await sidebarFavorites.getByRole('button', { name: 'Pin favorite' }).click();
+    await financeFavorite.waitFor();
+    assert.equal(await tiles.getByText('Finance').count(), 0, 'A sidebar favorite must not unhide a dashboard card');
     await modules.getByRole('button', { name: 'Move Employment down', exact: true }).click();
     await page.reload();
     await tiles.first().waitFor();
@@ -403,6 +428,7 @@ try {
     assert.equal(await tiles.first().textContent(), 'Identity');
     assert.ok((await tiles.allTextContents()).includes('Finance'));
     await expenseAction.waitFor();
+    assert.equal(await financeFavorite.count(), 0, 'The second account can show Finance without pinning it');
     console.log('Dashboard verified: local midnight, UTC month, week and quarter rollover, year-filtered Grace Log, identity editing, per-user module settings and live module summaries.');
   } finally {
     await browser.close();

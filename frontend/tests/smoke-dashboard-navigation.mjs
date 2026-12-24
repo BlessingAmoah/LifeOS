@@ -24,8 +24,9 @@ try {
         }
       });
       await page.addInitScript(email => {
+        const id = localStorage.getItem('fixture-user') ?? 'fixture';
         localStorage.setItem('lifeos-auth', JSON.stringify({
-          state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', email, is_verified: true },
+          state: { isAuthenticated: true, token: 'fixture', user: { id, email, is_verified: true },
             lastActivityAt: Date.now() },
           version: 0,
         }));
@@ -89,6 +90,49 @@ try {
         await page.setViewportSize({ width, height: 844 });
         await expand.press('Enter');
         assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+        const favorites = sections.getByRole('group', { name: 'Favorites', exact: true });
+        const manage = favorites.getByText('Manage favorites', { exact: true });
+        await manage.press('Enter');
+        const choice = favorites.getByRole('combobox', { name: 'Section to pin' });
+        const pin = favorites.getByRole('button', { name: 'Pin favorite', exact: true });
+        for (const path of ['finance', 'tasks']) {
+          await choice.selectOption(path);
+          await pin.press('Enter');
+          await manage.and(page.locator(':focus')).waitFor();
+        }
+        const moveTasks = favorites.getByRole('button', { name: 'Move Tasks up' });
+        await moveTasks.press('Enter');
+        await moveTasks.and(page.locator(':focus')).waitFor();
+        assert.equal(await moveTasks.getAttribute('aria-disabled'), 'true');
+        const moveTasksDown = favorites.getByRole('button', { name: 'Move Tasks down' });
+        await moveTasksDown.press('Enter');
+        await moveTasksDown.and(page.locator(':focus')).waitFor();
+        await moveTasks.press('Enter');
+        assert.deepEqual(await favorites.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))),
+          ['/dashboard/tasks', '/dashboard/finance']);
+        assert.equal(await sections.getByRole('group', { name: 'Management' }).getByRole('link', { name: 'Finance' }).count(), 1);
+        assert.equal(await sections.locator('[aria-current="page"]').count(), 1);
+        await collapse.press('Enter');
+        await page.reload();
+        await expand.waitFor();
+        await favorites.getByRole('link', { name: 'Tasks', exact: true }).waitFor();
+        await favorites.getByRole('link', { name: 'Finance', exact: true }).click();
+        await page.waitForURL('**/dashboard/finance');
+        await page.evaluate(() => localStorage.setItem('fixture-user', 'another-account'));
+        await page.goto(`${origin}/dashboard/tasks`);
+        await collapse.waitFor();
+        assert.equal(await favorites.getByRole('link').count(), 0);
+        await page.evaluate(() => localStorage.removeItem('fixture-user'));
+        await page.reload();
+        await expand.waitFor();
+        assert.deepEqual(await favorites.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('aria-label'))),
+          ['Tasks', 'Finance']);
+        await expand.press('Enter');
+        await manage.press('Enter');
+        await favorites.getByRole('button', { name: 'Unpin Tasks' }).press('Enter');
+        await manage.and(page.locator(':focus')).waitFor();
+        assert.equal(await favorites.getByRole('link', { name: 'Tasks' }).count(), 0);
+        assert.equal(await sections.getByRole('group', { name: 'Daily' }).getByRole('link', { name: 'Tasks' }).count(), 1);
       }
       profileReady();
       if (mobile) await account.click();
@@ -107,7 +151,7 @@ try {
       await page.waitForURL(url => url.pathname === '/login');
       await page.close();
     }
-    console.log('Dashboard navigation verified at 320, 390, 768 and 1280 CSS px, plus half-width reflow at DPR 2.');
+    console.log('Dashboard navigation verified at 320, 390, 768 and 1280 CSS px, with keyboard favorites and per-user sidebar preferences.');
   } finally {
     await browser.close();
   }

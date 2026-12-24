@@ -1,6 +1,7 @@
 import { Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { HistoryYearContext } from '../hooks/useHistoryYear';
+import { useAuthStore } from '../context/AuthContext';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import './Layout.css';
@@ -26,9 +27,29 @@ const sectionGroups = [
     { path: 'personal', label: 'Personal Growth', icon: '🤝' },
   ] },
 ];
-const navItems = [dashboard, ...sectionGroups.flatMap(group => group.items)];
+const destinations = sectionGroups.flatMap(group => group.items);
+const navItems = [dashboard, ...destinations];
+const destinationByPath = new Map(destinations.map(item => [item.path, item]));
+type SidebarPreferences = { collapsed: boolean; favorites: string[] };
 
-const Layout = () => {
+function loadSidebarPreferences(key: string | null): SidebarPreferences {
+  try {
+    const saved: unknown = key ? JSON.parse(localStorage.getItem(key) ?? 'null') : null;
+    if (typeof saved === 'object' && saved !== null) {
+      return {
+        collapsed: 'collapsed' in saved && saved.collapsed === true,
+        favorites: 'favorites' in saved && Array.isArray(saved.favorites)
+          ? [...new Set(saved.favorites.filter((path): path is string => typeof path === 'string' && destinationByPath.has(path)))]
+          : [],
+      };
+    }
+  } catch (error) {
+    if (!(error instanceof DOMException || error instanceof SyntaxError)) throw error;
+  }
+  return { collapsed: false, favorites: [] };
+}
+
+const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const rawYear = params.get('year') ?? '';
@@ -43,7 +64,35 @@ const Layout = () => {
     setParams(updated);
   };
   const [openLocationKey, setOpenLocationKey] = useState<string | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const sidebarKey = userId ? `lifeos-sidebar:${userId}` : null;
+  const [{ collapsed: sidebarCollapsed, favorites }, setSidebarPreferences] = useState(() => loadSidebarPreferences(sidebarKey));
+  const [sidebarNotice, setSidebarNotice] = useState('');
+  const [favoriteChoice, setFavoriteChoice] = useState('');
+  const manageFavorites = useRef<HTMLElement>(null);
+  const movedFavoriteButton = useRef<HTMLButtonElement | null>(null);
+  const saveSidebar = (preferences: SidebarPreferences, message = '') => {
+    setSidebarPreferences(preferences);
+    try {
+      if (sidebarKey) localStorage.setItem(sidebarKey, JSON.stringify(preferences));
+      setSidebarNotice(message);
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      setSidebarNotice('Sidebar changes apply now but could not be saved on this browser.');
+    }
+  };
+  const moveFavorite = (index: number, offset: number, button: HTMLButtonElement) => {
+    const next = index + offset;
+    if (next < 0 || next >= favorites.length) return;
+    const reordered = [...favorites];
+    [reordered[index], reordered[next]] = [reordered[next], reordered[index]];
+    movedFavoriteButton.current = button;
+    saveSidebar({ collapsed: sidebarCollapsed, favorites: reordered },
+      `${destinationByPath.get(reordered[next])!.label} moved to position ${next + 1}.`);
+  };
+  useLayoutEffect(() => {
+    movedFavoriteButton.current?.focus();
+    movedFavoriteButton.current = null;
+  }, [favorites]);
   const [sectionLabel, setSectionLabel] = useState<{ label: string; top: number; left: number }>();
   const menuOpen = openLocationKey === location.key;
   const menuToggle = useRef<HTMLButtonElement>(null);
@@ -77,7 +126,8 @@ const Layout = () => {
     const { top, right, height } = element.getBoundingClientRect();
     setSectionLabel({ label, top: top + height / 2, left: right });
   };
-  const sectionLink = (item: typeof dashboard, mobile = false) => {
+  const sectionLink = (item: typeof dashboard, placement: 'desktop' | 'favorite' | 'mobile' = 'desktop') => {
+    const mobile = placement === 'mobile';
     const isActive = item.path === activePath;
     const showLabel = (element: HTMLAnchorElement) => {
       if (!mobile && sidebarCollapsed) showSectionLabel(element, item.label);
@@ -87,7 +137,7 @@ const Layout = () => {
         key={item.path || 'dashboard'}
         to={item.path}
         className={`nav-item ${isActive ? 'active' : ''}`}
-        aria-current={isActive ? 'page' : undefined}
+        aria-current={isActive && placement !== 'favorite' ? 'page' : undefined}
         aria-label={!mobile && sidebarCollapsed ? item.label : undefined}
         onFocus={event => showLabel(event.currentTarget)}
         onBlur={() => setSectionLabel(undefined)}
@@ -130,7 +180,7 @@ const Layout = () => {
               setOpenLocationKey(null);
             }
           }}>
-          {navItems.map(item => sectionLink(item, true))}
+          {navItems.map(item => sectionLink(item, 'mobile'))}
         </nav>
       </div>
       <div className="layout-body">
@@ -144,7 +194,7 @@ const Layout = () => {
           <button type="button" className="sidebar-toggle btn-secondary"
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-controls="desktop-dashboard-sections" aria-expanded={!sidebarCollapsed}
-            onClick={() => { setSectionLabel(undefined); setSidebarCollapsed(!sidebarCollapsed); }}>
+            onClick={() => { setSectionLabel(undefined); saveSidebar({ collapsed: !sidebarCollapsed, favorites }); }}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
@@ -152,6 +202,50 @@ const Layout = () => {
           </button>
           <nav id="desktop-dashboard-sections" className="sidebar-nav" aria-label="Dashboard sections">
             {sectionLink(dashboard)}
+            {(favorites.length > 0 || !sidebarCollapsed) && <div className="sidebar-group" role="group" aria-label="Favorites">
+              <p aria-hidden="true" className="sidebar-group-label">Favorites</p>
+              {favorites.map(path => sectionLink(destinationByPath.get(path)!, 'favorite'))}
+              {!sidebarCollapsed && <details className="sidebar-favorite-settings">
+                <summary ref={manageFavorites}>Manage favorites</summary>
+                <form onSubmit={event => {
+                  event.preventDefault();
+                  const item = destinationByPath.get(favoriteChoice);
+                  if (!item || favorites.includes(item.path)) return;
+                  saveSidebar({ collapsed: sidebarCollapsed, favorites: [...favorites, item.path] }, `${item.label} pinned.`);
+                  setFavoriteChoice('');
+                  manageFavorites.current?.focus();
+                }}>
+                  <label htmlFor="sidebar-favorite-choice">Section to pin</label>
+                  <select id="sidebar-favorite-choice" value={favoriteChoice} onChange={event => setFavoriteChoice(event.target.value)}
+                    disabled={favorites.length === destinations.length}>
+                    <option value="">{favorites.length === destinations.length ? 'All sections pinned' : 'Choose a section'}</option>
+                    {destinations.filter(item => !favorites.includes(item.path)).map(item =>
+                      <option key={item.path} value={item.path}>{item.label}</option>)}
+                  </select>
+                  <button type="submit" className="btn-secondary" disabled={!favoriteChoice}>Pin favorite</button>
+                </form>
+                {favorites.length > 0 && <ol aria-label="Favorite order">
+                  {favorites.map((path, index) => {
+                    const { label } = destinationByPath.get(path)!;
+                    return <li key={path}>
+                      {label}
+                      <div className="sidebar-favorite-buttons">
+                        <button type="button" className="btn-secondary" aria-label={`Move ${label} up`}
+                          aria-disabled={index === 0} onClick={event => moveFavorite(index, -1, event.currentTarget)}>&#8593;</button>
+                        <button type="button" className="btn-secondary" aria-label={`Move ${label} down`}
+                          aria-disabled={index === favorites.length - 1}
+                          onClick={event => moveFavorite(index, 1, event.currentTarget)}>&#8595;</button>
+                        <button type="button" className="btn-secondary" aria-label={`Unpin ${label}`} onClick={() => {
+                          saveSidebar({ collapsed: sidebarCollapsed, favorites: favorites.filter(item => item !== path) }, `${label} unpinned.`);
+                          manageFavorites.current?.focus();
+                        }}>&#215;</button>
+                      </div>
+                    </li>;
+                  })}
+                </ol>}
+              </details>}
+            </div>}
+            <p className="sidebar-notice" role="status">{sidebarNotice}</p>
             {sectionGroups.map(group => <div key={group.label} className="sidebar-group" role="group" aria-label={group.label}>
               <p aria-hidden="true" className="sidebar-group-label">{group.label}</p>
               {group.items.map(item => sectionLink(item))}
@@ -173,4 +267,7 @@ const Layout = () => {
   );
 };
 
-export default Layout;
+export default function Layout() {
+  const userId = useAuthStore(state => state.user?.id);
+  return <DashboardLayout key={userId} userId={userId} />;
+}

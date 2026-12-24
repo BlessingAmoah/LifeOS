@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { journalApi, journalError, journalKinds, journalTitle, type JournalEntry, type JournalFolder, type JournalKind, type JournalSummary } from '../api/journal';
 import { useAuthStore } from '../context/AuthContext';
 import ConfirmationDialog from '../components/ConfirmationDialog';
@@ -21,6 +21,7 @@ const emptyFilters = { kind: '' as JournalKind | '', search: '', query: '', page
 function JournalWorkspace({ userId }: { userId: string }) {
   const cache = useQueryClient();
   const navigate = useNavigate();
+  const { key: locationKey, state, search: locationSearch, hash } = useLocation();
   const [params] = useSearchParams();
   const view = params.get('view');
   const fileView = view ?? 'unfiled';
@@ -45,6 +46,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const folderFormTrigger = useRef<HTMLElement | null>(null);
   const previousView = useRef(view);
   const folderScroll = useRef(0);
+  const openedShortcut = useRef<string | null>(null);
 
   const folders = useQuery({
     queryKey: ['journal', userId, 'folders'], gcTime: 0,
@@ -142,13 +144,21 @@ function JournalWorkspace({ userId }: { userId: string }) {
       setStatus('Folder deleted.');
     },
   });
-  const openNew = (type: JournalKind, trigger: HTMLElement | null) => {
+  const folderId = folder?.id ?? null;
+  const openNew = useCallback((type: JournalKind, trigger: HTMLElement | null) => {
     opened.current = { trigger, scrollTop: window.scrollY };
     const id = crypto.randomUUID();
     setSelection({ id, initial: { id, title: '', subtitle: '', kind: type,
-      folder_id: folder?.id ?? null, content: { type: 'doc', content: [{ type: 'paragraph' }] },
+      folder_id: folderId, content: { type: 'doc', content: [{ type: 'paragraph' }] },
       revision: 0, created_at: '', updated_at: '', trashed_at: null } });
-  };
+  }, [folderId]);
+  const shortcutRequested = view === null && state?.newJournalEntry === true;
+  useEffect(() => {
+    if (!shortcutRequested || !folders.isSuccess || editing || openedShortcut.current === locationKey) return;
+    openedShortcut.current = locationKey;
+    navigate({ pathname: journalHome, search: locationSearch, hash }, { replace: true });
+    openNew('note', null);
+  }, [shortcutRequested, folders.isSuccess, editing, locationKey, navigate, locationSearch, hash, openNew]);
   const openFolderForm = (trigger: HTMLElement | null, item?: JournalFolder) => {
     folderFormTrigger.current = trigger;
     setError(''); setStatus(''); setFolderForm(item ?? { name: '' });

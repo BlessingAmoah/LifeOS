@@ -172,6 +172,7 @@ function TodayActions({ today, planPath, showFinance }: { today: string; planPat
           : `${remaining} ${remaining === 1 ? 'check-in' : 'check-ins'} left`}</span>
       </Link>
       {showFinance && <Link to={expensePath} state={{ newExpense: true }}><strong>Log an expense</strong></Link>}
+      <Link to="/dashboard/journal" state={{ newJournalEntry: true }}><strong>New journal entry</strong></Link>
     </div>
   </section>;
 }
