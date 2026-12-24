@@ -26,7 +26,7 @@ const noticeLabels: Record<GmailKind, string> = {
 };
 type Match = { id: string; description: string | null; category: string };
 const priorityGroups = [
-  { id: 'high', label: 'High priority', description: 'Name, amount, and date are available.' },
+  { id: 'high', label: 'High priority', description: 'Name, amount, and date are available. Purchase receipts can be added as expenses.' },
   { id: 'medium', label: 'Medium priority', description: 'Two of the three details are available.' },
   { id: 'low', label: 'Low priority', description: 'One or none of the three details are available.' },
   { id: 'linked', label: 'Linked receipts', description: 'These receipts are already linked to a transaction.' },
@@ -73,6 +73,26 @@ export function ReceiptReviewShortcut({ onOpen }: { onOpen: () => void }) {
   </button> : null;
 }
 const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
+const purchaseReceipt = (draft: Draft) => !draft.gmail_kind || draft.gmail_kind === 'purchase';
+const canAddExpense = (draft: Draft) => purchaseReceipt(draft) && !draft.archived_at && !draft.reminder_added_at && !draft.transaction_id;
+const expenseDraft = (draft: Draft): ExpenseDraft => ({ id: draft.id, ...draftFields(draft) });
+
+function useReceiptMatches(draft: ExpenseDraft, enabled: boolean) {
+  const key = useDraftsKey();
+  return useQuery({
+    queryKey: [...key, draft.id, 'matches', draft.amount, draft.currency, draft.receipt_date],
+    queryFn: ({ signal }) => api.get<Match[]>(`${path}/${draft.id}/matches`, { signal }).then(res => res.data),
+    enabled: enabled && !!(draft.amount && draft.currency && draft.receipt_date),
+  });
+}
+
+export function ReceiptExpenseMatchNotice({ draft }: { draft: ExpenseDraft }) {
+  const matches = useReceiptMatches(draft, true);
+  if (!matches.isEnabled) return null;
+  if (matches.isPending) return <p role="status">Checking for matching expenses…</p>;
+  if (matches.isError) return <p role="status">Could not check for matches. Verify that this purchase isn’t already in Transactions.</p>;
+  return matches.data.length ? <p role="status">Possible matching expense already recorded. To link it instead of creating a new one, return to receipt drafts and choose Review.</p> : null;
+}
 
 function DraftReview({ draft, onBack, onReviewExpense }: {
   draft: Draft; onBack: () => void; onReviewExpense: (draft: ExpenseDraft) => void;
@@ -88,16 +108,11 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dirty = form.merchant !== draft.merchant || form.amount !== draft.amount ||
     form.currency !== draft.currency || form.receipt_date !== draft.receipt_date;
-  const matchKey = [...key, draft.id, 'matches', draft.amount, draft.currency, draft.receipt_date] as const;
-  const canLinkExpense = !draft.gmail_kind || draft.gmail_kind === 'purchase';
+  const canLinkExpense = canAddExpense(draft);
   const scheduledPayment = draft.gmail_kind === 'scheduled_payment';
   const archived = !!draft.archived_at;
   const added = !!draft.reminder_added_at;
-  const matches = useQuery({
-    queryKey: matchKey,
-    queryFn: ({ signal }) => api.get<Match[]>(`${path}/${draft.id}/matches`, { signal }).then(res => res.data),
-    enabled: canLinkExpense && !archived && !draft.transaction_id && !dirty && !!(draft.amount && draft.currency && draft.receipt_date),
-  });
+  const matches = useReceiptMatches(draft, canLinkExpense && !dirty);
   const reminder = useQuery({
     queryKey: [...key, draft.id, 'reminder-match', draft.merchant, draft.receipt_date, draft.amount, draft.currency, chooseAccount, reminderAccount],
     queryFn: ({ signal }) => api.get<ReminderMatch>(`${path}/${draft.id}/reminder-match`, {
@@ -185,6 +200,10 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
         </>
       }</CardActions>}
     </div>
+    {!archived && !added && !draft.transaction_id && (canLinkExpense ?
+      <button type="button" className="btn-primary" disabled={pending || dirty || confirmDiscard}
+        onClick={() => onReviewExpense(expenseDraft(draft))}>Add as expense</button> :
+      <p>This notice isn’t a purchase receipt, so it can’t be added as an expense.</p>)}
     {archived || added ? <>
       <p>{draft.merchant || 'Unknown merchant'} · {draft.amount ? draft.currency ? financeMoney(draft.currency, draft.amount) : draft.amount : 'Amount not confirmed'} · {draft.receipt_date}</p>
     </> : draft.transaction_id ? <p>{draft.merchant || 'Receipt'} · {draft.currency && financeMoney(draft.currency, draft.amount)} · {draft.receipt_date}.
@@ -270,9 +289,7 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
         </>}
       <p>Creating a reminder does not mark the payment as paid or post a transaction.</p>
     </section>}
-    {!archived && !draft.transaction_id && canLinkExpense && <button type="button" className="btn-secondary"
-      disabled={pending || dirty || confirmDiscard} onClick={() => onReviewExpense({ id: draft.id, ...draftFields(draft) })}>Review as new expense</button>}
-    {!archived && !draft.transaction_id && canLinkExpense && (
+    {canLinkExpense && (
       dirty ? <p>Save your corrections before looking for matching transactions.</p> :
       !matches.isEnabled ? <p>Enter an amount, currency, and date to look for matching transactions.</p> :
       matches.isPending ? <p role="status">Looking for matching transactions...</p> :
@@ -289,7 +306,7 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
         <button type="button" className="btn-primary" disabled={!selected || action.isPending} onClick={() => action.mutate('link')}>
           Link to existing transaction
         </button>
-      </div> : <p>No matching expense found. You can review it as a new expense, leave it in review, or discard it.</p>
+      </div> : <p>No matching expense found. You can add it as an expense, leave it in review, or discard it.</p>
     )}
     {action.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(action.error)} /></div>}
     {confirmDiscard && <div className="finance-actions">
@@ -420,8 +437,12 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       <p>{draft.currency && draft.amount ? financeMoney(draft.currency, draft.amount) : draft.amount ? `${draft.amount} (currency unknown)` : 'Amount not confirmed'}
         {' · '}{draft.receipt_date || 'Unknown date'}{draft.gmail_kind && ` · ${noticeLabels[draft.gmail_kind]}`}{draft.gmail_source && ' · Gmail'}</p></div>
     </div>
-    <button type="button" className="btn-secondary" aria-label={`${draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'} receipt: ${draft.merchant || 'Unknown merchant'}`}
-      disabled={busy} onClick={() => setId(draft.id)}>{draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'}</button>
+    <div className="receipt-draft-actions">
+      {draftGroup(draft) === 'high' && canAddExpense(draft) && <button type="button" className="btn-primary"
+        aria-label={`Add expense: ${draft.merchant}`} disabled={busy} onClick={() => onReviewExpense(expenseDraft(draft))}>Add expense</button>}
+      <button type="button" className="btn-secondary" aria-label={`${draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'} receipt: ${draft.merchant || 'Unknown merchant'}`}
+        disabled={busy} onClick={() => setId(draft.id)}>{draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'}</button>
+    </div>
   </li>)}</ul>;
   return <section className="finance-panel finance-panel-compact" aria-labelledby="receipt-drafts-title">
     <div className="finance-panel-heading">

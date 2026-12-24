@@ -322,6 +322,9 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   client.setQueryData(paymentKey, cards);
   const { format } = await import('date-fns');
   const today = format(new Date(), 'yyyy-MM-dd');
+  client.setQueryData(['planner-tasks', 'todo', today, undefined], []);
+  client.setQueryData(['planner-tasks', 'calendar', today, '2026-12-07', undefined], []);
+  client.setQueryData(['immigration-appointments'], []);
   client.setQueryData(['planner-tasks', 'daily', today, undefined], ['First task', 'Second task', 'Third task', 'Fourth task', 'Finished task']
     .map((title, index) => ({ id: String(index), title, completed_at: index === 4 ? `${today}T12:00:00Z` : null })));
   const renderDashboard = () => renderToString(React.createElement(QueryClientProvider, { client },
@@ -340,19 +343,19 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   assert.doesNotMatch(attention, /Test card|Completed deadline|Private case notes/);
   assert.match(attention, /<details class="dashboard-reminders" open=""><summary[^>]*>Needs attention \(2\)<\/summary>/);
   const combined = renderReminders();
-  assert.match(combined, /<h2 id="dashboard-reminders-title">Due soon \(3\)<\/h2>/);
-  assert.match(combined, /Test card[\s\S]*<details><summary>Show 2 more<\/summary>[\s\S]*Car loan[\s\S]*Later deadline/);
-  assert.match(combined, /href="\/dashboard\/finance\?reminder=one">Test card<\/a><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
-  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines&amp;deadline=three">Later deadline<\/a><time datetime="2026-12-07"[^>]*>In 7 days<\/time>/i);
+  assert.match(combined, /<h2 id="dashboard-reminders-title">Upcoming \(3\)<\/h2>/);
+  assert.match(combined, /Test card[\s\S]*Car loan[\s\S]*Later deadline/);
+  assert.match(combined, /href="\/dashboard\/finance\?reminder=one">Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
+  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines&amp;deadline=three">Later deadline<\/a><span><time datetime="2026-12-07"[^>]*>In 7 days<\/time>/i);
   assert.doesNotMatch(combined, /Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00|Credit card payment/);
   client.setQueryData(paymentKey, [...cards, { ...card, id: 'tomorrow', name: 'Tomorrow card', payment_due_date: '2026-12-01' }]);
   const expandedList = renderReminders();
-  assert.match(expandedList, /Tomorrow card<\/a><time[^>]*>Tomorrow<\/time>/);
-  assert.match(expandedList, /<details><summary>Show 3 more<\/summary>[\s\S]*Later deadline<\/a>/);
+  assert.match(expandedList, /Tomorrow card<\/a><span><time[^>]*>Tomorrow<\/time>/);
+  assert.match(expandedList, /<details><summary>Show 1 more<\/summary>[\s\S]*Later deadline<\/a>/);
   client.setQueryData(paymentKey, cards);
   for (const [key, remaining, message] of [
-    [paymentKey, 'Later deadline', 'Payments unavailable.'],
-    [deadlineKey, 'Test card', 'Manual deadlines could not be refreshed.'],
+    [paymentKey, 'Later deadline', 'Could not load payments.'],
+    [deadlineKey, 'Test card', 'Could not load deadlines.'],
   ]) {
     const previous = client.getQueryData(key);
     client.removeQueries({ queryKey: key });
@@ -360,14 +363,14 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     const partial = key === deadlineKey ? renderDashboard() : renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.match(partial, /Due soon \([12]\) · Incomplete/);
-    assert.doesNotMatch(partial, /No payments or manual deadlines due/);
+    assert.match(partial, /Upcoming \([12]\)/);
+    assert.doesNotMatch(partial, /No upcoming items/);
     client.setQueryData(key, previous);
   }
   client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
-  assert.match(renderReminders(), /Due soon \(0\)/);
-  assert.match(renderReminders(), /No payments or manual deadlines due in the next 7 days/);
+  assert.match(renderReminders(), /Upcoming \(0\)/);
+  assert.match(renderReminders(), /No upcoming items/);
 });
 
 test('Investment price check shows live progress and keeps the dated results after it finishes', async (t) => {

@@ -5,6 +5,7 @@ import { authenticate } from '../../middleware/auth.middleware';
 import { StewardshipService } from './stewardship.service';
 import db from '../../config/db';
 import growthRoutes from './growth.routes';
+import commitmentActionRoutes from './commitment-actions.routes';
 
 const router = express.Router();
 const stewardshipService = new StewardshipService(db);
@@ -13,6 +14,7 @@ const stewardshipController = new StewardshipController(stewardshipService);
 // All routes require authentication
 router.use(authenticate);
 router.use('/growth', growthRoutes);
+router.use('/commitment-actions', commitmentActionRoutes);
 
 // Current quarter info
 router.get('/current-quarter', (req, res) => stewardshipController.getCurrentQuarter(req, res));

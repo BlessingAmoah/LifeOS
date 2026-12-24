@@ -21,8 +21,9 @@ export type ImmigrationExpiration = {
 };
 
 export function getImmigrationExpirations(timeline: readonly TimelineDates[], checklist: readonly (ExpiringDocument & {
-  document_name: string; status: string;
-})[], uploads: readonly (ExpiringDocument & { file_name: string })[], today: string): ImmigrationExpiration[] {
+  document_name: string; status: string; document_id?: string | null; uploaded_document_id?: string | null;
+})[], uploads: readonly (ExpiringDocument & { file_name: string; linked_checklist_id?: string | null })[], today: string): ImmigrationExpiration[] {
+  const linkedUploads = new Set(checklist.map(document => document.uploaded_document_id));
   const documentExpiration = (document: ExpiringDocument, title: string, source: 'documents' | 'uploads') => {
     if (!document.expiry_date) return [];
     const date = statusDate(document.expiry_date);
@@ -33,8 +34,10 @@ export function getImmigrationExpirations(timeline: readonly TimelineDates[], ch
   return [
     ...getImmigrationStatus(timeline, today).expirations.map(({ id, date, title, status }) =>
       ({ id, date, title, source: 'status' as const, recordId: status.id })),
-    ...checklist.flatMap(document => document.status === 'missing' ? [] : documentExpiration(document, document.document_name, 'documents')),
-    ...uploads.flatMap(document => documentExpiration(document, document.file_name, 'uploads')),
+    ...checklist.flatMap(document => document.status === 'missing' && !document.document_id && !document.uploaded_document_id
+      ? [] : documentExpiration(document, document.document_name, 'documents')),
+    ...uploads.flatMap(document => document.linked_checklist_id || linkedUploads.has(document.id)
+      ? [] : documentExpiration(document, document.file_name, 'uploads')),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 }
 

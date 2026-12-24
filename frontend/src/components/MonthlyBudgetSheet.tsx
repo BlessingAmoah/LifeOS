@@ -32,6 +32,10 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
   const [comparisonKey, setComparisonKey] = useState('');
   const [editor, setEditor] = useState<Cell | null>(null);
   const [lastFocused, setLastFocused] = useState<SheetPosition | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [entryType, setEntryType] = useState<EntryType>('expense');
+  const [category, setCategory] = useState('');
+  const [categoryMonth, setCategoryMonth] = useState('01');
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -39,6 +43,7 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
   const editorInput = useRef<HTMLInputElement>(null);
   const filter = useRef<HTMLInputElement>(null);
   const comparisonFilter = useRef<HTMLSelectElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const params = { date: `${year}-01-01`, currency, period: 'yearly', view: 'sheet' };
   const sheet = useQuery({
     queryKey: ['budget-planner', 'sheet', year, currency],
@@ -77,7 +82,7 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
     return values.length ? financeMoneyFromCents(currency, values.reduce((total, value) => total + value, 0n))
       : comparisonAmount(null, field);
   };
-  const discard = () => { setEditor(null); setError(''); };
+  const discard = () => { setEditor(null); setAdding(false); setError(''); };
   const focusCell = (key: string, advance = false) => requestAnimationFrame(() => {
     const button = triggers.current.get(key);
     if (button && !button.getClientRects().length && comparisonFilter.current) {
@@ -92,18 +97,19 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
     if (editor && editorInput.current) focusSheetControl(editorInput.current);
   }, [editor]);
   const save = useMutation({
-    mutationFn: ({ cell, planned }: { cell: Cell; planned: string | null; next?: string }) =>
+    mutationFn: ({ cell, planned }: { cell: Cell; planned: string | null; next?: string; returnTo?: string }) =>
       api.put('/budgets/planner', { entry_type: cell.type, category: cell.category, planned },
         { params: { period: 'monthly', date: cell.date, currency } }),
-    onSuccess: async (_, { cell, planned, next }) => {
+    onSuccess: async (_, { cell, planned, next, returnTo }) => {
       await client.invalidateQueries({ queryKey: ['budget-planner'] });
       discard();
+      if (returnTo && lastFocused && !visible.some(row => row.key === lastFocused.rowKey)) setSearch('');
       setNotice(`${cell.category} · ${cell.date.slice(0, 7)}: ${planned === null ? 'plan cleared' : 'plan saved'}.`);
-      focusCell(next ?? cell.key, Boolean(next));
+      focusCell(returnTo ?? next ?? cell.key, Boolean(next));
     },
     onError: error => setError(financeErrorMessage(error)),
   });
-  const dirty = Boolean(editor && value !== (editor.previous ?? ''));
+  const dirty = Boolean(editor && value !== (editor.previous ?? '') || adding && (category.trim() || value));
   useDraftNavigationWarning(save.isPending ? 'A monthly target is still saving. Leave anyway?'
     : dirty ? 'Discard the unsaved monthly target?' : null, discard);
   useLayoutEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
@@ -154,7 +160,7 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
         </ConfirmButton>}
       </form> : <button type="button" className="btn-secondary budget-sheet-amount"
         ref={element => { if (element) triggers.current.set(key, element); else triggers.current.delete(key); }}
-        disabled={Boolean(editor) || sheet.isError} aria-label={`${context}, planned: ${target}`}
+        disabled={Boolean(editor) || adding || sheet.isError} aria-label={`${context}, planned: ${target}`}
         onFocus={() => setLastFocused({ rowKey: row.key, date })}
         onClick={() => {
           setNotice(''); setError(''); setValue(planned ?? '');
@@ -194,11 +200,50 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
       </> : <p>No monthly targets or activity to compare for {year} in {currency}.</p>}
     </div>}
     <div className="budget-sheet-desktop">
-      <p id="budget-sheet-keys">Edit monthly targets only. Enter or Tab after editing saves and moves across months; Escape cancels.
-        Actuals are read-only. Add new custom categories in the single-period planner.</p>
+      <details className="budget-sheet-help">
+        <summary>Targets only · Actuals read-only <span aria-hidden="true">ⓘ</span></summary>
+        <p id="budget-sheet-keys">Enter or Tab after editing saves and moves across months; Escape cancels.
+          A blank is not planned; a saved zero is a target. Use the single-period Planner to copy or preview pasted targets.</p>
+      </details>
       {sheet.data && <>
-        <input ref={filter} type="search" aria-label="Search monthly sheet categories"
-          placeholder="Find a category" value={search} disabled={Boolean(editor)} onChange={event => setSearch(event.target.value)} />
+        <div className="budget-planner-controls">
+          <input ref={filter} type="search" aria-label="Search monthly sheet categories"
+            placeholder="Find a category" value={search} disabled={Boolean(editor) || adding} onChange={event => setSearch(event.target.value)} />
+          <button ref={addButton} type="button" className="btn-secondary" disabled={Boolean(editor) || adding || sheet.isError}
+            onClick={() => {
+              setCategory(''); setValue(''); setError(''); setNotice('');
+              setCategoryMonth(lastFocused?.date.slice(5, 7) ?? '01'); setAdding(true);
+            }}>Add category</button>
+        </div>
+        {adding && <form className="budget-planner-controls" onSubmit={event => {
+          event.preventDefault();
+          if (save.isPending) return;
+          const name = category.trim();
+          const rowKey = `${entryType}:${name.toLowerCase()}`;
+          if (!name || rows.has(rowKey)) { setError('Enter a new category name.'); return; }
+          if (!budgetAmountPattern.test(value)) { setError('Enter an amount with up to two decimals.'); return; }
+          const date = `${year}-${categoryMonth}-01`;
+          const returnTo = lastFocused ? `${lastFocused.rowKey}:${lastFocused.date}` : undefined;
+          setError('');
+          save.mutate({ planned: value, returnTo, cell: { key: `${rowKey}:${date}`, rowKey, date, type: entryType,
+            category: name, context: name, previous: null } });
+        }}>
+          <label>Category <input autoFocus required maxLength={100} value={category} onChange={event => setCategory(event.target.value)} /></label>
+          <label>Type <select value={entryType} onChange={event => setEntryType(event.target.value === 'income' ? 'income' : 'expense')}>
+            <option value="expense">Expense</option><option value="income">Income</option>
+          </select></label>
+          <label>Month <select value={categoryMonth} onChange={event => setCategoryMonth(event.target.value)}>
+            {months.map(({ date, label }) => <option key={date} value={date.slice(5, 7)}>{label}</option>)}
+          </select></label>
+          <label>Target <input required inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} /></label>
+          <button className="btn-primary" disabled={save.isPending}>Save category</button>
+          <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => {
+            discard();
+            if (lastFocused) focusCell(`${lastFocused.rowKey}:${lastFocused.date}`);
+            else requestAnimationFrame(() => addButton.current?.focus());
+          }}>Cancel</button>
+          {error && <p role="alert">{error}</p>}
+        </form>}
         {visible.length === 0 && <p role="status">No matching categories.</p>}
         {editor && <div className="budget-sheet-edit-context">
           <strong>Editing {editor.context}</strong>
@@ -212,12 +257,28 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
               <th key={month.date} scope="col" data-active={focused?.date === month.date || undefined}>{month.label}</th>)}</tr></thead>
             {(['income', 'expense'] as const).map(type => {
               const group = visible.filter(row => row.type === type);
-              return group.length > 0 && <tbody key={type}>
+              return <tbody key={type}>
                 <tr className="budget-planner-subtotal"><th scope="rowgroup" colSpan={13}>{type === 'income' ? 'Income' : 'Expenses'}</th></tr>
                 {group.map(row => <tr key={row.key} data-active={focused?.rowKey === row.key || undefined}>
                   <th scope="row">{row.category}</th>
                   {months.map((_, index) => renderCell(row, index))}
                 </tr>)}
+                <tr className="budget-planner-subtotal">
+                  <th scope="row">{type === 'income' ? 'Monthly income targets' : 'Monthly expense targets'}</th>
+                  {months.map(({ date }) => {
+                    const total = (field: keyof SheetAmount) => {
+                      const values = [...rows.values()].flatMap(row => {
+                        const value = row.months.get(date)?.[field];
+                        return row.type === type && value != null ? [financeCents(value)] : [];
+                      });
+                      return values.length ? financeMoneyFromCents(currency, values.reduce((sum, value) => sum + value, 0n)) : null;
+                    };
+                    const actual = total('actual');
+                    return <td key={date}>{total('planned') ?? '—'}
+                      <small className="budget-sheet-actual">{actual === null ? 'No activity' : `Actual: ${actual}`}</small>
+                    </td>;
+                  })}
+                </tr>
               </tbody>;
             })}
           </table>

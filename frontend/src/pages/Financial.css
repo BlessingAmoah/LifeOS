@@ -419,6 +419,14 @@
   justify-content: space-between;
 }
 
+.receipt-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.receipt-draft-actions button { min-height: 44px; }
+
 .finance-receipt-queue .finance-receipt-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));

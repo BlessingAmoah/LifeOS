@@ -85,7 +85,7 @@ test('Immigration separates pending cases and shows active expirations through d
   const deadlines = render('deadlines');
   assert.match(deadlines, /Upcoming deadlines.*Work Permit status expires.*Today<\/time>.*Due in Sixty status expires/);
   assert.match(deadlines, /Renewal card expires.*view=documents&amp;checklistItem=renewal-card/);
-  assert.match(deadlines, /Residence card expires.*view=uploads&amp;upload=residence/);
+  assert.match(deadlines, /Residence card expires.*view=documents&amp;upload=residence/);
   assert.doesNotMatch(deadlines, /Over Sixty|Ongoing Permit|Pending Renewal|Future Status|Expired Permit|Missing card|Far future passport/);
   const appointments = render('appointments');
   assert.match(appointments, /Upcoming appointments.*Upcoming interview.*Past, completed or cancelled.*Past biometrics/);

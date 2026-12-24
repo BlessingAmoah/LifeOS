@@ -128,6 +128,82 @@ try {
   assert.equal(hit.content, undefined);
   const peerSearch = await documentSearchAs(journalPeer);
   assert.deepEqual((await peerSearch()).results.documents, []);
+  const signIn = async email => {
+    const response = await fetch(`${origin}/api/auth/login`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: fixture.password }) });
+    const { token } = await response.json();
+    assert.ok(token);
+    return async (path, method = 'GET', body) => {
+      const response = await fetch(`${origin}/api${path}`, {
+        method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: response.status, data: response.headers.get('content-type')?.includes('application/json')
+        ? await response.json() : await response.text() };
+    };
+  };
+  const [request, peer] = await Promise.all([signIn(fixture.email), signIn(journalPeer)]);
+  const trackerDb = new Client({ connectionString: env.DATABASE_URL });
+  await trackerDb.connect();
+  try {
+    const { rows: [file] } = await trackerDb.query(`INSERT INTO uploaded_documents (user_id, document_type, file_name, blob_url, expiry_date)
+      SELECT id, 'Passport', 'private-passport.pdf', 'http://127.0.0.1:1/teststorage/immigration/fixture/passport', '2027-01-15'
+      FROM users WHERE email = $1 RETURNING id`, [fixture.email]);
+    const { data: item, status: created } = await request('/document-checklist', 'POST',
+      { document_name: 'Passport', status: 'submitted', expiry_date: '2027-01-14', approved: true });
+    assert.equal(created, 201);
+    const checklist = `/document-checklist/${item.id}`;
+    const payload = { source: 'private', file_id: file.id, permission: 'confirmed' };
+    assert.equal((await peer(`${checklist}/attachment`, 'PUT', payload)).status, 404);
+    assert.equal((await request(`${checklist}/attachment`, 'PUT', { ...payload, permission: 'no' })).status, 400);
+    const conflict = await request(`${checklist}/attachment`, 'PUT', payload);
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(conflict.data.dates, ['2027-01-14', '2027-01-15']);
+    const attached = await request(`${checklist}/attachment`, 'PUT', { ...payload, expiry_date: '2027-01-15' });
+    assert.equal(attached.status, 200);
+    assert.equal(attached.data.status, 'submitted');
+    assert.equal(attached.data.approved, true);
+    assert.equal((await request(`/uploaded-documents/${file.id}`, 'PUT', { expiry_date: '2027-02-01' })).status, 409);
+    assert.equal((await request(checklist, 'PUT', { expiry_date: '2027-02-15' })).status, 200);
+    assert.equal((await request(`/uploaded-documents/${file.id}`)).data.expiry_date, null);
+    assert.equal((await request('/documents/linkable-files')).data.some(entry => entry.id === file.id), false);
+    assert.equal((await request(`${checklist}/attachment`, 'DELETE')).status, 200);
+    assert.equal((await request(`/uploaded-documents/${file.id}`)).data.expiry_date.slice(0, 10), '2027-02-15');
+
+    const { data: choices } = await request('/documents/linkable-files');
+    const shared = choices[0];
+    assert.ok(shared?.id);
+    const sharedLink = { source: 'documents', file_id: shared.id, permission: 'confirmed' };
+    const { data: peerItem } = await peer('/document-checklist', 'POST', { document_name: 'Peer' });
+    assert.equal((await peer(`/document-checklist/${peerItem.id}/attachment`, 'PUT', sharedLink)).status, 404);
+    assert.equal((await request(`${checklist}/attachment`, 'PUT', sharedLink)).status, 200);
+    assert.equal((await request(`/documents/${shared.id}`, 'DELETE')).status, 409);
+    assert.equal((await request(`${checklist}/attachment`, 'DELETE')).status, 200);
+    assert.equal((await request(`/documents/${shared.id}`)).status, 200);
+
+    const { data: { quarter, year } } = await request('/stewardship/current-quarter');
+    const audit = `/stewardship/quarterly-audit/health/${quarter}/${year}`;
+    const period = `/stewardship/commitment-actions/${quarter}/${year}`;
+    const reflection = { vision: 'Walk regularly', nextCommitments: ['Walk each Friday', 'Set aside savings'] };
+    assert.equal((await request(audit, 'POST', reflection)).status, 200);
+    const action = { commitment: 'Walk each Friday', destination: 'task', title: 'Release rehearsal walk' };
+    const attempts = await Promise.all(Array.from({ length: 3 }, () => request(`${period}/health`, 'POST', action)));
+    assert.equal(attempts.filter(result => result.status === 201).length, 1);
+    assert.ok(attempts.every(result => result.data.id === attempts[0].data.id));
+    const goal = await request(`${period}/health`, 'POST', { commitment: 'Set aside savings', destination: 'savings_goal',
+      title: 'Release rehearsal goal', amount: '50.00', currency: 'GHS' });
+    assert.equal(goal.status, 201);
+    assert.equal((await request(audit, 'POST', { ...reflection, nextCommitments: [...reflection.nextCommitments].reverse() })).status, 200);
+    const { data: actions } = await request(period);
+    const task = actions.find(item => item.destination === 'task');
+    assert.equal(task.id, attempts[0].data.id);
+    assert.equal(task.progress, 'Open');
+    assert.equal((await request(`/planner-tasks/${task.record_id}/completion`, 'PATCH', { completed: true })).status, 204);
+    assert.equal((await request(period)).data.find(item => item.id === task.id).progress, 'Complete');
+    assert.equal((await request(audit)).data.vision, reflection.vision);
+    assert.deepEqual((await peer(period)).data, []);
+    console.log('Verified document ownership, expiry conflict and renewal, safe unlink, and idempotent audit actions.');
+  } finally { await trackerDb.end(); }
   browserServer = await preview({
     root: fileURLToPath(new URL('../', import.meta.url)),
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': { target: origin } } },

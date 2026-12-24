@@ -59,7 +59,7 @@ try {
               appointment_time: '00:05', time_zone: 'Local office time' },
           ],
           '/case-notes': [{ id: 'note', title: 'Call summary', content: 'Full fictional notes from the call.', note_date: '2026-12-18' }],
-          '/document-checklist': [{ id: 'doc', status: 'submitted' }, { id: 'other', status: 'missing' }],
+          '/document-checklist': [{ id: 'doc', status: 'submitted', document_id: 'attached' }, { id: 'other', status: 'missing' }],
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
           '/stewardship/growth/christian_life': { content: {} },
           '/stewardship/growth/personal_growth': { content: {} },
@@ -217,7 +217,7 @@ try {
 
       await open('immigration?view=dashboard');
       await page.getByRole('heading', { name: 'Immigration', level: 1, exact: true }).waitFor();
-      await page.getByText('1 of 2 complete').waitFor();
+      await page.getByText('1 of 2 files attached').waitFor();
       const events = page.locator('.immigration-event-list');
       await events.getByText('Overdue', { exact: true }).waitFor();
       assert.deepEqual(await events.getByRole('link').allTextContents(), ['Send renewal', 'Case interview']);
@@ -285,12 +285,14 @@ try {
       const archiveStamp = new Date().toISOString();
       const receipts = ['North Shop', 'South Shop', 'West Shop'].map((merchant, index) => ({
         id: `receipt-${index}`, merchant, amount: '10.00', currency: 'USD', receipt_date: '2026-11-29',
-        transaction_id: null, gmail_source: false, archived_at: null, reminder_added_at: null,
+        transaction_id: null, gmail_source: index !== 1, archived_at: null, reminder_added_at: null,
+        gmail_kind: index === 2 ? 'bill' : index === 0 ? 'purchase' : null,
       }));
       await page.route('**/api/finance-receipts**', async route => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
-        if (request.method() === 'GET') return route.fulfill({ json: path.endsWith('/matches') ? [] : receipts });
+        if (request.method() === 'GET') return route.fulfill({ json: path.endsWith('/matches')
+          ? [{ id: 'existing-expense', description: 'Earlier import', category: 'Food' }] : receipts });
         if (request.method() === 'PUT') {
           assert.ok(path.endsWith('/receipt-0'));
           Object.assign(receipts[0], request.postDataJSON());
@@ -374,6 +376,25 @@ try {
       assert.deepEqual(syncAttempts, [needsReconnect.id, healthyMailbox.id, healthyMailbox.id]);
       const groups = page.getByRole('group', { name: 'Receipt draft groups' });
       await groups.getByRole('button', { name: 'High priority (3)' }).click();
+      const addExpense = page.getByRole('button', { name: 'Add expense: North Shop' });
+      assert.equal(await page.getByRole('button', { name: 'Add expense: West Shop' }).count(), 0);
+      await page.getByRole('button', { name: 'Review receipt: West Shop' }).click();
+      await page.getByText(/isn’t a purchase receipt/).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Add as expense' }).count(), 0);
+      await page.getByRole('button', { name: 'Back to receipt drafts' }).click();
+      await addExpense.waitFor();
+      assert.ok((await addExpense.boundingBox()).height >= 44);
+      const beforeShortcut = writes.length;
+      await addExpense.click();
+      await page.getByRole('heading', { name: 'Review new expense' }).waitFor();
+      await page.getByText(/Possible matching expense already recorded/).waitFor();
+      assert.equal(Number(await page.locator('input[name="amount"]').inputValue()), 10);
+      assert.equal(await page.getByPlaceholder('Transaction description...').inputValue(), 'North Shop');
+      assert.equal(await page.locator('input[name="transaction_date"]').inputValue(), '2026-11-29');
+      assert.equal(writes.length, beforeShortcut);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await groups.getByRole('button', { name: 'High priority (3)' }).click();
+      await addExpense.waitFor();
       assert.ok(await groups.getByRole('button').evaluateAll(buttons => buttons.every((button, index) => {
         const box = button.getBoundingClientRect();
         return box.height >= 44 && buttons.slice(index + 1).every(other => {
@@ -419,7 +440,7 @@ try {
       await page.getByRole('button', { name: 'Save draft corrections' }).click();
       await page.getByText('Draft corrections saved. No transaction was created.').waitFor();
       assert.equal(saveAttempts, 0);
-      await page.getByRole('button', { name: 'Review as new expense' }).click();
+      await page.getByRole('button', { name: 'Add as expense' }).click();
       await page.getByPlaceholder('e.g., Food, Salary, Rent').fill('Food');
       const saveExpense = page.getByRole('button', { name: 'Save expense to Transactions' });
       await saveExpense.click();

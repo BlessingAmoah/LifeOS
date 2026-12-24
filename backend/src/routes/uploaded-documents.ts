@@ -26,7 +26,9 @@ router.get(
 
       const { document_type, linked_stage } = req.query;
 
-      let query = 'SELECT * FROM uploaded_documents WHERE user_id = $1';
+      let query = `SELECT u.*, (SELECT c.id FROM document_checklist c
+        WHERE c.uploaded_document_id = u.id AND c.user_id = u.user_id) AS linked_checklist_id
+        FROM uploaded_documents u WHERE u.user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
 
@@ -96,7 +98,7 @@ router.post(
     body('document_type').notEmpty().trim(),
     body('linked_stage').optional().trim(),
     body('uploaded_date').optional().isISO8601().toDate(),
-    body('expiry_date').optional().isISO8601().toDate(),
+    body('expiry_date').optional().matches(/^\d{4}-\d{2}-\d{2}$/).isISO8601({ strict: true }),
     body('notes').optional().trim(),
   ],
   async (req: AuthRequest, res) => {
@@ -157,7 +159,7 @@ router.put(
     body('document_type').optional().trim(),
     body('linked_stage').optional().trim(),
     body('uploaded_date').optional().isISO8601().toDate(),
-    body('expiry_date').optional().isISO8601().toDate(),
+    body('expiry_date').optional().matches(/^\d{4}-\d{2}-\d{2}$/).isISO8601({ strict: true }),
     body('notes').optional().trim(),
   ],
   async (req: AuthRequest, res) => {
@@ -200,12 +202,26 @@ router.put(
       }
 
       values.push(id, req.userId);
-      const query = `UPDATE uploaded_documents SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP 
-                     WHERE id = $${paramIndex++} AND user_id = $${paramIndex++} RETURNING *`;
+      const query = `UPDATE uploaded_documents u SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
+                     WHERE id = $${paramIndex++} AND user_id = $${paramIndex++} ${expiry_date === undefined ? '' : `AND NOT EXISTS
+                       (SELECT 1 FROM document_checklist c WHERE c.uploaded_document_id = u.id AND c.user_id = u.user_id)`} RETURNING *`;
 
-      const result = await pool.query(query, values);
+      const result = expiry_date === undefined ? await pool.query(query, values) : await (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SELECT id FROM uploaded_documents WHERE id = $1 AND user_id = $2 FOR UPDATE', [id, req.userId]);
+          const updated = await client.query(query, values);
+          await client.query('COMMIT');
+          return updated;
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        } finally { client.release(); }
+      })();
 
       if (result.rows.length === 0) {
+        if (expiry_date !== undefined) return res.status(409).json({ error: 'File unavailable or attached. Change the expiry on its checklist item.' });
         return res.status(404).json({ error: 'Document not found' });
       }
 
@@ -228,21 +244,17 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
 
-    // Get document to delete blob
-    const docResult = await pool.query('SELECT blob_url FROM uploaded_documents WHERE id = $1 AND user_id = $2', [id, req.userId]);
+    const docResult = await pool.query('DELETE FROM uploaded_documents WHERE id = $1 AND user_id = $2 RETURNING blob_url', [id, req.userId]);
 
     if (docResult.rows.length === 0) {
       return res.status(404).json({ error: 'Document not found' });
     }
 
-    // Delete from database
-    const result = await pool.query('DELETE FROM uploaded_documents WHERE id = $1 AND user_id = $2 RETURNING *', [id, req.userId]);
-
     // Delete from Azure Blob Storage (optional - can be done asynchronously)
     try {
       const containerClient = await getContainerClient();
       const blobUrl = new URL(docResult.rows[0].blob_url);
-      const blobName = blobUrl.pathname.substring(1); // Remove leading /
+      const blobName = decodeURIComponent(blobUrl.pathname.split('/').slice(2).join('/'));
       const blockBlobClient = containerClient.getBlockBlobClient(blobName);
       await blockBlobClient.delete();
     } catch (blobError) {
@@ -252,6 +264,7 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
 
     res.json({ message: 'Document deleted successfully' });
   } catch (error: any) {
+    if (error.code === '23503') return res.status(409).json({ error: 'Unlink this file before deleting it.' });
     console.error('Error deleting document:', error);
     res.status(500).json({ error: 'Failed to delete document' });
   }

@@ -255,7 +255,7 @@ Phone → Compare year → Tap month → Edit target → Return to comparison
   separately from spending. Don't count savings transfers, loan principal
   or investment transfers twice. Keep recurring USD limits distinct from
   targets. “Unallocated” means planned income minus planned allocations.
-- [ ] On the desktop annual sheet show monthly totals and “Targets only ·
+- [x] On the desktop annual sheet show monthly totals and “Targets only ·
   Actuals read-only ⓘ”. Put shortcuts in help. Return to the original cell
   after creating a category. Preserve sticky headers, Enter/Tab, Escape,
   blank versus zero, previous-period copy and single-period paste preview
@@ -276,12 +276,12 @@ Wed, Dec 23      Today  ██████░░░░ 3/5     Open Planner →
 ＋ Task    ＋ Expense    ＋ Journal    ＋ Health
 ```
 
-- [ ] Combine Next commitment, Due soon, appointments and expirations in
+- [x] Combine Next commitment, Due soon, appointments and expirations in
   date order. Show the nearest 3–4 with source links, time zones and a
   total. Keep urgent/overdue items first and outside progress. Preserve
   expiration lead times. Deduplicate by linked record and occurrence, not
   title. Don't repeat a Today item in Upcoming.
-- [ ] Show loading or a failed source with Retry alongside available items.
+- [x] Show loading or a failed source with Retry alongside available items.
   Test two distinct reminders with the same name, one linked expiry and
   an unavailable source. Keep Quick Add consistent with module preferences.
 
@@ -300,15 +300,15 @@ Attach → [Choose from Documents] or [Upload new]
           Stage ▾    Expiry date    Cancel | Attach
 ```
 
-- [ ] Replace Checklist and Uploaded Files with one tracker. Keep unlinked
+- [x] Replace Checklist and Uploaded Files with one tracker. Keep unlinked
   files discoverable. Link existing files by ID with explicit permission;
   don't expose private case files in a general folder by default. Keep
   attachment, submission and approval independent. Unlinking must not
   delete shared files.
-- [ ] Use one authoritative expiry per linked document. Ask the user to
+- [x] Use one authoritative expiry per linked document. Ask the user to
   resolve conflicting dates before retiring duplicates. Keep case-status
   expirations separate. Verify one reminder after linking and renewal.
-- [ ] On Overview replace three empty Next up messages with one confirmed
+- [x] On Overview replace three empty Next up messages with one confirmed
   empty state. Keep deadlines, time zones and expiring status visible
   above case details; preview long case notes and milestones.
 
@@ -322,7 +322,7 @@ Sleep trend      ▅  ▆  —  ▇  ▅  ▆  ▇
 ▸ Daily breakdown          ▸ Notes and observations
 ```
 
-- [ ] Calculate both summary and daily trend from the same range.
+- [x] Calculate both summary and daily trend from the same range.
   Show missing measurements as gaps, not zeros; average only recorded
   values. Keep one Add goal action. Test partial logs and no logs.
 
@@ -338,7 +338,7 @@ Next-quarter commitments
 Next audit               ← Previous commitments and progress
 ```
 
-- [ ] Let users select a destination, review details and link or create
+- [x] Let users select a destination, review details and link or create
   once. Store a stable link per commitment, not its list position.
   Reopening a linked action should not recreate it. Show progress in the
   next audit without rewriting the original reflection. Keep the prompt,

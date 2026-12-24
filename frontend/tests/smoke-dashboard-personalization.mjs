@@ -79,13 +79,12 @@ try {
       await page.getByText('Last day of the quarter').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
       const dueDate = (region, date) => page.getByRole('region', { name: region }).locator(`time[datetime="${date}"]`);
-      const next = 'Next commitment';
+      const next = /^Upcoming/;
       assert.equal(await dueDate(next, '2026-12-31').textContent(), 'Today');
-      const dueSoon = page.getByRole('region', { name: 'Due soon (2)', exact: true });
-      await dueSoon.getByRole('link', { name: 'Deadline 2026-12-31', exact: true }).waitFor();
-      assert.equal(await dueSoon.getByRole('link', { name: 'Deadline 2027-01-01', exact: true }).count(), 0);
-      await dueSoon.getByText('Show 1 more', { exact: true }).click();
-      assert.equal(await dueDate(/^Due soon/, '2027-01-01').textContent(), 'Tomorrow');
+      const upcoming = page.getByRole('region', { name: 'Upcoming (2)', exact: true });
+      await upcoming.getByRole('link', { name: 'Deadline 2026-12-31', exact: true }).waitFor();
+      assert.equal(await upcoming.getByRole('link', { name: 'Deadline 2027-01-01', exact: true }).count(), 1);
+      assert.equal(await dueDate(next, '2027-01-01').textContent(), 'Tomorrow');
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
       await page.clock.runFor(21000);
       await planLink('2027-01-01').waitFor();
@@ -334,7 +333,7 @@ try {
     assert.ok(calls.some(([path, query]) => path === '/planner-tasks' && query.period === 'weekly' && query.date === '2026-10-19'));
     await page.goto(`${origin}/dashboard`);
     await page.getByRole('link', { name: 'Quarterly Audit', exact: true }).waitFor();
-    const nextAppointment = page.getByRole('region', { name: 'Next commitment' }).getByRole('link', { name: 'Synthetic appointment' });
+    const nextAppointment = page.getByRole('region', { name: /^Upcoming/ }).getByRole('link', { name: 'Synthetic appointment' });
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
     const showRecentEntries = () => page.getByText(/^Show recent entries \(/).click();
     const recentGraceEntry = page.getByText('Newer entry 3', { exact: true });

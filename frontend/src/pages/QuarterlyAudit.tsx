@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
@@ -8,6 +8,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import { useCurrentQuarter } from '../hooks/useQuarterly';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import HistoryYearPicker from '../components/HistoryYearPicker';
+import QuarterlyCommitmentAction, { CommitmentResult, commitmentPath, type CommitmentAction } from '../components/QuarterlyCommitmentAction';
 import { formatQuarter, type Quarter } from '../utils/quarterly';
 import './QuarterlyAudit.css';
 
@@ -92,6 +93,7 @@ function QuarterlyAudit() {
   return <>
     <div hidden={!showLive}>
       <AuditWorkspace key={`${period.quarter}-${period.year}`} quarter={period.quarter} year={period.year}
+        readOnly={period.isLocked}
         periodControls={showLive ? periodControls : undefined} />
     </div>
     {!showLive && year !== null && <AuditWorkspace key={`${quarter}-${year}`} quarter={quarter} year={year} readOnly
@@ -110,6 +112,9 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const [drafts, setDrafts] = useState<Partial<Record<Pillar, FormFields>>>({});
   const [sections, setSections] = useState<Partial<Record<Pillar, 'Reflect' | 'Plan'>>>({});
   const [notice, setNotice] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const [editingAction, setEditingAction] = useState<{ pillar: Pillar; text: string }>();
+  const actionTriggers = useRef(new Map<string, HTMLButtonElement>());
   const path = (pillar: Pillar) => `/stewardship/quarterly-audit/${pillar}/${quarter}/${year}`;
   const key = (pillar: Pillar) => ['quarterly-audit', pillar, quarter, year] as const;
   const audits = useQueries({
@@ -126,6 +131,16 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const index = requested >= 0 ? requested : Math.max(0, inProgress >= 0 ? inProgress : unstarted);
   const pillar = pillars[index];
   const showSaveBar = !loading && !readOnly && !audits[index].isError;
+  const period = `${quarter}/${year}`;
+  const previous = quarter === 'Q1' ? `Q4/${year - 1}` : `Q${Number(quarter.slice(1)) - 1}/${year}`;
+  const currentActions = useQuery({
+    queryKey: ['commitment-actions', period],
+    queryFn: ({ signal }) => api.get<CommitmentAction[]>(`${commitmentPath}/${period}`, { signal }).then(response => response.data),
+  });
+  const previousActions = useQuery({
+    queryKey: ['commitment-actions', previous],
+    queryFn: ({ signal }) => api.get<CommitmentAction[]>(`${commitmentPath}/${previous}`, { signal }).then(response => response.data),
+  });
   useLayoutEffect(() => {
     const editor = editorRef.current;
     const bar = saveBarRef.current;
@@ -148,6 +163,8 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   useDraftNavigationWarning(hasDrafts ? 'Discard unsaved quarterly review changes?' : null, () => setDrafts({}), 'pillar');
 
   const selectPillar = (value: Pillar, replace = false) => {
+    setPrompt('');
+    if (value !== pillar.value) setEditingAction(undefined);
     const params = new URLSearchParams(searchParams);
     params.set('pillar', value);
     setSearchParams(params, { replace });
@@ -203,7 +220,9 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
     return query.data ? 'In progress' : 'Not started';
   };
   const commitments = pillars.flatMap((item, position) =>
-    (audits[position].data?.next_commitments ?? []).map(action => ({ item, action })));
+    [...new Set(audits[position].data?.next_commitments ?? [])].map(action => ({ item, action })));
+  const links = (currentActions.data ?? []).filter(action => action.pillar === pillar.value);
+  const savedLines = [...new Set([...(audit?.next_commitments ?? []), ...links.map(action => action.commitment)])];
 
   if (loading) return <LoadingSpinner message="Loading quarterly audit..." size="large" />;
 
@@ -228,7 +247,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
 
       <div className="audit-workspace">
         <label className="audit-picker">Current pillar
-          <select value={pillar.value} disabled={save.isPending} onChange={event => {
+          <select value={pillar.value} disabled={save.isPending || !!editingAction} onChange={event => {
             save.reset();
             setNotice('');
             selectPillar(event.target.value as Pillar);
@@ -241,7 +260,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
         <nav className="audit-pillars" aria-label="Audit pillars">
           {pillars.map((item, position) => (
             <button type="button" key={item.value} aria-current={position === index ? 'step' : undefined}
-              disabled={save.isPending} onClick={() => { save.reset(); setNotice(''); selectPillar(item.value); }}>
+              disabled={save.isPending || !!editingAction} onClick={() => { save.reset(); setNotice(''); selectPillar(item.value); }}>
               <strong>{item.label}</strong><small>{status(item.value, position)}</small>
             </button>
           ))}
@@ -252,7 +271,8 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
             {!audits[index].isError && <div className="audit-actions" role="group" aria-label="Pillar review section">
               {(['Reflect', 'Plan'] as const).map(name => (
                 <button key={name} type="button" className={section === name ? 'btn-primary' : 'btn-secondary'}
-                  aria-pressed={section === name} onClick={() => setSections({ ...sections, [pillar.value]: name })}>
+                  disabled={!!editingAction}
+                  aria-pressed={section === name} onClick={() => { setPrompt(''); setSections({ ...sections, [pillar.value]: name }); }}>
                   {name}
                 </button>
               ))}
@@ -263,27 +283,57 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
               <fieldset aria-label="Reflect" hidden={section !== 'Reflect'} disabled={save.isPending} key={pillar.value}>
                 <div className="audit-fields">{reflectionFields.map(([field, , label, prompt]) => (
                   <label key={field}>{label}
-                    <textarea rows={3} readOnly={readOnly} value={fields[field]} placeholder={readOnly ? undefined : prompt} onChange={event => update(field, event.target.value)} />
+                    <textarea rows={3} aria-label={label} readOnly={readOnly} value={fields[field]} placeholder={readOnly ? undefined : prompt}
+                      onFocus={() => setPrompt(prompt)} onChange={event => update(field, event.target.value)} />
                   </label>
                 ))}</div>
               </fieldset>
-              <fieldset aria-label="Plan your next steps" hidden={section !== 'Plan'} disabled={save.isPending}>
+              <fieldset aria-label="Plan your next steps" hidden={section !== 'Plan'} disabled={save.isPending || !!editingAction}>
                 {!readOnly && <p>Write one action per line. Leave any list blank if it doesn’t apply.</p>}
                 <div className="audit-fields">{actionFields.map(([field, , label, prompt]) => (
                   <label key={field}>{label}
-                    <textarea rows={3} readOnly={readOnly} value={fields[field]} placeholder={readOnly ? undefined : prompt} onChange={event => update(field, event.target.value)} />
+                    <textarea rows={3} aria-label={label} readOnly={readOnly} value={fields[field]} placeholder={readOnly ? undefined : prompt}
+                      onFocus={() => setPrompt(prompt)} onChange={event => update(field, event.target.value)} />
                   </label>
                 ))}</div>
               </fieldset>
+              {section === 'Plan' && <section className="audit-commitment-actions" aria-label="Commitment actions">
+                <h3>Commitment actions</h3>
+                {!readOnly && dirty && <p>Save your changes before linking an action.</p>}
+                {currentActions.isPending && <p role="status">Loading linked actions…</p>}
+                {currentActions.isError && <ErrorMessage message="Could not load linked actions." onRetry={() => void currentActions.refetch()} />}
+                {savedLines.map(text => {
+                  const linked = links.find(action => action.commitment === text);
+                  return <div key={linked?.id ?? text} className="audit-commitment">
+                    <strong>{text}</strong>
+                    {linked ? <CommitmentResult action={linked} /> :
+                      !readOnly && currentActions.isSuccess && (editingAction?.pillar === pillar.value && editingAction.text === text ?
+                        <QuarterlyCommitmentAction key={`${pillar.value}:${text}`} commitment={text} pillar={pillar.value} period={period}
+                          done={saved => {
+                            setEditingAction(undefined);
+                            if (saved) setNotice('Commitment action linked.');
+                            else requestAnimationFrame(() => actionTriggers.current.get(text)?.focus());
+                          }} />
+                      : <button className="btn-secondary" type="button" disabled={dirty || save.isPending || !!editingAction}
+                        onClick={() => { setPrompt(''); setEditingAction({ pillar: pillar.value, text }); }}
+                        ref={node => { if (node) actionTriggers.current.set(text, node); else actionTriggers.current.delete(text); }}
+                        >Set up action</button>)}
+                  </div>;
+                })}
+              </section>}
               {showSaveBar && <div ref={saveBarRef} className="audit-save">
                 {save.isError && save.variables?.value === pillar.value && <ErrorMessage message={save.error.message} />}
-                <button type="button" className="btn-primary" disabled={!dirty || save.isPending} onClick={() => submit('save')}>Save progress</button>
+                <div className="audit-save-controls">
+                  <div><small>{completed}/{pillars.length} pillars completed</small>
+                    {prompt && <p>{prompt}</p>}</div>
+                  <button type="button" className="btn-primary" disabled={!dirty || save.isPending || !!editingAction} onClick={() => submit('save')}>Save progress</button>
+                </div>
                 <p role="status">{save.isPending ? 'Saving…' : notice}</p>
               </div>}
               {!readOnly && section === 'Plan' && <div className="audit-actions">
                 {dirty && !audit?.completed_at && <button type="button" className="btn-secondary" disabled={save.isPending}
                   onClick={() => submit('continue')}>Save and continue</button>}
-                {!audit?.completed_at && <button type="button" className="btn-secondary" disabled={save.isPending}
+                {!audit?.completed_at && <button type="button" className="btn-secondary" disabled={save.isPending || !!editingAction}
                   onClick={() => submit('complete')}>Mark pillar complete</button>}
               </div>}
             </>
@@ -291,10 +341,19 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
           {completed === pillars.length && <Link to="/dashboard">Back to dashboard</Link>}
         </section>
       </div>
+      <details className="audit-panel audit-next-steps">
+        <summary>Previous quarter’s commitments and progress</summary>
+        {previousActions.isPending ? <p role="status">Loading previous commitments…</p> : previousActions.isError ?
+          <ErrorMessage message="Could not load previous commitments." onRetry={() => void previousActions.refetch()} /> :
+          previousActions.data.length ? <ul role="list">{previousActions.data.map(action => <li key={action.id}>
+            <strong>{pillars.find(item => item.value === action.pillar)?.label}: {action.commitment}</strong>
+            <CommitmentResult action={action} progress />
+          </li>)}</ul> : <p>No linked commitments from the previous quarter.</p>}
+      </details>
       {commitments.length > 0 && <details className="audit-panel audit-next-steps">
         <summary>Saved next steps ({commitments.length})</summary>
-        <ul className="dashboard-card-list" role="list">{commitments.map(({ item, action }, position) =>
-          <li key={`${item.value}-${position}`}><strong className="dashboard-card-title">{item.label}</strong>{action}</li>
+        <ul className="dashboard-card-list" role="list">{commitments.map(({ item, action }) =>
+          <li key={`${item.value}:${action}`}><strong className="dashboard-card-title">{item.label}</strong>{action}</li>
         )}</ul>
       </details>}
     </div>

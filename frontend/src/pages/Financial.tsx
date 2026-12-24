@@ -25,7 +25,7 @@ import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, Invest
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import PaystubImport from '../components/PaystubImport';
-import ReceiptDrafts, { ReceiptReviewShortcut, type ExpenseDraft } from '../components/ReceiptDrafts';
+import ReceiptDrafts, { ReceiptExpenseMatchNotice, ReceiptReviewShortcut, type ExpenseDraft } from '../components/ReceiptDrafts';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -432,6 +432,7 @@ const Financial = () => {
   const yearEnd = yearRange?.end_date ?? '';
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedTransactionId = searchParams.get('transaction');
+  const linkedGoalId = searchParams.get('goal');
   const linkedTransaction = useQuery({
     queryKey: ['linked-transaction', linkedTransactionId],
     enabled: Boolean(linkedTransactionId),
@@ -1432,7 +1433,7 @@ const Financial = () => {
       }, deletePlanMutation);
     const amountLabel = kind === 'savings' ? 'Manual savings' : record.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress';
     const outstanding = current === null ? null : financeCents(String(record.target_amount)) - financeCents(current);
-    return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} summary={<>
+    return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} selected={record.id === linkedGoalId} summary={<>
       <span>{amountLabel}: {current === null ? 'Not recorded' : goalMoney(current, currency)} / {goalMoney(record.target_amount, currency)}</span>
       <small>{type} · {currency} · {record.status || 'Status not recorded'}{percent !== null && ` · ${percent.toFixed(1)}% complete`}</small>
       {outstanding !== null && <small>{financeMoneyFromCents(currency, outstanding > 0n ? outstanding : 0n)} remaining</small>}
@@ -1880,7 +1881,10 @@ const Financial = () => {
                 className={quickExpense ? 'finance-expense-heading' : undefined}>
                 {receiptExpense ? 'Review new expense' : isEditing ? 'Edit Transaction' : 'New Transaction'}
               </h3>
-              {receiptExpense && <p>Verify this purchase and choose a category before creating the expense. The draft will be linked after you save.</p>}
+              {receiptExpense && <>
+                <p>Verify this purchase and choose a category before creating the expense. The draft will be linked after you save.</p>
+                <ReceiptExpenseMatchNotice draft={receiptExpense} />
+              </>}
               <div className="form-group">
                 <label>Type *</label>
                 <select {...registerTransaction('type', { required: true })}>
@@ -2492,7 +2496,8 @@ const Financial = () => {
             onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-plans'] })} />}
           {!showGoalForm && !showPlanForm && <section className="goals-list" aria-label="Financial goals list">
             {visibleGoals.filter(row => row.record.status !== 'completed').map(renderGoal)}
-            {completedGoals.length > 0 && <details key={goalStatus} open={goalStatus === 'completed'}>
+            {completedGoals.length > 0 && <details key={goalStatus}
+              open={goalStatus === 'completed' || completedGoals.some(row => row.record.id === linkedGoalId)}>
               <summary>Completed ({completedGoals.length})</summary>{completedGoals.map(renderGoal)}
             </details>}
           </section>}

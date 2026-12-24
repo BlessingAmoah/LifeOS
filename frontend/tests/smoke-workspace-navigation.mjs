@@ -144,8 +144,8 @@ try {
           if (change.planned === '999') return route.fulfill({ status: 422, json: { error: 'Test sheet save failed' } });
           const row = sheetRows.find(line => line.period_start === options.date
             && line.category === change.category && line.entry_type === change.entry_type);
-          assert.ok(row, 'Expected a seeded target for this sheet edit');
-          row.planned = change.planned;
+          if (row) row.planned = change.planned;
+          else sheetRows.push({ ...change, category_key: change.category.toLowerCase(), period_start: options.date, actual: null });
           return route.fulfill({ status: 204 });
         }
         if (spreadsheetBudget && path === '/budgets/planner/targets') {
@@ -738,6 +738,10 @@ try {
     const sheet = page.getByRole('region', { name: 'Monthly Sheet · 2026 · USD', exact: true });
     const sheetTable = page.getByRole('table', { name: '2026 monthly budget amounts in USD' });
     await sheetTable.waitFor();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await inFirstScreen(sheetTable.getByRole('button', { name: /, Jan 2026, planned:/ }).first());
+    await page.setViewportSize({ width: 1280, height: 900 });
     assert.deepEqual(await sheetTable.getByRole('columnheader').allTextContents(),
       ['Category', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -764,6 +768,20 @@ try {
     assert.deepEqual(sheetWrites.map(({ period, currency, date, planned }) => [period, currency, date, planned]), [
       ['monthly', 'USD', '2026-01-01', '999'], ['monthly', 'USD', '2026-01-01', '42.50'],
     ]);
+    const sheetHelp = sheet.getByText(/Targets only · Actuals read-only/);
+    await sheetHelp.click();
+    await sheet.getByText(/Enter or Tab after editing/).waitFor();
+    await sheetHelp.click();
+    const originalCell = sheetFood.getByRole('button', { name: 'Food expense, Feb 2026, planned: Not planned' });
+    await originalCell.focus();
+    await sheet.getByRole('button', { name: 'Add category', exact: true }).click();
+    await sheet.getByRole('textbox', { name: 'Category', exact: true }).fill('New annual category');
+    await sheet.getByRole('textbox', { name: 'Target', exact: true }).fill('16.75');
+    await sheet.getByRole('button', { name: 'Save category' }).click();
+    await originalCell.and(page.locator(':focus')).waitFor();
+    await sheet.getByRole('button', { name: 'New annual category expense, Feb 2026, planned: $16.75' }).waitFor();
+    const totals = sheetTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Monthly expense targets' }) });
+    assert.match(await totals.getByRole('cell').nth(1).textContent(), /\$16\.75/);
     await sheet.getByRole('searchbox', { name: 'Search monthly sheet categories' }).fill('Long sheet');
     assert.equal(await sheetTable.getByRole('rowheader', { name: /^Long sheet / }).count(), 30);
     const sheetScroll = sheet.getByRole('region', { name: 'Scroll monthly budget columns' });
@@ -1088,14 +1106,15 @@ try {
     await page.locator('[data-highlighted="true"]').getByRole('heading', { name: appointment.title }).waitFor();
     overdue = false;
     await open('immigration?view=dashboard');
-    await page.getByText('No overdue manual deadlines.', { exact: true }).waitFor();
+    await page.getByRole('link', { name: due.title }).waitFor({ state: 'hidden' });
     await page.getByRole('link', { name: 'Example status expires', exact: true }).click();
     await page.locator('[data-highlighted="true"]').waitFor();
     const immigrationMenu = await checkViewDisclosure('All Immigration views', 'Deadlines');
     await immigrationMenu.click();
-    await page.getByRole('button', { name: 'Document Checklist', exact: true }).click();
-    await page.getByRole('link', { name: 'Open uploaded files' }).click();
-    await page.waitForURL('**/dashboard/immigration?view=uploads');
+    await page.getByRole('button', { name: 'Documents', exact: true }).click();
+    await page.getByRole('heading', { name: 'Unlinked private case files' }).waitFor();
+    await open('immigration?view=uploads');
+    await page.getByRole('heading', { name: 'Document tracker' }).waitFor();
 
     await open('employment?year=2025');
     const employmentMenu = await checkViewDisclosure('All Employment views', 'Applications');

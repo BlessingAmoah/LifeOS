@@ -135,6 +135,18 @@
   border-top: 1px solid var(--border);
 }
 .audit-fields textarea { scroll-margin-bottom: 7rem; }
+.audit-save-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+}
+.audit-save-controls button { flex-shrink: 0; }
+.audit-save p { margin: 0; }
+.audit-save p:empty { display: none; }
+.audit-commitment { padding: .5rem 0; border-top: 1px solid var(--border); }
+.audit-commitment > strong { display: block; margin-bottom: .35rem; }
+.audit-action-form :is(input, select) { min-width: 0; min-height: 44px; }
 
 @media (max-width: 768px) {
   .audit-workspace {

@@ -97,8 +97,11 @@ try {
         '/profiles/identity-records': identityRecords,
         '/planner-tasks': [task],
         '/budgets/planner': [budget],
-        '/health': url.searchParams.get('start_date') === '2024-01-01' ? [] : [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
-          nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note' }],
+        '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
+          nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note' }].filter(log =>
+          url.searchParams.get('start_date') !== '2024-01-01' && (!url.searchParams.has('start_date') ||
+            url.searchParams.get('start_date') === '2025-01-01' ||
+            (log.logged_on >= url.searchParams.get('start_date') && log.logged_on <= url.searchParams.get('end_date')))),
         '/habits': [
           { id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] },
           { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: habitLogs },
@@ -290,7 +293,8 @@ try {
     failSave = false;
 
     await open('health?view=goals&year=2025');
-    await page.getByRole('button', { name: 'New Goal' }).waitFor();
+    await page.getByRole('button', { name: 'Add goal', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /(?:add|new|create) goal/i }).count(), 1);
     const historyYear = page.getByLabel('Year', { exact: true });
     assert.equal(await historyYear.count(), 0);
     assert.deepEqual(healthReads, []);
@@ -347,38 +351,36 @@ try {
     await page.getByRole('button', { name: 'Log today', exact: true }).waitFor();
     assert.equal(await historyYear.count(), 0);
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
-    await page.getByRole('button', { name: 'New Goal' }).click();
+    await page.getByRole('button', { name: 'Add goal', exact: true }).click();
     await page.getByLabel('Title *').fill('Draft health goal');
     await confirm(() => page.getByRole('button', { name: 'History', exact: true }).click(), false, /unsaved health goal/);
     assert.equal(await page.getByLabel('Title *').inputValue(), 'Draft health goal');
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved health goal/);
 
     const healthNav = page.getByRole('navigation', { name: 'Health views' });
-    const reports = healthNav.locator('summary');
-    const trends = healthNav.getByRole('button', { name: 'Trends', exact: true });
-    const weekly = healthNav.getByRole('button', { name: 'Weekly Summary', exact: true });
-    const healthViewTops = await healthNav.locator(':scope > button, :scope > details > summary').evaluateAll(items =>
+    const insights = healthNav.getByRole('button', { name: 'Insights', exact: true });
+    const healthViewTops = await healthNav.locator(':scope > button').evaluateAll(items =>
       items.map(item => item.getBoundingClientRect().top));
     assert.equal(healthViewTops.length, 4);
     assert.ok(Math.max(...healthViewTops) - Math.min(...healthViewTops) < 2, 'Health views fit on one row at 320px');
-    assert.equal(await trends.count(), 0);
-    await reports.tap();
-    await trends.tap();
-    await page.waitForURL(url => url.searchParams.get('view') === 'trends');
-    await page.getByRole('heading', { name: 'Health Trends' }).waitFor();
-    assert.equal(await reports.getAttribute('aria-label'), 'Reports: Trends');
-    await reports.press('Enter');
-    await weekly.focus();
-    await weekly.press('Escape');
-    assert.ok(await reports.evaluate(node => node === document.activeElement));
-    assert.equal(await weekly.count(), 0);
-    await reports.press('Enter');
-    await weekly.click();
-    await page.waitForURL(url => url.searchParams.get('view') === 'summary');
-    await page.getByRole('heading', { name: 'Weekly Health Summary' }).waitFor();
-    await page.reload();
-    await page.getByRole('heading', { name: 'Weekly Health Summary' }).waitFor();
-    assert.equal(await reports.getAttribute('aria-label'), 'Reports: Weekly Summary');
+    await insights.tap();
+    await page.waitForURL(url => url.searchParams.get('view') === 'insights');
+    await page.getByRole('heading', { name: 'Health Insights' }).waitFor();
+    const trend = page.getByRole('table', { name: 'Daily sleep and energy' });
+    await trend.getByRole('row', { name: 'Dec 20 0 Not logged' }).waitFor();
+    assert.equal(await trend.getByRole('row').count(), 8);
+    await page.getByText('0.0 h', { exact: true }).waitFor();
+    await page.getByText('1/7', { exact: true }).waitFor();
+    await page.getByLabel('Date range').selectOption('30');
+    await page.getByText('1/30', { exact: true }).waitFor();
+    assert.ok(healthReads.some(read => read.includes('start_date=2026-11-22') && read.includes('end_date=2026-12-21')));
+    await page.getByLabel('Date range').selectOption('custom');
+    await page.getByLabel('From', { exact: true }).fill('2026-12-21');
+    await page.getByText('No health logs in this date range.', { exact: true }).waitFor();
+    assert.equal(await page.getByText('0.0 h', { exact: true }).count(), 0);
+    await open('health?view=summary');
+    await page.getByRole('heading', { name: 'Health Insights' }).waitFor();
+    assert.equal(await insights.getAttribute('aria-pressed'), 'true');
     await noOverflow();
     await open('health?view=logs&year=2024');
     const historyEmpty = page.getByText('No health logs for 2024.', { exact: true });

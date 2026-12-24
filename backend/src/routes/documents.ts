@@ -175,6 +175,20 @@ router.get('/', authenticate, async (req: AuthRequest, res) => {
   }
 });
 
+router.get('/linkable-files', authenticate, async (req: AuthRequest, res) => {
+  try {
+    const result = await pool.query(`SELECT d.id, d.file_name, f.name AS folder_name
+      FROM documents d LEFT JOIN folders f ON f.id = d.folder_id AND f.user_id = d.user_id
+      WHERE d.user_id = $1 AND d.document_type = 'file' AND NOT EXISTS
+        (SELECT 1 FROM document_checklist c WHERE c.document_id = d.id AND c.user_id = d.user_id)
+      ORDER BY d.file_name, d.id`, [req.userId]);
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Error listing linkable documents:', error);
+    res.status(500).json({ error: 'Could not load eligible files.' });
+  }
+});
+
 router.get('/:id/access', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
   try {
     if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid document ID' });
@@ -373,9 +387,8 @@ router.put(
 // Delete document
 router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
-    // Get document info
     const docResult = await pool.query(
-      'SELECT * FROM documents WHERE id = $1 AND user_id = $2',
+      'DELETE FROM documents WHERE id = $1 AND user_id = $2 RETURNING *',
       [req.params.id, req.userId]
     );
 
@@ -398,11 +411,9 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
       }
     }
 
-    // Delete database record
-    await pool.query('DELETE FROM documents WHERE id = $1', [req.params.id]);
-
     res.json({ message: 'Document deleted successfully' });
   } catch (error: any) {
+    if (error.code === '23503') return res.status(409).json({ error: 'Unlink this file from Immigration before deleting it.' });
     console.error('Delete document error:', error);
     res.status(500).json({ error: 'Failed to delete document' });
   }

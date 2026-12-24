@@ -20,6 +20,9 @@ try {
     let documentDeletes = 0;
     let quarterUnavailable = true;
     let auditRequests = 0;
+    let actionWrites = 0;
+    let linked = [];
+    const auditRows = new Map();
     const posts = [];
     const file = { id: 'remote', file_name: `Outside${'VeryLongFilename'.repeat(10)}.pdf`, created_at: '2026-12-01',
       document_type: 'file', folder_id: 'archive', folder_name: 'Archive' };
@@ -51,14 +54,30 @@ try {
       if (path.startsWith('/stewardship/quarterly-audit/')) {
         auditRequests++;
         if (req.method() === 'POST') {
-          posts.push(req.postDataJSON());
-          return route.fulfill({ json: { vision: 'Hope', start_items: ['Walk'], next_commitments: ['Walk each Friday'] } });
+          const draft = req.postDataJSON();
+          posts.push(draft);
+          const saved = { vision: draft.vision, start_items: draft.startItems, next_commitments: draft.nextCommitments };
+          auditRows.set(path, saved);
+          return route.fulfill({ json: saved });
         }
-        return route.fulfill({ json: null });
+        return route.fulfill({ json: auditRows.get(path) ?? null });
+      }
+      if (path === '/stewardship/commitment-actions/Q4/2026/identity') {
+        actionWrites++;
+        const draft = req.postDataJSON();
+        assert.equal(draft.commitment, 'Walk each Friday');
+        assert.equal(draft.destination, 'habit');
+        assert.equal(draft.frequency, 'weekly');
+        linked = [{ id: 'action', pillar: 'identity', commitment: draft.commitment, destination: draft.destination,
+          record_id: 'habit', title: draft.title, frequency: draft.frequency }];
+        return route.fulfill({ json: { id: 'action' } });
       }
       const fixtures = {
         '/profiles': { fullName: attempts > 1 ? 'Edited' : 'Original', email: 'test@example.test' },
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
+        '/stewardship/commitment-actions/Q4/2026': linked,
+        '/stewardship/commitment-actions/Q3/2026': [{ id: 'previous', pillar: 'health', commitment: 'Book a checkup',
+          destination: 'task', record_id: 'task', title: 'Book a checkup', task_period: 'todo', progress: 'Complete' }],
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'records', name: 'Records' }] : [],
         '/documents': [{ id: 'note', file_name: 'Local note', document_type: 'text', content: 'Saved text', created_at: file.created_at }],
         '/documents/remote': file,
@@ -140,7 +159,43 @@ try {
         const base = parseFloat(getComputedStyle(editor).paddingBlockStart);
         return Math.abs(padding - base - element.getBoundingClientRect().height) < 1;
       }), 'Bottom padding should account for the save bar including its feedback');
+      const picker = page.getByRole('combobox', { name: 'Current pillar' });
+      for (const pillar of ['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth']) {
+        await picker.selectOption(pillar);
+        await button('Reflect').click();
+        await vision.focus().catch(async error => {
+          throw new Error(`Could not focus Vision for ${pillar}: ${await page.locator('.audit-editor').innerText()}`, { cause: error });
+        });
+        await page.setViewportSize({ width, height: 565 });
+        await vision.press('End');
+        await page.keyboard.type(' test');
+        await page.locator('.audit-save').getByText('What did you hope for this quarter?', { exact: true }).waitFor();
+        const save = await button('Save progress').boundingBox();
+        assert.ok(save && save.y >= 0 && save.y + save.height <= 565, `Save stays above a phone keyboard for ${pillar} at ${width}px`);
+        await page.keyboard.press('ControlOrMeta+a');
+        await page.keyboard.type(pillar === 'identity' ? 'Hope' : 'Test reflection');
+        if (pillar !== 'identity') {
+          await button('Save progress').click();
+          await page.getByText('Progress saved.').waitFor();
+        }
+        await page.setViewportSize({ width, height: 844 });
+      }
+      await picker.selectOption('identity');
+      await button('Plan').click();
     }
+    await button('Set up action').click();
+    await page.getByLabel('Destination', { exact: true }).selectOption('habit');
+    await page.getByLabel('Frequency', { exact: true }).selectOption('weekly');
+    await button('Create and link').press('Enter');
+    await page.getByRole('link', { name: 'Walk each Friday', exact: true }).waitFor();
+    await page.reload();
+    const linkedAction = page.getByRole('region', { name: 'Commitment actions' });
+    await linkedAction.getByRole('link', { name: 'Walk each Friday', exact: true }).waitFor();
+    assert.equal(await linkedAction.getByRole('button', { name: 'Set up action' }).count(), 0);
+    assert.equal(actionWrites, 1);
+    const previous = page.getByText('Previous quarter’s commitments and progress', { exact: true });
+    await previous.click();
+    await previous.locator('..').getByText(/Complete/).waitFor();
 
     await open('documents');
     const root = button('All files');
