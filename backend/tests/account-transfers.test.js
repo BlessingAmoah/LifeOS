@@ -121,6 +121,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('082_add_recurring_planner_tasks.sql');
   await migrate('076_add_habit_schedule.sql');
   await migrate('083_archive_converted_planner_activities.sql');
+  await migrate('087_review_planner_overlaps.sql');
   await migrate('081_add_journal.sql');
   await migrate('084_add_habit_check_in_links.sql');
   await migrate('078_add_core_identity_records.sql');
@@ -431,7 +432,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const { id: checkIn } = await firstCheckIn.json();
     const habitPath = `${activities}/conversion/habit/${legacy.id}`;
     assert.equal((await call(habitPath, 'GET', null, other)).status, 404);
-    assert.equal((await call(`${activities}/conversion/habit/${routine.id}`)).status, 404);
+    assert.equal((await (await call(`${activities}/conversion/habit/${routine.id}`)).json()).recurring, true);
     const preview = await (await call(habitPath)).json();
     assert.equal(preview.day, day);
     assert.deepEqual(preview.logs, [{ day, status: 'completed' }]);
@@ -492,6 +493,86 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(new Set(matches.map(row => row.kind)), new Set(['task', 'habit']));
     assert.equal(matches.length, 2, 'Archived, unrelated, and peer records do not become matches');
     assert.deepEqual((await (await call(`${query}&exclude=${habitId}`)).json()).map(row => row.kind), ['task']);
+  });
+  await t.test('Planner reviews saved overlaps, keeps the chosen record, and preserves repeating history', async () => {
+    const api = '/planner-activities';
+    const day = '2027-01-04';
+    const { rows: [habit, otherHabit, keepHabit] } = await pg.query(`
+      INSERT INTO habits (user_id, name, frequency, recurring, scheduled_on) VALUES
+      ($1, 'Weekly   cleanup', 'weekly', true, $3), ($2, 'Weekly cleanup', 'weekly', true, $3),
+      ($1, 'Review bills', 'monthly', true, $3) RETURNING id`,
+    [user, other, day]);
+    const { rows: [task, foreignTask, series] } = await pg.query(`
+      WITH tasks AS (
+        INSERT INTO planner_tasks (user_id, title, notes, period, due_on) VALUES
+        ($1, 'WEEKLY cleanup', 'Keep these notes', 'todo', $3), ($2, 'Review bills', '', 'todo', $3) RETURNING id
+      ), series AS (
+        INSERT INTO planner_task_series (user_id, first_on, repeat_rule, title, notes)
+        VALUES ($1, $3, 'monthly', 'Review bills', 'From the series') RETURNING id
+      )
+      SELECT id FROM tasks UNION ALL SELECT id FROM series`, [user, other, day]);
+    const overlapRows = async (owner = user) => (await (await call(`${api}/overlaps`, 'GET', null, owner)).json()).rows;
+    const preview = async (kind, id) => (await (await call(`${api}/conversion/${kind}/${id}`)).json());
+    const combine = (kind, id, revision, keep) => call(`${api}/combine/${kind}/${id}`, 'POST', { revision, keep });
+    const history = async id => (await (await call(`${api}/conversions?source=${id}`)).json()).rows[0];
+    const mine = await overlapRows();
+    assert.ok(mine.some(pair => pair.task.id === task.id && pair.habit.id === habit.id));
+    assert.ok(mine.some(pair => pair.task.id === series.id && pair.habit.id === keepHabit.id));
+    assert.ok(mine.every(pair => pair.task.id !== foreignTask.id && pair.habit.id !== otherHabit.id));
+    assert.deepEqual(await overlapRows(other), []);
+
+    await call(`/habits/${habit.id}/logs`, 'POST', { completed_on: day, status: 'partial' });
+    const savedHabit = await preview('habit', habit.id);
+    const savedTask = await preview('task', task.id);
+    const keep = { kind: 'task', id: task.id, revision: savedTask.revision };
+    assert.equal((await combine('habit', habit.id, savedHabit.revision, { ...keep, id: foreignTask.id })).status, 409);
+    await pg.query("UPDATE planner_tasks SET notes = 'Keep the edited notes' WHERE id = $1", [task.id]);
+    assert.equal((await combine('habit', habit.id, savedHabit.revision, keep)).status, 409);
+    keep.revision = (await preview('task', task.id)).revision;
+    const attempts = await Promise.all([
+      combine('habit', habit.id, savedHabit.revision, keep),
+      combine('task', task.id, keep.revision, { kind: 'habit', id: habit.id, revision: savedHabit.revision }),
+    ]);
+    assert.deepEqual(attempts.map(result => result.status).sort(), [200, 409]);
+    if (attempts[0].status === 200) {
+      assert.deepEqual((await history(habit.id)).logs, [{ day, status: 'partial' }]);
+      assert.equal((await preview('task', task.id)).notes, 'Keep the edited notes');
+    } else {
+      assert.equal((await history(task.id)).notes, 'Keep the edited notes');
+      assert.deepEqual((await preview('habit', habit.id)).logs, [{ day, status: 'partial' }]);
+    }
+    assert.ok(!(await overlapRows()).some(pair => pair.task.id === task.id && pair.habit.id === habit.id));
+
+    const seriesBefore = await preview('series', series.id);
+    const completion = `/planner-tasks/${series.id}.${day}/completion`;
+    assert.equal((await call(completion, 'PATCH', { completed: true })).status, 204);
+    const existingHabit = await preview('habit', keepHabit.id);
+    const keepExisting = { kind: 'habit', id: keepHabit.id, revision: existingHabit.revision };
+    assert.equal((await combine('series', series.id, seriesBefore.revision, keepExisting)).status, 409);
+    const seriesAfter = await preview('series', series.id);
+    assert.equal((await combine('series', series.id, seriesAfter.revision, keepExisting)).status, 200);
+    const originalSeries = await history(series.id);
+    assert.equal(originalSeries.destination, keepHabit.id);
+    assert.equal(originalSeries.occurrences[0].day, day);
+    assert.ok(originalSeries.occurrences[0].completed_at);
+    assert.equal((await call(completion, 'PATCH', { completed: false })).status, 404);
+    const calendar = `/planner-tasks/calendar?from=${day}&to=${day}`;
+    assert.ok(!(await (await call(calendar)).json()).some(row => row.id.startsWith(`${series.id}.`)));
+
+    const moveHabit = await call(`${api}/conversion/habit/${keepHabit.id}`, 'POST',
+      { title: 'Review bills as tasks', revision: existingHabit.revision, repeat: 'monthly', start: day });
+    assert.equal(moveHabit.status, 201);
+    const { id: newSeries } = await moveHabit.json();
+    const movedTask = (await (await call(calendar)).json()).find(row => row.id === `${newSeries}.${day}`);
+    assert.equal(movedTask.repeat_rule, 'monthly');
+    assert.equal(movedTask.completed_at, null);
+    assert.equal((await history(keepHabit.id)).destination_kind, 'series');
+    assert.equal((await history(series.id)).destination_archived, true);
+    const newPreview = await preview('series', newSeries);
+    const moveSeries = await call(`${api}/conversion/series/${newSeries}`, 'POST',
+      { title: 'Review bills as a habit', revision: newPreview.revision, frequency: 'monthly', start: day });
+    assert.equal(moveSeries.status, 201);
+    assert.deepEqual((await preview('habit', (await moveSeries.json()).id)).logs, []);
   });
   await pg.query(`INSERT INTO applications (user_id, company, role, application_date) VALUES
     ($1, 'Outside range', 'Tester', '2027-01-01'), ($1, 'Last day', 'Tester', '2026-12-31'),

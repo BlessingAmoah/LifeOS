@@ -774,7 +774,7 @@ const HabitCard = ({
         </>}
       </DetailPanel>
       <HabitActions name={habit.name} onEdit={onEdit} onMove={onMove} onDelete={onDelete} isDeleting={isDeleting}
-        conversionId={habit.recurring === false ? habit.id : undefined}
+        conversionId={habit.id}
         checkInActions={checkIn && !checkIn.done ? close => <>
           <button type="button" className="btn-secondary" disabled={isLogging} onClick={() => { close(); onLog('partial'); }}>
             Log partial

@@ -42,6 +42,7 @@
 .planner-conversion .detail-panel-heading h2 { margin: 0; }
 .planner-conversion-history > li { display: block; min-width: 0; overflow-wrap: anywhere; padding: .5rem; }
 .planner-conversion-history small { display: block; }
+.planner-conversion-history .planner-add-actions { margin-block-start: .5rem; }
 .planner-conversion-history ul { padding-inline-start: 1.2rem; }
 .planner-check-in-link { overflow-wrap: anywhere; }
 .planner-check-in-link select { max-inline-size: 100%; }

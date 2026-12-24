@@ -41,6 +41,10 @@ export function plannerHabitHistoryLink(record?: string, date?: string) {
   };
 }
 
+export function plannerOverlapsLink(page = 1) {
+  return { pathname: plannerPaths.today, search: page > 1 ? `view=overlaps&page=${page}` : 'view=overlaps' };
+}
+
 export function plannerConversionHistoryLink(source?: string, page?: number) {
   return {
     pathname: plannerPaths.today,

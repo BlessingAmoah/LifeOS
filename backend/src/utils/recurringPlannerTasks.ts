@@ -38,7 +38,7 @@ export async function listRecurringTasks(userId: string | undefined, window: { f
     : [userId, window.today, window.today, selected?.series ?? null, selected?.scheduled ?? null];
   const windowDates = dates(calendar ? '$2::date' : "GREATEST($2::date - 30, '1900-01-01'::date)");
   const { rows } = await pool.query(`
-    WITH series AS (SELECT * FROM planner_task_series WHERE user_id = $1), candidates AS (
+    WITH series AS (SELECT * FROM planner_task_series WHERE user_id = $1 AND converted_at IS NULL), candidates AS (
       ${windowDates}
       UNION
       SELECT o.series_id, o.scheduled_on FROM planner_task_occurrences o JOIN series s ON s.id = o.series_id
@@ -75,7 +75,8 @@ export async function changeOccurrence(userId: string | undefined, id: NonNullab
     await db.query('BEGIN');
     const { rows: [series] } = await db.query(`
       SELECT title, notes, COALESCE(ends_before <= $2::date, false) AS ended
-      FROM planner_task_series WHERE id = $1 AND user_id = $3 AND planner_task_occurs(repeat_rule, first_on, $2::date)
+      FROM planner_task_series WHERE id = $1 AND user_id = $3 AND converted_at IS NULL
+        AND planner_task_occurs(repeat_rule, first_on, $2::date)
       FOR UPDATE`, [...key, userId]);
     const { rows: [occurrence] } = series ? await db.query(
       'SELECT *, due_on::text AS due_on FROM planner_task_occurrences WHERE series_id = $1 AND scheduled_on = $2', key,
@@ -122,6 +123,10 @@ export async function changeOccurrence(userId: string | undefined, id: NonNullab
     } else {
       await db.query(`INSERT INTO planner_task_occurrences (series_id, scheduled_on, due_on, deleted)
         VALUES ($1, $2, $3, true) ON CONFLICT (series_id, scheduled_on) DO UPDATE SET deleted = true`, [...key, dueOn]);
+    }
+    // Invalidate a pending conversion preview when its series history or schedule changes.
+    if (action.kind !== 'delete' || !action.future) {
+      await db.query('UPDATE planner_task_series SET notes = notes WHERE id = $1', [id.series]);
     }
     await db.query('COMMIT');
     return 204;

@@ -59,9 +59,32 @@ try {
     let paymentsAvailable = true;
     let taskCreationAvailable = true;
     const created = [];
+    const overlapTask = { kind: 'task', id: 'overlap-task', title: 'Review bills', notes: 'Keep the task notes', day: tomorrow, revision: 'task-revision' };
+    const overlapHabit = { kind: 'habit', id: 'overlap-habit', title: 'Review bills', frequency: 'monthly', recurring: true,
+      day: today, revision: 'habit-revision', logs: [{ day: today, status: 'partial' }] };
+    let combined;
     await page.context().route('**/api/**', async route => {
       const request = route.request();
       const { pathname, searchParams } = new URL(request.url());
+      if (pathname.endsWith('/planner-activities/overlaps')) return route.fulfill({
+        json: { rows: combined ? [] : [{ task: overlapTask, habit: overlapHabit }], more: false },
+      });
+      if (pathname.endsWith('/conversion/habit/pending-acceptance')) return route.fulfill({
+        json: { title: 'Pending daily habit', recurring: true, frequency: 'daily', revision: 'preview-only' },
+      });
+      if (pathname.endsWith('/conversion/series/missed')) return route.fulfill({
+        json: { title: 'Missed repeating task', frequency: 'daily', revision: 'series-preview' },
+      });
+      if (pathname.endsWith('/conversion/task/overlap-task')) return route.fulfill({ json: overlapTask });
+      if (pathname.endsWith('/conversion/habit/overlap-habit')) return route.fulfill({ json: overlapHabit });
+      if (pathname.endsWith('/combine/habit/overlap-habit')) {
+        combined = request.postDataJSON();
+        return route.fulfill({ json: { id: overlapTask.id } });
+      }
+      if (pathname.endsWith('/planner-activities/conversions')) return route.fulfill({
+        json: { rows: combined ? [{ ...overlapHabit, converted_at: `${today}T18:00:00Z`, destination: overlapTask.id,
+          destination_kind: 'task', destination_period: 'todo', destination_day: tomorrow }] : [], more: false },
+      });
       if (pathname.endsWith('/planner-activities/matches')) return route.fulfill({ json:
         searchParams.get('title') === 'Renew membership' ? [
           { id: 'renew', kind: 'task', title: 'Renew membership', day: today, period: 'todo', frequency: null, done: false },
@@ -661,6 +684,42 @@ try {
     await monthlyCard.getByText(/Check-in:.*Completed/).waitFor();
     await page.getByRole('link', { name: 'Still due today', exact: true }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Missed repeating task', exact: true }).count(), 0);
+
+    await page.goto(`${origin}/dashboard/planner`);
+    await page.getByRole('button', { name: 'Actions for Pending daily habit' }).click();
+    await page.getByRole('button', { name: 'Move to Tasks', exact: true }).click();
+    const move = page.getByRole('dialog', { name: 'Preview move' });
+    await move.getByRole('combobox', { name: 'Task repeat' }).waitFor();
+    assert.equal(await move.getByRole('combobox', { name: 'Task repeat' }).inputValue(), 'daily');
+    await move.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Pending daily habit' }).getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('link', { name: 'Overdue (1)' }).click();
+    await page.getByRole('button', { name: 'Actions for Missed repeating task' }).click();
+    await page.getByRole('button', { name: 'Move to Habits' }).click();
+    await move.getByText('This moves the entire task series, not just this occurrence.').waitFor();
+    await move.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Missed repeating task' }).getByRole('button', { name: 'Close details' }).click();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await views.locator('summary').press('Enter');
+    await views.getByRole('link', { name: 'Review overlaps' }).click();
+    const overlap = page.getByRole('dialog', { name: 'Review overlap' });
+    const keepHabit = page.getByRole('button', { name: 'Keep habit' });
+    await keepHabit.click();
+    await overlap.getByRole('heading', { name: 'Keep active' }).waitFor();
+    await overlap.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(combined, undefined);
+    await keepHabit.and(page.locator(':focus')).waitFor();
+    await page.getByRole('button', { name: 'Keep task' }).click();
+    await overlap.getByText('Notes: Keep the task notes').waitFor();
+    const overlapBox = await overlap.boundingBox();
+    assert.ok(overlapBox.x >= 0 && overlapBox.x + overlapBox.width <= 320);
+    await overlap.getByRole('button', { name: 'Confirm combine' }).click();
+    await page.getByText('Combined. The record you chose stays active; the other is saved here.').waitFor();
+    await page.getByRole('list', { name: 'Original check-ins' }).getByText(/Partial/).waitFor();
+    assert.deepEqual(combined, { revision: overlapHabit.revision,
+      keep: { kind: 'task', id: overlapTask.id, revision: overlapTask.revision } });
+    await page.getByRole('link', { name: 'Review remaining overlaps' }).click();
+    await page.getByText('No overlaps found on this page.').waitFor();
 
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);

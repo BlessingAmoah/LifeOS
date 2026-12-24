@@ -13,7 +13,7 @@ import { plannerPaths } from '../utils/planner';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
-import PlannerConversionButton from '../components/PlannerConversionButton';
+import { MoveTaskButton } from '../components/PlannerConversionButton';
 import ShortHelp from '../components/ShortHelp';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './DailyCheckIn.css';
@@ -281,7 +281,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
                 setEditor({ ...task, period: taskPeriod, date: anchor, mode: 'edit', ...(task.repeat_rule ? { scope: 'this' } : {}) });
               });
             }}>Edit</button>
-            {inPlanner && !task.repeat_rule && <PlannerConversionButton kind="task" id={task.id} closeActions={close} />}
+            {inPlanner && <MoveTaskButton task={task} closeActions={close} />}
             {taskPeriod !== 'todo' && <button type="button" className="btn-secondary" disabled={busy} aria-label={`Move ${task.title}`} onClick={() => {
               close();
               if (editor?.id === task.id && editor.mode === 'move') return;

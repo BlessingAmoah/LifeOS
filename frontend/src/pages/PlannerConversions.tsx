@@ -6,18 +6,27 @@ import ErrorMessage from '../components/ErrorMessage';
 import DetailPanel from '../components/DetailPanel';
 import PlannerCheckInLink from '../components/PlannerCheckInLink';
 import { conversionLogStatus, type ConversionKind, type ConversionLog } from '../components/PlannerConversionButton';
-import { plannerConversionHistoryLink, plannerPaths } from '../utils/planner';
+import { plannerConversionHistoryLink, plannerOverlapsLink, plannerPaths } from '../utils/planner';
 
 type Entry = {
   id: string; kind: ConversionKind; title: string; notes: string; day: string | null;
   completed_at: string | null; converted_at: string; category: string | null; identity_link: string | null;
   logs: ConversionLog[]; destination: string | null; destination_archived: boolean;
+  destination_kind?: ConversionKind; destination_period?: string; destination_day?: string; frequency?: string;
+  occurrences?: { day: string; scheduled: string; completed_at: string | null; title: string; notes: string; deleted: boolean }[];
 };
 
 function destinationLink(entry: Entry, id: string) {
   if (entry.destination_archived) return plannerConversionHistoryLink(id);
-  return entry.kind === 'task' ? { pathname: plannerPaths.habits, search: `record=${id}` }
-    : { pathname: plannerPaths.tasks, search: `view=todo&task=${id}` };
+  if (entry.kind !== 'habit') return { pathname: plannerPaths.habits, search: `record=${id}` };
+  if (entry.destination_kind === 'series' && !entry.destination_day) {
+    return { pathname: plannerPaths.tasks, search: 'view=scheduled' };
+  }
+  return { pathname: plannerPaths.tasks, search: new URLSearchParams({
+    view: entry.destination_period ?? 'todo',
+    task: entry.destination_kind === 'series' ? `${id}.${entry.destination_day}` : id,
+    ...(entry.destination_day ? { date: entry.destination_day } : {}),
+  }).toString() };
 }
 
 export default function PlannerConversions() {
@@ -26,24 +35,30 @@ export default function PlannerConversions() {
   const source = params.get('source') ?? undefined;
   const requested = Number(params.get('page') ?? 1);
   const page = Number.isSafeInteger(requested) && requested >= 1 && requested <= 10000 ? requested : 1;
-  const converted = useLocation().state?.converted === true;
+  const state = useLocation().state;
   const history = useQuery({ queryKey: ['planner-conversions', userId, source, page],
     queryFn: async ({ signal }) => (await api.get<{ rows: Entry[]; more: boolean }>('/planner-activities/conversions',
       { signal, params: { source, page } })).data,
   });
   return <section aria-labelledby="planner-conversion-history">
     <h2 id="planner-conversion-history">Conversion history</h2>
-    {converted && <p role="status">Converted. The original and its history were kept.</p>}
-    {source && <Link className="habit-list-link" to={plannerConversionHistoryLink()}>All conversions</Link>}
+    {state?.converted && <p role="status">Moved. The original and its history were kept.</p>}
+    {state?.combined && <p role="status">Combined. The record you chose stays active; the other is saved here.</p>}
+    {source && <div className="planner-add-actions">
+      <Link className="habit-list-link" to={plannerConversionHistoryLink()}>All conversions</Link>
+      {state?.combined && <Link className="habit-list-link" to={plannerOverlapsLink()}>Review remaining overlaps</Link>}
+    </div>}
     {history.isPending && <p role="status">Loading conversions…</p>}
     {history.isError && <ErrorMessage message="Could not load conversion history." onRetry={() => void history.refetch()} />}
     {history.isSuccess && (!history.data.rows.length ? <p>{source ? 'This conversion is not available.' : 'No conversions on this page.'}</p> :
       <ul className="planner-rows planner-conversion-history" role="list">
         {history.data.rows.map(entry => <li key={`${entry.kind}:${entry.id}`}>
           <strong>{entry.title}</strong>
-          <small>{entry.kind === 'task' ? 'Task → Habit' : 'Habit → Task'} · Converted on <time dateTime={entry.converted_at}>
+          <small>{entry.kind === 'habit' ? 'Habit → Task' : entry.kind === 'series' ? 'Recurring task → Habit' : 'Task → Habit'}
+            {' · '}Converted on <time dateTime={entry.converted_at}>
             {new Date(entry.converted_at).toLocaleDateString()}</time></small>
           {entry.day && <p>Original date: <time dateTime={entry.day}>{entry.day}</time></p>}
+          {entry.frequency && <p>Original repeat: {entry.frequency}</p>}
           {entry.completed_at && <p>Task completed on <time dateTime={entry.completed_at}>
             {new Date(entry.completed_at).toLocaleDateString()}</time></p>}
           {entry.notes && <p>{entry.notes}</p>}
@@ -57,8 +72,19 @@ export default function PlannerConversions() {
               </DetailPanel>
             </li>)}
           </ul> : <p>No original check-ins.</p>)}
+          {entry.kind === 'series' && (entry.occurrences?.length ? <details>
+            <summary>Saved task occurrences ({entry.occurrences.length})</summary>
+            <ul>{entry.occurrences.map(occurrence => <li key={occurrence.scheduled}>
+              {occurrence.title} · <time dateTime={occurrence.day}>{occurrence.day}</time>
+              {occurrence.day !== occurrence.scheduled && ` (originally ${occurrence.scheduled})`}
+              {occurrence.deleted ? ' · Deleted' : occurrence.completed_at ? <> · Completed on <time dateTime={occurrence.completed_at}>
+                {new Date(occurrence.completed_at).toLocaleDateString()}</time></> : ' · Not completed'}
+              {occurrence.notes && <p>{occurrence.notes}</p>}
+            </li>)}</ul>
+          </details> : <p>No saved task occurrences.</p>)}
           {entry.destination ? <Link className="planner-detail planner-task-link" to={destinationLink(entry, entry.destination)}>
-            {entry.destination_archived ? 'View next conversion' : entry.kind === 'task' ? 'Open new habit' : 'Open new task'}
+            {entry.destination_archived ? 'View next conversion' : entry.kind !== 'habit' ? 'Open habit'
+              : entry.destination_kind === 'series' && !entry.destination_day ? 'Open scheduled tasks' : 'Open task'}
           </Link> : <p>The destination was deleted.</p>}
         </li>)}
       </ul>)}

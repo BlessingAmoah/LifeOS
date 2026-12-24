@@ -98,9 +98,13 @@ fixtures['/planner-activities/conversions'] = { more: false, rows: [{
   day: today, completed_at: `${today}T12:00:00Z`, converted_at: `${today}T18:00:00Z`,
   logs: [], destination: 'new-habit', destination_archived: false,
 }] };
+fixtures['/planner-activities/overlaps'] = { more: false, rows: [{
+  task: { id: 'weekly-task', kind: 'series', title: 'Review the weekly plan', day: today, frequency: 'weekly' },
+  habit: { id: 'weekly-habit', kind: 'habit', title: 'Review the weekly plan', day: today, frequency: 'weekly' },
+}] };
 
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
-  'planner', 'planner?view=conversions', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
+  'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   'planner/calendar?mode=day&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),
