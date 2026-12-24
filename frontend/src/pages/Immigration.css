@@ -226,19 +226,27 @@
   font-size: 0.875rem;
 }
 
-.immigration-case-steps form {
+.immigration-case-steps > form {
   display: grid;
   justify-items: start;
   gap: .5rem;
   margin-block: .5rem;
 }
 
-.immigration-case-steps label,
-.immigration-case-steps select {
+.immigration-case-steps > form :is(label, select) {
   display: block;
   max-width: 100%;
   min-width: 0;
 }
+
+.immigration-case-step-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.immigration-case-step-fields input[type='checkbox'] { width: auto; }
 
 .immigration-text-button {
   min-width: 44px;

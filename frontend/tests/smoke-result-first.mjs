@@ -59,7 +59,11 @@ try {
               appointment_time: '00:05', time_zone: 'Local office time' },
           ],
           '/case-notes': [{ id: 'note', title: 'Call summary', content: 'Full fictional notes from the call.', note_date: '2026-12-18' }],
-          '/document-checklist': [{ id: 'doc', status: 'submitted', document_id: 'attached' }, { id: 'other', status: 'missing' }],
+          // Keep both names absent to cover the case-step sort that blocked deployment.
+          '/document-checklist': [
+            { id: 'doc', status: 'submitted', document_id: 'attached' },
+            { id: 'other', status: 'missing' },
+          ],
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
           '/stewardship/growth/christian_life': { content: {} },
           '/stewardship/growth/personal_growth': { content: {} },

@@ -1,4 +1,5 @@
 import express from 'express';
+import { createCaseStep, optionalCaseId } from '../utils/immigrationCaseSteps';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
@@ -74,6 +75,7 @@ router.post(
   authenticate,
   [
     body('deadline_type').notEmpty().trim(),
+    optionalCaseId(),
     body('deadline_date').notEmpty().isISO8601().toDate(),
     body('title').notEmpty().trim(),
     body('description').optional().trim(),
@@ -89,12 +91,13 @@ router.post(
 
       const { deadline_type, deadline_date, title, description, is_critical = false, notes } = req.body;
 
-      const result = await pool.query(
+      const result = await createCaseStep(req.body.case_id, req.userId, 'deadline_id',
         'INSERT INTO deadlines_reminders (user_id, deadline_type, deadline_date, title, description, is_critical, notes) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
         [req.userId, deadline_type, deadline_date, title, description || null, is_critical, notes || null]
       );
 
-      res.status(201).json(result.rows[0]);
+      if (!result) return res.status(404).json({ error: 'Case not found.' });
+      res.status(201).json(result);
     } catch (error: any) {
       console.error('Error creating deadline:', error);
       res.status(500).json({ error: 'Failed to create deadline' });

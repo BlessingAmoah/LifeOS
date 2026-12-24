@@ -9,6 +9,8 @@ import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components
 import NavigationArrow from '../components/NavigationArrow';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import ErrorMessage from '../components/ErrorMessage';
+import DetailPanel from '../components/DetailPanel';
+import { useQuery } from '@tanstack/react-query';
 import JournalDropdown from './JournalDropdown';
 import JournalMoveDialog from './JournalMoveDialog';
 import WritingFocus from '../components/WritingFocus';
@@ -58,6 +60,31 @@ const withMetadata = ({ attrs: _attrs, ...content }: JSONContent, attrs?: Record
   return paper || related ? { ...content, attrs: { ...(paper && { paper }), ...(related && { related }) } } : content;
 };
 export type JournalRecovery = { record: JournalEntry; draft: JournalDraft };
+
+function JournalVersion({ label, draft }: { label: string; draft: JournalDraft }) {
+  const preview = useEditor({ extensions, content: withMetadata(draft.content), editable: false });
+  return <section className="journal-version" aria-label={label}>
+    <h4>{label}</h4>
+    <p><strong>{journalTitle(draft)}</strong></p>
+    {draft.subtitle && <p>{draft.subtitle}</p>}
+    <div className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)}>
+      <EditorContent editor={preview} />
+    </div>
+  </section>;
+}
+
+function JournalConflictPreview({ id, draft }: { id: string; draft: JournalDraft }) {
+  const latest = useQuery({ queryKey: ['journal', 'conflict-preview', id], staleTime: 0, gcTime: 0,
+    queryFn: ({ signal }) => journalApi.entry(id, signal),
+  });
+  return <div className="journal-version-grid">
+    <JournalVersion label="Your unsaved draft" draft={draft} />
+    {latest.isFetching ? <p role="status">Loading the latest saved version…</p>
+      : latest.isError ? <ErrorMessage message="Could not load the saved version. Your draft is unchanged."
+        onRetry={() => void latest.refetch()} />
+        : latest.data && <JournalVersion key={latest.data.revision} label="Latest saved version" draft={latest.data} />}
+  </div>;
+}
 
 export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload, recovery, onRecovery }: {
   initial: JournalEntry;
@@ -175,6 +202,9 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     {failure && <ErrorMessage message={failure.message}
       onRetry={failure.conflict ? undefined : () => setFailure(null)} />}
     {failure?.conflict && <div className="journal-row">
+      <DetailPanel title="Compare Journal versions" trigger="Compare versions">
+        {() => <JournalConflictPreview id={record.id} draft={draft} />}
+      </DetailPanel>
       <button className="btn-secondary" type="button" disabled={reloading} onClick={() => void copyConflictDraft()}>Copy draft text</button>
       <button className="btn-secondary" type="button" disabled={reloading} onClick={reload}>Reload latest entry</button>
       {copiedDraft === draft && <span role="status">Draft text copied.</span>}

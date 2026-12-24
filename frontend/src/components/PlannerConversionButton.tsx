@@ -76,7 +76,7 @@ function ConversionDialog({ kind, id, keep, manual, onCancel, onDone }: Activity
 
   const cancel = () => { if (!busy) { dialog.current?.close(); onCancel(); } };
   const done = () => { dialog.current?.close(); onDone(); };
-  return <dialog ref={dialog} className="detail-panel detail-panel-centered planner-conversion" aria-label={keep ? 'Review overlap' : 'Preview move'}
+  return <dialog ref={dialog} className="detail-panel detail-panel-centered planner-conversion" aria-label={manual ? 'Compare selected activities' : keep ? 'Review overlap' : 'Preview move'}
     onCancel={event => { event.preventDefault(); cancel(); }}>
     <header className="detail-panel-heading">
       <h2>{keep ? manual ? 'Compare selected activities' : 'Compare and combine activities' : kind === 'habit' ? 'Move habit to Tasks'
@@ -120,31 +120,46 @@ function CombineForm({ kind, id, keep, source, target, manual, onCancel, onDone,
 }) {
   const navigate = useNavigate();
   const refresh = useRefreshActivities();
+  const [choice, setChoice] = useState<'first' | 'second'>();
+  const archived = choice === 'first' ? keep : { kind, id };
+  const kept = choice === 'first' ? { kind, id } : keep;
   const save = useMutation({
-    mutationFn: () => api.post(`/planner-activities/combine/${kind}/${id}`, {
-      revision: source.revision, keep: { kind: keep.kind, id: keep.id, revision: target.revision },
+    mutationFn: () => api.post(`/planner-activities/combine/${archived.kind}/${archived.id}`, {
+      revision: choice === 'first' ? target.revision : source.revision,
+      keep: { kind: kept.kind, id: kept.id, revision: choice === 'first' ? source.revision : target.revision },
       ...(manual && { manual: true }),
     }),
     onMutate: () => onSaving(true),
     onSuccess: () => {
       refresh();
       onDone();
-      navigate(plannerConversionHistoryLink(id), { state: { combined: true } });
+      navigate(plannerConversionHistoryLink(archived.id), { state: { combined: true } });
     },
     onSettled: () => onSaving(false),
   });
   return <form className="planner-conversion-form" onSubmit={event => {
     event.preventDefault();
-    if (!save.isPending) save.mutate();
+    if (!save.isPending && (!manual || choice)) save.mutate();
   }}>
-    <h3>Keep active</h3>
-    <ActivitySummary activity={target} kind={keep.kind} />
-    <h3>Move to history</h3>
-    <ActivitySummary activity={source} kind={kind} />
+    {manual ? <>
+      <h3>First activity</h3><ActivitySummary activity={source} kind={kind} />
+      <h3>Second activity</h3><ActivitySummary activity={target} kind={keep.kind} />
+      <fieldset>
+        <legend>Which activity should stay active?</legend>
+        <label><input type="radio" name="keep" checked={choice === 'first'} disabled={save.isPending}
+          onChange={() => setChoice('first')} /> Keep first: {source.title}</label>
+        <label><input type="radio" name="keep" checked={choice === 'second'} disabled={save.isPending}
+          onChange={() => setChoice('second')} /> Keep second: {target.title}</label>
+      </fieldset>
+      {choice && <p>Archive <strong>{choice === 'first' ? target.title : source.title}</strong>.</p>}
+    </> : <>
+      <h3>Keep active</h3><ActivitySummary activity={target} kind={keep.kind} />
+      <h3>Move to history</h3><ActivitySummary activity={source} kind={kind} />
+    </>}
     <p>The record you keep stays unchanged. The other record and its history stay available in Conversion history.</p>
     {save.isError && <ErrorMessage message={financeErrorMessage(save.error)} />}
     <div className="planner-add-actions">
-      <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : manual ? 'Confirm archive' : 'Confirm combine'}</button>
+      <button type="submit" className="btn-primary" disabled={save.isPending || manual && !choice}>{save.isPending ? 'Saving…' : manual ? 'Confirm archive' : 'Confirm combine'}</button>
       {manual && <button type="button" className="btn-secondary" disabled={save.isPending} onClick={onCancel}>Keep both</button>}
       <button type="button" className="btn-secondary" disabled={save.isPending} onClick={onCancel}>Cancel</button>
     </div>

@@ -4,7 +4,6 @@ import { format, parseISO } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
-import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory } from '../utils/history';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -364,10 +363,29 @@ const Career = () => {
     enabled: viewMode === 'resumes',
   });
 
-  const { data: interviews, isLoading: interviewsLoading, error: interviewsError } = useQuery<InterviewPrep[]>({
+  const { data: interviewHistory, isLoading: interviewHistoryLoading, error: interviewHistoryError } = useQuery<InterviewPrep[]>({
     queryKey: ['interview-prep', year],
     queryFn: ({ signal }) => fetchHistory<InterviewPrep>('/interview-prep', year, signal),
     enabled: viewMode === 'interviews' || viewMode === 'dashboard',
+  });
+  const linkedInterview = useQuery({
+    queryKey: ['interview-prep', 'record', resultId],
+    enabled: viewMode === 'interviews' && !!resultId && !!interviewHistory && !interviewHistory.some(item => item.id === resultId),
+    queryFn: async ({ signal }) => (await api.get<InterviewPrep>(`/interview-prep/${encodeURIComponent(resultId ?? '')}`, { signal })).data,
+    retry: false,
+  });
+  const interviews = linkedInterview.data && !interviewHistory?.some(item => item.id === linkedInterview.data.id)
+    ? [linkedInterview.data, ...(interviewHistory ?? [])] : interviewHistory;
+  const interviewsLoading = interviewHistoryLoading || linkedInterview.isFetching && !linkedInterview.data;
+  const interviewsError = interviewHistoryError;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const schedule = useQuery({
+    queryKey: ['interview-prep', 'next-schedule', zone],
+    enabled: viewMode === 'dashboard',
+    refetchInterval: 60_000,
+    queryFn: async ({ signal }) => (await api.get<{
+      interview: InterviewPrep; kind: 'interview' | 'follow-up'; date: string; zone: string | null;
+    }[]>('/interview-prep/next-schedule', { signal, params: { zone } })).data[0] ?? null,
   });
 
   const { data: milestones, isLoading: milestonesLoading, error: milestonesError } = useQuery<CareerMilestone[]>({
@@ -1252,23 +1270,7 @@ const Career = () => {
   const oldestOpenApplication = viewMode === 'dashboard' ? applications
     ?.filter(application => application.stage !== 'rejected' && application.stage !== 'withdrawn')
     .sort((a, b) => a.application_date.localeCompare(b.application_date) || a.id.localeCompare(b.id))[0] : undefined;
-  const today = useLocalCalendarDate();
-  const now = Date.now();
-  const nextSchedule = viewMode === 'dashboard' ? (interviews ?? []).flatMap(interview => {
-    const events: { interview: InterviewPrep; kind: 'interview' | 'follow-up'; date: string; zone?: string | null; order: number }[] = [];
-    if (interview.outcome === 'pending' && interview.interview_date) {
-      const date = interview.interview_at || interview.interview_date.slice(0, 10);
-      const order = interview.interview_at ? Date.parse(date) : parseISO(date).setHours(23, 59, 59, 999);
-      if (interview.interview_at ? order >= now : date >= today) {
-        events.push({ interview, kind: 'interview', date, order, zone: interview.interview_time_zone });
-      }
-    }
-    if (interview.outcome !== 'withdrawn' && !interview.follow_up_completed_at && interview.follow_up_at) {
-      events.push({ interview, kind: 'follow-up', date: interview.follow_up_at,
-        order: Date.parse(interview.follow_up_at), zone: interview.follow_up_time_zone });
-    }
-    return events;
-  }).sort((a, b) => a.order - b.order || a.interview.id.localeCompare(b.interview.id))[0] : undefined;
+  const nextSchedule = schedule.data;
   const currentRole = dashboardRoles?.find(role => role.role_type === 'current');
   const hasFocus = Boolean(profile?.current_theme || profile?.current_focus);
   const addApplication = () => {
@@ -1285,6 +1287,9 @@ const Career = () => {
   const applicationSearch = new URLSearchParams(params);
   applicationSearch.set('view', 'applications');
   if (oldestOpenApplication) applicationSearch.set('record', oldestOpenApplication.id);
+  const scheduleSearch = new URLSearchParams(params);
+  scheduleSearch.set('view', 'interviews');
+  if (nextSchedule) scheduleSearch.set('record', nextSchedule.interview.id);
   const emptyOverviewViews = ([
     ['roles', 'Roles', dashboardRoles, overviewRolesError],
     ['skills', 'Skills', dashboardSkills, overviewSkillsError],
@@ -1350,9 +1355,10 @@ const Career = () => {
         <>
           <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
             <div>
-              <h2 id="career-follow-up-title">{nextSchedule ? `Next ${nextSchedule.kind}` : oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
-              {interviewsError && <ErrorMessage message="Could not refresh interview and follow-up dates."
-                onRetry={() => queryClient.invalidateQueries({ queryKey: ['interview-prep'] })} />}
+              <h2 id="career-follow-up-title">{nextSchedule ? `Next ${nextSchedule.kind}` : !schedule.isPending && oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
+              {schedule.isPending && <p role="status">Checking scheduled follow-ups…</p>}
+              {schedule.isError && <ErrorMessage message="Could not refresh interview and follow-up dates."
+                onRetry={() => void schedule.refetch()} />}
               {applicationsLoading && <p role="status">Loading applications...</p>}
               {applicationsError && <ErrorMessage message={oldestOpenApplication
                 ? 'Could not refresh applications. Showing the last loaded follow-up.'
@@ -1360,18 +1366,18 @@ const Career = () => {
                 onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />}
               {nextSchedule && <p><strong>{nextSchedule.interview.role} at {nextSchedule.interview.company}</strong>
                 {' · '}<CareerScheduleTime date={nextSchedule.date} zone={nextSchedule.zone} />
-                {nextSchedule.kind === 'follow-up' && nextSchedule.order < now && ' · Overdue'}
+                {nextSchedule.kind === 'follow-up' && Date.parse(nextSchedule.date) < Date.now() && ' · Overdue'}
                 {!nextSchedule.zone && ' · Time not set'}</p>}
-              {!nextSchedule && oldestOpenApplication && (
+              {!nextSchedule && !schedule.isPending && oldestOpenApplication && (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
                   {' '}({oldestOpenApplication.stage}, applied <time dateTime={oldestOpenApplication.application_date.slice(0, 10)}>
                     {format(parseISO(oldestOpenApplication.application_date.slice(0, 10)), 'MMM d')}</time>).</p>
               )}
             </div>
             <div className="grouped-view-actions">
-              {nextSchedule ? <Link className="btn-primary" to={{ search: `?view=interviews&record=${encodeURIComponent(nextSchedule.interview.id)}` }}>
+              {nextSchedule ? <Link className="btn-primary" to={{ search: scheduleSearch.toString() }}>
                 Open {nextSchedule.kind}
-              </Link> : oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
+              </Link> : schedule.isPending ? null : oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
                 Open application
               </Link> : !applicationsLoading && !applicationsError && <button type="button" className="btn-primary" onClick={() => {
                 addApplication();
@@ -2264,6 +2270,8 @@ const Career = () => {
             </form>
           )}
 
+          {linkedInterview.isError && <ErrorMessage message="Could not open the linked interview."
+            onRetry={() => void linkedInterview.refetch()} />}
           {interviewsLoading ? (
             <LoadingSpinner message="Loading interview prep..." size="large" />
           ) : interviews && interviews.length > 0 ? (

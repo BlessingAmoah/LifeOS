@@ -2336,6 +2336,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
 
   await t.test('Immigration preserves calendar dates and isolates appointments by owner', async () => {
     await migrate('066_add_immigration_appointments.sql');
+    await pg.query('CREATE TABLE documents (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id))');
+    await migrate('085_link_immigration_documents.sql');
     await migrate('093_link_immigration_case_steps.sql');
     const statusPath = '/status-timeline';
     const status = { case_type: 'Work permit', current_status: 'Active', start_date: '2026-10-01', end_date: '2026-12-01' };
@@ -2388,6 +2390,27 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(entry, 'DELETE')).status, 204);
     assert.deepEqual(await (await call(caseSteps)).json(), []);
     assert.deepEqual((await (await call(path)).json()).map(row => row.title), ['Biometrics']);
+    const second = await (await call(statusPath, 'POST', { ...status, case_type: 'Renewal' })).json();
+    for (const [kind, target, table, column, payload] of [
+      ['appointment', path, 'immigration_appointments', 'title', { ...appointment, title: 'Linked appointment' }],
+      ['deadline', '/deadlines-reminders', 'deadlines_reminders', 'title',
+        { title: 'Linked deadline', deadline_type: 'Renewal', deadline_date: '2026-12-12' }],
+      ['document', '/document-checklist', 'document_checklist', 'document_name', { document_name: 'Linked checklist item' }],
+    ]) {
+      assert.equal((await call(target, 'POST', { ...payload, case_id: record.id }, other)).status, 404);
+      assert.equal((await pg.query(`SELECT id FROM ${table} WHERE user_id = $1 AND ${column} = $2`, [other, payload[column]])).rowCount, 0);
+      const made = await call(target, 'POST', { ...payload, case_id: record.id });
+      assert.equal(made.status, 201);
+      const item = await made.json();
+      const secondLink = `${statusPath}/${second.id}/case-steps/${kind}/${item.id}`;
+      assert.equal((await call(secondLink, 'PUT', { linked: true })).status, 204);
+      const shared = (await (await call(caseSteps)).json()).filter(step => step.record_id === item.id);
+      assert.deepEqual(new Set(shared.map(step => step.case_id)), new Set([record.id, second.id]));
+      assert.equal((await call(`${statusEntry}/case-steps/${kind}/${item.id}`, 'PUT', { linked: false })).status, 204);
+      assert.deepEqual((await (await call(caseSteps)).json()).filter(step => step.record_id === item.id),
+        [{ case_id: second.id, kind, record_id: item.id }]);
+      assert.equal((await pg.query(`SELECT id FROM ${table} WHERE id = $1`, [item.id])).rowCount, 1);
+    }
   });
   await t.test('Employment follow-up changes preserve the schedule and interview outcome', async () => {
     await migrate('019_add_career_module.sql');
@@ -2395,11 +2418,18 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     await migrate('094_track_employment_follow_up_history.sql');
     const path = '/interview-prep';
     const response = await call(path, 'POST', {
-      company: 'Fixture employer', role: 'Fixture role', outcome: 'passed',
+      company: 'Fixture employer', role: 'Fixture role', outcome: 'passed', interview_date: '2098-12-20',
       follow_up_local: '2099-01-10T10:30', follow_up_time_zone: 'America/New_York',
     });
     assert.equal(response.status, 201);
     const initial = await response.json();
+    const schedule = `${path}/next-schedule?zone=America%2FNew_York&start_date=2099-01-01&end_date=2099-12-31`;
+    assert.equal((await (await call(`${path}?start_date=2099-01-01`)).json()).length, 0);
+    const [nextEvent] = await (await call(schedule)).json();
+    assert.equal(nextEvent.interview.id, initial.id);
+    assert.equal(nextEvent.kind, 'follow-up');
+    assert.equal(nextEvent.date, initial.follow_up_at);
+    assert.deepEqual(await (await call(schedule, 'GET', null, other)).json(), []);
     const endpoint = `${path}/${initial.id}/follow-up`;
     const patch = (record, payload, owner = user) => call(endpoint, 'PATCH', {
       scheduled_at: record.follow_up_at, scheduled_zone: record.follow_up_time_zone, ...payload,
@@ -2420,6 +2450,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(final.follow_up_at, next.follow_up_at);
     assert.equal(final.outcome, 'passed');
     assert.equal((await patch(next, { action: 'complete' })).status, 409);
+    assert.deepEqual(await (await call(schedule)).json(), []);
+    assert.equal((await call(path, 'POST', { company: 'Withdrawn', role: 'Fixture', outcome: 'withdrawn',
+      follow_up_local: '2098-01-10T10:30', follow_up_time_zone: 'America/New_York' })).status, 201);
+    assert.deepEqual(await (await call(schedule)).json(), []);
   });
   const addCardWithDueDate = async (name, dueDate) => {
     const response = await call('/financial-accounts', 'POST', {

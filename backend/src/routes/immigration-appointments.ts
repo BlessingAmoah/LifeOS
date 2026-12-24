@@ -3,6 +3,7 @@ import { body, param, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import { createCaseStep, optionalCaseId } from '../utils/immigrationCaseSteps';
 
 const router = express.Router();
 router.use(authenticate);
@@ -28,7 +29,7 @@ router.get('/', async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/', fields, save);
+router.post('/', fields, optionalCaseId(), save);
 router.put('/:id', param('id').isUUID(), fields, save);
 
 async function save(req: AuthRequest, res: express.Response) {
@@ -38,13 +39,13 @@ async function save(req: AuthRequest, res: express.Response) {
   if (time_zone && !appointment_time) return res.status(400).json({ error: 'Set an appointment time before adding its time zone.' });
   const values = [req.userId, title, appointment_date, appointment_time ?? null, time_zone || null, location || null, notes || null, status];
   try {
-    const { rows: [appointment] } = req.params.id
-      ? await pool.query(`UPDATE immigration_appointments SET title=$2, appointment_date=$3, appointment_time=$4,
-          time_zone=$5, location=$6, notes=$7, status=$8 WHERE user_id=$1 AND id=$9 RETURNING ${columns}`, [...values, req.params.id])
-      : await pool.query(`INSERT INTO immigration_appointments
+    const appointment = req.params.id
+      ? (await pool.query(`UPDATE immigration_appointments SET title=$2, appointment_date=$3, appointment_time=$4,
+          time_zone=$5, location=$6, notes=$7, status=$8 WHERE user_id=$1 AND id=$9 RETURNING ${columns}`, [...values, req.params.id])).rows[0]
+      : await createCaseStep(req.body.case_id, req.userId, 'appointment_id', `INSERT INTO immigration_appointments
           (user_id, title, appointment_date, appointment_time, time_zone, location, notes, status)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${columns}`, values);
-    if (!appointment) return res.status(404).json({ error: 'Appointment not found.' });
+    if (!appointment) return res.status(404).json({ error: req.params.id ? 'Appointment not found.' : 'Case not found.' });
     return res.status(req.params.id ? 200 : 201).json(appointment);
   } catch (error) {
     console.error('Save immigration appointment error:', error);

@@ -35,6 +35,14 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
     if (url.pathname.endsWith('/transactions/txn')) return route.fulfill({ json: {
       id: 'txn', description: 'Market', transaction_date: '2026-12-03', type: 'expense', category: 'Food', currency: 'USD', amount: '8.00',
     } });
+    if (url.pathname.endsWith('/transactions/refund')) return route.fulfill({ json: {
+      id: 'refund', refund_of_id: 'purchase', description: 'Market refund', transaction_date: '2025-03-03',
+      type: 'expense', category: 'Food', currency: 'CAD', amount: '-4.00',
+    } });
+    if (url.pathname.endsWith('/transactions/purchase')) return route.fulfill({ json: {
+      id: 'purchase', description: 'February market purchase', transaction_date: '2025-02-27',
+      type: 'expense', category: 'Food', currency: 'CAD', amount: '8.00',
+    } });
     return route.fulfill({ json: [] });
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dashboard/finance?view=budgets`);
@@ -83,4 +91,16 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   await returned.getByRole('heading', { name: /Food.*2025-03-01.*CAD/ }).waitFor();
   assert.equal(await page.getByLabel('Budget month').inputValue(), '2025-03');
   assert.equal(await page.getByLabel('Budget currency').inputValue(), 'CAD');
+  records.splice(0, 1, { id: 'refund', date: '2025-03-03', amount: '-4.00', currency: 'CAD', source: 'Refund', description: 'Market refund' });
+  await page.reload();
+  await returned.getByRole('link', { name: 'Market refund' }).click();
+  await page.getByRole('button', { name: 'View original purchase' }).click();
+  const refund = page.getByRole('dialog', { name: 'Refund and original purchase' });
+  await refund.getByText(/reduces expense actuals for March 2025/).waitFor();
+  await refund.getByText(/February market purchase/).waitFor();
+  await refund.getByText(/counts toward expense actuals for February 2025/).waitFor();
+  await refund.getByRole('button', { name: 'Close details' }).click();
+  await page.getByRole('button', { name: 'Back to budget actual' }).click();
+  await returned.getByRole('heading', { name: /Food.*2025-03-01.*CAD/ }).waitFor();
+  assert.equal(writes.length, 3);
 });

@@ -30,9 +30,19 @@ try {
     let payments = [];
     let appointments = [];
     const caseSteps = [];
+    let createdCaseSteps = 0;
     await page.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === '/immigration-appointments' && request.method() === 'POST') {
+        const { case_id, ...data } = request.postDataJSON();
+        assert.equal(case_id, 'pending');
+        const id = 'case-appointment';
+        appointments.push({ id, ...data });
+        caseSteps.push({ case_id, kind: 'appointment', record_id: id });
+        createdCaseSteps++;
+        return route.fulfill({ status: 201, json: { id, ...data } });
+      }
       if (path.includes('/case-steps/') && request.method() === 'PUT') {
         const [, , case_id, , kind, record_id] = path.split('/');
         const index = caseSteps.findIndex(step => step.case_id === case_id && step.kind === kind && step.record_id === record_id);
@@ -200,15 +210,32 @@ try {
     activeCase.end_date = '2026-12-24';
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     const caseStepCard = page.getByRole('region', { name: 'Current Status' });
+    await pendingCases.getByText('Manage case steps').click();
+    await pendingCases.getByRole('button', { name: 'Add case step' }).click();
+    const createStep = page.getByRole('dialog', { name: 'New step for Example renewal' });
+    await createStep.getByLabel('Title').fill('Open case appointment');
+    await createStep.getByRole('button', { name: 'Close details' }).click();
+    assert.equal(createdCaseSteps, 0);
+    await pendingCases.getByRole('button', { name: 'Add case step' }).click();
+    await createStep.getByLabel('Title').fill('Open case appointment');
+    await createStep.getByLabel('Appointment date').fill('2026-12-28');
+    assert.equal(await createStep.locator('form').evaluate(form => form.checkValidity()), true);
+    await createStep.getByRole('button', { name: 'Save and link to case' }).click();
+    await pendingCases.getByText(/^Next appointment:/).getByRole('link', { name: 'Open case appointment' }).waitFor();
+    assert.equal(createdCaseSteps, 1);
     await caseStepCard.getByText('Manage case steps').click();
     await caseStepCard.getByLabel('Existing step').selectOption('deadline:future');
     await caseStepCard.getByRole('button', { name: 'Link to this case' }).click();
+    await pendingCases.getByLabel('Existing step').selectOption('deadline:future');
+    await pendingCases.getByRole('button', { name: 'Link to this case' }).click();
+    await caseStepCard.getByRole('list', { name: `Other cases linked to ${upcoming.title}` }).getByRole('link', { name: 'Example renewal' }).waitFor();
     await caseStepCard.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).click();
     await page.locator('.deadline-card[data-highlighted="true"]').getByRole('heading', { name: upcoming.title }).waitFor();
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     await caseStepCard.getByText('Manage case steps').click();
-    await caseStepCard.getByRole('button', { name: 'Unlink' }).click();
+    await caseStepCard.getByRole('button', { name: `Unlink ${upcoming.title} from Example` }).click();
     await caseStepCard.getByText('No open steps linked to this case.').waitFor();
+    await pendingCases.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).waitFor();
     await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const selected = page.getByRole('region', { name: /^Overdue/ }).locator('.deadline-card').filter({ hasText: overdue.title });
     await selected.getByRole('heading', { name: overdue.title }).waitFor();

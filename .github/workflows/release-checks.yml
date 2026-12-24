@@ -24,16 +24,13 @@ jobs:
       - run: npm ci --prefix backend
       - run: npm ci --prefix database
       - run: npm ci --prefix frontend
+      - run: npm run lint --prefix backend
+      - run: npm run lint --prefix frontend
       - run: npm run build --prefix backend
-      - run: npm run build --prefix frontend
-      - name: Run frontend regression and browser suites
+      - name: Install browser for release checks
         working-directory: frontend
-        run: |
-          node --test --test-concurrency=1 tests/*.test.mjs
-          npx playwright install --with-deps chromium
-          for test in tests/smoke-*.mjs; do
-            if [[ "$test" != tests/smoke-signed-in.mjs ]]; then node "$test"; fi
-          done
-          node tests/smoke-card-contrast.mjs --responsive-audit
+        run: npx playwright install --with-deps chromium
+      - name: Build frontend and run regression and browser suites
+        run: npm run test:release --prefix frontend
       - name: Run backend suite and signed-in checks on a disposable candidate
         run: bash .github/scripts/test-release-candidate.sh

@@ -92,6 +92,35 @@ router.get(
   }
 );
 
+router.get('/next-schedule', authenticate, query('zone').isString().bail().custom(safeZone),
+  async (req: AuthRequest, res, next) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid time zone.' });
+    try {
+      const { rows: [result] } = await pool.query(`
+        WITH clock AS (
+          SELECT name AS zone, (now() AT TIME ZONE name)::date AS today
+          FROM pg_timezone_names WHERE name = $2
+        )
+        SELECT to_jsonb(i) AS interview, event.kind, event.scheduled_at, event.day, event.zone
+        FROM interview_prep i CROSS JOIN clock
+        CROSS JOIN LATERAL (
+          SELECT 'interview' AS kind, i.interview_at AS scheduled_at, to_char(i.interview_date, 'YYYY-MM-DD') AS day,
+            i.interview_time_zone AS zone,
+            COALESCE(i.interview_at, (i.interview_date + time '23:59:59.999') AT TIME ZONE clock.zone) AS sort_at
+          WHERE i.outcome = 'pending' AND (i.interview_at >= now()
+            OR (i.interview_at IS NULL AND i.interview_date >= clock.today))
+          UNION ALL
+          SELECT 'follow-up', i.follow_up_at, NULL, i.follow_up_time_zone, i.follow_up_at
+          WHERE i.outcome <> 'withdrawn' AND i.follow_up_at IS NOT NULL AND i.follow_up_completed_at IS NULL
+        ) event
+        WHERE i.user_id = $1
+        ORDER BY event.sort_at, i.id, event.kind LIMIT 1`, [req.userId, req.query.zone]);
+      if (!result) return res.json([]);
+      const { scheduled_at, day, ...event } = result;
+      res.json([{ ...event, date: scheduled_at ?? day }]);
+    } catch (error) { next(error); }
+  });
+
 // Get single interview prep entry
 router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {

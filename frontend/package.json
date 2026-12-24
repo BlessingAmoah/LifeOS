@@ -42,6 +42,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test:release": "npm run build && bash ../.github/scripts/test-frontend-candidate.sh",
     "preview": "vite preview",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "start": "node server.js"

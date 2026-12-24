@@ -13,6 +13,7 @@ import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
 import ImmigrationAppointments, { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
+import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
 import DetailPanel from '../components/DetailPanel';
 import ShortHelp from '../components/ShortHelp';
 import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, pendingCaseStatuses, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
@@ -760,7 +761,7 @@ const Immigration = () => {
       time: '', orderTime: '', open: !item.completed, to: viewSearch('deadlines', { key: 'deadline', id: item.id }),
     })),
     ...(documents ?? []).map(item => ({
-      id: item.id, kind: 'document' as const, title: item.document_name, date: null,
+      id: item.id, kind: 'document' as const, title: item.document_name?.trim() || 'Checklist item', date: null,
       time: '', orderTime: '', open: !item.approved && item.status !== 'submitted',
       to: viewSearch('documents', { key: expirationRecordKey.documents, id: item.id }),
     })),
@@ -784,11 +785,22 @@ const Immigration = () => {
             : <p>No open steps linked to this case.</p>}
         {!loading && !loadFailed && <details className="immigration-case-steps">
           <summary>Manage case steps</summary>
-          {linked.map(item => <p key={`${item.kind}:${item.id}`}>
+          <DetailPanel title={`New step for ${status.case_type}`} trigger="Add case step">
+            {close => <ImmigrationCaseStepForm caseId={status.id} today={today} onSaved={close} />}
+          </DetailPanel>
+          {linked.map(item => {
+            const otherCases = statusTimeline?.filter(other => other.id !== status.id && caseSteps.data?.some(link =>
+              link.case_id === other.id && link.kind === item.kind && link.record_id === item.id)) ?? [];
+            return <div key={`${item.kind}:${item.id}`} className="immigration-linked-step"><p>
             <Link to={item.to}>{item.title}</Link> · {item.kind}{!item.open && ' · Not upcoming'}
-            {' '}<button type="button" className="btn-secondary" disabled={saveCaseStep.isPending} onClick={() =>
+            {' '}<button type="button" className="btn-secondary" aria-label={`Unlink ${item.title} from ${status.case_type}`} disabled={saveCaseStep.isPending} onClick={() =>
               saveCaseStep.mutate({ caseId: status.id, kind: item.kind, id: item.id, linked: false })}>Unlink</button>
-          </p>)}
+            </p>
+            {!!otherCases.length && <ul aria-label={`Other cases linked to ${item.title}`}>{otherCases.map(other => <li key={other.id}>
+              <Link to={viewSearch('status', { key: 'status', id: other.id })}>{other.case_type}</Link>
+            </li>)}</ul>}
+            </div>;
+          })}
           {choices.length ? <form onSubmit={event => {
             event.preventDefault();
             const chosen = new FormData(event.currentTarget).get('step');

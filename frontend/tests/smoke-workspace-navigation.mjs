@@ -80,16 +80,32 @@ try {
       const options = Object.fromEntries(url.searchParams);
       if (path === '/skills' && skillsGate) await skillsGate;
       if (request.method() === 'GET') reads.add(path);
+      if (path === '/interview-prep/next-schedule') {
+        assert.ok(url.searchParams.has('zone'));
+        assert.ok(!url.searchParams.has('start_date'));
+        const record = employmentRecords['/interview-prep']?.[0];
+        if (!record) return route.fulfill({ json: [] });
+        const followUp = record.follow_up_at && !record.follow_up_completed_at;
+        return route.fulfill({ json: [{ interview: record, kind: followUp ? 'follow-up' : 'interview',
+          date: followUp ? record.follow_up_at : record.interview_date.slice(0, 10),
+          zone: followUp ? record.follow_up_time_zone : null }] });
+      }
+      if (path === '/interview-prep/long-record' && request.method() === 'GET') {
+        return route.fulfill({ json: employmentRecords['/interview-prep'][0] });
+      }
+      if (path === '/interview-prep' && url.searchParams.get('start_date')?.startsWith('2027')) {
+        return route.fulfill({ json: [] });
+      }
       if (path === '/interview-prep/long-record/follow-up' && request.method() === 'PATCH') {
         const record = employmentRecords['/interview-prep'][0];
         const body = request.postDataJSON();
         assert.equal(body.scheduled_at, record.follow_up_at);
         assert.equal(body.scheduled_zone, record.follow_up_time_zone);
         if (body.action === 'reschedule') {
-          assert.equal(body.follow_up_local, '2026-12-26T11:00');
+          assert.equal(body.follow_up_local, '2027-01-02T11:00');
           assert.equal(body.follow_up_time_zone, 'America/New_York');
           record.follow_up_history = [{ scheduled_at: record.follow_up_at, time_zone: record.follow_up_time_zone }];
-          record.follow_up_at = '2026-12-26T16:00:00.000Z';
+          record.follow_up_at = '2027-01-02T16:00:00.000Z';
         } else {
           assert.equal(body.action, 'complete');
           record.follow_up_completed_at = '2026-12-21T12:00:00.000Z';
@@ -1237,15 +1253,17 @@ try {
     await page.getByText('Time not set', { exact: false }).waitFor();
     await interview.click();
     await page.getByRole('heading', { name: new RegExp(longTitle) }).and(page.locator(':focus')).waitFor();
-    employmentRecords['/interview-prep'][0].follow_up_at = '2026-12-26T14:00:00.000Z';
+    employmentRecords['/interview-prep'][0].follow_up_at = '2027-01-02T14:00:00.000Z';
     employmentRecords['/interview-prep'][0].follow_up_time_zone = 'America/New_York';
-    await open('employment');
+    await open('employment?year=2027');
     await page.getByRole('heading', { name: 'Next follow-up', exact: true }).waitFor();
     await page.getByText(/9:00 AM \(America\/New_York\)/).waitFor();
-    await page.getByRole('link', { name: 'Open follow-up' }).waitFor();
+    await page.getByRole('link', { name: 'Open follow-up' }).click();
+    await page.getByRole('heading', { name: new RegExp(longTitle) }).and(page.locator(':focus')).waitFor();
+    await open('employment?year=2027');
     await page.getByRole('button', { name: 'Reschedule follow-up' }).click();
     const reschedule = page.getByRole('dialog', { name: 'Reschedule follow-up' });
-    await reschedule.getByLabel('New follow-up date and time').fill('2026-12-26T11:00');
+    await reschedule.getByLabel('New follow-up date and time').fill('2027-01-02T11:00');
     await reschedule.getByRole('button', { name: 'Save new time' }).click();
     await page.getByText(/11:00 AM \(America\/New_York\)/).waitFor();
     await page.getByRole('button', { name: 'Mark follow-up complete' }).click();

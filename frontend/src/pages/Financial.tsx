@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { format, parseISO } from 'date-fns';
+import { format, parseISO, startOfWeek } from 'date-fns';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../context/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -184,6 +184,32 @@ const transactionAmount = (transaction: Transaction) => {
   const sign = transaction.refund_of_id || transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : '';
   return `${sign}${financeMoney(currency, transaction.amount.replace(/^-/, ''))}`;
 };
+
+function BudgetRefundSource({ refund, period }: { refund: Transaction; period: string | null }) {
+  const purchase = useQuery({
+    queryKey: ['linked-transaction', refund.refund_of_id],
+    queryFn: async ({ signal }) => (await api.get<Transaction>(`/transactions/${encodeURIComponent(refund.refund_of_id!)}`, { signal })).data,
+    retry: false,
+  });
+  const scope = (day: string) => period === 'weekly'
+    ? `the week of ${format(startOfWeek(parseISO(day), { weekStartsOn: 1 }), 'MMM d, yyyy')}`
+    : format(parseISO(day), 'MMMM yyyy');
+  const posted = refund.transaction_date.slice(0, 10);
+  return <>
+    <p><strong>Refund:</strong> {transactionAmount(refund)} {refund.currency} · <time dateTime={posted}>{posted}</time></p>
+    <p>The refund reduces expense actuals for {scope(posted)}.</p>
+    {purchase.isPending && <p role="status">Loading original purchase…</p>}
+    {purchase.isError && <ErrorMessage message="Could not open the original purchase." onRetry={() => void purchase.refetch()} />}
+    {purchase.data && (() => {
+      const day = purchase.data.transaction_date.slice(0, 10);
+      return <>
+        <p><strong>Original purchase:</strong> {purchase.data.description || purchase.data.category} · {transactionAmount(purchase.data)}
+          {' '}{purchase.data.currency} · <time dateTime={day}>{day}</time></p>
+        <p>The purchase counts toward expense actuals for {scope(day)}.</p>
+      </>;
+    })()}
+  </>;
+}
 
 function TransactionSummary({ transaction, accountCurrency }: { transaction: Transaction; accountCurrency?: string }) {
   const date = transaction.transaction_date.slice(0, 10);
@@ -1489,6 +1515,10 @@ const Financial = () => {
           <h2>{linkedTransaction.data.description || linkedTransaction.data.category}</h2>
           <p>{transactionAmount(linkedTransaction.data)}</p>
           <p>{linkedTransaction.data.transaction_date.slice(0, 10)} · {linkedTransaction.data.type} · {linkedTransaction.data.category}</p>
+          {searchParams.has('budget_actual') && linkedTransaction.data.refund_of_id &&
+            <DetailPanel title="Refund and original purchase" trigger="View original purchase">
+              {() => <BudgetRefundSource refund={linkedTransaction.data!} period={searchParams.get('actual_period')} />}
+            </DetailPanel>}
           {activeFinanceView === 'transactions' && !transactionPanel && linkedTransaction.isSuccess &&
             !linkedTransaction.data.refund_of_id && !linkedTransaction.data.has_refunds &&
             <CardActions name="saved transaction">{close =>

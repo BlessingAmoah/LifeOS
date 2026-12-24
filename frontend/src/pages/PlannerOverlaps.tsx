@@ -47,8 +47,7 @@ function ManualComparison({ userId }: { userId: string | undefined }) {
         onClick={() => setSelected(current => current.filter(item => activityKey(item) !== activityKey(entry)))}>Remove {entry.title} from comparison</button>
     </li>)}</ul>}
     {first && second && <div className="planner-add-actions">
-      <PlannerConversionButton key={`${activityKey(second)}:${activityKey(first)}`} {...second} keep={first} manual onWritten={clearSelection} choice={`Compare and keep ${first.title}`} />
-      <PlannerConversionButton key={`${activityKey(first)}:${activityKey(second)}`} {...first} keep={second} manual onWritten={clearSelection} choice={`Compare and keep ${second.title}`} />
+      <PlannerConversionButton key={`${activityKey(first)}:${activityKey(second)}`} {...first} keep={second} manual onWritten={clearSelection} choice="Compare selected activities" />
       <PlannerConversionButton {...first} onWritten={clearSelection} choice={`Preview moving ${first.title}`} />
       <PlannerConversionButton {...second} onWritten={clearSelection} choice={`Preview moving ${second.title}`} />
     </div>}

@@ -1,4 +1,5 @@
 import express from 'express';
+import { createCaseStep, optionalCaseId } from '../utils/immigrationCaseSteps';
 import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
@@ -155,6 +156,7 @@ router.post(
   authenticate,
   [
     body('document_name').notEmpty().trim(),
+    optionalCaseId(),
     body('required_for_stage').optional().trim(),
     body('status').optional().isIn(['missing', 'uploaded', 'submitted']),
     expiryField(),
@@ -170,12 +172,13 @@ router.post(
 
       const { document_name, required_for_stage, status = 'missing', expiry_date, notes, approved = false } = req.body;
 
-      const result = await pool.query(
+      const result = await createCaseStep(req.body.case_id, req.userId, 'document_id',
         'INSERT INTO document_checklist (user_id, document_name, required_for_stage, status, expiry_date, notes, approved) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
         [req.userId, document_name, required_for_stage || null, status, expiry_date || null, notes || null, approved]
       );
 
-      res.status(201).json(result.rows[0]);
+      if (!result) return res.status(404).json({ error: 'Case not found.' });
+      res.status(201).json(result);
     } catch (error: any) {
       console.error('Error creating document checklist item:', error);
       res.status(500).json({ error: 'Failed to create document checklist item' });

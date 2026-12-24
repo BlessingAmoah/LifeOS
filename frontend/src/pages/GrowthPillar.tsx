@@ -183,11 +183,24 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
                 }}>Review latest saved version</button>
                 {reviewedVersion && <>
                   <p><strong>Latest saved version:</strong> {reviewedVersion.previous ?? 'No saved reflection.'}</p>
-                  <button type="button" className="btn-secondary" onClick={() => {
+                  <button type="button" className="btn-secondary" disabled={isFetching} onClick={() => {
                     setEditor({ ...editor, ...reviewedVersion });
                     setReviewedVersion(null);
                     save.reset();
                   }}>Keep editing my draft</button>
+                  <button type="button" className="btn-secondary" disabled={isFetching} onClick={() =>
+                    confirmDraftDiscard('Use the saved reflection and discard your draft?', async () => {
+                      const result = await refetch();
+                      if (!result.isSuccess) return;
+                      const latest = { previous: result.data.content[key] ?? null,
+                        previousEdit: result.data.field_edit_times?.[key] ?? null };
+                      if (latest.previous !== reviewedVersion.previous || latest.previousEdit !== reviewedVersion.previousEdit) {
+                        setReviewedVersion(latest);
+                        return;
+                      }
+                      discard();
+                      requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
+                    })}>Use latest saved version</button>
                 </>}
               </div>}
               </WritingFocus>
