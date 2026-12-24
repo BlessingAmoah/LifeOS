@@ -6,7 +6,7 @@ import type { Habit } from './useHabits';
 import { useHabits } from './useHabits';
 import { usePlannerTasks, type Task } from './usePlannerTasks';
 import type { HabitLog } from '../utils/habitSchedule';
-import { todayHabitCheckIns, todayTodoTasks } from '../utils/planner';
+import { dueHabitCheckIns, todayTodoTasks } from '../utils/planner';
 
 type HabitChange = { kind: 'habit'; habit: Habit; date: string; status: HabitLog['status'] };
 type TaskChange = { kind: 'task'; task: Task; completed: boolean };
@@ -17,13 +17,16 @@ export function useDailyActivity(today: string) {
   const tasks = usePlannerTasks('daily', today);
   const todos = usePlannerTasks('todo', today);
   const habits = useHabits();
-  const todayTasks = [
+  const taskRows = [
     ...todayTodoTasks(todos.data, today).map(task => ({ task, period: 'todo' as const })),
     ...(tasks.data ?? []).map(task => ({ task, period: 'daily' as const })),
   ];
-  const checkIns = todayHabitCheckIns(habits.data, today);
+  const todayTasks = [...new Map(taskRows.map(row => [`${row.task.id}:${today}`, row])).values()];
+  const due = [...new Map(dueHabitCheckIns(habits.data, today).map(row => [`${row.habit.id}:${row.dueOn}`, row])).values()];
+  const checkIns = due.filter(row => row.dueOn === today);
+  const catchUp = due.filter(row => row.dueOn < today && ((!row.done && !row.skipped) || row.log?.date === today));
   return {
-    tasks, todos, habits, todayTasks, checkIns,
+    tasks, todos, habits, todayTasks, checkIns, catchUp,
     ready: tasks.isSuccess && todos.isSuccess && habits.isSuccess,
     tasksDone: todayTasks.filter(({ task }) => task.completed_at).length,
     habitsDone: checkIns.filter(item => item.done).length,

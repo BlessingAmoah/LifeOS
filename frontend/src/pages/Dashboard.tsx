@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
-import { addDays, format, parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -14,7 +14,6 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
-import { useCalendarTasks } from '../hooks/usePlannerTasks';
 import { plannerPaths } from '../utils/planner';
 import { useDailyActivity } from '../hooks/useDailyActivity';
 import { DailyProgress, DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
@@ -22,9 +21,9 @@ import { readLocalWorkspace, useWorkspacePreferences, writeLocalWorkspace } from
 import { useWorkspaceCapture } from '../components/WorkspaceCapture';
 import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
-import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscribeToReportingDate } from '../utils/reportingPeriod';
+import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
-import { expirationRecordKey, getImmigrationExpirations, statusExpirationWindow, type TimelineDates } from '../utils/immigrationStatus';
+import { expirationRecordKey, getImmigrationExpirations, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
 
 type DashboardDeadline = {
@@ -52,7 +51,17 @@ const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
 const immigrationDeadlinePath = (id: string) => `${immigrationDeadlinesPath}&deadline=${encodeURIComponent(id)}`;
 const financePath = '/dashboard/finance';
 const habitsPath = `${plannerPaths.today}#planner-habits`;
-const visibleReminderCount = 3;
+const visibleDailyRows = 3;
+
+function DailyRows({ rows }: { rows: ReactNode[] }) {
+  return <>
+    {rows.length > 0 && <ul className="dashboard-day-items" role="list">{rows.slice(0, visibleDailyRows)}</ul>}
+    {rows.length > visibleDailyRows && <details>
+      <summary>Show {rows.length - visibleDailyRows} more</summary>
+      <ul className="dashboard-day-items" role="list">{rows.slice(visibleDailyRows)}</ul>
+    </details>}
+  </>;
+}
 
 const employmentSummary: PillarSummary = {
   key: ['career-goals', 'dashboard-active'],
@@ -173,17 +182,16 @@ function useDashboardVisibility<T extends HTMLElement = HTMLDivElement>() {
   return { ref, visible };
 }
 
-function TodayActions({ today, userId, showFinance, showHealth, daily, actions, extra }: {
+function TodayActions({ today, userId, showFinance, showHealth, daily, actions }: {
   userId: string | undefined;
   today: string; showFinance: boolean; showHealth: boolean; daily: ReturnType<typeof useDailyActivity>;
-  actions: ReturnType<typeof useDailyActivityActions>; extra?: ReactNode;
+  actions: ReturnType<typeof useDailyActivityActions>;
 }) {
-  const remaining = daily.habits.isSuccess ? daily.habitsDue - daily.habitsDone : undefined;
   const taskRow = ({ task, period }: typeof daily.todayTasks[number]) => <li key={`${period}:${task.id}`}>
     <label><input type="checkbox" checked={Boolean(task.completed_at)} disabled={actions.busy || task.repeat_ended}
       aria-label={`${task.completed_at ? 'Reopen' : 'Complete'} ${task.title}`}
       onChange={event => actions.changeTask(task, event.currentTarget.checked)} /></label>
-    <Link to={`${plannerPaths.today}?task=${encodeURIComponent(task.id)}`}>{task.title}</Link><small>Task</small>
+    <Link to={`${plannerPaths.today}?task=${encodeURIComponent(task.id)}`}>{task.title}</Link>
   </li>;
   const habitRow = ({ habit, log, done, skipped }: typeof daily.checkIns[number]) => <li key={habit.id}>
     <label><input type="checkbox" checked={done} disabled={actions.busy || skipped}
@@ -191,35 +199,41 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions, 
       onChange={event => actions.changeHabit(habit, done ? log?.date ?? today : today,
         event.currentTarget.checked ? 'completed' : 'not_completed')} /></label>
     <Link to={{ pathname: plannerPaths.habits, search: `record=${habit.id}` }}>{habit.name}</Link>
-    <small>{skipped ? 'Skipped' : log?.status === 'partial' ? 'Habit · Partial' : 'Habit'}</small>
+    {!skipped && log?.status === 'partial' && <small>Partial</small>}
     {skipped && <button type="button" className="btn-secondary" disabled={actions.busy}
       onClick={() => actions.changeHabit(habit, log?.date ?? today, 'not_completed')}>Undo skip</button>}
   </li>;
   const openTasks = daily.todayTasks.filter(({ task }) => !task.completed_at);
   const openHabits = daily.checkIns.filter(item => !item.done && !item.skipped);
   const finishedTasks = daily.todayTasks.filter(({ task }) => task.completed_at);
-  const finishedHabits = daily.checkIns.filter(item => item.done || item.skipped);
+  const finishedHabits = daily.checkIns.filter(item => item.done);
+  const skippedHabits = daily.checkIns.filter(item => item.skipped);
   return <section className="dashboard-today" aria-labelledby="dashboard-today-title">
     <div className="dashboard-today-heading">
-      <h2 id="dashboard-today-title">Today</h2>
-      <time dateTime={today}>{format(parseISO(today), 'MMM d')}</time>
+      <h2><span id="dashboard-today-title">Today</span> <time dateTime={today}>· {format(parseISO(today), 'MMM d')}</time></h2>
       <Link to={plannerPaths.today}>Open Planner</Link>
     </div>
-    <DailyProgress daily={daily} />
+    <DailyProgress daily={daily} compact />
     <DailyUndo actions={actions} />
-    {(openTasks.length > 0 || openHabits.length > 0) && <ul className="dashboard-day-items" role="list">
-      {openTasks.map(taskRow)}{openHabits.map(habitRow)}
-    </ul>}
-    {remaining !== undefined && remaining > 0 && <Link className="dashboard-habit-summary" to={habitsPath}>
-      {remaining} {remaining === 1 ? 'check-in' : 'check-ins'} left
-    </Link>}
+    {(daily.todayTasks.length > 0 || daily.habitsDue > 0) && <div className="dashboard-day-groups" key={today}>
+      <section aria-labelledby="home-tasks-title">
+        <h3 id="home-tasks-title">Tasks{daily.tasks.isSuccess && daily.todos.isSuccess && ` · ${daily.tasksDone}/${daily.todayTasks.length}`}</h3>
+        <DailyRows rows={openTasks.map(taskRow)} />
+      </section>
+      <section aria-labelledby="home-habits-title">
+        <h3 id="home-habits-title">Habits{daily.habits.isSuccess && ` · ${daily.habitsDone}/${daily.habitsDue}`}</h3>
+        <DailyRows rows={openHabits.map(habitRow)} />
+      </section>
+    </div>}
     {(finishedTasks.length > 0 || finishedHabits.length > 0) && <details>
-      <summary>Completed ({daily.tasksDone + daily.habitsDone})
-        {finishedHabits.length > daily.habitsDone && ` · ${finishedHabits.length - daily.habitsDone} skipped`}</summary>
+      <summary>Completed ({daily.tasksDone + daily.habitsDone})</summary>
       <ul className="dashboard-day-items" role="list">{finishedTasks.map(taskRow)}{finishedHabits.map(habitRow)}</ul>
     </details>}
+    {skippedHabits.length > 0 && <details>
+      <summary>Skipped ({skippedHabits.length})</summary>
+      <ul className="dashboard-day-items" role="list">{skippedHabits.map(habitRow)}</ul>
+    </details>}
     <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
-    {extra}
   </section>;
 }
 
@@ -254,7 +268,6 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     setOnboarded(true);
     writeLocalWorkspace(starterKey, true);
   }, [completedStarter, onboarded, starterKey]);
-  const calendar = useCalendarTasks(today, format(addDays(parseISO(today), reminderWindowDays), 'yyyy-MM-dd'), true);
   const planPath = `${plannerPaths.tasks}?view=daily#add-task`;
   // Profile data
   const { data: profile, isLoading: profileLoading, error: profileError } = useQuery({
@@ -352,67 +365,45 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     : cashFlow.net_cash_flow === 0 ? 'USD income and spending broke even'
     : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(financialDashboard.health_indicators.savings_rate)}% USD savings rate`;
 
-  const incompleteDeadlines = (deadlines.data ?? []).filter(deadline => !deadline.completed);
   const expirationQueries = [immigrationStatuses, immigrationChecklist, immigrationUploads];
   const expirationFailures = expirationQueries.filter(query => query.isError);
   const expirationLoading = expirationQueries.some(query => query.isPending);
   const expirations = getImmigrationExpirations(immigrationStatuses.data ?? [],
-    immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today).map(expiration => ({
-    id: expiration.id, title: expiration.title, date: expiration.date, isExpiration: true, urgent: false,
+    immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today).filter(item => item.date === today).map(expiration => ({
+    id: expiration.id, title: expiration.title, date: expiration.date, urgent: false,
     path: `/dashboard/immigration?${new URLSearchParams({ view: expiration.source, [expirationRecordKey[expiration.source]]: expiration.recordId })}`,
   }));
-  const immigrationReminders = [
-    ...incompleteDeadlines.map(deadline => ({
-      id: `immigration-${deadline.id}`, title: deadline.title, date: deadline.deadline_calendar_date,
-      path: immigrationDeadlinePath(deadline.id), isExpiration: false, urgent: deadline.is_critical,
-    })),
-    ...expirations,
-  ].sort((a, b) => a.date.localeCompare(b.date) || Number(a.isExpiration) - Number(b.isExpiration) || a.title.localeCompare(b.title));
-  const priorityDeadline = immigrationReminders[0];
-  const daysUntilDeadline = priorityDeadline ? daysBetweenCalendarDates(priorityDeadline.date, today) : null;
-  const nextExpiration = expirations.find(expiration => expiration.id !== priorityDeadline?.id);
-  const deadlineInsight = daysUntilDeadline === null
-    ? expirationQueries.every(query => query.isSuccess) ? `No saved expirations in the next ${statusExpirationWindow} days` : undefined
-    : priorityDeadline?.isExpiration ? `Expires ${format(parseISO(priorityDeadline.date), 'MMM d, yyyy')}`
-    : daysUntilDeadline > 0 ? `Manual deadline in ${daysUntilDeadline} days` : undefined;
-  const plannerReminder = (task: NonNullable<typeof todos.data>[number], date: string, period = 'todo') => ({
-    id: `planner-${task.id}`, title: task.title, date,
-    path: `${plannerPaths.tasks}?${new URLSearchParams({ view: period, date, task: task.id })}`,
-    isExpiration: false, urgent: false, source: 'Planner',
-  });
-  const calendarItems = (calendar.data ?? []).flatMap(task => {
-    const date = task.due_on ?? task.scheduled_on ?? task.starts_on;
-    return !date || task.completed_at || date === today && daily.todayTasks.some(item => item.task.id === task.id)
-      ? [] : [plannerReminder(task, date, task.period)];
-  });
-  const overdueTodos = (todos.data ?? []).flatMap(task => !task.completed_at && task.due_on && task.due_on < today
-    ? [plannerReminder(task, task.due_on)] : []);
-  type Reminder = { id: string; title: string; date: string; path: string; isExpiration: boolean; urgent: boolean;
+  type Reminder = { id: string; title: string; date: string; path: string; urgent: boolean;
     source: string; time?: string; sortTime?: string };
   const sources: Reminder[] = [
-    ...(payments.data ?? []).map(payment => ({
-      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date, isExpiration: false, urgent: false, source: 'Finance',
+    ...(payments.data ?? []).filter(payment => payment.payment_due_date === today).map(payment => ({
+      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date, urgent: false, source: 'Finance',
       path: `${financePath}?reminder=${encodeURIComponent(payment.id)}`,
     })),
-    ...immigrationReminders.map(item => ({ ...item, source: 'Immigration' })),
-    ...calendarItems,
-    ...overdueTodos,
-    ...(appointments.data ?? []).filter(item => isUpcomingAppointment(item, today)).map(item => ({
+    ...(deadlines.data ?? []).filter(item => !item.completed && item.deadline_calendar_date === today).map(item => ({
+      id: `immigration-${item.id}`, title: item.title, date: item.deadline_calendar_date,
+      path: immigrationDeadlinePath(item.id), urgent: item.is_critical, source: 'Immigration',
+    })),
+    ...expirations.map(item => ({ ...item, source: 'Immigration' })),
+    ...(appointments.data ?? []).filter(item => item.appointment_date === today && isUpcomingAppointment(item, today)).map(item => ({
       id: `appointment-${item.id}`, title: item.title, date: item.appointment_date,
       path: `/dashboard/immigration?view=appointments&appointment=${encodeURIComponent(item.id)}`,
-      isExpiration: false, urgent: false, source: 'Immigration', time: formatAppointmentTime(item),
+      urgent: false, source: 'Immigration', time: formatAppointmentTime(item),
       sortTime: item.appointment_time ?? '',
     })),
   ];
-  const reminders = [...new Map(sources.map(item => [`${item.id}:${item.date}`, item])).values()]
-    .map(reminder => ({ ...reminder, days: daysBetweenCalendarDates(reminder.date, today) }))
-    .sort((a, b) => a.days - b.days || (a.sortTime ?? '').localeCompare(b.sortTime ?? '') || a.title.localeCompare(b.title));
-  const needsAttention = (item: typeof reminders[number]) => item.days < 0 || (item.urgent && item.days <= reminderWindowDays);
-  const authoritative = [deadlines, payments, appointments, calendar, tasks, todos, habits,
-    immigrationStatuses, immigrationChecklist, immigrationUploads].every(query => query.isSuccess && !query.isFetching && !query.failureCount);
-  const activeKeys = new Set(reminders.filter(item => !item.urgent && !needsAttention(item)).map(reminderKey));
+  const reminders = [...new Map(sources.map(item => [reminderKey(item), item])).values()]
+    .sort((a, b) => Number(b.urgent) - Number(a.urgent) || (a.sortTime ?? '').localeCompare(b.sortTime ?? '') || a.title.localeCompare(b.title));
+  const reminderSources = [
+    { label: 'deadlines', query: deadlines }, { label: 'payments', query: payments }, { label: 'appointments', query: appointments },
+    { label: 'status expirations', query: immigrationStatuses }, { label: 'document checklist', query: immigrationChecklist },
+    { label: 'private case files', query: immigrationUploads },
+  ];
+  const authoritative = reminderSources.every(({ query }) => query.isSuccess && !query.isFetching && !query.failureCount);
+  const activeKeys = new Set(reminders.filter(item => !item.urgent).map(reminderKey));
+  const todayKeys = new Set(reminders.map(reminderKey));
   const retained = snoozes.entries.filter(entry => entry.until > snoozes.now &&
-    (activeKeys.has(reminderKey(entry)) || (!authoritative && entry.date >= today && !reminders.some(item => reminderKey(item) === reminderKey(entry)))));
+    (entry.date > today || activeKeys.has(reminderKey(entry)) || (entry.date === today && !authoritative && !todayKeys.has(reminderKey(entry)))));
   useEffect(() => {
     if (!profileLoading && !profileError && retained.length !== snoozes.entries.length && !snoozes.error) snoozes.save(retained);
   });
@@ -422,45 +413,25 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     onRetry={() => window.location.reload()}
   />;
   const snoozed = retained.filter(entry => activeKeys.has(reminderKey(entry)));
-  const showing = (item: typeof reminders[number]) => !needsAttention(item) && !snoozed.some(entry => reminderKey(entry) === reminderKey(item));
-  const overdue = reminders.filter(needsAttention);
-  const dueToday = reminders.filter(item => item.days === 0 && showing(item));
-  const future = reminders.filter(item => item.days > 0 && showing(item));
-  const nextAppointment = [...dueToday, ...future].find(item => item.id.startsWith('appointment-'));
-  const otherToday = nextAppointment?.days === 0 ? dueToday.filter(item => item !== nextAppointment) : dueToday;
-  const upcoming = future.filter(item => item !== nextAppointment).filter((item, index) => index === 0 || item.days <= reminderWindowDays ||
-    item.isExpiration || item.id.startsWith('appointment-'));
-  const snoozable = [...dueToday, ...upcoming, ...(nextAppointment && nextAppointment.days > 0 ? [nextAppointment] : [])]
-    .filter(item => !item.urgent).map(({ id, title, date }) => ({ id, title, date }));
+  const snoozedKeys = new Set(snoozed.map(reminderKey));
+  const dueToday = reminders.filter(item => !snoozedKeys.has(reminderKey(item)));
+  const snoozable = dueToday.filter(item => !item.urgent);
   const timelineSources = [
-    { label: 'deadlines', query: deadlines }, { label: 'payments', query: payments },
-    { label: 'appointments', query: appointments }, { label: 'Planner calendar', query: calendar },
+    ...reminderSources,
     { label: 'Today’s tasks', query: tasks }, { label: 'to-dos', query: todos },
     { label: 'habit check-ins', query: habits },
-    { label: 'status expirations', query: immigrationStatuses }, { label: 'document checklist', query: immigrationChecklist },
-    { label: 'private case files', query: immigrationUploads },
   ];
-  const renderReminder = ({ id, title, path, date, days, source, time, urgent }: typeof reminders[number]) => (
+  const renderReminder = ({ id, title, path, date, source, time, urgent }: Reminder) => (
     <li key={`${id}:${date}`}>
-      {days < 0 && source === 'Planner' && todos.data?.find(task => `planner-${task.id}` === id) && <input type="checkbox"
-        aria-label={`Complete ${title}`} checked={false} disabled={actions.busy}
-        onChange={() => {
-          const task = todos.data?.find(item => `planner-${item.id}` === id);
-          if (task) actions.changeTask(task, true);
-        }} />}
       <Link to={path}>{title}</Link>
-      <span><time dateTime={date} title={date} className={days === 0 ? 'dashboard-due-today' : undefined}>
-        {days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} overdue`
-          : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days <= reminderWindowDays ? `In ${days} days` : format(parseISO(date), 'MMM d, yyyy')}
-      </time>{time && ` · ${time}`} · {source}{urgent && ' · Critical'}
-        {nextAppointment?.id === id && ' · Next appointment'}</span>
+      <span><time dateTime={date} className="dashboard-due-today">Today</time>{time && ` · ${time}`} · {source}{urgent && ' · Critical'}</span>
     </li>
   );
   const renderReminderList = (items: typeof reminders) => <>
-    <ul className="dashboard-card-list" role="list">{items.slice(0, visibleReminderCount).map(renderReminder)}</ul>
-    {items.length > visibleReminderCount && <details>
-      <summary>Show {items.length - visibleReminderCount} more</summary>
-      <ul className="dashboard-card-list" role="list">{items.slice(visibleReminderCount).map(renderReminder)}</ul>
+    <ul className="dashboard-card-list" role="list">{items.slice(0, visibleDailyRows).map(renderReminder)}</ul>
+    {items.length > visibleDailyRows && <details>
+      <summary>Show {items.length - visibleDailyRows} more</summary>
+      <ul className="dashboard-card-list" role="list">{items.slice(visibleDailyRows).map(renderReminder)}</ul>
     </details>}
   </>;
 
@@ -500,15 +471,11 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       id: 'immigration',
       name: 'Immigration',
       icon: '🛂',
-      path: priorityDeadline?.path ?? '/dashboard/immigration',
-      currentFocus: priorityDeadline ? 'Deadline or expiry on the agenda' : (deadlines.isError ? 'Manual deadlines unavailable' :
+      path: '/dashboard/immigration',
+      currentFocus: deadlines.isError ? 'Manual deadlines unavailable' :
         expirationFailures.length ? 'Some expirations unavailable' :
-        deadlines.isPending || expirationLoading ? 'Checking deadlines and expirations…' : 'No open manual deadlines'),
-      status: deadlines.isError || expirationFailures.length ? 'unavailable' : deadlines.isPending || expirationLoading ? 'loading'
-        : daysUntilDeadline !== null && daysUntilDeadline <= 30 ? 'warning' : 'active',
-      insight: nextExpiration && !priorityDeadline?.isExpiration
-        ? [deadlineInsight, `${nextExpiration.title} ${format(parseISO(nextExpiration.date), 'MMM d')}`].filter(Boolean).join(' · ')
-        : deadlineInsight,
+        deadlines.isPending || expirationLoading ? 'Checking deadlines and expirations…' : 'Open case records and deadlines',
+      status: deadlines.isError || expirationFailures.length ? 'unavailable' : deadlines.isPending || expirationLoading ? 'loading' : 'active',
     },
     {
       id: 'health',
@@ -564,39 +531,24 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   return (
     <div className="stewardship-dashboard">
       <div className="dashboard-reminder-stack">
-        {profile && <>
-          {overdue.length > 0 && <section aria-labelledby="dashboard-overdue-title">
-            <details className="dashboard-reminders" open>
-              <summary id="dashboard-overdue-title">Needs attention ({overdue.length})</summary>
-              {renderReminderList(overdue)}
-            </details>
-          </section>}
-        </>}
         <div className="dashboard-day-layout">
         <div>
           {dateStrip}
           <div className="dashboard-agenda">
-            <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions}
-              extra={<>
-                {nextAppointment && renderReminderList([nextAppointment])}
-                {otherToday.length > 0 && <details className="dashboard-today-reminders">
-                  <summary>Other items today ({otherToday.length})</summary>{renderReminderList(otherToday)}
-                </details>}
-              </>} />
+            <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions} />
           </div>
         </div>
         <aside className="dashboard-day-sidebar">
         {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
           <div className="dashboard-upcoming-heading">
-            <h2 id="dashboard-reminders-title">Upcoming{timelineSources.every(({ query }) => query.isSuccess && !query.failureCount)
-              ? ` (${upcoming.length})` : upcoming.length > 0 ? ` (${upcoming.length} shown)` : ''}</h2>
+            <h2 id="dashboard-reminders-title">Other items today</h2>
             <div className="dashboard-upcoming-actions">
               {userId && snoozable.length > 0 && <ReminderSnooze reminders={snoozable}
                   save={entry => snoozes.save([...retained, entry])} />}
               <Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View Calendar</Link>
             </div>
           </div>
-          {!!upcoming.length && renderReminderList(upcoming)}
+          {!!dueToday.length && renderReminderList(dueToday)}
           {snoozed.length > 0 && <details>
             <summary>Snoozed ({snoozed.length})</summary>
             <ul className="dashboard-card-list">{snoozed.map(entry => <li key={reminderKey(entry)}>
@@ -607,8 +559,8 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             </li>)}</ul>
           </details>}
           {snoozes.error && <p role="alert">Could not save reminder snoozes in this browser.</p>}
-          {!upcoming.length && timelineSources.every(({ query }) => query.isSuccess && !query.failureCount) &&
-            <p className="dashboard-upcoming-empty">No upcoming items.</p>}
+          {!dueToday.length && !snoozed.length && reminderSources.every(({ query }) => query.isSuccess && !query.failureCount) &&
+            <p className="dashboard-upcoming-empty">No other items due today.</p>}
           {timelineSources.some(({ query }) => query.isPending) && <p role="status">Checking remaining sources…</p>}
           {timelineSources.map(({ label, query }) => query.isError ? <p key={label} className="dashboard-reminder-notice" role="status">
             Could not load {label}.{query.data !== undefined && ' Showing last loaded items.'}{' '}

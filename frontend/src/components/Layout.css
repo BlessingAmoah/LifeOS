@@ -306,6 +306,7 @@
   .workspace-mobile-content { padding: .75rem .75rem calc(.75rem + env(safe-area-inset-bottom)); }
   .workspace-mobile-content header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
   .workspace-mobile-content h3 { font-size: .875rem; margin: .5rem 0 0; }
+  .workspace-current-location { margin: .35rem 0 .5rem; overflow-wrap: anywhere; }
   .workspace-mobile-content .nav-item { min-height: 44px; padding: .35rem .6rem; }
   .workspace-mobile-content :is(button, a):focus-visible, .workspace-mobile-bar :focus-visible {
     outline: 2px solid currentColor;

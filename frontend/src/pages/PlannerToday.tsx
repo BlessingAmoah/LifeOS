@@ -89,8 +89,24 @@ export default function PlannerToday() {
       {habits.isSuccess && <p>{habitsDue > habitsDone
         ? `${habitsDue - habitsDone} ${habitsDue - habitsDone === 1 ? 'habit' : 'habits'} still to check in`
         : checkIns.length ? 'No outstanding check-ins.' : 'No habits due today.'}</p>}
-      {checkIns.length > 0 && <ul className="planner-rows" role="list">
-        {checkIns.map(({ habit, dueOn, done, skipped, log }) => {
+      {checkIns.length > 0 && renderHabits(checkIns)}
+    </section>
+    {daily.catchUp.length > 0 && <section aria-labelledby="planner-catch-up">
+      <h3 id="planner-catch-up">Habit catch-up</h3>
+      <p>Earlier in this period · not counted in today’s progress.</p>
+      {renderHabits(daily.catchUp)}
+    </section>}
+    {nextTodo?.due_on && <section aria-labelledby="planner-upcoming">
+      <h3 id="planner-upcoming">Upcoming</h3>
+      <ul className="planner-calendar-items"><li>
+        <Link to={`${plannerPaths.calendar}?date=${nextTodo.due_on}`}>{nextTodo.title} · {format(parseISO(nextTodo.due_on), 'MMM d')}</Link>
+      </li></ul>
+    </section>}
+  </section>;
+
+  function renderHabits(rows: typeof checkIns) {
+    return <ul className="planner-rows" role="list">
+        {rows.map(({ habit, dueOn, done, skipped, log }) => {
           const status = done ? 'Done' : skipped ? 'Skipped' : log?.status === 'partial' ? 'Partial' : '';
           const habitLink = { pathname: plannerPaths.habits, search: new URLSearchParams({ view: 'list', record: habit.id }).toString() };
           return <li className={done ? 'is-done' : undefined} key={habit.id}>
@@ -123,13 +139,6 @@ export default function PlannerToday() {
             </>}</CardActions>
           </li>;
         })}
-      </ul>}
-    </section>
-    {nextTodo?.due_on && <section aria-labelledby="planner-upcoming">
-      <h3 id="planner-upcoming">Upcoming</h3>
-      <ul className="planner-calendar-items"><li>
-        <Link to={`${plannerPaths.calendar}?date=${nextTodo.due_on}`}>{nextTodo.title} · {format(parseISO(nextTodo.due_on), 'MMM d')}</Link>
-      </li></ul>
-    </section>}
-  </section>;
+    </ul>;
+  }
 }

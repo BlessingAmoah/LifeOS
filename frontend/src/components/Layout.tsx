@@ -47,6 +47,7 @@ const viewFavorites = [
   { path: 'health?view=insights', label: 'Health Insights', icon: 'health' },
 ];
 const destinationByPath = new Map([...destinations, ...legacyPlannerFavorites, ...viewFavorites].map(item => [item.path, item]));
+const plannerDestinationLabels: Record<string, string> = { tasks: 'Planner · Tasks', habits: 'Planner · Habits', calendar: 'Planner · Calendar' };
 type SidebarPreferences = { collapsed: boolean; favorites: string[] };
 
 function loadSidebarPreferences(key: string | null, known: Map<string, typeof dashboard>): SidebarPreferences {
@@ -182,6 +183,10 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   const [, , section = '', plannerView] = location.pathname.split('/');
   const legacyView = legacyPlannerFavorites.some(item => item.path === section);
   const activePath = legacyView ? 'planner' : section === 'financial' ? 'finance' : section === 'career' ? 'employment' : section;
+  const activeView = viewFavorites.find(item => item.path === `${activePath}?view=${params.get('view')}`);
+  const currentDestination = activeView?.label ?? (activePath === 'planner'
+    ? (plannerDestinationLabels[legacyView ? section : plannerView] ?? 'Planner')
+    : activePath === '' ? 'Home' : activePath === settings.path ? settings.label : known.get(activePath)?.label);
   const availableFavorites = [...destinations, ...viewFavorites].filter(item => !favorites.includes(item.path));
   const closeSections = () => {
     mobileSections.current?.close();
@@ -253,6 +258,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
         <div className="workspace-mobile-content">
           <header><h2 id="workspace-more-title">More sections</h2>
             <button type="button" className="btn-secondary" onClick={closeSections} autoFocus>Close</button></header>
+          {currentDestination && <p className="workspace-current-location">Current: <strong>{currentDestination}</strong></p>}
           {favorites.length > 0 && <section><h3>Favorites</h3>{favorites.map(path => sectionLink(known.get(path)!, 'mobile'))}</section>}
           {recentList}
           {[...sectionGroups, review].map(group => <section key={group.label}>

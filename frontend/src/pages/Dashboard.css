@@ -241,7 +241,15 @@
 .dashboard-quarter summary, .dashboard-today summary { cursor: pointer; min-height: 44px; padding-block: .55rem; }
 .dashboard-today p { margin: 0; }
 .dashboard-today progress { width: 100%; }
-.dashboard-habit-summary, .dashboard-today-heading a { display: inline-flex; align-items: center; min-height: 44px; }
+.dashboard-today-heading a { display: inline-flex; align-items: center; min-height: 44px; }
+.dashboard-today-heading time { color: var(--text-light); font-weight: 400; }
+.dashboard-day-groups { display: grid; gap: .45rem; }
+.dashboard-agenda .dashboard-day-groups > section { display: block; }
+.dashboard-day-groups h3 { margin: 0; font-size: .9rem; }
+.dashboard-day-groups summary { padding-inline-start: .35rem; }
+@media (min-width: 700px) {
+  .dashboard-day-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .dashboard-day-items { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; }
 .dashboard-day-items li {
   display: grid;
@@ -355,10 +363,6 @@
   padding: 0.3rem 0.75rem;
 }
 
-.dashboard-reminder-stack [aria-labelledby="dashboard-overdue-title"] .dashboard-reminders {
-  border-inline-start: 3px solid var(--negative);
-}
-
 .dashboard-reminders > summary {
   width: auto;
   font-weight: 600;
@@ -366,6 +370,7 @@
 
 .dashboard-upcoming-heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: .5rem;

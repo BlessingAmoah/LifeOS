@@ -316,8 +316,9 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const paymentKey = ['payment-reminders'];
   client.setQueryData(deadlineKey, [
     { id: 'one', title: 'Earlier deadline', deadline_calendar_date: '2026-11-25', completed: false, notes: 'Private case notes' },
-    { id: 'two', title: 'Completed deadline', deadline_calendar_date: '2026-12-01', completed: true },
+    { id: 'two', title: 'Completed deadline', deadline_calendar_date: '2026-11-30', completed: true },
     { id: 'three', title: 'Later deadline', deadline_calendar_date: '2026-12-07', completed: false, notes: 'Private case notes' },
+    { id: 'today', title: 'Critical filing', deadline_calendar_date: '2026-11-30', completed: false, is_critical: true },
     { id: 'four', title: 'Outside window deadline', deadline_calendar_date: '2026-12-08', completed: false },
   ]);
   const card = { id: 'one', name: 'Test card', payment_due_date: '2026-11-30', minimum_payment: '145.00', currency: 'GHS', account_type: 'credit_card' };
@@ -330,7 +331,6 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const today = format(new Date(), 'yyyy-MM-dd');
   client.setQueryData(['planner-tasks', 'todo', today, undefined], []);
   client.setQueryData(['habits', '', undefined], []);
-  client.setQueryData(['planner-tasks', 'calendar', today, '2026-12-07', undefined], []);
   client.setQueryData(['immigration-appointments'], []);
   client.setQueryData(['planner-tasks', 'daily', today, undefined], ['First task', 'Second task', 'Third task', 'Fourth task', 'Finished task']
     .map((title, index) => ({ id: String(index), title, completed_at: index === 4 ? `${today}T12:00:00Z` : null })));
@@ -338,30 +338,19 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard)))).replace(/<!--.*?-->/g, '');
   const renderReminders = () => renderDashboard().match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
   const dashboard = renderDashboard();
-  const todayCard = dashboard.match(/<section[^>]*aria-labelledby="dashboard-today-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
-  assert.ok(todayCard.includes(`<time dateTime="${today}">`));
-  assert.match(todayCard, /First task.*Second task.*Completed \(1\).*Finished task/);
-  assert.match(todayCard, /href="\/dashboard\/planner\?task=0"[\s\S]*First task/);
+  assert.match(dashboard, /Today<\/span> <time dateTime="2026-11-30">/);
+  assert.match(dashboard, /First task.*Second task.*Show 1 more.*Completed \(1\).*Finished task/);
+  assert.match(dashboard, /href="\/dashboard\/planner\?task=0"[^>]*>First task/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts"[^>]*>Review receipts<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import"[^>]*>Import statement<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload"[^>]*>Upload paystub<\/a>/);
-  const attention = dashboard.match(/<section[^>]*aria-labelledby="dashboard-overdue-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
-  assert.match(attention, /Earlier deadline.*5 days overdue.*Past card.*1 day overdue/);
-  assert.doesNotMatch(attention, /Test card|Completed deadline|Private case notes/);
-  assert.match(attention, /<details class="dashboard-reminders" open=""><summary[^>]*>Needs attention \(2\)<\/summary>/);
   const combined = renderReminders();
-  assert.match(todayCard, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
-  assert.match(combined, /Upcoming \(2(?: shown)?\)/);
-  assert.match(combined, /Car loan[\s\S]*Later deadline/);
-  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines&amp;deadline=three"[^>]*>Later deadline<\/a><span><time datetime="2026-12-07"[^>]*>In 7 days<\/time>/i);
-  assert.doesNotMatch(combined, /Test card|Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00|Credit card payment/);
-  client.setQueryData(paymentKey, [...cards, { ...card, id: 'tomorrow', name: 'Tomorrow card', payment_due_date: '2026-12-01' }]);
-  const expandedList = renderReminders();
-  assert.match(expandedList, /Tomorrow card<\/a><span><time[^>]*>Tomorrow<\/time>/);
-  assert.match(expandedList, /Upcoming \(3(?: shown)?\)[\s\S]*Later deadline<\/a>/);
-  client.setQueryData(paymentKey, cards);
+  assert.match(combined, /Other items today.*Critical filing.*Critical.*Test card/);
+  assert.match(combined, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
+  assert.doesNotMatch(dashboard, /Past card|Earlier deadline|Completed deadline|Later deadline|Car loan|Outside window|Private case notes/);
+  assert.doesNotMatch(combined, /145\.00|Credit card payment/);
   for (const [key, remaining, message] of [
-    [paymentKey, 'Later deadline', 'Could not load payments.'],
+    [paymentKey, 'Critical filing', 'Could not load payments.'],
     [deadlineKey, 'Test card', 'Could not load deadlines.'],
   ]) {
     const previous = client.getQueryData(key);
@@ -370,14 +359,12 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     const partial = key === deadlineKey ? renderDashboard() : renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.match(partial, /Upcoming \([12] shown\)/);
-    assert.doesNotMatch(partial, /No upcoming items/);
+    assert.doesNotMatch(partial, /No other items due today/);
     client.setQueryData(key, previous);
   }
   client.setQueryData(paymentKey, [pastCard]);
   client.setQueryData(deadlineKey, []);
-  assert.match(renderReminders(), /Upcoming \(0\)/);
-  assert.match(renderReminders(), /No upcoming items/);
+  assert.match(renderReminders(), /No other items due today/);
 });
 
 test('Investment price check shows live progress and keeps the dated results after it finishes', async (t) => {

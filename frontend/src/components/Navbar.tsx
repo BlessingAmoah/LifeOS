@@ -1,18 +1,47 @@
-import { useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
 import DashboardHistory from './DashboardHistory';
-import GlobalSearch from './GlobalSearch';
+import type { SearchReturn } from './GlobalSearch';
 import WorkspaceAdd from './WorkspaceAdd';
 // Notifications removed per design doc - only immigration deadlines are kept (handled in Immigration module)
 import './Navbar.css';
 
+const GlobalSearch = lazy(() => import('./GlobalSearch'));
+
 const Navbar = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
   const location = useLocation();
+  const navigate = useNavigate();
   const [showSearch, setShowSearch] = useState(false);
+  const [restoreSearch, setRestoreSearch] = useState<SearchReturn>();
+  const searchReturn = useRef<{ owner: string; origin: string; snapshot: SearchReturn }>();
+  const previousSearchOrigin = useRef<string>();
+  const searchOrigin: string | undefined = location.state?.searchOrigin;
+  const searchVisit = searchReturn.current;
+  const viewingResult = !!searchVisit && searchVisit.owner === user?.id && searchVisit.origin === searchOrigin
+    && searchVisit.snapshot.path === `${location.pathname}${location.search}`;
+  useEffect(() => {
+    const visit = searchReturn.current;
+    const fromResult = previousSearchOrigin.current;
+    previousSearchOrigin.current = searchOrigin;
+    if (!visit || visit.owner !== user?.id) {
+      searchReturn.current = undefined;
+      setRestoreSearch(undefined);
+      setShowSearch(false);
+      return;
+    }
+    const [resultPath, resultQuery] = visit.snapshot.path.split('?');
+    const recordParam = ['task', 'record', 'document', 'transaction', 'entry'].find(key => new URLSearchParams(resultQuery).has(key));
+    const closedInModule = fromResult === visit.origin && location.pathname === resultPath && !searchOrigin
+      && recordParam && !new URLSearchParams(location.search).has(recordParam);
+    if (location.key === visit.origin || closedInModule) {
+      setRestoreSearch(visit.snapshot);
+      setShowSearch(true);
+    }
+  }, [location.key, location.pathname, location.search, searchOrigin, user?.id]);
   const [storageError, setStorageError] = useState(false);
   const [accountLocation, setAccountLocation] = useState<string | null>(null);
   const accountOpen = accountLocation === location.key;
@@ -68,9 +97,12 @@ const Navbar = () => {
           <DashboardHistory />
         </div>
         <div className="navbar-links">
-          <button ref={searchToggle} type="button" onClick={() => setShowSearch(true)}
-            className="navbar-search-btn" aria-label="Global Search">
-            <span aria-hidden="true">🔍</span>
+          <button ref={searchToggle} type="button" onClick={() => {
+            if (viewingResult) navigate(-1);
+            else { setRestoreSearch(undefined); setShowSearch(true); }
+          }} className="navbar-search-btn" aria-label={viewingResult ? 'Back to search results' : 'Global Search'}
+            title={viewingResult ? 'Back to search results' : undefined}>
+            <span aria-hidden="true">{viewingResult ? '←' : '🔍'}</span>
           </button>
           <WorkspaceAdd />
           <span className="navbar-welcome">
@@ -114,10 +146,15 @@ const Navbar = () => {
           </div>
         </div>
       </div>
-      {showSearch && <GlobalSearch onClose={() => {
+      {showSearch && <Suspense fallback={<p role="status">Opening search…</p>}><GlobalSearch key={user?.id} restore={restoreSearch} originKey={location.key} onOpenResult={snapshot => {
+        if (user?.id) searchReturn.current = { owner: user.id, origin: location.key, snapshot };
         setShowSearch(false);
+      }} onClose={() => {
+        setShowSearch(false);
+        setRestoreSearch(undefined);
+        searchReturn.current = undefined;
         searchToggle.current?.focus();
-      }} />}
+      }} /></Suspense>}
     </nav>
   );
 };

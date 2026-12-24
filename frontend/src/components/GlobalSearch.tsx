@@ -23,6 +23,7 @@ interface SearchResult {
 }
 
 type SearchResults = Record<string, SearchResult[]>;
+export type SearchReturn = { query: string; modules: string[]; result: string; path: string };
 
 const modules = [
   { id: 'planner', sources: ['tasks', 'habits'], label: 'Planner', icon: '📅' },
@@ -32,7 +33,10 @@ const modules = [
   { id: 'career', sources: ['career'], label: 'Employment', icon: '💼' },
 ];
 
-const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDocumentSelect?: (id: string) => void }) => {
+const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenResult }: {
+  onClose: () => void; onDocumentSelect?: (id: string) => void;
+  restore?: SearchReturn; originKey?: string; onOpenResult?: (snapshot: SearchReturn) => void;
+}) => {
   const userId = useAuthStore(state => state.user?.id);
   const { remember } = useWorkspacePreferences();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,10 +45,13 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
     element?.showModal();
     return () => element?.close();
   }, []);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedModules, setSelectedModules] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState(restore?.query ?? '');
+  const [selectedModules, setSelectedModules] = useState<string[]>(restore?.modules ?? []);
+  const [returnFocus, setReturnFocus] = useState(restore?.result);
+  const [missingResult, setMissingResult] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
-  const { data: searchResults, isLoading, isError, refetch } = useQuery<{ query: string; total_results: number; results: SearchResults }>({
+  const { data: searchResults, isLoading, isFetching, isError, refetch } = useQuery<{ query: string; total_results: number; results: SearchResults }>({
     queryKey: ['global-search', userId, searchQuery, onDocumentSelect ? ['documents'] : selectedModules],
     gcTime: 0,
     queryFn: ({ signal }) => {
@@ -57,7 +64,18 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
     enabled: searchQuery.trim().length >= 2,
   });
 
+  useEffect(() => {
+    if (!returnFocus || !searchResults || isFetching || isError) return;
+    const rows = Array.from(dialog.current?.querySelectorAll<HTMLAnchorElement>('[data-search-result]') ?? []);
+    const target = rows.find(row => row.dataset.searchResult === returnFocus);
+    setMissingResult(!target);
+    (target ?? rows[0] ?? input.current)?.focus();
+    setReturnFocus(undefined);
+  }, [returnFocus, searchResults, isFetching, isError]);
+
+  const clearReturn = () => { setReturnFocus(undefined); setMissingResult(false); };
   const toggleModule = (moduleId: string) => {
+    clearReturn();
     setSelectedModules(prev =>
       prev.includes(moduleId)
         ? prev.filter(id => id !== moduleId)
@@ -142,12 +160,13 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
 
         <div className="global-search-input-container">
           <input
+            ref={input}
             type="text"
             className="global-search-input"
             aria-label={onDocumentSelect ? 'Search all documents' : 'Search LifeOS'}
             placeholder={onDocumentSelect ? 'Document name or text' : 'Search tasks, documents, and more...'}
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={e => { clearReturn(); setSearchQuery(e.target.value); }}
             autoFocus
           />
         </div>
@@ -172,6 +191,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
 
         {searchQuery.trim().length >= 2 && (
           <div className="global-search-results">
+            {missingResult && <p role="status">The previous result is no longer available. Search results have been refreshed.</p>}
             {isLoading ? (
               <LoadingSpinner message="Searching..." size="small" />
             ) : isError ? <ErrorMessage message="Search failed. Please try again." onRetry={() => void refetch()} />
@@ -206,9 +226,12 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
                           </>;
                           return onDocumentSelect
                             ? <button key={result.id} type="button" className="search-result-item" onClick={() => onDocumentSelect(result.id)}>{content}</button>
-                            : <Link key={`${source}:${result.id}`} className="search-result-item" to={path} onClick={event => {
-                              if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-                              remember({ path, label: title }); onClose();
+                            : <Link key={`${source}:${result.id}`} data-search-result={`${source}:${result.id}`}
+                              className="search-result-item" to={path} state={{ searchOrigin: originKey }} onClick={event => {
+                              if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                              remember({ path, label: title });
+                              if (onOpenResult) onOpenResult({ query: searchQuery, modules: selectedModules, result: `${source}:${result.id}`, path });
+                              else onClose();
                             }}>{content}</Link>;
                         })}
                       </div>

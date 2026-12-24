@@ -166,16 +166,13 @@ try {
     await staleStatus.waitFor({ state: 'hidden' });
 
     const pillar = page.locator('.pillar-tile').filter({ has: page.getByRole('heading', { name: 'Immigration', exact: true }) });
-    const urgent = page.getByRole('region', { name: /^Needs attention/ });
-    for (const data of [[overdue], [upcoming, overdue]]) {
-      deadlines = data;
-      await page.goto(`${origin}/dashboard`);
-      await urgent.getByRole('link', { name: overdue.title, exact: true }).locator('..').getByText(/\d+ days? overdue/).waitFor();
-      await pillar.and(page.locator('a[href$="deadline=overdue"]')).waitFor();
-      assert.match(await pillar.getAttribute('href'), /deadline=overdue$/);
-    }
+    deadlines = [upcoming, overdue];
+    await page.goto(`${origin}/dashboard`);
+    await page.getByText('No other items due today.').waitFor();
+    assert.equal(await page.getByText(/Send paperwork|Renew paperwork/).count(), 0);
+    assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration');
     await pillar.click();
-    const selected = page.locator('[data-highlighted="true"]');
+    const selected = page.getByRole('region', { name: /^Overdue/ }).locator('.deadline-card').filter({ hasText: overdue.title });
     await selected.getByRole('heading', { name: overdue.title }).waitFor();
     const upcomingGroup = page.getByRole('region', { name: 'Upcoming deadlines' });
     const deadlinesHelp = upcomingGroup.getByRole('button', { name: 'About which deadlines appear here' });
@@ -206,9 +203,10 @@ try {
     assert.equal(await page.getByText('Could not remove this deadline.').count(), 0);
 
     deadlines = [{ ...overdue, completed: true }];
+    statuses[0].end_date = '2026-12-21';
     failures.add('/deadlines-reminders');
     await page.goto(`${origin}/dashboard`);
-    const expirations = page.getByRole('region', { name: /^Upcoming/ });
+    const expirations = page.getByRole('region', { name: 'Other items today' });
     const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
     await statusExpiration.waitFor();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor();
@@ -217,13 +215,14 @@ try {
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor({ state: 'hidden' });
     await statusExpiration.waitFor();
     assert.equal(await pillar.getByText('All clear').count(), 0);
-    uploadedDocuments = [{ id: 'card', file_name: 'Residence card', uploaded_date: '2024-01-03', expiry_date: '2026-12-22T00:00:00.000Z' }];
+    uploadedDocuments = [{ id: 'card', file_name: 'Residence card', uploaded_date: '2024-01-03', expiry_date: '2026-12-21T00:00:00.000Z' }];
     await page.reload();
-    await pillar.and(page.locator('a[href$="view=uploads&upload=card"]')).waitFor();
-    assert.match(await pillar.getAttribute('href'), /view=uploads&upload=card$/);
-    await pillar.click();
+    const cardExpiration = expirations.getByRole('link', { name: 'Residence card expires', exact: true });
+    await cardExpiration.waitFor();
+    assert.match(await cardExpiration.getAttribute('href'), /view=uploads&upload=card$/);
+    await cardExpiration.click();
     await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
-    await page.getByText('Expires: Dec 22, 2026', { exact: true }).waitFor();
+    await page.getByText('Expires: Dec 21, 2026', { exact: true }).waitFor();
 
     uploadedDocuments = [
       { ...uploadedDocuments[0], expiry_date: '2027-02-19T00:00:00.000Z' },
@@ -232,27 +231,23 @@ try {
     await page.goto(`${origin}/dashboard`);
     await statusExpiration.waitFor();
     assert.match(await statusExpiration.getAttribute('href'), /view=status&status=status$/);
-    const cardExpiration = expirations.getByRole('link', { name: 'Residence card expires' });
-    await cardExpiration.waitFor();
-    assert.equal(await expirations.locator('time[datetime="2027-02-19"]').textContent(), 'Feb 19, 2027');
+    assert.equal(await cardExpiration.count(), 0);
     assert.equal(await page.getByText('Outside window card expires', { exact: true }).count(), 0);
     assert.equal(await expirations.getByRole('link', { name: 'Today’s unique task' }).count(), 0);
-    await cardExpiration.click();
-    await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
-    await page.getByText('Expires: Feb 19, 2027', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Deadlines', exact: true }).click();
+    await pillar.click();
     const upcomingDeadlines = page.getByRole('region', { name: 'Upcoming deadlines' });
     await upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' }).waitFor();
     assert.equal(await upcomingDeadlines.getByText('Outside window card expires', { exact: true }).count(), 0);
 
-    payments = ['rent', 'rent-two'].map(id => ({ id, name: 'Rent', payment_due_date: '2026-12-22',
+    payments = ['rent', 'rent-two'].map(id => ({ id, name: 'Rent', payment_due_date: '2026-12-21',
       account_type: 'checking', currency: 'USD', minimum_payment: null }));
+    statuses[0].end_date = '2026-12-24';
     appointments = [{ id: 'visit', title: 'Biometrics', appointment_date: '2026-12-21',
       appointment_time: '10:00:00', time_zone: 'America/Los_Angeles', status: 'scheduled' }];
     failures.add('/document-checklist');
     await page.goto(`${origin}/dashboard`);
     const rent = expirations.locator('[href="/dashboard/finance?reminder=rent"]');
-    const visit = page.getByRole('region', { name: 'Today', exact: true }).getByRole('link', { name: 'Biometrics' });
+    const visit = expirations.getByRole('link', { name: 'Biometrics' });
     const retryChecklist = expirations.getByRole('button', { name: 'Retry document checklist' });
     await retryChecklist.waitFor();
     await visit.locator('..').getByText(/10:00 AM PT/).waitFor();
@@ -260,7 +255,7 @@ try {
     assert.equal(await expirations.getByRole('link', { name: 'Rent', exact: true }).count(), 2);
     assert.match(await visit.getAttribute('href'), /view=appointments&appointment=visit$/);
     assert.match(await rent.getAttribute('href'), /\/dashboard\/finance\?reminder=rent$/);
-    await rent.locator('..').getByText('Tomorrow', { exact: true }).waitFor();
+    await rent.locator('..').getByText('Today', { exact: true }).waitFor();
     failures.clear();
     await retryChecklist.click();
     await retryChecklist.waitFor({ state: 'hidden' });
@@ -271,8 +266,8 @@ try {
     payments = [];
     appointments = [];
 
-    checklist = [{ ...checklist[0], document_name: 'Residence card', uploaded_document_id: 'card', expiry_date: '2026-12-23' }];
-    uploadedDocuments = [{ ...uploadedDocuments[0], expiry_date: '2026-12-23', linked_checklist_id: 'doc' }];
+    checklist = [{ ...checklist[0], document_name: 'Residence card', uploaded_document_id: 'card', expiry_date: '2026-12-21' }];
+    uploadedDocuments = [{ ...uploadedDocuments[0], expiry_date: '2026-12-21', linked_checklist_id: 'doc' }];
     await page.goto(`${origin}/dashboard`);
     const renewal = expirations.getByRole('link', { name: 'Residence card expires' });
     const assertRenewal = async date => {
@@ -280,16 +275,21 @@ try {
       assert.match(await renewal.getAttribute('href'), /view=documents&checklistItem=doc$/);
       assert.equal(await page.getByRole('link', { name: 'Residence card expires', exact: true }).count(), 1);
     };
-    await assertRenewal('2026-12-23');
+    await assertRenewal('2026-12-21');
     await renewal.click();
     await page.getByRole('button', { name: 'Edit or renew' }).click();
     await page.getByLabel('Expiry date', { exact: true }).fill('2026-12-30');
     await page.getByRole('button', { name: 'Update Document', exact: true }).click();
     await page.getByText('Expires: Dec 30, 2026', { exact: true }).waitFor();
     await page.goBack();
-    await assertRenewal('2026-12-30');
+    await page.getByText('No other items due today.').waitFor();
+    assert.equal(await renewal.count(), 0);
     await page.reload();
-    await assertRenewal('2026-12-30');
+    await page.getByText('No other items due today.').waitFor();
+    await pillar.click();
+    const renewedDeadline = upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' });
+    await renewedDeadline.waitFor();
+    await renewedDeadline.locator('../..').locator('time[datetime="2026-12-30"]').waitFor();
     checklist = [{ id: 'doc', document_name: 'Synthetic checklist record', status: 'submitted' }];
     uploadedDocuments = [];
     deadlines = [overdue, { ...upcoming, deadline_calendar_date: '2026-12-23', is_critical: true }];

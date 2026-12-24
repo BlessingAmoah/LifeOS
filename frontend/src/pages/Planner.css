@@ -12,6 +12,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  min-width: 44px;
   padding: .35rem .6rem;
   border: 1px solid var(--border);
   border-radius: .45rem;
@@ -63,7 +64,14 @@
 .planner-rows, .planner-calendar-items { display: grid; gap: .35rem; padding: 0; margin: .4rem 0; list-style: none; }
 .planner-rows { grid-template-columns: repeat(auto-fill, min(100%, 15rem)); gap: .5rem; }
 @media (max-width: 600px) {
-  .planner :is(.planner-rows, .task-list) { grid-template-columns: minmax(0, 1fr); }
+  .planner-tabs { gap: .35rem; }
+  .planner-tabs > a, .planner-tabs > details > summary { padding-inline: .4rem; }
+  .planner :is(.planner-rows, .task-list, .habits-list) {
+    grid-template-columns: minmax(0, 1fr);
+    inline-size: 100%;
+    justify-items: stretch;
+  }
+  .planner :is(.planner-rows, .task-list, .habits-list) > :is(li, .habit-card) { min-inline-size: 0; }
 }
 .planner-rows li {
   display: flex;

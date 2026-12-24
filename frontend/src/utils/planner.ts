@@ -1,4 +1,4 @@
-import { format, isValid, parseISO } from 'date-fns';
+import { isValid, parseISO } from 'date-fns';
 import type { Habit } from '../hooks/useHabits';
 import type { Task } from '../hooks/usePlannerTasks';
 import { habitCheckIn } from './habitSchedule';
@@ -17,14 +17,8 @@ export function dueHabitCheckIns(habits: Habit[] | undefined, date: string) {
   });
 }
 
-export function todayHabitCheckIns(habits: Habit[] | undefined, date: string) {
-  return dueHabitCheckIns(habits, date).filter(item =>
-    (!item.done && !item.skipped) || item.log?.date === date);
-}
-
 export function todayTodoTasks(tasks: Task[] | undefined, date: string) {
-  return (tasks ?? []).filter(task => task.due_on === date &&
-    (!task.completed_at || format(parseISO(task.completed_at), 'yyyy-MM-dd') === date));
+  return (tasks ?? []).filter(task => task.due_on === date);
 }
 
 export function plannerTaskLink(task: Task, period: 'daily' | 'todo', date: string) {

@@ -38,16 +38,21 @@ try {
           return {
             assetBytes: assets.reduce((total, entry) => total + entry.encodedBodySize, 0),
             transferredBytes: assets.reduce((total, entry) => total + entry.transferSize, 0),
-            workspaceLoaded: assets.some(entry => /\/(Financial|Documents)-.*\.js$/.test(entry.name)),
+            deferredChunkLoaded: assets.some(entry => /\/(Financial|Documents|GlobalSearch)-.*\.js$/.test(entry.name)),
           };
         })), todayMs: usefulMs, requests: requests.length });
       }
       if (i === 0) {
+        await page.getByRole('button', { name: 'Global Search' }).click();
+        await page.getByRole('dialog', { name: 'Global Search' }).waitFor();
+        assert.ok(await page.evaluate(() => performance.getEntriesByType('resource').some(entry =>
+          /\/GlobalSearch-.*\.js$/.test(new URL(entry.name).pathname))));
+        await page.keyboard.press('Escape');
         await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: 'More' }).click();
         await page.getByRole('dialog', { name: 'More sections' }).getByRole('link', { name: 'Documents' }).click();
         await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();
         await page.goBack();
-        await page.getByRole('heading', { name: 'Today', exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Today', exact: true }).waitFor();
       } else if (i === 1) {
         const documentChunk = /\/assets\/Documents-.*\.js$/;
         await page.route(documentChunk, route => route.abort());
@@ -65,8 +70,8 @@ try {
     for (const [phase, rows] of Object.entries(samples)) {
       console.log(`${phase}: median first action ${median(rows, 'todayMs')} ms; API requests ${median(rows, 'requests')}; asset bodies ${median(rows, 'assetBytes')} bytes; transferred ${median(rows, 'transferredBytes')} bytes`);
     }
-    assert.ok(samples.cold.every(row => row.assetBytes < 190_000 && !row.workspaceLoaded),
-      'Dashboard must not download Finance or Documents or exceed 190 KB of encoded initial asset bodies');
+    assert.ok(samples.cold.every(row => row.assetBytes < 190_000 && !row.deferredChunkLoaded),
+      'Dashboard must not download Finance, Documents or Search or exceed 190 KB of encoded initial asset bodies');
     assert.ok(samples.cold.every(row => row.requests < 20), 'Below-the-fold summaries must not delay the initial Dashboard');
   } finally {
     await browser.close();

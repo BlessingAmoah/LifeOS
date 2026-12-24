@@ -172,6 +172,7 @@
   flex: none;
   width: 1.15rem;
   height: 1.15rem;
+  margin-inline: calc((44px - 1.15rem) / 2);
 }
 
 .task-list > li > details {

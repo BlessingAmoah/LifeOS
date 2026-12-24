@@ -61,12 +61,22 @@ try {
         assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
         assert.ok(await sectionToggle.evaluate(element => element === document.activeElement));
         await sectionToggle.press('Enter');
+        await sheet.getByText('Current: Planner · Tasks', { exact: true }).waitFor();
         for (const name of ['Health', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth', 'Grace Log', 'Quarterly Audit', 'Settings']) {
           const link = sheet.getByRole('link', { name, exact: true });
           const box = await link.boundingBox();
           assert.ok(await link.getAttribute('href') && box.height >= 44 && box.width >= 44);
         }
         await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+        if (width === 390) {
+          await sectionToggle.click();
+          await sheet.getByRole('link', { name: 'Health', exact: true }).click();
+          await page.waitForURL('**/dashboard/health');
+          await sectionToggle.click();
+          await sheet.getByText('Current: Health', { exact: true }).waitFor();
+          assert.equal(await sheet.getByRole('link', { name: 'Health', exact: true }).getAttribute('aria-current'), 'page');
+          await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+        }
       }
       await (mobile ? bottom : sections).getByRole('link', { name: 'Planner', exact: true }).click();
       const activePlanner = (mobile ? bottom : sections).getByRole('link', { name: 'Planner', exact: true });
@@ -283,11 +293,14 @@ try {
     let journalWrites = 0;
     let taskCompleted = false;
     let plansUnavailable = true;
+    let journalSearchMissing = false;
+    const goalsRequests = [];
     let savedAmount = '25';
     const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
     await page.route('**/api/**', route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (['/financial-plans', '/savings-goals', '/career-goals', '/health-goals'].includes(path)) goalsRequests.push(path);
       if (path === '/financial-plans' && plansUnavailable) return route.fulfill({ status: 503, json: { error: 'Synthetic source failure' } });
       if (path === `/savings-goals/${savings}` && request.method() === 'PUT') {
         savedAmount = String(request.postDataJSON().current_amount);
@@ -325,8 +338,8 @@ try {
         ],
         '/planner-tasks': [{ id: 'resolution', title: 'Fixture resolution', completed_at: null }],
         '/planner-tasks/overview': [{ ...overviewTask, completed_at: taskCompleted ? record.created_at : null }],
-        '/search': { total_results: 3, results: {
-          journals: [{ id: created, title: record.title, description: 'Fixture text', created_at: record.created_at, type: 'journal' }],
+        '/search': { total_results: journalSearchMissing ? 2 : 3, results: {
+          journals: journalSearchMissing ? [] : [{ id: created, title: record.title, description: 'Fixture text', created_at: record.created_at, type: 'journal' }],
           tasks: [{ id: 'task', title: 'Fixture task', created_at: record.created_at, type: 'task', period: 'todo' }],
           habits: [{ id: 'habit', title: 'Fixture habit', created_at: record.created_at, type: 'habit', frequency: 'monthly' }],
         } },
@@ -370,10 +383,37 @@ try {
     await page.getByRole('textbox', { name: 'Search LifeOS' }).fill('Fixture');
     const search = page.getByRole('dialog', { name: 'Global Search' });
     const planner = search.locator('.search-results-group').filter({ has: page.getByRole('heading', { name: 'Planner' }) });
+    const plannerFilter = search.getByRole('button', { name: /Planner/ });
+    const journalFilter = search.getByRole('button', { name: /Journal/ });
+    await plannerFilter.click();
+    await journalFilter.click();
     await search.getByRole('link', { name: /Fixture habit/ }).waitFor();
     assert.equal(await planner.getByRole('link').count(), 2);
     assert.match(await planner.getByRole('link', { name: /Fixture habit/ }).getAttribute('href'), /frequency=monthly/);
-    await search.getByRole('link', { name: /Fixture entry/ }).click();
+    const searchEntry = search.getByRole('link', { name: /Fixture entry/ });
+    await searchEntry.click();
+    await page.getByRole('textbox', { name: 'Entry body' }).waitFor();
+    await page.getByRole('button', { name: 'Back to search results' }).click();
+    await searchEntry.and(page.locator(':focus')).waitFor();
+    assert.equal(await search.getByRole('textbox', { name: 'Search LifeOS' }).inputValue(), 'Fixture');
+    assert.equal(await plannerFilter.getAttribute('aria-pressed'), 'true');
+    assert.equal(await journalFilter.getAttribute('aria-pressed'), 'true');
+    await searchEntry.click();
+    await page.getByRole('textbox', { name: 'Entry body' }).waitFor();
+    await page.getByRole('button', { name: 'Back to folders' }).click();
+    await searchEntry.and(page.locator(':focus')).waitFor();
+    await searchEntry.click();
+    await page.getByRole('textbox', { name: 'Entry body' }).waitFor();
+    journalSearchMissing = true;
+    await page.goBack();
+    await search.getByText(/The previous result is no longer available/).waitFor();
+    await search.getByRole('link', { name: /Fixture task/ }).and(page.locator(':focus')).waitFor();
+    assert.notEqual(new URL(page.url()).pathname, '/dashboard');
+    journalSearchMissing = false;
+    await search.getByRole('button', { name: 'Close search' }).click();
+    await page.getByRole('button', { name: 'Global Search' }).click();
+    await search.getByRole('textbox', { name: 'Search LifeOS' }).fill('Fixture');
+    await searchEntry.click();
     await page.getByRole('textbox', { name: 'Entry body' }).waitFor();
     await page.getByRole('button', { name: 'Focus mode' }).click();
     await sidebar.waitFor({ state: 'hidden' });
@@ -417,8 +457,10 @@ try {
     await goals.getByRole('alert').waitFor();
     assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 1);
     plansUnavailable = false;
+    goalsRequests.length = 0;
     await goals.getByRole('button', { name: 'Retry', exact: true }).click();
     await goals.getByText(/Paid down:/).waitFor();
+    assert.deepEqual(goalsRequests, ['/financial-plans']);
     assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 2);
     await goals.getByText('Audit commitment: Book the certification exam').waitFor();
     await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
@@ -432,6 +474,7 @@ try {
     await page.reload();
     await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
     await goals.getByText('2 open · 0 past target').waitFor();
+    assert.equal(await goals.getByText('Audit commitment: Set aside the first $25', { exact: true }).count(), 1);
     await goals.getByRole('link', { name: 'Emergency reserve' }).and(goals.locator('a[href$="goalType=plan"]')).click();
     const highlighted = page.locator('.finance-record[data-highlighted="true"]');
     await highlighted.getByText(/^Paid down:/).waitFor();
