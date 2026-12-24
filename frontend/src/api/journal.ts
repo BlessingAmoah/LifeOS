@@ -42,6 +42,6 @@ export const journalApi = {
     : (await api.post<JournalFolder>('/journal/folders', { name })).data,
   deleteFolder: (id: string) => api.delete(`/journal/folders/${id}`),
   trash: (entry: JournalSummary, trashed: boolean) =>
-    api.patch(`/journal/entries/${entry.id}/trash`, { revision: entry.revision, trashed }),
+    api.patch<JournalSummary>(`/journal/entries/${entry.id}/trash`, { revision: entry.revision, trashed }),
   deleteEntry: (entry: JournalSummary) => api.delete(`/journal/entries/${entry.id}`, { params: { revision: entry.revision } }),
 };

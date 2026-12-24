@@ -84,7 +84,11 @@ export default function PlannerTaskOverview() {
     {tasks.isPending && <p role="status">Loading tasks…</p>}
     {tasks.isError && <ErrorMessage message="Could not load tasks." onRetry={() => void tasks.refetch()} />}
     {completion.isError && <ErrorMessage message="Could not update the task. Try again." />}
-    {completion.isSuccess && <p role="status">{completion.variables.completed ? 'Marked complete.' : 'Reopened.'}</p>}
+    {completion.isSuccess && <div>
+      <p role="status">{completion.variables.completed ? 'Marked complete.' : 'Reopened.'}</p>
+      {completion.variables.completed && <button type="button" className="btn-secondary"
+        onClick={() => completion.mutate({ id: completion.variables.id, completed: false })}>Undo completion</button>}
+    </div>}
     {tasks.isSuccess && hiddenSelection && <p role="status">This task is not in this view.</p>}
     {visible.length > 0 ? render(visible) : tasks.isSuccess && <p>No {filter.id === 'all' ? 'open' : filter.id} tasks.</p>}
     {completed.length > 0 && <details className="planner-task-history" open={completed.some(task => task.id === selected) || undefined}>

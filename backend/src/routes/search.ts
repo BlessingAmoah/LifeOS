@@ -6,6 +6,7 @@ const router = express.Router();
 
 // Global Search across all modules
 router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const userId = req.userId;
     const { q, modules } = req.query;
@@ -46,9 +47,10 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     // Search Journals
     if (moduleList.length === 0 || moduleList.includes('journals')) {
       const journalsResult = await pool.query(
-        `SELECT id, title, content, created_at, 'journal' as type 
-         FROM journal_entries 
-         WHERE user_id = $1 AND (title ILIKE $2 OR content ILIKE $2)
+        `SELECT id, COALESCE(NULLIF(title, ''), 'Untitled') AS title, LEFT(body_text, 100) AS description,
+                folder_id, created_at, 'journal' AS type
+         FROM journal_workspace_entries
+         WHERE user_id = $1 AND trashed_at IS NULL AND (title ILIKE $2 OR subtitle ILIKE $2 OR body_text ILIKE $2)
          ORDER BY created_at DESC LIMIT 10`,
         [userId, searchTerm]
       );
@@ -70,7 +72,7 @@ router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
     // Search Habits
     if (moduleList.length === 0 || moduleList.includes('habits')) {
       const habitsResult = await pool.query(
-        `SELECT id, name, category, created_at, 'habit' as type 
+        `SELECT id, name, category, frequency, created_at, 'habit' as type
          FROM habits 
          WHERE user_id = $1 AND converted_at IS NULL AND (name ILIKE $2 OR category ILIKE $2)
          ORDER BY created_at DESC LIMIT 10`,

@@ -19,17 +19,20 @@ export type CommitmentAction = {
 type Option = { id: string; title: string; detail: string | null };
 export const commitmentPath = '/stewardship/commitment-actions';
 
-export function CommitmentResult({ action, progress = false }: { action: CommitmentAction; progress?: boolean }) {
+export function commitmentRecordPath(action: CommitmentAction) {
   const record = encodeURIComponent(action.record_id);
   const taskView = action.task_period ?? 'todo';
-  const path = {
+  return {
     task: `${plannerPaths.tasks}?view=${taskView}&task=${record}${action.task_date ? `&date=${action.task_date}` : ''}`,
     habit: `${plannerPaths.habits}?record=${record}&frequency=${action.frequency ?? 'daily'}`,
     career_goal: `/dashboard/employment?view=goals&record=${record}`,
     savings_goal: `/dashboard/finance?view=goals&goal=${record}`,
   }[action.destination];
+}
+
+export function CommitmentResult({ action, progress = false }: { action: CommitmentAction; progress?: boolean }) {
   if (!action.title) return <p>Linked {destinations[action.destination].toLowerCase()} is no longer available.</p>;
-  return <p>Linked · <Link to={path}>{action.title}</Link>
+  return <p>Linked · <Link to={commitmentRecordPath(action)}>{action.title}</Link>
     {progress && action.progress && <> · {action.progress}
       {action.destination === 'savings_goal' && action.currency && action.target_amount != null &&
         ` · ${financeMoney(action.currency, action.current_amount)} of ${financeMoney(action.currency, action.target_amount)}`}</>}

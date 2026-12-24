@@ -11,7 +11,7 @@ try {
       const mobile = width <= 768;
       const email = `${'synthetic'.repeat(12)}@example.test`;
       const preferredName = 'Synthetic preferred name '.repeat(8).trim();
-      const page = await browser.newPage({ viewport: { width, height: 844 / scale }, deviceScaleFactor: scale });
+      const page = await browser.newPage({ viewport: { width, height: 844 / scale }, deviceScaleFactor: scale, hasTouch: mobile });
       page.setDefaultTimeout(5000);
       let profileReady;
       const profileGate = new Promise(resolve => { profileReady = resolve; });
@@ -33,10 +33,12 @@ try {
       }, email);
       await page.goto(`${origin}/dashboard/tasks`);
       const sections = page.getByRole('navigation', { name: 'Dashboard sections' });
+      const bottom = page.getByRole('navigation', { name: 'Mobile navigation' });
+      const sheet = page.getByRole('dialog', { name: 'More sections' });
       const brand = page.getByRole('navigation', { name: 'Dashboard header' }).getByRole('link', { name: 'LifeOS', exact: true });
       assert.equal(await brand.getAttribute('href'), '/dashboard');
       assert.equal(await page.locator('.layout-body').getByRole('heading', { name: 'LifeOS', exact: true }).count(), 0);
-      const sectionToggle = page.getByRole('button', { name: 'Sections', exact: true });
+      const sectionToggle = bottom.getByRole('button', { name: 'More', exact: true });
       const account = page.getByRole('button', { name: 'Account options' });
       const search = page.getByRole('button', { name: 'Global Search' });
       const profile = page.getByRole('link', { name: 'Profile', exact: true });
@@ -49,18 +51,28 @@ try {
         await page.keyboard.press('Escape');
         assert.ok(await account.evaluate(element => element === document.activeElement));
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await sectionToggle.click();
-        await sections.getByRole('link', { name: 'Planner' }).waitFor();
+        for (const control of await bottom.locator('a, button').all()) {
+          const bounds = await control.boundingBox();
+          assert.ok(bounds.width >= 44 && bounds.height >= 44 && bounds.y + bounds.height <= 844 / scale + 1);
+        }
+        await sectionToggle.tap();
+        await sheet.getByRole('link', { name: 'Documents' }).waitFor();
         await page.keyboard.press('Escape');
         assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
         assert.ok(await sectionToggle.evaluate(element => element === document.activeElement));
         await sectionToggle.press('Enter');
+        for (const name of ['Health', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth', 'Grace Log', 'Quarterly Audit', 'Settings']) {
+          const link = sheet.getByRole('link', { name, exact: true });
+          const box = await link.boundingBox();
+          assert.ok(await link.getAttribute('href') && box.height >= 44 && box.width >= 44);
+        }
+        await sheet.getByRole('button', { name: 'Close', exact: true }).click();
       }
-      await sections.getByRole('link', { name: 'Planner' }).click();
+      await (mobile ? bottom : sections).getByRole('link', { name: 'Planner', exact: true }).click();
       if (mobile) assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
       else {
         assert.deepEqual(await sections.getByRole('link').allTextContents().then(labels => labels.map(label => label.replace(/^[^\p{L}]+/u, ''))),
-          ['Dashboard', 'Planner', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth']);
+          ['Dashboard', 'Planner', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth', 'Settings']);
         for (const [group, count] of [['Daily', 3], ['Management', 4], ['Growth', 3]]) {
           assert.equal(await sections.getByRole('group', { name: group, exact: true }).getByRole('link').count(), count);
         }
@@ -147,6 +159,7 @@ try {
         await profile.click();
       }
       await page.waitForURL('**/dashboard/profile');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await account.click();
       await page.getByRole('button', { name: 'Logout', exact: true }).click();
       await page.waitForURL(url => url.pathname === '/login');
@@ -198,8 +211,15 @@ try {
       assert.equal(await forward.count(), 0);
 
       const openSection = async name => {
-        if (width <= 768) await page.getByRole('button', { name: 'Sections', exact: true }).click();
-        await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name, exact: true }).click();
+        if (width <= 768) {
+          const nav = page.getByRole('navigation', { name: 'Mobile navigation' });
+          if (['Journal', 'Finance', 'Planner'].includes(name)) {
+            await nav.getByRole('link', { name, exact: true }).click();
+          } else {
+            await nav.getByRole('button', { name: 'More', exact: true }).click();
+            await page.getByRole('dialog', { name: 'More sections' }).getByRole('link', { name, exact: true }).click();
+          }
+        } else await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name, exact: true }).click();
       };
       await openSection('Journal');
       const newJournal = page.locator('.journal-heading summary').getByText('New', { exact: true });
@@ -237,6 +257,172 @@ try {
       assert.equal(await history.count(), 0);
       await page.close();
     }
+    const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+    page.setDefaultTimeout(5000);
+    const created = '46d3d734-b991-4c84-b759-501653420331';
+    const folder = '46d3d734-b991-4c84-b759-501653420332';
+    const savings = '46d3d734-b991-4c84-b759-501653420333';
+    const secondEntry = '46d3d734-b991-4c84-b759-501653420334';
+    const record = { id: created, title: 'Fixture entry', kind: 'note', subtitle: '', revision: 1, folder_id: null,
+      created_at: '2026-12-24T12:00:00Z', updated_at: '2026-12-24T12:00:00Z', trashed_at: null,
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Fixture text' }] }] } };
+    await page.clock.setFixedTime(new Date('2026-12-24T12:00:00Z'));
+    await page.addInitScript(() => {
+      const id = localStorage.getItem('fixture-user') ?? 'fixture';
+      if (id === 'signed-out') return;
+      localStorage.setItem('lifeos-auth', JSON.stringify({
+        state: { isAuthenticated: true, token: 'fixture', user: { id, is_verified: true }, lastActivityAt: Date.now() }, version: 0,
+      }));
+    });
+    let journalWrites = 0;
+    let taskCompleted = false;
+    const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
+    await page.route('**/api/**', route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === `/planner-tasks/${overviewTask.id}/completion` && request.method() === 'PATCH') {
+        taskCompleted = request.postDataJSON().completed;
+        return route.fulfill({ json: {} });
+      }
+      if (request.method() === 'PUT' && path.startsWith('/journal/entries/')) {
+        journalWrites++;
+        if (path.endsWith(secondEntry)) return route.fulfill({
+          json: { ...record, ...request.postDataJSON(), id: secondEntry, revision: 2 },
+        });
+        return route.fulfill({ status: 503, json: { error: 'Synthetic offline write' } });
+      }
+      const entries = {
+        '/profiles': {},
+        '/journal/entries/search': { entries: [record], hasMore: false },
+        [`/journal/entries/${created}`]: record,
+        [`/journal/entries/${secondEntry}`]: { ...record, id: secondEntry, title: 'Other entry' },
+        '/documents/folders': [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
+        [`/documents/folders/${folder}/path`]: [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
+        '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: '25', target_amount: '100', status: 'active' }],
+        '/stewardship/commitment-actions/Q4/2026': [
+          { id: 'action1', destination: 'savings_goal', record_id: savings, title: 'Emergency reserve', progress: 'active',
+            commitment: 'Set aside the first $25' },
+          { id: 'action2', destination: 'task', record_id: 'action-record', title: 'Review next steps', progress: 'Open',
+            commitment: 'Book the certification exam' },
+        ],
+        '/planner-tasks': [{ id: 'resolution', title: 'Fixture resolution', completed_at: null }],
+        '/planner-tasks/overview': [{ ...overviewTask, completed_at: taskCompleted ? record.created_at : null }],
+        '/search': { total_results: 3, results: {
+          journals: [{ id: created, title: record.title, description: 'Fixture text', created_at: record.created_at, type: 'journal' }],
+          tasks: [{ id: 'task', title: 'Fixture task', created_at: record.created_at, type: 'task', period: 'todo' }],
+          habits: [{ id: 'habit', title: 'Fixture habit', created_at: record.created_at, type: 'habit', frequency: 'monthly' }],
+        } },
+      };
+      return route.fulfill({ json: entries[path] ?? [] });
+    });
+    const go = section => page.goto(`${origin}/dashboard/${section}`);
+    const sidebar = page.getByRole('navigation', { name: 'Dashboard sections' });
+    await go('profile');
+    const spacing = page.getByRole('combobox', { name: 'Workspace spacing' });
+    await spacing.selectOption('compact');
+    await page.getByRole('checkbox', { name: /Recover unsaved Journal drafts/ }).check();
+    await page.reload();
+    assert.equal(await spacing.inputValue(), 'compact');
+    assert.equal(await page.locator('.layout').getAttribute('data-density'), 'compact');
+    await go('documents');
+    await page.getByRole('button', { name: 'Actions for Fixture documents' }).click();
+    await page.getByRole('button', { name: 'Pin folder' }).click();
+    const favorite = sidebar.getByRole('group', { name: 'Favorites' }).getByRole('link', { name: 'Fixture documents' });
+    await favorite.click();
+    await page.waitForURL(`**/documents?folder=${folder}`);
+    await page.reload();
+    await page.locator('[aria-current="location"]').getByText('Fixture documents').waitFor();
+    await page.getByRole('button', { name: 'Global Search' }).click();
+    await page.getByRole('textbox', { name: 'Search LifeOS' }).fill('Fixture');
+    const search = page.getByRole('dialog', { name: 'Global Search' });
+    const planner = search.locator('.search-results-group').filter({ has: page.getByRole('heading', { name: 'Planner' }) });
+    await search.getByRole('link', { name: /Fixture habit/ }).waitFor();
+    assert.equal(await planner.getByRole('link').count(), 2);
+    assert.match(await planner.getByRole('link', { name: /Fixture habit/ }).getAttribute('href'), /frequency=monthly/);
+    await search.getByRole('link', { name: /Fixture entry/ }).click();
+    await page.getByRole('textbox', { name: 'Entry body' }).waitFor();
+    await page.getByRole('button', { name: 'Focus mode' }).click();
+    await sidebar.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    await sidebar.waitFor();
+    await sidebar.getByText('Recent records', { exact: true }).click();
+    await sidebar.getByRole('link', { name: 'Fixture entry' }).waitFor();
+    const body = page.getByRole('textbox', { name: 'Entry body' });
+    await body.press('ControlOrMeta+a');
+    await page.keyboard.insertText('Unsaved fixture draft');
+    await page.getByRole('alert').filter({ hasText: 'Could not save' }).waitFor();
+    assert.equal(journalWrites, 1);
+    await page.getByRole('button', { name: 'Account options' }).click();
+    await page.evaluate(() => localStorage.setItem('fixture-user', 'signed-out'));
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await page.waitForURL('**/login*');
+    assert.equal(await sidebar.count(), 0);
+    await page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
+    await go('journal');
+    await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Resume draft' }).count(), 0);
+    assert.equal(await sidebar.getByText('Recent records', { exact: true }).count(), 0);
+    assert.equal(await favorite.count(), 0);
+    assert.equal(await page.locator('.layout').getAttribute('data-density'), 'comfortable');
+    await page.evaluate(() => localStorage.removeItem('fixture-user'));
+    await go(`journal?entry=${secondEntry}`);
+    await page.getByRole('heading', { name: 'Other entry', exact: true }).waitFor();
+    await body.press('End');
+    await page.keyboard.insertText(' updated');
+    await page.getByRole('status').filter({ hasText: /^Saved$/ }).waitFor();
+    assert.equal(journalWrites, 2);
+    await go('journal');
+    await page.getByRole('button', { name: 'Resume draft' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Entry body' }).innerText(), 'Unsaved fixture draft');
+    await page.getByRole('button', { name: 'Back to folders' }).click();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume draft' }).waitFor({ state: 'hidden' });
+    await go('planner?view=goals');
+    const goals = page.getByRole('region', { name: 'My Goals' });
+    await goals.getByRole('link', { name: 'Review next steps' }).waitFor();
+    assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 1);
+    await goals.getByText('Audit commitment: Book the certification exam').waitFor();
+    await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
+    assert.equal(await goals.getByRole('link').count(), 1);
+    assert.equal(await goals.getByRole('link').getAttribute('href'), `/dashboard/finance?view=goals&goal=${savings}`);
+    await go('planner/tasks');
+    const markComplete = page.getByRole('checkbox', { name: 'Complete Fixture overview task' });
+    await markComplete.click();
+    await page.getByRole('button', { name: 'Undo completion' }).click();
+    await markComplete.waitFor();
+    assert.equal(taskCompleted, false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('personal');
+    await page.getByRole('combobox', { name: 'Growth section' }).selectOption('identity');
+    await page.getByRole('heading', { name: 'Core Identity' }).waitFor();
+    await page.getByRole('combobox', { name: 'Growth section' }).selectOption('books');
+    await page.getByRole('button', { name: 'Create Book Archive' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Create Learning Themes' }).count(), 0);
+    await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();
+    await page.getByRole('heading', { name: 'Core Identity' }).waitFor();
+    const shortcut = async name => {
+      await go('documents');
+      await page.locator('summary[aria-label="Global Add"]').press('Enter');
+      await page.locator('.workspace-add').getByRole('link', { name, exact: true }).click();
+    };
+    for (const [name, type] of [['Task', 'task'], ['Habit', 'habit']]) {
+      await shortcut(name);
+      const editor = page.getByRole('dialog', { name: 'Add an activity' });
+      assert.equal(await editor.getByLabel('Activity type').inputValue(), type);
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    }
+    await shortcut('Expense');
+    const transaction = page.locator('form').filter({ has: page.getByRole('heading', { name: 'New Transaction' }) });
+    assert.equal(await transaction.getByRole('combobox').first().inputValue(), 'expense');
+    await shortcut('Journal entry');
+    await body.waitFor();
+    await shortcut('Health log');
+    await page.getByRole('heading', { name: 'Log today', exact: true }).waitFor();
+    await shortcut('Writing destinations');
+    await page.getByRole('button', { name: 'Prayer', exact: true }).click();
+    await page.getByRole('heading', { name: 'Prayer', exact: true }).waitFor();
+    await body.waitFor();
+    await page.close();
     console.log('Dashboard navigation verified at 320, 390, 768 and 1280 CSS px, including sidebar favorites, history arrows and draft protection.');
   } finally {
     await browser.close();

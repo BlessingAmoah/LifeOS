@@ -1,5 +1,5 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -8,6 +8,8 @@ import EmptyState from '../components/EmptyState';
 import DetailPanel from '../components/DetailPanel';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import HistoryYearPicker from '../components/HistoryYearPicker';
+import WritingFocus from '../components/WritingFocus';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './EvidenceOfGrace.css';
 
 const pillars = [
@@ -39,6 +41,8 @@ const entryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 function EvidenceOfGrace() {
   const year = useHistoryYear()?.year ?? null;
   const [params, setParams] = useSearchParams();
+  const { hash, pathname, search: locationSearch } = useLocation();
+  const navigate = useNavigate();
   const selectedPillar = pillars.find(pillar => pillar.value === params.get('pillar'))?.value ?? '';
   const queryClient = useQueryClient();
   const newEntry = useRef<HTMLButtonElement>(null);
@@ -47,6 +51,15 @@ function EvidenceOfGrace() {
   const [search, setSearch] = useState('');
   const [validation, setValidation] = useState('');
   const [notice, setNotice] = useState('');
+  const warning = draft && (draft.title || draft.description || draft.testimony)
+    ? 'Discard this unsaved Grace Log entry?' : null;
+  const confirmDiscard = useConfirmDraftDiscard();
+  useDraftNavigationWarning(warning, () => setDraft(null), 'pillar');
+  useEffect(() => {
+    if (hash !== '#new-entry') return;
+    navigate({ pathname, search: locationSearch }, { replace: true });
+    setDraft(current => current ?? emptyDraft(selectedPillar));
+  }, [hash, navigate, pathname, locationSearch, selectedPillar]);
 
   const selectPillar = (pillar: string) => {
     const next = new URLSearchParams(params);
@@ -119,6 +132,8 @@ function EvidenceOfGrace() {
       {draft && (
         <form className="grace-panel grace-form" onSubmit={submit} aria-labelledby="grace-editor-title">
           <h2 id="grace-editor-title">New grace entry</h2>
+          <WritingFocus>
+          <p>Destination: Grace Log · Pillar, title, and short reflection are required.</p>
           <fieldset disabled={create.isPending}>
             <label htmlFor="grace-title">Title</label>
             <input ref={titleField} id="grace-title" required autoFocus value={draft.title} placeholder="Give this moment a short title"
@@ -141,8 +156,10 @@ function EvidenceOfGrace() {
           {create.isError && <ErrorMessage message="Could not save your entry. Your reflection is still here; try again." />}
           <div className="grace-actions">
             <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Save entry'}</button>
-            <button type="button" className="btn-secondary" disabled={create.isPending} onClick={closeEditor}>Cancel</button>
+            <button type="button" className="btn-secondary" disabled={create.isPending}
+              onClick={() => confirmDiscard(warning, closeEditor)}>Cancel</button>
           </div>
+          </WritingFocus>
         </form>
       )}
 
@@ -177,6 +194,8 @@ function EvidenceOfGrace() {
         </div>
         <div className="grace-filter-scope">
           <span>{pillars.find(pillar => pillar.value === selectedPillar)?.label ?? 'All pillars'}</span>
+          <span>{year ?? 'All years'}</span>
+          {entries && <span role="status">{visible.length} {visible.length === 1 ? 'entry' : 'entries'}</span>}
           {keyword && <>
             <span>Search: {search}</span>
             <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>

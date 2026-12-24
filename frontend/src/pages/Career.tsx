@@ -1244,7 +1244,7 @@ const Career = () => {
       </div>
 
       <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode}
-        compact={{ label: 'All Employment views', shortcuts: ['applications'] }} />
+        primary={['dashboard', 'applications', 'goals']} />
 
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
         {viewMode === 'goals' && <button onClick={handleCreateGoal} className="btn-primary">+ New Goal</button>}

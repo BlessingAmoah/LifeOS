@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
+import { useAuthStore } from '../context/AuthContext';
+import { useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
 import './GlobalSearch.css';
 
 interface SearchResult {
@@ -17,26 +19,22 @@ interface SearchResult {
   created_at: string;
   period?: string;
   starts_on?: string | null;
+  frequency?: string;
 }
 
-interface SearchResults {
-  tasks: SearchResult[];
-  habits: SearchResult[];
-  documents: SearchResult[];
-  financial: SearchResult[];
-  career: SearchResult[];
-}
+type SearchResults = Record<string, SearchResult[]>;
 
 const modules = [
-  { id: 'tasks', label: 'Tasks', icon: '✅' },
-  { id: 'habits', label: 'Habits', icon: '✅' },
-  { id: 'documents', label: 'Documents', icon: '📁' },
-  { id: 'financial', label: 'Financial', icon: '💰' },
-  { id: 'career', label: 'Career', icon: '💼' },
+  { id: 'planner', sources: ['tasks', 'habits'], label: 'Planner', icon: '📅' },
+  { id: 'journal', sources: ['journals'], label: 'Journal', icon: '📝' },
+  { id: 'documents', sources: ['documents'], label: 'Documents', icon: '📁' },
+  { id: 'financial', sources: ['financial'], label: 'Finance', icon: '💰' },
+  { id: 'career', sources: ['career'], label: 'Employment', icon: '💼' },
 ];
 
 const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDocumentSelect?: (id: string) => void }) => {
-  const navigate = useNavigate();
+  const userId = useAuthStore(state => state.user?.id);
+  const { remember } = useWorkspacePreferences();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -47,11 +45,13 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
   const [selectedModules, setSelectedModules] = useState<string[]>([]);
 
   const { data: searchResults, isLoading, isError, refetch } = useQuery<{ query: string; total_results: number; results: SearchResults }>({
-    queryKey: ['global-search', searchQuery, onDocumentSelect ? ['documents'] : selectedModules],
+    queryKey: ['global-search', userId, searchQuery, onDocumentSelect ? ['documents'] : selectedModules],
+    gcTime: 0,
     queryFn: ({ signal }) => {
       const params = new URLSearchParams();
       params.append('q', searchQuery);
-      params.append('modules', onDocumentSelect ? 'documents' : (selectedModules.length ? selectedModules : modules.map(module => module.id)).join(','));
+      params.append('modules', onDocumentSelect ? 'documents' : modules.filter(module => !selectedModules.length ||
+        selectedModules.includes(module.id)).flatMap(module => module.sources).join(','));
       return api.get(`/search?${params.toString()}`, { signal }).then(res => res.data);
     },
     enabled: searchQuery.trim().length >= 2,
@@ -99,17 +99,14 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
     return icons[type] || '📄';
   };
 
-  const handleResultClick = (module: string, result: SearchResult) => {
-    if (module === 'documents' && onDocumentSelect) {
-      onDocumentSelect(result.id);
-      return;
-    }
+  const resultPath = (module: string, result: SearchResult) => {
     const routeMap: { [key: string]: string } = {
       tasks: '/dashboard/planner/tasks',
       habits: '/dashboard/planner/habits',
       documents: '/dashboard/documents',
       financial: '/dashboard/finance',
       career: '/dashboard/employment',
+      journals: '/dashboard/journal',
     };
 
     const route = routeMap[module];
@@ -122,13 +119,15 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
       }
       if (module === 'documents') params.set('document', result.id);
       if (module === 'financial') params.set('transaction', result.id);
+      if (module === 'journals') params.set('entry', result.id);
       if (module === 'habits' || module === 'career') {
         params.set('record', result.id);
         params.set('view', module === 'habits' ? 'list' : result.type === 'career_goal' ? 'goals' : 'skills');
+        if (module === 'habits' && result.frequency) params.set('frequency', result.frequency);
       }
-      onClose();
-      navigate({ pathname: route, search: params.toString() });
+      return `${route}?${params}`;
     }
+    return '';
   };
 
   const modalContent = (
@@ -182,21 +181,19 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
                   Found {searchResults.total_results} result{searchResults.total_results !== 1 ? 's' : ''}
                 </p>
                 <div className="search-results-list">
-                  {Object.entries(searchResults.results).map(([module, results]) => {
+                  {modules.map(module => {
+                    const results = module.sources.flatMap(source => (searchResults.results[source] ?? []).map(result => ({ source, result })));
                     if (results.length === 0) return null;
                     return (
-                      <div key={module} className="search-results-group">
-                        <h3>{modules.find(m => m.id === module)?.icon} {modules.find(m => m.id === module)?.label}</h3>
-                        {results.map((result: SearchResult) => (
-                          <button
-                            type="button"
-                            key={result.id} 
-                            className="search-result-item"
-                            onClick={() => handleResultClick(module, result)}
-                          >
+                      <div key={module.id} className="search-results-group">
+                        <h3><span aria-hidden="true">{module.icon}</span> {module.label}</h3>
+                        {results.map(({ source, result }) => {
+                          const path = resultPath(source, result);
+                          const title = result.title || result.name || 'Untitled';
+                          const content = <>
                             <span className="result-icon">{getTypeIcon(result.type)}</span>
                             <span className="result-content">
-                              <strong>{result.title || result.name || 'Untitled'}</strong>
+                              <strong>{title}</strong>
                               {(result.content || result.description) && (
                                 <span className="result-snippet">
                                   {(result.content || result.description || '').substring(0, 100)}...
@@ -206,8 +203,14 @@ const GlobalSearch = ({ onClose, onDocumentSelect }: { onClose: () => void; onDo
                                 {getTypeLabel(result.type)} • {new Date(result.created_at).toLocaleDateString()}
                               </span>
                             </span>
-                          </button>
-                        ))}
+                          </>;
+                          return onDocumentSelect
+                            ? <button key={result.id} type="button" className="search-result-item" onClick={() => onDocumentSelect(result.id)}>{content}</button>
+                            : <Link key={`${source}:${result.id}`} className="search-result-item" to={path} onClick={event => {
+                              if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                              remember({ path, label: title }); onClose();
+                            }}>{content}</Link>;
+                        })}
                       </div>
                     );
                   })}

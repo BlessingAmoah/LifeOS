@@ -39,8 +39,8 @@ try {
         }));
       }
       if (i === 0) {
-        await page.getByRole('button', { name: 'Sections' }).click();
-        await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Documents' }).filter({ visible: true }).click();
+        await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: 'More' }).click();
+        await page.getByRole('dialog', { name: 'More sections' }).getByRole('link', { name: 'Documents' }).click();
         await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();
         await page.goBack();
         await page.getByRole('heading', { name: 'Today', exact: true }).waitFor();
@@ -49,7 +49,7 @@ try {
         await page.route(documentChunk, route => route.abort());
         await page.goto(`${origin}/dashboard/documents`);
         await page.getByRole('alert').filter({ hasText: 'This section couldn’t load.' }).waitFor();
-        await page.getByRole('button', { name: 'Sections' }).waitFor();
+        await page.getByRole('navigation', { name: 'Mobile navigation' }).waitFor();
         await page.unroute(documentChunk);
         await page.getByRole('button', { name: 'Retry' }).click();
         await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();

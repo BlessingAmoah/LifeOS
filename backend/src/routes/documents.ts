@@ -38,6 +38,22 @@ router.get('/folders', authenticate, async (req: AuthRequest, res) => {
   }
 });
 
+router.get('/folders/:id/path', authenticate, param('id').isUUID(), async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid folder.' });
+  try {
+    const result = await pool.query(`WITH RECURSIVE ancestors AS (
+      SELECT f.*, ARRAY[f.id] AS visited FROM folders f WHERE f.id = $1 AND f.user_id = $2
+      UNION ALL
+      SELECT parent.*, a.visited || parent.id FROM ancestors a
+      JOIN folders parent ON parent.id = a.parent_folder_id AND parent.user_id = $2
+      WHERE NOT parent.id = ANY(a.visited)
+    )
+    SELECT id, name, parent_folder_id FROM ancestors ORDER BY cardinality(visited) DESC`, [req.params.id, req.userId]);
+    if (!result.rows.length) return res.status(404).json({ error: 'Folder not found.' });
+    return res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
 // Create folder
 router.post(
   '/folders',

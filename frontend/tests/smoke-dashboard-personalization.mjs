@@ -386,8 +386,7 @@ try {
     graceUnavailable = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.getByText('Showing previously loaded entries.', { exact: false }).waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Sections', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
     await page.waitForURL('**/dashboard');
 
     const modules = page.getByRole('region', { name: 'Your modules' });

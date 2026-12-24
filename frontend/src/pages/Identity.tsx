@@ -112,7 +112,7 @@ function IdentityTabs<Key extends string>({ id, label, options, value, disabled,
   </div>;
 }
 
-export default function Identity() {
+export default function Identity({ embedded = false }: { embedded?: boolean } = {}) {
   const client = useQueryClient();
   const { state, hash, search } = useLocation();
   const today = useLocalCalendarDate();
@@ -255,7 +255,7 @@ export default function Identity() {
   const currentEntries = view === 'current' ? renderEntries(profile.data) : null;
   const datedLabel = view !== 'current' && scope ? periodLabel(view, scope) : '';
   return <div className="identity-workspace">
-    <header><h1>Core Identity</h1></header>
+    <header>{embedded ? <h2>Core Identity</h2> : <h1>Core Identity</h1>}</header>
     <IdentityTabs id="identity-sections" label="Core Identity sections" options={sections} value={sectionKey} disabled={disabled}
       onSelect={key => { if (key !== sectionKey) { reset(); setSection(key); } }} />
     <div className="identity-view-panel" id="identity-sections-panel" role="tabpanel" aria-labelledby={`identity-sections-${sectionKey}`}>

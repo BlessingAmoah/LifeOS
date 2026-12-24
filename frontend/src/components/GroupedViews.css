@@ -133,3 +133,15 @@
 .grouped-view-actions:not(:empty) {
   margin-bottom: 1rem;
 }
+
+.grouped-views-priority { padding: .45rem; }
+.grouped-views-priority details { max-width: 100%; min-width: 0; }
+.grouped-views-priority details[open] { flex-basis: 100%; }
+.grouped-views-priority summary {
+  min-height: 44px;
+  min-width: 44px;
+  padding: .5rem;
+  color: var(--link);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}

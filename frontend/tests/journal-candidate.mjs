@@ -17,6 +17,22 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     method, headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  const workspaceRequest = (session, path, method = 'GET', body) => fetch(`${backend}/api${path}`, {
+    method, headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const rootResponse = await workspaceRequest(auth, '/documents/folders', 'POST', { name: 'Path fixture root' });
+  assert.equal(rootResponse.status, 201);
+  const root = await rootResponse.json();
+  const childResponse = await workspaceRequest(auth, '/documents/folders', 'POST', {
+    name: 'Path fixture child', parent_folder_id: root.id,
+  });
+  assert.equal(childResponse.status, 201);
+  const child = await childResponse.json();
+  const folderPathResponse = await workspaceRequest(auth, `/documents/folders/${child.id}/path`);
+  assert.equal(folderPathResponse.status, 200);
+  assert.deepEqual((await folderPathResponse.json()).map(folder => folder.id), [root.id, child.id]);
+  assert.equal((await workspaceRequest(other, `/documents/folders/${child.id}/path`)).status, 404);
   assert.equal((await fetch(`${backend}/api/journal/folders`)).status, 401);
   for (const name of ['Archive', 'Daily notes', 'Gratitude', 'Meditation', 'Work and personal plans for the next year']) {
     assert.equal((await request(auth, '/folders', 'POST', { name })).status, 201);
@@ -27,6 +43,15 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       content: { type: 'doc', content: [{ type: 'paragraph' }] },
     })).status, 201);
   }
+  const searchJourney = session => workspaceRequest(session, '/search?q=Morning%20check-in&modules=journals');
+  const searchResult = await searchJourney(auth);
+  assert.equal(searchResult.status, 200);
+  const [searchHit] = (await searchResult.json()).results.journals;
+  assert.equal(searchHit.title, 'Morning check-in');
+  assert.deepEqual((await (await searchJourney(other)).json()).results.journals, []);
+  assert.equal((await request(auth, `/entries/${searchHit.id}/trash`, 'PATCH', { revision: 1, trashed: true })).status, 200);
+  assert.deepEqual((await (await searchJourney(auth)).json()).results.journals, []);
+  assert.equal((await request(auth, `/entries/${searchHit.id}/trash`, 'PATCH', { revision: 2, trashed: false })).status, 200);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 844 }, hasTouch: true });
@@ -35,8 +60,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       state: { isAuthenticated: true, user, token, lastActivityAt: Date.now() }, version: 0,
     })), auth);
     await page.goto(`${frontend}/dashboard`);
-    await page.getByRole('button', { name: /Sections/ }).click();
-    await page.getByRole('link', { name: 'Journal', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Journal', exact: true }).click();
     await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
     const folders = page.getByRole('list', { name: 'Personal folders' });
     const archive = folders.getByRole('link', { name: 'Archive', exact: true });
@@ -277,6 +301,14 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(savedTable.content.length, 3);
     assert.equal(savedTable.content[0].content.length, 4);
     assert.match(JSON.stringify(savedTable), /Minutes meditated/);
+    const related = { ...saved.content, attrs: { paper: 'green', related: 'health' } };
+    const relatedEntry = `/entries/${randomUUID()}`;
+    const withRelated = await request(auth, relatedEntry, 'PUT', { ...saved, title: 'Linked module fixture', folder_id: null,
+      revision: 0, content: related });
+    assert.equal(withRelated.status, 201);
+    assert.deepEqual((await (await request(auth, relatedEntry)).json()).content.attrs, related.attrs);
+    assert.equal((await request(auth, relatedEntry, 'PUT', { ...saved, folder_id: null, revision: 1,
+      content: { ...related, attrs: { related: 'https://example.test/' } } })).status, 400);
     assert.equal((await request(other, `/entries/${randomUUID()}`, 'PUT', { ...saved, revision: 0 })).status, 409);
     const invalidPaper = { ...saved.content, attrs: { paper: '#fff' } };
     assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidPaper })).status, 400);
@@ -340,6 +372,12 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('button', { name: 'Send to Trash' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Send to Trash' }).click();
     await page.getByText('Entry moved to Trash.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Undo move to Trash' }).click();
+    await page.getByText('Entry restored.', { exact: true }).waitFor();
+    const undone = await (await request(auth, endpoint)).json();
+    assert.equal(undone.trashed_at, null);
+    assert.equal(undone.folder_id, summary.folder_id);
+    assert.equal((await request(auth, `${endpoint}/trash`, 'PATCH', { revision: undone.revision, trashed: true })).status, 200);
     assert.equal((await request(auth, folderPath, 'DELETE')).status, 204);
     await openTrash();
     await cardOptions.click();

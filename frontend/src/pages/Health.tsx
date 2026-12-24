@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { useForm, useWatch } from 'react-hook-form';
@@ -13,6 +13,7 @@ import ExportButtons from '../components/ExportButtons';
 import EmptyState from '../components/EmptyState';
 import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
 import { useUrlView } from '../hooks/useUrlView';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import HistoryYearPicker from '../components/HistoryYearPicker';
@@ -287,6 +288,9 @@ function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpda
 }
 
 const Health = () => {
+  const { hash, pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [formView, setFormView] = useState<'today' | 'logs' | null>(null);
   const [editingLog, setEditingLog] = useState(false);
   const [dateConflict, setDateConflict] = useState(false);
@@ -359,6 +363,11 @@ const Health = () => {
   };
 
   const logView = viewMode === 'today' || viewMode === 'logs';
+  useEffect(() => {
+    if (hash !== '#log-today' || viewMode !== 'today' || !healthLogs || error || isLoading) return;
+    navigate({ pathname, search }, { replace: true });
+    if (!showForm) openLog('today', todayLog);
+  });
 
   return (
     <div className="health">
@@ -430,12 +439,13 @@ const Health = () => {
           ) : healthGoals && healthGoals.length > 0 ? (
             <div className="goals-list">
               {healthGoals.map(goal => (
-                <HealthGoalCard
+                <div key={goal.id} id={`health-goal-${goal.id}`} tabIndex={params.get('goal') === goal.id ? -1 : undefined}
+                  ref={element => { if (params.get('goal') === goal.id) element?.focus(); }}><HealthGoalCard
                   key={goal.id}
                   goal={goal}
                   onUpdate={() => queryClient.invalidateQueries({ queryKey: ['health-goals'] })}
                   onDelete={() => queryClient.invalidateQueries({ queryKey: ['health-goals'] })}
-                />
+                /></div>
               ))}
             </div>
           ) : goalsError ? (

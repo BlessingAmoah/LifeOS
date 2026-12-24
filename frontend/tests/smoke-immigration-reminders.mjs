@@ -57,6 +57,11 @@ try {
     });
 
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
+    const selectMoreView = async name => {
+      const views = page.getByRole('navigation', { name: 'Immigration views' });
+      await views.locator('summary').click();
+      await views.getByRole('button', { name, exact: true }).click();
+    };
     const summary = page.getByRole('region', { name: 'Case summary' });
     const notes = page.locator('.dashboard-section').filter({ has: page.getByRole('heading', { name: 'Case Details' }) });
     await summary.getByText('Could not load the document checklist.').waitFor();
@@ -69,7 +74,7 @@ try {
     assert.equal(await nextUp.getByText('No upcoming appointments, deadlines or expirations.').count(), 0);
     assert.equal(await page.getByText(/No documents in checklist yet|No case notes yet/).count(), 0);
 
-    await page.getByRole('button', { name: 'Status Timeline', exact: true }).click();
+    await selectMoreView('Status Timeline');
     await page.getByText('Could not load status history.').waitFor();
     assert.equal(await page.getByText('No status timeline entries yet', { exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: '+ Add Status', exact: true }).count(), 0);
@@ -96,14 +101,14 @@ try {
     await caseDetails.getByRole('button', { name: 'Close details' }).click();
 
     failures.add('/document-checklist');
-    await page.getByRole('button', { name: 'Status Timeline', exact: true }).click();
-    await page.getByRole('button', { name: 'Documents', exact: true }).click();
+    await selectMoreView('Status Timeline');
+    await selectMoreView('Documents');
     await page.getByText(/Could not load the document checklist\. Last checked/).waitFor();
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Add checklist item' }).count(), 0);
     failures.clear();
     failures.add('/status-timeline');
-    await page.getByRole('button', { name: 'Status Timeline', exact: true }).click();
+    await selectMoreView('Status Timeline');
     const staleStatus = page.getByText(/Could not load status history\..*Showing previously loaded records\./);
     await staleStatus.waitFor();
     assert.ok(await statusRecord.isVisible());

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { skipToken, useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
+import { useRecentRecord, useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
+import { useAuthStore } from '../context/AuthContext';
 import { isAxiosError } from 'axios';
 import api from '../services/api';
 import ConfirmButton from '../components/ConfirmButton';
@@ -51,14 +53,22 @@ const Documents = () => {
   const [uploadFeedback, setUploadFeedback] = useState<{ failed: boolean; message: string } | null>(null);
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [showTextEditor, setShowTextEditor] = useState(false);
-  const [folderPath, setFolderPath] = useState<Folder[]>([]);
   const [search, setSearch] = useState('');
   const [searchAll, setSearchAll] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const [lastSelected, setLastSelected] = useState('');
   const [documentType, setDocumentType] = useState<'all' | 'file' | 'text'>('all');
-  const selectedFolder = folderPath[folderPath.length - 1]?.id ?? null;
   const [params, setParams] = useSearchParams();
+  const userId = useAuthStore(auth => auth.user?.id);
+  const selectedFolder = params.get('folder');
+  const { pin, isPinned } = useWorkspacePreferences();
+  const folderTrail = useQuery({
+    queryKey: ['folder-path', userId, selectedFolder],
+    queryFn: selectedFolder ? ({ signal }) => api.get<Folder[]>(`/documents/folders/${encodeURIComponent(selectedFolder)}/path`, { signal })
+      .then(response => response.data) : skipToken,
+    retry: false,
+  });
+  const folderPath = folderTrail.data ?? [];
   const documentId = params.get('document');
   const clearPreview = () => {
     if (documentId) {
@@ -111,6 +121,8 @@ const Documents = () => {
       .then(response => response.data) : skipToken,
   });
   const selectedDocument = localDocument ?? linkedDocument.data;
+  useRecentRecord(selectedDocument ? `/dashboard/documents?document=${encodeURIComponent(selectedDocument.id)}` : undefined,
+    selectedDocument?.file_name);
   const selectedFile = selectedDocument?.document_type === 'file' ? selectedDocument : null;
   const fileAccess = useQuery({
     queryKey: ['document-access', selectedFile?.id],
@@ -238,11 +250,17 @@ const Documents = () => {
   };
 
   const navigateToFolder = (path: Folder[]) => {
-    setFolderPath(path);
+    const folder = path.at(-1);
+    const next = new URLSearchParams(params);
+    next.delete('document');
+    if (folder) {
+      next.set('folder', folder.id);
+      queryClient.setQueryData(['folder-path', userId, folder.id], path);
+    } else next.delete('folder');
+    setParams(next);
     setSearch('');
     setSearchAll(false);
     setLastSelected('');
-    clearPreview();
   };
 
   const keyword = search.trim().toLowerCase();
@@ -319,6 +337,7 @@ const Documents = () => {
             </button>
           </span>
         ))}
+        {selectedFolder && folderTrail.isError && <span role="status">Folder unavailable.</span>}
       </nav>
       <div className="documents-search">
         <div className="documents-search-controls">
@@ -464,11 +483,14 @@ const Documents = () => {
                   {folder.name}
                 </button>
                 <CardActions name={folder.name} triggerClassName="document-actions-toggle">
-                  {close => <ConfirmButton className="btn-danger"
+                  {close => <><button type="button" className="btn-secondary" onClick={() => {
+                    close(); pin({ path: `/dashboard/documents?folder=${encodeURIComponent(folder.id)}`, label: folder.name });
+                  }}>{isPinned(`/dashboard/documents?folder=${encodeURIComponent(folder.id)}`) ? 'Unpin folder' : 'Pin folder'}</button>
+                  <ConfirmButton className="btn-danger"
                     confirmationTitle={`Delete folder "${folder.name}"?`}
                     consequence="This also deletes the documents inside this folder."
                     confirmLabel="Delete folder" disabled={deleteFolderMutation.isPending}
-                    onConfirm={() => { close(); deleteFolderMutation.mutate(folder.id); }}>Delete folder</ConfirmButton>}
+                    onConfirm={() => { close(); deleteFolderMutation.mutate(folder.id); }}>Delete folder</ConfirmButton></>}
                 </CardActions>
                 {deleteFolderMutation.isError && deleteFolderMutation.variables === folder.id &&
                   <ErrorMessage message={documentRequestError(deleteFolderMutation.error, 'Failed to delete folder')} />}

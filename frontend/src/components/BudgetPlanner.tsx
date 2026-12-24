@@ -501,7 +501,6 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
     onRemove={(button, close) => removePlan(line, button, close)} />;
 
   return <>
-    <BudgetSummary data={data} selection={selection} />
     {!comparisonEdit && <div className="budget-plan-toolbar">
     <div className="plan-actions" hidden={!!editor}>
       {(['income', 'expense'] as const).map(type => <button key={type} type="button" className="btn-primary" disabled={busy}
@@ -591,6 +590,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
         <small>Planned income minus planned allocations</small>
       </footer>}
     </div>
+    <BudgetSummary data={data} selection={selection} />
     <div className="budget-planner-scroll budget-plan-wide" tabIndex={0} role="region" aria-label={`${periods[period]} budget table`}
       ref={node => { layouts.current.wide = node; }}>
       <table className="budget-planner-editable" role="table">

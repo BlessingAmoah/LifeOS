@@ -33,6 +33,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const boundedInteger = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
 const journalColors = ['blue', 'green', 'red', 'gold'];
+const relatedModules = ['identity', 'personal', 'christian-life', 'employment', 'finance', 'health', 'immigration', 'evidence-of-grace'];
 const validColor = (value: unknown): boolean => typeof value === 'string' && journalColors.includes(value);
 
 function validMark(mark: unknown) {
@@ -72,7 +73,8 @@ function extractText(document: unknown) {
       } else if (type === 'tableCell' || type === 'tableHeader') {
         if (!validCellAttributes(attrs)) return false;
       } else if (type === 'doc') {
-        if (Object.keys(attrs).length !== 1 || !validColor(attrs.paper)) return false;
+        if (!Object.keys(attrs).length || !Object.entries(attrs).every(([key, value]) =>
+          key === 'paper' ? validColor(value) : key === 'related' && typeof value === 'string' && relatedModules.includes(value))) return false;
       } else return false;
     }
     if (type === 'text') {

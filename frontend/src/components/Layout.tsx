@@ -1,7 +1,8 @@
-import { Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { HistoryYearContext } from '../hooks/useHistoryYear';
 import { useAuthStore } from '../context/AuthContext';
+import { WorkspaceContext, defaultWorkspacePreferences, readLocalWorkspace, validWorkspacePath, writeLocalWorkspace, type WorkspaceLink } from '../hooks/useWorkspacePreferences';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import './Layout.css';
@@ -30,19 +31,29 @@ const sectionGroups = [
     { path: 'personal', label: 'Personal Growth', icon: '🤝' },
   ] },
 ];
-const destinations = sectionGroups.flatMap(group => group.items);
-const navItems = [dashboard, ...destinations];
-const destinationByPath = new Map([...destinations, ...legacyPlannerFavorites].map(item => [item.path, item]));
+const review = { label: 'Review', items: [
+  { path: 'evidence-of-grace', label: 'Grace Log', icon: '✨' },
+  { path: 'quarterly-audit', label: 'Quarterly Audit', icon: '📋' },
+] };
+const settings = { path: 'profile', label: 'Settings', icon: '⚙' };
+const destinations = [...sectionGroups, review].flatMap(group => group.items);
+const primaryMobile = [{ ...dashboard, label: 'Home' }, ...['planner', 'finance', 'journal'].map(path => destinations.find(item => item.path === path)!)];
+const viewFavorites = [
+  { path: 'finance?view=budgets', label: 'Budget', icon: '💰' },
+  { path: 'planner?view=goals', label: 'My Goals', icon: '🎯' },
+  { path: 'health?view=insights', label: 'Health Insights', icon: '💪' },
+];
+const destinationByPath = new Map([...destinations, ...legacyPlannerFavorites, ...viewFavorites].map(item => [item.path, item]));
 type SidebarPreferences = { collapsed: boolean; favorites: string[] };
 
-function loadSidebarPreferences(key: string | null): SidebarPreferences {
+function loadSidebarPreferences(key: string | null, known: Map<string, typeof dashboard>): SidebarPreferences {
   try {
     const saved: unknown = key ? JSON.parse(localStorage.getItem(key) ?? 'null') : null;
     if (typeof saved === 'object' && saved !== null) {
       return {
         collapsed: 'collapsed' in saved && saved.collapsed === true,
         favorites: 'favorites' in saved && Array.isArray(saved.favorites)
-          ? [...new Set(saved.favorites.filter((path): path is string => typeof path === 'string' && destinationByPath.has(path)))]
+          ? [...new Set(saved.favorites.filter((path): path is string => typeof path === 'string' && known.has(path)))]
           : [],
       };
     }
@@ -68,7 +79,26 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   };
   const [openLocationKey, setOpenLocationKey] = useState<string | null>(null);
   const sidebarKey = userId ? `lifeos-sidebar:${userId}` : null;
-  const [{ collapsed: sidebarCollapsed, favorites }, setSidebarPreferences] = useState(() => loadSidebarPreferences(sidebarKey));
+  const workspaceKey = userId ? `lifeos-workspace:${userId}` : null;
+  const folderKey = userId ? `lifeos-folder-favorites:${userId}` : null;
+  const recentKey = userId ? `lifeos-recent-records:${userId}` : null;
+  const [folderFavorites, setFolderFavorites] = useState(() => readLocalWorkspace<WorkspaceLink[]>(folderKey, [])
+    .filter(item => typeof item?.path === 'string' && typeof item.label === 'string' && validWorkspacePath(item.path)));
+  const known = new Map([...destinationByPath, ...folderFavorites.map(item =>
+    [item.path.slice('/dashboard/'.length), { ...item, path: item.path.slice('/dashboard/'.length), icon: '📁' }] as const)]);
+  const [{ collapsed: sidebarCollapsed, favorites }, setSidebarPreferences] = useState(() => loadSidebarPreferences(sidebarKey, known));
+  const [preferences, setPreferences] = useState(() => readLocalWorkspace(workspaceKey, defaultWorkspacePreferences));
+  const [recents, setRecents] = useState(() => readLocalWorkspace<WorkspaceLink[]>(recentKey, [])
+    .filter(item => typeof item?.path === 'string' && typeof item.label === 'string' && validWorkspacePath(item.path)));
+  const [reviewOpen, setReviewOpen] = useState(() => readLocalWorkspace(sidebarKey && `${sidebarKey}:review`, false));
+  const remember = useCallback((item: WorkspaceLink) => {
+    if (!recentKey || !validWorkspacePath(item.path)) return;
+    setRecents(previous => {
+      if (previous[0]?.path === item.path && previous[0].label === item.label) return previous;
+      return [item, ...previous.filter(record => record.path !== item.path)].slice(0, 8);
+    });
+  }, [recentKey]);
+  useLayoutEffect(() => { writeLocalWorkspace(recentKey, recents); }, [recentKey, recents]);
   const [sidebarNotice, setSidebarNotice] = useState('');
   const [favoriteChoice, setFavoriteChoice] = useState('');
   const manageFavorites = useRef<HTMLElement>(null);
@@ -83,6 +113,16 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
       setSidebarNotice('Sidebar changes apply now but could not be saved on this browser.');
     }
   };
+  const pin = (item: WorkspaceLink) => {
+    if (!validWorkspacePath(item.path)) return;
+    const path = item.path.slice('/dashboard/'.length);
+    const pinned = favorites.includes(path);
+    const next = pinned ? folderFavorites.filter(folder => folder.path !== item.path) : [...folderFavorites, item];
+    setFolderFavorites(next);
+    writeLocalWorkspace(folderKey, next);
+    saveSidebar({ collapsed: sidebarCollapsed, favorites: pinned ? favorites.filter(id => id !== path) : [...favorites, path] },
+      `${item.label} ${pinned ? 'unpinned' : 'pinned'}.`);
+  };
   const moveFavorite = (index: number, offset: number, button: HTMLButtonElement) => {
     const next = index + offset;
     if (next < 0 || next >= favorites.length) return;
@@ -90,7 +130,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     [reordered[index], reordered[next]] = [reordered[next], reordered[index]];
     movedFavoriteButton.current = button;
     saveSidebar({ collapsed: sidebarCollapsed, favorites: reordered },
-      `${destinationByPath.get(reordered[next])!.label} moved to position ${next + 1}.`);
+      `${known.get(reordered[next])!.label} moved to position ${next + 1}.`);
   };
   useLayoutEffect(() => {
     movedFavoriteButton.current?.focus();
@@ -99,9 +139,19 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   const [sectionLabel, setSectionLabel] = useState<{ label: string; top: number; left: number }>();
   const menuOpen = openLocationKey === location.key;
   const menuToggle = useRef<HTMLButtonElement>(null);
-  const mobileSections = useRef<HTMLElement>(null);
+  const mobileSections = useRef<HTMLDialogElement>(null);
   const mainContent = useRef<HTMLElement>(null);
   const header = useRef<HTMLDivElement>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => setKeyboardOpen(viewport.scale === 1 && window.innerHeight - viewport.height > 100);
+    update();
+    viewport.addEventListener('resize', update);
+    return () => viewport.removeEventListener('resize', update);
+  }, []);
 
   useLayoutEffect(() => {
     const element = header.current;
@@ -115,16 +165,21 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   }, []);
 
   useLayoutEffect(() => {
-    if (menuOpen && menuToggle.current?.getClientRects().length) {
-      mobileSections.current?.querySelector('a')?.focus();
-    }
+    const dialog = mobileSections.current;
+    if (!menuOpen || !dialog || !menuToggle.current?.getClientRects().length) return;
+    dialog.showModal();
+    const mobile = matchMedia('(max-width: 768px)');
+    const onResize = () => { if (!mobile.matches) setOpenLocationKey(null); };
+    mobile.addEventListener('change', onResize);
+    return () => { dialog.close(); mobile.removeEventListener('change', onResize); };
   }, [menuOpen]);
 
   const [, , section = '', plannerView] = location.pathname.split('/');
   const legacyView = legacyPlannerFavorites.some(item => item.path === section);
-  const activePath = legacyView ? 'planner' : section;
-  const availableFavorites = destinations.filter(item => !favorites.includes(item.path));
+  const activePath = legacyView ? 'planner' : section === 'financial' ? 'finance' : section === 'career' ? 'employment' : section;
+  const availableFavorites = [...destinations, ...viewFavorites].filter(item => !favorites.includes(item.path));
   const closeSections = () => {
+    mobileSections.current?.close();
     setOpenLocationKey(null);
     menuToggle.current?.focus();
   };
@@ -134,9 +189,9 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   };
   const sectionLink = (item: typeof dashboard, placement: 'desktop' | 'favorite' | 'mobile' = 'desktop') => {
     const mobile = placement === 'mobile';
-    const legacyFavorite = placement === 'favorite' && legacyPlannerFavorites.some(saved => saved.path === item.path);
+    const legacyFavorite = placement !== 'desktop' && legacyPlannerFavorites.some(saved => saved.path === item.path);
     const isActive = legacyFavorite ? item.path === (legacyView ? section : activePath === 'planner' ? plannerView : null)
-      : item.path === activePath;
+      : item.path.includes('?') ? item.path === `${activePath}${location.search}` : item.path === activePath;
     const showLabel = (element: HTMLAnchorElement) => {
       if (!mobile && sidebarCollapsed) showSectionLabel(element, item.label);
     };
@@ -155,8 +210,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
         onClick={event => {
           setSectionLabel(undefined);
           if (!mobile || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-          setOpenLocationKey(null);
-          mainContent.current?.focus();
+          if (menuOpen) closeSections();
         }}
       >
         <span className="nav-icon" aria-hidden="true">{item.icon}</span>
@@ -165,32 +219,42 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     );
   };
 
+  const recentList = recents.length > 0 && <details className="workspace-recents">
+    <summary>Recent records</summary>
+    <ul>{recents.map(item => <li key={item.path}><Link to={item.path} onClick={menuOpen ? closeSections : undefined}>{item.label}</Link></li>)}</ul>
+    <button className="btn-secondary" type="button" onClick={() => setRecents([])}>Clear recent records</button>
+  </details>;
   return (
-    <div className="layout">
+    <WorkspaceContext.Provider value={{ preferences, savePreferences: value => {
+      setPreferences(value);
+      if (!writeLocalWorkspace(workspaceKey, value)) setSidebarNotice('Workspace settings could not be saved on this browser.');
+    }, remember, pin, isPinned: path => favorites.includes(path.slice('/dashboard/'.length)) }}>
+    <div className="layout" data-density={preferences.density} data-keyboard-open={keyboardOpen || undefined}>
       <div className="layout-header" ref={header}>
-        <Navbar sectionsToggle={
-          <button ref={menuToggle} type="button" className="mobile-section-toggle"
-            aria-controls="dashboard-sections" aria-expanded={menuOpen}
-            onKeyDown={event => {
-              if (event.key === 'Escape' && menuOpen) closeSections();
-            }}
-            onClick={() => setOpenLocationKey(menuOpen ? null : location.key)}>
-            Sections <span aria-hidden="true">{menuOpen ? '-' : '+'}</span>
-          </button>
-        } />
-        <nav ref={mobileSections} id="dashboard-sections" className="mobile-sections"
-          aria-label="Dashboard sections" hidden={!menuOpen}
-          onKeyDown={event => {
-            if (event.key === 'Escape') closeSections();
-          }}
-          onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== menuToggle.current) {
-              setOpenLocationKey(null);
-            }
-          }}>
-          {navItems.map(item => sectionLink(item, 'mobile'))}
-        </nav>
+        <Navbar />
       </div>
+      <nav className="workspace-mobile-bar" aria-label="Mobile navigation">
+        {primaryMobile.map(item => sectionLink(item, 'mobile'))}
+        <button ref={menuToggle} type="button" className="nav-item"
+          aria-controls="dashboard-sections" aria-haspopup="dialog" aria-expanded={menuOpen}
+          aria-current={!primaryMobile.some(item => item.path === activePath) ? 'location' : undefined}
+          onClick={() => setOpenLocationKey(location.key)}><span aria-hidden="true">☰</span> More</button>
+      </nav>
+      <dialog ref={mobileSections} id="dashboard-sections" className="workspace-mobile-sheet"
+        aria-labelledby="workspace-more-title" onCancel={event => { event.preventDefault(); closeSections(); }}
+        onClick={event => { if (event.target === event.currentTarget) closeSections(); }}>
+        <div className="workspace-mobile-content">
+          <header><h2 id="workspace-more-title">More sections</h2>
+            <button type="button" className="btn-secondary" onClick={closeSections} autoFocus>Close</button></header>
+          {favorites.length > 0 && <section><h3>Favorites</h3>{favorites.map(path => sectionLink(known.get(path)!, 'mobile'))}</section>}
+          {recentList}
+          {[...sectionGroups, review].map(group => <section key={group.label}>
+            <h3>{group.label}</h3>
+            {group.items.filter(item => !primaryMobile.some(primary => primary.path === item.path)).map(item => sectionLink(item, 'mobile'))}
+          </section>)}
+          {sectionLink(settings, 'mobile')}
+        </div>
+      </dialog>
       <div className="layout-body">
         <aside className={`sidebar${sidebarCollapsed ? ' sidebar-collapsed' : ''}`} onScroll={event => {
           if (!sidebarCollapsed) return;
@@ -212,7 +276,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
             {sectionLink(dashboard)}
             {(favorites.length > 0 || !sidebarCollapsed) && <div className="sidebar-group" role="group" aria-label="Favorites">
               <p aria-hidden="true" className="sidebar-group-label">Favorites</p>
-              {favorites.map(path => sectionLink(destinationByPath.get(path)!, 'favorite'))}
+              {favorites.map(path => sectionLink(known.get(path)!, 'favorite'))}
               {!sidebarCollapsed && <details className="sidebar-favorite-settings">
                 <summary ref={manageFavorites}>Manage favorites</summary>
                 <form onSubmit={event => {
@@ -234,7 +298,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
                 </form>
                 {favorites.length > 0 && <ol aria-label="Favorite order">
                   {favorites.map((path, index) => {
-                    const { label } = destinationByPath.get(path)!;
+                    const { label } = known.get(path)!;
                     return <li key={path}>
                       {label}
                       <div className="sidebar-favorite-buttons">
@@ -258,6 +322,17 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
               <p aria-hidden="true" className="sidebar-group-label">{group.label}</p>
               {group.items.map(item => sectionLink(item))}
             </div>)}
+            <details className="sidebar-group sidebar-review" open={reviewOpen || review.items.some(item => item.path === activePath)}
+              onToggle={event => {
+                if (review.items.some(item => item.path === activePath)) return;
+                setReviewOpen(event.currentTarget.open);
+                writeLocalWorkspace(sidebarKey && `${sidebarKey}:review`, event.currentTarget.open);
+              }}>
+              <summary aria-label="Review"><span aria-hidden="true">📋</span><span className="nav-label">Review</span></summary>
+              {review.items.map(item => sectionLink(item))}
+            </details>
+            {sectionLink(settings)}
+            {!sidebarCollapsed && recentList}
           </nav>
         </aside>
         {sidebarCollapsed && sectionLabel && <span className="sidebar-section-label" aria-hidden="true"
@@ -272,6 +347,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
       </div>
       <Footer compact />
     </div>
+    </WorkspaceContext.Provider>
   );
 };
 

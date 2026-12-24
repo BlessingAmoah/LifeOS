@@ -3,6 +3,7 @@ import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { isAxiosError } from 'axios';
+import { Link } from 'react-router-dom';
 import { journalApi, journalError, journalKinds, journalTitle, type JournalDraft, type JournalEntry, type JournalFolder, type JournalSummary } from '../api/journal';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import NavigationArrow from '../components/NavigationArrow';
@@ -10,6 +11,8 @@ import ConfirmationDialog from '../components/ConfirmationDialog';
 import ErrorMessage from '../components/ErrorMessage';
 import JournalDropdown from './JournalDropdown';
 import JournalMoveDialog from './JournalMoveDialog';
+import WritingFocus from '../components/WritingFocus';
+import { useRecentRecord } from '../hooks/useWorkspacePreferences';
 
 const colors = { blue: 'Blue', green: 'Green', red: 'Red', gold: 'Gold' } as const;
 type Color = keyof typeof colors;
@@ -43,10 +46,20 @@ const draftWarning = 'Leave this entry without saving the latest changes?';
 const contentSize = (draft: JournalDraft) => new TextEncoder().encode(JSON.stringify(draft.content)).length;
 const asDraft = ({ folder_id, kind, title, subtitle, content }: JournalEntry): JournalDraft =>
   ({ folder_id, kind, title, subtitle, content });
-const withPaper = ({ attrs: _attrs, ...content }: JSONContent, paper?: Color): JSONContent =>
-  paper ? { ...content, attrs: { paper } } : content;
+const relatedModules = {
+  identity: 'Identity', personal: 'Personal Growth', 'christian-life': 'Christian Life', employment: 'Employment',
+  finance: 'Finance', health: 'Health', immigration: 'Immigration', 'evidence-of-grace': 'Grace Log',
+} as const;
+const relatedModule = (value: unknown): keyof typeof relatedModules | undefined =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(relatedModules, value) ? value as keyof typeof relatedModules : undefined;
+const withMetadata = ({ attrs: _attrs, ...content }: JSONContent, attrs?: Record<string, unknown>): JSONContent => {
+  const paper = readColor(attrs?.paper);
+  const related = relatedModule(attrs?.related);
+  return paper || related ? { ...content, attrs: { ...(paper && { paper }), ...(related && { related }) } } : content;
+};
+export type JournalRecovery = { record: JournalEntry; draft: JournalDraft };
 
-export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload }: {
+export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload, recovery, onRecovery }: {
   initial: JournalEntry;
   folders: JournalFolder[];
   backLabel: string;
@@ -54,9 +67,11 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   onSaved: () => void;
   onTrash: (entry: JournalSummary) => Promise<void>;
   onReload: (id: string) => Promise<void>;
+  recovery?: JournalRecovery | null;
+  onRecovery?: (id: string, value: JournalRecovery | null) => void;
 }) {
   const [record, setRecord] = useState(initial);
-  const [draft, setDraft] = useState(() => asDraft(initial));
+  const [draft, setDraft] = useState(() => recovery?.draft ?? asDraft(initial));
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<{ message: string; conflict: boolean } | null>(null);
   const [actionError, setActionError] = useState('');
@@ -66,20 +81,25 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const [reloading, setReloading] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(asDraft(record));
   const readOnly = Boolean(record.trashed_at);
+  useRecentRecord(record.revision > 0 && !readOnly ? `/dashboard/journal?entry=${encodeURIComponent(record.id)}` : undefined,
+    journalTitle(record));
   const warning = dirty || saving ? draftWarning : null;
   const confirmDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning);
   const editor = useEditor({
-    extensions, content: withPaper(initial.content), editable: !readOnly,
+    extensions, content: withMetadata(draft.content), editable: !readOnly,
     shouldRerenderOnTransaction: true,
     editorProps: { attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true' } },
     onUpdate: ({ editor: current }) => setDraft(value => ({
-      ...value, content: withPaper(current.getJSON(), readColor(value.content.attrs?.paper)),
+      ...value, content: withMetadata(current.getJSON(), value.content.attrs),
     })),
   });
   useEffect(() => {
     editor?.setEditable(!readOnly && !changingTrash, false);
   }, [editor, readOnly, changingTrash]);
+  useEffect(() => {
+    if (dirty && !readOnly && contentSize(draft) <= 80_000) onRecovery?.(record.id, { record, draft });
+  }, [dirty, readOnly, draft, record, onRecovery]);
 
   const save = useCallback(async () => {
     if (contentSize(draft) > 80_000) {
@@ -90,13 +110,14 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     try {
       const saved = await journalApi.save(record.id, record.revision, draft);
       setRecord({ ...saved, content: draft.content });
+      onRecovery?.(record.id, null);
       setFailure(null);
       onSaved();
     } catch (error) {
       const conflict = isAxiosError<{ code?: string }>(error) && error.response?.data?.code === 'JOURNAL_REVISION_CONFLICT';
       setFailure({ conflict, message: journalError(error, 'Could not save your entry. Your draft is still open.') });
     } finally { setSaving(false); }
-  }, [draft, record.id, record.revision, onSaved]);
+  }, [draft, record.id, record.revision, onSaved, onRecovery]);
 
   useEffect(() => {
     if (!dirty || saving || failure || readOnly) return;
@@ -120,11 +141,15 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   };
   const field = <K extends keyof JournalDraft>(key: K, value: JournalDraft[K]) =>
     setDraft(current => ({ ...current, [key]: value }));
+  const related = relatedModule(draft.content.attrs?.related);
 
-  return <>
+  return <WritingFocus>
     <div className="journal-row">
       <button type="button" className="navigation-arrow" aria-label={backLabel} title={backLabel}
-        disabled={saving || changingTrash} onClick={() => confirmDiscard(warning, onClose)}><NavigationArrow /></button>
+        disabled={saving || changingTrash} onClick={() => confirmDiscard(warning, () => {
+          if (dirty) onRecovery?.(record.id, null);
+          onClose();
+        })}><NavigationArrow /></button>
       <p role="status">{readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
         : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry'}</p>
       {!readOnly && <JournalDropdown icon label="Entry options">{close => <>
@@ -149,6 +174,17 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       </select></label>
     </div>
     <p className="journal-date">Folder: {folders.find(folder => folder.id === draft.folder_id)?.name ?? 'Unfiled'}</p>
+    <small>Destination: Journal · Title is optional.</small>
+    <div className="journal-row">
+      {!readOnly && <label>Related module (optional) <select value={related ?? ''} disabled={changingTrash}
+        onChange={event => {
+          const value = event.target.value;
+          setDraft(current => ({ ...current, content: withMetadata(current.content, { ...current.content.attrs, related: value }) }));
+        }}>
+        <option value="">None</option>{Object.entries(relatedModules).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>}
+      {related && <Link to={`/dashboard/${related}`}>Open {relatedModules[related]}</Link>}
+    </div>
     {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
     {!readOnly && editor && <div className="journal-toolbar" role="group" aria-label="Text formatting">
       {[
@@ -174,7 +210,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
             value={(type === 'paper' ? readColor(draft.content.attrs?.paper) : readColor(editor.getAttributes(type).color)) ?? ''}
             onChange={event => {
               const color = readColor(event.target.value);
-              if (type === 'paper') setDraft(current => ({ ...current, content: withPaper(current.content, color) }));
+              if (type === 'paper') setDraft(current => ({ ...current, content: withMetadata(current.content, { ...current.content.attrs, paper: color }) }));
               else {
                 close();
                 const chain = editor.chain().focus();
@@ -205,5 +241,5 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     {confirmTrash && <ConfirmationDialog title="Send entry to Trash?"
       consequence="You can restore this entry from Trash." confirmLabel="Send to Trash"
       onCancel={() => setConfirmTrash(false)} onConfirm={() => { void trash(); }} />}
-  </>;
+  </WritingFocus>;
 }

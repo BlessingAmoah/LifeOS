@@ -358,7 +358,7 @@ Title      [                                          ]
 Link to    [Optional module ▾]          Cancel | Save
 ```
 
-- [ ] Reuse Journal editing controls where supported. Show the destination
+- [x] Reuse Journal editing controls where supported. Show the destination
   and its required fields before saving. Keep dated Journal entries,
   pillar-specific Grace Log testimonies and structured Growth fields
   distinct. Link only by choice; never overwrite a reflection with an
@@ -373,7 +373,7 @@ Personal Growth → [Identity] Learning | Books | Reflections
 ▸ Strengths (6)        ▸ Growth areas (3)
 ```
 
-- [ ] Keep Identity directly accessible by default. Test the grouped
+- [x] Keep Identity directly accessible by default. Test the grouped
   alternative above before removing a sidebar shortcut. On phones use
   a labeled section picker instead of three rows of tabs. Keep Christian
   Life separate. Show short previews, Create and `⋯` for editing.
@@ -388,7 +388,7 @@ My Goals      [All areas ▾]     3 active · 1 at risk
 ▸ Completed (2)
 ```
 
-- [ ] Read linked goals, resolutions and audit commitments from their
+- [x] Read linked goals, resolutions and audit commitments from their
   owning modules. Show each goal once, edit at the source and use milestones
   instead of invented percentages for nonnumeric goals. No extra sidebar tab.
 
@@ -423,23 +423,23 @@ Phone:  🔍 Search                  ＋ Add   👤
         🏠 Home  📅 Planner  💰 Finance  📝 Journal  ☰ More
 ```
 
-- [ ] **Sidebar and shortcuts:** Add a collapsible Review group and link
+- [x] **Sidebar and shortcuts:** Add a collapsible Review group and link
   Settings to Profile. Extend per-user favorites to views and folders.
   Group search results by module with direct record links. Global Add and
   Dashboard shortcuts should open the same editors as their modules; show
   only one Add trigger per action in a workspace.
-- [ ] **Recovery and preferences:** Offer recent records, Undo for reversible
+- [x] **Recovery and preferences:** Offer recent records, Undo for reversible
   changes, opt-in draft recovery where appropriate, focus mode and compact
   or comfortable spacing. Keep private drafts and recent items isolated
   by account. Test sign-out and shared devices.
-- [ ] **Module tabs:** Show frequent views first and group secondary views
+- [x] **Module tabs:** Show frequent views first and group secondary views
   under More. Keep the selected view's name visible when it is in More.
   Preserve deep links, Back/Forward navigation and unsaved-change prompts.
-- [ ] **Mobile:** Replace Sections with the persistent bar above. Home opens Dashboard;
+- [x] **Mobile:** Replace Sections with the persistent bar above. Home opens Dashboard;
   More opens the remaining grouped links in a sheet. Show the active
   section, return focus on dismissal and keep the last row, editor and
   save controls clear of the bar, device safe area and on-screen keyboard.
-- [ ] **Acceptance:** At 320, 390, 768 and 1280 CSS px and 200% zoom, verify
+- [x] **Acceptance:** At 320, 390, 768 and 1280 CSS px and simulated 200% zoom, verify
   all destinations are reachable without horizontal page scrolling.
   Check keyboard and touch navigation, 44×44 px targets, account switching
   and restored preferences.

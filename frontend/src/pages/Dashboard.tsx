@@ -21,6 +21,7 @@ import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscri
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
 import { expirationRecordKey, getImmigrationExpirations, statusExpirationWindow, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
+import { workspaceShortcuts } from '../components/WorkspaceAdd';
 
 type DashboardDeadline = {
   id: string;
@@ -46,7 +47,6 @@ type PillarSummary = {
 const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
 const immigrationDeadlinePath = (id: string) => `${immigrationDeadlinesPath}&deadline=${encodeURIComponent(id)}`;
 const financePath = '/dashboard/finance';
-const expensePath = `${financePath}?view=transactions`;
 const habitsPath = `${plannerPaths.today}#planner-habits`;
 const visibleReminderCount = 3;
 
@@ -128,7 +128,7 @@ function GettingStarted({ userId, openOnArrival, planPath, showFinance }: {
       <div className="dashboard-getting-started-actions">
         <Link to={planPath} className="btn-primary">Add a task</Link>
         <Link to={habitsPath} className="btn-secondary">Track a habit</Link>
-        {showFinance && <Link to={expensePath} state={{ newExpense: true }} className="btn-secondary">Log an expense</Link>}
+        {showFinance && <Link {...workspaceShortcuts.expense} className="btn-secondary">Log an expense</Link>}
         <button type="button" className="btn-secondary" onClick={skip}>Skip for now</button>
       </div>
     </details>
@@ -166,9 +166,9 @@ function TodayActions({ today, showFinance, showHealth, nextTask, dueToday, stat
         <span aria-live="polite">{habits.isError ? 'Habits unavailable' : remaining === undefined ? 'Checking habits…'
           : `${remaining} ${remaining === 1 ? 'check-in' : 'check-ins'} left`}</span>
       </Link>
-      {showFinance && <Link to={expensePath} state={{ newExpense: true }}><strong>Log an expense</strong></Link>}
-      <Link to="/dashboard/journal" state={{ newJournalEntry: true }}><strong>New journal entry</strong></Link>
-      {showHealth && <Link to="/dashboard/health"><strong>Health check-in</strong></Link>}
+      {showFinance && <Link {...workspaceShortcuts.expense}><strong>Log an expense</strong></Link>}
+      <Link {...workspaceShortcuts.journal}><strong>New journal entry</strong></Link>
+      {showHealth && <Link {...workspaceShortcuts.health}><strong>Health check-in</strong></Link>}
     </div>
   </section>;
 }

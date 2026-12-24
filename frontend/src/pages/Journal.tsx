@@ -9,6 +9,8 @@ import NavigationArrow from '../components/NavigationArrow';
 import JournalEditor from './JournalEditor';
 import JournalDropdown from './JournalDropdown';
 import JournalMoveDialog from './JournalMoveDialog';
+import WorkspaceWriting from '../components/WorkspaceWriting';
+import { useWorkspacePreferences, readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import './Journal.css';
 
 type Selection = { id: string; initial?: JournalEntry };
@@ -23,6 +25,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const { key: locationKey, state, search: locationSearch, hash } = useLocation();
   const [params] = useSearchParams();
+  const linkedId = params.get('entry');
   const view = params.get('view');
   const fileView = view ?? 'unfiled';
   const inTrash = view === 'trash';
@@ -31,12 +34,14 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const updateFilters = (changes: Partial<typeof emptyFilters>) => {
     setCollectionFilters(previous => new Map(previous).set(fileView, { ...emptyFilters, ...previous.get(fileView), ...changes }));
   };
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [localSelection, setSelection] = useState<Selection | null>(null);
+  const selection = localSelection ?? (linkedId ? { id: linkedId } : null);
   const [editorVersion, setEditorVersion] = useState(0);
   const [folderForm, setFolderForm] = useState<{ id?: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  const [trashed, setTrashed] = useState<JournalSummary | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [moving, setMoving] = useState<JournalSummary | null>(null);
   const pageHeading = useRef<HTMLHeadingElement>(null);
@@ -69,6 +74,24 @@ function JournalWorkspace({ userId }: { userId: string }) {
     },
   });
   const entry = selection?.initial ?? selected.data;
+  const { pin, isPinned, preferences } = useWorkspacePreferences();
+  const recoveryKey = `lifeos-journal-recovery:${userId}`;
+  type Recovery = import('./JournalEditor').JournalRecovery;
+  const loadRecoveries = useCallback(() => {
+    const saved = readLocalWorkspace<Recovery[]>(recoveryKey, []);
+    return Array.isArray(saved) ? saved.filter(value =>
+      typeof value?.record?.id === 'string' && value.draft?.content?.type === 'doc') : [];
+  }, [recoveryKey]);
+  const [recoveries, setRecoveries] = useState<Recovery[]>(() => preferences.recoverDrafts ? loadRecoveries() : []);
+  const recovery = recoveries[0];
+  const [resumeId, setResumeId] = useState<string | null>(null);
+  const updateRecovery = useCallback((id: string, value: Recovery | null) => {
+    const saved = loadRecoveries();
+    if (!value && !saved.some(item => item?.record?.id === id)) return;
+    const rest = saved.filter(item => item?.record?.id !== id);
+    const next = value ? [value, ...rest].slice(0, 10) : rest;
+    if (writeLocalWorkspace(recoveryKey, next.length ? next : null)) setRecoveries(next);
+  }, [recoveryKey, loadRecoveries]);
   const listName = inTrash ? 'Trash' : folder?.name ?? 'Folder';
   const showFileList = view !== null || entries.isError || Boolean(entries.data?.entries.length || kind || search || query || page);
   const editing = Boolean(selection);
@@ -77,16 +100,20 @@ function JournalWorkspace({ userId }: { userId: string }) {
   }, [cache, userId]);
 
   useEffect(() => {
+    if (linkedId) setSelection(current => current?.id === linkedId ? current : null);
+  }, [linkedId]);
+
+  useEffect(() => {
     const from = previousView.current;
     if (from === view) return;
     opened.current = null;
-    if (editing) { setSelection(null); return; }
+    if (localSelection) { setSelection(null); return; }
     previousView.current = view;
     setFolderForm(null);
     const trigger = view === null && from ? document.getElementById(collectionLinkId(from)) : null;
     (trigger ?? pageHeading.current)?.focus({ preventScroll: true });
     window.scrollTo({ top: view === null ? folderScroll.current : 0, behavior: 'instant' });
-  }, [view, editing]);
+  }, [view, localSelection]);
 
   useEffect(() => {
     if (editing) editorPane.current?.focus();
@@ -99,7 +126,15 @@ function JournalWorkspace({ userId }: { userId: string }) {
     }
   }, [editing]);
 
-  const closeEditor = () => setSelection(null);
+  const closeEditor = () => {
+    setSelection(null);
+    setResumeId(null);
+    if (linkedId) {
+      const next = new URLSearchParams(params);
+      next.delete('entry');
+      navigate({ pathname: journalHome, search: next.toString() }, { replace: true });
+    }
+  };
   const beforeCollectionChange = () => {
     if (view === null) folderScroll.current = window.scrollY;
     setFolderForm(null);
@@ -143,10 +178,10 @@ function JournalWorkspace({ userId }: { userId: string }) {
     },
   });
   const folderId = folder?.id ?? null;
-  const openNew = useCallback((type: JournalKind, trigger: HTMLElement | null) => {
+  const openNew = useCallback((type: JournalKind, trigger: HTMLElement | null, title = '') => {
     opened.current = { trigger, scrollTop: window.scrollY };
     const id = crypto.randomUUID();
-    setSelection({ id, initial: { id, title: '', subtitle: '', kind: type,
+    setSelection({ id, initial: { id, title, subtitle: '', kind: type,
       folder_id: folderId, content: { type: 'doc', content: [{ type: 'paragraph' }] },
       revision: 0, created_at: '', updated_at: '', trashed_at: null } });
   }, [folderId]);
@@ -163,21 +198,33 @@ function JournalWorkspace({ userId }: { userId: string }) {
   };
   const openEntry = (item: JournalSummary, trigger: HTMLElement | null) => {
     opened.current = { trigger, scrollTop: window.scrollY };
-    setSelection({ id: item.id });
+    const next = new URLSearchParams(params);
+    next.set('entry', item.id);
+    navigate({ pathname: journalHome, search: next.toString() });
   };
   const sendToTrash = async (item: JournalSummary) => {
-    await journalApi.trash(item, true);
+    const saved = await journalApi.trash(item, true);
+    setTrashed(saved.data);
     invalidateEntries(); closeEditor(); setStatus('Entry moved to Trash.');
   };
   const folderActions = (item: JournalFolder) =>
     <JournalDropdown icon label={`Options for folder ${item.name}`}>{close => <>
       <button type="button" disabled={busy} onClick={() => openFolderForm(close(), item)}>Rename folder</button>
+      <button type="button" onClick={() => { close(); pin({ path: collectionPath(item.id), label: item.name }); }}>
+        {isPinned(collectionPath(item.id)) ? 'Unpin folder' : 'Pin folder'}
+      </button>
       <button type="button" disabled={busy} onClick={() => { close(); removeFolder(item); }}>Delete folder</button>
     </>}</JournalDropdown>;
 
   return <div className="journal">
     {error && <ErrorMessage message={error} onDismiss={() => setError('')} />}
     {status && <p role="status">{status}</p>}
+    {trashed && <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+      void perform(async () => {
+        await journalApi.trash(trashed, false);
+        invalidateEntries(); setTrashed(null); setStatus('Entry restored.');
+      }, 'Could not undo moving this entry to Trash.');
+    }}>Undo move to Trash</button>}
     <section className="journal-panel journal-browser" aria-labelledby="journal-page-title" hidden={editing}>
         <header className="journal-heading">
           <div className="journal-heading-title">
@@ -191,6 +238,8 @@ function JournalWorkspace({ userId }: { userId: string }) {
               {!inTrash && collectionAvailable && Object.entries(journalKinds).map(([type, label]) =>
                 <button key={type} type="button" disabled={busy || !folders.isSuccess || (view !== null && entries.isError)}
                   onClick={() => openNew(type as JournalKind, close())}>{label}</button>)}
+              {!inTrash && <Link to={{ pathname: journalHome, search: locationSearch, hash: '#choose-writing' }}
+                onClick={() => close()}>More writing destinations</Link>}
               <button type="button" disabled={busy || !folders.isSuccess}
                 onClick={() => openFolderForm(close())}>Folder</button>
               {!inTrash && <button type="button" disabled={busy} onClick={() => {
@@ -201,6 +250,20 @@ function JournalWorkspace({ userId }: { userId: string }) {
             </>}</JournalDropdown>
           </div>
         </header>
+        {!inTrash && hash === '#choose-writing' && <WorkspaceWriting startJournal={(title, reflection) =>
+          openNew(reflection ? 'reflection' : 'note', document.activeElement as HTMLElement, title === 'Journal note' ? '' : title)} />}
+        {preferences.recoverDrafts && recovery && <div className="journal-row">
+          <p>{recoveries.length === 1 ? 'An unsaved Journal draft is available on this browser.'
+            : `${recoveries.length} unsaved Journal drafts are available on this browser. Most recent first.`}</p>
+          <button type="button" className="btn-secondary" onClick={() => {
+            opened.current = { trigger: document.activeElement as HTMLElement, scrollTop: window.scrollY };
+            setResumeId(recovery.record.id);
+            setSelection({ id: recovery.record.id, initial: recovery.record });
+          }}>Resume draft</button>
+          <button type="button" className="btn-secondary" onClick={() => {
+            updateRecovery(recovery.record.id, null);
+          }}>Discard recovered draft</button>
+        </div>}
         {folderForm && <form className="journal-fields" onSubmit={saveFolder}>
           <label>Folder name<input key={folderForm.id ?? 'new'} required maxLength={100} value={folderForm.name} autoFocus
             onChange={event => setFolderForm({ ...folderForm, name: event.target.value })} /></label>
@@ -292,6 +355,8 @@ function JournalWorkspace({ userId }: { userId: string }) {
         {entry ? <JournalEditor key={`${entry.id}:${editorVersion}`} initial={entry} folders={allFolders}
             backLabel={view === null ? 'Back to folders' : 'Back to entries'}
             onClose={closeEditor} onSaved={invalidateEntries}
+            recovery={resumeId === entry.id ? recoveries.find(item => item.record.id === entry.id) : null}
+            onRecovery={preferences.recoverDrafts ? updateRecovery : undefined}
             onTrash={sendToTrash}
             onReload={async id => {
               const latest = await journalApi.entry(id);

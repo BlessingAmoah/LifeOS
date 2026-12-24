@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import api from '../services/api';
@@ -10,6 +10,8 @@ import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
 import ReadingPreview from '../components/ReadingPreview';
 import ShortHelp from '../components/ShortHelp';
+import WritingFocus from '../components/WritingFocus';
+import Identity from './Identity';
 import './GrowthPillar.css';
 
 type Pillar = 'christian_life' | 'personal_growth';
@@ -53,6 +55,12 @@ const sectionGroups = {
     { title: 'Growth reflections', sections: growthNotes },
   ],
 };
+const growthSections = [
+  { id: 'identity', label: 'Identity' },
+  { id: 'learning', label: 'Learning' },
+  { id: 'books', label: 'Books' },
+  { id: 'reflections', label: 'Reflections' },
+] as const;
 
 const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const christian = pillar === 'christian_life';
@@ -60,6 +68,8 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const client = useQueryClient();
   const queryKey = ['growth-content', pillar];
   const groups = sectionGroups[pillar];
+  const [params, setParams] = useSearchParams();
+  const section = growthSections.find(item => item.id === params.get('section'))?.id;
   const [editor, setEditor] = useState<{ key: string; value: string } | null>(null);
   const { data, isLoading, error, refetch } = useQuery<GrowthContent>({
     queryKey,
@@ -84,8 +94,11 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const latest = data?.latest_section;
   const byResult = (key: string) => isWritten(key) ? key === latest ? 0 : 1 : 2;
   const orderedGroups = groups.map(group => ({
-    ...group, sections: [...group.sections].sort((a, b) => byResult(a.key) - byResult(b.key)),
-  })).sort((a, b) => byResult(a.sections[0].key) - byResult(b.sections[0].key));
+    ...group, sections: group.sections.filter(item => christian || !section ||
+      (section === 'learning' ? item.key === 'learning_themes' : section === 'books' ? item.key === 'book_archive'
+        : section === 'reflections' && !['learning_themes', 'book_archive'].includes(item.key)))
+      .sort((a, b) => byResult(a.key) - byResult(b.key)),
+  })).filter(group => group.sections.length).sort((a, b) => byResult(a.sections[0].key) - byResult(b.sections[0].key));
   const hasChanges = editor && editor.value !== (savedContent[editor.key] ?? '');
   const warning = hasChanges ? 'Discard unsaved reflections?' : null;
   const discard = () => { setEditor(null); save.reset(); };
@@ -98,6 +111,15 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
       <header className="growth-hero">
         <h1>{title}</h1>
       </header>
+      {!christian && <nav className="growth-section-picker" aria-label="Personal Growth sections">
+        <label>Growth section <select value={section ?? ''} onChange={event => {
+          const next = new URLSearchParams(params);
+          if (event.target.value) next.set('section', event.target.value);
+          else next.delete('section');
+          setParams(next);
+        }}><option value="">All sections</option>{growthSections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+      </nav>}
+      {!christian && section === 'identity' && <Identity embedded />}
       {orderedGroups.map(group => <section className="growth-group" key={group.title}>
         <h2>{group.title}</h2>
         <div className="growth-grid">{group.sections.map(({ key, title, prompt, example }) => {
@@ -120,6 +142,8 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
               event.preventDefault();
               if (hasChanges && editor.value.trim() && !save.isPending) save.mutate(editor);
             }}>
+              <WritingFocus>
+              <p>Destination: {christian ? 'Christian Life' : 'Personal Growth'} · {title} · Reflection required.</p>
               <DetailPanel title={example ? `Example: ${title}` : 'Example reflection'} trigger="See an example">{() => <>
                 <strong>Fictional example</strong>
                 <p>{example ?? 'Next time I will check my calendar before taking on another task.'}</p>
@@ -138,6 +162,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
                   requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
                 })}>Cancel</button>
               </div>
+              </WritingFocus>
             </form> : <>
               {written && <ReadingPreview text={text} title={`${title} reflection`} action="Read full reflection" />}
               <div className="growth-actions">

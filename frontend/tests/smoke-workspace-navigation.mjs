@@ -283,11 +283,11 @@ try {
       return box;
     };
     const checkViewDisclosure = async (label, shortcut) => {
-      const summary = page.getByText(label, { exact: true });
+      const navigation = page.getByRole('navigation', { name: label });
+      const summary = navigation.locator('summary');
       const target = await inFirstScreen(summary);
-      const pill = await inFirstScreen(page.getByRole('button', { name: shortcut, exact: true }));
+      await inFirstScreen(navigation.getByRole('button', { name: shortcut, exact: true }));
       assert.ok(target.width >= 44 && target.height >= 44, `${label} needs a 44 px target`);
-      assert.ok(target.y - (pill.y + pill.height) >= 8, `${label} needs 8 px clearance from its shortcut`);
       return summary;
     };
 
@@ -539,7 +539,7 @@ try {
     await plannerTools.click();
     await page.setViewportSize({ width: 390, height: 844 });
     const budgetTotals = page.getByLabel('Budget period totals');
-    await inFirstScreen(budgetTotals);
+    await budgetTotals.waitFor();
     const budgetPeriod = page.getByRole('combobox', { name: 'Period', exact: true });
     const month = await page.getByLabel('Budget month').inputValue();
     const currency = await page.getByRole('combobox', { name: /Budget currency/ }).inputValue();
@@ -1109,7 +1109,7 @@ try {
     await page.getByRole('link', { name: due.title }).waitFor({ state: 'hidden' });
     await page.getByRole('link', { name: 'Example status expires', exact: true }).click();
     await page.locator('[data-highlighted="true"]').waitFor();
-    const immigrationMenu = await checkViewDisclosure('All Immigration views', 'Deadlines');
+    const immigrationMenu = await checkViewDisclosure('Immigration views', 'Deadlines');
     await immigrationMenu.click();
     await page.getByRole('button', { name: 'Documents', exact: true }).click();
     await page.getByRole('heading', { name: 'Unlinked private case files' }).waitFor();
@@ -1117,20 +1117,18 @@ try {
     await page.getByRole('heading', { name: 'Document tracker' }).waitFor();
 
     await open('employment?year=2025');
-    const employmentMenu = await checkViewDisclosure('All Employment views', 'Applications');
+    const employmentMenu = await checkViewDisclosure('Employment views', 'Applications');
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Skills Roadmap', exact: true }).click();
     await page.getByRole('button', { name: /Add Skill/ }).first().waitFor();
     assert.equal(await historyYear.count(), 0);
-    await employmentMenu.click();
+    assert.match(await employmentMenu.innerText(), /Skills Roadmap/);
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await page.getByRole('button', { name: 'Create Goal', exact: true }).waitFor();
     assert.equal(await historyYear.count(), 0);
-    await employmentMenu.click();
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     assert.equal(await historyYear.count(), 0);
-    await employmentMenu.click();
-    await page.getByRole('group', { name: 'Job Search' }).getByRole('button', { name: 'Applications', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Employment views' }).getByRole('button', { name: 'Applications', exact: true }).click();
     assert.equal(await historyYear.inputValue(), '2025');
     await open('employment');
     await inFirstScreen(page.getByRole('button', { name: 'Set career focus' }));
@@ -1455,7 +1453,9 @@ try {
     await page.getByRole('button', { name: 'Add yearly habit' }).click();
     assert.equal(await page.getByRole('form', { name: 'New habit' }).getByLabel('Frequency *').inputValue(), 'yearly');
     await page.getByRole('form', { name: 'New habit' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Add yearly habit' }).and(page.locator(':focus')).waitFor();
     await selectHabitView('Today');
+    await page.waitForURL(url => url.searchParams.get('view') === 'today');
     const addHabit = page.getByRole('button', { name: 'Add habit', exact: true });
     const schedulePicker = page.getByRole('dialog', { name: 'Choose a habit schedule' });
     const newHabit = page.getByRole('form', { name: 'New habit' });

@@ -1,14 +1,15 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
 import DashboardHistory from './DashboardHistory';
 import GlobalSearch from './GlobalSearch';
+import WorkspaceAdd from './WorkspaceAdd';
 // Notifications removed per design doc - only immigration deadlines are kept (handled in Immigration module)
 import './Navbar.css';
 
-const Navbar = ({ sectionsToggle }: { sectionsToggle: ReactNode }) => {
+const Navbar = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
   const location = useLocation();
   const [showSearch, setShowSearch] = useState(false);
@@ -71,7 +72,7 @@ const Navbar = ({ sectionsToggle }: { sectionsToggle: ReactNode }) => {
             className="navbar-search-btn" aria-label="Global Search">
             <span aria-hidden="true">🔍</span>
           </button>
-          {sectionsToggle}
+          <WorkspaceAdd />
           <span className="navbar-welcome">
             Welcome back, {displayName}
           </span>

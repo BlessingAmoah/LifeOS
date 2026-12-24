@@ -11,6 +11,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import AuthDialog from '../components/AuthDialog';
 import FinanceDataExport from '../components/FinanceDataExport';
+import WorkspacePreferences from '../components/WorkspacePreferences';
 import { authRequestError } from '../utils/authForm';
 import './Profile.css';
 
@@ -201,6 +202,7 @@ const Profile = () => {
         </label>
         <div className="profile-content">
         {activeTab === 'privacy' && <FinanceDataExport />}
+        {activeTab === 'account' && <WorkspacePreferences />}
         {activeTab === 'account' && (
           <AccountSection
             profile={profile}

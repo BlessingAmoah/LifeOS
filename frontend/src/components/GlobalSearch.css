@@ -124,6 +124,8 @@
 }
 
 .search-result-item {
+  text-decoration: none;
+  min-height: 44px;
   display: flex;
   width: 100%;
   text-align: left;

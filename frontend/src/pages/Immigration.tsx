@@ -780,8 +780,7 @@ const Immigration = () => {
         <h1>Immigration</h1>
       </div>
       <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
-        active={viewMode} onChange={setViewMode} showAll
-        compact={{ label: 'All Immigration views', shortcuts: ['deadlines', 'dashboard'] }} />
+        active={viewMode} onChange={setViewMode} primary={['dashboard', 'deadlines', 'appointments']} />
       <div className="daily-actions">
           {viewMode === 'status' && !!visibleStatuses?.length && !statusQuery.isError && !statusQuery.failureCount && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
           {viewMode === 'documents' && !!documents?.length && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
