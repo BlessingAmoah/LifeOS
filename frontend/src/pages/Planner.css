@@ -88,6 +88,10 @@
 .planner-calendar-controls label { display: grid; gap: .2rem; }
 .planner-calendar-controls button { min-width: 44px; min-height: 44px; align-self: end; }
 .planner-calendar-controls :is(input, select) { min-height: 44px; max-width: 100%; }
+.planner-calendar .planner-calendar-items {
+  grid-template-columns: repeat(auto-fill, min(calc((100% - .5rem) / 2), 14rem));
+  gap: .5rem;
+}
 .planner-calendar .planner-calendar-items > li {
   min-width: 0;
   padding: .25rem .55rem;
@@ -97,6 +101,7 @@
   overflow-wrap: anywhere;
 }
 .planner-calendar-items a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.planner-calendar .planner-calendar-items a { min-inline-size: 44px; }
 .planner-calendar-meta { display: flex; flex-wrap: wrap; gap: .15rem .65rem; color: var(--text-light); font-size: .875rem; }
 .planner-calendar-controls label { min-width: 0; }
 .planner-calendar-controls select { max-inline-size: 15rem; }

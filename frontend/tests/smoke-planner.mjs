@@ -338,18 +338,23 @@ try {
     await page.getByRole('link', { name: 'Due today in Today (1)' }).click();
     await page.getByRole('checkbox', { name: 'Complete Renew membership' }).waitFor();
     await views.getByRole('link', { name: 'Calendar', exact: true }).click();
+    const calendarView = page.getByRole('combobox', { name: 'Calendar view' });
+    const monthGrid = page.getByRole('region', { name: 'December 2026', exact: true });
+    await monthGrid.getByRole('button', { name: /Wednesday, December 23, 2026/ }).and(page.locator('[aria-pressed="true"]')).waitFor();
+    assert.equal(await calendarView.inputValue(), 'month');
     await page.getByRole('link', { name: 'Renew membership', exact: true }).waitFor();
     await page.getByRole('combobox', { name: 'Activity type' }).selectOption('habits');
     assert.equal(await page.getByRole('link', { name: 'Renew membership', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Monthly check-in', exact: true }).waitFor();
+    await calendarView.selectOption('day');
+    await page.waitForURL(url => url.searchParams.get('mode') === 'day');
+    assert.equal(await monthGrid.count(), 0);
     await page.getByRole('button', { name: 'Next day' }).click();
     assert.equal(await page.getByRole('link', { name: 'Monthly check-in', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Starts tomorrow', exact: true }).waitFor();
-    const calendarView = page.getByRole('combobox', { name: 'Calendar view' });
     const activityType = page.getByRole('combobox', { name: 'Activity type' });
     await calendarView.selectOption('month');
     await activityType.selectOption('all');
-    const monthGrid = page.getByRole('region', { name: 'December 2026', exact: true });
     const thursday = monthGrid.getByRole('button', { name: /Thursday, December 24, 2026/ });
     await thursday.and(page.locator('[aria-pressed="true"]')).waitFor();
     for (const [title, href] of [
@@ -362,6 +367,18 @@ try {
       assert.equal(await link.getAttribute('href'), href);
     }
     await page.getByText('Appointments · 10:30 AM PT', { exact: true }).waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const bounds = await page.evaluate(() => {
+        const calendar = document.querySelector('.planner-month').getBoundingClientRect();
+        const list = document.querySelector('.planner-calendar-items');
+        const [first, second] = [...list.children].map(item => item.getBoundingClientRect().toJSON());
+        return { calendarBottom: calendar.bottom, listWidth: list.clientWidth, first, second };
+      });
+      assert.ok(bounds.first.y >= bounds.calendarBottom, 'Activity cards belong below the month grid');
+      assert.equal(bounds.first.y, bounds.second.y, `${width}px: two activity cards should fit in the first row`);
+      assert.ok(bounds.first.width <= Math.min(224, bounds.listWidth / 2));
+    }
     await activityType.selectOption('payments');
     assert.equal(await thursday.getAttribute('aria-label'), 'Thursday, December 24, 2026, 1 activity');
     assert.equal(await page.getByRole('link', { name: 'Immigration interview', exact: true }).count(), 0);

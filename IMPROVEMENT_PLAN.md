@@ -98,8 +98,9 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   the filtered list from `⋯`. Titles open details; cards keep one-tap
   completion and streaks, with partial logs, skip/undo, edit and eligible
   date moves in card actions. Conversion remains open below.
-- **Calendar (implemented):** Planner has Day, Month and filtered Habit
-  history views. Scheduled dates and actual check-ins are labeled separately.
+- **Calendar (implemented):** Planner opens to the Month grid, with compact
+  activity cards for the selected date below it. Day and filtered Habit
+  history remain available. Scheduled dates and actual check-ins are labeled separately.
   Tasks and habits link to their Planner records; payment reminders,
   appointments and deadlines link to their original records without creating
   tasks. Existing Planner habit-calendar links still resolve.

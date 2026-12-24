@@ -95,7 +95,7 @@ const fixtures = {
 const responsiveAudit = process.argv.includes('--responsive-audit');
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
   'planner', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
-  'planner/calendar?mode=month&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
+  'planner/calendar?mode=day&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),
   ...['today', 'weekly', 'list', 'calendar'].map(view => `habits?view=${view}`),

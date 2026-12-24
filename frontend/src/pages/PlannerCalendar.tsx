@@ -53,7 +53,7 @@ export default function PlannerCalendar() {
   const requestedDate = params.get('date') ?? '';
   const date = isPlannerCalendarDate(requestedDate) ? requestedDate : today;
   const day = parseISO(date);
-  const mode = modes.find(item => item === params.get('mode')) ?? 'day';
+  const mode = modes.find(item => item === params.get('mode')) ?? 'month';
   const history = mode === 'history';
   const monthStart = startOfMonth(day);
   const monthEnd = endOfMonth(day);
@@ -140,8 +140,8 @@ export default function PlannerCalendar() {
       </label>
       <button type="button" className="btn-secondary" aria-label={`Next ${mode === 'day' ? 'day' : 'month'}`}
         disabled={!isPlannerCalendarDate(step(1))} onClick={() => selectDate(step(1))}>›</button>
-      <label>Calendar view <select value={mode} onChange={event => update('mode', event.currentTarget.value === 'day' ? '' : event.currentTarget.value)}>
-        <option value="day">Day</option><option value="month">Month</option><option value="history">Habit history</option>
+      <label>Calendar view <select value={mode} onChange={event => update('mode', event.currentTarget.value === 'month' ? '' : event.currentTarget.value)}>
+        <option value="month">Month</option><option value="day">Day</option><option value="history">Habit history</option>
       </select></label>
       {history ? <label>Habit <select value={record} onChange={event => update('record', event.currentTarget.value)}>
         <option value="">All habits</option>
@@ -153,6 +153,22 @@ export default function PlannerCalendar() {
         {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select></label>}
     </div>
+    {mode === 'month' && <section className="planner-month" aria-labelledby="planner-month-title">
+      <h3 id="planner-month-title">{month}</h3>
+      <div className="planner-month-grid">
+        {weekdays.map(name => <span key={name} title={name} aria-hidden="true">{name.slice(0, 2)}</span>)}
+        {Array.from({ length: (monthStart.getDay() + 6) % 7 }, (_, index) => <span key={index} aria-hidden="true" />)}
+        {days.map(value => {
+          const key = dateKey(value);
+          const count = dayCounts.get(key) ?? 0;
+          return <button type="button" className="btn-secondary" key={key} aria-pressed={key === date}
+            aria-current={key === today ? 'date' : undefined} onClick={() => selectDate(key)}
+            aria-label={`${format(value, 'EEEE, MMMM d, yyyy')}, ${count} ${count === 1 ? 'activity' : 'activities'}`}>
+            {value.getDate()}{count > 0 && <small aria-hidden="true">{count}</small>}
+          </button>;
+        })}
+      </div>
+    </section>}
     {failed.map(({ id, label }) => <ErrorMessage key={id} message={`Could not load ${label.toLowerCase()}.`}
       retrying={queries[id].isFetching} onRetry={() => void queries[id].refetch()} />)}
     {pending && <p role="status">Loading calendar activities…</p>}
@@ -171,23 +187,7 @@ export default function PlannerCalendar() {
       </ul>}
       {habits.data && habits.data.length > 0 && <Link className="habit-list-link"
         to={`/dashboard/habits?${historyParams}`}>Manage habit check-ins</Link>}
-    </section> : <>
-      {mode === 'month' && <section className="planner-month" aria-labelledby="planner-month-title">
-        <h3 id="planner-month-title">{month}</h3>
-        <div className="planner-month-grid">
-          {weekdays.map(name => <span key={name} title={name} aria-hidden="true">{name.slice(0, 2)}</span>)}
-          {Array.from({ length: (monthStart.getDay() + 6) % 7 }, (_, index) => <span key={index} aria-hidden="true" />)}
-          {days.map(value => {
-            const key = dateKey(value);
-            const count = dayCounts.get(key) ?? 0;
-            return <button type="button" className="btn-secondary" key={key} aria-pressed={key === date}
-              aria-current={key === today ? 'date' : undefined} onClick={() => selectDate(key)}
-              aria-label={`${format(value, 'EEEE, MMMM d, yyyy')}, ${count} ${count === 1 ? 'activity' : 'activities'}`}>
-              {value.getDate()}{count > 0 && <small aria-hidden="true">{count}</small>}
-            </button>;
-          })}
-        </div>
-      </section>}
+    </section> :
       <section aria-labelledby="planner-calendar-date">
         <h3 id="planner-calendar-date"><time dateTime={date}>{format(day, 'EEEE, MMMM d, yyyy')}</time></h3>
         {!pending && !failed.length && !dayItems.length && <p>Nothing scheduled for this date.</p>}
@@ -201,7 +201,6 @@ export default function PlannerCalendar() {
             </div>
           </li>)}
         </ul>}
-      </section>
-    </>}
+      </section>}
   </section>;
 }
