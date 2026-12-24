@@ -30,6 +30,6 @@ export function todayTodoTasks(tasks: Task[] | undefined, date: string) {
 export function plannerTaskLink(task: Task, period: 'daily' | 'todo', date: string) {
   return {
     pathname: plannerPaths.tasks,
-    search: new URLSearchParams({ view: period, date, task: task.id }).toString(),
+    search: new URLSearchParams({ view: period, ...(period === 'daily' ? { date } : {}), task: task.id }).toString(),
   };
 }

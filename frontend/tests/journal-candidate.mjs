@@ -67,7 +67,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       await page.setViewportSize({ width, height: 844 });
       const [a, b] = await Promise.all([archive.locator('..').boundingBox(), daily.locator('..').boundingBox()]);
       assert.equal(a.y, b.y, 'Folders should sit side by side');
-      assert.ok(a.width <= 112 && Math.abs(a.width - b.width) < 1 && Math.abs(a.width - a.height) < 2
+      assert.ok(a.width >= (width === 1280 ? 140 : width === 320 ? 112 : 104) && a.width <= 146
+        && Math.abs(a.width - b.width) < 1 && Math.abs(a.width - a.height) < 2
         && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12,
         `${width}px: folder tiles should be square and uniform (${JSON.stringify([a, b])})`);
       const [panel, journal, menu, heading, last] = await Promise.all([
@@ -75,13 +76,23 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
         newMenu.boundingBox(), title('Journal').boundingBox(), lastFolder.boundingBox(),
       ]);
       assert.ok(Math.abs((panel.x - journal.x) - (journal.width - panel.width) / 2) < 1,
-        `${width}px: the compact Journal panel should be centered within the workspace`);
+        `${width}px: the Journal panel should be centered within the workspace`);
       assert.ok(menu.x >= panel.x && menu.x + menu.width <= panel.x + panel.width && menu.y + menu.height < a.y,
         'New should sit inside the browsing panel above the folder cards');
       assert.ok(width === 1280 ? menu.y < heading.y + heading.height : menu.y >= heading.y + heading.height,
         'New should align with the title on desktop and sit below it on narrow screens');
       assert.ok(last.y > a.y, 'Extra folders should wrap onto another row');
-      if (width === 1280) assert.ok(panel.width < 500, 'The Journal panel should fit the four-column folder grid');
+      if (width === 1280) {
+        assert.ok(panel.width >= 640 && panel.width <= 690, 'The Journal panel should give the larger tiles room');
+        const fourth = await folders.getByRole('listitem').nth(3).boundingBox();
+        assert.equal(fourth.y, a.y, 'Four larger folders fit in the first desktop row');
+      } else {
+        assert.ok(Math.abs(panel.width - journal.width) < 1, 'The Journal panel fills the narrow workspace');
+        if (width === 390) {
+          const third = await folders.getByRole('listitem').nth(2).boundingBox();
+          assert.equal(third.y, a.y, 'Three folders fit without pushing files down a row');
+        }
+      }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
     await lastFolder.click();
@@ -117,7 +128,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       for (const item of fileButtons) await item.getByText(/^File · /).waitFor();
       const boxes = await Promise.all(fileButtons.map(item => item.locator('..').boundingBox()));
       const [a, b] = boxes.sort((left, right) => left.x - right.x);
-      assert.ok(a.y === b.y && a.width <= 128 && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12
+      assert.ok(a.y === b.y && a.width >= (width === 1280 ? 148 : 112) && a.width <= 154
+        && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12
         && Math.abs(a.width - a.height) < 2
         && Math.abs(b.width - b.height) < 2
         && a.y >= 0 && a.y + a.height <= 844, `${width}px: two square files must fit on the first screen (${JSON.stringify([a, b])})`);

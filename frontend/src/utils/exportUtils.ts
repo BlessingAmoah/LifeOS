@@ -1,3 +1,6 @@
+import type { Habit } from '../hooks/useHabits';
+import { habitExportStats } from './habitSchedule';
+
 /**
  * Export utilities for file downloads
  */
@@ -58,6 +61,7 @@ export const exportToPDF = async (
   columns: { key: string; label: string }[],
   filename: string
 ) => {
+  if (!columns.length) throw new Error('No columns to export.');
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF();
 
@@ -66,30 +70,50 @@ export const exportToPDF = async (
   doc.setFontSize(10);
   doc.text(`Exported on: ${new Date().toLocaleDateString()}`, 14, 22);
 
-  let yPos = 30;
-  const lineHeight = 7;
-  const pageHeight = doc.internal.pageSize.height;
-
-  doc.setFont('helvetica', 'bold');
-  columns.forEach((col, index) => {
-    doc.text(col.label, 14 + (index * 40), yPos);
-  });
-  yPos += lineHeight;
-
-  doc.setFont('helvetica', 'normal');
-  data.forEach(row => {
-    if (yPos > pageHeight - 20) {
-      doc.addPage();
-      yPos = 15;
-    }
-
-    columns.forEach((col, index) => {
-      const value = row[col.key];
-      const text = Array.isArray(value) ? value.join('; ') : String(value ?? '');
-      doc.text(text.substring(0, 20), 14 + (index * 40), yPos);
+  const margin = 14;
+  const lineHeight = 5;
+  const rowGap = 2;
+  const bottom = doc.internal.pageSize.getHeight() - margin;
+  const columnWidth = (doc.internal.pageSize.getWidth() - 2 * margin) / columns.length;
+  let y = 30;
+  const wrap = (text: string): string[] => doc.splitTextToSize(text, columnWidth - 3);
+  const draw = (cells: string[][], offset: number, lines: number) => {
+    cells.forEach((cell, index) => {
+      cell.slice(offset, offset + lines).forEach((line, lineIndex) => {
+        if (line) doc.text(line, margin + index * columnWidth, y + lineIndex * lineHeight);
+      });
     });
-    yPos += lineHeight;
-  });
+    y += lines * lineHeight;
+  };
+  const drawHeadings = () => {
+    doc.setFont('helvetica', 'bold');
+    const cells = columns.map(col => wrap(col.label));
+    draw(cells, 0, Math.max(...cells.map(cell => cell.length)));
+    y += rowGap;
+    doc.setFont('helvetica', 'normal');
+  };
+  const newPage = () => {
+    doc.addPage();
+    y = margin;
+    drawHeadings();
+  };
+  const room = () => Math.floor((bottom - y) / lineHeight);
+  drawHeadings();
+  for (const row of data) {
+    const cells = columns.map(col => {
+      const value = row[col.key];
+      return wrap(Array.isArray(value) ? value.join('; ') : String(value ?? ''));
+    });
+    const rowLines = Math.max(...cells.map(cell => cell.length));
+    if (rowLines > room()) newPage();
+    for (let offset = 0; offset < rowLines;) {
+      const lines = Math.min(rowLines - offset, room());
+      draw(cells, offset, lines);
+      offset += lines;
+      if (offset < rowLines) newPage();
+    }
+    y += rowGap;
+  }
 
   doc.save(`${filename}.pdf`);
 };
@@ -126,16 +150,31 @@ export const exportTasksToCSV = (tasks: any[]) => {
 /**
  * Export habits to CSV
  */
-export const exportHabitsToCSV = (habits: any[]) => {
-  const data = habits.map(h => ({
-    'Name': h.name || '',
-    'Category': h.category || '',
-    'Frequency': h.frequency || '',
-    'Weekly Success Rate': `${h.weekly_success_rate || 0}%`,
-    'Total Completions': h.total_completions || 0,
-  }));
-  exportToCSV(data, 'habits-export');
-};
+const habitExportColumns = ['Name', 'Category', 'Frequency', 'Scheduled Date', 'Weekly Success Rate', 'Total Completions'];
+
+export function habitExportRows(habits: Habit[], today: string) {
+  return habits.map(habit => {
+    const frequency = habit.frequency ?? 'daily';
+    const { weeklySuccessRate, totalCompletions } = habitExportStats(habit, habit.calendarDataWithStatus, today);
+    return {
+      'Name': habit.name,
+      'Category': habit.category ?? '',
+      'Frequency': habit.recurring === false ? 'One-time' : frequency[0].toUpperCase() + frequency.slice(1),
+      'Scheduled Date': habit.scheduled_on ?? '',
+      'Weekly Success Rate': weeklySuccessRate,
+      'Total Completions': totalCompletions,
+    };
+  });
+}
+
+export function exportHabitsToCSV(habits: Habit[], today: string) {
+  exportToCSV(habitExportRows(habits, today), 'habits-export', habitExportColumns);
+}
+
+export function exportHabitsToPDF(habits: Habit[], today: string) {
+  return exportToPDF('Habits', habitExportRows(habits, today),
+    habitExportColumns.map(label => ({ key: label, label })), 'habits-export');
+}
 
 /**
  * Export health logs to CSV

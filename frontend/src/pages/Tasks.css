@@ -137,6 +137,11 @@
   margin-top: 0.5rem;
 }
 
+.task-list > li[tabindex="-1"]:focus {
+  outline: 2px solid var(--link);
+  scroll-margin-top: calc(var(--dashboard-header-height, 0px) + .5rem);
+}
+
 .task-form {
   display: grid;
   justify-items: start;

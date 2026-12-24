@@ -45,7 +45,7 @@
 .planner-overdue a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .planner-overdue span { display: block; overflow-wrap: anywhere; }
 .planner-rows, .planner-calendar-items { display: grid; gap: .35rem; padding: 0; margin: .4rem 0; list-style: none; }
-.planner-today .planner-rows { grid-template-columns: repeat(auto-fill, min(100%, 15rem)); gap: .5rem; }
+.planner-rows { grid-template-columns: repeat(auto-fill, min(100%, 15rem)); gap: .5rem; }
 .planner-rows li {
   display: flex;
   align-items: center;

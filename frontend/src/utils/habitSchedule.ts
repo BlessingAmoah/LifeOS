@@ -57,12 +57,36 @@ export function habitCheckIn(habit: HabitSchedule, logs: HabitLog[], today: stri
   return { dueOn: occurrence.dueOn, log, done: log?.status === 'completed', skipped: log?.status === 'not_today' };
 }
 
-export function habitStreak(habit: HabitSchedule, logs: HabitLog[], through: string) {
-  const completed = new Set(logs.flatMap(log => {
+function completedHabitOccurrences(habit: HabitSchedule, logs: HabitLog[], through: string) {
+  return new Set(logs.flatMap(log => {
     if (log.status !== 'completed' || log.date > through) return [];
     const occurrence = habitOccurrence(habit, parseISO(log.date));
     return occurrence && occurrence.dueOn <= log.date ? [occurrence.from] : [];
   }));
+}
+
+export function habitExportStats(habit: HabitSchedule, logs: HabitLog[] | undefined, through: string) {
+  if (!Array.isArray(logs)) return { weeklySuccessRate: 'Unavailable', totalCompletions: 'Unavailable' };
+
+  const end = parseISO(through);
+  let eligible = 0;
+  let done = 0;
+  for (let day = startOfWeek(end, { weekStartsOn: 1 }); day <= end; day = addDays(day, 1)) {
+    const occurrence = habitOccurrence(habit, day);
+    if (!occurrence || occurrence.dueOn !== format(day, 'yyyy-MM-dd')) continue;
+    const status = habitOccurrenceLog(logs, occurrence, through)?.status;
+    if (status === 'not_today') continue;
+    eligible++;
+    if (status === 'completed') done++;
+  }
+  return {
+    weeklySuccessRate: eligible ? `${Math.round(done / eligible * 100)}%` : 'N/A',
+    totalCompletions: completedHabitOccurrences(habit, logs, through).size,
+  };
+}
+
+export function habitStreak(habit: HabitSchedule, logs: HabitLog[], through: string) {
+  const completed = completedHabitOccurrences(habit, logs, through);
   const weekdaysOnly = habit.recurring !== false && habit.frequency === 'weekdays';
   const previousDate = (day: Date) => weekdaysOnly ? subBusinessDays(day, 1) : addDays(day, -1);
   const end = parseISO(through);

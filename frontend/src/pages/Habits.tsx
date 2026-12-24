@@ -13,7 +13,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import ExportButtons from '../components/ExportButtons';
 import EmptyState from '../components/EmptyState';
 import ShortHelp from '../components/ShortHelp';
-import { exportHabitsToCSV, exportToPDF } from '../utils/exportUtils';
+import { exportHabitsToCSV, exportHabitsToPDF } from '../utils/exportUtils';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import HistoryYearPicker from '../components/HistoryYearPicker';
@@ -285,7 +285,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
           </form>}
         </DetailPanel>}
         {viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
-          <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} inPlanner={inPlanner} />}
+          <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} today={today} inPlanner={inPlanner} />}
       </div>
 
       {showForm && (
@@ -748,13 +748,9 @@ const habitStatusDisplay = (status: HabitStatus | null) => {
   }
 };
 
-function HabitExport({ habits, inPlanner }: { habits: Habit[]; inPlanner: boolean }) {
-  const buttons = <ExportButtons onCsv={() => exportHabitsToCSV(habits)}
-    onPdf={() => exportToPDF('Habits', habits, [
-      { key: 'name', label: 'Name' },
-      { key: 'category', label: 'Category' },
-      { key: 'frequency', label: 'Frequency' },
-    ], 'habits-export')} />;
+function HabitExport({ habits, today, inPlanner }: { habits: Habit[]; today: string; inPlanner: boolean }) {
+  const buttons = <ExportButtons onCsv={() => exportHabitsToCSV(habits, today)}
+    onPdf={() => exportHabitsToPDF(habits, today)} />;
   return inPlanner ? <DetailPanel title="Export habits" trigger={<span aria-hidden="true">⋯</span>}
     triggerLabel="Export habits" triggerClassName="btn-secondary habit-actions-toggle">
     {() => <div className="daily-actions">{buttons}</div>}

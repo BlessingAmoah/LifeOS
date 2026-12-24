@@ -18,8 +18,9 @@ and Budget editing are already in place. Combine views without silently
 merging records. Keep old links working and restore filters, focus and
 scroll position on return.
 
-**Completed layout fixes:** Planner Today uses compact, wrapping task and
-habit cards. The compact Journal browsing panel is centered. Dashboard
+**Completed layout fixes:** Planner Today and Tasks use compact, wrapping
+cards. The Journal browsing panel stays centered with larger folder and
+file tiles that resize on narrow screens. Dashboard
 history arrows stay off the home page and appear only for available
 destinations elsewhere.
 
@@ -87,11 +88,11 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
  Dec 24  💳 Card payment → Finance
 ```
 
-- **Tasks (implemented):** All open includes to-dos due today, with
+- **Tasks (implemented — [finding A verified](#a-completed-task-navigation)):** All open includes to-dos due today, with
   Scheduled, Unscheduled and Overdue filters. The Today warning links to
   Overdue, and dated plans remain editable under More → Plans. Original
   dates, completion history and local midnight rollover are preserved.
-- **Habits (implemented):** Planner uses one frequency filter, with monthly,
+- **Habits (implemented — [findings B–D verified](#b-one-time-habit-exports)):** Planner uses one frequency filter, with monthly,
   quarterly, yearly and existing one-time habits under Other. CSV/PDF export
   the filtered list from `⋯`. Titles open details; cards keep one-tap
   completion and streaks, with partial logs, skip/undo, edit and eligible
@@ -504,3 +505,121 @@ hide a primary action, amount, date, error, consent or warning behind help.
   scope, including files, drafts and backup expiry. Test with a synthetic account.
 - [ ] Decide whether cross-device review storage is needed only after
   consent, retention and deletion rules are agreed.
+
+## Completion audit — findings and required fixes
+
+**December 23, 2026 · 15 of 17 reviewed areas passed (88.2%).** The 98%
+acceptance target was not met. This measures the reviewed completion claims,
+not overall app completion. With 17 equally weighted areas, all 17 must pass.
+The layout fixes passed. This was the initial audit result; the four findings
+below have since passed their targeted local regression checks.
+
+### A. Completed task navigation
+
+**Finding — reproduced in Chromium:** Complete a to-do due today, then
+choose Today → completed item → Open in Tasks. The link opens the daily
+plan, which can say “No open tasks in this period” instead of showing the
+completed to-do. The record still exists.
+
+```text
+📅 Today → ☑ Pay invoice → Open in Tasks
+                            │
+           Current          ├─ Daily plan → Open (0) ✗
+           Expected         └─ To-do history
+                               ▾ Completed (1)
+                                 ☑ Pay invoice  ← focused
+                                   Due Dec 23 · Done Dec 23
+                                   [Reopen]
+                                      ↓
+                            Today → ☐ Pay invoice (once)
+```
+
+- **Fix verified:** In [PlannerToday](./frontend/src/pages/PlannerToday.tsx),
+  route completed to-dos to their original To-do history using the task ID.
+  In [Tasks](./frontend/src/pages/Tasks.tsx), expand Completed, highlight
+  and focus the record. Preserve the due date and completion timestamp.
+  Keep open due-today items and daily-plan tasks working.
+  **Result:** Chromium followed the link before and after reload, confirmed
+  the reopened item appears exactly once in Today, and verified the original
+  completed-history link after local midnight.
+
+### B. One-time habit exports
+
+**Finding — reproduced in downloaded CSV and PDF:** Filtering to One-time
+selected the right record, but both files labeled it `daily` and omitted
+its scheduled date.
+
+```text
+Frequency: One-time → ⋯ Export habits → CSV / PDF
+
+                  Name             Frequency    Scheduled date
+Current       ✗   Book check-up    daily        [missing column]
+Expected      ✓   Book check-up    One-time     2026-12-29
+
+Clear filter → Both files also include:
+                  Morning walk     Daily        —
+```
+
+- **Fix verified:** Use one export mapping for both formats in
+  [Habits](./frontend/src/pages/Habits.tsx) and
+  [exportUtils](./frontend/src/utils/exportUtils.ts). When `recurring` is
+  false, show “One-time” regardless of stored frequency. Include the
+  scheduled date without shifting the calendar day.
+  **Result:** Inspected both downloaded formats with and without the
+  One-time filter. The reminder exported as One-time on 2026-12-29, and the
+  daily habit appeared only in the unfiltered exports.
+
+### C. Habit CSV statistics
+
+**Finding — code review; incorrect totals not yet reproduced:** The CSV
+writer substitutes `0%` and `0` when statistics are missing. The
+[habits route](./backend/src/routes/habits.ts) returns check-in history
+but does not explicitly calculate those summary fields.
+
+```text
+Example: first week of a daily habit, after Sunday closes
+ Mon     Tue     Wed      Thu      Fri     Sat     Sun
+ Done    Done    Skipped  Missed   Done    Done    Skipped
+   └─────────────── 7 scheduled − 2 skipped = 5 eligible
+                             ↓
+ CSV: Weekly Success Rate  4/5 = 80%  │ Total Completions  4
+
+ Eligible but none completed → 0%      No eligible days → N/A
+ Missing history             → Unavailable, not 0% or 0
+```
+
+- **Fix verified:** Compare exports with known logs. Derive weekly success and
+  total completions from the same schedule and status rules as the app.
+  Exclude skips from the denominator; distinguish unavailable data and no
+  eligible occurrences from a measured zero.
+  **Result:** The downloaded CSV reported 80% and 4 completions for the sample
+  week. It also distinguished a partial-only 0%, no eligible check-ins
+  (N/A), and unavailable history, and counted repeat logs for one
+  scheduled occurrence once.
+
+### D. Long names in PDF exports
+
+**Finding — confirmed in the shared PDF writer:** `substring(0, 20)` cuts
+off every cell after 20 characters, making similar names indistinguishable.
+
+```text
+Current PDF                    Expected PDF · Page 1
+Name                 Frequency Name             Frequency
+Review monthly inves Monthly   Review monthly   Monthly
+Review monthly inves Monthly   investment
+                               contributions
+                               ───── page break ─────────
+                               Name             Frequency
+                               Review monthly   Monthly
+                               investment
+                               statements
+```
+
+- **Fix verified:** Wrap text to the column width, size each row to its tallest
+  cell and repeat column headings after page breaks.
+  **Result:** The downloaded multipage Habits PDF retained both long names,
+  all rows, and headings on every page, with distinct in-bounds cell
+  positions. A Health Logs PDF also passed.
+
+**Closeout:** Regression checks for A–D passed in the Planner and accessible
+editing browser suites. Production and real-device verification are separate.

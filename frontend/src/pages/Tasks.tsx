@@ -248,7 +248,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
       </div>
     </form>;
   };
-  const renderTasks = (tasks: Task[], taskPeriod = period) => <ul className="dashboard-card-list task-list" role="list">
+  const renderTasks = (tasks: Task[], taskPeriod = period) => <ul className="dashboard-card-list dashboard-compact-grid task-list" role="list">
     {tasks.map(task => <li key={task.id} tabIndex={taskId === task.id ? -1 : undefined}
       ref={taskId === task.id ? focusTask : undefined}>
       <div className="task-card-heading">
@@ -297,6 +297,8 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
       </div>
       {taskId === task.id && <small>Selected task</small>}
       {task.due_on && <small>Due <time dateTime={task.due_on}>{format(parseISO(task.due_on), 'MMM d, yyyy')}</time></small>}
+      {inPlanner && taskId === task.id && task.completed_at &&
+        <small>Done <time dateTime={task.completed_at}>{format(parseISO(task.completed_at), 'MMM d, yyyy')}</time></small>}
       {task.notes && <details open={taskId === task.id || undefined}><summary>Notes</summary><p>{task.notes}</p></details>}
       {editor?.id === task.id && editorForm(editor)}
     </li>)}
@@ -304,7 +306,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
 
   const upcomingSection = !todo && dueSoon.length > 0 && <section aria-labelledby="upcoming-todos">
     <h2 id="upcoming-todos">To-dos due in the next 48 hours ({dueSoon.length})</h2>
-    <ul className="dashboard-card-list task-list" role="list">
+    <ul className="dashboard-card-list dashboard-compact-grid task-list" role="list">
       {dueSoon.map(task => <li key={task.id}>
         <Link to={{ search: new URLSearchParams({ view: 'todo', task: task.id }).toString() }}>{task.title}</Link>
       </li>)}

@@ -307,6 +307,13 @@ try {
     assert.match(await readFile(await healthCsv.path(), 'utf8'), /2026-12-20/);
     await exportError.waitFor({ state: 'hidden' });
     await page.unroute(pdfModule);
+    const [healthPdf] = await Promise.all([
+      page.waitForEvent('download'), page.getByTitle('Export to PDF').click(),
+    ]);
+    assert.equal(healthPdf.suggestedFilename(), 'health-logs-export.pdf');
+    const healthReport = await readFile(await healthPdf.path(), 'latin1');
+    assert.match(healthReport, /\(Health Logs\) Tj/);
+    assert.match(healthReport, /\(2026-12-20\) Tj/);
     assert.equal(await historyYear.inputValue(), '2025');
     await historyYear.selectOption('');
     await page.getByText('Sleep: 0 h', { exact: true }).waitFor();

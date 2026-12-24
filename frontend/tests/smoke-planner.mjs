@@ -3,6 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
+function pdfTablePages(source) {
+  return [...source.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].flatMap(([, stream]) => {
+    const cells = [...stream.matchAll(/([\d.]+) ([\d.]+) Td\r?\n\(([^()\r\n]*)\) Tj/g)]
+      .map(([, x, y, text]) => ({ x: Number(x), y: Number(y), text }));
+    return cells.length ? [cells] : [];
+  });
+}
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
   const browser = await chromium.launch();
@@ -158,6 +166,24 @@ try {
     const taskFilter = page.getByRole('combobox', { name: 'Show tasks' });
     await taskFilter.waitFor();
     assert.equal(await taskFilter.inputValue(), 'all');
+    const overviewCards = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('listitem');
+    const [firstOverview, secondOverview] = await Promise.all([
+      overviewCards.first().boundingBox(), overviewCards.nth(1).boundingBox(),
+    ]);
+    assert.ok(secondOverview.x > firstOverview.x && secondOverview.y === firstOverview.y,
+      'All open tasks sit side by side on desktop');
+    await taskFilter.selectOption('overdue');
+    await page.getByRole('link', { name: 'File overdue forms', exact: true }).waitFor();
+    assert.equal(await overviewCards.count(), 1);
+    assert.equal((await overviewCards.first().boundingBox()).width, firstOverview.width, 'A lone task card does not stretch');
+    await page.setViewportSize({ width: 320, height: 844 });
+    await taskFilter.selectOption('all');
+    const [firstNarrow, secondNarrow] = await Promise.all([
+      overviewCards.first().boundingBox(), overviewCards.nth(1).boundingBox(),
+    ]);
+    assert.ok(secondNarrow.y > firstNarrow.y && secondNarrow.x === firstNarrow.x, 'Task cards stack on narrow screens');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1280, height: 844 });
 
     const views = page.getByRole('navigation', { name: 'Planner views' });
     const todayLink = views.getByRole('link', { name: 'Today', exact: true });
@@ -195,8 +221,37 @@ try {
     const taskCardWidth = (await taskCards.first().boundingBox()).width;
     await page.getByRole('checkbox', { name: 'Complete Renew membership' }).click();
     await progressIs(3, 7);
+    const openTaskDetails = async name => {
+      await page.getByRole('button', { name, exact: true }).click();
+      return page.getByRole('dialog', { name, exact: true }).getByRole('link', { name: 'Open in Tasks' });
+    };
+    const completedTask = (title, dueOn, completedAt) => async () => {
+      const row = page.locator('.task-completed[open]').getByRole('listitem').filter({ hasText: title });
+      await row.and(page.locator(':focus')).waitFor();
+      assert.equal(await row.locator('time').nth(0).getAttribute('datetime'), dueOn);
+      assert.equal(await row.locator('time').nth(1).getAttribute('datetime'), completedAt);
+    };
+    const historyLink = await openTaskDetails('Renew membership');
+    assert.equal(await historyLink.getAttribute('href'), '/dashboard/planner/tasks?view=todo&task=renew');
+    await historyLink.click();
+    const checkCompleted = completedTask('Renew membership', today, `${today}T20:00:00Z`);
+    await checkCompleted();
+    const historyCards = page.locator('.task-completed[open]').getByRole('listitem');
+    const [firstHistory, secondHistory] = await Promise.all([
+      historyCards.first().boundingBox(), historyCards.nth(1).boundingBox(),
+    ]);
+    assert.ok(secondHistory.x > firstHistory.x && secondHistory.y === firstHistory.y,
+      'The original task plan also uses compact cards');
+    assert.equal(firstHistory.width, firstOverview.width);
+    await page.reload();
+    await checkCompleted();
     await page.getByRole('checkbox', { name: 'Reopen Renew membership' }).click();
+    await page.getByRole('link', { name: 'Due today in Today (1)' }).click();
     await progressIs(2, 7);
+    assert.equal(await page.getByRole('checkbox', { name: 'Complete Renew membership', exact: true }).count(), 1);
+    const dailyLink = await openTaskDetails('Send the report');
+    assert.equal(await dailyLink.getAttribute('href'), `/dashboard/planner/tasks?view=daily&date=${today}&task=sent`);
+    await page.getByRole('button', { name: 'Close details' }).click();
     await page.getByRole('checkbox', { name: 'Complete Monthly check-in' }).click();
     await progressIs(3, 7);
     const actions = page.getByRole('button', { name: 'Actions for Quarterly check-in' });
@@ -275,6 +330,7 @@ try {
     await progressIs(3, 7);
 
     const beforeMidnight = Date.parse('2026-12-24T07:59:40Z');
+    todos.push(task('midnight-done', 'Finished before midnight', today, `${today}T20:00:00Z`));
     await page.evaluate(time => sessionStorage.setItem('fixture-activity', String(time)), beforeMidnight);
     await page.clock.setSystemTime(beforeMidnight);
     await page.goto(`${origin}/dashboard/planner`);
@@ -282,6 +338,9 @@ try {
     await plannerDate.waitFor();
     assert.equal(await plannerDate.getAttribute('datetime'), today, await page.evaluate(() => new Date().toString()));
     await page.getByRole('checkbox', { name: 'Complete Renew membership' }).waitFor();
+    const midnightLink = await openTaskDetails('Finished before midnight');
+    const historyAfterMidnight = await midnightLink.getAttribute('href');
+    await page.getByRole('button', { name: 'Close details' }).click();
     await page.clock.runFor(21000);
     await page.getByRole('checkbox', { name: 'Complete Call tomorrow' }).waitFor();
     assert.equal(await taskCards.count(), 1);
@@ -292,10 +351,80 @@ try {
     await page.getByRole('link', { name: 'Overdue (2)', exact: true }).click();
     await page.getByRole('link', { name: 'Renew membership', exact: true }).waitFor();
     assert.equal(await taskFilter.inputValue(), 'overdue');
+    await page.goto(`${origin}${historyAfterMidnight}`);
+    await completedTask('Finished before midnight', today, `${today}T20:00:00Z`)();
     await page.goto(`${origin}/dashboard/tasks?view=weekly&date=2026-12-23&task=legacy`);
     await page.getByRole('listitem').filter({ hasText: 'Saved weekly task' }).and(page.locator(':focus')).waitFor();
     await page.goto(`${origin}/dashboard/habits?view=list&record=monthly`);
     await page.getByText('Monthly check-in', { exact: true }).waitFor();
+
+    const endOfWeek = Date.parse('2026-12-28T07:59:00Z');
+    await page.evaluate(time => sessionStorage.setItem('fixture-activity', String(time)), endOfWeek);
+    await page.clock.setSystemTime(endOfWeek);
+    const week = (...statuses) => statuses.flatMap((status, index) => status
+      ? [{ date: `2026-12-${21 + index}`, status }] : []);
+    const prefix = 'Review monthly investment';
+    const firstLongName = `${prefix} contributions and allocations`;
+    const lastLongName = `${prefix} statements and balances`;
+    habits.push(
+      { ...habit('verified', 'Verified week', 'daily', '2026-12-21'), calendarDataWithStatus:
+        week('completed', 'completed', 'not_today', null, 'completed', 'completed', 'not_today') },
+      { ...habit('partial-only', 'Partial week', 'daily', '2026-12-27'), calendarDataWithStatus:
+        week(null, null, null, null, null, null, 'partial') },
+      { ...habit('all-skipped', 'All skipped', 'daily', '2026-12-27'), calendarDataWithStatus:
+        week(null, null, null, null, null, null, 'not_today') },
+      { ...habit('unavailable', 'Unavailable history', 'daily'), calendarDataWithStatus: undefined },
+      { ...habit('weekly-dedupe', 'One weekly occurrence', 'weekly'), calendarDataWithStatus: week('completed', 'completed') },
+      habit('long-first', firstLongName, 'monthly'),
+      ...Array.from({ length: 44 }, (_, index) => habit(`filler-${index}`, `Audit row ${index}`, 'daily')),
+      habit('long-last', lastLongName, 'monthly'),
+    );
+    await page.goto(`${origin}/dashboard/planner/habits?frequency=once`);
+    await habitCard('One-time reminder').waitFor();
+    const downloadHabitExports = async () => {
+      await page.getByRole('button', { name: 'Export habits' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Export habits' });
+      const download = async name => {
+        const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name }).click()]);
+        return readFile(await file.path(), 'latin1');
+      };
+      const result = { csv: await download(/CSV/), pdf: pdfTablePages(await download(/PDF/)) };
+      await dialog.getByRole('button', { name: 'Close details' }).click();
+      return result;
+    };
+    const verifyOneTime = ({ pdf, csv }) => {
+      assert.match(csv, /^One-time reminder,,One-time,2026-12-29,N\/A,0$/m);
+      const dateCell = pdf.flat().find(cell => cell.text === '2026-12-29');
+      assert.ok(dateCell);
+      assert.ok(pdf.flat().some(cell => cell.y === dateCell.y && cell.text === 'One-time'));
+    };
+    const filtered = await downloadHabitExports();
+    verifyOneTime(filtered);
+    assert.doesNotMatch(filtered.csv, /Morning prayer/);
+    assert.ok(!filtered.pdf.flat().some(cell => cell.text.includes('Morning prayer')));
+    await frequency.selectOption('all');
+    await habitCard('Morning prayer').waitFor();
+    const allHabits = await downloadHabitExports();
+    verifyOneTime(allHabits);
+    assert.match(allHabits.csv, /^Morning prayer,,Daily,,/m);
+    assert.match(allHabits.csv, /^Verified week,,Daily,2026-12-21,80%,4$/m);
+    assert.match(allHabits.csv, /^Partial week,,Daily,2026-12-27,0%,0$/m);
+    assert.match(allHabits.csv, /^All skipped,,Daily,2026-12-27,N\/A,0$/m);
+    assert.match(allHabits.csv, /^Unavailable history,,Daily,,Unavailable,Unavailable$/m);
+    assert.match(allHabits.csv, /^One weekly occurrence,,Weekly,,100%,1$/m);
+    assert.ok(allHabits.pdf.length > 1, 'Habits export must span multiple pages');
+    const nameColumns = allHabits.pdf.map(cells => {
+      const nameHeading = cells.find(cell => cell.text === 'Name');
+      assert.ok(nameHeading && cells.some(cell => cell.text === 'Frequency'), 'Table headings repeat on every page');
+      assert.equal(new Set(cells.map(cell => `${cell.x}:${cell.y}`)).size, cells.length, 'Cells do not overlap');
+      assert.ok(cells.every(cell => cell.y >= 39 && cell.y <= 803), 'Cell baselines stay within A4 page margins');
+      return cells.filter(cell => cell.x === nameHeading.x && cell !== nameHeading).map(cell => cell.text);
+    });
+    const names = nameColumns.flat().join(' ');
+    assert.ok(names.includes('Morning prayer'));
+    assert.ok(names.includes(firstLongName) && names.includes(lastLongName), 'Both long names survive wrapping');
+    assert.equal(nameColumns.flat().filter(text => /^Audit row \d+$/.test(text)).length, 44);
+
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);
     await page.getByText('Nothing due', { exact: true }).waitFor();

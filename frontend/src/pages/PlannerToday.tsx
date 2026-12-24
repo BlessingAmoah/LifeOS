@@ -87,7 +87,7 @@ export default function PlannerToday() {
                 {close => <>
                   {task.due_on && <p>Due {format(parseISO(task.due_on), 'MMM d, yyyy')}</p>}
                   <p>{task.notes || 'No notes.'}</p>
-                  <Link className="btn-secondary" to={plannerTaskLink(task, 'daily', today)} onClick={close}>Open in Tasks</Link>
+                  <Link className="btn-secondary" to={plannerTaskLink(task, done ? period : 'daily', today)} onClick={close}>Open in Tasks</Link>
                 </>}
               </DetailPanel>
               <small>{targeted ? 'Selected task · ' : ''}{period === 'todo' ? 'Due today' : 'Daily task'}{done ? ' · Done' : ''}</small>
