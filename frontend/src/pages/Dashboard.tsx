@@ -23,7 +23,7 @@ import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
-import { expirationRecordKey, getImmigrationExpirations, type TimelineDates } from '../utils/immigrationStatus';
+import { expirationRecordKey, getImmigrationExpirations, statusExpirationWindow, type ImmigrationExpiration, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
 
 type DashboardDeadline = {
@@ -49,6 +49,8 @@ type PillarSummary = {
 
 const immigrationDeadlinesPath = '/dashboard/immigration?view=deadlines';
 const immigrationDeadlinePath = (id: string) => `${immigrationDeadlinesPath}&deadline=${encodeURIComponent(id)}`;
+const immigrationExpirationPath = ({ source, recordId }: ImmigrationExpiration) =>
+  `/dashboard/immigration?${new URLSearchParams({ view: source, [expirationRecordKey[source]]: recordId })}`;
 const financePath = '/dashboard/finance';
 const habitsPath = `${plannerPaths.today}#planner-habits`;
 const visibleDailyRows = 3;
@@ -365,13 +367,12 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     : cashFlow.net_cash_flow === 0 ? 'USD income and spending broke even'
     : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(financialDashboard.health_indicators.savings_rate)}% USD savings rate`;
 
-  const expirationQueries = [immigrationStatuses, immigrationChecklist, immigrationUploads];
-  const expirationFailures = expirationQueries.filter(query => query.isError);
-  const expirationLoading = expirationQueries.some(query => query.isPending);
-  const expirations = getImmigrationExpirations(immigrationStatuses.data ?? [],
-    immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today).filter(item => item.date === today).map(expiration => ({
+  const upcomingExpirations = getImmigrationExpirations(immigrationStatuses.data ?? [],
+    immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today);
+  const nextCaseExpiration = upcomingExpirations.find(item => item.source === 'status');
+  const expirations = upcomingExpirations.filter(item => item.date === today).map(expiration => ({
     id: expiration.id, title: expiration.title, date: expiration.date, urgent: false,
-    path: `/dashboard/immigration?${new URLSearchParams({ view: expiration.source, [expirationRecordKey[expiration.source]]: expiration.recordId })}`,
+    path: immigrationExpirationPath(expiration),
   }));
   type Reminder = { id: string; title: string; date: string; path: string; urgent: boolean;
     source: string; time?: string; sortTime?: string };
@@ -471,11 +472,13 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       id: 'immigration',
       name: 'Immigration',
       icon: '🛂',
-      path: '/dashboard/immigration',
-      currentFocus: deadlines.isError ? 'Manual deadlines unavailable' :
-        expirationFailures.length ? 'Some expirations unavailable' :
-        deadlines.isPending || expirationLoading ? 'Checking deadlines and expirations…' : 'Open case records and deadlines',
-      status: deadlines.isError || expirationFailures.length ? 'unavailable' : deadlines.isPending || expirationLoading ? 'loading' : 'active',
+      path: nextCaseExpiration ? immigrationExpirationPath(nextCaseExpiration) : '/dashboard/immigration',
+      currentFocus: nextCaseExpiration ? <>{nextCaseExpiration.title} · <time dateTime={nextCaseExpiration.date}>
+        {nextCaseExpiration.date === today ? 'Today' : format(parseISO(nextCaseExpiration.date), 'MMM d, yyyy')}
+      </time></> : immigrationStatuses.isError ? 'Current case status unavailable'
+        : immigrationStatuses.isPending ? 'Checking current case status…'
+        : `No active case expiring in the next ${statusExpirationWindow} days`,
+      status: immigrationStatuses.isError ? 'unavailable' : immigrationStatuses.isPending ? 'loading' : 'active',
     },
     {
       id: 'health',

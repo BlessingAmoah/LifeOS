@@ -167,11 +167,29 @@ try {
 
     const pillar = page.locator('.pillar-tile').filter({ has: page.getByRole('heading', { name: 'Immigration', exact: true }) });
     deadlines = [upcoming, overdue];
+    const activeCase = statuses[0];
+    statuses = [
+      { ...activeCase, id: 'later', case_type: 'Later active case', end_date: '2026-12-29' },
+      activeCase,
+      { ...activeCase, id: 'expired', case_type: 'Expired case', end_date: '2026-12-20' },
+      { ...statuses[1], end_date: '2026-12-22' },
+    ];
     await page.goto(`${origin}/dashboard`);
     await page.getByText('No other items due today.').waitFor();
     assert.equal(await page.getByText(/Send paperwork|Renew paperwork/).count(), 0);
-    assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration');
+    await pillar.getByText(/Example status expires/).waitFor();
+    await pillar.locator('time[datetime="2026-12-24"]').getByText('Dec 24, 2026').waitFor();
+    assert.doesNotMatch(await pillar.innerText(), /Later active case|Expired case|Example renewal/);
+    assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration?view=status&status=status');
     await pillar.click();
+    await page.locator('.status-card[data-highlighted="true"]:focus').getByRole('heading', { name: 'Example', exact: true }).waitFor();
+    statuses = [activeCase, { ...statuses[3], end_date: null }];
+    activeCase.end_date = '2027-02-20';
+    await page.goto(`${origin}/dashboard`);
+    await pillar.getByText('No active case expiring in the next 60 days').waitFor();
+    assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration');
+    activeCase.end_date = '2026-12-24';
+    await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const selected = page.getByRole('region', { name: /^Overdue/ }).locator('.deadline-card').filter({ hasText: overdue.title });
     await selected.getByRole('heading', { name: overdue.title }).waitFor();
     const upcomingGroup = page.getByRole('region', { name: 'Upcoming deadlines' });
@@ -210,6 +228,7 @@ try {
     const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
     await statusExpiration.waitFor();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor();
+    await pillar.locator('time[datetime="2026-12-21"]').getByText('Today', { exact: true }).waitFor();
     failures.clear();
     await page.getByRole('button', { name: 'Retry deadlines' }).click();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor({ state: 'hidden' });
@@ -234,7 +253,7 @@ try {
     assert.equal(await cardExpiration.count(), 0);
     assert.equal(await page.getByText('Outside window card expires', { exact: true }).count(), 0);
     assert.equal(await expirations.getByRole('link', { name: 'Today’s unique task' }).count(), 0);
-    await pillar.click();
+    await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const upcomingDeadlines = page.getByRole('region', { name: 'Upcoming deadlines' });
     await upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' }).waitFor();
     assert.equal(await upcomingDeadlines.getByText('Outside window card expires', { exact: true }).count(), 0);
@@ -286,7 +305,7 @@ try {
     assert.equal(await renewal.count(), 0);
     await page.reload();
     await page.getByText('No other items due today.').waitFor();
-    await pillar.click();
+    await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const renewedDeadline = upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' });
     await renewedDeadline.waitFor();
     await renewedDeadline.locator('../..').locator('time[datetime="2026-12-30"]').waitFor();
