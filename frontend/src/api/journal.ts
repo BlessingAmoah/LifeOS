@@ -2,7 +2,7 @@ import { isAxiosError } from 'axios';
 import type { JSONContent } from '@tiptap/react';
 import api from '../services/api';
 
-export const journalKinds = { diary: 'Diary', note: 'Note', reflection: 'Reflection', meditation: 'Meditation' } as const;
+export const journalKinds = { diary: 'Diary', note: 'File', reflection: 'Reflection', meditation: 'Meditation' } as const;
 export type JournalKind = keyof typeof journalKinds;
 export type JournalFolder = { id: string; name: string };
 export type JournalDraft = {
