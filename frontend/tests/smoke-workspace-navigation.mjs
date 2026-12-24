@@ -1243,6 +1243,7 @@ try {
     assert.equal(await newHabit.getByLabel('Recurring', { exact: true }).isChecked(), false);
     assert.ok(await newHabit.getByLabel('Scheduled date *').evaluate(input => input.required));
     await newHabit.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await addHabit.and(page.locator(':focus')).waitFor();
     await page.getByText('2 habits still to check in').waitFor();
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
@@ -1251,7 +1252,9 @@ try {
     const actionsFor = name => page.getByRole('button', { name: `Actions for ${name}`, exact: true });
     const actionPanel = name => page.getByRole('dialog', { name: `Actions for ${name}`, exact: true });
     const eveningActions = actionsFor('Evening walk');
-    await eveningActions.press('Enter');
+    await eveningActions.focus();
+    await eveningActions.and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Enter');
     const eveningPanel = actionPanel('Evening walk');
     await eveningPanel.getByRole('button', { name: 'Edit', exact: true }).waitFor();
     await page.keyboard.press('Escape');
