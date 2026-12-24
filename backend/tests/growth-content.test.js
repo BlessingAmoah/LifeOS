@@ -45,7 +45,7 @@ test('growth reflections persist per user and pillar and reject unsupported cont
     const loaded = await fetch(`${base}/${pillar}`, { headers: headers('user-a') });
     assert.deepEqual((await loaded.json()).content, content);
     const otherUser = await fetch(`${base}/${pillar}`, { headers: headers('user-b') });
-    assert.deepEqual(await otherUser.json(), { content: {}, latest_section: null, updated_at: null });
+    assert.deepEqual(await otherUser.json(), { content: {}, latest_section: null, field_edit_times: {}, updated_at: null });
   }
   const count = records.size;
   for (const [pillar, content] of [

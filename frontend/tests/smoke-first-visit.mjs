@@ -11,6 +11,7 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     const email = 'fixture@example.test';
+    const typo = 'typo@example.test';
     const password = 'fixture-password';
     const code = '123456';
     const user = { id: 'fixture', email, is_verified: true };
@@ -23,7 +24,7 @@ try {
       const body = request.method() === 'POST' ? request.postDataJSON() : undefined;
       if (body) requests.push({ path, body });
       if (path === '/auth/verify') {
-        await route.fulfill(body.code === code ? { json: { token: 'fixture', user } }
+        await route.fulfill(body.code === code && body.email === email ? { json: { token: 'fixture', user } }
           : { status: 400, json: { error: 'Invalid or expired verification code' } });
       } else if (path === '/auth/password-reset/confirm') {
         newPassword = body.newPassword;
@@ -59,7 +60,7 @@ try {
     const signUp = page.getByRole('button', { name: 'Sign Up', exact: true });
     await signUp.click();
     await page.getByText('Enter your email address.').waitFor();
-    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByLabel('Email', { exact: true }).fill(typo);
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByLabel('Confirm password', { exact: true }).fill(password);
     await signUp.click();
@@ -75,6 +76,20 @@ try {
     await verification.getByRole('alert').getByText('Invalid or expired verification code').waitFor();
     await verification.getByRole('button', { name: 'Resend code' }).click();
     await verification.getByRole('status').waitFor();
+    await codeField.and(page.locator(':focus')).waitFor();
+    assert.equal(await codeField.inputValue(), '');
+    await codeField.fill(code);
+    await verification.getByRole('button', { name: 'Change email' }).click();
+    const address = page.getByLabel('Email', { exact: true });
+    await address.and(page.locator(':focus')).waitFor();
+    assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
+    assert.equal(new URL(page.url()).search, '');
+    await address.fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByLabel('Confirm password', { exact: true }).fill(password);
+    await signUp.click();
+    await verification.waitFor();
+    assert.equal(await codeField.inputValue(), '');
     const mailTab = await page.context().newPage();
     await mailTab.close();
     await page.bringToFront();
@@ -120,8 +135,8 @@ try {
     await page.getByLabel('Password', { exact: true }).fill(newPassword);
     await signIn.click();
     await page.waitForURL(url => url.pathname === '/dashboard/planner');
-    assert.equal(requests.filter(({ path }) => path === '/auth/register').length, 1);
-    assert.equal(requests.filter(({ path }) => path === '/auth/resend-verification').length, 1);
+    assert.deepEqual(requests.filter(({ path }) => path === '/auth/register').map(({ body }) => body.email), [typo, email]);
+    assert.deepEqual(requests.filter(({ path }) => path === '/auth/resend-verification').map(({ body }) => body.email), [typo]);
     assert.equal(requests.filter(({ path }) => path === '/auth/password-reset/request').length, 2);
     console.log('First visit verified: visible entry points, verification, first task, password reset and sign-in return path.');
   } finally {

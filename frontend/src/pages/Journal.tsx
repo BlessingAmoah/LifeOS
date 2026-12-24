@@ -64,6 +64,16 @@ function JournalWorkspace({ userId }: { userId: string }) {
     enabled: collectionAvailable,
     queryFn: ({ signal }) => journalApi.entries({ view: fileView, kind: kind || undefined, q: query, page }, signal),
   });
+  const emptyRoot = view === null && !kind && !search && !query && page === 0 &&
+    folders.isSuccess && entries.isSuccess && !entries.data.entries.length && !entries.data.hasMore;
+  const allEntries = useQuery({
+    queryKey: ['journal', userId, 'entries', 'all', '', '', 0], gcTime: 0,
+    enabled: emptyRoot && allFolders.length > 0,
+    queryFn: ({ signal }) => journalApi.entries({ view: 'all', q: '', page: 0 }, signal),
+  });
+  const firstEntry = emptyRoot && !folders.isFetching && !entries.isFetching &&
+    (allFolders.length === 0 || (allEntries.isSuccess && !allEntries.isFetching &&
+      !allEntries.data.entries.length && !allEntries.data.hasMore));
   const selected = useQuery({
     queryKey: ['journal', userId, 'entry', selection?.id], gcTime: 0,
     enabled: Boolean(selection && !selection.initial),
@@ -274,6 +284,16 @@ function JournalWorkspace({ userId }: { userId: string }) {
             }}>Cancel</button>
           </div>
         </form>}
+        {collectionAvailable && <form className="journal-search" onSubmit={event => { event.preventDefault(); updateFilters({ query: search.trim(), page: 0 }); }}>
+          <input type="search" aria-label="Search entries" placeholder="Search entries" maxLength={160} value={search}
+            onChange={event => { const search = event.target.value; updateFilters(search ? { search } : { search, query: '', page: 0 }); }} />
+          <button type="submit" className="btn-secondary">Search</button>
+          <JournalDropdown label={kind ? 'Filters (1)' : 'Filters'}>{close => <>
+            <button type="button" aria-pressed={!kind} onClick={() => { updateFilters({ kind: '', page: 0 }); close(); }}>All types</button>
+            {Object.entries(journalKinds).map(([key, name]) => <button key={key} type="button" aria-pressed={kind === key}
+              onClick={() => { updateFilters({ kind: key as JournalKind, page: 0 }); close(); }}>{name}</button>)}
+          </>}</JournalDropdown>
+        </form>}
         {view === null && <>
         <h2>Folders</h2>
         {folders.isPending && <p role="status">Loading folders…</p>}
@@ -295,19 +315,13 @@ function JournalWorkspace({ userId }: { userId: string }) {
         {!collectionAvailable ? folders.isPending ? <p role="status">Loading folder…</p>
           : folders.isError ? <ErrorMessage message="Could not load folders." onRetry={() => { void folders.refetch(); }} retrying={folders.isFetching} />
           : <p>This folder is no longer available.</p>
-        : showFileList && <><form className="journal-search" onSubmit={event => { event.preventDefault(); updateFilters({ query: search.trim(), page: 0 }); }}>
-          <input type="search" aria-label="Search entries" placeholder="Search entries" maxLength={160} value={search}
-            onChange={event => { const search = event.target.value; updateFilters(search ? { search } : { search, query: '', page: 0 }); }} />
-          <button type="submit" className="btn-secondary">Search</button>
-          <JournalDropdown label={kind ? 'Filters (1)' : 'Filters'}>{close => <>
-            <button type="button" aria-pressed={!kind} onClick={() => { updateFilters({ kind: '', page: 0 }); close(); }}>All types</button>
-            {Object.entries(journalKinds).map(([key, name]) => <button key={key} type="button" aria-pressed={kind === key}
-              onClick={() => { updateFilters({ kind: key as JournalKind, page: 0 }); close(); }}>{name}</button>)}
-          </>}</JournalDropdown>
-        </form>
+        : <>
+        {firstEntry && <button type="button" className="btn-primary" onClick={event => openNew('note', event.currentTarget)}>
+          Write your first entry
+        </button>}
         {entries.isError ? <ErrorMessage message="Could not load journal entries." onRetry={() => { void entries.refetch(); }} retrying={entries.isFetching} />
           : entries.isPending ? <p role="status">Loading entries…</p>
-          : <>
+          : showFileList && <>
             {!entries.data.entries.length && <p>{query || kind ? 'No matching entries.' : view === 'trash' ? 'Trash is empty.' : 'No entries here yet.'}</p>}
             <ul className="journal-items journal-file-grid">
               {entries.data.entries.map(item => <li className="journal-entry" key={item.id}>

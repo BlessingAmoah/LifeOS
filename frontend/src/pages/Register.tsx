@@ -17,11 +17,16 @@ interface RegisterForm {
 const Register = () => {
   const navigate = useNavigate();
   const { setAuth } = useAuthStore();
-  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<RegisterForm>();
+  const { register, handleSubmit, reset, setFocus, formState: { errors, isSubmitting } } = useForm<RegisterForm>();
   const [error, setError] = useState('');
   const [showVerification, setShowVerification] = useState(false);
   const [registeredEmail, setRegisteredEmail] = useState('');
   const verificationButton = useRef<HTMLButtonElement>(null);
+  const changeEmail = () => {
+    setShowVerification(false);
+    setRegisteredEmail('');
+    requestAnimationFrame(() => setFocus('email'));
+  };
 
   const openVerification = (email: string) => {
     reset();
@@ -55,7 +60,7 @@ const Register = () => {
           <p>Finish verifying <strong className="auth-email">{registeredEmail}</strong> to get started.</p>
           <button ref={verificationButton} type="button" className="auth-submit"
             onClick={() => setShowVerification(true)}>Enter verification code</button>
-          <button type="button" className="auth-link-button" onClick={() => setRegisteredEmail('')}>Use a different email</button>
+          <button type="button" className="auth-link-button" onClick={changeEmail}>Use a different email</button>
         </> : <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <div className="form-group">
             <label htmlFor="signup-email">Email</label>
@@ -98,7 +103,7 @@ const Register = () => {
         setShowVerification(false);
         requestAnimationFrame(() => verificationButton.current?.focus());
       }}
-        email={registeredEmail} onSuccess={session => {
+        email={registeredEmail} onChangeEmail={changeEmail} onSuccess={session => {
           if (session?.token && session.user?.id) {
             setAuth(session.user, session.token);
             navigate('/dashboard', { replace: true, state: { gettingStarted: true } });

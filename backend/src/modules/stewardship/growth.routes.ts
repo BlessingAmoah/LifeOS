@@ -21,10 +21,10 @@ router.get('/:pillar', pillarValidation, async (req: AuthRequest, res) => {
   }
   try {
     const result = await db.query(
-      'SELECT content, latest_section, updated_at FROM growth_content WHERE user_id = $1 AND pillar = $2',
+      'SELECT content, latest_section, field_edit_times, updated_at FROM growth_content WHERE user_id = $1 AND pillar = $2',
       [req.userId, req.params.pillar]
     );
-    res.json(result.rows[0] || { content: {}, latest_section: null, updated_at: null });
+    res.json(result.rows[0] || { content: {}, latest_section: null, field_edit_times: {}, updated_at: null });
   } catch (error) {
     console.error('Get growth content error:', error);
     res.status(500).json({ error: 'Failed to load growth content' });
@@ -53,13 +53,24 @@ router.put(
     }
     try {
       const result = await db.query(
-        `INSERT INTO growth_content (user_id, pillar, content, latest_section)
+        `INSERT INTO growth_content (user_id, pillar, content, latest_section, field_edit_times)
          VALUES ($1, $2, $3, (
            SELECT CASE WHEN COUNT(*) = 1 THEN MIN(key) END
+           FROM jsonb_each_text($3::jsonb) WHERE BTRIM(value) <> ''
+         ), (
+           SELECT COALESCE(jsonb_object_agg(key, CURRENT_TIMESTAMP), '{}'::jsonb)
            FROM jsonb_each_text($3::jsonb) WHERE BTRIM(value) <> ''
          ))
          ON CONFLICT (user_id, pillar) DO UPDATE
          SET content = EXCLUDED.content, updated_at = CURRENT_TIMESTAMP,
+             field_edit_times = (
+               SELECT COALESCE(jsonb_object_agg(key, CASE
+                 WHEN growth_content.content->key IS DISTINCT FROM EXCLUDED.content->key THEN to_jsonb(CURRENT_TIMESTAMP)
+                 ELSE growth_content.field_edit_times->key
+               END) FILTER (WHERE growth_content.content->key IS DISTINCT FROM EXCLUDED.content->key
+                 OR growth_content.field_edit_times ? key), '{}'::jsonb)
+               FROM jsonb_each_text(EXCLUDED.content) WHERE BTRIM(value) <> ''
+             ),
              latest_section = (
                SELECT CASE
                  WHEN COUNT(*) = 0 THEN growth_content.latest_section
@@ -70,7 +81,7 @@ router.put(
                FROM jsonb_object_keys(growth_content.content || EXCLUDED.content) AS changed(key)
                WHERE growth_content.content->key IS DISTINCT FROM EXCLUDED.content->key
              )
-         RETURNING content, latest_section, updated_at`,
+         RETURNING content, latest_section, field_edit_times, updated_at`,
         [req.userId, req.params.pillar, JSON.stringify(req.body.content)]
       );
       res.json(result.rows[0]);

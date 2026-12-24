@@ -18,6 +18,7 @@ type Pillar = 'christian_life' | 'personal_growth';
 interface GrowthContent {
   content: Record<string, string>;
   latest_section?: string | null;
+  field_edit_times?: Record<string, string>;
   updated_at: string | null;
 }
 
@@ -91,14 +92,20 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
 
   const savedContent = data?.content ?? {};
   const isWritten = (key: string) => !!savedContent[key]?.trim();
-  const latest = data?.latest_section;
-  const byResult = (key: string) => isWritten(key) ? key === latest ? 0 : 1 : 2;
-  const orderedGroups = groups.map(group => ({
+  const visibleGroups = groups.map(group => ({
     ...group, sections: group.sections.filter(item => christian || !section ||
       (section === 'learning' ? item.key === 'learning_themes' : section === 'books' ? item.key === 'book_archive'
-        : section === 'reflections' && !['learning_themes', 'book_archive'].includes(item.key)))
-      .sort((a, b) => byResult(a.key) - byResult(b.key)),
-  })).filter(group => group.sections.length).sort((a, b) => byResult(a.sections[0].key) - byResult(b.sections[0].key));
+        : section === 'reflections' && !['learning_themes', 'book_archive'].includes(item.key))),
+  })).filter(group => group.sections.length);
+  const writtenKeys = visibleGroups.flatMap(group => group.sections.map(item => item.key)).filter(isWritten);
+  const editTime = (key: string) => data?.field_edit_times?.[key] ?? '';
+  const [newest, nextNewest] = [...writtenKeys].sort((a, b) => editTime(b).localeCompare(editTime(a)));
+  const latest = writtenKeys.length === 1 || (newest && nextNewest && editTime(newest) > editTime(nextNewest))
+    ? newest : writtenKeys.find(key => key === data?.latest_section);
+  const byResult = (key: string) => isWritten(key) ? key === latest ? 0 : 1 : 2;
+  const orderedGroups = visibleGroups.map(group => ({
+    ...group, sections: group.sections.sort((a, b) => byResult(a.key) - byResult(b.key)),
+  })).sort((a, b) => byResult(a.sections[0].key) - byResult(b.sections[0].key));
   const hasChanges = editor && editor.value !== (savedContent[editor.key] ?? '');
   const warning = hasChanges ? 'Discard unsaved reflections?' : null;
   const discard = () => { setEditor(null); save.reset(); };

@@ -426,6 +426,28 @@ try {
     await page.getByText('Reflection deleted.').waitFor();
     assert.deepEqual(growth.content, { book_archive: 'Keep this book' });
 
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await open('personal?section=reflections');
+    await page.getByRole('button', { name: 'Create Character Formation Notes' }).click();
+    await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A draft for Personal Growth only');
+    const christianLink = page.getByRole('link', { name: 'Christian Life', exact: true });
+    await confirm(() => christianLink.click(), true, /unsaved reflections/);
+    await page.getByRole('heading', { name: 'Christian Life', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Create Upward' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Upward' }).inputValue(), '');
+    await page.getByRole('textbox', { name: 'Upward' }).fill('A draft for Christian Life only');
+    const personalLink = page.getByRole('link', { name: 'Personal Growth', exact: true });
+    await confirm(() => personalLink.click(), true, /unsaved reflections/);
+    await page.getByRole('heading', { name: 'Personal Growth', exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Growth section' }).selectOption('reflections');
+    await page.getByRole('button', { name: 'Create Character Formation Notes' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Character Formation Notes' }).inputValue(), '');
+    await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A saved note for this section');
+    await saveReflection.click();
+    await page.getByRole('button', { name: 'Actions for Character Formation Notes' }).and(page.locator(':focus')).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('section'), 'reflections');
+    await page.setViewportSize({ width: 390, height: 844 });
+
     await open('quarterly-audit?pillar=identity');
     const gap = page.getByRole('textbox', { name: 'Gap', exact: true });
     await gap.fill('Keep this quarterly draft');

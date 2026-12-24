@@ -256,6 +256,7 @@ const Profile = () => {
         onClose={() => setResetEmail('')} onSuccess={() => finishSecurityChange('password')} />}
       <VerificationModal isOpen={emailChangeStep === 'confirm'}
         onClose={() => setEmailChangeStep('request')} email={newEmail}
+        onChangeEmail={() => setEmailChangeStep('request')}
         onResendCode={() => api.post('/auth/email-change/request', { newEmail })}
         onSubmitCode={async code => { await api.post('/auth/email-change/confirm', { code }); }}
         onSuccess={() => finishSecurityChange('email')}

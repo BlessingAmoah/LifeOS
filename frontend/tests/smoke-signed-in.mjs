@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const { LIFEOS_STAGING_URL, LIFEOS_SMOKE_EMAIL, LIFEOS_SMOKE_PASSWORD, LIFEOS_SMOKE_ACCOUNT,
-  LIFEOS_SMOKE_RESTORED_DOCUMENT, LIFEOS_SMOKE_RESTORED_CONTENT } = process.env;
+  LIFEOS_SMOKE_RESTORED_DOCUMENT, LIFEOS_SMOKE_RESTORED_CONTENT, LIFEOS_SMOKE_LINKED_CHECKLIST } = process.env;
 assert.ok(LIFEOS_STAGING_URL && LIFEOS_SMOKE_EMAIL && LIFEOS_SMOKE_PASSWORD && LIFEOS_SMOKE_ACCOUNT,
   'Configure the staging URL, dedicated test credentials, and seeded statement account before running.');
 const origin = new URL(LIFEOS_STAGING_URL);
@@ -170,6 +170,68 @@ try {
     await open('/dashboard/planner');
     await page.getByRole('checkbox', { name: `Reopen ${recurring}` }).waitFor();
     console.log('Recurring task saved, completed independently, and updated from a future occurrence.');
+
+    const quarterlyTitle = 'Quarterly month-end review';
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await add.getByLabel('Activity type').selectOption({ label: 'Recurring task' });
+    await add.getByLabel('First due date').fill('2028-01-31');
+    await add.getByLabel('Repeat', { exact: true }).selectOption('quarterly');
+    await add.getByLabel('Task name').fill(quarterlyTitle);
+    await add.getByRole('button', { name: 'Add recurring task' }).click();
+    await add.waitFor({ state: 'hidden' });
+    const selectedTask = page.getByText('Selected task', { exact: true }).locator('..');
+    for (const [index, date] of ['2028-01-31', '2028-04-30', '2028-07-31', '2028-10-31', '2029-01-31'].entries()) {
+      await open(`/dashboard/planner/calendar?date=${date}`);
+      await page.getByRole('link', { name: quarterlyTitle, exact: true }).click();
+      const due = selectedTask.getByRole('checkbox', { name: `Complete ${quarterlyTitle}`, exact: true });
+      await due.waitFor();
+      if (index === 0) {
+        await due.click();
+        await selectedTask.getByRole('checkbox', { name: `Reopen ${quarterlyTitle}`, exact: true }).waitFor();
+      }
+    }
+    const quarterPlanTitle = 'Task in a quarterly plan, not a series';
+    await open('/dashboard/planner/tasks?view=quarterly&date=2028-01-01#add-task');
+    assert.equal(await add.getByLabel('Activity type').inputValue(), 'task');
+    await add.getByLabel('Task name').fill(quarterPlanTitle);
+    await add.getByRole('button', { name: 'Add task', exact: true }).click();
+    await page.getByRole('checkbox', { name: `Complete ${quarterPlanTitle}`, exact: true }).waitFor();
+    await open('/dashboard/planner/tasks?view=quarterly&date=2028-04-01');
+    await page.getByText('No open tasks in this period.').waitFor();
+    assert.equal(await page.getByText(quarterPlanTitle, { exact: true }).count(), 0);
+    console.log('Quarterly recurrence held its month-end anchor through year rollover; a quarterly plan task did not repeat.');
+
+    await open('/dashboard/planner?view=goals');
+    const goal = page.getByRole('link', { name: 'Release rehearsal goal', exact: true });
+    await goal.locator('..').getByText(/25\.00.*50\.00/).waitFor();
+    await goal.click();
+    await page.getByRole('button', { name: 'Actions for Release rehearsal goal' }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('label').filter({ hasText: /^Manual Current Amount$/ }).locator('+ input').fill('35.00');
+    const savedGoal = page.waitForResponse(response => response.request().method() === 'PUT' &&
+      /\/api\/savings-goals\/[^/]+$/.test(response.url()) && response.ok());
+    await page.getByRole('button', { name: 'Update Goal', exact: true }).click();
+    await savedGoal;
+    await open('/dashboard/planner?view=goals');
+    await page.reload();
+    await goal.locator('..').getByText(/35\.00.*50\.00/).waitFor();
+    assert.equal(await goal.count(), 1);
+
+    assert.ok(LIFEOS_SMOKE_LINKED_CHECKLIST, 'Disposable release candidate must supply the linked checklist ID');
+    await open(`/dashboard/immigration?view=documents&checklistItem=${LIFEOS_SMOKE_LINKED_CHECKLIST}`);
+    await page.getByRole('button', { name: 'Edit or renew' }).click();
+    await page.getByLabel('Expiry date', { exact: true }).fill(today);
+    const savedExpiry = page.waitForResponse(response => response.request().method() === 'PUT' &&
+      response.url().endsWith(`/api/document-checklist/${LIFEOS_SMOKE_LINKED_CHECKLIST}`) && response.ok());
+    await page.getByRole('button', { name: 'Update Document', exact: true }).click();
+    await savedExpiry;
+    await open('/dashboard');
+    await page.reload();
+    const expiry = page.getByRole('region', { name: 'Other items today' })
+      .getByRole('link', { name: 'Passport expires', exact: true });
+    await expiry.locator('..').locator(`time[datetime="${today}"]`).waitFor();
+    assert.equal(await expiry.count(), 1);
+    console.log('Finance progress and linked Immigration expiry updated in their cross-module views after reload.');
   }
 
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);

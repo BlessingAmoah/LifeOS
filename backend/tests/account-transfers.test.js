@@ -163,9 +163,11 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     await pg.query(`INSERT INTO growth_content (user_id, pillar, content)
       VALUES ($1, 'personal_growth', '{"learning_themes":"Existing themes","book_archive":"Existing books"}')`, [user]);
     await migrate('080_track_latest_growth_reflection.sql');
+    await migrate('092_track_growth_reflection_edit_times.sql');
     const path = '/stewardship/growth/personal_growth';
     const existing = (await (await call(path)).json());
     assert.equal(existing.latest_section, null);
+    assert.deepEqual(existing.field_edit_times, {});
     const save = async content => {
       const response = await call(path, 'PUT', { content });
       assert.equal(response.status, 200);
@@ -173,10 +175,23 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     };
     const content = { ...existing.content, character_notes: 'New reflection' };
     assert.equal(await save(content), 'character_notes');
+    const firstEdit = (await (await call(path)).json()).field_edit_times;
+    assert.ok(Date.parse(firstEdit.character_notes));
+    assert.deepEqual(Object.keys(firstEdit), ['character_notes']);
     assert.equal(await save(content), 'character_notes');
+    assert.deepEqual((await (await call(path)).json()).field_edit_times, firstEdit);
     assert.equal((await (await call(path)).json()).latest_section, 'character_notes');
     assert.equal(await save({ learning_themes: content.learning_themes, character_notes: content.character_notes }), 'character_notes');
     assert.equal(await save({ learning_themes: content.learning_themes }), null);
+    assert.deepEqual((await (await call(path)).json()).field_edit_times, {});
+    const reflections = { relational_reflections: 'A reflection', character_notes: 'Another reflection' };
+    await save({ relational_reflections: reflections.relational_reflections });
+    await save(reflections);
+    await save({ ...reflections, learning_themes: 'Learn something new' });
+    const recent = await (await call(path)).json();
+    assert.equal(recent.latest_section, 'learning_themes');
+    assert.ok(recent.field_edit_times.character_notes > recent.field_edit_times.relational_reflections);
+    assert.ok(recent.field_edit_times.learning_themes > recent.field_edit_times.character_notes);
     assert.equal((await (await call(path, 'GET', null, other)).json()).latest_section, null);
   });
   await t.test('Core Identity records preserve period snapshots and stay private to their owner', async () => {

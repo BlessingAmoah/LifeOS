@@ -13,6 +13,7 @@ try {
       const time = new Date(timestamp);
       await page.clock.install({ time });
       await page.addInitScript(() => {
+        if (localStorage.getItem('fixture-manual-sign-in')) return;
         const user = localStorage.getItem('fixture-user') ?? 'first';
         localStorage.setItem('lifeos-auth', JSON.stringify({
           state: { isAuthenticated: true, token: 'fixture', user: { id: user, is_verified: true },
@@ -274,6 +275,12 @@ try {
     await drink.waitFor();
     assert.equal((await completionToday.getByText('All done for today.').count()), 0);
     assert.deepEqual(waterLog, []);
+    await completion.page.reload();
+    await drink.waitFor();
+    await completionToday.getByText('0 of 1 done').waitFor();
+    await completionToday.getByRole('link', { name: 'Open Planner' }).click();
+    await completion.page.getByRole('button', { name: 'Drink water', exact: true }).click();
+    await completion.page.getByText('Current streak: 0', { exact: true }).waitFor();
     await completion.page.close();
 
     const fixtureDay = '2026-12-24';
@@ -564,6 +571,7 @@ try {
     assert.ok(!privacy.calls.some(([path]) => ['/financial-dashboard', '/net-worth/live'].includes(path)));
     const reveal = async () => {
       await privacy.page.getByRole('button', { name: 'Reveal balances temporarily' }).click();
+      await privacy.page.getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
       await privacy.page.getByText(/987,654\.32/).waitFor();
       await privacy.page.getByText(/12\.3%/).waitFor();
     };
@@ -584,6 +592,21 @@ try {
     await assertMasked();
     await privacy.page.reload();
     await assertMasked();
+    await reveal();
+    await privacy.page.evaluate(() => localStorage.setItem('fixture-manual-sign-in', 'true'));
+    await privacy.page.route('**/api/auth/login', route => route.fulfill({
+      json: { token: 'fixture', user: { id: 'first', email: 'fixture@example.test', is_verified: true } },
+    }));
+    await privacy.page.getByRole('button', { name: 'Account options' }).click();
+    await privacy.page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await privacy.page.waitForURL(url => url.pathname === '/login');
+    assert.doesNotMatch(await privacy.page.locator('body').ariaSnapshot(), amounts);
+    await privacy.page.getByLabel('Email', { exact: true }).fill('fixture@example.test');
+    await privacy.page.getByLabel('Password', { exact: true }).fill('fixture-password');
+    await privacy.page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await privacy.page.waitForURL(url => url.pathname === '/dashboard');
+    await assertMasked();
+    await privacy.page.evaluate(() => localStorage.removeItem('fixture-manual-sign-in'));
     await privacy.page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
     await privacy.page.reload();
     await privacy.page.getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();

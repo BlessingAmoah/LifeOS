@@ -269,6 +269,18 @@ test('the navbar profile destination renders the profile without ending the sess
       ));
     } else {
       assert.doesNotMatch(page, /Isaiah 43:19/);
+      client.setQueryData(['growth-content', pillar], {
+        content: { learning_themes: 'Recent lesson', relational_reflections: 'Older note', character_notes: 'Most recent reflection here' },
+        latest_section: 'learning_themes',
+        field_edit_times: {
+          relational_reflections: '2026-01-01T09:00:00Z',
+          character_notes: '2026-01-01T10:00:00Z',
+          learning_themes: '2026-01-01T11:00:00Z',
+        },
+      });
+      const scoped = await renderApp(`${path}?section=reflections`);
+      assert.match(scoped, /Latest saved reflection.*?Most recent reflection here.*?Older note/);
+      assert.doesNotMatch(scoped, /Recent lesson|Featured reflection/);
     }
     assert.equal(useAuthStore.getState().isAuthenticated, true);
   }

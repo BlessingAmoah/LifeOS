@@ -81,6 +81,12 @@ const Login = () => {
       </div>
 
       <VerificationModal isOpen={Boolean(verificationEmail)} email={verificationEmail}
+        onChangeEmail={() => {
+          setVerificationEmail('');
+          setValue('password', '');
+          setError('');
+          requestAnimationFrame(() => setFocus('email'));
+        }}
         onClose={() => setVerificationEmail('')} onSuccess={() => {
           setVerificationEmail('');
           setVerifiedHere(true);

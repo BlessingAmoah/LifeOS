@@ -54,6 +54,29 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
   assert.equal((await request(auth, `/entries/${searchHit.id}/trash`, 'PATCH', { revision: 2, trashed: false })).status, 200);
   const browser = await chromium.launch();
   try {
+    const empty = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await empty.addInitScript(({ user, token }) => localStorage.setItem('lifeos-auth', JSON.stringify({
+      state: { isAuthenticated: true, user, token, lastActivityAt: Date.now() }, version: 0,
+    })), other);
+    const writeFirst = empty.getByRole('button', { name: 'Write your first entry' });
+    await empty.goto(`${frontend}/dashboard/journal`);
+    await writeFirst.waitFor();
+    await empty.getByRole('searchbox', { name: 'Search entries' }).fill('not an entry');
+    await empty.getByRole('button', { name: 'Search', exact: true }).click();
+    await empty.getByText('No matching entries.').waitFor();
+    assert.equal(await writeFirst.count(), 0);
+    const peerFolder = await (await request(other, '/folders', 'POST', { name: 'Peer journal folder' })).json();
+    assert.equal((await request(other, `/entries/${randomUUID()}`, 'PUT', {
+      revision: 0, title: 'Only in a folder', subtitle: '', kind: 'note', folder_id: peerFolder.id,
+      content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    })).status, 201);
+    const all = empty.waitForResponse(response => response.url().endsWith('/journal/entries/search') &&
+      response.request().postDataJSON()?.view === 'all');
+    await empty.reload();
+    assert.equal((await (await all).json()).entries[0].title, 'Only in a folder');
+    assert.equal(await writeFirst.count(), 0);
+    await empty.close();
+
     const page = await browser.newPage({ viewport: { width: 320, height: 844 }, hasTouch: true });
     page.setDefaultTimeout(7500);
     await page.addInitScript(({ user, token }) => localStorage.setItem('lifeos-auth', JSON.stringify({
@@ -103,8 +126,12 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       assert.ok(Math.abs((panel.x - journal.x) - (journal.width - panel.width) / 2) < 1,
         `${width}px: the Journal panel should be centered within the workspace`);
       const workspace = await page.locator('.main-content').boundingBox();
-      assert.ok(Math.abs((panel.y - workspace.y) - (workspace.height - panel.height) / 2) < 1,
-        `${width}px: the Journal panel should sit midway down the workspace when it fits`);
+      if (width === 1280) {
+        assert.ok(Math.abs((panel.y - workspace.y) - (workspace.height - panel.height) / 2) < 1,
+          'The desktop Journal panel should sit midway down the workspace when it fits');
+      } else {
+        assert.ok(panel.y - workspace.y < 50, `${width}px: the Journal panel should start near the top`);
+      }
       assert.ok(menu.x >= panel.x && menu.x + menu.width <= panel.x + panel.width && menu.y + menu.height < a.y,
         'New should sit inside the browsing panel above the folder cards');
       assert.ok(width === 1280 ? menu.y < heading.y + heading.height : menu.y >= heading.y + heading.height,

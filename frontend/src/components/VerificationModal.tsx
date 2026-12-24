@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { User } from '../context/AuthContext';
 import api from '../services/api';
 import { authRequestError } from '../utils/authForm';
@@ -13,16 +13,18 @@ interface VerificationModalProps {
   message?: string;
   onSubmitCode?: (code: string) => Promise<void>;
   onResendCode?: () => Promise<unknown>;
+  onChangeEmail?: () => void;
 }
 
 function VerificationForm({
   onClose, email, onSuccess, title = 'Verify your email',
-  message = 'Enter the six-digit code sent to:', onSubmitCode, onResendCode,
+  message = 'Enter the six-digit code sent to:', onSubmitCode, onResendCode, onChangeEmail,
 }: Omit<VerificationModalProps, 'isOpen'>) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [action, setAction] = useState<'verify' | 'resend' | null>(null);
+  const codeField = useRef<HTMLInputElement>(null);
 
   const verify = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -53,6 +55,7 @@ function VerificationForm({
       else await api.post('/auth/resend-verification', { email });
       setCode('');
       setNotice('A new code was requested. Check your email and use the latest code.');
+      codeField.current?.focus();
     } catch (error) {
       setError(authRequestError(error, 'Could not resend your verification code.'));
     } finally {
@@ -65,17 +68,22 @@ function VerificationForm({
     <form onSubmit={verify}>
       <div className="form-group">
         <label htmlFor="verification-code">Verification code</label>
-        <input id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code"
+        <input ref={codeField} id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code"
           value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-          required pattern="[0-9]{6}" aria-invalid={Boolean(error) && code.length === 6} />
+          required pattern="[0-9]{6}" aria-invalid={Boolean(error) && code.length === 6}
+          aria-describedby={error ? 'verification-error' : undefined} />
       </div>
-      {error && <p className="auth-error" role="alert">{error}</p>}
+      {error && <p id="verification-error" className="auth-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      <div className="auth-options">
+        {(!onSubmitCode || onResendCode) && <button type="button" className="auth-link-button" onClick={resend}
+          disabled={action !== null || !email}>{action === 'resend' ? 'Sending…' : 'Resend code'}</button>}
+        {onChangeEmail && <button type="button" className="auth-link-button" onClick={onChangeEmail}
+          disabled={action !== null}>Change email</button>}
+      </div>
       <button type="submit" className="auth-submit" disabled={action !== null || code.length !== 6}>
         {action === 'verify' ? 'Verifying…' : 'Verify'}
       </button>
-      {(!onSubmitCode || onResendCode) && <button type="button" className="auth-link-button" onClick={resend}
-        disabled={action !== null || !email}>{action === 'resend' ? 'Sending…' : 'Resend code'}</button>}
     </form>
   </AuthDialog>;
 }
