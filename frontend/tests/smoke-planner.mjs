@@ -804,6 +804,22 @@ try {
     await page.getByRole('link', { name: 'Review remaining overlaps' }).click();
     await page.getByText('No overlaps found on this page.').waitFor();
 
+    await page.goto(`${origin}/dashboard/planner?view=conversions`);
+    const conversion = page.getByRole('region', { name: 'Conversion history' });
+    const historyCard = conversion.locator('.planner-conversion-list > li').first();
+    await historyCard.getByRole('heading', { level: 3 }).waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const [section, card, link] = await Promise.all([
+        conversion.boundingBox(), historyCard.boundingBox(),
+        historyCard.getByRole('button', { name: /^Linked record for/ }).first().boundingBox(),
+      ]);
+      assert.ok(card.width >= section.width - 1, `${width}px: conversion card should fill the available width`);
+      assert.ok(link.height >= 44 && link.x + link.width <= card.x + card.width,
+        `${width}px: linked record button should fit and be easy to tap`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);
     await page.getByText('Nothing scheduled.', { exact: true }).waitFor();

@@ -53,13 +53,13 @@ export default function PlannerConversions() {
     {history.isPending && <p role="status">Loading conversions…</p>}
     {history.isError && <ErrorMessage message="Could not load conversion history." onRetry={() => void history.refetch()} />}
     {history.isSuccess && (!history.data.rows.length ? <p>{source ? 'This conversion is not available.' : 'No conversions on this page.'}</p> :
-      <ul className="planner-rows planner-conversion-history" role="list">
+      <ul className="planner-conversion-list" role="list">
         {history.data.rows.map(entry => <li key={`${entry.kind}:${entry.id}`}>
-          <strong>{entry.title}</strong>
-          <small>{entry.kind === 'habit' ? 'Habit' : entry.kind === 'series' ? 'Recurring task' : 'Task'}
+          <h3>{entry.title}</h3>
+          <p>{entry.kind === 'habit' ? 'Habit' : entry.kind === 'series' ? 'Recurring task' : 'Task'}
             {' → '}{entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Habit' : 'Task'}
             {' · '}Converted on <time dateTime={entry.converted_at}>
-            {new Date(entry.converted_at).toLocaleDateString()}</time></small>
+            {new Date(entry.converted_at).toLocaleDateString()}</time></p>
           {entry.day && <p>Original date: <time dateTime={entry.day}>{entry.day}</time></p>}
           {entry.frequency && <p>Original repeat: {entry.frequency}</p>}
           {entry.completed_at && <p>Task completed on <time dateTime={entry.completed_at}>
@@ -67,9 +67,9 @@ export default function PlannerConversions() {
           {entry.notes && <p>{entry.notes}</p>}
           {entry.category && <p>Category: {entry.category}</p>}
           {entry.identity_link && <p>{entry.identity_link}</p>}
-          {entry.kind === 'habit' && (entry.logs.length ? <ul aria-label="Original check-ins">
-            {entry.logs.map(log => <li key={log.day}><time dateTime={log.day}>{log.day}</time> · {conversionLogStatus[log.status]}
-              {' '}<DetailPanel title={`${entry.title} · ${log.day}`} trigger="Linked record"
+          {entry.kind === 'habit' && (entry.logs.length ? <ul className="planner-conversion-logs" aria-label="Original check-ins" role="list">
+            {entry.logs.map(log => <li key={log.day}><span><time dateTime={log.day}>{log.day}</time> · {conversionLogStatus[log.status]}</span>
+              <DetailPanel title={`${entry.title} · ${log.day}`} trigger="Linked record"
                 triggerLabel={`Linked record for ${entry.title} on ${log.day}`} centered>
                 {() => <PlannerCheckInLink habitId={entry.id} day={log.day} readOnly />}
               </DetailPanel>
