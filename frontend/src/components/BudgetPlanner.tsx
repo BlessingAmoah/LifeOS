@@ -9,7 +9,7 @@ import BudgetBalances from './BudgetBalances';
 import DetailPanel from './DetailPanel';
 import ConfirmButton from './ConfirmButton';
 import BudgetBulkTools from './BudgetBulkTools';
-import MonthlyBudgetSheet from './MonthlyBudgetSheet';
+import MonthlyBudgetSheet, { type ComparisonMonth } from './MonthlyBudgetSheet';
 import { budgetAmountPattern as amountPattern } from '../utils/budgetPlan';
 import { budgetCategories as categories } from '../data/budgetCategories';
 import { expenseGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
@@ -265,21 +265,30 @@ function BudgetSpendingDetails({ data, selection }: { data: BudgetLine[]; select
 
 const budgetDiscardMessage = 'Discard unsaved budget amounts?';
 const planLineKey = (line: BudgetLine) => `${line.entry_type}:${line.category_key}`;
+type ComparisonEdit = { month: ComparisonMonth; finish: (notice?: string) => void };
 
-function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
+function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, comparisonEdit }: {
   selection: BudgetSelection; data: BudgetLine[]; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
   displayOptions: ReactNode;
+  comparisonEdit?: ComparisonEdit;
 }) {
   const { currency, date, period } = selection;
   const client = useQueryClient();
   const [category, setCategory] = useState('');
   const [entryType, setEntryType] = useState<EntryType>('expense');
-  const [newAmount, setNewAmount] = useState('');
-  const [editor, setEditor] = useState<BudgetLine | 'new' | null>(null);
+  const [editor, setEditor] = useState<BudgetLine | 'new' | null>(() => {
+    if (!comparisonEdit) return null;
+    const { type, category, rowKey } = comparisonEdit.month;
+    return data.find(line => planLineKey(line) === rowKey) ?? {
+      period_start: date, entry_type: type, category, category_key: rowKey.slice(type.length + 1), planned: null, actual: null,
+    };
+  });
+  const [newAmount, setNewAmount] = useState(() => editor && editor !== 'new' ? editor.planned ?? '' : '');
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
   const [cards, setCards] = useState(false);
-  const [editingLayout, setEditingLayout] = useState<PlanLayout>('wide');
+  const [editingLayout, setEditingLayout] = useState<PlanLayout>(() =>
+    comparisonEdit && window.matchMedia('(max-width: 768px)').matches ? 'compact' : 'wide');
   const [inputError, setInputError] = useState('');
   const [bulkDirty, setBulkDirty] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -312,6 +321,10 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
     },
     onSuccess: async (_, change) => {
       await client.invalidateQueries({ queryKey: ['budget-planner'] });
+      if (comparisonEdit) {
+        comparisonEdit.finish(`${change.category}: plan saved.`);
+        return;
+      }
       close();
       setSaved(`${change.category}: ${change.planned === null ? 'plan cleared' : 'plan saved'}.`);
       requestAnimationFrame(() => {
@@ -324,6 +337,10 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
     },
   });
   const rows = (type: EntryType) => {
+    if (comparisonEdit) {
+      if (!editor || editor === 'new' || editor.entry_type !== type) return [];
+      return [data.find(line => planLineKey(line) === planLineKey(editor)) ?? editor];
+    }
     const matching = new Map(data.filter(line => line.entry_type === type).map(line => [line.category_key, line]));
     if (showAll) for (const name of categories[type]) {
       const key = name.toLowerCase();
@@ -336,7 +353,9 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
   const expenses = rows('expense');
   const dirty = editor === 'new' ? Boolean(category.trim() || newAmount) : !!editor && newAmount !== (editor.planned ?? '');
   const discard = () => { focusAfterSave.current = null; close(); save.reset(); };
-  useDraftNavigationWarning(dirty ? budgetDiscardMessage : null, discard);
+  useDraftNavigationWarning(comparisonEdit && save.isPending
+    ? 'A budget save is still in progress. Leave anyway?' : dirty ? budgetDiscardMessage : null,
+  comparisonEdit ? () => comparisonEdit.finish() : discard);
   const hasDraft = dirty || bulkDirty;
   const busy = save.isPending || bulkBusy;
   useLayoutEffect(() => { onDirty(hasDraft); return () => onDirty(false); }, [hasDraft, onDirty]);
@@ -386,6 +405,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
     else { button.focus(); if (edit) button.click(); }
   };
   const leaveCell = (key: string) => {
+    if (comparisonEdit) { comparisonEdit.finish(); return; }
     discard();
     requestAnimationFrame(() => focusCell(editingLayout, key));
   };
@@ -401,9 +421,14 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
       const cells = amountCells(layout);
       const next = step ? cells[cells.findIndex(cell => cell.dataset.planCell === key) + step]?.dataset.planCell : undefined;
       const focus = () => focusCell(layout, next ?? key, !!next);
-      if (!dirty) { discard(); requestAnimationFrame(focus); return; }
+      if (!dirty) {
+        if (comparisonEdit) comparisonEdit.finish();
+        else { discard(); requestAnimationFrame(focus); }
+        return;
+      }
       if (!amountPattern.test(newAmount)) {
-        setInputError('Enter an amount with up to two decimal places. Use Remove plan to clear it.');
+        setInputError(comparisonEdit ? 'Enter an amount with up to two decimal places.'
+          : 'Enter an amount with up to two decimal places. Use Remove plan to clear it.');
         return;
       }
       focusAfterSave.current = focus;
@@ -418,7 +443,8 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
           onChange={event => { setInputError(''); if (save.isError) save.reset(); setNewAmount(event.target.value); }}
           onKeyDown={event => {
             if (event.key === 'Escape' && !save.isPending) { event.stopPropagation(); leaveCell(key); }
-            if ((event.key === 'Enter' && !event.nativeEvent.isComposing) || (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey)) {
+            if ((event.key === 'Enter' && !event.nativeEvent.isComposing)
+              || (!comparisonEdit && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey)) {
               event.preventDefault();
               commit(event.key === 'Tab' && event.shiftKey ? -1 : 1);
             }
@@ -432,13 +458,13 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
     </div>;
   };
   const visible = (lines: BudgetLine[]) => lines.filter(line => line.category.toLowerCase().includes(search.trim().toLowerCase()));
-  const rowActions = (line: BudgetLine) => line.planned !== null && <PlanRowActions line={line} disabled={!!editor || busy}
+  const rowActions = (line: BudgetLine) => !comparisonEdit && line.planned !== null && <PlanRowActions line={line} disabled={!!editor || busy}
     unit={{ weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' }[period]}
     onRemove={(button, close) => removePlan(line, button, close)} />;
 
   return <>
     <BudgetSummary data={data} selection={selection} />
-    <div className="budget-plan-toolbar">
+    {!comparisonEdit && <div className="budget-plan-toolbar">
     <div className="plan-actions" hidden={!!editor}>
       {(['income', 'expense'] as const).map(type => <button key={type} type="button" className="btn-primary" disabled={busy}
         onClick={event => open(type, 'new', event.currentTarget)}>+ Plan {type}</button>)}
@@ -455,7 +481,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
           {displayOptions}
         </>} />
     </div>
-    </div>
+    </div>}
     {editor === 'new' && <form className="plan-card" onSubmit={submit}>
       <strong>Plan {entryType} · {periods[period]} · {date} · {currency}</strong>
       <label>Category
@@ -487,7 +513,9 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
     </form>}
     <p className="budget-plan-notice" role="status" tabIndex={-1} ref={notice}>{saved}</p>
     {!editor && save.error && <p role="alert">{financeErrorMessage(save.error)}</p>}
-    <span id="budget-edit-keys" className="budget-actual-context">Enter or Tab saves and moves to the next amount. Escape cancels.</span>
+    <span id="budget-edit-keys" className="budget-actual-context">{comparisonEdit
+      ? 'Enter saves and returns to the comparison. Escape cancels.'
+      : 'Enter or Tab saves and moves to the next amount. Escape cancels.'}</span>
     {search.trim() && !visible(income).length && !visible(expenses).length && <p role="status">No matching categories.</p>}
     <div className={`budget-plan-compact${cards ? ' budget-plan-cards' : ''}`} ref={node => { layouts.current.compact = node; }}>
       {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => <section key={label} aria-label={`${label} plan`}>
@@ -518,11 +546,11 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
           </li>;
         })}</ul>}
       </section>)}
-      <footer className="budget-plan-totals">
+      {!comparisonEdit && <footer className="budget-plan-totals">
         <h4>Net cash flow</h4>
         <span>{comparison(data, actualNet, plannedNet)}</span>
         {hasActivity(data) && hasPlan(data) && <small>{difference(data, actualNet - plannedNet)}</small>}
-      </footer>
+      </footer>}
     </div>
     <div className="budget-planner-scroll budget-plan-wide" tabIndex={0} role="region" aria-label={`${periods[period]} budget table`}
       ref={node => { layouts.current.wide = node; }}>
@@ -544,14 +572,16 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
               <td role="cell">{difference(lines, (actual - planned) * direction, direction < 0n)}</td></tr>
           </tbody>;
         })}
-        <tfoot role="rowgroup"><tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Net cash flow</th>
+        {!comparisonEdit && <tfoot role="rowgroup"><tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Net cash flow</th>
           <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td>
           <td role="cell">{hasActivity(data) ? format(actualNet) : 'No activity'}</td>
-          <td role="cell">{difference(data, actualNet - plannedNet)}</td></tr></tfoot>
+          <td role="cell">{difference(data, actualNet - plannedNet)}</td></tr></tfoot>}
       </table>
     </div>
-    <ExpenseGroupSummary data={data} currency={currency} />
-    <BudgetSpendingDetails data={data} selection={selection} />
+    {!comparisonEdit && <>
+      <ExpenseGroupSummary data={data} currency={currency} />
+      <BudgetSpendingDetails data={data} selection={selection} />
+    </>}
   </>;
 }
 
@@ -641,9 +671,10 @@ export function RollupPlan({ selection, data }: { selection: BudgetSelection; da
   </>;
 }
 
-function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions }: {
+function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, comparisonEdit }: {
   selection: BudgetSelection; today: string; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
   displayOptions: ReactNode;
+  comparisonEdit?: ComparisonEdit;
 }) {
   const { data, isLoading, error, refetch } = useBudgetPlan(selection);
   const { period, date, currency } = selection;
@@ -663,15 +694,15 @@ function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions }: {
     {isLoading || (longPeriod && targets.isLoading) ? <LoadingSpinner message="Loading budget plan..." />
       : error && !data ? <ErrorMessage message={financeErrorMessage(error)} onRetry={() => void refetch()} />
       : plan && <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} data={plan}
-        onDirty={onDirty} onBusy={onBusy} displayOptions={displayOptions} />}
+        onDirty={onDirty} onBusy={onBusy} displayOptions={displayOptions} comparisonEdit={comparisonEdit} />}
     {longPeriod && data && <details className="budget-planner-reconcile">
       <summary>Monthly breakdown</summary>
       <RollupPlan selection={selection} data={data} />
     </details>}
-    <details className="budget-planner-reconcile">
+    {!comparisonEdit && <details className="budget-planner-reconcile">
       <summary>Reconcile statement balances</summary>
       <BudgetBalances key={currency} selection={selection} today={today} />
-    </details>
+    </details>}
   </>;
 }
 
@@ -684,6 +715,10 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
   const [currency, setCurrency] = useState<string>('USD');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetYear, setSheetYear] = useState<string>();
+  const [comparisonMonth, setComparisonMonth] = useState<ComparisonMonth | null>(null);
+  const [comparisonNotice, setComparisonNotice] = useState('');
+  const comparisonReturn = useRef<{ trigger: HTMLButtonElement; scrollTop: number } | null>(null);
+  const sheetToggle = useRef<HTMLButtonElement>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const latestYear = Number(initialDate.slice(0, 4)) + 5;
@@ -697,13 +732,30 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
   const changePlan = <T,>(current: T, next: T, apply: (value: T) => void) => {
     if (!busy && current !== next) confirmDraftDiscard(dirty ? budgetDiscardMessage : null, () => apply(next));
   };
+  const finishComparisonEdit = (notice = '') => {
+    setComparisonNotice(notice);
+    setComparisonMonth(null);
+  };
+  useLayoutEffect(() => {
+    if (comparisonMonth || !comparisonReturn.current) return;
+    const { trigger, scrollTop } = comparisonReturn.current;
+    comparisonReturn.current = null;
+    if (trigger.getClientRects().length) {
+      trigger.focus({ preventScroll: true });
+      window.scrollTo({ top: scrollTop, behavior: 'instant' });
+    } else sheetToggle.current?.focus();
+  }, [comparisonMonth]);
   return <section className="budget-planner" aria-labelledby="budget-planner-title">
+    <p className="budget-actual-context" role="status">{comparisonNotice}</p>
     <header className="budget-planner-heading">
       <h3 id="budget-planner-title">Budget planner</h3>
-      <div className="budget-planner-controls budget-view-controls" role="group" aria-label="Budget editor view">
+      {comparisonMonth ? <button type="button" className="btn-secondary" disabled={busy}
+        onClick={() => changePlan(comparisonMonth, null, () => finishComparisonEdit())}>
+        Back to comparison
+      </button> : <div className="budget-planner-controls budget-view-controls" role="group" aria-label="Budget editor view">
         <button type="button" className="btn-secondary budget-view-planner" aria-pressed={!sheetOpen} disabled={busy}
           onClick={() => changePlan(sheetOpen, false, setSheetOpen)}>Planner</button>
-        <button type="button" className="btn-secondary" aria-pressed={sheetOpen} disabled={busy}
+        <button ref={sheetToggle} type="button" className="btn-secondary" aria-pressed={sheetOpen} disabled={busy}
           onClick={() => changePlan(sheetOpen, true, next => {
             if (sheetYear === undefined) setSheetYear(/^[1-9]\d{3}-/.test(date) ? date.slice(0, 4) : initialDate.slice(0, 4));
             setSheetOpen(next);
@@ -711,13 +763,13 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
           <span className="budget-sheet-desktop-label">12-month sheet</span>
           <span className="budget-sheet-phone-label">Compare year</span>
         </button>
-      </div>
-      {sheetOpen && displayOptions && <details className="budget-bulk-tools">
+      </div>}
+      {sheetOpen && !comparisonMonth && displayOptions && <details className="budget-bulk-tools">
         <summary className="btn-secondary">Tools</summary>
         <div className="budget-tool-options">{displayOptions}</div>
       </details>}
     </header>
-    <div className="budget-scope-toolbar">
+    {!comparisonMonth && <div className="budget-scope-toolbar">
     <div className="budget-planner-controls budget-period-controls" data-monthly={!sheetOpen && period === 'monthly' || undefined}>
       {!sheetOpen && <label>Period <select value={period} disabled={busy} onChange={event => {
         const next = (Object.keys(periods) as BudgetPeriod[]).find(option => option === event.target.value);
@@ -750,9 +802,16 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
         {financialCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
       </select></label>
     </div>
-    </div>
+    </div>}
     {sheetOpen && sheetYear !== undefined
-      ? <MonthlyBudgetSheet key={`${sheetYear}:${currency}`} year={sheetYear} currency={currency} onDirty={setDirty} onBusy={setBusy} />
+      ? <div hidden={!!comparisonMonth}>
+        <MonthlyBudgetSheet key={`${sheetYear}:${currency}`} year={sheetYear} currency={currency} onDirty={setDirty} onBusy={setBusy}
+          onOpenMonth={(month, trigger) => {
+            comparisonReturn.current = { trigger, scrollTop: window.scrollY };
+            setComparisonNotice('');
+            setComparisonMonth(month);
+          }} />
+      </div>
       : <>
     {period === 'weekly' && date && <p>Week of {date} · Separate from monthly plans</p>}
     {isLongPeriod(period) && <>
@@ -770,6 +829,12 @@ export default function BudgetPlanner({ initialDate, displayOptions }: { initial
     {/^(?!0000)\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)
       ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions} />
       : <p role="status">Choose a valid budget date to view your plan.</p>}
+    </>}
+    {comparisonMonth && <>
+      <p>Monthly plan · {comparisonMonth.date.slice(0, 7)} · {currency}</p>
+      <BudgetPlan selection={{ period: 'monthly', date: comparisonMonth.date, currency }} today={initialDate}
+        onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions}
+        comparisonEdit={{ month: comparisonMonth, finish: finishComparisonEdit }} />
     </>}
   </section>;
 }

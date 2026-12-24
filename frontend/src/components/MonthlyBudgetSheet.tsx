@@ -15,6 +15,7 @@ type SheetLine = SheetAmount & { period_start: string; entry_type: EntryType; ca
 type SheetRow = { type: EntryType; category: string; key: string; months: Map<string, SheetAmount> };
 type SheetPosition = { rowKey: string; date: string };
 type Cell = SheetPosition & { type: EntryType; category: string; key: string; context: string; previous: string | null };
+export type ComparisonMonth = { date: string; type: EntryType; category: string; rowKey: string };
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' });
 
 function focusSheetControl(control: HTMLElement) {
@@ -22,8 +23,9 @@ function focusSheetControl(control: HTMLElement) {
   control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy }: {
+export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, onOpenMonth }: {
   year: string; currency: string; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
+  onOpenMonth: (month: ComparisonMonth, trigger: HTMLButtonElement) => void;
 }) {
   const client = useQueryClient();
   const [search, setSearch] = useState('');
@@ -177,7 +179,11 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy }: 
         <table aria-label={`${comparison.category} (${comparison.type}) monthly comparison for ${year} in ${currency}`}>
           <thead><tr><th scope="col">Month</th><th scope="col">Planned</th><th scope="col">Actual</th></tr></thead>
           <tbody>{months.map(({ date, label }) => <tr key={date}>
-            <th scope="row">{label}</th>
+            <th scope="row"><button type="button" className="btn-secondary budget-comparison-month"
+              disabled={sheet.isError} aria-label={`Open ${label} ${year} for ${comparison.category} (${comparison.type}) in Planner`}
+              onClick={event => onOpenMonth({
+                date, type: comparison.type, category: comparison.category, rowKey: comparison.key,
+              }, event.currentTarget)}>{label}</button></th>
             <td>{comparisonAmount(comparison.months.get(date)?.planned, 'planned')}</td>
             <td>{comparisonAmount(comparison.months.get(date)?.actual, 'actual')}</td>
           </tr>)}</tbody>

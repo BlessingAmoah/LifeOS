@@ -45,6 +45,13 @@ try {
     const bulkWrites = [];
     const sheetWrites = [];
     const sheetReads = [];
+    const comparisonWrites = [];
+    let comparisonSaveGate;
+    const comparisonRows = [
+      { period_start: '2025-01-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '12.00', actual: null },
+      { period_start: '2025-12-01', entry_type: 'expense', category: 'Winter supplies', category_key: 'winter supplies',
+        planned: null, actual: '75.00' },
+    ];
     let monthlySheetActive = false;
     const sheetRows = [
       { period_start: '2026-01-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '0.00', actual: '0.00' },
@@ -116,7 +123,20 @@ try {
       if (path === '/budgets/planner' || path === '/budgets/planner/targets') {
         if (path === '/budgets/planner' && options.view === 'sheet') {
           sheetReads.push(options);
-          return route.fulfill({ json: options.date === '2026-01-01' && options.currency === 'USD' ? sheetRows : [] });
+          return route.fulfill({ json: options.date === '2025-01-01' && options.currency === 'CAD' ? comparisonRows
+            : options.date === '2026-01-01' && options.currency === 'USD' ? sheetRows : [] });
+        }
+        if (path === '/budgets/planner' && options.period === 'monthly' && options.currency === 'CAD' && options.date.startsWith('2025-')) {
+          if (request.method() === 'PUT') {
+            const change = request.postDataJSON();
+            comparisonWrites.push({ ...options, ...change });
+            await comparisonSaveGate;
+            const row = comparisonRows.find(line => line.period_start === options.date && line.category === change.category);
+            assert.ok(row);
+            row.planned = change.planned;
+            return route.fulfill({ status: 204 });
+          }
+          return route.fulfill({ json: comparisonRows.filter(line => line.period_start === options.date) });
         }
         if (monthlySheetActive && path === '/budgets/planner' && request.method() === 'PUT') {
           const change = request.postDataJSON();
@@ -786,12 +806,71 @@ try {
       await page.getByLabel('Category to compare').selectOption('expense:rent');
       const rent = page.getByRole('table', { name: 'Rent (expense) monthly comparison for 2026 in USD' });
       assert.deepEqual(await rent.getByRole('row').filter({ hasText: 'Dec' }).getByRole('cell').allTextContents(), ['$650.00', '$600.00']);
+      const monthTarget = await rent.getByRole('button', { name: 'Open Dec 2026 for Rent (expense) in Planner' }).boundingBox();
+      assert.ok(monthTarget.width >= 44 && monthTarget.height >= 44);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.getByLabel('Sheet year').selectOption('2025');
       await page.getByText('No monthly targets or activity to compare for 2025 in USD.').waitFor();
       await page.getByLabel('Sheet year').selectOption('2026');
       await openPlanner.click();
     }
+    await editorViews.getByRole('button', { name: 'Compare year', exact: true }).click();
+    await page.getByLabel('Sheet year').selectOption('2025');
+    await page.getByLabel('Budget currency').selectOption('CAD');
+    const comparisonCategory = page.getByLabel('Category to compare');
+    await comparisonCategory.selectOption('expense:winter supplies');
+    const winter = page.getByRole('table', { name: 'Winter supplies (expense) monthly comparison for 2025 in CAD' });
+    const decemberAction = { name: 'Open Dec 2025 for Winter supplies (expense) in Planner' };
+    const decemberLink = winter.getByRole('button', decemberAction);
+    const decemberValues = winter.getByRole('row').filter({ has: page.getByRole('button', decemberAction) }).getByRole('cell');
+    assert.deepEqual(await decemberValues.allTextContents(), ['Not planned', 'CAD 75.00']);
+    await decemberLink.scrollIntoViewIfNeeded();
+    const comparisonScroll = await page.evaluate(() => window.scrollY);
+    assert.ok(comparisonScroll > 0, 'December is below the initial viewport');
+    await decemberLink.press('Enter');
+    await page.getByText('Monthly plan · 2025-12 · CAD', { exact: true }).waitFor();
+    const winterAmount = page.getByRole('textbox', { name: 'Winter supplies planned expense', exact: true });
+    await winterAmount.and(page.locator(':focus')).waitFor();
+    assert.equal(await winterAmount.inputValue(), '');
+    await winterAmount.fill('25');
+    const backToComparison = page.getByRole('button', { name: 'Back to comparison', exact: true });
+    await backToComparison.click();
+    await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await winterAmount.inputValue(), '25');
+    await winterAmount.press('Escape');
+    await decemberLink.and(page.locator(':focus')).waitFor();
+    assert.equal(await page.evaluate(() => window.scrollY), comparisonScroll);
+    assert.deepEqual(await decemberValues.allTextContents(), ['Not planned', 'CAD 75.00']);
+    assert.deepEqual(comparisonWrites, []);
+
+    await decemberLink.press('Enter');
+    await winterAmount.fill('0');
+    let finishComparisonSave;
+    comparisonSaveGate = new Promise(resolve => { finishComparisonSave = resolve; });
+    try {
+      await winterAmount.press('Enter');
+      await page.getByRole('button', { name: 'Saving…', exact: true }).waitFor();
+      assert.equal(await backToComparison.isDisabled(), true);
+      assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).isDisabled(), true);
+      await winterAmount.press('Escape');
+      assert.equal(await winterAmount.inputValue(), '0');
+    } finally { finishComparisonSave(); }
+    await decemberLink.and(page.locator(':focus')).waitFor();
+    assert.equal(await page.evaluate(() => window.scrollY), comparisonScroll);
+    assert.equal(await page.getByLabel('Sheet year').inputValue(), '2025');
+    assert.equal(await page.getByLabel('Budget currency').inputValue(), 'CAD');
+    assert.equal(await comparisonCategory.inputValue(), 'expense:winter supplies');
+    assert.deepEqual(await decemberValues.allTextContents(), ['CAD 0.00', 'CAD 75.00']);
+    assert.deepEqual(comparisonWrites, [
+      { date: '2025-12-01', currency: 'CAD', period: 'monthly', entry_type: 'expense', category: 'Winter supplies', planned: '0' },
+    ]);
+    const emptyMonth = winter.getByRole('button', { name: 'Open Feb 2025 for Winter supplies (expense) in Planner' });
+    await emptyMonth.click();
+    await winterAmount.and(page.locator(':focus')).waitFor();
+    assert.equal(await winterAmount.inputValue(), '', 'A custom category can open even without any activity or target that month');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await emptyMonth.and(page.locator(':focus')).waitFor();
+    await openPlanner.click();
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'The planner should not load unrelated reports or recurring limits');
     await open('finance?view=budgets&budget=limits');
     const emptyLimits = page.getByRole('heading', { name: 'No recurring limits', exact: true });

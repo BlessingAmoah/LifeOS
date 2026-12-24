@@ -96,7 +96,13 @@ try {
       };
 
       await open('finance?view=budgets');
-      await page.getByText('Spending breakdown and calculations', { exact: true }).click();
+      const breakdown = page.getByText('Spending breakdown and calculations', { exact: true });
+      await page.getByRole('button', { name: 'About spending remaining' }).focus();
+      const remainingHelp = page.getByRole('tooltip').filter({ hasText: 'Remaining is the group' });
+      await remainingHelp.waitFor();
+      const [helpBox, breakdownBox] = await Promise.all([remainingHelp.boundingBox(), breakdown.boundingBox()]);
+      assert.ok(helpBox.y + helpBox.height <= breakdownBox.y, `Spending help should not cover the breakdown at ${width}px`);
+      await breakdown.click();
       const spending = page.getByRole('region', { name: 'Spent versus planned' });
       await spending.getByText('over budget', { exact: false }).waitFor();
       assert.match(await spending.innerText(), /Spent \$12\.25.*Planned \$10\.00.*\$2\.25 over budget/s);
