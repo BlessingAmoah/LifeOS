@@ -38,6 +38,7 @@ type DocumentHit = Pick<Document, 'id' | 'document_type' | 'folder_id'> & {
   name: string;
   folder_name: string | null;
 };
+type DocumentPage = { rows: Document[]; next_cursor: string | null };
 
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
 
@@ -101,22 +102,25 @@ const Documents = () => {
     },
   });
 
-  const { data: documents, isLoading: documentsLoading, error: documentsError } = useQuery<Document[]>({
-    queryKey: ['documents', selectedFolder],
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (selectedFolder) {
-        params.append('folder_id', selectedFolder);
-      } else {
-        params.append('folder_id', 'null');
-      }
-      return api.get(`/documents?${params.toString()}`).then(res => res.data);
+  const keyword = search.trim().toLowerCase().slice(0, 250);
+  const folderDocuments = useInfiniteQuery({
+    queryKey: ['documents', 'folder', userId, selectedFolder, keyword, documentType, year],
+    enabled: !searchAll,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) => {
+      const { data } = await api.get<DocumentPage | Document[]>('/documents', {
+        params: { folder_id: selectedFolder ?? 'null', q: keyword || undefined, year,
+          document_type: documentType === 'all' ? undefined : documentType, page: 'true', cursor: pageParam }, signal,
+      });
+      return Array.isArray(data) ? { rows: data, next_cursor: null } : data;
     },
+    getNextPageParam: page => page.next_cursor ?? undefined,
   });
+  const documents = folderDocuments.data?.pages.flatMap(page => page.rows);
 
-  const localDocument = documents?.find(doc => doc.id === documentId);
+  const localDocument = documents?.find(doc => doc.id === documentId && (doc.document_type === 'file' || doc.content !== undefined));
   const linkedDocument = useQuery({
-    queryKey: ['linked-document', documentId],
+    queryKey: ['documents', 'detail', userId, documentId],
     queryFn: documentId && !localDocument ? ({ signal }) => api.get<Document>(`/documents/${encodeURIComponent(documentId)}`, { signal })
       .then(response => response.data) : skipToken,
   });
@@ -263,7 +267,6 @@ const Documents = () => {
     setLastSelected('');
   };
 
-  const keyword = search.trim().toLowerCase();
   const needsQuery = searchAll && keyword.length < 2;
   const acrossFolders = useInfiniteQuery({
     queryKey: ['documents', 'search', keyword, documentType, year],
@@ -286,8 +289,9 @@ const Documents = () => {
     isInHistoryYear(year, doc.created_at)
     && (documentType === 'all' || doc.document_type === documentType) && doc.file_name.toLowerCase().includes(keyword));
   const resultCount = visibleFolders.length + visibleDocuments.length;
-  const loading = searchAll ? acrossFolders.isLoading : foldersLoading || documentsLoading;
-  const failed = searchAll ? acrossFolders.isError && !acrossFolders.data : foldersError || documentsError;
+  const activeDocumentList = searchAll ? acrossFolders : folderDocuments;
+  const loading = activeDocumentList.isLoading || (!searchAll && foldersLoading);
+  const failed = activeDocumentList.isError && !activeDocumentList.isFetchNextPageError || (!searchAll && foldersError);
   const noMatches = (year !== null || keyword || documentType !== 'all') && visibleDocuments.length === 0;
   const saveText = editingDocument ? updateTextDocMutation : createTextDocMutation;
   const deleteDocumentError = deleteMutation.isError && deleteMutation.variables === selectedDocument?.id
@@ -360,7 +364,7 @@ const Documents = () => {
           searchInput.current?.focus();
         }}>Clear search</button>}
         <p role="status">{needsQuery ? 'Enter at least two characters.' : (keyword || documentType !== 'all') && !loading && !failed
-          ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}${searchAll && acrossFolders.hasNextPage ? ' shown' : ''}` : ''}</p>
+          ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}${activeDocumentList.hasNextPage || failed ? ' shown' : ''}` : ''}</p>
       </div>
 
       {/* Folder Form */}
@@ -550,11 +554,11 @@ const Documents = () => {
           />
         )}
       </div>
-      {searchAll && !needsQuery && acrossFolders.hasNextPage && <div className="documents-more">
-        {acrossFolders.isFetchNextPageError && <ErrorMessage message="Could not load more documents." />}
-        <button type="button" className="btn-secondary" aria-disabled={acrossFolders.isFetching}
-          onClick={() => { if (!acrossFolders.isFetching) void acrossFolders.fetchNextPage(); }}>
-          {acrossFolders.isFetchingNextPage ? 'Loading more...' : 'Load more documents'}
+      {!needsQuery && activeDocumentList.hasNextPage && <div className="documents-more">
+        {activeDocumentList.isFetchNextPageError && <ErrorMessage message="Could not load more documents." />}
+        <button type="button" className="btn-secondary" aria-disabled={activeDocumentList.isFetching}
+          onClick={() => { if (!activeDocumentList.isFetching) void activeDocumentList.fetchNextPage(); }}>
+          {activeDocumentList.isFetchingNextPage ? 'Loading more...' : 'Load more documents'}
         </button>
       </div>}
     </div>

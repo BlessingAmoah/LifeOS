@@ -33,6 +33,13 @@ try {
       await page.getByRole('status').getByText(/No answers found/).waitFor();
       await search.clear();
       await page.getByText('How do I create an account?', { exact: true }).waitFor();
+      const backup = page.locator('summary').filter({ hasText: 'How often is data backed up?' });
+      await backup.press('Enter');
+      await page.getByRole('link', { name: 'Read the data retention policy' }).click();
+      await page.getByRole('heading', { name: '7. Data Retention' }).and(page.locator(':focus')).waitFor();
+      await page.getByRole('link', { name: 'Back to the FAQ question' }).click();
+      await backup.and(page.locator(':focus')).waitFor();
+      assert.ok(await backup.evaluate(node => node.parentElement.open && node.getBoundingClientRect().top >= 0));
       await page.getByRole('link', { name: 'Contact us', exact: true }).first().click();
 
       const contact = page.getByRole('navigation', { name: 'Contact options' });
@@ -78,6 +85,8 @@ try {
         const box = await heading.boundingBox();
         assert.ok(box && box.y >= 0 && box.y + box.height <= 844,
           `${path} at ${width}px: the jumped-to heading must be in view; got ${JSON.stringify(box)}`);
+        await page.getByRole('link', { name: `Back to contents from ${sectionLink}`, exact: true }).press('Enter');
+        await jump.and(page.locator(':focus')).waitFor();
         await noOverflow();
       }
 

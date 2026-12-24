@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StaticRouter } from 'react-router-dom/server.js';
+import { StaticRouter } from 'react-router-dom';
 
 test('Transaction cards group exact amounts and preserve currency and transaction direction', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
@@ -270,7 +270,7 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
   t.after(() => client.clear());
   client.setQueryData(['profile'], {});
   client.setQueryData(['current-quarter'], { quarter: 'Q4', year: 2026 });
-  client.setQueryData(['latest-net-worth'], { net_worth: '723.00' });
+  client.setQueryData(['latest-net-worth', undefined], { net_worth: '723.00' });
   const key = ['live-net-worth', getReportingDate()];
   const render = () => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard))
@@ -284,7 +284,7 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
   assert.doesNotMatch(render(), /\$723\.00|\$0\.00/);
   client.setQueryData(key, { currencies: [] });
   assert.match(render(), /Manual net worth: \$723\.00/);
-  const financialKey = ['financial-dashboard', 'dashboard', new Date().toISOString().slice(0, 7)];
+  const financialKey = ['financial-dashboard', 'dashboard', getReportingDate().slice(0, 7), undefined];
   for (const [income, net, rate, expected] of [
     [0, 0, 0, /No USD income recorded this month/],
     [100, 0, 0, /USD income and spending broke even/],
@@ -335,9 +335,9 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   assert.ok(todayCard.includes(`<time dateTime="${today}">`));
   assert.doesNotMatch(todayCard, /<ul|Second task|Finished task/);
   assert.match(todayCard, /href="\/dashboard\/planner\?task=0"[\s\S]*First task/);
-  assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts">Review receipts<\/a>/);
-  assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import">Import statement<\/a>/);
-  assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload">Upload paystub<\/a>/);
+  assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts"[^>]*>Review receipts<\/a>/);
+  assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import"[^>]*>Import statement<\/a>/);
+  assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload"[^>]*>Upload paystub<\/a>/);
   const attention = dashboard.match(/<section[^>]*aria-labelledby="dashboard-overdue-title"[^>]*>.*?<\/section>/)?.[0] ?? '';
   assert.match(attention, /Earlier deadline.*5 days overdue.*Past card.*1 day overdue/);
   assert.doesNotMatch(attention, /Test card|Completed deadline|Private case notes/);
@@ -345,8 +345,8 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   const combined = renderReminders();
   assert.match(combined, /<h2 id="dashboard-reminders-title">Upcoming \(3\)<\/h2>/);
   assert.match(combined, /Test card[\s\S]*Car loan[\s\S]*Later deadline/);
-  assert.match(combined, /href="\/dashboard\/finance\?reminder=one">Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
-  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines&amp;deadline=three">Later deadline<\/a><span><time datetime="2026-12-07"[^>]*>In 7 days<\/time>/i);
+  assert.match(combined, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
+  assert.match(combined, /href="\/dashboard\/immigration\?view=deadlines&amp;deadline=three"[^>]*>Later deadline<\/a><span><time datetime="2026-12-07"[^>]*>In 7 days<\/time>/i);
   assert.doesNotMatch(combined, /Past card|Earlier deadline|Completed deadline|Outside window|Private case notes|145\.00|Credit card payment/);
   client.setQueryData(paymentKey, [...cards, { ...card, id: 'tomorrow', name: 'Tomorrow card', payment_due_date: '2026-12-01' }]);
   const expandedList = renderReminders();
@@ -363,7 +363,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     const partial = key === deadlineKey ? renderDashboard() : renderReminders();
     assert.ok(partial.includes(remaining));
     assert.ok(partial.includes(message));
-    assert.match(partial, /Upcoming \([12]\)/);
+    assert.match(partial, /Upcoming \([12] shown\)/);
     assert.doesNotMatch(partial, /No upcoming items/);
     client.setQueryData(key, previous);
   }

@@ -137,13 +137,33 @@ function GettingStarted({ userId, openOnArrival, planPath, showFinance }: {
 }
 
 function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId: string | undefined }) {
+  const { ref, visible } = useDashboardVisibility<HTMLSpanElement>();
   const { data, isPending, isError } = useQuery({
     queryKey: [...summary.key, userId],
     queryFn: ({ signal }) => summary.load(signal),
+    enabled: visible,
   });
-  return <span aria-live="polite" className="dashboard-live-summary">
+  return <span ref={ref} aria-live="polite" className="dashboard-live-summary">
     {isError ? summary.unavailable : isPending ? summary.loading : data ?? summary.empty}
   </span>;
+}
+
+function useDashboardVisibility<T extends HTMLElement = HTMLDivElement>() {
+  const [node, ref] = useState<T | null>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (visible || !node) return;
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node, visible]);
+  return { ref, visible };
 }
 
 function TodayActions({ today, showFinance, showHealth, nextTask, dueToday, status }: {
@@ -176,6 +196,8 @@ function TodayActions({ today, showFinance, showHealth, nextTask, dueToday, stat
 function DashboardHome({ userId }: { userId: string | undefined }) {
   const { state, search } = useLocation();
   const moduleSettings = useDashboardModuleSettings(userId);
+  const financeVisibility = useDashboardVisibility<HTMLAnchorElement>();
+  const graceVisibility = useDashboardVisibility();
   const showFinance = !moduleSettings.preferences.find(item => item.id === 'finance')?.hidden;
   const showHealth = !moduleSettings.preferences.find(item => item.id === 'health')?.hidden;
   const today = useLocalCalendarDate();
@@ -204,19 +226,20 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
 
   // Financial snapshot
   const { data: financialDashboard, isPending: financePending, isError: financeError } = useQuery({
-    queryKey: ['financial-dashboard', 'dashboard', reportingDate.slice(0, 7)],
-    queryFn: () => api.get('/financial-dashboard', {
+    queryKey: ['financial-dashboard', 'dashboard', reportingDate.slice(0, 7), userId],
+    queryFn: ({ signal }) => api.get('/financial-dashboard', {
+      signal,
       params: { year: Number(reportingDate.slice(0, 4)), month: Number(reportingDate.slice(5, 7)) },
     }).then(res => res.data),
-    enabled: !!profile && showFinance,
+    enabled: !!profile && showFinance && financeVisibility.visible,
   });
 
-  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile && showFinance);
+  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile && showFinance && financeVisibility.visible, userId);
   const liveTotals = liveNetWorth.data?.currencies;
   const { data: manualSnapshot, isPending: manualPending, isError: manualError } = useQuery({
-    queryKey: ['latest-net-worth'],
-    queryFn: () => api.get('/net-worth/latest').then(res => res.data),
-    enabled: !!profile && showFinance && !liveNetWorth.isError && liveTotals?.length === 0,
+    queryKey: ['latest-net-worth', userId],
+    queryFn: ({ signal }) => api.get('/net-worth/latest', { signal }).then(res => res.data),
+    enabled: !!profile && showFinance && financeVisibility.visible && !liveNetWorth.isError && liveTotals?.length === 0,
   });
 
   const deadlines = useQuery({
@@ -247,11 +270,11 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   for (const key of [...graceSearch.keys()]) if (key !== 'year' && key !== 'previous') graceSearch.delete(key);
   const gracePath = { pathname: '/dashboard/evidence-of-grace', search: graceSearch.toString() };
   const grace = useQuery({
-    queryKey: ['evidence-of-grace', 'dashboard-recent', historyYear],
+    queryKey: ['evidence-of-grace', 'dashboard-recent', historyYear, userId],
     queryFn: ({ signal }) => api.get<GraceEntry[]>('/stewardship/evidence-of-grace', {
       signal, params: { year: historyYear ?? undefined, limit: 3 },
     }).then(res => res.data),
-    enabled: !!profile,
+    enabled: !!profile && graceVisibility.visible,
   });
 
   if (profileLoading) {
@@ -486,7 +509,8 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
         </div>
         {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
           <div className="dashboard-upcoming-heading">
-            <h2 id="dashboard-reminders-title">Upcoming ({upcoming.length})</h2>
+            <h2 id="dashboard-reminders-title">Upcoming{timelineSources.every(({ query }) => query.isSuccess && !query.failureCount)
+              ? ` (${upcoming.length})` : upcoming.length > 0 ? ` (${upcoming.length} shown)` : ''}</h2>
             <Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View Calendar</Link>
           </div>
           {!!upcoming.length && renderReminderList(upcoming)}
@@ -503,6 +527,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       <DashboardModules settings={moduleSettings} modules={pillars} renderTile={pillar => (
           <Link
             key={pillar.id}
+            ref={pillar.id === 'finance' ? financeVisibility.ref : undefined}
             className={pillar.status ? `pillar-tile ${pillar.status}` : 'pillar-tile'}
             to={pillar.path}
           >
@@ -535,7 +560,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       </nav>
       <GettingStarted userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} showFinance={showFinance} />
 
-      <section className="recent-evidence" aria-labelledby="dashboard-grace-title">
+      <div ref={graceVisibility.ref}><section className="recent-evidence" aria-labelledby="dashboard-grace-title">
         <h2 id="dashboard-grace-title">Recent Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>
         {grace.isError ? <ErrorMessage message="Could not load the Grace Log preview." onRetry={() => void grace.refetch()} />
           : grace.isPending ? <p role="status">Loading Grace Log…</p>
@@ -553,7 +578,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             </div>
           </details>
           ) : <p>{historyYear === null ? 'No Grace Log entries yet.' : `No Grace Log entries for ${historyYear}.`}</p>}
-      </section>
+      </section></div>
     </div>
   );
 }

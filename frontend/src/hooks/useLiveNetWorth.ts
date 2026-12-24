@@ -38,10 +38,10 @@ export interface LiveNetWorthReport {
   lines: NetWorthLine[];
 }
 
-export function useLiveNetWorth(reportingDate: string, enabled = true) {
+export function useLiveNetWorth(reportingDate: string, enabled = true, accountKey?: string) {
   return useQuery<LiveNetWorthReport>({
-    queryKey: ['live-net-worth', reportingDate],
-    queryFn: () => api.get(liveNetWorthPath).then(response => response.data),
+    queryKey: accountKey ? ['live-net-worth', reportingDate, accountKey] : ['live-net-worth', reportingDate],
+    queryFn: ({ signal }) => api.get(liveNetWorthPath, { signal }).then(response => response.data),
     refetchInterval: 5 * 60 * 1000,
     enabled,
   });

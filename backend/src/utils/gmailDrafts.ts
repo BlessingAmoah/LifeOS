@@ -1,4 +1,4 @@
-import { compile } from 'html-to-text';
+import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { financialCurrencies, isCalendarDate } from './financeValidation';
 import { validReceiptAmount } from './receiptDrafts';
 
@@ -9,20 +9,30 @@ const terms = ['receipt', 'invoice', 'payment confirmation', 'order confirmation
   'monthly statement', 'billing statement', 'bill', 'payment has been received', 'payment was received'];
 export const gmailDiscoverySearch = `{${terms.map(term => `subject:"${term}"`).join(' ')}} -in:sent -in:drafts`;
 
-const toText = compile({
-  wordwrap: false,
-  limits: { maxInputLength: 48_000, maxDepth: 40, maxChildNodes: 500 },
-  selectors: [
-    { selector: 'a', options: { ignoreHref: true } },
-    { selector: 'img', format: 'skip' },
-    { selector: 'script', format: 'skip' },
-    { selector: 'style', format: 'skip' },
-    { selector: 'table', format: 'dataTable' },
-  ],
-});
+const skipped = new Set(['head', 'script', 'style', 'template', 'noscript', 'svg', 'img']);
+const blocks = new Set(['address', 'article', 'blockquote', 'br', 'div', 'footer', 'h1', 'h2', 'h3', 'h4',
+  'h5', 'h6', 'header', 'hr', 'li', 'main', 'p', 'pre', 'section', 'table', 'tr']);
 
 export function gmailHtmlText(html: string) {
-  return html.length <= 48_000 ? toText(html).trim() : '';
+  if (html.length > 48_000) return '';
+  const parts: string[] = [];
+  function visit(node: DefaultTreeAdapterTypes.Node, depth: number) {
+    if (depth > 40) return;
+    if ('value' in node) {
+      parts.push(node.value.replace(/\s+/g, ' '));
+      return;
+    }
+    if (!('childNodes' in node)) return;
+    const tag = 'tagName' in node ? node.tagName : '';
+    if (skipped.has(tag)) return;
+    const block = blocks.has(tag);
+    if (block) parts.push('\n');
+    for (const child of node.childNodes.slice(0, 500)) visit(child, depth + 1);
+    if (block) parts.push('\n');
+    else if (tag === 'td' || tag === 'th') parts.push(' ');
+  }
+  visit(parse(html), 0);
+  return parts.join('').replace(/ +/g, ' ').replace(/ *\n[ \n]*/g, '\n').trim();
 }
 
 export type GmailDraftKind = 'purchase' | 'credit' | 'transfer' | 'scheduled_transfer' | 'scheduled_payment' | 'bill' | 'payment';

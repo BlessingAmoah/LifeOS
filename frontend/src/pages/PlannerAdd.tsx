@@ -93,9 +93,9 @@ function AddDialog({ defaults, today, onClose, onDiscard }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (submission: Submission) => {
-      if (submission.type === 'habit') return api.post('/habits', { ...submission.data, scheduled_on: submission.data.scheduled_on || null });
-      return api.post(submission.type === 'repeat' ? `${plannerTasksPath}/recurring` : plannerTasksPath, submission.data);
+    mutationFn: async (submission: Submission) => {
+      if (submission.type === 'habit') await api.post('/habits', { ...submission.data, scheduled_on: submission.data.scheduled_on || null });
+      else await api.post(submission.type === 'repeat' ? `${plannerTasksPath}/recurring` : plannerTasksPath, submission.data);
     },
     onSuccess: (_, submission) => {
       void client.invalidateQueries({ queryKey: [submission.type === 'habit' ? 'habits' : 'planner-tasks'] });

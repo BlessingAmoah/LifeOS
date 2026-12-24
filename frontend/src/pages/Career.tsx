@@ -266,6 +266,7 @@ interface Application {
 }
 
 const focusCareerRecord = (element: HTMLHeadingElement | null) => element?.focus();
+const localCareerDate = () => format(new Date(), 'yyyy-MM-dd');
 const Career = () => {
   const [params] = useSearchParams();
   const resultId = params.get('record');
@@ -1195,6 +1196,10 @@ const Career = () => {
   const oldestOpenApplication = viewMode === 'dashboard' ? applications
     ?.filter(application => application.stage !== 'rejected' && application.stage !== 'withdrawn')
     .sort((a, b) => a.application_date.localeCompare(b.application_date) || a.id.localeCompare(b.id))[0] : undefined;
+  const nextInterview = viewMode === 'dashboard' ? interviews
+    ?.filter(interview => interview.outcome === 'pending' && interview.interview_date &&
+      interview.interview_date.slice(0, 10) >= localCareerDate())
+    .sort((a, b) => (a.interview_date ?? '').localeCompare(b.interview_date ?? '') || a.id.localeCompare(b.id))[0] : undefined;
   const currentRole = dashboardRoles?.find(role => role.role_type === 'current');
   const hasFocus = Boolean(profile?.current_theme || profile?.current_focus);
   const addApplication = () => {
@@ -1211,6 +1216,13 @@ const Career = () => {
   const applicationSearch = new URLSearchParams(params);
   applicationSearch.set('view', 'applications');
   if (oldestOpenApplication) applicationSearch.set('record', oldestOpenApplication.id);
+  const emptyOverviewViews = ([
+    ['roles', 'Roles', dashboardRoles, overviewRolesError],
+    ['skills', 'Skills', dashboardSkills, overviewSkillsError],
+    ['impact', 'Impact', impactNotes, impactError],
+    ['interviews', 'Interviews', interviews, interviewsError],
+    ['milestones', 'Milestones', milestones, milestonesError],
+  ] as const).filter(([, , entries, error]) => entries && !entries.length && !error);
   const notice = notices[viewMode];
   const history = {
     dashboard: null,
@@ -1269,20 +1281,25 @@ const Career = () => {
         <>
           <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
             <div>
-              <h2 id="career-follow-up-title">{oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
+              <h2 id="career-follow-up-title">{nextInterview ? 'Next interview' : oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
               {applicationsLoading && <p role="status">Loading applications...</p>}
               {applicationsError && <ErrorMessage message={oldestOpenApplication
                 ? 'Could not refresh applications. Showing the last loaded follow-up.'
                 : 'Could not load applications.'}
                 onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />}
-              {oldestOpenApplication && (
+              {nextInterview && <p><strong>{nextInterview.role} at {nextInterview.company}</strong>
+                {' · '}<time dateTime={nextInterview.interview_date!}>
+                  {format(parseISO(nextInterview.interview_date!.slice(0, 10)), 'MMM d')}</time></p>}
+              {!nextInterview && oldestOpenApplication && (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
                   {' '}({oldestOpenApplication.stage}, applied <time dateTime={oldestOpenApplication.application_date.slice(0, 10)}>
                     {format(parseISO(oldestOpenApplication.application_date.slice(0, 10)), 'MMM d')}</time>).</p>
               )}
             </div>
             <div className="grouped-view-actions">
-              {oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
+              {nextInterview ? <Link className="btn-primary" to={{ search: `?view=interviews&record=${encodeURIComponent(nextInterview.id)}` }}>
+                Open interview
+              </Link> : oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
                 Open application
               </Link> : !applicationsLoading && !applicationsError && <button type="button" className="btn-primary" onClick={() => {
                 addApplication();
@@ -1291,7 +1308,7 @@ const Career = () => {
             </div>
           </section>
           <div className="career-dashboard">
-            <section className="dashboard-section" aria-labelledby="career-focus-title">
+            {(hasFocus || showProfileForm || profileError) && <section className="dashboard-section" aria-labelledby="career-focus-title">
               <div className="career-summary-heading">
                 <h2 id="career-focus-title">Career Focus</h2>
                 {!profileLoading && !profileError && (hasFocus
@@ -1322,9 +1339,10 @@ const Career = () => {
                   </div>
                 </form>
               )}
-            </section>
+            </section>}
 
               {/* Role Trajectory */}
+              {(overviewRolesError || Boolean(dashboardRoles?.length) || showQuickRoleForm) &&
               <div className={`dashboard-section${showQuickRoleForm ? ' career-role-open' : ''}`}>
                 <div className="career-summary-heading">
                   <h2>Role Trajectory</h2>
@@ -1462,10 +1480,10 @@ const Career = () => {
                   </div>
                   </details>
                 ) : null}
-              </div>
+              </div>}
 
               {/* Skills Roadmap */}
-              <div className="dashboard-section">
+              {(overviewSkillsError || !!dashboardSkills?.length) && <div className="dashboard-section">
                 <h2>Skills Roadmap</h2>
                 {overviewSkillsLoading ? <p role="status">Loading skills…</p> :
                   overviewSkillsError ? <ErrorMessage message="Skills unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['skills'] })} /> :
@@ -1491,10 +1509,10 @@ const Career = () => {
                   </div>
                 ) : <p>No skills tracked yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('skills')}>View skills</button>
-              </div>
+              </div>}
 
               {/* Recent Career Wins */}
-              <div className="dashboard-section">
+              {(impactError || !!impactNotes?.length) && <div className="dashboard-section">
                 <h2>Recent Career Wins</h2>
                 {impactLoading ? <p role="status">Loading wins…</p> :
                   impactError ? <p role="alert">Wins unavailable.</p> : impactNotes && impactNotes.length > 0 ? (
@@ -1508,10 +1526,10 @@ const Career = () => {
                   </div>
                 ) : <p>No wins logged yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('impact')}>View wins</button>
-              </div>
+              </div>}
 
               {/* Interview & Prep Notes */}
-              <div className="dashboard-section">
+              {(interviewsError || !!interviews?.length) && <div className="dashboard-section">
                 <h2>Interview & Prep Notes</h2>
                 {interviewsLoading ? <p role="status">Loading interviews…</p> :
                   interviewsError ? <p role="alert">Interviews unavailable.</p> : interviews && interviews.length > 0 ? (
@@ -1524,10 +1542,10 @@ const Career = () => {
                   </div>
                 ) : <p>No interviews logged yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('interviews')}>View interviews</button>
-              </div>
+              </div>}
 
               {/* Milestones */}
-              <div className="dashboard-section">
+              {(milestonesError || !!milestones?.length) && <div className="dashboard-section">
                 <h2>Milestones</h2>
                 {milestonesLoading ? <p role="status">Loading milestones…</p> :
                   milestonesError ? <p role="alert">Milestones unavailable.</p> : milestones && milestones.length > 0 ? (
@@ -1540,8 +1558,16 @@ const Career = () => {
                   </div>
                 ) : <p>No milestones logged yet.</p>}
                 <button type="button" className="btn-secondary" onClick={() => setViewMode('milestones')}>View milestones</button>
-              </div>
+              </div>}
             </div>
+            {((!hasFocus && !profileLoading && !profileError && !showProfileForm) || emptyOverviewViews.length > 0) &&
+              <nav className="career-overview-links" aria-label="Employment setup">
+                {!hasFocus && !profileLoading && !profileError && !showProfileForm &&
+                  <button type="button" onClick={editFocus}>Set career focus</button>}
+                {emptyOverviewViews.map(([id, label]) => <Link key={id} to={{ search: `?view=${id}` }}>{label}</Link>)}
+              </nav>}
+            {(profileLoading || overviewRolesLoading || overviewSkillsLoading || impactLoading || interviewsLoading || milestonesLoading) &&
+              <p role="status">Loading employment summaries…</p>}
         </>
       )}
 
@@ -2133,7 +2159,8 @@ const Career = () => {
                 <div key={interview.id} className="interview-card">
                   <div className="interview-header">
                     <div>
-                      <h3>{interview.company} - {interview.role}</h3>
+                      <h3 tabIndex={resultId === interview.id ? -1 : undefined}
+                        ref={resultId === interview.id ? focusCareerRecord : undefined}>{interview.company} - {interview.role}</h3>
                       <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {interview.interview_type && `${interview.interview_type} • `}
                         {interview.stage && `${interview.stage} • `}

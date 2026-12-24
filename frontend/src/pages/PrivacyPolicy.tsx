@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import LegalContents, { legalHeading } from '../components/LegalContents';
 import './PrivacyPolicy.css';
 
@@ -18,13 +18,16 @@ const headings = {
 
 const PrivacyPolicy = () => {
   const navigate = useNavigate();
+  const { state } = useLocation();
 
   return (
     <div className="legal-page">
       <div className="legal-container">
-        <button onClick={() => navigate(-1)} className="back-button">
+        {state?.faqReturn === 'faq-how-often-is-data-backed-up' ? <Link to={`/faq#${state.faqReturn}`} className="back-button">
+          Back to the FAQ question
+        </Link> : <button onClick={() => navigate(-1)} className="back-button">
           ← Back
-        </button>
+        </button>}
         <h1>Privacy Policy</h1>
         <p className="last-updated">Last Updated: <time dateTime="2026-12-22">December 22, 2026</time></p>
         <LegalContents headings={headings} />
@@ -117,7 +120,7 @@ const PrivacyPolicy = () => {
             <li><strong>Access:</strong> Request access to your personal data</li>
             <li><strong>Correction:</strong> Update or correct your personal information through your account settings</li>
             <li><strong>Deletion:</strong> Request deletion of your account and associated data</li>
-            <li><strong>Export:</strong> In <Link to="/dashboard/profile">Profile</Link>, under <strong>Privacy &amp; data</strong>, download a ZIP of selected Finance records. It is not a full LifeOS backup and does not include original uploads. Some reports also offer CSV or PDF export.</li>
+            <li><strong>Export:</strong> Use <Link to="/dashboard/profile?view=privacy">Profile → Data export</Link> to download a ZIP of selected Finance records. It is not a full LifeOS backup and does not include original uploads. Some reports also offer CSV or PDF export.</li>
             <li><strong>Opt-out:</strong> Unsubscribe from non-essential communications</li>
           </ul>
           <p>For other data access or export requests, or to request account deletion, use the <Link to="/contact">Contact page</Link>.</p>

@@ -42,6 +42,23 @@ The following features have been **permanently removed** as they create noise, g
 
 **Status**: ✅ **Navigation structure updated** (January 2025)
 
+### Legacy workspace audit
+
+`frontend/src/App.tsx` does not mount Projects, Vision, IdentityVision, or
+Notifications. Employment and Core Identity are the current destinations;
+Dashboard reminders read the source records directly.
+
+| Legacy screen | Remaining code or data |
+| --- | --- |
+| Projects | The component calls `/projects`, but `backend/src/app.ts` has no matching mount. The historical table is retained. |
+| Vision | The old browser screen is unreachable; `/api/vision-boards` and its records remain. |
+| IdentityVision | The old browser screen is unreachable; its `/api/profiles` dependency also serves the active workspace. |
+| Notifications | No current inbox navigation. `/api/notifications` remains; the hourly generator is opt-in via `ENABLE_LEGACY_NOTIFICATION_JOB=true`. |
+
+This is a source and route audit, not confirmation of external API usage or
+the deployed job flag. Keep the old code and data until those owners and
+consumers are confirmed.
+
 ---
 
 ## 🧱 The Core Seven Pillars

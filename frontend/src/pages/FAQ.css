@@ -177,3 +177,4 @@
     font-size: 1.1rem;
   }
 }
+.faq-reference { display: inline-flex; align-items: center; min-height: 44px; margin-inline: .8rem; }

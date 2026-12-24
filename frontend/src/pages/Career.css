@@ -16,6 +16,25 @@
 .career-follow-up p {
   overflow-wrap: anywhere;
 }
+.career-overview-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  margin-block: .75rem;
+}
+.career-overview-links :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: .2rem .35rem;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.career :is(h2, h3, h4, p, small, time) { overflow-wrap: anywhere; }
 
 .career .career-delete {
   font-size: 0.875rem;

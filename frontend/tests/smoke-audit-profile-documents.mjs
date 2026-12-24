@@ -28,10 +28,20 @@ try {
       document_type: 'file', folder_id: 'archive', folder_name: 'Archive' };
     const newer = { id: 'newer', name: 'Outside newer.pdf', document_type: 'file', folder_name: null };
     let searchAttempts = 0;
+    let folderPageAttempts = 0;
+    const note = { id: 'note', file_name: 'Local note', document_type: 'text', created_at: file.created_at };
     await page.route('**/api/**', route => {
       const req = route.request();
       const url = new URL(req.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/documents') {
+        assert.equal(url.searchParams.get('page'), 'true');
+        if (url.searchParams.get('cursor') === 'fixture-next-page') {
+          if (++folderPageAttempts <= 2) return route.fulfill({ status: 503, json: {} });
+          return route.fulfill({ json: { rows: [{ ...note, id: 'older', file_name: 'Older note' }], next_cursor: null } });
+        }
+        return route.fulfill({ json: { rows: [note], next_cursor: url.searchParams.get('folder_id') === 'records' ? 'fixture-next-page' : null } });
+      }
       if (path === '/search') {
         assert.equal(url.searchParams.get('modules'), 'documents');
         assert.equal(url.searchParams.get('q'), 'outside');
@@ -80,7 +90,7 @@ try {
           destination: 'task', record_id: 'task', title: 'Book a checkup', task_period: 'todo', progress: 'Complete' }],
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'records', name: 'Records' }] : [],
         '/documents/folders/records/path': [{ id: 'records', name: 'Records', parent_folder_id: null }],
-        '/documents': [{ id: 'note', file_name: 'Local note', document_type: 'text', content: 'Saved text', created_at: file.created_at }],
+        '/documents/note': { ...note, content: 'Saved text' },
         '/documents/remote': file,
         '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
       };
@@ -105,6 +115,18 @@ try {
     assert.equal(await name.inputValue(), 'Edited');
     await button('Save Changes').click();
     await page.getByText('Profile updated.').waitFor();
+    const profilePicker = page.getByRole('combobox', { name: 'Profile settings' });
+    const profileLabels = ['Account', 'Contact', 'Picture', 'Password', 'Data export'];
+    if (await profilePicker.isVisible()) {
+      assert.deepEqual(await profilePicker.locator('option').allTextContents(), profileLabels);
+      await profilePicker.selectOption({ label: 'Data export' });
+    } else {
+      const settingsNav = page.getByRole('navigation', { name: 'Profile settings' });
+      assert.deepEqual(await settingsNav.getByRole('button').allTextContents(), profileLabels);
+      await settingsNav.getByRole('button', { name: 'Data export', exact: true }).click();
+    }
+    await page.getByText('Not a full LifeOS backup.', { exact: true }).waitFor();
+    await page.getByText(/credentials, and original uploads are not included/).waitFor();
 
     await open('quarterly-audit?pillar=identity');
     await page.getByRole('alert').getByText('Could not load the current quarter.').waitFor();
@@ -221,6 +243,13 @@ try {
     await page.getByText('Saved text').waitFor();
     await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
     await page.locator('.document-card:focus').waitFor();
+    const folderMore = button('Load more documents');
+    await folderMore.click();
+    await page.getByText('Could not load more documents.').waitFor();
+    await button('Local note').waitFor();
+    await folderMore.click();
+    await button('Older note').waitFor();
+    assert.equal(await button('Local note').count(), 1);
     await search.fill('Outside');
     await type.selectOption('file');
     await scope.selectOption('all');

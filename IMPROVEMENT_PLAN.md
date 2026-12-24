@@ -459,15 +459,15 @@ Give icon buttons specific accessible names and 44×44 px hit areas; test
 Escape, return focus, viewport edges, touch and scroll restoration. Never
 hide a primary action, amount, date, error, consent or warning behind help.
 
-- [ ] Use consistent icons with accessible names, visible focus and a
+- [x] Use consistent icons with accessible names, visible focus and a
   non-color active indicator. Treat emoji in these sketches as cues,
   not replacements for labels.
-- [ ] **Employment:** At 390 px Overview shows six separate empty summaries
+- [x] **Employment:** At 390 px Overview shows six separate empty summaries
   below Next step. Show one setup action and compact links for empty areas.
   Prioritize the next interview or application follow-up over empty tiles.
   Check Goals, Skills, Milestones, Applications, Resumes, Interviews, Roles,
   Feedback and Impact with long titles; dates and actions must not collide.
-- [ ] **Profile / public pages:** Keep Account, Contact, Picture, Password
+- [x] **Profile / public pages:** Keep Account, Contact, Picture, Password
   and Data export clearly labeled; don't collapse export exclusions.
   On Contact, turn the introductory copy into a direct support choice.
   Verify FAQ and legal jump links land below the header and return to
@@ -476,22 +476,41 @@ hide a primary action, amount, date, error, consent or warning behind help.
 
 ## Engineering and automated checks
 
-- [ ] Extend existing browser checks for the cases above, especially
+- [x] Extend existing browser checks for the cases above, especially
   partial failures, stale counts and short screens. A failed read must
   not look like zero or invite duplicate creation. Preserve drafts on retry.
-- [ ] Confirm whether Projects, Vision, IdentityVision and Notifications
+- [x] Confirm whether Projects, Vision, IdentityVision and Notifications
   are still used before retiring them or replacing native dialogs. Do not
   treat these legacy files as current navigation tabs.
-- [ ] Review production and development dependency reports separately.
+- [x] Review production and development dependency reports separately.
   Prioritize applicable high and critical advisories and test targeted upgrades.
-- [ ] Reduce nonessential Dashboard requests without delaying reminders
+- [x] Reduce nonessential Dashboard requests without delaying reminders
   or mixing accounts. Measure request count and time to first useful action.
-- [ ] Load-test long histories, exports, PDFs, receipts and document lists
+- [x] Load-test long histories, exports, PDFs, receipts and document lists
   during concurrent imports and check-ins. Measure memory and database time;
   add pagination, progress, cancellation and retry where needed.
 - [ ] Size database pools for overlapping releases and replicas. Test job
   recovery after restarts, including Gmail and price updates. Prevent
   duplicate processing and decide whether to retire the legacy inbox job.
+
+Verification for this batch:
+
+- The [legacy workspace audit](FEATURE_STATUS.md#legacy-workspace-audit)
+  distinguishes unreachable screens from retained APIs and the opt-in inbox job.
+- `npm audit --omit=dev` and `npm audit` reported zero advisories across
+  frontend, backend, and database. Mail delivery was verified on loopback.
+- The 390 px Chromium Dashboard benchmark went from 20 to 16 initial API
+  calls. Median time to the first useful action was 76 ms cold and 50 ms warm
+  before, versus 81–98 ms cold and 59 ms warm after. Initial assets grew
+  from 168 to 190 kB.
+  These are local fixture measurements, not a production speedup claim.
+- `LIFEOS_LOAD_REHEARSAL=1 bash .github/scripts/test-release-candidate.sh`
+  overlapped 6,000 historical transactions, 1,500 receipts and 600 documents
+  with a 1,000-row import, a 12-page PDF preview and eight check-ins. The first
+  document page fell from 10.0 MB to 3.9 kB and stayed stable after an insert.
+  In this run, API RSS rose from about 148 to 192 MiB during the concurrent
+  phase; sample database list queries took 0.5–7.1 ms. See the rehearsal output
+  for end-to-end timings. Finance export remains a complete download.
 
 ## After deployment — verification and owner decisions
 

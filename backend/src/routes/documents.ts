@@ -1,11 +1,11 @@
 import express from 'express';
 import multer from 'multer';
-import { body, param, validationResult } from 'express-validator';
+import { body, param, query, validationResult } from 'express-validator';
 import { extname } from 'node:path';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { containerName, generateBlobSASUrl, getContainerClient } from '../config/azure';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -152,40 +152,67 @@ router.delete('/folders/:id', authenticate, async (req: AuthRequest, res) => {
 });
 
 // Get all documents
-router.get('/', authenticate, async (req: AuthRequest, res) => {
+router.get('/', authenticate, [
+  query('page').optional().equals('true'),
+  query('cursor').optional().isString().bail()
+    .matches(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\|[a-f0-9-]{36}$/i),
+  query('year').optional().isInt({ min: 1900, max: 9998 }).toInt(),
+  query('q').optional().isString().bail().isLength({ max: 250 }),
+], async (req: AuthRequest, res) => {
   try {
-      const { type, folder_id, document_type } = req.query;
+      if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid document list filters.' });
+    const { type, folder_id, document_type, page, cursor, year, q } = req.query;
+    const paged = page === 'true';
+    const pageSize = 24;
 
-      let query = 'SELECT * FROM documents WHERE user_id = $1';
-      const params: any[] = [req.userId];
-      let paramIndex = 2;
+    const sortDate = "COALESCE(created_at, TIMESTAMP '0001-01-01')";
+    let query = `SELECT ${paged ? `id, file_name, document_type, folder_id, created_at,
+      to_char(${sortDate}, 'YYYY-MM-DD HH24:MI:SS.US') AS cursor_date` : '*'} FROM documents WHERE user_id = $1`;
+    const params: any[] = [req.userId];
+    let paramIndex = 2;
 
-      if (type) {
-        query += ` AND type = $${paramIndex}`;
-        params.push(type);
-        paramIndex++;
-      }
+    if (type) {
+      query += ` AND type = $${paramIndex++}`;
+      params.push(type);
+    }
 
-      // Handle null/undefined properly - convert string "null" to actual null
-      if (folder_id && folder_id !== 'null' && folder_id !== 'undefined') {
-        query += ` AND folder_id = $${paramIndex}`;
-        params.push(folder_id);
-        paramIndex++;
-      } else {
-        query += ' AND folder_id IS NULL';
-      }
+    if (folder_id && folder_id !== 'null' && folder_id !== 'undefined') {
+      query += ` AND folder_id = $${paramIndex++}`;
+      params.push(folder_id);
+    } else {
+      query += ' AND folder_id IS NULL';
+    }
 
-      if (document_type) {
-        query += ` AND document_type = $${paramIndex}`;
-        params.push(document_type);
-        paramIndex++;
-      }
+    if (document_type) {
+      query += ` AND document_type = $${paramIndex++}`;
+      params.push(document_type);
+    }
 
-    query += ' ORDER BY created_at DESC';
-
+    if (paged && q) {
+      query += ` AND strpos(lower(file_name), lower($${paramIndex++})) > 0`;
+      params.push(q);
+    }
+    if (paged && year) {
+      query += ` AND created_at >= $${paramIndex++}::date AND created_at < $${paramIndex++}::date`;
+      params.push(`${year}-01-01`, `${Number(year) + 1}-01-01`);
+    }
+    if (paged && typeof cursor === 'string') {
+      query += ` AND (${sortDate}, id) < ($${paramIndex++}::timestamp, $${paramIndex++}::uuid)`;
+      params.push(...cursor.split('|'));
+    }
+    query += ` ORDER BY ${paged ? sortDate : 'created_at'} DESC, id DESC`;
+    if (paged) query += ` LIMIT ${pageSize + 1}`;
     const result = await pool.query(query, params);
-    res.json(result.rows);
+    if (!paged) return res.json(result.rows);
+    const last = result.rows[pageSize - 1];
+    res.json({
+      rows: result.rows.slice(0, pageSize).map(({ cursor_date, ...row }) => row),
+      next_cursor: result.rows.length > pageSize ? `${last.cursor_date}|${last.id}` : null,
+    });
   } catch (error: any) {
+    if (error.code === '22007' || error.code === '22008' || error.code === '22P02') {
+      return res.status(400).json({ error: 'Invalid document list filters.' });
+    }
     console.error('Get documents error:', error);
     res.status(500).json({ error: 'Failed to fetch documents' });
   }
@@ -276,7 +303,7 @@ router.post(
 
       const { type = 'immigration', folder_id } = req.body;
       const file = req.file;
-      const fileName = `${req.userId}/${uuidv4()}-${file.originalname}`;
+      const fileName = `${req.userId}/${randomUUID()}-${file.originalname}`;
 
       // Upload to Azure Blob Storage
       const containerClient = await getContainerClient();
@@ -330,7 +357,7 @@ router.post(
       const { file_name, content = '', content_format = 'rich', folder_id, type = 'immigration' } = req.body;
 
       // For text documents, we don't need a blob_url, but we'll create a placeholder
-      const placeholderUrl = `text://${req.userId}/${uuidv4()}`;
+      const placeholderUrl = `text://${req.userId}/${randomUUID()}`;
 
       // Convert string "null" to actual null
       const folderId = (folder_id && folder_id !== 'null' && folder_id !== 'undefined' && folder_id !== '') 

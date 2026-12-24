@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { usePublicFragment } from '../hooks/usePublicFragment';
 import './FAQ.css';
 
 const FAQ = () => {
   const navigate = useNavigate();
+  usePublicFragment();
   const [query, setQuery] = useState('');
   const faqs = [
     {
@@ -36,11 +38,11 @@ const FAQ = () => {
         },
         {
           q: 'How do I set up my identity and vision?',
-          a: 'Navigate to the Identity page to define your core values, identity statement, life pillars, and personal rules. Then go to the Vision page to create short-term (3-6 months) and long-term (1-5 years) vision boards. These serve as your north star for all your daily actions.'
+          a: 'Open Identity to define your values, identity statement, life pillars, and principles. Use the year and quarter views to set themes and guide your day-to-day actions.'
         },
         {
           q: 'Can I export my data?',
-          a: 'Sign in and go to Profile → Privacy & data → Download Finance data. The ZIP contains selected Finance records, not a full LifeOS backup or your original uploaded files. Some reports also offer CSV or PDF exports. For other data requests, use the Contact page.'
+          a: 'Sign in and go to Profile → Data export → Download Finance data. The ZIP contains selected Finance records, not a full LifeOS backup or your original uploaded files. Some reports also offer CSV or PDF exports. For other data requests, use the Contact page.'
         },
         {
           q: 'How does habit tracking work?',
@@ -146,12 +148,17 @@ const FAQ = () => {
           <section key={category} className="faq-category">
             <h2>{category}</h2>
             <div className="faq-list">
-              {questions.map(faq => (
+              {questions.map(faq => {
+                const id = `faq-${faq.q.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '')}`;
+                return (
                 <details key={faq.q} className="faq-item">
-                  <summary className="faq-question">{faq.q}</summary>
+                  <summary className="faq-question" id={id}>{faq.q}</summary>
                   <p className="faq-answer">{faq.a}</p>
+                  {id === 'faq-how-often-is-data-backed-up' && <Link className="faq-reference"
+                    to="/privacy-policy#data-retention" state={{ faqReturn: id }}>Read the data retention policy</Link>}
+                  <a className="faq-reference" href={`#${id}`}>Link to this question</a>
                 </details>
-              ))}
+              ); })}
             </div>
           </section>
         ))}

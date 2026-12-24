@@ -454,6 +454,7 @@ try {
     const picker = page.getByLabel('Select Habit:');
     const legend = page.getByRole('list', { name: 'Calendar status legend' });
     const legendHelp = page.getByRole('button', { name: 'About calendar statuses' });
+    await legend.waitFor();
     assert.deepEqual(await legend.getByRole('listitem').allTextContents(), ['Yes', 'No', 'Part', 'Skip', '— Not logged']);
     assert.equal(await picker.inputValue(), 'habit');
     assert.equal(await calendar.getByRole('button', { name: /^Review goals/ }).count(), 0);
@@ -602,7 +603,11 @@ try {
     await identity.getByText('Week starts Monday, Dec 28, 2026').waitFor();
     await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
     await statement.fill('Show up for others');
-    await saveStatement.click();
+    await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/profiles/identity-records')
+        && response.request().method() === 'POST' && response.ok()),
+      saveStatement.click(),
+    ]);
     await identity.getByText('Show up for others', { exact: true }).waitFor();
     assert.equal(identityRecords[0].starts_on, '2026-12-28');
     await selectSection('Core Values');
@@ -633,7 +638,11 @@ try {
     await identity.getByText('No saved entries for 2027.').waitFor();
     await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
     await statement.fill('  Serve consistently  ');
-    await saveStatement.click();
+    await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/profiles/identity-records')
+        && response.request().method() === 'POST' && response.ok()),
+      saveStatement.click(),
+    ]);
     await page.getByText('Serve consistently', { exact: true }).waitFor();
     assert.deepEqual(identityRecords.map(({ period, snapshot }) => [period, snapshot.identity_statement]),
       [['yearly', 'Serve consistently'], ['weekly', 'Show up for others']]);

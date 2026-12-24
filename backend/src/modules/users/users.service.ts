@@ -1,6 +1,6 @@
 import pool from '../../config/db';
 import { getContainerClient, generateBlobSASUrl } from '../../config/azure';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 
 export interface IdentityItem {
   value: string;
@@ -302,7 +302,7 @@ export class UsersService {
 
     // Generate unique filename
     const fileExtension = file.originalname.split('.').pop() || 'jpg';
-    const fileName = `profile-images/${userId}-${uuidv4()}.${fileExtension}`;
+    const fileName = `profile-images/${userId}-${randomUUID()}.${fileExtension}`;
 
     try {
       // Upload to Azure Blob Storage

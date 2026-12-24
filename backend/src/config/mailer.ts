@@ -1,8 +1,8 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import { config } from './env';
 
 // Only create transporter if SMTP is configured
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 
 if (config.smtp.host && config.smtp.user && config.smtp.pass) {
   transporter = nodemailer.createTransport({

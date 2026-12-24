@@ -4,7 +4,7 @@ import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { getContainerClient, generateBlobSASUrl } from '../config/azure';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -117,7 +117,7 @@ router.post(
 
       // Upload to Azure Blob Storage
       const containerClient = await getContainerClient();
-      const blobName = `immigration/${req.userId}/${uuidv4()}-${file.originalname}`;
+      const blobName = `immigration/${req.userId}/${randomUUID()}-${file.originalname}`;
       const blockBlobClient = containerClient.getBlockBlobClient(blobName);
 
       await blockBlobClient.upload(file.buffer, file.size, {

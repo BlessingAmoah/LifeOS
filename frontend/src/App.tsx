@@ -87,7 +87,7 @@ function App({ router }: { router: ReturnType<typeof createBrowserRouter> }) {
   return (
     <>
       <SEOHead />
-      <RouterProvider router={router} />
+      <RouterProvider router={router} useTransitions={false} />
       {isAuthenticated && <IdleSessionWarning />}
     </>
   );

@@ -371,7 +371,10 @@ try {
       await gmailButton('Reconnect').click();
       await gmail.getByText(`Reconnect ${needsReconnect.mailbox} by choosing the same Gmail address.`, { exact: false }).waitFor();
       await gmailButton('Cancel').click();
-      await gmailButton('Sync now').click();
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/healthy-mailbox/sync') && response.ok()),
+        gmailButton('Sync now').click(),
+      ]);
       await gmail.getByText('Drafts added: 1.').waitFor();
       assert.deepEqual(syncAttempts, [needsReconnect.id, healthyMailbox.id, healthyMailbox.id]);
       const groups = page.getByRole('group', { name: 'Receipt draft groups' });

@@ -109,7 +109,7 @@ test('the navbar profile destination renders the profile without ending the sess
       React.createElement(MemoryRouter, { initialEntries: ['/dashboard/evidence-of-grace?pillar=christian_life'] },
         React.createElement(EvidenceOfGrace))
     )).replace(/<!--.*?-->/g, '');
-    assert.match(html, /href="\/dashboard\/christian-life">Back to Christian Life/);
+    assert.match(html, /href="\/dashboard\/christian-life"[^>]*>Back to Christian Life/);
     assert.match(html, /Filters · Active.*class="grace-filter-scope"><span>Christian Life<\/span>/);
     assert.match(html, /<details><summary><strong>A timely call<\/strong>.*Christian Life.*<\/summary>.*I felt less alone/);
   });
@@ -138,7 +138,7 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.match(html, /<textarea[^>]*>Build a buffer<\/textarea>/);
     const linked = render('/dashboard/quarterly-audit?pillar=christian_life');
     assert.match(linked, /aria-current="step"><strong>Christian Life<\/strong><small>Not started/);
-    assert.match(linked, /href="\/dashboard\/christian-life">Back to Christian Life/);
+    assert.match(linked, /href="\/dashboard\/christian-life"[^>]*>Back to Christian Life/);
     assert.doesNotMatch(linked, /<textarea[^>]*>Build a buffer<\/textarea>/);
   });
 

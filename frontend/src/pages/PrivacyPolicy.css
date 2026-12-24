@@ -78,13 +78,18 @@
 
 .legal-container section h2 {
   font-size: 1.8rem;
-  scroll-margin-top: 1rem;
+  scroll-margin-top: var(--public-jump-inset, 4rem);
   margin-top: 2rem;
   margin-bottom: 1rem;
   color: var(--link);
   border-bottom: 2px solid var(--border);
   padding-bottom: 0.5rem;
 }
+
+.legal-contents a, .faq-page .faq-question, .contact-page #account-support {
+  scroll-margin-top: var(--public-jump-inset, 4rem);
+}
+.legal-return { display: inline-flex; align-items: center; min-height: 44px; }
 
 .legal-container section h3 {
   font-size: 1.3rem;

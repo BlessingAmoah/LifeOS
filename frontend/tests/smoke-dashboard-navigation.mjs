@@ -69,6 +69,10 @@ try {
         await sheet.getByRole('button', { name: 'Close', exact: true }).click();
       }
       await (mobile ? bottom : sections).getByRole('link', { name: 'Planner', exact: true }).click();
+      const activePlanner = (mobile ? bottom : sections).getByRole('link', { name: 'Planner', exact: true });
+      await activePlanner.locator('svg[aria-hidden="true"]').waitFor();
+      assert.ok(await activePlanner.locator('.nav-label, span:not([aria-hidden])').last().evaluate(node =>
+        getComputedStyle(node).textDecorationLine.includes('underline')));
       if (mobile) assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
       else {
         assert.deepEqual(await sections.getByRole('link').allTextContents().then(labels => labels.map(label => label.replace(/^[^\p{L}]+/u, ''))),
@@ -88,7 +92,9 @@ try {
         assert.equal(await expand.getAttribute('aria-expanded'), 'false');
         assert.ok((await sections.boundingBox()).width < expandedWidth);
         await expand.press('Tab');
-        await sections.getByRole('link', { name: 'Dashboard', exact: true }).and(page.locator(':focus')).waitFor();
+        const focused = sections.getByRole('link', { name: 'Dashboard', exact: true }).and(page.locator(':focus-visible'));
+        await focused.waitFor();
+        assert.ok(await focused.evaluate(node => getComputedStyle(node).outlineStyle !== 'none'));
         await page.locator('.sidebar-section-label').getByText('Dashboard', { exact: true }).waitFor();
         await page.keyboard.press('Escape');
         await page.locator('.sidebar-section-label').waitFor({ state: 'hidden' });

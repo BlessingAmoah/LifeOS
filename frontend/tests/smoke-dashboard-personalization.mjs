@@ -70,6 +70,7 @@ try {
       ['Asia/Tokyo', '2026-12-31T14:59:40Z', '12', '12'],
     ]) {
       const { page, calls } = await setup(timezone, instant);
+      await page.setViewportSize({ width: 390, height: 568 });
       await page.goto(`${origin}/dashboard`);
       const planLink = date => page.getByRole('region', { name: 'Today' }).getByRole('link', { name: `Next task Task for ${date}` });
       await planLink('2026-12-31').waitFor();
@@ -85,6 +86,10 @@ try {
       await upcoming.getByRole('link', { name: 'Deadline 2026-12-31', exact: true }).waitFor();
       assert.equal(await upcoming.getByRole('link', { name: 'Deadline 2027-01-01', exact: true }).count(), 1);
       assert.equal(await dueDate(next, '2027-01-01').textContent(), 'Tomorrow');
+      assert.ok(!calls.some(([path]) => ['/financial-dashboard', '/net-worth/live', '/stewardship/evidence-of-grace'].includes(path)),
+        'Reminders should be available before offscreen finance and Grace requests start');
+      await page.getByRole('region', { name: 'Your modules' }).getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
+      await page.getByText('Loading savings rate…', { exact: true }).waitFor({ state: 'hidden' });
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
       await page.clock.runFor(21000);
       await planLink('2027-01-01').waitFor();
@@ -243,7 +248,9 @@ try {
     const health = tile(live.page, 'Health');
     try {
       await live.page.goto(`${origin}/dashboard`);
+      await health.scrollIntoViewIfNeeded();
       await health.getByText('Loading health logs…').waitFor();
+      for (const name of ['Employment', 'Christian Life', 'Personal Growth']) await tile(live.page, name).scrollIntoViewIfNeeded();
       await tile(live.page, 'Employment').getByText('Active goal: Update portfolio').waitFor();
       await tile(live.page, 'Christian Life').getByText('1 saved reflection', { exact: true }).waitFor();
       await tile(live.page, 'Personal Growth').getByText('2 saved reflections', { exact: true }).waitFor();
@@ -260,22 +267,37 @@ try {
     await liveModules.getByRole('button', { name: 'Hide Health', exact: true }).click();
     live.calls.length = 0;
     await live.page.reload();
+    await tile(live.page, 'Employment').scrollIntoViewIfNeeded();
     await tile(live.page, 'Employment').getByText('Active goal: Update portfolio').waitFor();
     assert.equal(await health.count(), 0);
     assert.ok(!live.calls.some(([path]) => path === '/health'));
     await liveModules.getByText('Customize modules', { exact: true }).click();
     await liveModules.getByRole('button', { name: 'Show Health', exact: true }).click();
+    await health.scrollIntoViewIfNeeded();
     await health.getByText('Latest log: Jan 1, 2027').waitFor();
     await live.page.close();
 
     const unavailable = { status: 503, json: { error: 'Fixture unavailable' } };
-    const alternate = await setup('America/Los_Angeles', '2027-01-02T18:00:00Z', null, '', {
+    const paymentFixture = { ...unavailable };
+    const alternate = await setup('America/Los_Angeles', '2027-01-01T18:00:00Z', null, '', {
       '/career-goals': unavailable,
       '/planner-tasks': unavailable,
       '/habits': unavailable,
+      '/financial-accounts/payment-reminders': paymentFixture,
       [personalPath]: unavailable,
     });
     await alternate.page.goto(`${origin}/dashboard`);
+    const partial = alternate.page.getByRole('region', { name: 'Upcoming (1 shown)', exact: true });
+    await partial.getByRole('link', { name: 'Deadline 2027-01-01', exact: true }).waitFor();
+    const retryPayments = alternate.page.getByRole('button', { name: 'Retry payments', exact: true });
+    await retryPayments.waitFor();
+    await partial.getByText('Could not load payments.').waitFor();
+    assert.equal(await alternate.page.getByText('No upcoming items.').count(), 0);
+    Object.assign(paymentFixture, { status: 200, json: [] });
+    await retryPayments.click();
+    await retryPayments.waitFor({ state: 'hidden' });
+    await partial.getByRole('link', { name: 'Deadline 2027-01-01' }).waitFor();
+    for (const name of ['Health', 'Christian Life', 'Employment', 'Personal Growth']) await tile(alternate.page, name).scrollIntoViewIfNeeded();
     await tile(alternate.page, 'Health').getByText('No health logs yet').waitFor();
     await tile(alternate.page, 'Christian Life').getByText('No reflections saved yet').waitFor();
     await tile(alternate.page, 'Employment').getByText('Career goals unavailable').waitFor();
@@ -335,7 +357,10 @@ try {
     await page.getByRole('link', { name: 'Quarterly Audit', exact: true }).waitFor();
     const nextAppointment = page.getByRole('region', { name: /^Upcoming/ }).getByRole('link', { name: 'Synthetic appointment' });
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
-    const showRecentEntries = () => page.getByText(/^Show recent entries \(/).click();
+    const showRecentEntries = async () => {
+      await page.getByRole('region', { name: /Recent Grace Log/ }).getByRole('heading').scrollIntoViewIfNeeded();
+      await page.getByText(/^Show recent entries \(/).click();
+    };
     const recentGraceEntry = page.getByText('Newer entry 3', { exact: true });
     await showRecentEntries();
     await recentGraceEntry.waitFor();

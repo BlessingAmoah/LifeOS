@@ -1,8 +1,10 @@
 import { Link, useNavigate } from 'react-router-dom';
+import { usePublicFragment } from '../hooks/usePublicFragment';
 import './Contact.css';
 
 const Contact = () => {
   const navigate = useNavigate();
+  usePublicFragment();
 
   return (
     <div className="contact-page">
@@ -16,13 +18,9 @@ const Contact = () => {
           <a className="btn-secondary" href="mailto:blessingamoah2@gmail.com?subject=SECURITY">Report a security concern</a>
           <a className="btn-secondary" href="#account-support">Account and data requests</a>
         </nav>
-        <p className="contact-intro">
-          Have questions, feedback, or need support? We'd love to hear from you!
-        </p>
-
         <div className="contact-sections">
           <section className="contact-section">
-            <h2>📧 Email</h2>
+            <h2>Email</h2>
             <p>
               For general inquiries, support, or feedback, please email us at:
             </p>
@@ -35,7 +33,7 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2>🔒 Privacy & Security</h2>
+            <h2>Privacy &amp; Security</h2>
             <p>
               If you have concerns about privacy or security, or need to report a security issue, 
               please contact us immediately at the email above with "SECURITY" in the subject line.
@@ -43,10 +41,10 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2 id="account-support" tabIndex={-1}>📋 Account Support</h2>
+            <h2 id="account-support" tabIndex={-1}>Account Support</h2>
             <p>
-              For a copy of selected Finance records, sign in and go to <Link to="/dashboard/profile">Profile</Link>,
-              then <strong>Privacy &amp; data</strong> → <strong>Download Finance data</strong>. The ZIP is not a
+              For a copy of selected Finance records, sign in and go to <Link to="/dashboard/profile?view=privacy">Profile → Data export</Link>.
+              The ZIP is not a
               full LifeOS backup and does not include original uploads.
             </p>
             <p>
@@ -64,7 +62,7 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2>💡 Feature Requests</h2>
+            <h2>Feature Requests</h2>
             <p>
               We're always looking to improve LifeOS. If you have ideas for new features or 
               enhancements, we'd love to hear them!
@@ -72,7 +70,7 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2>📄 Legal</h2>
+            <h2>Legal</h2>
             <p>
               For questions about our Privacy Policy or Terms of Service, please review:
             </p>

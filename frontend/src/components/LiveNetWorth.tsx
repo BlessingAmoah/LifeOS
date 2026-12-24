@@ -90,9 +90,10 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
     queryFn: () => api.get(`${path}/snapshots`).then(response => response.data),
   });
   const change = useMutation({
-    mutationFn: (input: Change) => input.kind === 'account'
-      ? api.patch(`${path}/accounts/${input.id}`, { source: input.source })
-      : api.patch(`${path}/holdings/${input.id}`, { standalone: input.standalone }),
+    mutationFn: async (input: Change) => {
+      if (input.kind === 'account') await api.patch(`${path}/accounts/${input.id}`, { source: input.source });
+      else await api.patch(`${path}/holdings/${input.id}`, { standalone: input.standalone });
+    },
     onSuccess: () => refreshFinance(client, 'liveNetWorth'),
   });
   const save = useMutation({

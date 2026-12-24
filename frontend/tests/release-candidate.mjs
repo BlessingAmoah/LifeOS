@@ -217,6 +217,15 @@ try {
   });
   assert.deepEqual(await once(smoke, 'exit'), [0, null], 'Signed-in release candidate smoke failed');
   await verifyJournalCandidate(frontend, origin, fixture, journalPeer);
+  if (process.env.LIFEOS_LOAD_REHEARSAL === '1') {
+    const { verifyLoadCandidate } = await import('./load-candidate.mjs');
+    const loadDb = new Client({ host: socket, database: restoredDatabase, port: 55434 });
+    await loadDb.connect();
+    try {
+      await verifyLoadCandidate({ db: loadDb, origin, apiPid: api.pid, passwordHash: await hashPassword(fixture.password),
+        password: fixture.password, today: new Date().toISOString().slice(0, 10) });
+    } finally { await loadDb.end(); }
+  }
   console.log(`Disposable database recovery verified: point=${recoveryPoint.toISOString()}, restore plus signed-in checks=${Math.round(performance.now() - recoveryStarted)}ms.`);
 } finally {
   try {

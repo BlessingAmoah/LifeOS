@@ -5,43 +5,44 @@ import { useAuthStore } from '../context/AuthContext';
 import { WorkspaceContext, defaultWorkspacePreferences, readLocalWorkspace, validWorkspacePath, writeLocalWorkspace, type WorkspaceLink } from '../hooks/useWorkspacePreferences';
 import Navbar from './Navbar';
 import Footer from './Footer';
+import WorkspaceIcon from './WorkspaceIcon';
 import './Layout.css';
 import './DashboardCards.css';
 
-const dashboard = { path: '', label: 'Dashboard', icon: '📊' };
+const dashboard = { path: '', label: 'Dashboard', icon: 'home' };
 const legacyPlannerFavorites = [
-  { path: 'tasks', label: 'Tasks', icon: '☑️' },
-  { path: 'habits', label: 'Habits', icon: '✅' },
+  { path: 'tasks', label: 'Tasks', icon: 'check' },
+  { path: 'habits', label: 'Habits', icon: 'check' },
 ];
 const sectionGroups = [
   { label: 'Daily', items: [
-    { path: 'planner', label: 'Planner', icon: '📅' },
-    { path: 'journal', label: 'Journal', icon: '📝' },
-    { path: 'health', label: 'Health', icon: '💪' },
+    { path: 'planner', label: 'Planner', icon: 'calendar' },
+    { path: 'journal', label: 'Journal', icon: 'journal' },
+    { path: 'health', label: 'Health', icon: 'health' },
   ] },
   { label: 'Management', items: [
-    { path: 'finance', label: 'Finance', icon: '💰' },
-    { path: 'employment', label: 'Employment', icon: '💼' },
-    { path: 'documents', label: 'Documents', icon: '📁' },
-    { path: 'immigration', label: 'Immigration', icon: '🌍' },
+    { path: 'finance', label: 'Finance', icon: 'finance' },
+    { path: 'employment', label: 'Employment', icon: 'employment' },
+    { path: 'documents', label: 'Documents', icon: 'folder' },
+    { path: 'immigration', label: 'Immigration', icon: 'immigration' },
   ] },
   { label: 'Growth', items: [
-    { path: 'identity', label: 'Identity', icon: '👤' },
-    { path: 'christian-life', label: 'Christian Life', icon: '🙏' },
-    { path: 'personal', label: 'Personal Growth', icon: '🤝' },
+    { path: 'identity', label: 'Identity', icon: 'identity' },
+    { path: 'christian-life', label: 'Christian Life', icon: 'faith' },
+    { path: 'personal', label: 'Personal Growth', icon: 'growth' },
   ] },
 ];
 const review = { label: 'Review', items: [
-  { path: 'evidence-of-grace', label: 'Grace Log', icon: '✨' },
-  { path: 'quarterly-audit', label: 'Quarterly Audit', icon: '📋' },
+  { path: 'evidence-of-grace', label: 'Grace Log', icon: 'grace' },
+  { path: 'quarterly-audit', label: 'Quarterly Audit', icon: 'audit' },
 ] };
-const settings = { path: 'profile', label: 'Settings', icon: '⚙' };
+const settings = { path: 'profile', label: 'Settings', icon: 'settings' };
 const destinations = [...sectionGroups, review].flatMap(group => group.items);
 const primaryMobile = [{ ...dashboard, label: 'Home' }, ...['planner', 'finance', 'journal'].map(path => destinations.find(item => item.path === path)!)];
 const viewFavorites = [
-  { path: 'finance?view=budgets', label: 'Budget', icon: '💰' },
-  { path: 'planner?view=goals', label: 'My Goals', icon: '🎯' },
-  { path: 'health?view=insights', label: 'Health Insights', icon: '💪' },
+  { path: 'finance?view=budgets', label: 'Budget', icon: 'finance' },
+  { path: 'planner?view=goals', label: 'My Goals', icon: 'goal' },
+  { path: 'health?view=insights', label: 'Health Insights', icon: 'health' },
 ];
 const destinationByPath = new Map([...destinations, ...legacyPlannerFavorites, ...viewFavorites].map(item => [item.path, item]));
 type SidebarPreferences = { collapsed: boolean; favorites: string[] };
@@ -85,7 +86,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   const [folderFavorites, setFolderFavorites] = useState(() => readLocalWorkspace<WorkspaceLink[]>(folderKey, [])
     .filter(item => typeof item?.path === 'string' && typeof item.label === 'string' && validWorkspacePath(item.path)));
   const known = new Map([...destinationByPath, ...folderFavorites.map(item =>
-    [item.path.slice('/dashboard/'.length), { ...item, path: item.path.slice('/dashboard/'.length), icon: '📁' }] as const)]);
+    [item.path.slice('/dashboard/'.length), { ...item, path: item.path.slice('/dashboard/'.length), icon: 'folder' }] as const)]);
   const [{ collapsed: sidebarCollapsed, favorites }, setSidebarPreferences] = useState(() => loadSidebarPreferences(sidebarKey, known));
   const [preferences, setPreferences] = useState(() => readLocalWorkspace(workspaceKey, defaultWorkspacePreferences));
   const [recents, setRecents] = useState(() => readLocalWorkspace<WorkspaceLink[]>(recentKey, [])
@@ -213,7 +214,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
           if (menuOpen) closeSections();
         }}
       >
-        <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+        <WorkspaceIcon name={item.icon} />
         <span className="nav-label">{item.label}</span>
       </Link>
     );
@@ -238,7 +239,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
         <button ref={menuToggle} type="button" className="nav-item"
           aria-controls="dashboard-sections" aria-haspopup="dialog" aria-expanded={menuOpen}
           aria-current={!primaryMobile.some(item => item.path === activePath) ? 'location' : undefined}
-          onClick={() => setOpenLocationKey(location.key)}><span aria-hidden="true">☰</span> More</button>
+          onClick={() => setOpenLocationKey(location.key)}><WorkspaceIcon name="menu" /><span className="nav-label">More</span></button>
       </nav>
       <dialog ref={mobileSections} id="dashboard-sections" className="workspace-mobile-sheet"
         aria-labelledby="workspace-more-title" onCancel={event => { event.preventDefault(); closeSections(); }}
@@ -328,7 +329,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
                 setReviewOpen(event.currentTarget.open);
                 writeLocalWorkspace(sidebarKey && `${sidebarKey}:review`, event.currentTarget.open);
               }}>
-              <summary aria-label="Review"><span aria-hidden="true">📋</span><span className="nav-label">Review</span></summary>
+              <summary aria-label="Review"><WorkspaceIcon name="audit" /><span className="nav-label">Review</span></summary>
               {review.items.map(item => sectionLink(item))}
             </details>
             {sectionLink(settings)}

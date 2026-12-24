@@ -26,6 +26,7 @@ try {
     let applications = [];
     let careerProfile = {};
     let roles = [];
+    let employmentRecords = {};
     let skillsGate;
     let applicationDeleteAttempts = 0;
     let transactionRows = [];
@@ -263,6 +264,7 @@ try {
         '/career-profile': careerProfile,
         '/roles': roles,
         '/applications': applications,
+        ...employmentRecords,
         '/habits': options.identity_link ? habitRows.filter(habit => habit.identity_link === options.identity_link) : habitRows,
       };
       if (path === '/transactions' && options.view === 'page' && options.search) {
@@ -520,6 +522,7 @@ try {
     await budgetNav.getByRole('button', { name: 'Budget planner', exact: true }).click();
     const plannerTools = page.getByText('Tools', { selector: 'summary', exact: true });
     const budgetDisplay = page.getByRole('button', { name: 'Display', exact: true });
+    await plannerTools.waitFor();
     assert.equal(await budgetDisplay.isVisible(), false);
     await plannerTools.click();
     await budgetDisplay.click();
@@ -959,7 +962,7 @@ try {
     assert.equal(await unifiedReports.getByLabel('From').inputValue(), '2026-01-01');
     assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'USD');
     await unifiedReports.getByRole('button', { name: 'Summary', exact: true }).click();
-    await unifiedReports.getByText('-$575.00', { exact: true }).waitFor();
+    await unifiedReports.locator('dd').getByText('-$575.00', { exact: true }).waitFor();
     assert.deepEqual(await unifiedReports.locator('dd').allTextContents(), ['$0.00', '$575.00', '-$575.00']);
     await unifiedReports.getByLabel('Report currency').selectOption('CAD');
     await unifiedReports.getByText('CAD 0.00', { exact: true }).first().waitFor();
@@ -1019,18 +1022,22 @@ try {
 
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const [path, selector] of [['employment', '.career-dashboard > .dashboard-section'], ['identity', '.identity-sections > button']]) {
+      for (const [path, selector] of [['employment', '.career-overview-links a, .career-overview-links button'], ['identity', '.identity-sections > button']]) {
         await open(path);
         const cards = page.locator(selector);
         await cards.last().waitFor();
         const boxes = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
         assert.equal(boxes.length, 6);
-        assert.equal(boxes.filter(box => box.top === boxes[0].top).length,
-          width === 1280 ? (path === 'identity' ? 6 : 3) : 2, `${path} at ${width}`);
+        if (path === 'identity') assert.equal(boxes.filter(box => box.top === boxes[0].top).length,
+          width === 1280 ? 6 : 2, `${path} at ${width}`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} overflow at ${width}`);
         if (path === 'employment') {
-          await page.getByRole('button', { name: 'Set Current Role' }).click();
-          await inFirstScreen(page.getByRole('textbox', { name: 'Role title' }));
+          assert.equal(await page.locator('.career-dashboard > .dashboard-section').count(), 0);
+          const main = page.locator('main');
+          assert.equal(await main.locator('.btn-primary').count(), 1);
+          await inFirstScreen(main.getByRole('button', { name: 'Add application' }));
+          await page.getByRole('button', { name: 'Set career focus' }).click();
+          await inFirstScreen(page.getByRole('textbox', { name: 'Current Theme' }));
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         } else {
           await inFirstScreen(page.getByRole('region', { name: 'Identity Statement' })
@@ -1141,9 +1148,9 @@ try {
     skillsGate = new Promise(resolve => { releaseSkills = resolve; });
     try {
       await open('employment');
-      await page.getByText('Loading skills…', { exact: true }).waitFor();
       const focus = page.getByRole('region', { name: 'Career Focus' });
       await inFirstScreen(focus.getByText('Interview readiness', { exact: true }));
+      assert.equal(await page.getByRole('navigation', { name: 'Employment setup' }).getByRole('link', { name: 'Skills' }).count(), 0);
       await page.getByText('at Current company', { exact: false }).filter({ visible: true }).waitFor();
       await focus.getByRole('button', { name: 'Actions for Career Focus' }).click();
       await page.getByRole('dialog', { name: 'Actions for Career Focus' }).getByRole('button', { name: 'Edit career focus' }).click();
@@ -1185,6 +1192,48 @@ try {
     await page.getByRole('status').getByText('Application deleted.', { exact: true }).waitFor();
     await application.waitFor({ state: 'detached' });
     assert.equal(applicationDeleteAttempts, 2);
+
+    const longTitle = 'LongEmploymentRecord'.repeat(7);
+    const recordDate = '2026-12-27';
+    const baseRecord = { id: 'long-record', created_at: recordDate, updated_at: recordDate };
+    const longRecords = [
+      ['goals', '/career-goals', { title: longTitle, status: 'active', priority: 'high', target_date: recordDate }, 'goal'],
+      ['skills', '/skills', { name: longTitle, proficiency_level: 'advanced', resources: [] }, 'skill'],
+      ['milestones', '/career-milestones', { title: longTitle, milestone_type: 'promotion', achieved_date: recordDate }, 'milestone'],
+      ['applications', '/applications', { role: longTitle, company: 'Example company', application_date: recordDate, stage: 'applied' }, 'application'],
+      ['resumes', '/resume-versions', { version_name: longTitle, last_updated: recordDate }, 'resume'],
+      ['interviews', '/interview-prep', { role: longTitle, company: 'Example company', interview_date: `${recordDate}T12:00:00Z`, outcome: 'pending' }, 'interview'],
+      ['roles', '/roles', { title: longTitle, role_type: 'current', company: 'Example company', start_date: recordDate }, 'role'],
+      ['feedback', '/feedback-notes', { source: longTitle, received_date: recordDate, feedback_type: 'general' }, 'feedback'],
+      ['impact', '/impact-notes', { title: longTitle, date_achieved: recordDate, impact_type: 'project' }, 'impact'],
+    ];
+    employmentRecords = Object.fromEntries(longRecords.map(([, path, values]) => [path, [{ ...baseRecord, ...values }]]));
+    await page.setViewportSize({ width: 390, height: 568 });
+    await open('employment');
+    const interview = page.getByRole('link', { name: 'Open interview' });
+    await interview.click();
+    await page.getByRole('heading', { name: new RegExp(longTitle) }).and(page.locator(':focus')).waitFor();
+    for (const [view, , , kind] of longRecords) {
+      await open(`employment?view=${view}`);
+      const card = page.locator(`.${kind}-card`).filter({ hasText: longTitle });
+      const cardHeader = card.locator(`.${kind}-header`);
+      const title = cardHeader.getByRole('heading', { name: new RegExp(longTitle) });
+      const actions = card.getByRole('button', { name: new RegExp(`^Actions for .*${longTitle}`) });
+      await title.waitFor();
+      await actions.waitFor();
+      const header = await cardHeader.boundingBox();
+      const [text, controls] = await Promise.all([title.boundingBox(), actions.boundingBox()]);
+      assert.ok(header && text && controls && controls.x + controls.width <= 391
+        && (controls.x >= text.x + text.width - 1 || controls.y >= text.y + text.height - 1),
+      `${view}: the long title must not overlap its actions`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view} must not overflow`);
+      if (view === 'roles') {
+        await actions.click();
+        await page.getByRole('dialog', { name: `Actions for ${longTitle}` }).getByRole('button', { name: 'Edit', exact: true }).click();
+        assert.equal(await page.locator('.career-form input[name="title"]').inputValue(), longTitle);
+      }
+    }
+    employmentRecords = {};
 
     await page.setViewportSize({ width: 320, height: 844 });
     await open('finance?view=transactions');
