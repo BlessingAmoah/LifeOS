@@ -41,6 +41,7 @@ try {
       { id: 'done', title: 'Completed deadline', notes: '', due_on: '2026-12-21', completed_at: '2026-12-20T12:00:00Z' },
     ];
     const budgetWrites = [];
+    const recurringLimits = [];
     const bulkWrites = [];
     const sheetWrites = [];
     const sheetReads = [];
@@ -71,6 +72,16 @@ try {
       const options = Object.fromEntries(url.searchParams);
       if (path === '/skills' && skillsGate) await skillsGate;
       if (request.method() === 'GET') reads.add(path);
+      if (path === '/budgets' && request.method() === 'POST') {
+        const draft = request.postDataJSON();
+        assert.equal(draft.category, 'Groceries');
+        assert.equal(Number(draft.budget_amount), 75);
+        assert.equal(draft.period, 'weekly');
+        const saved = { ...draft, id: 'limit', budget_amount: '75.00', spent: 0, remaining: 75, percentage_used: 0 };
+        recurringLimits.push(saved);
+        return route.fulfill({ status: 201, json: saved });
+      }
+      if (path === '/budgets' || path === '/budgets/summary') return route.fulfill({ json: recurringLimits });
       if (path === '/budgets/report') return route.fulfill({ json: options.currency === 'USD' ? budgetReport
         : options.currency === 'CAD' ? [budgetReport[2]] : [] });
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
@@ -771,9 +782,14 @@ try {
     }
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), [], 'The planner should not load unrelated reports or recurring limits');
     await open('finance?view=budgets&budget=limits');
-    await page.getByRole('heading', { name: 'No budgets yet' }).waitFor();
+    const emptyLimits = page.getByRole('heading', { name: 'No recurring limits', exact: true });
+    await emptyLimits.waitFor();
     assert.deepEqual(scopedReads.filter(path => reads.has(path)), ['/budgets', '/budgets/summary']);
-    await page.getByRole('heading', { name: 'Existing budget limits (USD)', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Recurring limits (USD)', exact: true }).waitFor();
+    const addLimit = page.getByRole('button', { name: 'Add recurring limit', exact: true });
+    assert.equal(await addLimit.count(), 1);
+    assert.equal(await page.getByText('No budgets yet', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Create Budget', exact: true }).count(), 0);
     const limitsHelp = page.getByRole('button', { name: 'About recurring budget limits' });
     const limitsRules = page.getByText(/^Weekly limits reset on Mondays/);
     await limitsRules.waitFor({ state: 'hidden' });
@@ -781,6 +797,18 @@ try {
     await page.getByRole('tooltip').getByText(/Only USD expenses count toward limits/).waitFor();
     await limitsHelp.press('Escape');
     await limitsRules.waitFor({ state: 'hidden' });
+    await addLimit.click();
+    const limitForm = page.getByRole('form', { name: 'New recurring limit' });
+    await limitForm.getByLabel('Category').and(page.locator(':focus')).fill('Groceries');
+    await limitForm.getByLabel('Limit amount (USD)').fill('75');
+    const resetFrequency = limitForm.getByLabel('Reset frequency');
+    assert.equal(await resetFrequency.inputValue(), 'monthly');
+    await resetFrequency.selectOption('weekly');
+    assert.equal(await addLimit.count(), 0);
+    await limitForm.getByRole('button', { name: 'Save recurring limit', exact: true }).click();
+    await page.getByText('Resets weekly · $75.00 remaining', { exact: true }).waitFor();
+    await emptyLimits.waitFor({ state: 'hidden' });
+    assert.equal(await addLimit.count(), 1);
     await open('finance?view=budgets&budget=cashflow');
     const cashFlowHelp = page.getByRole('button', { name: 'About cash flow calculations' });
     const cashFlowRules = page.getByText(/^Income minus expenses gives net cash flow/);

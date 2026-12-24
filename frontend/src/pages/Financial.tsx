@@ -2062,24 +2062,28 @@ const Financial = () => {
       {budgetWorkspaceVisible && (
         <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView} view={budgetView} setView={selectBudgetView}>
           <div className="section-help">
-            <h3>Existing budget limits (USD)</h3>
+            <h3>Recurring limits (USD)</h3>
             <ShortHelp term="recurring budget limits">Weekly limits reset on Mondays. Monthly, quarterly, and yearly limits reset on the first day of their calendar period (UTC). Only USD expenses count toward limits; transfers are excluded.</ShortHelp>
           </div>
-          <button onClick={handleCreateBudget} className="btn-primary" type="button">New recurring limit</button>
+          {!showBudgetForm && !budgetsLoading && !budgetSummaryLoading && !budgetsError && !budgetSummaryError &&
+            <button onClick={handleCreateBudget} className="btn-primary" type="button">Add recurring limit</button>}
           {showBudgetForm && (
-            <form onSubmit={handleBudgetSubmit(onBudgetSubmit)} className="financial-form">
-              <h3>{isEditing ? 'Edit Budget' : 'New Budget'}</h3>
+            <form onSubmit={handleBudgetSubmit(onBudgetSubmit)} className="financial-form" aria-labelledby="recurring-limit-form-title">
+              <h3 id="recurring-limit-form-title">{isEditing ? 'Edit recurring limit' : 'New recurring limit'}</h3>
               <div className="form-group">
-                <label>Category *</label>
+                <label htmlFor="recurring-limit-category">Category *</label>
                 <input
+                  id="recurring-limit-category"
                   type="text"
+                  autoFocus
                   placeholder="e.g., Food, Transportation, Entertainment"
                   {...registerBudget('category', { required: true })}
                 />
               </div>
               <div className="form-group">
-                <label>Budget Amount *</label>
+                <label htmlFor="recurring-limit-amount">Limit amount (USD) *</label>
                 <input
+                  id="recurring-limit-amount"
                   type="number"
                   step="0.01"
                   min="0.01"
@@ -2087,8 +2091,8 @@ const Financial = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Period *</label>
-                <select {...registerBudget('period', { required: true })}>
+                <label htmlFor="recurring-limit-period">Reset frequency *</label>
+                <select id="recurring-limit-period" {...registerBudget('period', { required: true })}>
                   <option value="weekly">Weekly</option>
                   <option value="monthly">Monthly</option>
                   <option value="quarterly">Quarterly</option>
@@ -2096,30 +2100,33 @@ const Financial = () => {
                 </select>
               </div>
               <div className="form-group">
-                <label>Start Date *</label>
+                <label htmlFor="recurring-limit-start">Start date *</label>
                 <input
+                  id="recurring-limit-start"
                   type="date"
                   {...registerBudget('start_date', { required: true })}
                 />
               </div>
               <div className="form-group">
-                <label>End Date (optional)</label>
+                <label htmlFor="recurring-limit-end">End date (optional)</label>
                 <input
+                  id="recurring-limit-end"
                   type="date"
                   {...registerBudget('end_date')}
                 />
               </div>
               <div className="form-group">
-                <label>Description</label>
+                <label htmlFor="recurring-limit-description">Description</label>
                 <textarea
+                  id="recurring-limit-description"
                   rows={3}
-                  placeholder="Budget description..."
+                  placeholder="Limit description..."
                   {...registerBudget('description')}
                 />
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createBudgetMutation.isPending || updateBudgetMutation.isPending}>
-                  {isEditing ? 'Update' : 'Create'} Budget
+                  Save recurring limit
                 </button>
                 <button
                   type="button"
@@ -2138,15 +2145,15 @@ const Financial = () => {
           )}
 
           {budgetsLoading || budgetSummaryLoading ? (
-            <LoadingSpinner message="Loading budgets..." size="large" />
+            <LoadingSpinner message="Loading recurring limits..." size="large" />
           ) : budgetsError ? (
             <ErrorMessage
-              message={budgetsError instanceof Error ? budgetsError.message : 'Failed to load budgets'}
+              message={budgetsError instanceof Error ? budgetsError.message : 'Failed to load recurring limits'}
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['budgets'] })}
             />
           ) : budgetSummaryError ? (
             <ErrorMessage
-              message={budgetSummaryError instanceof Error ? budgetSummaryError.message : 'Failed to load budget summary'}
+              message={budgetSummaryError instanceof Error ? budgetSummaryError.message : 'Failed to load recurring limit summary'}
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['budget-summary'] })}
             />
           ) : budgetSummary && budgetSummary.length > 0 ? (
@@ -2156,15 +2163,15 @@ const Financial = () => {
                 const isOverBudget = percentage > 100;
                 return (
                   <FinanceRecordCard key={budget.id} title={budget.category}
-                    actions={recordActions(budget, 'budget', budget.category, () => handleEditBudget(budget), deleteBudgetMutation)} summary={<>
+                    actions={recordActions(budget, 'recurring limit', budget.category, () => handleEditBudget(budget), deleteBudgetMutation)} summary={<>
                     <span>${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}</span>
-                    <small>{budget.period} · {budgetRemaining(budget.remaining)}</small>
+                    <small>Resets {budget.period} · {budgetRemaining(budget.remaining)}</small>
                   </>}>{() => <div className="budget-card">
                     <div className="budget-header">
                       <div>
                         <h3>{budget.category}</h3>
                         <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                          {budget.period} • {budgetSpendingDates(budget)}
+                          Resets {budget.period} · {budgetSpendingDates(budget)}
                         </span>
                       </div>
                       <div style={{ textAlign: 'right' }}>
@@ -2196,16 +2203,14 @@ const Financial = () => {
           ) : budgets && budgets.length === 0 ? (
             <EmptyState
               icon="📊"
-              title="No budgets yet"
-              message="Create a budget to track your spending by category."
-              actionLabel="Create Budget"
-              onAction={handleCreateBudget}
+              title="No recurring limits"
+              message="Recurring limits are USD spending caps. They are separate from your Planner targets."
             />
           ) : (
             <EmptyState
               icon="📊"
-              title="No budget summary data"
-              message="None of your budgets are active today."
+              title="No active recurring limits"
+              message="Your saved limits are not active today."
             />
           )}
         </BudgetWorkspace>
