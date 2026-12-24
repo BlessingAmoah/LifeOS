@@ -1,11 +1,13 @@
 // Minimal static file server for Azure App Service (Linux)
 const express = require('express');
+const compression = require('compression');
 const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
 
 app.use('/node_modules', (_req, res) => res.sendStatus(404));
+app.use(compression());
 
 // Serve static files from current directory (dist files are at root)
 app.use(express.static(path.join(__dirname), {

@@ -337,9 +337,11 @@ export async function runScheduledGmailReceiptSync() {
       AND next_sync_at <= clock_timestamp() ORDER BY next_sync_at, id LIMIT 5 FOR UPDATE SKIP LOCKED
     ) UPDATE gmail_receipt_connections AS connections SET next_sync_at = clock_timestamp() + INTERVAL '15 minutes'
       FROM due WHERE connections.id = due.id RETURNING connections.id, connections.user_id`);
-    await Promise.all(rows.map(({ id, user_id }) => syncReceipts(settings, user_id, id, true).catch(error => {
-      if (!(error instanceof SyncConflict || error instanceof GmailReconnectRequired)) console.error('Scheduled Gmail mailbox sync failed');
-    })));
+    for (let index = 0; index < rows.length; index += 2) {
+      await Promise.all(rows.slice(index, index + 2).map(({ id, user_id }) => syncReceipts(settings, user_id, id, true).catch(error => {
+        if (!(error instanceof SyncConflict || error instanceof GmailReconnectRequired)) console.error('Scheduled Gmail mailbox sync failed');
+      })));
+    }
   } catch (error) {
     console.error('Could not schedule Gmail receipt sync');
   }

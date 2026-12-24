@@ -59,12 +59,9 @@ const PrivacyPolicy = () => {
             discovery or disconnect. Disconnecting does not remove existing drafts. Delete
             Gmail drafts separately; this does not remove transactions or change your email.</p>
           <h3>2.3 Automatically Collected Information</h3>
-          <p>We may automatically collect certain information when you use our service:</p>
-          <ul>
-            <li>Device information (browser type, operating system)</li>
-            <li>Usage data (pages visited, features used, time spent)</li>
-            <li>IP address and location data</li>
-          </ul>
+          <p>Hosting infrastructure may log request information such as the IP address, browser
+            user agent, and HTTP status. LifeOS application diagnostics record request identifiers,
+            route patterns, response status, and timing to help detect and resolve errors.</p>
         </section>
 
         <section>

@@ -6,7 +6,6 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
-import Profile from './pages/Profile';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsOfService from './pages/TermsOfService';
 import Contact from './pages/Contact';
@@ -18,6 +17,7 @@ import ErrorMessage from './components/ErrorMessage';
 import { signInUrl } from './utils/signInDestination';
 
 const Identity = lazy(() => import('./pages/Identity'));
+const Profile = lazy(() => import('./pages/Profile'));
 const GrowthPillar = lazy(() => import('./pages/GrowthPillar'));
 const Habits = lazy(() => import('./pages/Habits'));
 const Tasks = lazy(() => import('./pages/Tasks'));

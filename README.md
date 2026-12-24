@@ -1248,6 +1248,62 @@ In the December 22, 2026 local rehearsal, all 72 migrations were verified;
 restoring the synthetic PostgreSQL snapshot and running the signed-in smoke
 took 2.2 seconds. That is not a hosted recovery-time measurement.
 
+#### Database pools and background workers
+
+The production pool defaults to 5 connections per Node process (`DB_POOL_MAX`
+can override this). In the December 24, 2026 check, the active database allowed
+50 connections, with 15 reserved by the server. Budgeting for overlap between
+two releases of up to three workers each uses at most 30 of the 35 remaining
+slots, assuming one Node process per worker. Keep the other five available to
+operators, migrations, and monitoring. Recalculate before changing the worker
+count, process count, or database tier. Count all other clients of the same
+database, including any new background services. Watch `dbPoolWaiting`, request
+latency, and database connection counts after releasing the change.
+
+The release check kills separate Gmail and market workers during provider
+requests. Gmail resumes after its persisted claim expires (up to 15 minutes),
+and the market worker can retry after PostgreSQL releases its abandoned
+transaction lock. The tests check that retry does not duplicate saved records.
+Keep the legacy inbox generator off; leave its API and records available until
+external consumers have been ruled out.
+
+#### Mobile performance sampling
+
+From `frontend/`, run `node tests/measure-mobile.mjs https://lifeos-frontend.azurewebsites.net`
+to measure the signed-out sign-in page on throttled Chromium. It takes five
+cold samples per network profile and reports p75 LCP, CLS, and the latency of
+the password-recovery tap where Chromium reports it. The tap does not submit
+an email address. These lab measurements do not establish field INP, signed-in
+performance, or real-device accessibility.
+
+#### Support requests for export and deletion
+
+The support mailbox listed on Contact is the intake route. Assign a named
+operator and backup before processing requests. Acknowledge within the
+published 24–48 hour target, then give a case-specific estimate after
+verification and scoping. Verify account control through the registered
+address and a separate verification step approved by the support owner;
+never ask for a password, one-time sign-in code, or private attachment.
+
+- Agree which records and uploads are in scope. The Finance ZIP is not a
+  full-account export. Confirm the delivery channel, exclusions, and when any
+  temporary copies will be destroyed before collecting the data.
+- For a deletion request, inventory both document stores, profile uploads,
+  receipt drafts, and Gmail connections. Revoke Gmail access before deleting
+  its credentials. Remove staged/generated exports and account files as well as
+  live database rows. Verify both stores separately; deleting a database row
+  does not delete its blob or revoke an OAuth grant.
+- Note the seven-day production database backup window, any applicable
+  retention exceptions, and what would need to be removed again after a
+  restore. Do not confirm end-to-end completion until file removal and
+  backup expiry have been checked. The disposable rehearsal tests export scope
+  and database cascade only.
+
+Keep cross-device review sync off until the product owner has approved a
+specific use case, opt-in and revocation, retention, and deletion behavior.
+
+#### Mixed-version rollout example
+
 For the Financial Review savings release (`f08d3c0` → `95f4618`), promote
 the compatible backend (at least `0efec40`) and verify its hosted smoke before
 promoting the new frontend. A local mixed-version drill showed that the previous

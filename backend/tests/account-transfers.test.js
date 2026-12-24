@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { readFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { Pool } = require('pg');
 
 function textPdf(pages, width = 612) {
@@ -44,6 +46,39 @@ test('paystub preview reads grouped fields and PDF placeholders but rejects mism
 });
 
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
+
+async function crashWorker(job) {
+  const worker = spawn(process.execPath, ['-e', `
+    const pool = require('./dist/config/db').default;
+    const pg = new (require('pg').Pool)({ host: process.argv[1], port: 55434, database: 'postgres', ssl: false });
+    pool.connect = () => pg.connect();
+    pool.query = (...args) => pg.query(...args);
+    globalThis.fetch = async input => {
+      const url = new URL(input);
+      if (url.pathname === '/v1/marketstatus/upcoming') return Response.json([]);
+      process.send(url.hostname);
+      return new Promise(() => {});
+    };
+    const run = process.argv[2] === 'market'
+      ? require('./dist/jobs/usMarketPrices').syncUsMarketPrices(new Date('2026-11-28T01:10:00Z'))
+      : require('./dist/routes/gmail-receipts').runScheduledGmailReceiptSync();
+    run.then(() => process.exit(1), () => process.exit(2));
+  `, socket, job], { cwd: join(__dirname, '..'), env: { ...process.env, DATABASE_URL: '' },
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const exited = once(worker, 'exit');
+  try {
+    const [hostname] = await Promise.race([
+      once(worker, 'message', { signal: AbortSignal.timeout(8000) }),
+      exited.then(([code]) => assert.fail(`${job} worker stopped before its provider request: ${code}`)),
+    ]);
+    assert.equal(hostname, job === 'market' ? 'api.massive.com' : 'oauth2.googleapis.com');
+  } finally {
+    worker.kill('SIGKILL');
+    const [, signal] = await exited;
+    assert.equal(signal, 'SIGKILL');
+  }
+}
+
 test('finance preserves transaction, budget, allocation, credit card, and investment rules', { skip: !socket }, async (t) => {
   assert.ok(socket.startsWith('/'), 'Use a disposable local PostgreSQL socket');
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-05T12:00:00Z') });
@@ -1030,6 +1065,9 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(response.status, 200);
     return response.json();
   };
+  await crashWorker('market');
+  assert.equal((await readPriceCheck()).status, 'checking');
+  assert.equal((await pg.query("SELECT 1 FROM us_market_closes WHERE session_date = '2026-11-27'")).rowCount, 0);
   const fridayAttempt = syncUsMarketPrices();
   try {
     await Promise.race([fridayStarted, fridayAttempt.then(() => assert.fail('Friday provider request did not start'))]);
@@ -2638,6 +2676,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     [new Date(discoveryCutover), new Date(cutover), id]);
   await prepareDiscovery(secondary.id);
   const beforeReads = messageReads;
+  await crashWorker('gmail');
+  assert.equal((await pg.query('SELECT 1 FROM gmail_receipt_connections WHERE id = $1 AND next_sync_at > clock_timestamp()',
+    [secondary.id])).rowCount, 1);
+  await runScheduledGmailReceiptSync();
+  assert.equal(messageReads, beforeReads);
+  await pg.query('UPDATE gmail_receipt_connections SET next_sync_at = clock_timestamp() WHERE id = $1', [secondary.id]);
   await Promise.all([runScheduledGmailReceiptSync(), runScheduledGmailReceiptSync()]);
   assert.equal(messageReads - beforeReads, Object.keys(received).length);
   assert.deepEqual((await (await call(receipts)).json()).filter(draft => draft.amount).map(draft =>

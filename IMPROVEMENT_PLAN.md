@@ -489,7 +489,7 @@ hide a primary action, amount, date, error, consent or warning behind help.
 - [x] Load-test long histories, exports, PDFs, receipts and document lists
   during concurrent imports and check-ins. Measure memory and database time;
   add pagination, progress, cancellation and retry where needed.
-- [ ] Size database pools for overlapping releases and replicas. Test job
+- [x] Size database pools for overlapping releases and replicas. Test job
   recovery after restarts, including Gmail and price updates. Prevent
   duplicate processing and decide whether to retire the legacy inbox job.
 
@@ -534,6 +534,19 @@ Verification for this batch:
   scope, including files, drafts and backup expiry. Test with a synthetic account.
 - [ ] Decide whether cross-device review storage is needed only after
   consent, retention and deletion rules are agreed.
+
+December 24, 2026 verification:
+
+| Check | Evidence and what remains |
+| --- | --- |
+| Database and jobs | Production database: 50 connections, 15 reserved. Candidate default: 5 per Node process, allowing six overlapping workers with five ordinary connections left for other clients. Disposable tests killed Gmail and price workers during provider requests and verified recovery without duplicate results. Leave the unused legacy inbox generator off; retain its API and data. No live pool setting was changed. |
+| Production release | Both workflows passed for `7c03014`; CI verified the served frontend bundle (`index-CQikZ2l9.js`) and the live backend reported ready. Unauthenticated export and report reads returned 401. A disposable production account is still needed for signed-in verification; local release-candidate sign-in is not a substitute. |
+| Real devices | No iPhone or Android device was available. Chromium checks do not cover real Safari, on-screen keyboards, native zoom or assistive technology. |
+| Usability | Recruit five consenting first-time participants with synthetic accounts. Start from Dashboard for each task; record elapsed time, wrong turns and unaided completion without recording personal content. Repeat after a week. |
+| Mobile performance | Five cold signed-out production samples per network on `7c03014`: p75 LCP 1.92 s on LTE and 3.91 s on constrained 4G; the recovery tap was 32 ms and CLS was 0 on both. Production JavaScript was served uncompressed. The candidate enables gzip and splits Profile from the public entry without deferring Dashboard. Remeasure after deployment; these lab taps are not field INP. |
+| Gmail pilot | Disposable provider fixtures cover discovery, conflicts, reconnect, retries and removal. Google approval status, actual provider costs and consented live-mailbox behavior are unverified. |
+| Privacy and support | Azure reports seven-day PostgreSQL backup retention, no public Blob access, and three-day backend filesystem HTTP logs. The support runbook distinguishes live database rows, Blob files, OAuth grants and backups. An isolated account test verified Finance export exclusions, database cascade and login denial after deletion. A supported deletion run with real Blob files and backup expiry, and named support ownership, are still required. |
+| Cross-device review | No sync added. Leave off until the product owner agrees to scope, consent, retention and deletion rules. |
 
 ## Completion audit — findings and required fixes
 

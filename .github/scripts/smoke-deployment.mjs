@@ -19,11 +19,11 @@ async function check(label, probe) {
   }
 }
 
-function request(path) {
+function request(path, headers) {
   return fetch(new URL(path, origin), {
     signal: AbortSignal.timeout(8000),
     redirect: 'manual',
-    headers: { 'Cache-Control': 'no-cache' },
+    headers: { 'Cache-Control': 'no-cache', ...headers },
   });
 }
 
@@ -38,10 +38,12 @@ if (target === 'frontend') {
     const html = await login.text();
     assert.ok(html.includes('id="root"') && html.includes(`src="${entry}"`),
       'Sign-in URL did not serve the expected LifeOS build');
-    const bundle = await request(entry);
+    const bundle = await request(entry, { 'Accept-Encoding': 'gzip' });
     assert.equal(bundle.status, 200, 'Entry bundle must return HTTP 200');
     assert.match(bundle.headers.get('content-type') ?? '', /javascript/i, 'Entry bundle must be served as JavaScript');
-    await bundle.arrayBuffer();
+    assert.equal(bundle.headers.get('content-encoding'), 'gzip', 'The JavaScript response must negotiate compression');
+    assert.match(bundle.headers.get('vary') ?? '', /\bAccept-Encoding\b/i);
+    assert.ok((await bundle.arrayBuffer()).byteLength > 0);
   });
 } else if (target === 'backend') {
   await check('Backend liveness', async () => {

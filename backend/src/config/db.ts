@@ -7,7 +7,7 @@ if (!config.database.url || config.database.url.trim() === '') {
   console.error('⚠️  Database operations will fail until DATABASE_URL is set');
 }
 
-const poolSize = Number(process.env.DB_POOL_MAX ?? 20);
+const poolSize = Number(process.env.DB_POOL_MAX ?? (config.nodeEnv === 'production' ? 5 : 20));
 if (!Number.isSafeInteger(poolSize) || poolSize < 2 || poolSize > 20) {
   throw new Error('DB_POOL_MAX must be an integer from 2 to 20');
 }

@@ -217,6 +217,31 @@ try {
   });
   assert.deepEqual(await once(smoke, 'exit'), [0, null], 'Signed-in release candidate smoke failed');
   await verifyJournalCandidate(frontend, origin, fixture, journalPeer);
+  const deletionDb = new Client({ connectionString: env.DATABASE_URL });
+  await deletionDb.connect();
+  try {
+    const email = 'deletion-rehearsal@example.test';
+    const { rows: [{ id }] } = await deletionDb.query(
+      'INSERT INTO users (email, password_hash, is_verified) VALUES ($1, $2, true) RETURNING id',
+      [email, await hashPassword(fixture.password)]);
+    await deletionDb.query(`INSERT INTO documents (user_id, file_name, blob_url, document_type)
+      VALUES ($1, 'Synthetic private file.pdf', 'http://127.0.0.1:1/teststorage/deletion-test', 'file')`, [id]);
+    await deletionDb.query(`INSERT INTO finance_receipt_drafts (user_id, merchant, fingerprint, currency, amount, receipt_date)
+      VALUES ($1, 'Synthetic receipt', repeat('e', 64), 'USD', 1, CURRENT_DATE)`, [id]);
+    const deletionAccount = await signIn(email);
+    const { status, data } = await deletionAccount('/finance-export');
+    assert.equal(status, 200);
+    assert.doesNotMatch(JSON.stringify(data), /Synthetic private file|teststorage|password_hash/);
+    await deletionDb.query('DELETE FROM users WHERE id = $1', [id]);
+    for (const table of ['documents', 'finance_receipt_drafts']) {
+      assert.equal((await deletionDb.query(`SELECT 1 FROM ${table} WHERE user_id = $1`, [id])).rowCount, 0);
+    }
+    const loginAfterRemoval = await fetch(`${origin}/api/auth/login`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: fixture.password }) });
+    assert.equal(loginAfterRemoval.status, 401);
+    assert.equal((await peer('/finance-export')).status, 200);
+    console.log('Verified synthetic account export boundaries and database cascade; Blob and hosted backup deletion are not covered.');
+  } finally { await deletionDb.end(); }
   if (process.env.LIFEOS_LOAD_REHEARSAL === '1') {
     const { verifyLoadCandidate } = await import('./load-candidate.mjs');
     const loadDb = new Client({ host: socket, database: restoredDatabase, port: 55434 });
