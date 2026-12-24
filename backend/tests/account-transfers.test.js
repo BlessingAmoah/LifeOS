@@ -1604,6 +1604,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal(fuzzyResponse.status, 200, JSON.stringify(fuzzyRows));
   assert.deepEqual(fuzzyRows.rows.map(row => row.similar), [true, false, false, false, false, true, true]);
   assert.equal(fuzzyRows.rows[0].similarDescription, true);
+  const savedCandidate = fuzzyRows.rows[0].savedMatch;
+  assert.ok(savedCandidate.id);
+  assert.equal(savedCandidate.date, '2026-11-06');
+  assert.equal(savedCandidate.amount, '1200.25');
+  assert.equal(savedCandidate.description, 'PDF payroll');
+  assert.equal(fuzzyRows.rows[5].savedMatch, undefined, 'In-file similarity is not a saved transaction');
   assert.equal((await (await preview(checking, nearCsv, split, user, true)).json()).rows[0].similar, false);
   assert.equal((await pg.query('SELECT count(*)::int AS count FROM financial_account_balances')).rows[0].count, balanceBeforeImport);
   for (const [file, message] of [

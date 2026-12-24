@@ -542,7 +542,9 @@ try {
     await plannerTools.click();
     await page.setViewportSize({ width: 390, height: 844 });
     const budgetTotals = page.getByLabel('Budget period totals');
+    await page.locator('summary').filter({ hasText: 'Show period totals' }).click();
     await budgetTotals.waitFor();
+    await page.locator('summary').filter({ hasText: 'Show period totals' }).click();
     const budgetPeriod = page.getByRole('combobox', { name: 'Period', exact: true });
     const month = await page.getByLabel('Budget month').inputValue();
     const currency = await page.getByRole('combobox', { name: /Budget currency/ }).inputValue();
@@ -610,6 +612,9 @@ try {
       await page.getByRole('textbox', { name: 'Food planned expense', exact: true }).fill(amount);
       await foodRow.getByRole('button', { name: 'Save', exact: true }).click();
       await foodRow.getByRole('button', { name: `Food planned expense: $${amount}.00` }).waitFor();
+      const periodTotals = page.locator('.budget-period-summary > summary');
+      await periodTotals.getByText(label === 'Quarterly' ? '$78.68' : '$388.68', { exact: true }).waitFor();
+      assert.match(await periodTotals.innerText(), /Net cash flow\s*-\$11\.32/);
       const groups = page.getByRole('table', { name: 'Planned and actual spending by group' });
       const group = groups.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Needs', exact: true }) });
       assert.deepEqual(await group.getByRole('cell').allTextContents(),
@@ -640,10 +645,12 @@ try {
       const box = await inFirstScreen(firstAmount);
       assert.ok(box.width >= 44 && box.height >= 44);
       await inFirstScreen(filter);
-      assert.ok(await firstAmount.evaluate(el => {
+      const coveredBy = await firstAmount.evaluate(el => {
         const { x, width, bottom } = el.getBoundingClientRect();
-        return el.contains(document.elementFromPoint(x + width / 2, bottom - 2));
-      }), `Amount is covered at ${width}×${height}`);
+        const target = document.elementFromPoint(x + width / 2, bottom - 2);
+        return el.contains(target) ? null : target?.outerHTML.slice(0, 160) ?? 'outside viewport';
+      });
+      assert.equal(coveredBy, null, `Amount is covered at ${width}×${height} (bottom ${Math.round(box.y + box.height)})`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       console.log(`Budget Planner at ${width}×${height}: first editable amount ends at y=${Math.round(box.y + box.height)} with 12 categories`);
     }
@@ -1211,8 +1218,15 @@ try {
     await page.setViewportSize({ width: 390, height: 568 });
     await open('employment');
     const interview = page.getByRole('link', { name: 'Open interview' });
+    await page.getByText('Time not set', { exact: false }).waitFor();
     await interview.click();
     await page.getByRole('heading', { name: new RegExp(longTitle) }).and(page.locator(':focus')).waitFor();
+    employmentRecords['/interview-prep'][0].follow_up_at = '2026-12-26T14:00:00.000Z';
+    employmentRecords['/interview-prep'][0].follow_up_time_zone = 'America/New_York';
+    await open('employment');
+    await page.getByRole('heading', { name: 'Next follow-up', exact: true }).waitFor();
+    await page.getByText(/9:00 AM \(America\/New_York\)/).waitFor();
+    await page.getByRole('link', { name: 'Open follow-up' }).waitFor();
     for (const [view, , , kind] of longRecords) {
       await open(`employment?view=${view}`);
       const card = page.locator(`.${kind}-card`).filter({ hasText: longTitle });

@@ -6,6 +6,8 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import DashboardModules, { useDashboardModuleSettings } from '../components/DashboardModules';
+import HomeDailyShortcuts from '../components/HomeDailyShortcuts';
+import ReminderSnooze, { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
@@ -24,7 +26,6 @@ import { daysBetweenCalendarDates, getReportingDate, reminderWindowDays, subscri
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
 import { expirationRecordKey, getImmigrationExpirations, statusExpirationWindow, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
-import { workspaceShortcuts } from '../components/WorkspaceAdd';
 
 type DashboardDeadline = {
   id: string;
@@ -172,11 +173,11 @@ function useDashboardVisibility<T extends HTMLElement = HTMLDivElement>() {
   return { ref, visible };
 }
 
-function TodayActions({ today, showFinance, showHealth, daily, actions, extra }: {
+function TodayActions({ today, userId, showFinance, showHealth, daily, actions, extra }: {
+  userId: string | undefined;
   today: string; showFinance: boolean; showHealth: boolean; daily: ReturnType<typeof useDailyActivity>;
   actions: ReturnType<typeof useDailyActivityActions>; extra?: ReactNode;
 }) {
-  const capture = useWorkspaceCapture();
   const remaining = daily.habits.isSuccess ? daily.habitsDue - daily.habitsDone : undefined;
   const taskRow = ({ task, period }: typeof daily.todayTasks[number]) => <li key={`${period}:${task.id}`}>
     <label><input type="checkbox" checked={Boolean(task.completed_at)} disabled={actions.busy || task.repeat_ended}
@@ -217,17 +218,14 @@ function TodayActions({ today, showFinance, showHealth, daily, actions, extra }:
         {finishedHabits.length > daily.habitsDone && ` · ${finishedHabits.length - daily.habitsDone} skipped`}</summary>
       <ul className="dashboard-day-items" role="list">{finishedTasks.map(taskRow)}{finishedHabits.map(habitRow)}</ul>
     </details>}
-    <div className="dashboard-today-actions" aria-label="Daily shortcuts">
-      {showFinance && <button type="button" onClick={event => capture('expense', event.currentTarget)}>Log an expense</button>}
-      <button type="button" onClick={event => capture('journal', event.currentTarget)}>New journal entry</button>
-      {showHealth && <Link {...workspaceShortcuts.health}>Health check-in</Link>}
-    </div>
+    <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
     {extra}
   </section>;
 }
 
 function DashboardHome({ userId }: { userId: string | undefined }) {
   const { state, search, key: locationKey } = useLocation();
+  const snoozes = useReminderSnoozes(userId);
   const moduleSettings = useDashboardModuleSettings(userId);
   const [pinnedTarget, setPinnedTarget] = useState<HTMLDivElement | null>(null);
   const financeVisibility = useDashboardVisibility<HTMLAnchorElement>();
@@ -328,19 +326,6 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     enabled: !!profile && graceVisibility.visible,
   });
 
-  if (profileLoading) {
-    return <LoadingSpinner message="Loading dashboard..." size="large" />;
-  }
-
-  if (profileError) {
-    return (
-      <ErrorMessage
-        message={profileError instanceof Error ? profileError.message : 'Failed to load dashboard'}
-        onRetry={() => window.location.reload()}
-      />
-    );
-  }
-
   const quarter = getCalendarQuarter(today);
 
   // Calculate financial metrics
@@ -423,13 +408,30 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     .map(reminder => ({ ...reminder, days: daysBetweenCalendarDates(reminder.date, today) }))
     .sort((a, b) => a.days - b.days || (a.sortTime ?? '').localeCompare(b.sortTime ?? '') || a.title.localeCompare(b.title));
   const needsAttention = (item: typeof reminders[number]) => item.days < 0 || (item.urgent && item.days <= reminderWindowDays);
+  const authoritative = [deadlines, payments, appointments, calendar, tasks, todos, habits,
+    immigrationStatuses, immigrationChecklist, immigrationUploads].every(query => query.isSuccess && !query.isFetching && !query.failureCount);
+  const activeKeys = new Set(reminders.filter(item => !item.urgent && !needsAttention(item)).map(reminderKey));
+  const retained = snoozes.entries.filter(entry => entry.until > snoozes.now &&
+    (activeKeys.has(reminderKey(entry)) || (!authoritative && entry.date >= today && !reminders.some(item => reminderKey(item) === reminderKey(entry)))));
+  useEffect(() => {
+    if (!profileLoading && !profileError && retained.length !== snoozes.entries.length && !snoozes.error) snoozes.save(retained);
+  });
+  if (profileLoading) return <LoadingSpinner message="Loading dashboard..." size="large" />;
+  if (profileError) return <ErrorMessage
+    message={profileError instanceof Error ? profileError.message : 'Failed to load dashboard'}
+    onRetry={() => window.location.reload()}
+  />;
+  const snoozed = retained.filter(entry => activeKeys.has(reminderKey(entry)));
+  const showing = (item: typeof reminders[number]) => !needsAttention(item) && !snoozed.some(entry => reminderKey(entry) === reminderKey(item));
   const overdue = reminders.filter(needsAttention);
-  const dueToday = reminders.filter(item => item.days === 0 && !needsAttention(item));
-  const future = reminders.filter(item => item.days > 0 && !needsAttention(item));
+  const dueToday = reminders.filter(item => item.days === 0 && showing(item));
+  const future = reminders.filter(item => item.days > 0 && showing(item));
   const nextAppointment = [...dueToday, ...future].find(item => item.id.startsWith('appointment-'));
   const otherToday = nextAppointment?.days === 0 ? dueToday.filter(item => item !== nextAppointment) : dueToday;
   const upcoming = future.filter(item => item !== nextAppointment).filter((item, index) => index === 0 || item.days <= reminderWindowDays ||
     item.isExpiration || item.id.startsWith('appointment-'));
+  const snoozable = [...dueToday, ...upcoming, ...(nextAppointment && nextAppointment.days > 0 ? [nextAppointment] : [])]
+    .filter(item => !item.urgent).map(({ id, title, date }) => ({ id, title, date }));
   const timelineSources = [
     { label: 'deadlines', query: deadlines }, { label: 'payments', query: payments },
     { label: 'appointments', query: appointments }, { label: 'Planner calendar', query: calendar },
@@ -574,7 +576,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
         <div>
           {dateStrip}
           <div className="dashboard-agenda">
-            <TodayActions today={today} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions}
+            <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions}
               extra={<>
                 {nextAppointment && renderReminderList([nextAppointment])}
                 {otherToday.length > 0 && <details className="dashboard-today-reminders">
@@ -588,9 +590,23 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           <div className="dashboard-upcoming-heading">
             <h2 id="dashboard-reminders-title">Upcoming{timelineSources.every(({ query }) => query.isSuccess && !query.failureCount)
               ? ` (${upcoming.length})` : upcoming.length > 0 ? ` (${upcoming.length} shown)` : ''}</h2>
-            <Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View Calendar</Link>
+            <div className="dashboard-upcoming-actions">
+              {userId && snoozable.length > 0 && <ReminderSnooze reminders={snoozable}
+                  save={entry => snoozes.save([...retained, entry])} />}
+              <Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View Calendar</Link>
+            </div>
           </div>
           {!!upcoming.length && renderReminderList(upcoming)}
+          {snoozed.length > 0 && <details>
+            <summary>Snoozed ({snoozed.length})</summary>
+            <ul className="dashboard-card-list">{snoozed.map(entry => <li key={reminderKey(entry)}>
+              <strong>{entry.title}</strong>
+              <span>Until <time dateTime={new Date(entry.until).toISOString()}>{format(entry.until, 'MMM d, h:mm a')}</time></span>
+              <button type="button" aria-label={`Restore ${entry.title}`} className="dashboard-snooze-trigger"
+                onClick={() => snoozes.save(retained.filter(item => reminderKey(item) !== reminderKey(entry)))}>Restore</button>
+            </li>)}</ul>
+          </details>}
+          {snoozes.error && <p role="alert">Could not save reminder snoozes in this browser.</p>}
           {!upcoming.length && timelineSources.every(({ query }) => query.isSuccess && !query.failureCount) &&
             <p className="dashboard-upcoming-empty">No upcoming items.</p>}
           {timelineSources.some(({ query }) => query.isPending) && <p role="status">Checking remaining sources…</p>}

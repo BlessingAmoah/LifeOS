@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory } from '../utils/history';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -93,6 +94,10 @@ interface InterviewPrepForm {
   company: string;
   role: string;
   interview_date: string;
+  interview_time: string;
+  interview_time_zone: string;
+  follow_up_local: string;
+  follow_up_time_zone: string;
   interview_type: 'phone' | 'video' | 'onsite' | 'technical' | 'behavioral' | 'panel' | 'final' | '';
   stage: string;
   preparation_notes: string;
@@ -184,6 +189,10 @@ interface InterviewPrep {
   company: string;
   role: string;
   interview_date: string | null;
+  interview_at?: string | null;
+  interview_time_zone?: string | null;
+  follow_up_at?: string | null;
+  follow_up_time_zone?: string | null;
   interview_type: 'phone' | 'video' | 'onsite' | 'technical' | 'behavioral' | 'panel' | 'final' | null;
   stage: string | null;
   preparation_notes: string | null;
@@ -266,7 +275,20 @@ interface Application {
 }
 
 const focusCareerRecord = (element: HTMLHeadingElement | null) => element?.focus();
-const localCareerDate = () => format(new Date(), 'yyyy-MM-dd');
+function scheduleInput(instant?: string | null, zone?: string | null) {
+  if (!instant || !zone) return '';
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(instant)).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+function CareerScheduleTime({ date, zone }: { date: string; zone?: string | null }) {
+  return <time dateTime={date}>{zone
+    ? `${new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit' }).format(new Date(date))} (${zone})`
+    : format(parseISO(date.slice(0, 10)), 'MMM d')}</time>;
+}
 const Career = () => {
   const [params] = useSearchParams();
   const resultId = params.get('record');
@@ -448,6 +470,10 @@ const Career = () => {
       company: '',
       role: '',
       interview_date: '',
+      interview_time: '',
+      interview_time_zone: '',
+      follow_up_local: '',
+      follow_up_time_zone: '',
       interview_type: '',
       stage: '',
       preparation_notes: '',
@@ -777,6 +803,11 @@ const Career = () => {
       const actionsArray = data.follow_up_actions ? data.follow_up_actions.split(',').map(a => a.trim()).filter(Boolean) : [];
       return api.post('/interview-prep', {
         ...data,
+        interview_date: data.interview_date || null,
+        interview_time: data.interview_time || null,
+        interview_time_zone: data.interview_time_zone.trim() || null,
+        follow_up_local: data.follow_up_local || null,
+        follow_up_time_zone: data.follow_up_time_zone.trim() || null,
         questions_prepared: questionsArray,
         answers_prepared: answersArray,
         follow_up_actions: actionsArray,
@@ -794,6 +825,9 @@ const Career = () => {
   const updateInterviewMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<InterviewPrepForm> }) => {
       const payload: any = { ...data };
+      for (const field of ['interview_date', 'interview_time', 'interview_time_zone', 'follow_up_local', 'follow_up_time_zone'] as const) {
+        if (data[field] !== undefined) payload[field] = data[field].trim() || null;
+      }
       if (data.questions_prepared) {
         payload.questions_prepared = data.questions_prepared.split('\n').map(q => q.trim()).filter(Boolean);
       }
@@ -1054,7 +1088,7 @@ const Career = () => {
     setShowInterviewForm(true);
     setIsEditing(false);
     setSelectedInterview(null);
-    resetInterview({ company: '', role: '', interview_date: '', interview_type: '', stage: '', preparation_notes: '', questions_prepared: '', answers_prepared: '', feedback: '', outcome: 'pending', follow_up_actions: '' });
+    resetInterview();
   };
 
   const handleEditInterview = (interview: InterviewPrep) => {
@@ -1063,7 +1097,11 @@ const Career = () => {
     setShowInterviewForm(true);
     setInterviewValue('company', interview.company);
     setInterviewValue('role', interview.role);
-    setInterviewValue('interview_date', interview.interview_date || '');
+    setInterviewValue('interview_date', interview.interview_date?.slice(0, 10) ?? '');
+    setInterviewValue('interview_time', scheduleInput(interview.interview_at, interview.interview_time_zone).slice(11));
+    setInterviewValue('interview_time_zone', interview.interview_time_zone ?? '');
+    setInterviewValue('follow_up_local', scheduleInput(interview.follow_up_at, interview.follow_up_time_zone));
+    setInterviewValue('follow_up_time_zone', interview.follow_up_time_zone ?? '');
     setInterviewValue('interview_type', interview.interview_type || '');
     setInterviewValue('stage', interview.stage || '');
     setInterviewValue('preparation_notes', interview.preparation_notes || '');
@@ -1196,10 +1234,23 @@ const Career = () => {
   const oldestOpenApplication = viewMode === 'dashboard' ? applications
     ?.filter(application => application.stage !== 'rejected' && application.stage !== 'withdrawn')
     .sort((a, b) => a.application_date.localeCompare(b.application_date) || a.id.localeCompare(b.id))[0] : undefined;
-  const nextInterview = viewMode === 'dashboard' ? interviews
-    ?.filter(interview => interview.outcome === 'pending' && interview.interview_date &&
-      interview.interview_date.slice(0, 10) >= localCareerDate())
-    .sort((a, b) => (a.interview_date ?? '').localeCompare(b.interview_date ?? '') || a.id.localeCompare(b.id))[0] : undefined;
+  const today = useLocalCalendarDate();
+  const now = Date.now();
+  const nextSchedule = viewMode === 'dashboard' ? (interviews ?? []).flatMap(interview => {
+    const events: { interview: InterviewPrep; kind: 'interview' | 'follow-up'; date: string; zone?: string | null; order: number }[] = [];
+    if (interview.outcome === 'pending' && interview.interview_date) {
+      const date = interview.interview_at || interview.interview_date.slice(0, 10);
+      const order = interview.interview_at ? Date.parse(date) : parseISO(date).setHours(23, 59, 59, 999);
+      if (interview.interview_at ? order >= now : date >= today) {
+        events.push({ interview, kind: 'interview', date, order, zone: interview.interview_time_zone });
+      }
+    }
+    if (interview.outcome !== 'withdrawn' && interview.follow_up_at && Date.parse(interview.follow_up_at) >= now) {
+      events.push({ interview, kind: 'follow-up', date: interview.follow_up_at,
+        order: Date.parse(interview.follow_up_at), zone: interview.follow_up_time_zone });
+    }
+    return events;
+  }).sort((a, b) => a.order - b.order || a.interview.id.localeCompare(b.interview.id))[0] : undefined;
   const currentRole = dashboardRoles?.find(role => role.role_type === 'current');
   const hasFocus = Boolean(profile?.current_theme || profile?.current_focus);
   const addApplication = () => {
@@ -1281,24 +1332,26 @@ const Career = () => {
         <>
           <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
             <div>
-              <h2 id="career-follow-up-title">{nextInterview ? 'Next interview' : oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
+              <h2 id="career-follow-up-title">{nextSchedule ? `Next ${nextSchedule.kind}` : oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
+              {interviewsError && <ErrorMessage message="Could not refresh interview and follow-up dates."
+                onRetry={() => queryClient.invalidateQueries({ queryKey: ['interview-prep'] })} />}
               {applicationsLoading && <p role="status">Loading applications...</p>}
               {applicationsError && <ErrorMessage message={oldestOpenApplication
                 ? 'Could not refresh applications. Showing the last loaded follow-up.'
                 : 'Could not load applications.'}
                 onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />}
-              {nextInterview && <p><strong>{nextInterview.role} at {nextInterview.company}</strong>
-                {' · '}<time dateTime={nextInterview.interview_date!}>
-                  {format(parseISO(nextInterview.interview_date!.slice(0, 10)), 'MMM d')}</time></p>}
-              {!nextInterview && oldestOpenApplication && (
+              {nextSchedule && <p><strong>{nextSchedule.interview.role} at {nextSchedule.interview.company}</strong>
+                {' · '}<CareerScheduleTime date={nextSchedule.date} zone={nextSchedule.zone} />
+                {!nextSchedule.zone && ' · Time not set'}</p>}
+              {!nextSchedule && oldestOpenApplication && (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
                   {' '}({oldestOpenApplication.stage}, applied <time dateTime={oldestOpenApplication.application_date.slice(0, 10)}>
                     {format(parseISO(oldestOpenApplication.application_date.slice(0, 10)), 'MMM d')}</time>).</p>
               )}
             </div>
             <div className="grouped-view-actions">
-              {nextInterview ? <Link className="btn-primary" to={{ search: `?view=interviews&record=${encodeURIComponent(nextInterview.id)}` }}>
-                Open interview
+              {nextSchedule ? <Link className="btn-primary" to={{ search: `?view=interviews&record=${encodeURIComponent(nextSchedule.interview.id)}` }}>
+                Open {nextSchedule.kind}
               </Link> : oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
                 Open application
               </Link> : !applicationsLoading && !applicationsError && <button type="button" className="btn-primary" onClick={() => {
@@ -2091,8 +2144,14 @@ const Career = () => {
                   <input type="text" {...registerInterview('role', { required: true })} />
                 </div>
                 <div className="form-group">
-                  <label>Interview Date</label>
-                  <input type="date" {...registerInterview('interview_date')} />
+                  <label>Interview date <input type="date" {...registerInterview('interview_date')} /></label>
+                </div>
+                <div className="form-group">
+                  <label>Interview time <input type="time" {...registerInterview('interview_time')} /></label>
+                </div>
+                <div className="form-group">
+                  <label>Interview time zone <input type="text" list="career-schedule-zones" placeholder="America/New_York"
+                    {...registerInterview('interview_time_zone')} /></label>
                 </div>
                 <div className="form-group">
                   <label>Interview Type</label>
@@ -2142,6 +2201,15 @@ const Career = () => {
                 <label>Follow-up Actions (comma-separated)</label>
                 <input type="text" {...registerInterview('follow_up_actions')} />
               </div>
+              <div className="form-group">
+                <label>Follow-up date and time <input type="datetime-local" {...registerInterview('follow_up_local')} /></label>
+                <label>Follow-up time zone <input type="text" list="career-schedule-zones" placeholder="America/New_York"
+                  {...registerInterview('follow_up_time_zone')} /></label>
+                <datalist id="career-schedule-zones">
+                  {['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London',
+                    'Europe/Paris', 'Africa/Accra', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney'].map(zone => <option key={zone} value={zone} />)}
+                </datalist>
+              </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createInterviewMutation.isPending || updateInterviewMutation.isPending}>
                   {isEditing ? 'Update' : 'Create'} Interview Prep
@@ -2164,7 +2232,8 @@ const Career = () => {
                       <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {interview.interview_type && `${interview.interview_type} • `}
                         {interview.stage && `${interview.stage} • `}
-                        {interview.interview_date && `${new Date(interview.interview_date).toLocaleDateString()} • `}
+                        {interview.interview_date && <><CareerScheduleTime date={interview.interview_at || interview.interview_date}
+                          zone={interview.interview_time_zone} /> {' • '}</>}
                         Outcome: {interview.outcome}
                       </span>
                     </div>
@@ -2180,6 +2249,8 @@ const Career = () => {
                       <strong>Questions:</strong> {interview.questions_prepared.length} prepared
                     </div>
                   )}
+                  {interview.follow_up_at && <p><strong>Scheduled follow-up:</strong>{' '}
+                    <CareerScheduleTime date={interview.follow_up_at} zone={interview.follow_up_time_zone} /></p>}
                   {interview.follow_up_actions && interview.follow_up_actions.length > 0 && (
                     <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Follow-up:</strong> {interview.follow_up_actions.join(', ')}

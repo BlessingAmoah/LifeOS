@@ -210,6 +210,58 @@ try {
     assert.equal((await request(audit)).data.vision, reflection.vision);
     assert.deepEqual((await peer(period)).data, []);
     console.log('Verified document ownership, expiry conflict and renewal, safe unlink, and idempotent audit actions.');
+
+    const loggedOn = '2024-02-03';
+    const health = await request('/health', 'POST', { logged_on: loggedOn, sleep_hours: 7.5, create_only: true });
+    assert.equal(health.status, 201);
+    assert.ok(Date.parse(health.data.updated_at));
+    const healthId = `/health/${health.data.id}`;
+    const energy = await request(healthId, 'PUT', { energy_level: 8 });
+    assert.equal(energy.status, 200);
+    assert.equal(Number(energy.data.sleep_hours), 7.5);
+    assert.equal(energy.data.energy_level, 8);
+    assert.equal(energy.data.weight, null);
+    assert.ok(Date.parse(energy.data.updated_at) >= Date.parse(health.data.updated_at));
+    const healthHistory = (await request(`/health?start_date=${loggedOn}&end_date=${loggedOn}`)).data;
+    assert.equal(healthHistory.filter(log => log.logged_on.startsWith(loggedOn)).length, 1);
+    assert.equal((await request(healthId, 'PUT', { energy_level: null })).data.energy_level, null);
+    assert.equal((await peer(healthId, 'PUT', { energy_level: 4 })).status, 404);
+
+    const date = '2023-01-17';
+    const expense = { type: 'expense', amount: '8.25', category: 'Receipt rehearsal', description: 'Saved expense', transaction_date: date };
+    const saved = await request('/transactions', 'POST', expense);
+    assert.equal(saved.status, 201);
+    const { rows: [receipt] } = await trackerDb.query(`INSERT INTO finance_receipt_drafts (user_id, merchant, fingerprint, currency, amount, receipt_date)
+      SELECT id, 'Saved expense receipt', repeat('a', 64), 'USD', $2, $3
+      FROM users WHERE email = $1 RETURNING id`, [fixture.email, expense.amount, date]);
+    const comparison = await request(`/finance-receipts/${receipt.id}/matches`);
+    assert.deepEqual(comparison.data.map(({ id, amount, date, account }) => ({ id, amount, date, account })),
+      [{ id: saved.data.id, amount: '8.25', date, account: 'No account' }]);
+    assert.equal((await request('/transactions', 'POST', { ...expense, receipt_draft_id: receipt.id })).status, 409);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.equal((await request(`/finance-receipts/${receipt.id}/link`, 'POST', { transaction_id: saved.data.id })).status, 204);
+    }
+    const span = `start_date=${date}&end_date=${date}`;
+    assert.equal((await request(`/transactions?view=page&${span}`)).data.rows.filter(row => row.category === expense.category).length, 1);
+    const report = await request(`/transactions/summary?${span}`);
+    assert.equal(report.data.expense_count, 1);
+    assert.equal(report.data.expense, 8.25);
+    const budget = await request(`/budgets/planner?period=monthly&date=${date}&currency=USD`);
+    assert.equal(Number(budget.data.find(line => line.category === expense.category).actual), 8.25);
+
+    const interview = { company: 'Fixture Employer', role: 'Engineer', interview_date: '2027-03-14',
+      interview_time: '02:30', interview_time_zone: 'America/New_York' };
+    assert.equal((await request('/interview-prep', 'POST', interview)).status, 400, 'Reject a nonexistent DST wall time');
+    const scheduled = await request('/interview-prep', 'POST', { ...interview, interview_time: '03:30',
+      follow_up_local: '2027-03-15T09:00', follow_up_time_zone: 'Europe/London' });
+    assert.equal(scheduled.status, 201);
+    assert.equal(scheduled.data.interview_at, '2027-03-14T07:30:00.000Z');
+    assert.equal(scheduled.data.follow_up_at, '2027-03-15T09:00:00.000Z');
+    const edited = await request(`/interview-prep/${scheduled.data.id}`, 'PUT', { preparation_notes: 'Updated' });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.data.follow_up_time_zone, 'Europe/London');
+    assert.equal(edited.data.follow_up_at, scheduled.data.follow_up_at);
+    console.log('Verified partial health updates, receipt link retries and single expense totals, and time-zone-aware employment scheduling.');
   } finally { await trackerDb.end(); }
   browserServer = await preview({
     root: fileURLToPath(new URL('../', import.meta.url)),

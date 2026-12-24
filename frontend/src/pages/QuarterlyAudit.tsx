@@ -1,7 +1,8 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -43,6 +44,15 @@ type Audit = Record<typeof reflectionFields[number][1], string | null>
   & Record<typeof actionFields[number][1], string[] | null>
   & { completed_at: string | null };
 type SaveIntent = 'save' | 'continue' | 'complete';
+type AuditReturn = {
+  userId: string; key: string; period: string; pillar: Pillar; destination: string; link: string;
+  drafts: Partial<Record<Pillar, FormFields>>;
+  sections: Partial<Record<Pillar, 'Reflect' | 'Plan'>>;
+};
+let auditReturn: AuditReturn | undefined;
+useAuthStore.subscribe((state, previous) => {
+  if (!state.isAuthenticated || state.user?.id !== previous.user?.id) auditReturn = undefined;
+});
 
 function formFromAudit(audit?: Audit | null): FormFields {
   return {
@@ -64,7 +74,8 @@ const pillarPages: Record<Pillar, string> = {
 function QuarterlyAudit() {
   const { data: period, isLoading, error, refetch } = useCurrentQuarter();
   const year = useHistoryYear()?.year ?? null;
-  const [selectedQuarter, setSelectedQuarter] = useState<Quarter>();
+  const [periodParams, setPeriodParams] = useSearchParams();
+  const selectedQuarter = (['Q1', 'Q2', 'Q3', 'Q4'] as const).find(value => value === periodParams.get('auditQuarter'));
 
   if (isLoading) return <LoadingSpinner message="Loading the current quarter..." size="large" />;
   if (error || !period) {
@@ -84,7 +95,9 @@ function QuarterlyAudit() {
     {year !== null && <label>Audit quarter{' '}
       <select value={quarter} onChange={event => {
         const next = event.target.value;
-        if (next === 'Q1' || next === 'Q2' || next === 'Q3' || next === 'Q4') setSelectedQuarter(next);
+        const params = new URLSearchParams(periodParams);
+        params.set('auditQuarter', next);
+        setPeriodParams(params);
       }}>
         <option>Q1</option><option>Q2</option><option>Q3</option><option>Q4</option>
       </select>
@@ -108,9 +121,19 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const editorRef = useRef<HTMLElement>(null);
   const saveBarRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
+  const userId = useAuthStore(state => state.user?.id);
+  const { key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
+  const period = `${quarter}/${year}`;
+  const matchingReturn = navigationType === 'POP' && auditReturn?.userId === userId &&
+    auditReturn?.key === locationKey && auditReturn.period === period ? auditReturn : undefined;
+  const [restoring, setRestoring] = useState(matchingReturn);
+  useEffect(() => {
+    if (matchingReturn && auditReturn === matchingReturn) auditReturn = undefined;
+  }, [matchingReturn]);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [drafts, setDrafts] = useState<Partial<Record<Pillar, FormFields>>>({});
-  const [sections, setSections] = useState<Partial<Record<Pillar, 'Reflect' | 'Plan'>>>({});
+  const [drafts, setDrafts] = useState<Partial<Record<Pillar, FormFields>>>(() => matchingReturn?.drafts ?? {});
+  const [sections, setSections] = useState<Partial<Record<Pillar, 'Reflect' | 'Plan'>>>(() => matchingReturn?.sections ?? {});
   const [notice, setNotice] = useState('');
   const [prompt, setPrompt] = useState('');
   const [editingAction, setEditingAction] = useState<{ pillar: Pillar; text: string }>();
@@ -128,10 +151,11 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const inProgress = audits.findIndex(query => !query.isError && query.data && !query.data.completed_at);
   const unstarted = audits.findIndex(query => !query.isError && query.data === null);
   const requested = pillars.findIndex(pillar => pillar.value === searchParams.get('pillar'));
-  const index = requested >= 0 ? requested : Math.max(0, inProgress >= 0 ? inProgress : unstarted);
+  const [initialPillar] = useState(matchingReturn?.pillar);
+  const index = requested >= 0 ? requested : initialPillar ? pillars.findIndex(item => item.value === initialPillar)
+    : Math.max(0, inProgress >= 0 ? inProgress : unstarted);
   const pillar = pillars[index];
   const showSaveBar = !loading && !readOnly && !audits[index].isError;
-  const period = `${quarter}/${year}`;
   const previous = quarter === 'Q1' ? `Q4/${year - 1}` : `Q${Number(quarter.slice(1)) - 1}/${year}`;
   const currentActions = useQuery({
     queryKey: ['commitment-actions', period],
@@ -141,6 +165,17 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
     queryKey: ['commitment-actions', previous],
     queryFn: ({ signal }) => api.get<CommitmentAction[]>(`${commitmentPath}/${previous}`, { signal }).then(response => response.data),
   });
+  useLayoutEffect(() => {
+    if (!restoring || loading || currentActions.isPending || previousActions.isPending) return;
+    const frame = requestAnimationFrame(() => {
+      const link = document.getElementById(restoring.link);
+      const details = link?.closest('details');
+      if (details) details.open = true;
+      link?.focus();
+      setRestoring(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [restoring, loading, currentActions.isPending, previousActions.isPending]);
   useLayoutEffect(() => {
     const editor = editorRef.current;
     const bar = saveBarRef.current;
@@ -160,7 +195,15 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const fields = drafts[pillar.value] ?? formFromAudit(audit);
   const section = sections[pillar.value] ?? (actionFields.some(([, key]) => audit?.[key]?.length) ? 'Plan' : 'Reflect');
   const hasDrafts = pillars.some(({ value }) => drafts[value] !== undefined);
-  useDraftNavigationWarning(hasDrafts ? 'Discard unsaved quarterly review changes?' : null, () => setDrafts({}), 'pillar');
+  useDraftNavigationWarning(hasDrafts ? 'Discard unsaved quarterly review changes?' : null, () => setDrafts({}), 'pillar',
+    next => !!auditReturn && next.state?.auditReturnKey === locationKey &&
+      `${next.pathname}${next.search}${next.hash}` === auditReturn.destination);
+  const openLinked = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!userId || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const { pathname, search, hash, id } = event.currentTarget;
+    auditReturn = { userId, key: locationKey, period, pillar: pillar.value, drafts,
+      sections: { ...sections, [pillar.value]: section }, link: id, destination: pathname + search + hash };
+  };
 
   const selectPillar = (value: Pillar, replace = false) => {
     setPrompt('');
@@ -306,7 +349,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
                   const linked = links.find(action => action.commitment === text);
                   return <div key={linked?.id ?? text} className="audit-commitment">
                     <strong>{text}</strong>
-                    {linked ? <CommitmentResult action={linked} /> :
+                    {linked ? <CommitmentResult action={linked} onOpen={openLinked} returnKey={locationKey} /> :
                       !readOnly && currentActions.isSuccess && (editingAction?.pillar === pillar.value && editingAction.text === text ?
                         <QuarterlyCommitmentAction key={`${pillar.value}:${text}`} commitment={text} pillar={pillar.value} period={period}
                           done={saved => {
@@ -347,7 +390,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
           <ErrorMessage message="Could not load previous commitments." onRetry={() => void previousActions.refetch()} /> :
           previousActions.data.length ? <ul role="list">{previousActions.data.map(action => <li key={action.id}>
             <strong>{pillars.find(item => item.value === action.pillar)?.label}: {action.commitment}</strong>
-            <CommitmentResult action={action} progress />
+            <CommitmentResult action={action} progress onOpen={openLinked} returnKey={locationKey} />
           </li>)}</ul> : <p>No linked commitments from the previous quarter.</p>}
       </details>
       {commitments.length > 0 && <details className="audit-panel audit-next-steps">

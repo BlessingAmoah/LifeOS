@@ -30,7 +30,8 @@ export function transactionPayload(data: TransactionForm) {
   };
 }
 
-export function createTransaction(data: TransactionForm, receiptId?: string, captureId?: string) {
+export function createTransaction(data: TransactionForm, receiptId?: string, captureId?: string, keepReceiptSeparate = false) {
   return api.post('/transactions', { ...transactionPayload(data), ...(receiptId && { receipt_draft_id: receiptId }),
+    ...(receiptId && keepReceiptSeparate && { keep_receipt_separate: true }),
     ...(captureId && { capture_id: captureId }) });
 }

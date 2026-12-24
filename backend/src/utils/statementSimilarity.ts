@@ -24,8 +24,9 @@ function nearDescription(first: Features, second: Features) {
   return shared >= 2 && shared * 3 >= Math.max(first.tokens.size, second.tokens.size) * 2;
 }
 
-export function fuzzyStatementRows(uploaded: (Candidate & { line: number })[], existing: Candidate[]) {
-  const stored = new Map<string, Features[]>();
+export function fuzzyStatementRows<T extends Candidate>(uploaded: (Candidate & { line: number })[], existing: T[],
+  savedMatches?: Map<number, T>) {
+  const stored = new Map<string, { row: T; features: Features }[]>();
   const local = new Map<string, { line: number; features: Features }[]>();
   const matches = new Set<number>();
   for (const row of existing) {
@@ -33,14 +34,18 @@ export function fuzzyStatementRows(uploaded: (Candidate & { line: number })[], e
     if (!features) continue;
     const key = keyFor(row);
     const group = stored.get(key) ?? [];
-    if (group.length < candidateLimit) group.push(features);
+    if (group.length < candidateLimit) group.push({ row, features });
     stored.set(key, group);
   }
   for (const row of uploaded) {
     const features = descriptionFeatures(row.description);
     if (!features) continue;
     const key = keyFor(row);
-    if (stored.get(key)?.some(other => nearDescription(features, other))) matches.add(row.line);
+    const saved = stored.get(key)?.find(other => nearDescription(features, other.features));
+    if (saved) {
+      matches.add(row.line);
+      savedMatches?.set(row.line, saved.row);
+    }
     const group = local.get(key) ?? [];
     for (const other of group) {
       if (nearDescription(features, other.features)) {

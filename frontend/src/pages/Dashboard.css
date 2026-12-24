@@ -298,11 +298,11 @@
 
 .dashboard-today-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(var(--daily-shortcut-count), minmax(0, 1fr));
   gap: 8px;
 }
 
-.dashboard-today-actions :is(a, button) {
+.dashboard-today-actions > :is(a, button) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -321,13 +321,19 @@
   text-decoration: none;
 }
 
-.dashboard-today-actions :is(a, button):is(:hover, :focus-visible) { background: var(--info-bg); }
-.dashboard-today-actions span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+.dashboard-today-actions > :is(a, button):is(:hover, :focus-visible) { background: var(--info-bg); }
+.home-daily-action-settings { padding-inline-start: 1.2rem; }
+.home-daily-action-settings li + li { margin-block-start: .65rem; }
+.home-daily-action-settings .daily-actions :is(a, button) { min-height: 44px; }
+.dashboard-snooze-trigger {
+  min-height: 44px;
+  padding: 0 .45rem;
+  border: 0;
+  background: transparent;
   color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+  justify-self: start;
 }
 
 .dashboard-agenda .dashboard-card-list {
@@ -364,6 +370,12 @@
   align-items: center;
   gap: .5rem;
 }
+.dashboard-upcoming-actions {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+.dashboard-upcoming-actions :is(.dashboard-snooze-trigger, .dashboard-calendar-link) { white-space: nowrap; }
 
 .dashboard-upcoming-heading h2 {
   margin: 0.25rem 0;
@@ -529,14 +541,14 @@
 @media (max-width: 640px) {
   .stewardship-grid {
     grid-template-columns: 1fr;
-    gap: .4rem;
+    gap: .3rem;
     margin-bottom: .65rem;
   }
 
   .dashboard-quarter,
   .dashboard-quick-actions,
   .recent-evidence {
-    padding-block: 8px;
+    padding-block: 7px;
   }
 
   .dashboard-quarter-heading {
@@ -552,7 +564,7 @@
     gap: .5rem;
     padding: .3rem .65rem;
   }
-  .dashboard-today-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr)); }
+  .dashboard-today-actions > :is(a, button) { padding-inline: .3rem; }
 }
 
 .dashboard-quick-actions,

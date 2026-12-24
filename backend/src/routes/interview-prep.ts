@@ -2,8 +2,42 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
+const safeZone = (value: string) => {
+  if (!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/.test(value)) return false;
+  try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
+};
+const nullable = { values: 'null' } as const;
+const scheduleFields = [
+  body('interview_date').optional(nullable).custom(isCalendarDate),
+  body('interview_time').optional(nullable).isString().bail().matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  body('follow_up_local').optional(nullable).isString().bail().matches(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/)
+    .bail().custom(value => isCalendarDate(value.slice(0, 10))),
+  body(['interview_time_zone', 'follow_up_time_zone']).optional(nullable).isString().bail().custom(safeZone),
+];
+
+async function scheduledInstant(local: string | null, zone: string | null) {
+  if (!local || !zone) return null;
+  const { rows: [row] } = await pool.query<{ instant: Date }>(`
+    SELECT ($1::timestamp AT TIME ZONE name) AS instant FROM pg_timezone_names
+    WHERE name = $2 AND ($1::timestamp AT TIME ZONE name) AT TIME ZONE name = $1::timestamp`, [local, zone]);
+  return row?.instant ?? null;
+}
+
+async function readSchedule(input: Record<string, string | null | undefined>) {
+  const { interview_date, interview_time, interview_time_zone, follow_up_local, follow_up_time_zone } = input;
+  if (Boolean(interview_time) !== Boolean(interview_time_zone) || (interview_time && !interview_date) ||
+      Boolean(follow_up_local) !== Boolean(follow_up_time_zone)) return null;
+  const [interviewAt, followUpAt] = await Promise.all([
+    scheduledInstant(interview_time ? `${interview_date}T${interview_time}` : null, interview_time_zone ?? null),
+    scheduledInstant(follow_up_local ?? null, follow_up_time_zone ?? null),
+  ]);
+  if ((interview_time && !interviewAt) || (follow_up_local && !followUpAt)) return null;
+  return { interviewAt, followUpAt };
+}
+const invalidSchedule = 'Choose a date, time and valid time zone together. The time must exist in that zone.';
 
 // Get all interview prep entries
 router.get(
@@ -83,8 +117,8 @@ router.post(
   [
     body('company').notEmpty().isString().trim(),
     body('role').notEmpty().isString().trim(),
-    body('interview_date').optional().isISO8601().toDate(),
-    body('interview_type').optional().isIn(['phone', 'video', 'onsite', 'technical', 'behavioral', 'panel', 'final']),
+    ...scheduleFields,
+    body('interview_type').optional(nullable).isIn(['phone', 'video', 'onsite', 'technical', 'behavioral', 'panel', 'final']),
     body('stage').optional().isString(),
     body('preparation_notes').optional().isString(),
     body('questions_prepared').optional().isArray(),
@@ -101,10 +135,14 @@ router.post(
       }
 
       const { company, role, interview_date, interview_type, stage, preparation_notes, questions_prepared, answers_prepared, feedback, outcome = 'pending', follow_up_actions } = req.body;
+      const schedule = await readSchedule(req.body);
+      if (!schedule) return res.status(400).json({ error: invalidSchedule });
 
       const result = await pool.query(
-        `INSERT INTO interview_prep (user_id, company, role, interview_date, interview_type, stage, preparation_notes, questions_prepared, answers_prepared, feedback, outcome, follow_up_actions)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        `INSERT INTO interview_prep (user_id, company, role, interview_date, interview_type, stage, preparation_notes,
+           questions_prepared, answers_prepared, feedback, outcome, follow_up_actions, interview_at, interview_time_zone,
+           follow_up_at, follow_up_time_zone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING *`,
         [
           req.userId,
@@ -119,6 +157,8 @@ router.post(
           feedback || null,
           outcome,
           follow_up_actions || [],
+          schedule.interviewAt, req.body.interview_time_zone ?? null,
+          schedule.followUpAt, req.body.follow_up_time_zone ?? null,
         ]
       );
 
@@ -137,8 +177,8 @@ router.put(
   [
     body('company').optional().isString().trim(),
     body('role').optional().isString().trim(),
-    body('interview_date').optional().isISO8601().toDate(),
-    body('interview_type').optional().isIn(['phone', 'video', 'onsite', 'technical', 'behavioral', 'panel', 'final']),
+    ...scheduleFields,
+    body('interview_type').optional(nullable).isIn(['phone', 'video', 'onsite', 'technical', 'behavioral', 'panel', 'final']),
     body('stage').optional().isString(),
     body('preparation_notes').optional().isString(),
     body('questions_prepared').optional().isArray(),
@@ -156,6 +196,8 @@ router.put(
 
       const { id } = req.params;
       const { company, role, interview_date, interview_type, stage, preparation_notes, questions_prepared, answers_prepared, feedback, outcome, follow_up_actions } = req.body;
+      const schedule = await readSchedule(req.body);
+      if (!schedule) return res.status(400).json({ error: invalidSchedule });
 
       // Check if entry exists and belongs to user
       const checkResult = await pool.query(
@@ -180,8 +222,20 @@ router.put(
         values.push(role);
       }
       if (interview_date !== undefined) {
+        if (req.body.interview_time === undefined && req.body.interview_time_zone === undefined) {
+          updates.push(`interview_at = CASE WHEN interview_date = $${paramIndex}::date THEN interview_at END`,
+            `interview_time_zone = CASE WHEN interview_date = $${paramIndex}::date THEN interview_time_zone END`);
+        }
         updates.push(`interview_date = $${paramIndex++}`);
         values.push(interview_date);
+      }
+      if (req.body.interview_time !== undefined || req.body.interview_time_zone !== undefined) {
+        updates.push(`interview_at = $${paramIndex++}`, `interview_time_zone = $${paramIndex++}`);
+        values.push(schedule.interviewAt, req.body.interview_time_zone ?? null);
+      }
+      if (req.body.follow_up_local !== undefined || req.body.follow_up_time_zone !== undefined) {
+        updates.push(`follow_up_at = $${paramIndex++}`, `follow_up_time_zone = $${paramIndex++}`);
+        values.push(schedule.followUpAt, req.body.follow_up_time_zone ?? null);
       }
       if (interview_type !== undefined) {
         updates.push(`interview_type = $${paramIndex++}`);

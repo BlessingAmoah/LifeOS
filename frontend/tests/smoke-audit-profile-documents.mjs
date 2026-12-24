@@ -77,17 +77,20 @@ try {
         const draft = req.postDataJSON();
         assert.equal(draft.commitment, 'Walk each Friday');
         assert.equal(draft.destination, 'habit');
-        assert.equal(draft.frequency, 'weekly');
+        assert.equal(draft.record_id, 'habit');
+        if (actionWrites === 1) return route.fulfill({ status: 503, json: { error: 'Link temporarily unavailable.' } });
         linked = [{ id: 'action', pillar: 'identity', commitment: draft.commitment, destination: draft.destination,
-          record_id: 'habit', title: draft.title, frequency: draft.frequency }];
+          record_id: 'habit', title: 'Walk each Friday', frequency: 'weekly' }];
         return route.fulfill({ json: { id: 'action' } });
       }
       const fixtures = {
         '/profiles': { fullName: attempts > 1 ? 'Edited' : 'Original', email: 'test@example.test' },
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
         '/stewardship/commitment-actions/Q4/2026': linked,
+        '/stewardship/commitment-actions/options': [{ id: 'habit', title: 'Walk each Friday', detail: 'Weekly' }],
         '/stewardship/commitment-actions/Q3/2026': [{ id: 'previous', pillar: 'health', commitment: 'Book a checkup',
           destination: 'task', record_id: 'task', title: 'Book a checkup', task_period: 'todo', progress: 'Complete' }],
+        '/habits': [{ id: 'habit', name: 'Walk each Friday', frequency: 'weekly', recurring: true, calendarDataWithStatus: [] }],
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'records', name: 'Records' }] : [],
         '/documents/folders/records/path': [{ id: 'records', name: 'Records', parent_folder_id: null }],
         '/documents/note': { ...note, content: 'Saved text' },
@@ -208,14 +211,30 @@ try {
     }
     await button('Set up action').click();
     await page.getByLabel('Destination', { exact: true }).selectOption('habit');
-    await page.getByLabel('Frequency', { exact: true }).selectOption('weekly');
-    await button('Create and link').press('Enter');
+    await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('link');
+    const existingHabit = page.getByRole('combobox', { name: 'Existing record' });
+    await existingHabit.selectOption('habit');
+    await button('Link record').press('Enter');
+    await page.getByText('Link temporarily unavailable.', { exact: true }).waitFor();
+    assert.equal(await existingHabit.inputValue(), 'habit');
+    await button('Retry linking').press('Enter');
     await page.getByRole('link', { name: 'Walk each Friday', exact: true }).waitFor();
     await page.reload();
     const linkedAction = page.getByRole('region', { name: 'Commitment actions' });
     await linkedAction.getByRole('link', { name: 'Walk each Friday', exact: true }).waitFor();
     assert.equal(await linkedAction.getByRole('button', { name: 'Set up action' }).count(), 0);
-    assert.equal(actionWrites, 1);
+    assert.equal(actionWrites, 2);
+    await commitment.fill('Unsaved commitment text');
+    await linkedAction.getByRole('link', { name: 'Walk each Friday', exact: true }).click();
+    await page.waitForURL(url => url.pathname.endsWith('/planner/habits'));
+    await page.getByText('Walk each Friday', { exact: true }).first().waitFor();
+    await page.goBack();
+    await page.waitForURL(url => url.pathname.endsWith('/quarterly-audit'));
+    await linkedAction.waitFor();
+    assert.equal(await commitment.inputValue(), 'Unsaved commitment text');
+    await linkedAction.getByRole('link', { name: 'Walk each Friday', exact: true }).and(page.locator(':focus')).waitFor();
+    await page.getByRole('heading', { name: 'Identity', level: 2, exact: true }).waitFor();
+    await commitment.fill('Walk each Friday');
     const previous = page.getByText('Previous quarter’s commitments and progress', { exact: true });
     await previous.click();
     await previous.locator('..').getByText(/Complete/).waitFor();

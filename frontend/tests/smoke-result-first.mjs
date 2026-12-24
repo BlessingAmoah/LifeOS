@@ -292,7 +292,8 @@ try {
         const request = route.request();
         const path = new URL(request.url()).pathname;
         if (request.method() === 'GET') return route.fulfill({ json: path.endsWith('/matches')
-          ? [{ id: 'existing-expense', description: 'Earlier import', category: 'Food' }] : receipts });
+          ? [{ id: 'existing-expense', description: 'Earlier import', category: 'Food', date: '2026-11-29',
+            amount: '10.00', currency: 'USD', account: 'Checking' }] : receipts });
         if (request.method() === 'PUT') {
           assert.ok(path.endsWith('/receipt-0'));
           Object.assign(receipts[0], request.postDataJSON());
@@ -390,7 +391,10 @@ try {
       const beforeShortcut = writes.length;
       await addExpense.click();
       await page.getByRole('heading', { name: 'Review new expense' }).waitFor();
-      await page.getByText(/Possible matching expense already recorded/).waitFor();
+      const match = page.getByRole('region', { name: 'Possible matching expense' });
+      await match.getByLabel('Existing transaction').selectOption('existing-expense');
+      await match.getByText('Saved: Earlier import · 2026-11-29 · $10.00 · Checking').waitFor();
+      assert.ok(await page.getByRole('button', { name: 'Save expense to Transactions' }).isDisabled());
       assert.equal(Number(await page.locator('input[name="amount"]').inputValue()), 10);
       assert.equal(await page.getByPlaceholder('Transaction description...').inputValue(), 'North Shop');
       assert.equal(await page.locator('input[name="transaction_date"]').inputValue(), '2026-11-29');
@@ -423,6 +427,7 @@ try {
         assert.equal(request.method(), 'POST');
         const data = request.postDataJSON();
         assert.equal(data.receipt_draft_id, receipts[0].id);
+        assert.equal(data.keep_receipt_separate, true);
         assert.equal(data.description, 'North Market');
         assert.equal(data.category, 'Food');
         if (++saveAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Could not save expense.' } });
@@ -446,6 +451,7 @@ try {
       await page.getByRole('button', { name: 'Add as expense' }).click();
       await page.getByPlaceholder('e.g., Food, Salary, Rent').fill('Food');
       const saveExpense = page.getByRole('button', { name: 'Save expense to Transactions' });
+      await page.getByRole('checkbox', { name: 'Keep separate as a new expense' }).check();
       await saveExpense.click();
       await page.getByText('Could not save expense.', { exact: true }).waitFor();
       assert.equal(new URL(page.url()).searchParams.get('view'), 'receipts');

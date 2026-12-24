@@ -54,6 +54,9 @@ test('Immigration separates pending cases and shows active expirations through d
   });
   client.setQueryData(['status-timeline'], [
     entry('Pending Renewal', 'pEnDiNg review', 0, 10),
+    entry('Biometrics Case', 'Biometrics scheduled', -3, null),
+    entry('Decision Case', 'Waiting for decision', -3, null),
+    entry('Closed Case', 'Denied', -3, null),
     entry('Future Status', 'Active', 1, 2),
     entry('Expired Permit', 'Active', -3, -1),
     entry('Over Sixty', 'Active', -3, 61),
@@ -80,8 +83,9 @@ test('Immigration separates pending cases and shows active expirations through d
   )).replace(/<!--.*?-->/g, '');
   const overview = render('dashboard');
   assert.match(overview, /Current Status.*Work Permit.*Pending Cases.*Pending Renewal/);
+  assert.match(overview, /Pending Cases.*Biometrics Case.*Decision Case/);
   assert.match(overview, /Current Status.*Ongoing Permit.*No end date recorded/);
-  assert.doesNotMatch(overview, /Future Status|Expired Permit/);
+  assert.doesNotMatch(overview, /Future Status|Expired Permit|Closed Case/);
   const deadlines = render('deadlines');
   assert.match(deadlines, /Upcoming deadlines.*Work Permit status expires.*Today<\/time>.*Due in Sixty status expires/);
   assert.match(deadlines, /Renewal card expires.*view=documents&amp;checklistItem=renewal-card/);

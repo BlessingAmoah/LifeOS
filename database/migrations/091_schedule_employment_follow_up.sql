@@ -1,0 +1,5 @@
+ALTER TABLE interview_prep
+  ADD COLUMN IF NOT EXISTS interview_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS interview_time_zone TEXT,
+  ADD COLUMN IF NOT EXISTS follow_up_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS follow_up_time_zone TEXT;

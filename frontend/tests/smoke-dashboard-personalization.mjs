@@ -93,6 +93,11 @@ try {
       await page.getByRole('region', { name: 'Your modules' }).getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
       await page.getByText('Loading savings rate…', { exact: true }).waitFor({ state: 'hidden' });
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
+      await page.getByRole('button', { name: 'Snooze a reminder', exact: true }).click();
+      const snooze = page.getByRole('dialog', { name: 'Snooze a reminder' });
+      await snooze.getByLabel('Reminder', { exact: true }).selectOption({ label: 'Deadline 2026-12-31 · 2026-12-31' });
+      await snooze.getByRole('button', { name: 'Tomorrow' }).click();
+      await page.getByText('Snoozed (1)', { exact: true }).waitFor();
       await page.clock.runFor(21000);
       await planLink('2027-01-01').waitFor();
       assert.deepEqual(calls.filter(([path, query]) => path === '/planner-tasks' && query.period === 'daily')
@@ -102,6 +107,7 @@ try {
       await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2027-01-01', { exact: true }).waitFor();
       await page.getByText('Q1 2027 · 89 days remaining').waitFor();
       assert.equal(await dueDate(/^Needs attention/, '2026-12-31').textContent(), '1 day overdue');
+      assert.equal(await page.getByText('Snoozed (1)', { exact: true }).count(), 0);
       assert.equal(await dueDate('Today', '2027-01-01').textContent(), 'Today');
       assert.ok(calls.filter(([path]) => path === '/financial-dashboard').every(([, query]) => query.month === afterFinanceMonth));
       assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
@@ -357,11 +363,64 @@ try {
     await editor.getByRole('button', { name: 'Cancel' }).click();
     await journal.and(layout.page.locator(':focus')).waitFor();
     await layout.page.waitForURL('**/dashboard');
+    const more = todayActions.getByRole('button', { name: 'More daily actions' });
+    await more.press('Enter');
+    const actionSettings = layout.page.getByRole('dialog', { name: 'Daily actions' });
+    await actionSettings.getByRole('button', { name: 'Pin New task', exact: true }).press('Enter');
+    await actionSettings.getByRole('button', { name: 'Move New task earlier', exact: true }).press('Enter');
+    await actionSettings.getByRole('button', { name: 'Unpin Log an expense', exact: true }).press('Enter');
+    await actionSettings.getByRole('button', { name: 'Close details' }).click();
+    await layout.page.reload();
+    await more.waitFor();
+    const pinned = todayActions.locator('.dashboard-today-actions > :is(a,button)');
+    assert.deepEqual(await pinned.allTextContents(), ['New journal entry', 'New task', 'Health check-in', 'More']);
+    await more.click();
+    await actionSettings.getByRole('button', { name: 'Log an expense', exact: true }).click();
+    await expenseForm.getByRole('button', { name: 'Cancel' }).click();
+    await more.and(layout.page.locator(':focus')).waitFor();
+    await more.click();
+    await actionSettings.getByRole('button', { name: 'Restore defaults' }).click();
+    await actionSettings.getByRole('button', { name: 'Close details' }).click();
+    assert.deepEqual(await pinned.allTextContents(), ['Log an expense', 'New journal entry', 'Health check-in', 'More']);
     await layout.page.close();
 
     const tile = (page, name) => page.locator('.pillar-tile').filter({
       has: page.getByRole('heading', { name, exact: true }),
     });
+    const dst = await setup('America/New_York', '2027-03-13T17:00:00Z', null, '', {
+      '/deadlines-reminders': { json: [
+        { id: 'dst', title: 'DST deadline', deadline_calendar_date: '2027-03-15', completed: false },
+        { id: 'critical', title: 'Critical deadline', deadline_calendar_date: '2027-03-14', completed: false, is_critical: true },
+      ] },
+    });
+    await dst.page.goto(`${origin}/dashboard`);
+    const appointment = dst.page.getByRole('link', { name: 'DST deadline', exact: true });
+    await appointment.waitFor();
+    await dst.page.getByRole('button', { name: 'Snooze a reminder' }).click();
+    const dstPanel = dst.page.getByRole('dialog', { name: 'Snooze a reminder' });
+    assert.equal(await dstPanel.getByRole('option', { name: /Critical deadline/ }).count(), 0);
+    const customTime = dstPanel.getByLabel('Custom wake time');
+    await customTime.fill('2027-03-14T02:30');
+    await dstPanel.getByRole('button', { name: 'Snooze until this time' }).click();
+    await dstPanel.getByRole('alert').getByText(/exists in your time zone/).waitFor();
+    await customTime.fill('2027-03-14T03:30');
+    await dstPanel.getByRole('button', { name: 'Snooze until this time' }).click();
+    const snoozed = dst.page.getByText('Snoozed (1)', { exact: true });
+    await snoozed.waitFor();
+    await dst.page.reload();
+    await snoozed.click();
+    const snoozedRow = dst.page.getByRole('listitem').filter({ hasText: 'DST deadline' });
+    assert.equal(await snoozedRow.locator('time').getAttribute('datetime'), '2027-03-14T07:30:00.000Z');
+    await dst.page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
+    await dst.page.reload();
+    await appointment.waitFor();
+    assert.equal(await snoozed.count(), 0);
+    await dst.page.evaluate(() => localStorage.setItem('fixture-user', 'first'));
+    await dst.page.reload();
+    await snoozed.click();
+    await snoozedRow.getByRole('button', { name: 'Restore DST deadline' }).click();
+    await appointment.waitFor();
+    await dst.page.close();
     const christPath = '/stewardship/growth/christian_life';
     const personalPath = '/stewardship/growth/personal_growth';
     let releaseHealth;

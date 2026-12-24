@@ -20,6 +20,7 @@ try {
     const upcoming = { id: 'future', title: 'Renew paperwork', deadline_calendar_date: '2026-12-24', completed: false };
     let deadlines = [];
     let deleteAttempts = 0;
+    let attachmentWrites = 0;
     let uploadedDocuments = [];
     let checklist = [{ id: 'doc', document_name: 'Synthetic checklist record', status: 'submitted' }];
     let statuses = [
@@ -31,6 +32,25 @@ try {
     await page.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === '/status-timeline' && request.method() === 'POST') {
+        const data = request.postDataJSON();
+        assert.equal(data.current_status, 'Biometrics scheduled');
+        assert.ok(!('custom_status' in data));
+        const saved = { ...data, id: 'biometrics', end_date: null };
+        statuses.push(saved);
+        return route.fulfill({ status: 201, json: saved });
+      }
+      if (path === '/status-timeline/pending' && request.method() === 'PUT') {
+        const data = request.postDataJSON();
+        assert.equal(data.current_status, 'Pending attorney review');
+        assert.ok(!('custom_status' in data));
+        statuses[1] = { ...statuses[1], ...data };
+        return route.fulfill({ json: statuses[1] });
+      }
+      if (path.endsWith('/attachment') && request.method() === 'PUT') {
+        attachmentWrites++;
+        return route.fulfill({ json: checklist[0] });
+      }
       if (path === '/document-checklist/doc' && request.method() === 'PUT') {
         assert.equal(request.postDataJSON().expiry_date, '2026-12-30');
         checklist[0] = { ...checklist[0], ...request.postDataJSON() };
@@ -50,6 +70,7 @@ try {
         '/profiles': {},
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
         '/document-checklist': checklist,
+        '/documents/linkable-files': [{ id: 'shared', file_name: 'shared-passport.pdf', folder_name: 'Case files' }],
         '/case-notes': [],
         '/deadlines-reminders': deadlines,
         '/financial-accounts/payment-reminders': payments,
@@ -70,6 +91,9 @@ try {
       await views.getByRole('button', { name, exact: true }).click();
     };
     const summary = page.getByRole('region', { name: 'Case summary' });
+    const currentStatus = summary.getByRole('region', { name: 'Current Status' });
+    const pendingCases = summary.getByRole('region', { name: 'Pending Cases' });
+    const documentsCard = summary.getByRole('region', { name: 'Documents' });
     const notes = page.locator('.dashboard-section').filter({ has: page.getByRole('heading', { name: 'Case Details' }) });
     await summary.getByText('Could not load the document checklist.').waitFor();
     await summary.getByText('Could not load active statuses and pending cases.').waitFor();
@@ -114,6 +138,24 @@ try {
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Add checklist item' }).count(), 0);
     failures.clear();
+    await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+    const attach = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Attach to Synthetic checklist record' }) });
+    await attach.getByLabel('File', { exact: true }).selectOption('shared');
+    const confirm = attach.getByRole('button', { name: 'Confirm attachment' });
+    assert.ok(await confirm.isDisabled());
+    await attach.getByRole('region', { name: 'Attachment confirmation' }).getByText('shared-passport.pdf').waitFor();
+    await attach.getByText(/original stays in its folder/).waitFor();
+    await attach.getByRole('checkbox').check();
+    assert.ok(await confirm.isEnabled());
+    await attach.getByLabel('File source').selectOption('private');
+    assert.ok(await confirm.isDisabled());
+    await attach.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await attach.waitFor({ state: 'hidden' });
+    assert.equal(attachmentWrites, 0);
+    await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+    await selectMoreView('Status Timeline');
+    await selectMoreView('Documents');
+    assert.equal(await attach.count(), 0);
     failures.add('/status-timeline');
     await selectMoreView('Status Timeline');
     const staleStatus = page.getByText(/Could not load status history\..*Showing previously loaded records\./);
@@ -268,6 +310,17 @@ try {
         `Overdue and critical reminders must be visible ahead of the summary at ${width}px`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         `Immigration Overview must fit at ${width}px`);
+      const [currentBox, pendingBox, documentsBox] = await Promise.all(
+        [currentStatus, pendingCases, documentsCard].map(card => card.boundingBox())
+      );
+      assert.ok(currentBox && pendingBox && documentsBox);
+      if (width === 1280) {
+        assert.equal(currentBox.y, pendingBox.y);
+        assert.equal(pendingBox.y, documentsBox.y);
+        assert.ok(currentBox.x + currentBox.width < pendingBox.x && pendingBox.x + pendingBox.width < documentsBox.x);
+      } else {
+        assert.ok(currentBox.y + currentBox.height < pendingBox.y && pendingBox.y + pendingBox.height < documentsBox.y);
+      }
     }
 
     for (const title of ['Example', 'Example renewal']) {
@@ -275,13 +328,43 @@ try {
       await page.locator('.status-card[data-highlighted="true"]:focus').getByRole('heading', { name: title, exact: true }).waitFor();
       await page.goBack();
     }
+    await currentStatus.getByRole('button', { name: 'Actions for Example', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit case', exact: true }).click();
+    const caseStatus = page.getByLabel('Case status');
+    assert.equal(await caseStatus.inputValue(), 'Active');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.goBack();
     await summary.getByRole('link', { name: 'Open document tracker', exact: true }).click();
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
+    await page.setViewportSize({ width: 320, height: 740 });
+    await selectMoreView('Status Timeline');
+    await page.getByRole('button', { name: '+ Add Status', exact: true }).click();
+    await page.getByLabel('Case Type').fill('Biometrics fixture');
+    await caseStatus.selectOption('Biometrics scheduled');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.getByRole('button', { name: 'Add Entry' }).click();
+    await page.getByRole('heading', { name: 'Biometrics fixture' }).waitFor();
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await pendingCases.getByRole('link', { name: 'Biometrics fixture' }).waitFor();
+    await pendingCases.getByRole('button', { name: 'Actions for Example renewal' }).click();
+    await page.getByRole('button', { name: 'Edit case', exact: true }).click();
+    await page.getByRole('heading', { name: 'Edit Status Timeline' }).waitFor();
+    assert.equal(await page.getByLabel('Case Type').inputValue(), 'Example renewal');
+    assert.equal(await caseStatus.inputValue(), 'Pending');
+    await caseStatus.selectOption({ label: 'Other (enter status)' });
+    const customStatus = page.getByLabel('Custom status');
+    await customStatus.fill('Pending attorney review');
+    await page.getByRole('button', { name: 'Update Entry' }).click();
+    await page.getByText('Status: Pending attorney review', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Actions for Example renewal' }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    assert.equal(await customStatus.inputValue(), 'Pending attorney review');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     statuses = [];
     deadlines = [];
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     await nextUp.getByText('No upcoming appointments, deadlines or expirations.').waitFor();
-    console.log('Immigration reminder smoke passed: failure recovery, reminder priority, compact overview at 320/390/1280px, linked records, and safe deadline deletion.');
+    console.log('Immigration smoke passed: separate cards at 320/390/1280px, case menu editing, custom status, reminder priority, linked records, and safe deadline deletion.');
   } finally {
     await browser.close();
   }

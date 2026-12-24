@@ -22,10 +22,15 @@
   color: var(--text);
 }
 
+.immigration-overview > h2 {
+  margin: 0 0 .5rem;
+  font-size: 1.25rem;
+}
+
 .immigration-overview-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: .75rem 1rem;
+  gap: .75rem;
   overflow-wrap: anywhere;
 }
 
@@ -186,10 +191,19 @@
   padding: 0.375rem 0.75rem;
 }
 
-.deadline-form-grid {
+.deadline-form-grid,
+.status-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 0 1rem;
+}
+
+.status-form-grid > .form-group {
+  min-width: 0;
+}
+
+.status-form-grid label[for="immigration-custom-status"] {
+  margin-top: .5rem;
 }
 
 .appointment-fields {
@@ -199,7 +213,14 @@
   min-width: 0;
 }
 
-.immigration-status-summary span {
+.immigration-status-summary > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .5rem;
+}
+
+.immigration-status-summary > li > div > span {
   display: block;
   color: var(--text-light);
   font-size: 0.875rem;

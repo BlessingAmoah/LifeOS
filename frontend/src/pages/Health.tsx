@@ -43,7 +43,7 @@ export type HealthLog = {
   [Field in keyof HealthLogForm]: Field extends 'logged_on' ? string
     : Exclude<HealthLogForm[Field], undefined> extends number ? number | string | null
     : string | null;
-} & { id: string };
+} & { id: string; updated_at?: string | null };
 const logNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
 const normalizedLogField = (value: string | number | undefined) => typeof value === 'string' ? value.trim()
   : Number.isFinite(value) ? value : '';
@@ -292,7 +292,7 @@ const Health = () => {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [formView, setFormView] = useState<'today' | 'logs' | null>(null);
-  const [editingLog, setEditingLog] = useState(false);
+  const [editingLog, setEditingLog] = useState<string>();
   const [dateConflict, setDateConflict] = useState(false);
   const [savedLog, setSavedLog] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
@@ -327,11 +327,21 @@ const Health = () => {
   useDraftNavigationWarning(logWarning, discardLog);
 
   const createMutation = useMutation({
-    mutationFn: (data: HealthLogForm) => api.post<HealthLog>('/health', {
-      ...Object.fromEntries(Object.entries(data).filter(([, value]) =>
-        typeof value !== 'number' || Number.isFinite(value))),
-      create_only: !editingLog,
-    }).then(response => response.data),
+    mutationFn: async (data: HealthLogForm) => {
+      if (editingLog) {
+        const changes = (Object.keys(data) as (keyof HealthLogForm)[]).flatMap(key => {
+          const before = normalizedLogField(initialLog.current?.[key]);
+          const after = normalizedLogField(data[key]);
+          return key === 'logged_on' || before === after ? [] : [[key, after === '' && typeof before === 'number' ? null : after]];
+        });
+        return (await api.put<HealthLog>(`/health/${editingLog}`, Object.fromEntries(changes))).data;
+      }
+      return (await api.post<HealthLog>('/health', {
+        ...Object.fromEntries(Object.entries(data).filter(([, value]) =>
+          typeof value !== 'number' || Number.isFinite(value))),
+        create_only: true,
+      })).data;
+    },
     onSuccess: saved => {
       queryClient.setQueryData<HealthLog[]>(['health'], previous => [
         saved, ...(previous ?? []).filter(log => log.id !== saved.id),
@@ -346,7 +356,7 @@ const Health = () => {
     createMutation.reset();
     setSavedLog(false);
     setDateConflict(false);
-    setEditingLog(!!log);
+    setEditingLog(log?.id);
     initialLog.current = {
       logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
       exercise: log?.exercise ?? '', sleep_hours: logNumber(log?.sleep_hours),
@@ -413,9 +423,12 @@ const Health = () => {
               {todayLog.energy_level != null && <>Energy: {todayLog.energy_level}/10. </>}
               {todayLog.sleep_hours == null && todayLog.energy_level == null && 'Log recorded.'}</p>
           ) : <p>No log yet. Start with sleep, energy, or how you’re feeling.</p>}
+          {todayLog?.updated_at && <p>Last saved <time dateTime={todayLog.updated_at}>
+            {format(parseISO(todayLog.updated_at), 'MMM d, p')}
+          </time></p>}
           <div className="daily-actions">
             <button type="button" className="btn-primary" onClick={() => openLog('today', todayLog)}>
-              {todayLog ? 'Edit today’s log' : 'Log today'}
+              {todayLog ? 'Update today’s log' : 'Log today'}
             </button>
           </div>
         </section>
@@ -480,7 +493,7 @@ const Health = () => {
               type="date"
               max={today}
               required
-              readOnly={formView === 'today' || editingLog}
+              readOnly={formView === 'today' || !!editingLog}
               {...register('logged_on', { required: true })}
             />
           </div>
@@ -652,7 +665,9 @@ const Health = () => {
               : 'Could not save your health log. Your entries are still here; try again.'
           } />}
           <div className="daily-actions">
-            <button type="submit" className="btn-primary" disabled={createMutation.isPending}>{createMutation.isPending ? 'Saving...' : 'Save log'}</button>
+            <button type="submit" className="btn-primary" disabled={createMutation.isPending}>
+              {createMutation.isPending ? 'Saving...' : editingLog ? 'Update log' : 'Save log'}
+            </button>
             <button type="button" className="btn-secondary" disabled={createMutation.isPending}
               onClick={() => confirmDraftDiscard(logWarning, discardLog)}>Cancel</button>
           </div>

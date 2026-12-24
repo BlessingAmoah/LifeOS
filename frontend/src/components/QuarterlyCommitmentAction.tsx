@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { isAxiosError } from 'axios';
@@ -30,9 +30,12 @@ export function commitmentRecordPath(action: CommitmentAction) {
   }[action.destination];
 }
 
-export function CommitmentResult({ action, progress = false }: { action: CommitmentAction; progress?: boolean }) {
+export function CommitmentResult({ action, progress = false, onOpen, returnKey }: {
+  action: CommitmentAction; progress?: boolean; onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void; returnKey?: string;
+}) {
   if (!action.title) return <p>Linked {destinations[action.destination].toLowerCase()} is no longer available.</p>;
-  return <p>Linked · <Link to={commitmentRecordPath(action)}>{action.title}</Link>
+  return <p>Linked · <Link id={`audit-linked-${action.id}`} to={commitmentRecordPath(action)}
+    state={returnKey ? { auditReturnKey: returnKey } : undefined} onClick={onOpen}>{action.title}</Link>
     {progress && action.progress && <> · {action.progress}
       {action.destination === 'savings_goal' && action.currency && action.target_amount != null &&
         ` · ${financeMoney(action.currency, action.current_amount)} of ${financeMoney(action.currency, action.target_amount)}`}</>}
@@ -112,7 +115,7 @@ export default function QuarterlyCommitmentAction({ commitment, pillar, period, 
     {save.isError && <ErrorMessage message={error || 'Could not save this linked action. Try again.'} />}
     <div className="audit-actions">
       <button className="btn-primary" disabled={save.isPending || (mode === 'link' && !record)}>
-        {save.isPending ? 'Saving…' : mode === 'link' ? 'Link record' : 'Create and link'}
+        {save.isPending ? 'Saving…' : save.isError && mode === 'link' ? 'Retry linking' : mode === 'link' ? 'Link record' : 'Create and link'}
       </button>
       <button className="btn-secondary" type="button" disabled={save.isPending} onClick={() => done(false)}>Cancel</button>
     </div>

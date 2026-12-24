@@ -118,8 +118,10 @@ router.patch('/:id/archive', body('archived').custom(value => typeof value === '
 
 router.get('/:id/matches', async (req: AuthRequest, res, next) => {
   try {
-    const { rows } = await pool.query(`SELECT t.id, t.description, t.category
+    const { rows } = await pool.query(`SELECT t.id, t.description, t.category, t.transaction_date::text AS date,
+        t.amount::text, t.currency, COALESCE(a.name, t.account, 'No account') AS account
       FROM finance_receipt_drafts d JOIN transactions t ON ${matchesDraft}
+      LEFT JOIN financial_accounts a ON a.id = t.financial_account_id AND a.user_id = t.user_id
       WHERE d.user_id = $1 AND d.id = $2 AND d.transaction_id IS NULL
       ORDER BY t.created_at DESC, t.id LIMIT 20`, [req.userId, req.params.id]);
     res.json(rows);
@@ -249,8 +251,8 @@ router.post('/:id/link', body('transaction_id').isUUID(), async (req: AuthReques
   }
   try {
     const { rowCount } = await pool.query(`UPDATE finance_receipt_drafts d SET transaction_id = t.id
-      FROM transactions t WHERE d.user_id = $1 AND d.id = $2 AND d.transaction_id IS NULL
-      AND t.id = $3 AND ${matchesDraft}`, [req.userId, req.params.id, req.body.transaction_id]);
+      FROM transactions t WHERE d.user_id = $1 AND d.id = $2 AND t.id = $3 AND t.user_id = d.user_id
+      AND (d.transaction_id = t.id OR (d.transaction_id IS NULL AND ${matchesDraft}))`, [req.userId, req.params.id, req.body.transaction_id]);
     if (!rowCount) res.status(409).json({ error: 'That transaction no longer matches an editable receipt draft.' });
     else res.sendStatus(204);
   } catch { next(new Error('Could not link receipt draft')); }

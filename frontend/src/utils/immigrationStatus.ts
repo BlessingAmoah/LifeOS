@@ -11,6 +11,14 @@ export type TimelineDates = {
 export const statusExpirationWindow = 60;
 export const statusDate = (date: string) => date.slice(0, 10);
 
+export const pendingCaseStatuses = [
+  'Filed', 'Pending', 'Under review', 'Waiting for decision', 'Waiting for documents',
+  'Request for Evidence (RFE)', 'Response submitted', 'Appointment scheduled',
+  'Biometrics scheduled', 'Biometrics completed', 'Interview scheduled', 'Interview completed',
+  'Waiting on next step',
+];
+const pendingCaseStatusKeys = new Set(pendingCaseStatuses.map(status => status.toLowerCase()));
+
 type ExpiringDocument = { id: string; expiry_date: string | null };
 export type ImmigrationExpiration = {
   id: string;
@@ -46,8 +54,10 @@ export const expirationRecordKey = { status: 'status', documents: 'checklistItem
 export function getImmigrationStatus<T extends TimelineDates>(timeline: readonly T[], today: string) {
   const active = timeline.filter(status => status.current_status.trim().toLowerCase() === 'active' &&
     statusDate(status.start_date) <= today && (!status.end_date || statusDate(status.end_date) >= today));
-  const pending = timeline.filter(status => /^(?:pending\b|in progress\b|under review\b|filed\b|submitted\b|received\b)/i
-    .test(status.current_status.trim()));
+  const pending = timeline.filter(status => {
+    const value = status.current_status.trim().toLowerCase();
+    return pendingCaseStatusKeys.has(value) || /^(?:pending|in progress|under review|filed|submitted|received)\b/.test(value);
+  });
   const expirations = active.flatMap(status => {
     if (!status.end_date) return [];
     const date = statusDate(status.end_date);

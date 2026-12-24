@@ -53,7 +53,10 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   await openRecords();
   assert.match(await panel.innerText(), /Market.*2026-12-03.*Statement import.*\$8\.00 USD/s);
   assert.equal(await panel.locator('input').count(), 0);
+  await panel.getByRole('button', { name: 'Close details' }).click();
+  await page.locator('summary').filter({ hasText: 'Show period totals' }).click();
   assert.match(await page.getByLabel('Budget period totals').innerText(), /Actual spending\s*\$8\.00/);
+  await openRecords();
   await panel.getByText('Reconcile: remove manual actual').click();
   await page.getByRole('alertdialog', { name: 'Remove this manual actual?' })
     .getByRole('button', { name: 'Remove manual actual', exact: true }).click();

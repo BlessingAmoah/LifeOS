@@ -24,7 +24,7 @@ const noticeLabels: Record<GmailKind, string> = {
   scheduled_transfer: 'Scheduled transfer', scheduled_payment: 'Scheduled payment',
   bill: 'Bill or statement', payment: 'Payment received',
 };
-type Match = { id: string; description: string | null; category: string };
+type Match = { id: string; description: string | null; category: string; date: string; amount: string; currency: string; account: string };
 const priorityGroups = [
   { id: 'high', label: 'High priority', description: 'Name, amount, and date are available. Purchase receipts can be added as expenses.' },
   { id: 'medium', label: 'Medium priority', description: 'Two of the three details are available.' },
@@ -77,21 +77,32 @@ const purchaseReceipt = (draft: Draft) => !draft.gmail_kind || draft.gmail_kind 
 const canAddExpense = (draft: Draft) => purchaseReceipt(draft) && !draft.archived_at && !draft.reminder_added_at && !draft.transaction_id;
 const expenseDraft = (draft: Draft): ExpenseDraft => ({ id: draft.id, ...draftFields(draft) });
 
-function useReceiptMatches(draft: ExpenseDraft, enabled: boolean) {
+export function useReceiptMatches(draft: ExpenseDraft | null, enabled = true) {
   const key = useDraftsKey();
   return useQuery({
-    queryKey: [...key, draft.id, 'matches', draft.amount, draft.currency, draft.receipt_date],
-    queryFn: ({ signal }) => api.get<Match[]>(`${path}/${draft.id}/matches`, { signal }).then(res => res.data),
-    enabled: enabled && !!(draft.amount && draft.currency && draft.receipt_date),
+    queryKey: [...key, draft?.id, 'matches', draft?.amount, draft?.currency, draft?.receipt_date],
+    queryFn: ({ signal }) => api.get<Match[]>(`${path}/${draft?.id}/matches`, { signal }).then(res => res.data),
+    enabled: enabled && !!(draft?.amount && draft.currency && draft.receipt_date),
   });
 }
 
-export function ReceiptExpenseMatchNotice({ draft }: { draft: ExpenseDraft }) {
-  const matches = useReceiptMatches(draft, true);
-  if (!matches.isEnabled) return null;
-  if (matches.isPending) return <p role="status">Checking for matching expenses…</p>;
-  if (matches.isError) return <p role="status">Could not check for matches. Verify that this purchase isn’t already in Transactions.</p>;
-  return matches.data.length ? <p role="status">Possible matching expense already recorded. To link it instead of creating a new one, return to receipt drafts and choose Review.</p> : null;
+export const linkReceipt = (draftId: string, transactionId: string) =>
+  api.post(`${path}/${draftId}/link`, { transaction_id: transactionId });
+
+export function ReceiptMatchComparison({ draft, matches, selected, onSelect, disabled }: {
+  draft: ExpenseDraft; matches: Match[]; selected: string; onSelect: (id: string) => void; disabled: boolean;
+}) {
+  const saved = matches.find(match => match.id === selected);
+  return <>
+    <p>Receipt: {draft.merchant || 'Unknown merchant'} · {draft.receipt_date} · {draft.currency && financeMoney(draft.currency, draft.amount)}</p>
+    <label>Existing transaction <select value={selected} disabled={disabled} onChange={event => onSelect(event.target.value)}>
+      <option value="">Choose a transaction</option>
+      {matches.map(match => <option key={match.id} value={match.id}>
+        {match.description || match.category} · {match.date} · {financeMoney(match.currency, match.amount)} · {match.account}
+      </option>)}
+    </select></label>
+    {saved && <p>Saved: {saved.description || saved.category} · {saved.date} · {financeMoney(saved.currency, saved.amount)} · {saved.account}</p>}
+  </>;
 }
 
 function DraftReview({ draft, onBack, onReviewExpense }: {
@@ -158,7 +169,7 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
       else if (operation === 'archive' || operation === 'restore') {
         return (await api.patch<Draft>(`${path}/${draft.id}/archive`, { archived: operation === 'archive' })).data;
       }
-      else await api.post(`${path}/${draft.id}/link`, { transaction_id: selected });
+      else await linkReceipt(draft.id, selected);
     },
     onSuccess: async (updated, operation) => {
       setSelected('');
@@ -296,13 +307,7 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
       matches.isError ? <ErrorMessage message={financeErrorMessage(matches.error)} onRetry={() => void matches.refetch()} /> :
       matches.data.length ? <div>
         <p>These expenses match the date, currency, and amount. Check the details before linking.</p>
-        <label htmlFor="receipt-match">Existing transaction</label>
-        <select id="receipt-match" value={selected} onChange={event => setSelected(event.target.value)} disabled={action.isPending}>
-          <option value="">Choose a transaction</option>
-          {matches.data.map(match => <option key={match.id} value={match.id}>
-            {match.description ? `${match.description} · ` : ''}{match.category} · {match.id.slice(0, 8)}
-          </option>)}
-        </select>
+        <ReceiptMatchComparison draft={draft} matches={matches.data} selected={selected} onSelect={setSelected} disabled={pending} />
         <button type="button" className="btn-primary" disabled={!selected || action.isPending} onClick={() => action.mutate('link')}>
           Link to existing transaction
         </button>

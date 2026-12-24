@@ -198,14 +198,24 @@ function BudgetSummary({ data, selection }: { data: BudgetLine[]; selection: Bud
     { label: 'Actual spending', lines: expenses, actual: actualSpending, planned: hasSpendingPlan ? plannedSpending : null },
     { label: 'Net cash flow', lines: data, actual: actualIncome - actualSpending, planned: hasIncomePlan || hasSpendingPlan ? plannedIncome - plannedSpending : null },
   ];
-  return <dl className="finance-metrics" aria-label="Budget period totals">
+  const remaining = hasSpendingPlan && hasActivity(expenses) && !incomplete(expenses) ? plannedSpending - actualSpending : null;
+  return <details className="budget-period-summary">
+    <summary>
+      <span>Net cash flow <strong>{hasActivity(data) ? money(currency, actualIncome - actualSpending) : 'No activity'}</strong>
+        {hasActivity(data) && incomplete(data) ? ' so far' : ''}</span>
+      <span>Budget remaining <strong>{remaining !== null ? money(currency, remaining)
+        : !hasSpendingPlan ? 'Not planned' : hasActivity(expenses) ? 'Incomplete' : 'No activity'}</strong></span>
+      <span className="visually-hidden">Show period totals</span>
+    </summary>
+    <dl className="finance-metrics" aria-label="Budget period totals">
       {metrics.map(({ label, lines, actual, planned }) => <div key={label}>
         <dt>{label}</dt>
         <dd><strong>{hasActivity(lines) ? money(currency, actual) : 'No activity'}</strong>
           {hasActivity(lines) && incomplete(lines) && <small>Recorded so far</small>}
           <small>{planned === null ? 'Not planned' : `Planned ${money(currency, planned)}`}</small></dd>
       </div>)}
-    </dl>;
+    </dl>
+  </details>;
 }
 
 function ExpenseGroupSummary({ data, currency }: { data: BudgetLine[]; currency: string }) {
@@ -555,6 +565,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
       ? 'Enter saves and returns to the comparison. Escape cancels.'
       : 'Enter or Tab saves and moves to the next amount. Escape cancels.'}</span>
     {search.trim() && !visible(income).length && !visible(expenses).length && <p role="status">No matching categories.</p>}
+    <BudgetSummary data={data} selection={selection} />
     <div className={`budget-plan-compact${cards ? ' budget-plan-cards' : ''}`} ref={node => { layouts.current.compact = node; }}>
       {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => <section key={label} aria-label={`${label} plan`}>
         <header className="budget-plan-totals">
@@ -590,7 +601,6 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
         <small>Planned income minus planned allocations</small>
       </footer>}
     </div>
-    <BudgetSummary data={data} selection={selection} />
     <div className="budget-planner-scroll budget-plan-wide" tabIndex={0} role="region" aria-label={`${periods[period]} budget table`}
       ref={node => { layouts.current.wide = node; }}>
       <table className="budget-planner-editable" role="table">

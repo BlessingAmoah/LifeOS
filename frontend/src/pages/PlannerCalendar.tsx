@@ -1,11 +1,13 @@
 import { addDays, addMonths, eachDayOfInterval, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import PlannerCheckInLink from '../components/PlannerCheckInLink';
 import { formatAppointmentTime, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import { useHabits, type Habit } from '../hooks/useHabits';
+import { useAuthStore } from '../context/AuthContext';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
@@ -27,6 +29,11 @@ const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 const habitStatus = { completed: 'Completed', partial: 'Partial', not_today: 'Skipped', not_completed: 'Not completed' };
 const dateKey = (date: Date) => format(date, 'yyyy-MM-dd');
 const shortDate = (date: string) => format(parseISO(date), 'MMM d, yyyy');
+type CalendarReturn = { date: string; scroll: number; link: string };
+const calendarReturns = new Map<string, CalendarReturn>();
+useAuthStore.subscribe((state, previous) => {
+  if (!state.isAuthenticated || state.user?.id !== previous.user?.id) calendarReturns.clear();
+});
 
 export function LegacyPlannerHabitHistory() {
   const [params] = useSearchParams();
@@ -52,8 +59,14 @@ function scheduledHabits(habits: Habit[] | undefined, days: Date[], today: strin
 export default function PlannerCalendar() {
   const today = useLocalCalendarDate();
   const [params, setParams] = useSearchParams();
+  const { key } = useLocation();
+  const navigationType = useNavigationType();
+  const userId = useAuthStore(auth => auth.user?.id);
+  const returnKey = userId ? `${userId}:${key}` : null;
+  const returning = returnKey && navigationType === 'POP' ? calendarReturns.get(returnKey) : undefined;
+  const restored = useRef<CalendarReturn>();
   const requestedDate = params.get('date') ?? '';
-  const date = isPlannerCalendarDate(requestedDate) ? requestedDate : today;
+  const date = isPlannerCalendarDate(requestedDate) ? requestedDate : returning?.date ?? today;
   const day = parseISO(date);
   const mode = modes.find(item => item === params.get('mode')) ?? 'month';
   const history = mode === 'history';
@@ -120,6 +133,27 @@ export default function PlannerCalendar() {
   }
   const pending = visibleCategories.some(({ id }) => queries[id].isPending);
   const failed = visibleCategories.filter(({ id }) => queries[id].isError);
+  useLayoutEffect(() => {
+    if (!returning || restored.current === returning || pending) return;
+    restored.current = returning;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(returning.link)?.focus({ preventScroll: true });
+      window.scrollTo({ top: returning.scroll, behavior: 'instant' });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      restored.current = undefined;
+    };
+  }, [returning, pending]);
+  const remember = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!returnKey || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    calendarReturns.delete(returnKey);
+    calendarReturns.set(returnKey, { date, scroll: window.scrollY, link: event.currentTarget.id });
+    if (calendarReturns.size > 20) {
+      const oldest = calendarReturns.keys().next();
+      if (!oldest.done) calendarReturns.delete(oldest.value);
+    }
+  };
   const historyItems: HistoryItem[] = history ? (habits.data ?? []).filter(habit => !record || habit.id === record)
     .flatMap(habit => (habit.calendarDataWithStatus ?? []).flatMap(log => {
       if (log.date < from || log.date > to || !isPlannerCalendarDate(log.date)) return [];
@@ -192,14 +226,14 @@ export default function PlannerCalendar() {
         </li>)}
       </ul>}
       {habits.data && habits.data.length > 0 && <Link className="habit-list-link"
-        to={`/dashboard/habits?${historyParams}`}>Manage habit check-ins</Link>}
+        id="planner-calendar-manage-habits" onClick={remember} to={`/dashboard/habits?${historyParams}`}>Manage habit check-ins</Link>}
     </section> :
       <section aria-labelledby="planner-calendar-date">
         <h3 id="planner-calendar-date"><time dateTime={date}>{format(day, 'EEEE, MMMM d, yyyy')}</time></h3>
         {!pending && !failed.length && !dayItems.length && <p>Nothing scheduled for this date.</p>}
         {dayItems.length > 0 && <ul className="planner-calendar-items" role="list">
           {dayItems.map(item => <li key={`${item.categoryId}:${item.id}`}>
-            <Link to={item.to}>{item.title}</Link>
+            <Link id={`planner-calendar-link-${item.categoryId}-${item.id}`} to={item.to} onClick={remember}>{item.title}</Link>
             <div className="planner-calendar-meta">
               <span>{item.category}{item.detail ? ` · ${item.detail}` : ''}</span>
               {item.categoryId === 'habits' && <span>Scheduled: <time dateTime={item.date}>{shortDate(item.date)}</time></span>}

@@ -36,6 +36,7 @@ type Row = StatementSource & {
   similarDescription?: boolean;
   reversalCredit?: boolean;
   bankMatch?: { id: string; date: string; amount: string; currency: string; type: string; description: string | null };
+  savedMatch?: { id: string; date: string; amount: string; description: string };
   repeatedIdLine?: number;
   warning?: string;
   transferMatch?: { account_name: string; date: string; amount: string; kind: 'recorded_transfer' | 'opposite_entry' };
@@ -726,8 +727,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       {!!result.blocked && <p role="status">Already saved: {result.blocked}. Review Bank ID matches to compare or correct them.</p>}
       {!result.existingBatchId && result.valid > 0 && <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
-          setPicked(new Set(result.rows.filter(row => row.transaction && !row.bankMatch && !row.repeatedIdLine && !row.reversalCredit).map(row => row.line)))}>
-          {result.rows.some(row => row.repeatedIdLine) ? 'Select valid rows except repeated IDs and reversals'
+          setPicked(new Set(result.rows.filter(row => row.transaction && !row.bankMatch && !row.repeatedIdLine && !row.reversalCredit && !row.savedMatch).map(row => row.line)))}>
+          {result.rows.some(row => row.savedMatch) ? 'Select valid rows without saved matches, repeated IDs or reversals'
+            : result.rows.some(row => row.repeatedIdLine) ? 'Select valid rows except repeated IDs and reversals'
             : result.rows.some(row => row.reversalCredit) ? 'Select valid rows except reversal credits' : 'Select all valid rows'}
         </button>
         <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
@@ -763,7 +765,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <table className="statement-review-table" role="table">
           <caption>{filter}: rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
           <thead role="rowgroup"><tr role="row"><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody role="rowgroup">{visibleRows?.slice(start, start + pageSize).map(({ line, page, transaction, previewActivity, issues, similar, similarDescription, warning, transferMatch, reversalCredit, bankMatch, repeatedIdLine }) => <tr key={line} role="row">
+          <tbody role="rowgroup">{visibleRows?.slice(start, start + pageSize).map(({ line, page, transaction, previewActivity, issues, similar, similarDescription, warning, transferMatch, reversalCredit, bankMatch, savedMatch, repeatedIdLine }) => <tr key={line} role="row">
             <th scope="row" role="rowheader" className="statement-review-source">{sourceLabel({ line, page })}</th>
             <td role="cell" className="statement-review-date">{transaction?.date ?? previewActivity?.date ?? '—'}</td>
             <td role="cell" className="statement-review-description">{transaction?.description ?? previewActivity?.description ?? '—'}</td>
@@ -778,7 +780,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             <td role="cell" className="statement-review-result">{transaction ? <>
               {bankMatch && <div>
                 <strong>Already saved · Import blocked</strong>
-                <p>Saved: {bankMatch.date} · {bankMatch.type} · {financeMoney(bankMatch.currency, bankMatch.amount)} · {bankMatch.description}</p>
+                <p>Saved: {bankMatch.date} · {bankMatch.type} · {financeMoney(bankMatch.currency, bankMatch.amount)} · {result.account.name} · {bankMatch.description}</p>
                 <p>Incoming: {transaction.date} · {transaction.type} · {financeMoney(result.account.currency, transaction.amount)} · {transaction.description}</p>
                 <a href={`/dashboard/finance?view=transactions&transaction=${encodeURIComponent(bankMatch.id)}`}
                   target="_blank" rel="noopener noreferrer">Review saved transaction (new tab)</a>
@@ -794,9 +796,15 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
                       if (checked) next.add(line); else next.delete(line);
                       return next;
                     });
-                  }} /> {page === undefined ? `Include line ${line}` : `Include ${sourceLabel({ line, page })}`}
+                  }} /> {savedMatch ? 'Keep separate: ' : ''}{page === undefined ? `Include line ${line}` : `Include ${sourceLabel({ line, page })}`}
               </label>}
               {similar && !bankMatch && !repeatedIdLine && <div>{similarDescription ? 'Possible duplicate — similar description. Review before selecting.' : 'Possible duplicate — review before selecting.'}</div>}
+              {savedMatch && <div>
+                <p>Saved: {savedMatch.date} · {financeMoney(result.account.currency, savedMatch.amount)} · {result.account.name} · {savedMatch.description}</p>
+                <a href={`/dashboard/finance?view=transactions&transaction=${encodeURIComponent(savedMatch.id)}`}
+                  target="_blank" rel="noopener noreferrer">Review saved transaction (new tab)</a>
+                <p>Leave this row unselected to use the saved expense without importing another.</p>
+              </div>}
               {reversalCredit && <div>Possible reversal credit. Check the original payment before selecting as income.</div>}
               {warning && <div>{warning}</div>}
               {transferMatch && <div>

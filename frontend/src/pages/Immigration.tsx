@@ -1,7 +1,7 @@
-import { useState, useMemo, useRef, useCallback } from 'react';
+import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import GroupedViews from '../components/GroupedViews';
 import { format, parseISO } from 'date-fns';
@@ -15,7 +15,7 @@ import ImmigrationAppointments, { formatAppointmentTime, isUpcomingAppointment, 
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import DetailPanel from '../components/DetailPanel';
 import ShortHelp from '../components/ShortHelp';
-import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
+import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, pendingCaseStatuses, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
@@ -29,6 +29,10 @@ interface StatusTimelineForm {
   end_date: string;
   notes: string;
 }
+
+const establishedCaseStatuses = ['Active', 'Approved', 'Denied', 'Withdrawn', 'Expired'];
+const knownCaseStatuses = [...pendingCaseStatuses, ...establishedCaseStatuses];
+const customStatusOption = 'custom';
 
 interface DocumentChecklistForm {
   document_name: string;
@@ -192,6 +196,8 @@ const Immigration = () => {
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [attachItem, setAttachItem] = useState<string | null>(null);
+  const { key: attachmentLocation } = useLocation();
+  useEffect(() => { setAttachItem(null); }, [attachmentLocation]);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<StatusTimeline | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<DocumentChecklist | null>(null);
@@ -256,15 +262,18 @@ const Immigration = () => {
   };
 
   // Forms
-  const { register: registerStatus, handleSubmit: handleStatusSubmit, reset: resetStatus, setValue: setStatusValue } = useForm<StatusTimelineForm>({
+  const { register: registerStatus, handleSubmit: handleStatusSubmit, reset: resetStatus, watch: watchStatus,
+    formState: { errors: statusErrors } } = useForm<StatusTimelineForm & { custom_status: string }>({
     defaultValues: {
       case_type: '',
       current_status: '',
+      custom_status: '',
       start_date: new Date().toISOString().split('T')[0],
       end_date: '',
       notes: '',
     },
   });
+  const usesCustomStatus = watchStatus('current_status') === customStatusOption;
 
   const { register: registerDocument, handleSubmit: handleDocumentSubmit, reset: resetDocument, setValue: setDocumentValue } = useForm<DocumentChecklistForm>({
     defaultValues: {
@@ -530,11 +539,15 @@ const Immigration = () => {
     setSelectedStatus(status);
     setIsEditing(true);
     setShowStatusForm(true);
-    setStatusValue('case_type', status.case_type);
-    setStatusValue('current_status', status.current_status);
-    setStatusValue('start_date', statusDate(status.start_date));
-    setStatusValue('end_date', status.end_date ? statusDate(status.end_date) : '');
-    setStatusValue('notes', status.notes || '');
+    const knownStatus = knownCaseStatuses.includes(status.current_status);
+    resetStatus({
+      case_type: status.case_type,
+      current_status: knownStatus ? status.current_status : customStatusOption,
+      custom_status: knownStatus ? '' : status.current_status,
+      start_date: statusDate(status.start_date),
+      end_date: status.end_date ? statusDate(status.end_date) : '',
+      notes: status.notes || '',
+    });
   };
 
   const handleEditDocument = (doc: DocumentChecklist) => {
@@ -585,7 +598,8 @@ const Immigration = () => {
     setMilestoneValue('notes', milestone.notes || '');
   };
 
-  const onStatusSubmit = (data: StatusTimelineForm) => {
+  const onStatusSubmit = ({ custom_status, ...fields }: StatusTimelineForm & { custom_status: string }) => {
+    const data = { ...fields, current_status: fields.current_status === customStatusOption ? custom_status.trim() : fields.current_status };
     if (selectedStatus) {
       updateStatusMutation.mutate({ id: selectedStatus.id, data });
     } else {
@@ -722,6 +736,21 @@ const Immigration = () => {
       </ConfirmButton>
     </>}</CardActions>
   );
+  const renderOverviewCase = (status: StatusTimeline, detail: string) => (
+    <li key={status.id}>
+      <div>
+        <Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link>
+        <span>{detail}</span>
+      </div>
+      <CardActions name={status.case_type}>{close => (
+        <button type="button" className="btn-secondary" onClick={() => {
+          close();
+          handleEditStatus(status);
+          setViewMode('status');
+        }}>Edit case</button>
+      )}</CardActions>
+    </li>
+  );
 
   const renderExpiration = (expiration: ImmigrationExpiration) => {
     const { id, date, title, source, recordId } = expiration;
@@ -820,28 +849,26 @@ const Immigration = () => {
       {/* Dashboard View */}
       {viewMode === 'dashboard' && (
         <div className="immigration-dashboard">
-          <section className="dashboard-section immigration-overview" aria-labelledby="immigration-overview">
+          <section className="immigration-overview" aria-labelledby="immigration-overview">
             <h2 id="immigration-overview">Case summary</h2>
             {readError(statusQuery, 'active statuses and pending cases')}
             {statusLoading && !statusQuery.failureCount && <LoadingSpinner message="Loading status and cases..." size="small" />}
             <div className="immigration-overview-grid">
-              <div>
-                <h3>Current Status</h3>
-                {active.length ? <ul className="immigration-status-summary" role="list">{active.map(status => <li key={status.id}>
-                  <Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link>
-                  <span>{status.end_date ? `Valid through ${calendarLabel(statusDate(status.end_date))}` : 'No end date recorded'}</span>
-                </li>)}</ul> : statusQuery.isSuccess && <p>No active status recorded.</p>}
+              <section className="dashboard-section" aria-labelledby="immigration-current-status">
+                <h3 id="immigration-current-status">Current Status</h3>
+                {active.length ? <ul className="immigration-status-summary" role="list">{active.map(status =>
+                  renderOverviewCase(status, status.end_date ? `Valid through ${calendarLabel(statusDate(status.end_date))}` : 'No end date recorded')
+                )}</ul> : statusQuery.isSuccess && <p>No active status recorded.</p>}
                 <Link to={viewSearch('status')}>Open Status Timeline</Link>
-              </div>
-              <div>
-                <h3>Pending Cases</h3>
-                {pending.length ? <ul className="immigration-status-summary" role="list">{pending.map(status => <li key={status.id}>
-                  <Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link>
-                  <span>{status.current_status}</span>
-                </li>)}</ul> : statusQuery.isSuccess && <p>No pending cases recorded.</p>}
-              </div>
-              <div>
-                <h3>Documents</h3>
+              </section>
+              <section className="dashboard-section" aria-labelledby="immigration-pending-cases">
+                <h3 id="immigration-pending-cases">Pending Cases</h3>
+                {pending.length ? <ul className="immigration-status-summary" role="list">{pending.map(status =>
+                  renderOverviewCase(status, status.current_status)
+                )}</ul> : statusQuery.isSuccess && <p>No pending cases recorded.</p>}
+              </section>
+              <section className="dashboard-section" aria-labelledby="immigration-overview-documents">
+                <h3 id="immigration-overview-documents">Documents</h3>
                 {readError(checklistQuery, 'the document checklist')}
                 {documentsLoading && !checklistQuery.failureCount ? (
                   <LoadingSpinner size="small" />
@@ -849,7 +876,7 @@ const Immigration = () => {
                   <p><strong>{attachedDocuments} of {documents.length} files attached</strong></p>
                 ) : checklistQuery.isSuccess && <p>No documents in checklist yet</p>}
                 <Link to={viewSearch('documents')}>Open document tracker</Link>
-              </div>
+              </section>
             </div>
           </section>
 
@@ -911,16 +938,33 @@ const Immigration = () => {
           {showStatusForm && (
             <form onSubmit={handleStatusSubmit(onStatusSubmit)} className="immigration-form">
               <h3>{selectedStatus ? 'Edit Status Timeline' : 'Add Status Timeline Entry'}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
+              <div className="status-form-grid">
                 <div className="form-group">
-                  <label>Case Type *</label>
-                  <input autoFocus={!visibleStatuses?.length} type="text" {...registerStatus('case_type', { required: true })} placeholder="e.g., F-1, OPT, H-1B" />
+                  <label htmlFor="immigration-case-type">Case Type *</label>
+                  <input id="immigration-case-type" autoFocus={!selectedStatus && !visibleStatuses?.length} type="text" {...registerStatus('case_type', { required: true })} placeholder="e.g., F-1, OPT, H-1B" />
                 </div>
                 <div className="form-group">
-                  <label>Current Status *</label>
-                  <input type="text" list="immigration-status-options" {...registerStatus('current_status', { required: true })} placeholder="e.g., Active, Pending, Approved" />
-                  <datalist id="immigration-status-options"><option value="Active" /><option value="Pending" />
-                    <option value="Approved" /><option value="Expired" /></datalist>
+                  <label htmlFor="immigration-case-status">Case status *</label>
+                  <select id="immigration-case-status" autoFocus={!!selectedStatus} required {...registerStatus('current_status', { required: true })}>
+                    <option value="">Select status</option>
+                    <optgroup label="Case in progress">
+                      {pendingCaseStatuses.map(status => <option key={status}>{status}</option>)}
+                    </optgroup>
+                    <optgroup label="Status and outcomes">
+                      {establishedCaseStatuses.map(status => <option key={status}>{status}</option>)}
+                    </optgroup>
+                    <option value={customStatusOption}>Other (enter status)</option>
+                  </select>
+                  {usesCustomStatus && <>
+                    <label htmlFor="immigration-custom-status">Custom status *</label>
+                    <input id="immigration-custom-status" required maxLength={255}
+                      aria-invalid={!!statusErrors.custom_status}
+                      aria-describedby={statusErrors.custom_status ? 'immigration-custom-status-error' : undefined}
+                      {...registerStatus('custom_status', {
+                        validate: (value, form) => form.current_status !== customStatusOption || !!value.trim() || 'Enter a custom status.',
+                      })} />
+                    {statusErrors.custom_status && <p id="immigration-custom-status-error" role="alert">{statusErrors.custom_status.message}</p>}
+                  </>}
                 </div>
                 <div className="form-group">
                   <label>Start Date *</label>
@@ -1064,7 +1108,7 @@ const Immigration = () => {
                   </div>
                   {attachItem === doc.id && !attached && <ImmigrationAttachment key={doc.id} item={doc}
                     privateFiles={(uploadedDocs ?? []).filter(file => !file.linked_checklist_id && !linkedUploads.has(file.id))}
-                    close={() => setAttachItem(null)} />}
+                    close={() => setAttachItem(previous => previous === doc.id ? null : previous)} />}
                 </div>;
               })}
             </div>

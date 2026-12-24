@@ -384,7 +384,12 @@ try {
     const monthGrid = page.getByRole('region', { name: 'December 2026', exact: true });
     await monthGrid.getByRole('button', { name: /Wednesday, December 23, 2026/ }).and(page.locator('[aria-pressed="true"]')).waitFor();
     assert.equal(await calendarView.inputValue(), 'month');
-    await page.getByRole('link', { name: 'Renew membership', exact: true }).waitFor();
+    const calendarTask = page.getByRole('link', { name: 'Renew membership', exact: true });
+    await calendarTask.click();
+    await page.waitForURL(url => url.pathname.endsWith('/planner/tasks'));
+    await page.getByText('Selected task', { exact: true }).waitFor();
+    await page.goBack();
+    await calendarTask.and(page.locator(':focus')).waitFor();
     await page.getByRole('combobox', { name: 'Activity type' }).selectOption('habits');
     assert.equal(await page.getByRole('link', { name: 'Renew membership', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Monthly check-in', exact: true }).waitFor();
@@ -409,6 +414,24 @@ try {
       assert.equal(await link.getAttribute('href'), href);
     }
     await page.getByText('Appointments · 10:30 AM PT', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 640 });
+    for (const [title, destination] of [
+      ['Immigration interview', '/dashboard/immigration'],
+      ['Starts tomorrow', '/dashboard/planner/calendar'],
+    ]) {
+      const record = page.getByRole('link', { name: title, exact: true });
+      await record.scrollIntoViewIfNeeded();
+      const offset = await page.evaluate(() => window.scrollY);
+      await record.click();
+      await page.waitForURL(url => url.pathname === destination && (title !== 'Starts tomorrow' || url.searchParams.get('mode') === 'history')).catch(error => {
+        throw new Error(`Opening ${title} should go to ${destination}; got ${page.url()}`, { cause: error });
+      });
+      await page.goBack();
+      await record.and(page.locator(':focus')).waitFor();
+      assert.equal(await page.evaluate(() => window.scrollY), offset);
+      assert.equal(await calendarView.inputValue(), 'month');
+      await thursday.and(page.locator('[aria-pressed="true"]')).waitFor();
+    }
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       const bounds = await page.evaluate(() => {
@@ -456,9 +479,13 @@ try {
     await historyRow.getByText('Weekly practice · Completed').waitFor();
     assert.equal(await historyRow.locator('time').nth(0).getAttribute('datetime'), '2026-12-22');
     assert.equal(await historyRow.locator('time').nth(1).getAttribute('datetime'), '2026-12-21');
-    await page.getByRole('link', { name: 'Manage habit check-ins' }).click();
+    const manageHabits = page.getByRole('link', { name: 'Manage habit check-ins' });
+    await manageHabits.click();
     await page.waitForURL(url => url.pathname === '/dashboard/habits');
     assert.equal(await page.getByLabel('Select Habit:').inputValue(), 'weekly');
+    await page.goBack();
+    await manageHabits.and(page.locator(':focus')).waitFor();
+    assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'weekly');
     await page.goto(`${origin}/dashboard/planner/calendar?view=habits&date=2026-12-24`);
     await calendarView.waitFor();
     await views.locator('summary').press('Enter');

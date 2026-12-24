@@ -244,11 +244,17 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
     let draftCurrency: string | null = null;
     if (receiptDraftId) {
       if (data.type !== 'expense' || !data.transaction_date) return await reject(400, 'Confirm the expense type and purchase date.');
-      const { rows: [draft] } = await client.query<{ currency: string | null }>(`
-        SELECT currency FROM finance_receipt_drafts WHERE id = $1 AND user_id = $2
+      const { rows: [draft] } = await client.query<{ currency: string | null; amount: string | null; receipt_date: string | null }>(`
+        SELECT currency, amount, receipt_date::text FROM finance_receipt_drafts WHERE id = $1 AND user_id = $2
           AND transaction_id IS NULL AND archived_at IS NULL AND reminder_added_at IS NULL
           AND (gmail_kind IS NULL OR gmail_kind = 'purchase') FOR UPDATE`, [receiptDraftId, userId]);
       if (!draft) return await reject(409, 'This receipt is not available to create a new expense.');
+      if (req.body.keep_receipt_separate !== true && draft.amount && draft.currency && draft.receipt_date) {
+        const match = await client.query(`SELECT 1 FROM transactions WHERE user_id = $1 AND type = 'expense'
+          AND refund_of_id IS NULL AND amount = $2 AND currency = $3 AND transaction_date = $4 LIMIT 1`,
+        [userId, draft.amount, draft.currency, draft.receipt_date]);
+        if (match.rowCount) return await reject(409, 'Review the matching expense and choose whether to link it or keep the receipt separate.');
+      }
       draftCurrency = draft.currency;
     }
     const transfer = data.type === 'transfer';
@@ -325,6 +331,7 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
 router.post('/', authenticate, [
   body('type').isString().isIn(transactionTypes),
   body('receipt_draft_id').optional().isUUID(),
+  body('keep_receipt_separate').optional().custom(value => typeof value === 'boolean'),
   body('capture_id').optional().isUUID().toLowerCase(),
   transactionAmount(),
   ...transactionValidators,

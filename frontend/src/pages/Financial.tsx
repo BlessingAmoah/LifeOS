@@ -25,7 +25,7 @@ import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, Invest
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import PaystubImport from '../components/PaystubImport';
-import ReceiptDrafts, { ReceiptExpenseMatchNotice, ReceiptReviewShortcut, type ExpenseDraft } from '../components/ReceiptDrafts';
+import ReceiptDrafts, { linkReceipt, ReceiptMatchComparison, ReceiptReviewShortcut, useReceiptMatches, type ExpenseDraft } from '../components/ReceiptDrafts';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -602,6 +602,10 @@ const Financial = () => {
     if (quickExpense) expenseHeading.current?.focus();
   }, [quickExpense]);
   const [receiptExpense, setReceiptExpense] = useState<ExpenseDraft | null>(null);
+  const [receiptMatch, setReceiptMatch] = useState('');
+  const [keepReceiptSeparate, setKeepReceiptSeparate] = useState(false);
+  const receiptMatches = useReceiptMatches(receiptExpense);
+  const receiptDecisionRequired = !!receiptMatches.data?.length;
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const moreTransactionActionsRef = useRef<HTMLElement>(null);
   const previousPanel = useRef(routedPanel);
@@ -941,8 +945,27 @@ const Financial = () => {
   });
 
   // Transaction mutations
+  const attachReceipt = useMutation({
+    mutationFn: ({ draftId, matchId }: { draftId: string; matchId: string }) => linkReceipt(draftId, matchId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['finance-receipt-drafts', ownerId] });
+      setWriteNotice('transactions', { message: 'Receipt linked. No expense was created.', error: false });
+      selectFinanceView('transactions');
+      setReceiptExpense(null);
+      resetTransaction();
+      closeEditor();
+    },
+  });
+  const receiptBlocked = !!receiptExpense && (attachReceipt.isPending ||
+    (receiptMatches.isEnabled && (!receiptMatches.isSuccess || receiptMatches.isFetching)) ||
+    (receiptDecisionRequired && !keepReceiptSeparate));
   const createTransactionMutation = useMutation({
-    mutationFn: ({ data, draft }: { data: TransactionForm; draft: ExpenseDraft | null }) => createTransaction(data, draft?.id),
+    mutationFn: ({ data, draft }: { data: TransactionForm; draft: ExpenseDraft | null }) =>
+      createTransaction(data, draft?.id, undefined, receiptDecisionRequired && keepReceiptSeparate),
+    onError: (error, variables, context) => {
+      writeFeedback.onError(error, variables, context);
+      if (variables.draft) void receiptMatches.refetch();
+    },
     onSuccess: (_, { draft }) => {
       invalidateTransactionReports();
       if (draft) {
@@ -954,7 +977,7 @@ const Financial = () => {
       resetTransaction();
       closeEditor();
     },
-    ...writeFeedback,
+    onMutate: writeFeedback.onMutate,
   });
 
   const updateTransactionMutation = useMutation({
@@ -1210,6 +1233,9 @@ const Financial = () => {
   const handleReviewExpense = (draft: ExpenseDraft) => {
     handleCreateTransaction();
     setReceiptExpense(draft);
+    setReceiptMatch('');
+    setKeepReceiptSeparate(false);
+    attachReceipt.reset();
     setTransactionValue('amount', draft.amount ?? '');
     setTransactionValue('description', draft.merchant ?? '');
     setTransactionValue('transaction_date', draft.receipt_date ?? '');
@@ -1295,6 +1321,7 @@ const Financial = () => {
   };
 
   const onTransactionSubmit = (data: TransactionForm) => {
+    if (receiptBlocked) return;
     if (isEditing && selectedTransaction) {
       updateTransactionMutation.mutate({ id: selectedTransaction.id, data });
     } else {
@@ -1856,7 +1883,24 @@ const Financial = () => {
               </h3>
               {receiptExpense && <>
                 <p>Verify this purchase and choose a category before creating the expense. The draft will be linked after you save.</p>
-                <ReceiptExpenseMatchNotice draft={receiptExpense} />
+                {receiptMatches.isEnabled && receiptMatches.isPending && <p role="status">Checking for matching expenses…</p>}
+                {receiptMatches.isError && <ErrorMessage message="Could not check for matching expenses."
+                  onRetry={() => void receiptMatches.refetch()} />}
+                {receiptDecisionRequired && <section aria-label="Possible matching expense">
+                  <ReceiptMatchComparison draft={receiptExpense} matches={receiptMatches.data ?? []} selected={receiptMatch}
+                    onSelect={id => { setReceiptMatch(id); setKeepReceiptSeparate(false); attachReceipt.reset(); }}
+                    disabled={attachReceipt.isPending || createTransactionMutation.isPending} />
+                  <button type="button" className="btn-secondary"
+                    disabled={!receiptMatches.data?.some(match => match.id === receiptMatch) || attachReceipt.isPending ||
+                      createTransactionMutation.isPending || keepReceiptSeparate}
+                    onClick={() => attachReceipt.mutate({ draftId: receiptExpense.id, matchId: receiptMatch })}>
+                    {attachReceipt.isError ? 'Retry linking receipt' : 'Link to existing transaction'}
+                  </button>
+                  <label><input type="checkbox" checked={keepReceiptSeparate}
+                    disabled={attachReceipt.isPending || attachReceipt.isError || createTransactionMutation.isPending}
+                    onChange={event => setKeepReceiptSeparate(event.target.checked)} /> Keep separate as a new expense</label>
+                  {attachReceipt.isError && <ErrorMessage message={financeErrorMessage(attachReceipt.error)} />}
+                </section>}
               </>}
               <div className="form-group">
                 <label>Type *</label>
@@ -1993,12 +2037,13 @@ const Financial = () => {
                 />
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createTransactionMutation.isPending || updateTransactionMutation.isPending
+                <button type="submit" className="btn-primary" disabled={receiptBlocked || createTransactionMutation.isPending || updateTransactionMutation.isPending
                   || ((isTransfer || Boolean(selectedTransaction?.financial_account_id)) && !accountQuery.isSuccess)}>
                   {receiptExpense ? 'Save expense to Transactions' : isEditing ? 'Update Transaction' : 'Create Transaction'}
                 </button>
                 <button
                   type="button"
+                  disabled={attachReceipt.isPending}
                   onClick={() => {
                     setTransactionPanel(null);
                     setReceiptExpense(null);

@@ -2,6 +2,7 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
 
@@ -71,7 +72,7 @@ router.post(
     body('sleep_hours').optional().isFloat({ min: 0, max: 24 }),
     body('energy_level').optional().isInt({ min: 1, max: 10 }),
     body('notes').optional().isString(),
-    body('logged_on').optional().isISO8601().toDate(),
+    body('logged_on').optional().custom(isCalendarDate),
     body('nutrition_notes').optional().isString(),
     body('weight').optional().isFloat({ min: 0 }),
     body('blood_pressure_systolic').optional().isInt({ min: 0, max: 300 }),
@@ -100,9 +101,9 @@ router.post(
         `INSERT INTO health_logs (
           user_id, exercise, sleep_hours, energy_level, notes, logged_on,
           nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-          heart_rate, mental_health_score, mental_health_notes, mood, stress_level
+          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, updated_at
         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
          ON CONFLICT (user_id, logged_on)
          ${create_only ? 'DO NOTHING' : `DO UPDATE SET
            exercise = EXCLUDED.exercise,
@@ -117,7 +118,8 @@ router.post(
            mental_health_score = EXCLUDED.mental_health_score,
            mental_health_notes = EXCLUDED.mental_health_notes,
            mood = EXCLUDED.mood,
-           stress_level = EXCLUDED.stress_level`}
+           stress_level = EXCLUDED.stress_level,
+           updated_at = NOW()`}
          RETURNING *`,
         [
           req.userId, exercise, sleep_hours, energy_level, notes, loggedOn,
@@ -144,19 +146,19 @@ router.put(
   authenticate,
   [
     body('exercise').optional().isString(),
-    body('sleep_hours').optional().isFloat({ min: 0, max: 24 }),
-    body('energy_level').optional().isInt({ min: 1, max: 10 }),
+    body('sleep_hours').optional({ values: 'null' }).isFloat({ min: 0, max: 24 }),
+    body('energy_level').optional({ values: 'null' }).isInt({ min: 1, max: 10 }),
     body('notes').optional().isString(),
-    body('logged_on').optional().isISO8601().toDate(),
+    body('logged_on').optional().custom(isCalendarDate),
     body('nutrition_notes').optional().isString(),
-    body('weight').optional().isFloat({ min: 0 }),
-    body('blood_pressure_systolic').optional().isInt({ min: 0, max: 300 }),
-    body('blood_pressure_diastolic').optional().isInt({ min: 0, max: 200 }),
-    body('heart_rate').optional().isInt({ min: 0, max: 300 }),
-    body('mental_health_score').optional().isInt({ min: 1, max: 10 }),
+    body('weight').optional({ values: 'null' }).isFloat({ min: 0 }),
+    body('blood_pressure_systolic').optional({ values: 'null' }).isInt({ min: 0, max: 300 }),
+    body('blood_pressure_diastolic').optional({ values: 'null' }).isInt({ min: 0, max: 200 }),
+    body('heart_rate').optional({ values: 'null' }).isInt({ min: 0, max: 300 }),
+    body('mental_health_score').optional({ values: 'null' }).isInt({ min: 1, max: 10 }),
     body('mental_health_notes').optional().isString(),
     body('mood').optional().isString(),
-    body('stress_level').optional().isInt({ min: 1, max: 10 }),
+    body('stress_level').optional({ values: 'null' }).isInt({ min: 1, max: 10 }),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -165,36 +167,15 @@ router.put(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { 
-        exercise, sleep_hours, energy_level, notes, logged_on,
-        nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-        heart_rate, mental_health_score, mental_health_notes, mood, stress_level
-      } = req.body;
-
+      const fields = ['exercise', 'sleep_hours', 'energy_level', 'notes', 'logged_on', 'nutrition_notes', 'weight',
+        'blood_pressure_systolic', 'blood_pressure_diastolic', 'heart_rate', 'mental_health_score', 'mental_health_notes',
+        'mood', 'stress_level'].filter(field => Object.prototype.hasOwnProperty.call(req.body, field));
       const result = await pool.query(
-        `UPDATE health_logs 
-         SET exercise = COALESCE($1, exercise),
-             sleep_hours = COALESCE($2, sleep_hours),
-             energy_level = COALESCE($3, energy_level),
-             notes = COALESCE($4, notes),
-             logged_on = COALESCE($5, logged_on),
-             nutrition_notes = COALESCE($6, nutrition_notes),
-             weight = COALESCE($7, weight),
-             blood_pressure_systolic = COALESCE($8, blood_pressure_systolic),
-             blood_pressure_diastolic = COALESCE($9, blood_pressure_diastolic),
-             heart_rate = COALESCE($10, heart_rate),
-             mental_health_score = COALESCE($11, mental_health_score),
-             mental_health_notes = COALESCE($12, mental_health_notes),
-             mood = COALESCE($13, mood),
-             stress_level = COALESCE($14, stress_level)
-         WHERE id = $15 AND user_id = $16
+        `UPDATE health_logs
+         SET ${['updated_at = NOW()', ...fields.map((field, index) => `${field} = $${index + 3}`)].join(', ')}
+         WHERE id = $1 AND user_id = $2
          RETURNING *`,
-        [
-          exercise, sleep_hours, energy_level, notes, logged_on,
-          nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-          heart_rate, mental_health_score, mental_health_notes, mood, stress_level,
-          req.params.id, req.userId
-        ]
+        [req.params.id, req.userId, ...fields.map(field => req.body[field])]
       );
 
       if (result.rows.length === 0) {

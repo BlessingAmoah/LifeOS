@@ -162,31 +162,38 @@ const approvedRows = (input: unknown) => {
 };
 
 async function findSimilarRows(result: ReturnType<typeof normalizeStatement>, account: StatementAccount, userId: string | undefined, fuzzy: boolean) {
+  type Saved = { id: string; date: string; amount: string; type: string; description: string };
+  const savedMatches = new Map<number, Saved>();
   const candidates = result.rows.flatMap(row => row.transaction ? [{ line: row.line, ...row.transaction }] : []);
-  if (!candidates.length) return { exact: new Set<number>(), descriptions: new Set<number>() };
+  if (!candidates.length) return { exact: new Set<number>(), descriptions: new Set<number>(), savedMatches };
   const inputs = [userId, account.id, JSON.stringify(candidates)];
-  const exactQuery = pool.query<{ line: number }>(`
+  const exactQuery = pool.query<Omit<Saved, 'id'> & { line: number; id: string | null }>(`
     WITH inputs AS (
       SELECT *, count(*) OVER (PARTITION BY date, amount, description, type) AS repeats
       FROM jsonb_to_recordset($3::jsonb) AS mapped(line integer, date date, amount numeric, description text, type text)
     )
-    SELECT line FROM inputs i WHERE i.repeats > 1 OR EXISTS (
-      SELECT 1 FROM transactions t WHERE t.user_id=$1 AND t.financial_account_id=$2
+    SELECT i.line, saved.id, i.date::text, i.amount::text, i.type, i.description
+    FROM inputs i LEFT JOIN LATERAL (
+      SELECT t.id FROM transactions t WHERE t.user_id=$1 AND t.financial_account_id=$2
         AND t.transaction_date=i.date AND t.amount=i.amount AND t.description=i.description AND t.type=i.type
-    )`, inputs);
-  const descriptionQuery = fuzzy ? pool.query<Pick<typeof candidates[number], 'date' | 'amount' | 'type' | 'description'>>(`
-    SELECT i.date::text AS date, i.amount::text AS amount, i.type, matches.description
+      ORDER BY t.id LIMIT 1
+    ) saved ON true WHERE i.repeats > 1 OR saved.id IS NOT NULL`, inputs);
+  const descriptionQuery = fuzzy ? pool.query<Saved>(`
+    SELECT i.date::text AS date, i.amount::text AS amount, i.type, matches.description, matches.id
     FROM (SELECT DISTINCT date, amount, type FROM jsonb_to_recordset($3::jsonb) AS mapped(date date, amount numeric, type text)) i
     CROSS JOIN LATERAL (
-      SELECT t.description FROM transactions t
+      SELECT t.description, t.id FROM transactions t
       WHERE t.user_id=$1 AND t.financial_account_id=$2 AND t.transaction_date=i.date
         AND t.amount=i.amount AND t.type=i.type AND char_length(t.description) BETWEEN 6 AND $4
       ORDER BY t.id LIMIT $5
     ) matches`, [...inputs, maxDescriptionLength, candidateLimit]) : null;
   const [exact, descriptions] = await Promise.all([exactQuery, descriptionQuery]);
+  const fuzzyRows = descriptions ? fuzzyStatementRows(candidates, descriptions.rows, savedMatches) : new Set<number>();
+  for (const { line, id, ...match } of exact.rows) if (id) savedMatches.set(line, { id, ...match });
   return {
     exact: new Set(exact.rows.map(row => row.line)),
-    descriptions: descriptions ? fuzzyStatementRows(candidates, descriptions.rows) : new Set<number>(),
+    descriptions: fuzzyRows,
+    savedMatches,
   };
 }
 
@@ -261,7 +268,9 @@ router.post('/account-preview', authenticate, uploadStatement,
         const exact = similar.exact.has(row.line);
         const near = similar.descriptions.has(row.line);
         const transferMatch = transferMatches.get(row.line);
+        const savedMatch = similar.savedMatches.get(row.line);
         return { ...row, repeatedIdLine, similar: exact || near || !!repeatedIdLine, ...(!exact && near ? { similarDescription: true } : {}),
+          ...(savedMatch && { savedMatch }),
           ...(transferMatch ? { transferMatch } : {}) };
       }) });
   } catch (error) {
