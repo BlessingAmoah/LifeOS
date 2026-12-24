@@ -323,11 +323,27 @@ try {
     });
     const go = section => page.goto(`${origin}/dashboard/${section}`);
     const sidebar = page.getByRole('navigation', { name: 'Dashboard sections' });
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 568 });
     await go('profile');
+    const preferences = page.locator('summary').filter({ hasText: 'Workspace preferences' });
     const spacing = page.getByRole('combobox', { name: 'Workspace spacing' });
+    await preferences.getByText('Comfortable · Draft recovery off', { exact: true }).waitFor();
+    assert.equal(await spacing.isVisible(), false);
+    const card = await preferences.boundingBox();
+    assert.ok(card && card.height >= 44 && card.height < 100 && card.x >= 0 && card.x + card.width <= 321,
+      `Preferences should fit in a single compact card at 320px: ${JSON.stringify(card)}`);
+    await preferences.press('Enter');
+    await spacing.waitFor();
     await spacing.selectOption('compact');
     await page.getByRole('checkbox', { name: /Recover unsaved Journal drafts/ }).check();
+    await preferences.getByText('Compact · Draft recovery on', { exact: true }).waitFor();
+    await preferences.press('Space');
+    await spacing.waitFor({ state: 'hidden' });
+    await page.setViewportSize(desktop);
     await page.reload();
+    await preferences.getByText('Compact · Draft recovery on', { exact: true }).waitFor();
+    await preferences.press('Enter');
     assert.equal(await spacing.inputValue(), 'compact');
     assert.equal(await page.locator('.layout').getAttribute('data-density'), 'compact');
     await go('documents');

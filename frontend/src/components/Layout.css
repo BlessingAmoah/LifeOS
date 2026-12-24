@@ -126,9 +126,6 @@
   border-radius: .5rem;
   box-shadow: var(--shadow);
 }
-.workspace-preferences { display: grid; gap: .75rem; min-width: 0; }
-.workspace-preferences label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 44px; }
-.workspace-preferences select { min-height: 44px; }
 .workspace-writing { margin-block: .75rem; }
 .workspace-writing > summary { min-height: 44px; padding-block: .6rem; color: var(--link); cursor: pointer; }
 .workspace-writing > ul { display: grid; gap: .45rem; padding: 0; list-style: none; }
