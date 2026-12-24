@@ -47,33 +47,42 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('textbox', { name: 'Subtitle', exact: true }).fill('What helped me slow down');
     await page.getByRole('combobox', { name: 'Entry type' }).selectOption('reflection');
     const editor = page.getByRole('textbox', { name: 'Entry body' });
+    const waitForEditorFocus = () => editor.and(page.locator(':focus')).waitFor();
+    const editWithToolbar = async name => {
+      await page.getByRole('button', { name, exact: true }).click();
+      await waitForEditorFocus();
+    };
     await editor.click();
-    await page.getByRole('button', { name: 'Bold', exact: true }).click();
+    await editWithToolbar('Bold');
     await page.keyboard.type('Quiet walk');
-    await page.getByRole('button', { name: 'Bold', exact: true }).click();
+    await editor.locator('strong').getByText('Quiet walk', { exact: true }).waitFor();
+    await editWithToolbar('Bold');
     await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: 'Numbering' }).click();
+    await editWithToolbar('Numbering');
     await page.keyboard.type('Saved ');
     await page.getByRole('combobox', { name: 'Insert symbol' }).selectOption('₵');
+    await waitForEditorFocus();
     await page.keyboard.type('10');
+    await editor.locator('ol').getByText('Saved ₵10', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: 'Insert table', exact: true }).click();
+    await editWithToolbar('Insert table');
     const table = editor.locator('table');
     await table.locator('th').first().click();
+    await waitForEditorFocus();
     await page.keyboard.type('Minutes meditated');
-    await page.getByRole('button', { name: 'Add row', exact: true }).click();
+    await editWithToolbar('Add row');
     assert.equal(await table.locator('tr').count(), 4);
     for (let column = 0; column < 3; column++) {
-      await page.getByRole('button', { name: 'Add column', exact: true }).click();
+      await editWithToolbar('Add column');
     }
     assert.equal(await table.locator('tr').first().locator('th').count(), 5);
     assert.ok(await table.locator('..').evaluate(wrapper => wrapper.scrollWidth > wrapper.clientWidth),
       'A wide table should scroll inside the editor at 320px');
     await table.locator('td').last().click();
-    await page.getByRole('button', { name: 'Delete row', exact: true }).click();
+    await editWithToolbar('Delete row');
     await table.locator('td').last().click();
-    await page.getByRole('button', { name: 'Delete column', exact: true }).click();
+    await editWithToolbar('Delete column');
     assert.equal(await table.locator('tr').count(), 3);
     await page.getByRole('alert').getByText(/Could not save your entry/).waitFor();
     assert.match(await editor.innerText(), /Quiet walk/);
