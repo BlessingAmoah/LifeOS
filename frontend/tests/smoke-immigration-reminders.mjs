@@ -21,6 +21,8 @@ try {
     let deadlines = [];
     let deleteAttempts = 0;
     let uploadedDocuments = [];
+    let payments = [];
+    let appointments = [];
     await page.route('**/api/**', async route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
       if (path === '/deadlines-reminders/overdue' && route.request().method() === 'DELETE') {
@@ -38,6 +40,9 @@ try {
         '/document-checklist': [{ id: 'doc', document_name: 'Synthetic checklist record', status: 'submitted' }],
         '/case-notes': [],
         '/deadlines-reminders': deadlines,
+        '/financial-accounts/payment-reminders': payments,
+        '/financial-dashboard': { period: { start_date: '2026-12-01', end_date: '2026-12-31', month: 12, year: 2026 } },
+        '/immigration-appointments': appointments,
         '/uploaded-documents': uploadedDocuments,
         '/status-timeline': [
           { id: 'status', case_type: 'Example', current_status: 'Active', start_date: '2026-01-01', end_date: '2026-12-24' },
@@ -163,17 +168,18 @@ try {
       { ...uploadedDocuments[0], id: 'outside', file_name: 'Outside window card', expiry_date: '2027-02-20' },
     ];
     await page.goto(`${origin}/dashboard`);
-    const expirations = page.getByRole('region', { name: 'Immigration expirations · next 60 days', exact: true });
-    const expirationSummary = expirations.locator('summary').first();
-    await expirationSummary.waitFor();
-    assert.equal(await expirations.locator('details').first().getAttribute('open'), null);
-    await expirationSummary.click();
+    const expirations = page.getByRole('region', { name: 'Immigration expirations · next 60 days (2)', exact: true });
+    const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
+    await statusExpiration.waitFor();
+    assert.match(await statusExpiration.getAttribute('href'), /view=status&status=status$/);
     const cardExpiration = expirations.getByRole('link', { name: 'Residence card expires' });
+    assert.equal(await cardExpiration.count(), 0);
+    await expirations.getByText('Show 1 more', { exact: true }).click();
     await cardExpiration.waitFor();
     assert.equal(await expirations.locator('time[datetime="2027-02-19"]').textContent(), 'Feb 19, 2027');
     assert.equal(await page.getByText('Outside window card expires', { exact: true }).count(), 0);
-    await page.getByText('Due soon', { exact: true }).click();
-    await page.getByText('No payments or manual deadlines due in the next 7 days.', { exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Due soon (0)', exact: true })
+      .getByText('No payments or manual deadlines due in the next 7 days.', { exact: true }).waitFor();
     await cardExpiration.click();
     await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
     await page.getByText('Expires: Feb 19, 2027', { exact: true }).waitFor();
@@ -181,6 +187,28 @@ try {
     const upcomingDeadlines = page.getByRole('region', { name: 'Upcoming deadlines' });
     await upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' }).waitFor();
     assert.equal(await upcomingDeadlines.getByText('Outside window card expires', { exact: true }).count(), 0);
+
+    payments = [{ id: 'rent', name: 'Rent', payment_due_date: '2026-12-22', account_type: 'checking',
+      currency: 'USD', minimum_payment: null }];
+    appointments = [{ id: 'visit', title: 'Biometrics', appointment_date: '2026-12-21', status: 'scheduled' }];
+    failures.add('/document-checklist');
+    await page.goto(`${origin}/dashboard`);
+    const rent = page.getByRole('region', { name: 'Due soon (1)', exact: true }).getByRole('link', { name: 'Rent', exact: true });
+    const visit = page.getByRole('region', { name: 'Next commitment', exact: true }).getByRole('link', { name: 'Biometrics' });
+    const partialExpirations = page.getByRole('region', { name: 'Immigration expirations · next 60 days (2) · Incomplete', exact: true });
+    await partialExpirations.getByRole('link', { name: 'Example status expires' }).waitFor();
+    assert.match(await visit.getAttribute('href'), /view=appointments&appointment=visit$/);
+    assert.match(await rent.getAttribute('href'), /\/dashboard\/finance\?reminder=rent$/);
+    await rent.locator('..').getByText('Tomorrow', { exact: true }).waitFor();
+    failures.clear();
+    await partialExpirations.getByRole('button', { name: 'Retry expirations' }).click();
+    await statusExpiration.waitFor();
+    await rent.click();
+    await page.waitForURL('**/dashboard/finance?reminder=rent');
+    await page.getByRole('region', { name: 'Upcoming payments' }).locator('[data-highlighted="true"]:focus')
+      .getByText('Rent', { exact: true }).waitFor();
+    payments = [];
+    appointments = [];
 
     deadlines = [overdue, { ...upcoming, deadline_calendar_date: '2026-12-23', is_critical: true }];
     for (const width of [320, 390, 1280]) {

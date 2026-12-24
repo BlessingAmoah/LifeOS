@@ -401,6 +401,14 @@ try {
         await route.fulfill({ status: 201, json: transaction });
       });
       await page.getByRole('button', { name: 'Review receipt: North Shop' }).click();
+      const receiptActions = page.getByRole('button', { name: 'Actions for North Shop', exact: true });
+      assert.equal(await page.getByRole('button', { name: 'Archive draft', exact: true }).count(), 0);
+      await receiptActions.click();
+      const receiptMenu = page.getByRole('dialog', { name: 'Actions for North Shop', exact: true });
+      await receiptMenu.getByRole('button', { name: 'Archive draft', exact: true }).waitFor();
+      await receiptMenu.getByRole('button', { name: 'Discard draft', exact: true }).click();
+      await page.getByText('Discard this draft? No transaction will be deleted.', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.getByLabel('Merchant or payee').fill('North Market');
       await page.getByRole('button', { name: 'Save draft corrections' }).click();
       await page.getByText('Draft corrections saved. No transaction was created.').waitFor();

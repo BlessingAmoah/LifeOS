@@ -1,10 +1,15 @@
 .journal { max-width: 90rem; margin-inline: auto; overflow-wrap: anywhere; }
 .journal-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .7rem; }
-.journal-heading[hidden], .journal-layout[hidden] { display: none; }
-.journal > header { margin-bottom: .65rem; }
+.journal-heading[hidden] { display: none; }
+.journal > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-bottom: .65rem;
+}
+.journal-back { grid-column: 1 / -1; justify-self: start; }
+.journal-heading-actions { display: flex; align-items: center; gap: .35rem; }
 .journal h2 { font-size: 1.2rem; margin: 0; }
 .journal h1 { margin: 0; }
-.journal-layout { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr); gap: .75rem; align-items: start; }
 .journal-panel { min-width: 0; padding: .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
 .journal-row, .journal-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .55rem; }
 .journal-dropdown { position: relative; }
@@ -84,8 +89,9 @@
 .journal :is(.journal-folder-card, .journal-entry) > .journal-icon-menu > summary { border: 0; background: transparent; }
 .journal .journal-folder-tile { height: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .35rem; }
 .journal-folder-tile span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.journal a[aria-disabled='true'] { opacity: .6; cursor: not-allowed; }
 .journal .journal-more-folders { min-height: 44px; }
-.journal :is(.journal-views button, .journal-folder-tile, .journal-dropdown-content button)[aria-pressed='true'] {
+.journal .journal-dropdown-content button[aria-pressed='true'] {
   background: var(--info-bg);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--primary);
@@ -118,7 +124,3 @@
 .journal-body :is(th, td) > :last-child { margin-bottom: 0; }
 .journal button { white-space: normal; max-width: 100%; }
 .journal-editor { max-width: 58rem; margin-inline: auto; }
-
-@media (max-width: 800px) {
-  .journal-layout { grid-template-columns: minmax(0, 1fr); }
-}

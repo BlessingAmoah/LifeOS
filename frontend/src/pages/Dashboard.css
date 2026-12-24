@@ -312,9 +312,15 @@
   font-weight: 600;
 }
 
-.dashboard-reminders > summary > span {
-  float: inline-end;
-  font-variant-numeric: tabular-nums;
+.dashboard-reminders > h2 {
+  margin: 0.25rem 0;
+  font-size: 0.875rem;
+  color: var(--text);
+}
+
+.dashboard-reminders > details > summary {
+  align-content: center;
+  min-height: 2.75rem;
 }
 
 .dashboard-quick-actions > div {

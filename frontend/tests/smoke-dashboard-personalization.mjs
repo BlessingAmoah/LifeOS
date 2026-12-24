@@ -80,8 +80,11 @@ try {
       const dueDate = (region, date) => page.getByRole('region', { name: region }).locator(`time[datetime="${date}"]`);
       const next = 'Next commitment';
       assert.equal(await dueDate(next, '2026-12-31').textContent(), 'Today');
-      await page.getByText('Due soon', { exact: true }).click();
-      assert.equal(await dueDate('Due soon', '2027-01-01').textContent(), 'Tomorrow');
+      const dueSoon = page.getByRole('region', { name: 'Due soon (2)', exact: true });
+      await dueSoon.getByRole('link', { name: 'Deadline 2026-12-31', exact: true }).waitFor();
+      assert.equal(await dueSoon.getByRole('link', { name: 'Deadline 2027-01-01', exact: true }).count(), 0);
+      await dueSoon.getByText('Show 1 more', { exact: true }).click();
+      assert.equal(await dueDate(/^Due soon/, '2027-01-01').textContent(), 'Tomorrow');
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
       await page.clock.runFor(21000);
       await planLink('2027-01-01').waitFor();

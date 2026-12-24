@@ -4,6 +4,7 @@ import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import { paymentRemindersKey } from '../hooks/usePaymentReminders';
 import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
+import CardActions from './CardActions';
 import ErrorMessage from './ErrorMessage';
 import GmailReceiptConnections from './GmailReceiptConnections';
 
@@ -170,10 +171,22 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
   const pending = action.isPending || createReminder.isPending || resolveReminder.isPending;
   return <>
     <button type="button" className="btn-secondary" disabled={pending} onClick={onBack}>Back to receipt drafts</button>
-    <h3>{archived ? 'Archived draft' : added ? 'Already added' : draft.transaction_id ? 'Linked receipt' : draft.gmail_kind ? `Review: ${noticeLabels[draft.gmail_kind]}` : 'Review receipt draft'}</h3>
+    <div className="finance-panel-heading">
+      <h3>{archived ? 'Archived draft' : added ? 'Already added' : draft.transaction_id ? 'Linked receipt' : draft.gmail_kind ? `Review: ${noticeLabels[draft.gmail_kind]}` : 'Review receipt draft'}</h3>
+      {!confirmDiscard && <CardActions name={draft.merchant || 'receipt draft'}>{close => archived
+        ? <button type="button" className="btn-secondary" disabled={pending}
+          onClick={() => { close(); action.mutate('restore'); }}>Restore draft</button>
+        : <>
+          <p>You can restore an archived draft later. Archiving does not change transactions or reminders.</p>
+          <button type="button" className="btn-secondary" disabled={pending || dirty}
+            onClick={() => { close(); action.mutate('archive'); }}>Archive draft</button>
+          {!added && <button type="button" className="btn-secondary" disabled={pending}
+            onClick={() => { close(); setConfirmDiscard(true); }}>Discard draft</button>}
+        </>
+      }</CardActions>}
+    </div>
     {archived || added ? <>
       <p>{draft.merchant || 'Unknown merchant'} · {draft.amount ? draft.currency ? financeMoney(draft.currency, draft.amount) : draft.amount : 'Amount not confirmed'} · {draft.receipt_date}</p>
-      {archived && <button type="button" className="btn-secondary" disabled={pending} onClick={() => action.mutate('restore')}>Restore draft</button>}
     </> : draft.transaction_id ? <p>{draft.merchant || 'Receipt'} · {draft.currency && financeMoney(draft.currency, draft.amount)} · {draft.receipt_date}.
       Removing this draft won’t remove the linked transaction.</p> :
       <form onSubmit={event => { event.preventDefault(); action.mutate('save'); }}>
@@ -279,15 +292,11 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
       </div> : <p>No matching expense found. You can review it as a new expense, leave it in review, or discard it.</p>
     )}
     {action.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(action.error)} /></div>}
-    {!archived && !confirmDiscard && <div>
-      <p>You can restore an archived draft later. Archiving does not change transactions or reminders.</p>
-      <button type="button" className="btn-secondary" disabled={pending || dirty} onClick={() => action.mutate('archive')}>Archive draft</button>
-    </div>}
-    {!archived && !added && (confirmDiscard ? <div className="finance-actions">
+    {confirmDiscard && <div className="finance-actions">
       <p>Discard this draft? No transaction will be deleted.</p>
       <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => action.mutate('discard')}>Confirm discard</button>
       <button type="button" className="btn-secondary" disabled={action.isPending} onClick={() => setConfirmDiscard(false)}>Cancel</button>
-    </div> : <button type="button" className="btn-secondary" disabled={pending} onClick={() => setConfirmDiscard(true)}>Discard draft</button>)}
+    </div>}
   </>;
 }
 

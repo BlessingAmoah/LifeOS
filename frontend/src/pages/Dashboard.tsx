@@ -323,6 +323,8 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const overdue = reminders.filter(({ days }) => days < 0);
   const upcoming = reminders.filter(({ days, isExpiration }) => !isExpiration && days >= 0 && days <= reminderWindowDays);
   const upcomingExpirations = reminders.filter(({ isExpiration }) => isExpiration);
+  const remindersIncomplete = deadlines.isError || payments.isError;
+  const remindersLoading = deadlines.isPending || payments.isPending;
   const nextReminder = reminders.find(({ days }) => days >= 0);
   const nextCommitment = [
     ...(nextReminder ? [nextReminder] : []),
@@ -346,6 +348,13 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {items.length > visibleReminderCount && <details>
       <summary>{items.length - visibleReminderCount} more</summary>
       <ul className="dashboard-card-list" role="list">{items.slice(visibleReminderCount).map(renderReminder)}</ul>
+    </details>}
+  </>;
+  const renderUpcoming = ([first, ...rest]: typeof reminders) => first && <>
+    <ul className="dashboard-card-list" role="list">{renderReminder(first)}</ul>
+    {rest.length > 0 && <details>
+      <summary>Show {rest.length} more</summary>
+      <ul className="dashboard-card-list" role="list">{rest.map(renderReminder)}</ul>
     </details>}
   </>;
 
@@ -454,14 +463,9 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
               {deadlines.isFetching ? 'Retrying deadlines…' : 'Retry deadlines'}
             </button>
           </p>}
-          {expirationFailures.length > 0 && <p className="dashboard-reminder-notice">Some immigration expirations could not be checked.{' '}
-            <button type="button" onClick={() => expirationFailures.forEach(query => { void query.refetch(); })}>
-              Retry expirations
-            </button>
-          </p>}
           {overdue.length > 0 && <section aria-labelledby="dashboard-overdue-title">
             <details className="dashboard-reminders" open>
-              <summary id="dashboard-overdue-title">Needs attention <span>{overdue.length}</span></summary>
+              <summary id="dashboard-overdue-title">Needs attention ({overdue.length})</summary>
               {renderReminderList(overdue)}
             </details>
           </section>}
@@ -477,23 +481,31 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
               </p>}
             </section>}
         </div>
-        {profile && upcomingExpirations.length > 0 && <section aria-labelledby="dashboard-expirations-title">
-          <details className="dashboard-reminders">
-            <summary id="dashboard-expirations-title">Immigration expirations · next {statusExpirationWindow} days</summary>
-            {renderReminderList(upcomingExpirations)}
-          </details>
+        {profile && (upcomingExpirations.length > 0 || expirationFailures.length > 0 || expirationLoading) &&
+          <section className="dashboard-reminders" aria-labelledby="dashboard-expirations-title">
+          <h2 id="dashboard-expirations-title">
+            Immigration expirations · next {statusExpirationWindow} days
+            {upcomingExpirations.length > 0 && ` (${upcomingExpirations.length})`}
+            {expirationFailures.length ? ' · Incomplete' : expirationLoading ? ' · Checking…' : ''}
+          </h2>
+          {renderUpcoming(upcomingExpirations)}
+          {expirationFailures.length > 0 && <p className="dashboard-reminder-notice">Some immigration expirations could not be checked.{' '}
+            <button type="button" onClick={() => expirationFailures.forEach(query => { void query.refetch(); })}>
+              Retry expirations
+            </button>
+          </p>}
         </section>}
-        {profile && <section aria-labelledby="dashboard-reminders-title">
-          <details className="dashboard-reminders" open={payments.isError || undefined}>
-            <summary id="dashboard-reminders-title">Due soon</summary>
-            {upcoming.length > 0 ? renderReminderList(upcoming)
-              : deadlines.isSuccess && payments.isSuccess &&
-                <p>No payments or manual deadlines due in the next {reminderWindowDays} days.</p>}
-            {(deadlines.isPending || payments.isPending) && <p role="status">Checking reminders…</p>}
-            {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
-              <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
-            </p>}
-          </details>
+        {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
+          <h2 id="dashboard-reminders-title">
+            Due soon{(upcoming.length > 0 || (!remindersIncomplete && !remindersLoading)) && ` (${upcoming.length})`}
+            {remindersIncomplete ? ' · Incomplete' : remindersLoading ? ' · Checking…' : ''}
+          </h2>
+          {renderUpcoming(upcoming)}
+          {!upcoming.length && deadlines.isSuccess && payments.isSuccess &&
+            <p>No payments or manual deadlines due in the next {reminderWindowDays} days.</p>}
+          {payments.isError && <p className="dashboard-reminder-notice">Payments unavailable.{' '}
+            <button type="button" onClick={() => void payments.refetch()}>Retry payments</button>
+          </p>}
         </section>}
       </div>
 

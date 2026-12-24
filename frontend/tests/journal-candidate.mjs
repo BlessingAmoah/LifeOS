@@ -39,13 +39,26 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('link', { name: 'Journal', exact: true }).click();
     await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
     const folders = page.getByRole('list', { name: 'Personal folders' });
-    const archive = folders.getByRole('button', { name: 'Archive', exact: true });
-    const daily = folders.getByRole('button', { name: 'Daily notes', exact: true });
+    const archive = folders.getByRole('link', { name: 'Archive', exact: true });
+    const daily = folders.getByRole('link', { name: 'Daily notes', exact: true });
+    const collection = name => page.getByRole('link', { name, exact: true });
+    const title = name => page.getByRole('heading', { name, level: 1, exact: true });
+    const search = page.getByLabel('Search entries', { exact: true });
+    const backToFolders = page.getByRole('link', { name: 'Back to folders', exact: true });
+    const openCollection = async name => {
+      if (await backToFolders.isVisible()) await backToFolders.click();
+      await collection(name).click();
+      await title(name).waitFor();
+      await search.waitFor();
+      assert.equal(await folders.count(), 0, 'Collection pages must not show the folder grid');
+    };
     await archive.waitFor();
+    assert.equal(await search.count(), 0, 'Journal home only shows the folder browser');
+    assert.equal(await page.getByRole('button', { name: /^Morning check-in/ }).count(), 0);
     const moreFolders = page.getByRole('button', { name: 'Show all 5 folders' });
     assert.equal(await folders.locator('.journal-folder-tile').count(), 4);
     await moreFolders.click();
-    await folders.getByRole('button', { name: 'Work and personal plans for the next year', exact: true }).waitFor();
+    await folders.getByRole('link', { name: 'Work and personal plans for the next year', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Show fewer folders' }).click();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
@@ -54,15 +67,33 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       assert.ok(Math.abs(a.width - b.width) < 1 && a.height >= 44 && a.x + a.width < b.x,
         `${width}px: folder tiles should be uniform and tappable (${JSON.stringify([a, b])})`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      if (width === 390) {
-        for (const name of [/^Morning check-in/, /^Weekly notes/]) {
-          const item = page.getByRole('button', { name });
-          await item.waitFor();
-          const card = await item.boundingBox();
-          assert.ok(card.y >= 0 && card.y + card.height <= 844, 'Two entries should fit on the first mobile screen');
-        }
-      }
     }
+    await archive.click();
+    await title('Archive').and(page.locator(':focus')).waitFor();
+    const archiveUrl = page.url();
+    assert.match(archiveUrl, /\/dashboard\/journal\?view=.+$/);
+    await page.getByText('No entries here yet.', { exact: true }).waitFor();
+    await page.goBack();
+    await archive.and(page.locator(':focus')).waitFor();
+    await page.goForward();
+    await title('Archive').waitFor();
+    await page.reload();
+    await title('Archive').waitFor();
+    assert.equal(page.url(), archiveUrl);
+    await openCollection('Unfiled');
+    await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
+    await openCollection('Trash');
+    await page.getByText('Trash is empty.', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openCollection('All entries');
+    for (const name of [/^Morning check-in/, /^Weekly notes/]) {
+      const item = page.getByRole('button', { name });
+      await item.waitFor();
+      const card = await item.boundingBox();
+      assert.ok(card.y >= 0 && card.y + card.height <= 844, 'Two entries should fit on the first mobile screen');
+    }
+    await backToFolders.click();
+    await title('Journal').waitFor();
     await page.setViewportSize({ width: 320, height: 844 });
     const newMenu = page.locator('.journal > header summary').getByText('New', { exact: true });
     await newMenu.press('Enter');
@@ -75,11 +106,15 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('heading', { name: 'Folders', exact: true }).tap({ position: { x: 4, y: 8 } });
     await newFolder.waitFor({ state: 'hidden' });
     await newMenu.click();
+    await page.getByRole('button', { name: 'Note', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to folders', exact: true }).click();
+    await newMenu.and(page.locator(':focus')).waitFor();
+    await newMenu.click();
     await newFolder.click();
     await page.getByRole('textbox', { name: 'Folder name' }).fill('Personal journal');
     await page.getByRole('button', { name: 'Save folder' }).click();
     await page.getByRole('heading', { name: 'Personal journal', exact: true }).waitFor();
-    assert.equal(await folders.getByRole('button', { name: 'Personal journal', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await folders.count(), 0);
     await page.getByLabel('Options for folder Personal journal', { exact: true }).click();
     await page.getByRole('button', { name: 'Rename folder' }).click();
     await page.getByRole('textbox', { name: 'Folder name' }).fill('Personal reflections');
@@ -240,7 +275,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal((await request(other, `${endpoint}/folder`, 'PATCH', { revision: unfiled.revision, folder_id: null })).status, 409);
     assert.equal((await request(auth, `${endpoint}/folder`, 'PATCH', { revision: unfiled.revision - 1, folder_id: null })).status, 409);
     await page.getByRole('button', { name: 'Back to entries' }).click();
-    await page.getByRole('button', { name: 'All entries', exact: true }).click();
+    await openCollection('All entries');
     const cardOptions = page.getByLabel('Options for entry Edited on another device', { exact: true });
     await move(cardOptions, summary.folder_id);
     await page.getByText('Entry moved.', { exact: true }).waitFor();
@@ -255,19 +290,18 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('alertdialog').getByRole('button', { name: 'Send to Trash' }).click();
     await page.getByText('Entry moved to Trash.', { exact: true }).waitFor();
     assert.equal((await request(auth, folderPath, 'DELETE')).status, 204);
-    await page.getByRole('button', { name: 'Trash', exact: true }).click();
+    await openCollection('Trash');
     await cardOptions.click();
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
     await page.getByText('Entry restored.', { exact: true }).waitFor();
     const restored = await (await request(auth, endpoint)).json();
     assert.equal(restored.folder_id, null);
     assert.equal(restored.trashed_at, null);
-    await page.getByRole('button', { name: 'All entries', exact: true }).click();
+    await openCollection('All entries');
     const filters = page.locator('.journal-search summary');
     await filters.click();
     await page.getByRole('button', { name: 'Reflection', exact: true }).click();
     assert.equal(await filters.textContent(), 'Filters (1)');
-    const search = page.getByLabel('Search entries', { exact: true });
     await search.fill('Quiet walk');
     await search.press('Enter');
     const result = page.getByRole('button', { name: /^Edited on another device/ });
@@ -279,7 +313,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await search.inputValue(), 'Quiet walk');
     assert.equal((await request(auth, `${endpoint}?revision=${restored.revision}`, 'DELETE')).status, 409);
     assert.equal((await request(auth, `${endpoint}/trash`, 'PATCH', { revision: restored.revision, trashed: true })).status, 200);
-    await page.getByRole('button', { name: 'Trash', exact: true }).click();
+    await openCollection('Trash');
     await cardOptions.click();
     await page.getByRole('button', { name: 'Delete forever', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Permanently delete', exact: true }).click();

@@ -45,9 +45,10 @@ const asDraft = ({ folder_id, kind, title, subtitle, content }: JournalEntry): J
 const withPaper = ({ attrs: _attrs, ...content }: JSONContent, paper?: Color): JSONContent =>
   paper ? { ...content, attrs: { paper } } : content;
 
-export default function JournalEditor({ initial, folders, onClose, onSaved, onTrash, onReload }: {
+export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload }: {
   initial: JournalEntry;
   folders: JournalFolder[];
+  backLabel: string;
   onClose: () => void;
   onSaved: () => void;
   onTrash: (entry: JournalSummary) => Promise<void>;
@@ -122,7 +123,7 @@ export default function JournalEditor({ initial, folders, onClose, onSaved, onTr
   return <>
     <div className="journal-row">
       <button type="button" className="btn-secondary" disabled={saving || changingTrash}
-        onClick={() => confirmDiscard(warning, onClose)}>Back to entries</button>
+        onClick={() => confirmDiscard(warning, onClose)}>{backLabel}</button>
       <p role="status">{readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
         : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry'}</p>
       {!readOnly && <JournalDropdown icon label="Entry options">{close => <>
