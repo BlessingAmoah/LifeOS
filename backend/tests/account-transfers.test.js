@@ -193,6 +193,20 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.ok(recent.field_edit_times.character_notes > recent.field_edit_times.relational_reflections);
     assert.ok(recent.field_edit_times.learning_themes > recent.field_edit_times.character_notes);
     assert.equal((await (await call(path, 'GET', null, other)).json()).latest_section, null);
+    const patch = (key, value, baseline = recent, owner = user) => call(`${path}/${key}`, 'PATCH', {
+      value, previous: baseline.content[key] ?? null, previousEdit: baseline.field_edit_times[key] ?? null,
+    }, owner);
+    const independent = await Promise.all([patch('learning_themes', 'My new theme'), patch('character_notes', 'My new note')]);
+    assert.deepEqual(independent.map(response => response.status), [200, 200]);
+    assert.equal((await patch('learning_themes', 'Stale edit')).status, 409);
+    assert.equal((await patch('character_notes', null)).status, 409);
+    const current = await (await call(path)).json();
+    assert.equal(current.content.learning_themes, 'My new theme');
+    assert.equal(current.content.character_notes, 'My new note');
+    assert.equal((await patch('character_notes', null, current)).status, 200);
+    assert.equal((await patch('learning_themes', 'Foreign edit', current, other)).status, 409);
+    assert.equal((await patch('upward', 'Wrong pillar')).status, 400);
+    assert.deepEqual((await (await call(path, 'GET', null, other)).json()).content, {});
   });
   await t.test('Core Identity records preserve period snapshots and stay private to their owner', async () => {
     const url = '/profiles/identity-records';
@@ -668,6 +682,23 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(archived.notes, 'Keep in history');
     assert.equal(archived.destination, task.id);
     assert.equal(archived.destination_kind, 'task');
+    const { rows: [manualSource] } = await pg.query(`INSERT INTO planner_tasks (user_id, title, notes, period, due_on)
+      VALUES ($1, 'Manual comparison fixture', 'Retain distinct history', 'todo', $2) RETURNING id`, [user, day]);
+    const candidates = await (await call(`${activities}/compare-candidates?q=Manual%20comparison`)).json();
+    assert.deepEqual(candidates.rows.map(row => row.id), [manualSource.id]);
+    assert.deepEqual((await (await call(`${activities}/compare-candidates?q=Manual%20comparison`, 'GET', null, other)).json()).rows, []);
+    const manualPath = `${activities}/combine/task/${manualSource.id}`;
+    const revision = await preview(manualSource.id);
+    const keep = { kind: 'task', id: task.id, revision: await preview(task.id) };
+    assert.equal((await call(manualPath, 'POST', { revision, keep })).status, 409);
+    assert.equal((await call(manualPath, 'POST', { revision, keep: { ...keep, id: manualSource.id }, manual: true })).status, 400);
+    assert.equal((await call(manualPath, 'POST', { revision, keep, manual: true }, other)).status, 409);
+    await pg.query(`UPDATE planner_tasks SET notes = 'Retain updated history' WHERE id = $1`, [manualSource.id]);
+    assert.equal((await call(manualPath, 'POST', { revision, keep, manual: true })).status, 409);
+    assert.equal((await call(manualPath, 'POST', { revision: await preview(manualSource.id), keep, manual: true })).status, 200);
+    const { rows: [manualArchived] } = await (await call(`${activities}/conversions?source=${manualSource.id}`)).json();
+    assert.equal(manualArchived.notes, 'Retain updated history');
+    assert.equal(manualArchived.destination, task.id);
     const active = async path => (await (await call(path)).json()).filter(row => row.title === title);
     for (const path of ['/planner-tasks/overview', `/planner-tasks/calendar?from=${day}&to=${day}`,
       `/planner-tasks?period=todo&date=${day}`]) {
@@ -2305,6 +2336,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
 
   await t.test('Immigration preserves calendar dates and isolates appointments by owner', async () => {
     await migrate('066_add_immigration_appointments.sql');
+    await migrate('093_link_immigration_case_steps.sql');
     const statusPath = '/status-timeline';
     const status = { case_type: 'Work permit', current_status: 'Active', start_date: '2026-10-01', end_date: '2026-12-01' };
     const created = await call(statusPath, 'POST', status);
@@ -2335,6 +2367,18 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(path, 'POST', { ...appointment, title: 'Other user' }, other)).status, 201);
     assert.deepEqual((await (await call(path)).json()).map(row => row.title), ['Biometrics', 'Interview']);
     const entry = `${path}/${saved.id}`;
+    const caseSteps = `${statusPath}/case-steps`;
+    const link = `${statusEntry}/case-steps/appointment/${saved.id}`;
+    const foreign = (await (await call(path, 'GET', null, other)).json())[0];
+    assert.equal((await call(link, 'PUT', { linked: true }, other)).status, 404);
+    assert.equal((await call(`${statusEntry}/case-steps/appointment/${foreign.id}`, 'PUT', { linked: true })).status, 404);
+    assert.equal((await call(link, 'PUT', { linked: true })).status, 204);
+    assert.equal((await call(link, 'PUT', { linked: true })).status, 204);
+    assert.deepEqual(await (await call(caseSteps)).json(), [{ case_id: record.id, kind: 'appointment', record_id: saved.id }]);
+    assert.deepEqual(await (await call(caseSteps, 'GET', null, other)).json(), []);
+    assert.equal((await call(link, 'PUT', { linked: false })).status, 204);
+    assert.deepEqual(await (await call(caseSteps)).json(), []);
+    assert.equal((await call(link, 'PUT', { linked: true })).status, 204);
     assert.equal((await call(entry, 'PUT', appointment, other)).status, 404);
     assert.equal((await call(entry, 'DELETE', undefined, other)).status, 404);
     const completed = await call(entry, 'PUT', { ...appointment, status: 'completed', appointment_time: null, time_zone: null });
@@ -2342,7 +2386,40 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await completed.json()).appointment_time, null);
     assert.equal((await (await call(path)).json().then(rows => rows.find(row => row.id === saved.id))).status, 'completed');
     assert.equal((await call(entry, 'DELETE')).status, 204);
+    assert.deepEqual(await (await call(caseSteps)).json(), []);
     assert.deepEqual((await (await call(path)).json()).map(row => row.title), ['Biometrics']);
+  });
+  await t.test('Employment follow-up changes preserve the schedule and interview outcome', async () => {
+    await migrate('019_add_career_module.sql');
+    await migrate('091_schedule_employment_follow_up.sql');
+    await migrate('094_track_employment_follow_up_history.sql');
+    const path = '/interview-prep';
+    const response = await call(path, 'POST', {
+      company: 'Fixture employer', role: 'Fixture role', outcome: 'passed',
+      follow_up_local: '2099-01-10T10:30', follow_up_time_zone: 'America/New_York',
+    });
+    assert.equal(response.status, 201);
+    const initial = await response.json();
+    const endpoint = `${path}/${initial.id}/follow-up`;
+    const patch = (record, payload, owner = user) => call(endpoint, 'PATCH', {
+      scheduled_at: record.follow_up_at, scheduled_zone: record.follow_up_time_zone, ...payload,
+    }, owner);
+    assert.equal((await patch(initial, { action: 'complete' }, other)).status, 409);
+    const rescheduled = await patch(initial, {
+      action: 'reschedule', follow_up_local: '2099-02-10T15:00', follow_up_time_zone: 'Europe/London',
+    });
+    assert.equal(rescheduled.status, 200);
+    const next = await rescheduled.json();
+    assert.equal(Date.parse(next.follow_up_history[0].scheduled_at), Date.parse(initial.follow_up_at));
+    assert.equal(next.follow_up_history[0].time_zone, initial.follow_up_time_zone);
+    assert.equal((await patch(initial, { action: 'complete' })).status, 409);
+    const completed = await patch(next, { action: 'complete' });
+    assert.equal(completed.status, 200);
+    const final = await completed.json();
+    assert.ok(Date.parse(final.follow_up_completed_at));
+    assert.equal(final.follow_up_at, next.follow_up_at);
+    assert.equal(final.outcome, 'passed');
+    assert.equal((await patch(next, { action: 'complete' })).status, 409);
   });
   const addCardWithDueDate = async (name, dueDate) => {
     const response = await call('/financial-accounts', 'POST', {

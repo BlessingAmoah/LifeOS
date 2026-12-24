@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
@@ -91,30 +91,48 @@ function ManualActual({ line, selection, close }: { line: BudgetLine; selection:
   </form>;
 }
 
-function ActualDetails({ line, selection, close }: { line: BudgetLine; selection: BudgetSelection; close: () => void }) {
+const actualKey = (line: BudgetLine) => `${line.entry_type}:${line.category_key}`;
+
+function ActualDetails({ line, selection, close, origin = line, returned = false }: {
+  line: BudgetLine; selection: BudgetSelection; close: () => void; origin?: BudgetLine; returned?: boolean;
+}) {
+  const [params] = useSearchParams();
   const { currency, period } = selection;
   const editable = period === 'weekly' || period === 'monthly';
   const manual = line.manual_actual != null;
   const recorded = !!line.records?.length;
   const value = line.actual === null ? 'No matching activity' : money(currency, cents(line.actual));
   const tracker = budgetTrackerFor(line.category_key) ?? (line.spending_group === 'debt' ? 'debt' : undefined);
-  const trackerLink = tracker && <Link onClick={close} to={trackerLocation(tracker, selection, line.category_key)}>Open category tracker</Link>;
+  const dismissForLink = returned ? undefined : close;
+  const trackerLink = tracker && <Link onClick={dismissForLink} to={trackerLocation(tracker, selection, line.category_key)}>Open category tracker</Link>;
+  const transactionLink = (id: string) => `?${new URLSearchParams({
+    view: 'transactions', transaction: id, actual_period: period, actual_date: selection.date,
+    actual_currency: currency, budget_actual: actualKey(origin),
+    ...(origin !== line && { actual_month: line.period_start }),
+  })}`;
+  const variance = line.planned != null && line.actual != null ? cents(line.actual) - cents(line.planned) : null;
+  const breakdown = variance !== null && <p>Planned: {money(currency, cents(line.planned!))} · Actual is{' '}
+    {variance === 0n ? 'on plan' : `${money(currency, variance < 0n ? -variance : variance)} ${variance > 0n ? 'above' : 'below'} plan`}.</p>;
   if (line.months) return <>
     <p><strong>{value}</strong> · {periods[period]} starting {line.period_start}</p>
+    {breakdown}
     {trackerLink}
     <p>Actuals add monthly activity, including manual actuals where no matching transactions exist. Weekly activity is not counted again.</p>
-    {line.months.length ? line.months.map(month => <details className="budget-row-records" key={month.period_start}>
+    {line.months.length ? line.months.map(month => <details className="budget-row-records" key={month.period_start}
+      open={params.get('budget_actual') === actualKey(line) && params.get('actual_month') === month.period_start ? true : undefined}>
       <summary>{month.period_start.slice(0, 7)} · {money(currency, cents(month.actual))}</summary>
-      <ActualDetails line={month} selection={selection} close={close} />
+      <ActualDetails line={month} selection={selection} close={close} origin={origin} returned={returned} />
     </details>) : <p>No matching activity for this period. Add manual actuals in the corresponding month.</p>}
   </>;
   return <>
     <p><strong>{value}</strong> · {period === 'weekly' ? 'Week' : 'Month'} starting {line.period_start}</p>
+    {breakdown}
     {trackerLink}
     <p>Only recorded {line.entry_type} transactions matching this category, period and currency count.
-      A saved paystub can link to a deposit but doesn’t create one.</p>
+      {' '}Transfers are excluded. Linked refunds reduce expense actuals in the period when the refund was recorded.
+      {' '}A saved paystub can link to a deposit but doesn’t create one.</p>
     {recorded ? <ul>{line.records!.map(record => <li key={record.id}>
-      <a href={`?view=transactions&transaction=${encodeURIComponent(record.id)}`}>{record.description || line.category}</a>
+      <Link onClick={dismissForLink} to={transactionLink(record.id)}>{record.description || line.category}</Link>
       {' · '}{record.date} · {record.source} · {money(record.currency, cents(record.amount))} {record.currency}
     </li>)}</ul> : line.actual !== null && !manual ? <p>Transaction details unavailable.</p> : <p>
       No matching transactions. <a href="?view=transactions">Record transaction</a> or <a href="?view=transactions&panel=import">Import statement</a>.
@@ -740,7 +758,26 @@ function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, compari
     enabled: longPeriod,
   });
   const plan = data && (longPeriod ? targets.data && periodPlan(selection, targets.data, data) : data);
+  const [params, setParams] = useSearchParams();
+  const actual = params.get('budget_actual');
+  const returning = actual && params.get('view') === 'budgets' && (params.get('budget') ?? 'planner') === 'planner' &&
+    params.get('actual_period') === period && params.get('actual_date') === date && params.get('actual_currency') === currency;
+  const returnedLine = returning && (plan?.find(line => actualKey(line) === actual)
+    ?? data?.find(line => actualKey(line) === actual && line.period_start === date));
+  const closeActual = () => {
+    const next = new URLSearchParams(params);
+    next.delete('budget_actual');
+    next.delete('actual_month');
+    setParams(next, { replace: true });
+  };
   return <>
+    {returning && plan && <section className="dashboard-card" aria-label="Returned budget actual">
+      <button type="button" className="btn-secondary" onClick={closeActual}>Close returned actual</button>
+      {returnedLine ? <>
+        <h4>{returnedLine.category} · {returnedLine.entry_type} actual · {returnedLine.period_start} · {currency}</h4>
+        <ActualDetails line={returnedLine} selection={selection} close={closeActual} returned />
+      </> : <p>This budget actual is no longer available.</p>}
+    </section>}
     {error && data && <ErrorMessage message="Could not refresh the budget. Last loaded amounts are still shown."
       onRetry={() => void refetch()} />}
     {longPeriod && targets.error && <ErrorMessage
@@ -764,12 +801,17 @@ function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, compari
 export default function BudgetPlanner({ initialDate, displayOptions, openReport }: {
   initialDate: string; displayOptions?: ReactNode; openReport?: (tab: string, range: ReportFilters) => void;
 }) {
-  const [period, setPeriod] = useState<BudgetPeriod>('monthly');
-  const [month, setMonth] = useState(initialDate.slice(0, 7));
-  const [week, setWeek] = useState(initialDate);
-  const [year, setYear] = useState(initialDate.slice(0, 4));
-  const [quarter, setQuarter] = useState(String(Math.ceil(Number(initialDate.slice(5, 7)) / 3)));
-  const [currency, setCurrency] = useState<string>('USD');
+  const [params] = useSearchParams();
+  const restoredPeriod = (Object.keys(periods) as BudgetPeriod[]).find(key => key === params.get('actual_period'));
+  const rawDate = params.get('actual_date') ?? '';
+  const restoredDate = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(rawDate) && Number.isFinite(Date.parse(rawDate)) ? rawDate : initialDate;
+  const restoredCurrency = financialCurrencies.find(code => code === params.get('actual_currency')) ?? 'USD';
+  const [period, setPeriod] = useState<BudgetPeriod>(restoredPeriod ?? 'monthly');
+  const [month, setMonth] = useState(restoredDate.slice(0, 7));
+  const [week, setWeek] = useState(restoredDate);
+  const [year, setYear] = useState(restoredDate.slice(0, 4));
+  const [quarter, setQuarter] = useState(String(Math.ceil(Number(restoredDate.slice(5, 7)) / 3)));
+  const [currency, setCurrency] = useState<string>(restoredCurrency);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetYear, setSheetYear] = useState<string>();
   const [comparisonMonth, setComparisonMonth] = useState<ComparisonMonth | null>(null);

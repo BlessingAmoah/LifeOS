@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import PlannerConversionButton, { type ActivityRef } from '../components/PlannerConversionButton';
@@ -8,6 +9,51 @@ import { plannerOverlapsLink } from '../utils/planner';
 
 type Activity = ActivityRef & { title: string; day: string | null; frequency: string | null; done?: boolean };
 type Pair = { task: Activity; habit: Activity };
+const activityKey = (entry: ActivityRef) => `${entry.kind}:${entry.id}`;
+
+function ManualComparison({ userId }: { userId: string | undefined }) {
+  const [input, setInput] = useState('');
+  const [search, setSearch] = useState({ q: '', page: 1 });
+  const [selected, setSelected] = useState<Activity[]>([]);
+  const heading = useRef<HTMLElement>(null);
+  const clearSelection = () => { setSelected([]); heading.current?.focus(); };
+  const results = useQuery({ queryKey: ['planner-overlaps', userId, 'manual', search], enabled: Boolean(search.q),
+    queryFn: async ({ signal }) => (await api.get<{ rows: Activity[]; more: boolean }>('/planner-activities/compare-candidates',
+      { signal, params: search })).data,
+  });
+  const [first, second] = selected;
+  return <details>
+    <summary ref={heading}>Compare two activities by name</summary>
+    <form className="planner-add-actions" onSubmit={event => {
+      event.preventDefault();
+      if (input.trim()) setSearch({ q: input.trim(), page: 1 });
+    }}>
+      <label>Activity name <input value={input} maxLength={160} required onChange={event => setInput(event.target.value)} /></label>
+      <button type="submit" className="btn-secondary">Find activities</button>
+    </form>
+    {search.q && results.isPending && <p role="status">Finding activities…</p>}
+    {results.isError && <ErrorMessage message="Could not find activities." onRetry={() => void results.refetch()} />}
+    {results.data && (results.data.rows.length ? <ul>{results.data.rows.map(entry => <li key={activityKey(entry)}>
+      <button type="button" className="btn-secondary" disabled={selected.length >= 2 || selected.some(item => activityKey(item) === activityKey(entry))}
+        onClick={() => setSelected(current => [...current, entry])}>
+        Select {entry.title} · {entry.kind}{entry.day && ` · ${entry.day}`}
+      </button>
+    </li>)}</ul> : <p>No matching activities.</p>)}
+    {search.page > 1 && <button type="button" className="btn-secondary" onClick={() => setSearch(current => ({ ...current, page: current.page - 1 }))}>Previous results</button>}
+    {results.data?.more && search.page < 10000 && <button type="button" className="btn-secondary"
+      onClick={() => setSearch(current => ({ ...current, page: current.page + 1 }))}>Next results</button>}
+    {selected.length > 0 && <ul aria-label="Selected activities">{selected.map(entry => <li key={activityKey(entry)}>
+      {entry.title} · {entry.kind} <button type="button" className="btn-secondary"
+        onClick={() => setSelected(current => current.filter(item => activityKey(item) !== activityKey(entry)))}>Remove {entry.title} from comparison</button>
+    </li>)}</ul>}
+    {first && second && <div className="planner-add-actions">
+      <PlannerConversionButton key={`${activityKey(second)}:${activityKey(first)}`} {...second} keep={first} manual onWritten={clearSelection} choice={`Compare and keep ${first.title}`} />
+      <PlannerConversionButton key={`${activityKey(first)}:${activityKey(second)}`} {...first} keep={second} manual onWritten={clearSelection} choice={`Compare and keep ${second.title}`} />
+      <PlannerConversionButton {...first} onWritten={clearSelection} choice={`Preview moving ${first.title}`} />
+      <PlannerConversionButton {...second} onWritten={clearSelection} choice={`Preview moving ${second.title}`} />
+    </div>}
+  </details>;
+}
 
 export default function PlannerOverlaps() {
   const userId = useAuthStore(auth => auth.user?.id);
@@ -39,6 +85,7 @@ export default function PlannerOverlaps() {
   return <section aria-labelledby="planner-overlaps">
     <h2 id="planner-overlaps">Review overlaps</h2>
     <p>Matching names are suggestions only. Compare schedules and history before choosing which record to keep.</p>
+    <ManualComparison key={userId} userId={userId} />
     <div className="planner-add-actions">
       <label>Match type <select value={same ? 'same' : 'cross'} onChange={event => setParams(filters(event.target.value === 'same', dismissed))}>
         <option value="cross">Tasks and habits</option><option value="same">Same type</option>

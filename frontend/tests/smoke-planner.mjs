@@ -64,11 +64,15 @@ try {
       day: today, revision: 'habit-revision', logs: [{ day: today, status: 'partial' }] };
     const duplicateHabit = { ...overlapHabit, id: 'duplicate-habit', frequency: 'weekly', revision: 'duplicate-revision',
       logs: [{ day: '2026-12-22', status: 'completed' }] };
+    const manualHabit = { ...duplicateHabit, id: 'manual-habit', title: 'Check balances' };
     let kept = false;
     let combined;
     await page.context().route('**/api/**', async route => {
       const request = route.request();
       const { pathname, searchParams } = new URL(request.url());
+      if (pathname.endsWith('/planner-activities/compare-candidates')) return route.fulfill({
+        json: { rows: searchParams.get('q') === 'balances' ? [manualHabit] : [overlapTask], more: false },
+      });
       if (pathname.endsWith('/planner-activities/overlaps')) return route.fulfill({
         json: { rows: combined ? [] : searchParams.get('group') === 'same'
           ? (searchParams.get('dismissed') === 'true' ? [] : [{ task: overlapHabit, habit: duplicateHabit }])
@@ -90,6 +94,7 @@ try {
       if (pathname.endsWith('/conversion/task/overlap-task')) return route.fulfill({ json: overlapTask });
       if (pathname.endsWith('/conversion/habit/overlap-habit')) return route.fulfill({ json: overlapHabit });
       if (pathname.endsWith('/conversion/habit/duplicate-habit')) return route.fulfill({ json: duplicateHabit });
+      if (pathname.endsWith('/conversion/habit/manual-habit')) return route.fulfill({ json: manualHabit });
       if (pathname.endsWith('/combine/habit/overlap-habit')) {
         combined = request.postDataJSON();
         return route.fulfill({ json: { id: overlapTask.id } });
@@ -768,6 +773,24 @@ try {
     await views.locator('summary').press('Enter');
     await views.getByRole('link', { name: 'Review overlaps' }).click();
     const overlap = page.getByRole('dialog', { name: 'Review overlap' });
+    await page.getByText('Compare two activities by name').click();
+    const findActivity = async query => {
+      await page.getByLabel('Activity name').fill(query);
+      await page.getByRole('button', { name: 'Find activities' }).click();
+    };
+    await findActivity('bills');
+    await page.getByRole('button', { name: /^Select Review bills · task/ }).click();
+    await findActivity('balances');
+    await page.getByRole('button', { name: /^Select Check balances · habit/ }).click();
+    await page.getByRole('button', { name: 'Compare and keep Review bills' }).click();
+    await overlap.getByRole('heading', { name: 'Compare selected activities' }).waitFor();
+    await overlap.getByText('Notes: Keep the task notes').waitFor();
+    await overlap.locator('summary').filter({ hasText: '1 saved check-ins' }).click();
+    await overlap.getByText(/Completed/).waitFor();
+    await overlap.getByRole('button', { name: 'Keep both' }).click();
+    await overlap.waitFor({ state: 'hidden' });
+    assert.equal(combined, undefined);
+    await page.getByText('Compare two activities by name').click();
     const matchedType = page.getByLabel('Match type');
     await matchedType.selectOption('same');
     await page.getByRole('button', { name: 'Keep first record' }).click();

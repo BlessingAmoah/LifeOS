@@ -171,6 +171,31 @@ router.post(
 );
 
 // Update interview prep entry
+router.patch('/:id/follow-up', authenticate, [
+  body('action').isIn(['complete', 'reschedule']),
+  body('scheduled_at').isISO8601({ strict: true }),
+  body('scheduled_zone').optional({ values: 'null' }).isString(),
+  ...scheduleFields,
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: invalidSchedule });
+  const { action, scheduled_at, scheduled_zone, follow_up_local, follow_up_time_zone } = req.body;
+  const args = [req.params.id, req.userId, scheduled_at, scheduled_zone ?? null];
+  const condition = `id = $1 AND user_id = $2 AND follow_up_at = $3::timestamptz
+    AND follow_up_time_zone IS NOT DISTINCT FROM $4 AND follow_up_completed_at IS NULL AND outcome <> 'withdrawn'`;
+  try {
+    const schedule = action === 'reschedule' && await readSchedule({ follow_up_local, follow_up_time_zone });
+    if (action === 'reschedule' && (!schedule || !schedule.followUpAt || schedule.followUpAt.getTime() <= Date.now())) {
+      return res.status(400).json({ error: 'Choose a valid future follow-up date, time and time zone.' });
+    }
+    const result = action === 'complete'
+      ? await pool.query(`UPDATE interview_prep SET follow_up_completed_at = now(), updated_at = now() WHERE ${condition} RETURNING *`, args)
+      : await pool.query(`UPDATE interview_prep SET follow_up_at = $5, follow_up_time_zone = $6, updated_at = now()
+          WHERE ${condition} RETURNING *`, [...args, schedule && schedule.followUpAt, follow_up_time_zone]);
+    if (!result.rowCount) return res.status(409).json({ error: 'This follow-up is no longer current. Refresh and review the schedule.' });
+    res.json(result.rows[0]);
+  } catch (error) { next(error); }
+});
+
 router.put(
   '/:id',
   authenticate,

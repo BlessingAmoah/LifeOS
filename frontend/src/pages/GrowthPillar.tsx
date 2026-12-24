@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
 import DetailPanel from '../components/DetailPanel';
-import ConfirmButton from '../components/ConfirmButton';
+import ConfirmationDialog from '../components/ConfirmationDialog';
 import CardActions from '../components/CardActions';
 import ReadingPreview from '../components/ReadingPreview';
 import ShortHelp from '../components/ShortHelp';
@@ -15,6 +16,7 @@ import Identity from './Identity';
 import './GrowthPillar.css';
 
 type Pillar = 'christian_life' | 'personal_growth';
+type Baseline = { previous: string | null; previousEdit: string | null };
 interface GrowthContent {
   content: Record<string, string>;
   latest_section?: string | null;
@@ -71,18 +73,14 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const groups = sectionGroups[pillar];
   const [params, setParams] = useSearchParams();
   const section = growthSections.find(item => item.id === params.get('section'))?.id;
-  const [editor, setEditor] = useState<{ key: string; value: string } | null>(null);
-  const { data, isLoading, error, refetch } = useQuery<GrowthContent>({
+  const [editor, setEditor] = useState<({ key: string; value: string } & Baseline) | null>(null);
+  const { data, isLoading, isFetching, error, refetch } = useQuery<GrowthContent>({
     queryKey,
     queryFn: () => api.get(`/stewardship/growth/${pillar}`).then(response => response.data),
   });
   const save = useMutation({
-    mutationFn: async ({ key, value }: { key: string; value: string | null }) => {
-      const content = { ...savedContent };
-      if (value === null) delete content[key];
-      else content[key] = value;
-      return (await api.put<GrowthContent>(`/stewardship/growth/${pillar}`, { content })).data;
-    },
+    mutationFn: async ({ key, value, ...baseline }: { key: string; value: string | null } & Baseline) =>
+      (await api.patch<GrowthContent>(`/stewardship/growth/${pillar}/${key}`, { value, ...baseline })).data,
     onSuccess: (saved, { key }) => {
       client.setQueryData(queryKey, saved);
       setEditor(null);
@@ -91,6 +89,12 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   });
 
   const savedContent = data?.content ?? {};
+  const baselineFor = (key: string): Baseline => ({
+    previous: savedContent[key] ?? null, previousEdit: data?.field_edit_times?.[key] ?? null,
+  });
+  const conflict = isAxiosError(save.error) && save.error.response?.status === 409;
+  const [reviewedVersion, setReviewedVersion] = useState<Baseline | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<({ key: string } & Baseline) | null>(null);
   const isWritten = (key: string) => !!savedContent[key]?.trim();
   const visibleGroups = groups.map(group => ({
     ...group, sections: group.sections.filter(item => christian || !section ||
@@ -106,7 +110,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const orderedGroups = visibleGroups.map(group => ({
     ...group, sections: group.sections.sort((a, b) => byResult(a.key) - byResult(b.key)),
   })).sort((a, b) => byResult(a.sections[0].key) - byResult(b.sections[0].key));
-  const hasChanges = editor && editor.value !== (savedContent[editor.key] ?? '');
+  const hasChanges = editor && editor.value !== (editor.previous ?? '');
   const warning = hasChanges ? 'Discard unsaved reflections?' : null;
   const discard = () => { setEditor(null); save.reset(); };
   const confirmDraftDiscard = useConfirmDraftDiscard();
@@ -136,7 +140,8 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
           const editing = editor?.key === key;
           const editReflection = () => confirmDraftDiscard(warning, () => {
             save.reset();
-            setEditor({ key, value: text });
+            setReviewedVersion(null);
+            setEditor({ key, value: text, ...baselineFor(key) });
           });
           const deleting = save.variables?.key === key && save.variables.value === null;
           return <article key={key} className={`growth-card${featured ? ' growth-card-featured' : ''}`} aria-labelledby={`title-${key}`}>
@@ -147,7 +152,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
             </div>
             {editing ? <form onSubmit={event => {
               event.preventDefault();
-              if (hasChanges && editor.value.trim() && !save.isPending) save.mutate(editor);
+              if (hasChanges && editor.value.trim() && !save.isPending && !conflict) save.mutate(editor);
             }}>
               <WritingFocus>
               <p>Destination: {christian ? 'Christian Life' : 'Personal Growth'} · {title} · Reflection required.</p>
@@ -158,17 +163,33 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
               <p id={`prompt-${key}`} hidden>{prompt}</p>
               <textarea autoFocus aria-labelledby={`title-${key}`} aria-describedby={`prompt-${key}`}
                 rows={5} maxLength={5000} required disabled={save.isPending} value={editor.value}
-                onChange={event => { save.reset(); setEditor({ key, value: event.target.value }); }} />
+                onChange={event => { if (!conflict) save.reset(); setEditor({ ...editor, value: event.target.value }); }} />
               <div role="status">{save.isPending ? 'Saving…' : hasChanges ? 'Unsaved changes' : written ? 'Saved' : 'Not saved yet'}</div>
               {editor.value.length >= 4750 && <small>{editor.value.length.toLocaleString()} / 5,000 characters</small>}
               {hasChanges && !editor.value.trim() && <p>Enter a reflection to save.</p>}
               <div className="growth-actions">
-                <button type="submit" className="btn-primary" disabled={!hasChanges || !editor.value.trim() || save.isPending}>Save reflection</button>
+                <button type="submit" className="btn-primary" disabled={!hasChanges || !editor.value.trim() || save.isPending || conflict}>Save reflection</button>
                 <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => confirmDraftDiscard(warning, () => {
                   discard();
                   requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
                 })}>Cancel</button>
               </div>
+              {conflict && <div>
+                <button type="button" className="btn-secondary" disabled={isFetching} onClick={async () => {
+                  const result = await refetch();
+                  if (result.isSuccess) setReviewedVersion({
+                    previous: result.data.content[key] ?? null, previousEdit: result.data.field_edit_times?.[key] ?? null,
+                  });
+                }}>Review latest saved version</button>
+                {reviewedVersion && <>
+                  <p><strong>Latest saved version:</strong> {reviewedVersion.previous ?? 'No saved reflection.'}</p>
+                  <button type="button" className="btn-secondary" onClick={() => {
+                    setEditor({ ...editor, ...reviewedVersion });
+                    setReviewedVersion(null);
+                    save.reset();
+                  }}>Keep editing my draft</button>
+                </>}
+              </div>}
               </WritingFocus>
             </form> : <>
               {written && <ReadingPreview text={text} title={`${title} reflection`} action="Read full reflection" />}
@@ -176,18 +197,27 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
                 {written ? <CardActions name={title} triggerId={`reflection-${key}`}>{close => <>
                   <button type="button" className="btn-secondary" aria-label={`Edit ${title}`}
                     disabled={save.isPending} onClick={() => { close(); editReflection(); }}>Edit</button>
-                  <ConfirmButton className="btn-secondary" aria-label={`Delete ${title}`}
-                    disabled={!!editor || save.isPending} confirmationTitle={`Delete the saved ${title} reflection?`}
-                    consequence="Other sections will not change." confirmLabel="Delete reflection"
-                    onConfirm={() => { close(); save.mutate({ key, value: null }); }}>Delete</ConfirmButton>
+                  <button type="button" className="btn-secondary" aria-label={`Delete ${title}`} aria-haspopup="dialog"
+                    disabled={!!editor || save.isPending}
+                    onClick={() => setPendingDelete({ key, ...baselineFor(key) })}>Delete</button>
+                  {pendingDelete?.key === key && <ConfirmationDialog title={`Delete the saved ${title} reflection?`}
+                    consequence="Other sections will not change." confirmLabel="Delete reflection" onCancel={() => setPendingDelete(null)}
+                    onConfirm={() => {
+                      setPendingDelete(null);
+                      close();
+                      save.mutate({ ...pendingDelete, value: null });
+                    }} />}
                 </>}</CardActions> : <button type="button" className="btn-secondary" id={`reflection-${key}`}
                   aria-label={`Create ${title}`} disabled={save.isPending} onClick={editReflection}>Create</button>}
               </div>
               {save.variables?.key === key && <span role="status">{save.isPending ? 'Deleting…' :
                 save.isSuccess && (deleting ? 'Reflection deleted.' : 'Reflection saved.')}</span>}
             </>}
-            {save.isError && save.variables.key === key && <ErrorMessage message={deleting
-              ? 'Could not delete this reflection. Try again.' : 'Not saved. Your draft is still here. Try again.'} />}
+            {save.isError && save.variables.key === key && <ErrorMessage message={conflict
+              ? 'This reflection changed in another tab. Review the latest saved version before trying again.'
+              : deleting
+              ? 'Could not delete this reflection. Try again.' : 'Not saved. Your draft is still here. Try again.'}
+              onRetry={conflict && deleting ? () => void refetch().then(result => { if (result.isSuccess) save.reset(); }) : undefined} />}
           </article>;
         })}</div>
       </section>)}

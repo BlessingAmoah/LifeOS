@@ -28,9 +28,13 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
       return route.fulfill({ status: 204 });
     }
     if (url.pathname.endsWith('/budgets/planner')) return route.fulfill({ json: [{
-      category: 'Food', category_key: 'food', entry_type: 'expense', period_start: '2026-12-01',
-      planned: '30.00', actual: records[0]?.amount ?? manual, manual_actual: manual, records,
+      category: 'Food', category_key: 'food', entry_type: 'expense', period_start: url.searchParams.get('date') ?? '2026-12-01',
+      planned: '30.00', actual: records[0]?.amount ?? manual, manual_actual: manual,
+      records: records.map(record => ({ ...record, currency: url.searchParams.get('currency') ?? 'USD' })),
     }] });
+    if (url.pathname.endsWith('/transactions/txn')) return route.fulfill({ json: {
+      id: 'txn', description: 'Market', transaction_date: '2026-12-03', type: 'expense', category: 'Food', currency: 'USD', amount: '8.00',
+    } });
     return route.fulfill({ json: [] });
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/dashboard/finance?view=budgets`);
@@ -53,7 +57,16 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   await openRecords();
   assert.match(await panel.innerText(), /Market.*2026-12-03.*Statement import.*\$8\.00 USD/s);
   assert.equal(await panel.locator('input').count(), 0);
-  await panel.getByRole('button', { name: 'Close details' }).click();
+  await panel.getByText(/\$22.00 below plan/).waitFor();
+  await panel.getByText(/Transfers are excluded. Linked refunds reduce expense actuals/).waitFor();
+  await panel.getByRole('link', { name: 'Market' }).click();
+  await page.getByRole('region', { name: 'Transaction from search' }).getByRole('heading', { name: 'Market' }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Back to budget actual' }).click();
+  const returned = page.getByRole('region', { name: 'Returned budget actual' });
+  await returned.getByRole('heading', { name: /Food.*2026-12-01.*USD/ }).waitFor();
+  await returned.getByRole('link', { name: 'Market' }).waitFor();
+  await returned.getByRole('button', { name: 'Close returned actual' }).click();
   await page.locator('summary').filter({ hasText: 'Show period totals' }).click();
   assert.match(await page.getByLabel('Budget period totals').innerText(), /Actual spending\s*\$8\.00/);
   await openRecords();
@@ -62,4 +75,12 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
     .getByRole('button', { name: 'Remove manual actual', exact: true }).click();
   await row.getByText('Reconcile manual actual', { exact: true }).waitFor({ state: 'hidden' });
   assert.deepEqual(writes, ['0', '12.34', null].map(amount => ['PUT', { category: 'Food', entry_type: 'expense', amount }, 'monthly']));
+  await page.getByLabel('Budget month').fill('2025-03');
+  await page.getByLabel('Budget currency').selectOption('CAD');
+  await openRecords();
+  await panel.getByRole('link', { name: 'Market' }).click();
+  await page.getByRole('button', { name: 'Back to budget actual' }).click();
+  await returned.getByRole('heading', { name: /Food.*2025-03-01.*CAD/ }).waitFor();
+  assert.equal(await page.getByLabel('Budget month').inputValue(), '2025-03');
+  assert.equal(await page.getByLabel('Budget currency').inputValue(), 'CAD');
 });

@@ -1,5 +1,5 @@
 import express from 'express';
-import { body, validationResult } from 'express-validator';
+import { body, param, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
@@ -10,6 +10,52 @@ const statusColumns = `id, user_id, case_type, current_status, TO_CHAR(start_dat
 const optionalEndDate = () => body('end_date').optional({ values: 'null' })
   .customSanitizer(value => value === '' ? null : value)
   .custom(value => value === null || isCalendarDate(value));
+const stepSources = {
+  appointment: { table: 'immigration_appointments', column: 'appointment_id' },
+  deadline: { table: 'deadlines_reminders', column: 'deadline_id' },
+  document: { table: 'document_checklist', column: 'document_id' },
+};
+
+router.get('/case-steps', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT s.case_id,
+        CASE WHEN a.id IS NOT NULL THEN 'appointment' WHEN d.id IS NOT NULL THEN 'deadline' ELSE 'document' END AS kind,
+        COALESCE(a.id, d.id, doc.id) AS record_id
+      FROM immigration_case_steps s JOIN status_timeline c ON c.id = s.case_id
+      LEFT JOIN immigration_appointments a ON a.id = s.appointment_id AND a.user_id = c.user_id
+      LEFT JOIN deadlines_reminders d ON d.id = s.deadline_id AND d.user_id = c.user_id
+      LEFT JOIN document_checklist doc ON doc.id = s.document_id AND doc.user_id = c.user_id
+      WHERE c.user_id = $1 AND COALESCE(a.id, d.id, doc.id) IS NOT NULL`, [req.userId]);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+router.put('/:id/case-steps/:kind/:record', authenticate, [
+  param(['id', 'record']).isUUID(),
+  param('kind').isIn(Object.keys(stepSources)),
+  body('linked').custom(value => typeof value === 'boolean'),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid case and source record.' });
+  const { id, kind, record } = req.params;
+  const { table, column } = stepSources[kind as keyof typeof stepSources];
+  const args = [id, record, req.userId];
+  try {
+    if (req.body.linked) {
+      const result = await pool.query(`WITH owned AS (
+          SELECT c.id AS case_id, r.id AS record_id FROM status_timeline c
+          CROSS JOIN ${table} r WHERE c.id = $1 AND r.id = $2 AND c.user_id = $3 AND r.user_id = $3
+        ), added AS (
+          INSERT INTO immigration_case_steps (case_id, ${column}) SELECT case_id, record_id FROM owned
+          ON CONFLICT (case_id, ${column}) DO NOTHING
+        ) SELECT case_id FROM owned`, args);
+      if (!result.rowCount) return res.status(404).json({ error: 'The case or source record is not available.' });
+    } else {
+      await pool.query(`DELETE FROM immigration_case_steps s USING status_timeline c
+        WHERE c.id = s.case_id AND c.id = $1 AND s.${column} = $2 AND c.user_id = $3`, args);
+    }
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
 
 // Get all status timeline entries
 router.get('/', authenticate, async (req: AuthRequest, res) => {

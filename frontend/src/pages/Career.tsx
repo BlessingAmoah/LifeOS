@@ -13,6 +13,7 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
+import DetailPanel from '../components/DetailPanel';
 import CardActions from '../components/CardActions';
 import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
@@ -192,6 +193,8 @@ interface InterviewPrep {
   interview_at?: string | null;
   interview_time_zone?: string | null;
   follow_up_at?: string | null;
+  follow_up_completed_at?: string | null;
+  follow_up_history?: { scheduled_at: string; time_zone: string | null; completed_at: string | null }[];
   follow_up_time_zone?: string | null;
   interview_type: 'phone' | 'video' | 'onsite' | 'technical' | 'behavioral' | 'panel' | 'final' | null;
   stage: string | null;
@@ -850,6 +853,21 @@ const Career = () => {
     ...mutationFeedback('Failed to update interview prep'),
   });
 
+  const followUpMutation = useMutation({
+    mutationFn: ({ interview, schedule }: { interview: InterviewPrep; schedule?: { local: string; zone: string } }) =>
+      api.patch(`/interview-prep/${interview.id}/follow-up`, {
+        action: schedule ? 'reschedule' : 'complete',
+        scheduled_at: interview.follow_up_at,
+        scheduled_zone: interview.follow_up_time_zone ?? null,
+        ...(schedule && { follow_up_local: schedule.local, follow_up_time_zone: schedule.zone }),
+      }),
+    onSuccess: async (_response, { schedule }) => {
+      await queryClient.invalidateQueries({ queryKey: ['interview-prep'] });
+      setNotice('dashboard', { error: false, message: schedule ? 'Follow-up rescheduled.' : 'Follow-up completed.' });
+    },
+    ...mutationFeedback('Failed to update follow-up'),
+  });
+
   const deleteInterviewMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/interview-prep/${id}`),
     onSuccess: (_response, _id, origin) => {
@@ -1245,7 +1263,7 @@ const Career = () => {
         events.push({ interview, kind: 'interview', date, order, zone: interview.interview_time_zone });
       }
     }
-    if (interview.outcome !== 'withdrawn' && interview.follow_up_at && Date.parse(interview.follow_up_at) >= now) {
+    if (interview.outcome !== 'withdrawn' && !interview.follow_up_completed_at && interview.follow_up_at) {
       events.push({ interview, kind: 'follow-up', date: interview.follow_up_at,
         order: Date.parse(interview.follow_up_at), zone: interview.follow_up_time_zone });
     }
@@ -1342,6 +1360,7 @@ const Career = () => {
                 onRetry={() => queryClient.invalidateQueries({ queryKey: ['applications'] })} />}
               {nextSchedule && <p><strong>{nextSchedule.interview.role} at {nextSchedule.interview.company}</strong>
                 {' · '}<CareerScheduleTime date={nextSchedule.date} zone={nextSchedule.zone} />
+                {nextSchedule.kind === 'follow-up' && nextSchedule.order < now && ' · Overdue'}
                 {!nextSchedule.zone && ' · Time not set'}</p>}
               {!nextSchedule && oldestOpenApplication && (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
@@ -1358,6 +1377,32 @@ const Career = () => {
                 addApplication();
                 setViewMode('applications');
               }}>Add application</button>}
+              {nextSchedule?.kind === 'follow-up' && <>
+                <ConfirmButton className="btn-secondary" disabled={followUpMutation.isPending}
+                  confirmationTitle="Mark this follow-up complete?" consequence="The original schedule and interview outcome will be kept."
+                  confirmLabel="Mark complete" onConfirm={() => followUpMutation.mutate({ interview: nextSchedule.interview })}>
+                  Mark follow-up complete
+                </ConfirmButton>
+                <DetailPanel title="Reschedule follow-up" trigger="Reschedule follow-up">{close => <form onSubmit={event => {
+                  event.preventDefault();
+                  const data = new FormData(event.currentTarget);
+                  followUpMutation.mutate({ interview: nextSchedule.interview,
+                    schedule: { local: String(data.get('date')), zone: String(data.get('zone')).trim() },
+                  }, { onSuccess: close });
+                }}>
+                  <label>New follow-up date and time <input name="date" type="datetime-local" required
+                    defaultValue={scheduleInput(nextSchedule.date, nextSchedule.zone)} /></label>
+                  <label>Time zone (for example America/New_York) <input name="zone" required
+                    defaultValue={nextSchedule.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} /></label>
+                  {followUpMutation.isError && followUpMutation.variables.schedule &&
+                    <ErrorMessage message={notices.dashboard?.message ?? 'Could not reschedule this follow-up.'} />}
+                  <button type="submit" className="btn-primary" disabled={followUpMutation.isPending}>Save new time</button>
+                </form>}</DetailPanel>
+              </>}
+              {nextSchedule?.kind === 'interview' && <button type="button" className="btn-secondary" onClick={() => {
+                handleEditInterview(nextSchedule.interview);
+                setViewMode('interviews');
+              }}>Reschedule interview</button>}
             </div>
           </section>
           <div className="career-dashboard">
@@ -2250,7 +2295,15 @@ const Career = () => {
                     </div>
                   )}
                   {interview.follow_up_at && <p><strong>Scheduled follow-up:</strong>{' '}
-                    <CareerScheduleTime date={interview.follow_up_at} zone={interview.follow_up_time_zone} /></p>}
+                    <CareerScheduleTime date={interview.follow_up_at} zone={interview.follow_up_time_zone} />
+                    {interview.follow_up_completed_at && ' · Completed'}</p>}
+                  {!!interview.follow_up_history?.length && <details>
+                    <summary>Previous follow-up times</summary>
+                    <ul>{interview.follow_up_history.map((item, index) => <li key={`${item.scheduled_at}:${index}`}>
+                      <CareerScheduleTime date={item.scheduled_at} zone={item.time_zone} />
+                      {item.completed_at ? ' · Completed' : ' · Replaced'}
+                    </li>)}</ul>
+                  </details>}
                   {interview.follow_up_actions && interview.follow_up_actions.length > 0 && (
                     <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       <strong>Follow-up:</strong> {interview.follow_up_actions.join(', ')}

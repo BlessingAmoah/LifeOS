@@ -158,6 +158,8 @@ const immigrationViews = [
 ] as const;
 type ImmigrationView = typeof immigrationViews[number]['id'];
 type MutationNotice = { error: boolean; message: string };
+type CaseStepKind = 'appointment' | 'deadline' | 'document';
+type CaseStep = { case_id: string; kind: CaseStepKind; record_id: string };
 const deadlineDate = (deadline: Deadline) => deadline.deadline_calendar_date ?? deadline.deadline_date.slice(0, 10);
 const calendarLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const deadlineLabel = (deadline: Deadline) => calendarLabel(deadlineDate(deadline));
@@ -230,6 +232,17 @@ const Immigration = () => {
     enabled: viewMode === 'deadlines' || viewMode === 'dashboard',
   });
   const { data: allDeadlines, isPending: deadlinesLoading, error: deadlinesError } = deadlinesQuery;
+  const caseSteps = useQuery<CaseStep[]>({
+    queryKey: ['immigration-case-steps'],
+    queryFn: async () => (await api.get<CaseStep[]>('/status-timeline/case-steps')).data,
+    enabled: showNextUp,
+  });
+  const saveCaseStep = useMutation({
+    mutationFn: ({ caseId, kind, id, linked }: { caseId: string; kind: CaseStepKind; id: string; linked: boolean }) =>
+      api.put(`/status-timeline/${caseId}/case-steps/${kind}/${id}`, { linked }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['immigration-case-steps'] }),
+    ...mutationFeedback('dashboard', 'Could not update the case links. Try again.'),
+  });
 
   const notesQuery = useQuery<CaseNote[]>({
     queryKey: ['case-notes'],
@@ -253,7 +266,7 @@ const Immigration = () => {
   const { data: milestones, isPending: milestonesLoading } = milestonesQuery;
 
   const readError = (query: typeof checklistQuery | typeof notesQuery | typeof uploadsQuery |
-    typeof milestonesQuery | typeof statusQuery | typeof deadlinesQuery, label: string) => {
+    typeof milestonesQuery | typeof statusQuery | typeof deadlinesQuery | typeof caseSteps, label: string) => {
     if (!query.isError && !(query.isPending && query.failureCount > 0)) return null;
     const cached = query.dataUpdatedAt ? ` Last checked ${new Date(query.dataUpdatedAt).toLocaleString()}.` : '';
     const stale = query.data?.length ? ' Showing previously loaded records.' : '';
@@ -736,11 +749,61 @@ const Immigration = () => {
       </ConfirmButton>
     </>}</CardActions>
   );
-  const renderOverviewCase = (status: StatusTimeline, detail: string) => (
+  const availableSteps = [
+    ...(appointments.data ?? []).map(item => ({
+      id: item.id, kind: 'appointment' as const, title: item.title, date: item.appointment_date,
+      time: formatAppointmentTime(item), orderTime: item.appointment_time ?? '', open: isUpcomingAppointment(item, today),
+      to: viewSearch('appointments', { key: 'appointment', id: item.id }),
+    })),
+    ...(allDeadlines ?? []).map(item => ({
+      id: item.id, kind: 'deadline' as const, title: item.title, date: deadlineDate(item),
+      time: '', orderTime: '', open: !item.completed, to: viewSearch('deadlines', { key: 'deadline', id: item.id }),
+    })),
+    ...(documents ?? []).map(item => ({
+      id: item.id, kind: 'document' as const, title: item.document_name, date: null,
+      time: '', orderTime: '', open: !item.approved && item.status !== 'submitted',
+      to: viewSearch('documents', { key: expirationRecordKey.documents, id: item.id }),
+    })),
+  ].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
+    a.orderTime.localeCompare(b.orderTime) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  const renderOverviewCase = (status: StatusTimeline, detail: string) => {
+    const links = caseSteps.data?.filter(link => link.case_id === status.id) ?? [];
+    const linked = availableSteps.filter(item => links.some(link => link.kind === item.kind && link.record_id === item.id));
+    const choices = availableSteps.filter(item => item.open && !linked.includes(item));
+    const next = linked.find(item => item.open);
+    const loading = caseSteps.isPending || appointments.isPending || deadlinesLoading || documentsLoading;
+    const loadFailed = caseSteps.isError || appointments.isError || deadlinesQuery.isError || checklistQuery.isError;
+    return (
     <li key={status.id}>
       <div>
         <Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link>
         <span>{detail}</span>
+        {loadFailed ? <p>Case next steps unavailable.</p> : loading ? <p>Loading case next steps…</p>
+          : next ? <p>Next {next.kind}: <Link to={next.to}>{next.title}</Link>
+            {next.date && ` · ${calendarLabel(next.date)}`}{next.time && ` · ${next.time}`}</p>
+            : <p>No open steps linked to this case.</p>}
+        {!loading && !loadFailed && <details className="immigration-case-steps">
+          <summary>Manage case steps</summary>
+          {linked.map(item => <p key={`${item.kind}:${item.id}`}>
+            <Link to={item.to}>{item.title}</Link> · {item.kind}{!item.open && ' · Not upcoming'}
+            {' '}<button type="button" className="btn-secondary" disabled={saveCaseStep.isPending} onClick={() =>
+              saveCaseStep.mutate({ caseId: status.id, kind: item.kind, id: item.id, linked: false })}>Unlink</button>
+          </p>)}
+          {choices.length ? <form onSubmit={event => {
+            event.preventDefault();
+            const chosen = new FormData(event.currentTarget).get('step');
+            const item = choices.find(choice => `${choice.kind}:${choice.id}` === chosen);
+            if (item) saveCaseStep.mutate({ caseId: status.id, kind: item.kind, id: item.id, linked: true });
+          }}>
+            <label>Existing step <select name="step" defaultValue="" required disabled={saveCaseStep.isPending}>
+              <option value="" disabled>Choose an appointment, deadline or document</option>
+              {choices.map(item => <option key={`${item.kind}:${item.id}`} value={`${item.kind}:${item.id}`}>
+                {item.title} · {item.kind}{item.date && ` · ${calendarLabel(item.date)}`}{item.time && ` · ${item.time}`}
+              </option>)}
+            </select></label>
+            <button type="submit" className="btn-secondary" disabled={saveCaseStep.isPending}>Link to this case</button>
+          </form> : <p>No other open steps to link.</p>}
+        </details>}
       </div>
       <CardActions name={status.case_type}>{close => (
         <button type="button" className="btn-secondary" onClick={() => {
@@ -750,7 +813,8 @@ const Immigration = () => {
         }}>Edit case</button>
       )}</CardActions>
     </li>
-  );
+    );
+  };
 
   const renderExpiration = (expiration: ImmigrationExpiration) => {
     const { id, date, title, source, recordId } = expiration;
@@ -852,6 +916,7 @@ const Immigration = () => {
           <section className="immigration-overview" aria-labelledby="immigration-overview">
             <h2 id="immigration-overview">Case summary</h2>
             {readError(statusQuery, 'active statuses and pending cases')}
+            {readError(caseSteps, 'case step links')}
             {statusLoading && !statusQuery.failureCount && <LoadingSpinner message="Loading status and cases..." size="small" />}
             <div className="immigration-overview-grid">
               <section className="dashboard-section" aria-labelledby="immigration-current-status">

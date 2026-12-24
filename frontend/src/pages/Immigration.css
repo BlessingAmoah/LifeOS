@@ -226,6 +226,20 @@
   font-size: 0.875rem;
 }
 
+.immigration-case-steps form {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  margin-block: .5rem;
+}
+
+.immigration-case-steps label,
+.immigration-case-steps select {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .immigration-text-button {
   min-width: 44px;
   min-height: 44px;

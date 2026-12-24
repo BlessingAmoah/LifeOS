@@ -353,6 +353,13 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Unsaved local draft');
     await page.getByRole('alert').getByText(/This entry changed/).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'Unsaved local draft');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('button', { name: 'Copy draft text' }).click();
+    await page.getByText('Draft text copied.').waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied, /^Unsaved local draft/);
+    assert.match(copied, /Quiet walk/);
+    assert.equal((await (await request(auth, endpoint)).json()).title, remote.title);
     await page.getByRole('button', { name: 'Reload latest entry' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();

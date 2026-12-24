@@ -1470,9 +1470,16 @@ const Financial = () => {
           || activeFinanceView === 'cashflow') && <HistoryYearPicker />}
       </div>
       {linkedTransactionId && <section className="dashboard-card" aria-label="Transaction from search">
-        <button type="button" className="btn-secondary" onClick={() => {
+        {searchParams.has('budget_actual') && <button type="button" className="btn-primary" onClick={() => {
           const next = new URLSearchParams(searchParams);
           next.delete('transaction');
+          next.set('view', 'budgets');
+          next.set('budget', 'planner');
+          setSearchParams(next, { replace: true });
+        }}>Back to budget actual</button>}
+        <button type="button" className="btn-secondary" onClick={() => {
+          const next = new URLSearchParams(searchParams);
+          for (const key of ['transaction', 'budget_actual', 'actual_period', 'actual_date', 'actual_currency', 'actual_month']) next.delete(key);
           setSearchParams(next, { replace: true });
         }}>Close search result</button>
         {linkedTransaction.isPending && <p role="status">Opening transaction…</p>}

@@ -31,6 +31,45 @@ router.get('/:pillar', pillarValidation, async (req: AuthRequest, res) => {
   }
 });
 
+router.patch('/:pillar/:field', [
+  pillarValidation,
+  param('field').custom((field, { req }) => fields[req.params?.pillar]?.includes(field) === true),
+  body(['value', 'previous']).custom(value => value === null || (typeof value === 'string' && value.length <= 5000)),
+  body('previousEdit').custom(value => value === null || (typeof value === 'string' && value.length <= 64)),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid reflection and enter at most 5000 characters.' });
+  const { pillar, field } = req.params;
+  const { value, previous, previousEdit } = req.body;
+  const args = [req.userId, pillar, field, value, previous, previousEdit];
+  let client;
+  try {
+    client = await db.connect();
+    await client.query('BEGIN');
+    await client.query(`INSERT INTO growth_content (user_id, pillar) VALUES ($1, $2)
+      ON CONFLICT (user_id, pillar) DO NOTHING`, args.slice(0, 2));
+    const { rows: [saved] } = await client.query(`
+      UPDATE growth_content SET
+        content = CASE WHEN $4::text IS NULL THEN content - $3::text ELSE jsonb_set(content, ARRAY[$3], to_jsonb($4::text)) END,
+        field_edit_times = CASE WHEN $4::text IS NULL THEN field_edit_times - $3
+          ELSE jsonb_set(field_edit_times, ARRAY[$3], to_jsonb(clock_timestamp())) END,
+        latest_section = CASE WHEN $4::text IS NOT NULL THEN $3
+          WHEN latest_section = $3 THEN NULL ELSE latest_section END,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE user_id = $1 AND pillar = $2 AND (content->>$3) IS NOT DISTINCT FROM $5::text
+        AND (field_edit_times->>$3) IS NOT DISTINCT FROM $6::text
+      RETURNING content, latest_section, field_edit_times, updated_at`, args);
+    if (!saved) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'This reflection changed in another tab. Your draft is still open.' });
+    }
+    await client.query('COMMIT');
+    res.json(saved);
+  } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => undefined);
+    next(error);
+  } finally { client?.release(); }
+});
+
 router.put(
   '/:pillar',
   pillarValidation,

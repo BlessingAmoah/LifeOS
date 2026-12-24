@@ -37,8 +37,8 @@ export function MoveTaskButton({ task, closeActions }: { task: Task; closeAction
     id={task.id.split('.')[0]} closeActions={closeActions} />;
 }
 
-export default function PlannerConversionButton({ kind, id, closeActions, keep, choice }: ActivityRef & {
-  closeActions?: () => void; keep?: ActivityRef; choice?: string;
+export default function PlannerConversionButton({ kind, id, closeActions, keep, choice, manual = false, onWritten }: ActivityRef & {
+  closeActions?: () => void; keep?: ActivityRef; choice?: string; manual?: boolean; onWritten?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -47,12 +47,13 @@ export default function PlannerConversionButton({ kind, id, closeActions, keep, 
     <button ref={trigger} type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {choice ?? (keep ? `Keep ${keep.kind === 'habit' ? 'habit' : 'task'}` : kind === 'habit' ? 'Move to Tasks' : 'Move to Habits')}
     </button>
-    {open && <ConversionDialog kind={kind} id={id} keep={keep} onCancel={dismiss} onDone={closeActions ?? dismiss} />}
+    {open && <ConversionDialog kind={kind} id={id} keep={keep} manual={manual} onCancel={dismiss}
+      onDone={() => { (closeActions ?? dismiss)(); onWritten?.(); }} />}
   </>;
 }
 
-function ConversionDialog({ kind, id, keep, onCancel, onDone }: ActivityRef & {
-  keep?: ActivityRef; onCancel: () => void; onDone: () => void;
+function ConversionDialog({ kind, id, keep, manual, onCancel, onDone }: ActivityRef & {
+  keep?: ActivityRef; manual: boolean; onCancel: () => void; onDone: () => void;
 }) {
   const userId = useAuthStore(auth => auth.user?.id);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -78,7 +79,7 @@ function ConversionDialog({ kind, id, keep, onCancel, onDone }: ActivityRef & {
   return <dialog ref={dialog} className="detail-panel detail-panel-centered planner-conversion" aria-label={keep ? 'Review overlap' : 'Preview move'}
     onCancel={event => { event.preventDefault(); cancel(); }}>
     <header className="detail-panel-heading">
-      <h2>{keep ? 'Compare and combine activities' : kind === 'habit' ? 'Move habit to Tasks'
+      <h2>{keep ? manual ? 'Compare selected activities' : 'Compare and combine activities' : kind === 'habit' ? 'Move habit to Tasks'
         : kind === 'series' ? 'Move repeating task to Habits' : 'Move task to Habits'}</h2>
       <button type="button" className="btn-secondary" disabled={busy} onClick={cancel}>Close</button>
     </header>
@@ -87,7 +88,7 @@ function ConversionDialog({ kind, id, keep, onCancel, onDone }: ActivityRef & {
         : preview.isError || !preview.data ? <ErrorMessage message={financeErrorMessage(preview.error)}
           onRetry={() => void preview.refetch()} />
         : keep && preview.data.target ? <CombineForm kind={kind} id={id} keep={keep} source={preview.data.source}
-          target={preview.data.target} onCancel={cancel} onSaving={setBusy} onDone={done} />
+          target={preview.data.target} manual={manual} onCancel={cancel} onSaving={setBusy} onDone={done} />
         : <ConversionForm kind={kind} id={id} path={path} source={preview.data.source} onCancel={cancel} onSaving={setBusy}
           onDone={done} />}
     </div>
@@ -114,14 +115,15 @@ function ActivitySummary({ activity, kind }: { activity: Source; kind: Conversio
   </>;
 }
 
-function CombineForm({ kind, id, keep, source, target, onCancel, onDone, onSaving }: ActivityRef & {
-  keep: ActivityRef; source: Source; target: Source; onCancel: () => void; onDone: () => void; onSaving: (busy: boolean) => void;
+function CombineForm({ kind, id, keep, source, target, manual, onCancel, onDone, onSaving }: ActivityRef & {
+  keep: ActivityRef; source: Source; target: Source; manual: boolean; onCancel: () => void; onDone: () => void; onSaving: (busy: boolean) => void;
 }) {
   const navigate = useNavigate();
   const refresh = useRefreshActivities();
   const save = useMutation({
     mutationFn: () => api.post(`/planner-activities/combine/${kind}/${id}`, {
       revision: source.revision, keep: { kind: keep.kind, id: keep.id, revision: target.revision },
+      ...(manual && { manual: true }),
     }),
     onMutate: () => onSaving(true),
     onSuccess: () => {
@@ -142,7 +144,8 @@ function CombineForm({ kind, id, keep, source, target, onCancel, onDone, onSavin
     <p>The record you keep stays unchanged. The other record and its history stay available in Conversion history.</p>
     {save.isError && <ErrorMessage message={financeErrorMessage(save.error)} />}
     <div className="planner-add-actions">
-      <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Combining…' : 'Confirm combine'}</button>
+      <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : manual ? 'Confirm archive' : 'Confirm combine'}</button>
+      {manual && <button type="button" className="btn-secondary" disabled={save.isPending} onClick={onCancel}>Keep both</button>}
       <button type="button" className="btn-secondary" disabled={save.isPending} onClick={onCancel}>Cancel</button>
     </div>
   </form>;

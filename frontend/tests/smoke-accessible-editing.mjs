@@ -19,7 +19,7 @@ try {
     let profile = { fullName: 'Saved profile', email: 'example@example.test' };
     const identityRecords = [];
     let failSave = true;
-    let growth = { content: { book_archive: 'Keep this book' } };
+    const growth = { content: { book_archive: 'Keep this book' }, field_edit_times: {} };
     let resetRequests = 0;
     let resetConfirmations = 0;
     let emailConfirmations = 0;
@@ -79,6 +79,22 @@ try {
         await route.fulfill({ json: {} });
         return;
       }
+      if (request.method() === 'PATCH' && path.startsWith('/stewardship/growth/personal_growth/')) {
+        const key = path.split('/').at(-1);
+        const { value, previous, previousEdit } = request.postDataJSON();
+        if (failSave) return route.fulfill({ status: 503, json: {} });
+        if (previous !== (growth.content[key] ?? null) || previousEdit !== (growth.field_edit_times[key] ?? null)) {
+          return route.fulfill({ status: 409, json: {} });
+        }
+        if (value === null) {
+          delete growth.content[key];
+          delete growth.field_edit_times[key];
+        } else {
+          growth.content[key] = value;
+          growth.field_edit_times[key] = new Date().toISOString();
+        }
+        return route.fulfill({ json: growth });
+      }
       if (request.method() === 'PUT') {
         writes.push([path, request.postDataJSON()]);
         if (failSave) {
@@ -90,7 +106,6 @@ try {
           if (update.full_name !== undefined) profile = { ...profile, fullName: update.full_name };
           if (update.identity_statement !== undefined) profile = { ...profile, identityStatement: update.identity_statement };
         }
-        if (path === '/stewardship/growth/personal_growth') growth = request.postDataJSON();
       }
       const fixtures = {
         '/profiles': profile,
@@ -412,6 +427,16 @@ try {
     await page.getByRole('button', { name: 'Edit Learning Themes' }).click();
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     await reflection.fill('Updated reflection');
+    growth.content.learning_themes = 'Edited elsewhere';
+    growth.field_edit_times.learning_themes = '2026-12-21T11:00:00.000Z';
+    await saveReflection.click();
+    await page.getByText(/This reflection changed in another tab/).waitFor();
+    assert.equal(await reflection.inputValue(), 'Updated reflection');
+    await page.getByRole('button', { name: 'Review latest saved version' }).click();
+    await page.getByText(/Latest saved version:.*Edited elsewhere/).waitFor();
+    assert.equal(growth.content.learning_themes, 'Edited elsewhere');
+    await page.getByRole('button', { name: 'Keep editing my draft' }).click();
+    assert.equal(await reflection.inputValue(), 'Updated reflection');
     await saveReflection.click();
     await page.getByText('Reflection saved.').waitFor();
     assert.equal(growth.content.learning_themes, 'Updated reflection');

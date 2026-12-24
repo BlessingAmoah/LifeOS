@@ -29,9 +29,17 @@ try {
     ];
     let payments = [];
     let appointments = [];
+    const caseSteps = [];
     await page.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path.includes('/case-steps/') && request.method() === 'PUT') {
+        const [, , case_id, , kind, record_id] = path.split('/');
+        const index = caseSteps.findIndex(step => step.case_id === case_id && step.kind === kind && step.record_id === record_id);
+        if (request.postDataJSON().linked && index < 0) caseSteps.push({ case_id, kind, record_id });
+        else if (!request.postDataJSON().linked && index >= 0) caseSteps.splice(index, 1);
+        return route.fulfill({ status: 204 });
+      }
       if (path === '/status-timeline' && request.method() === 'POST') {
         const data = request.postDataJSON();
         assert.equal(data.current_status, 'Biometrics scheduled');
@@ -78,6 +86,7 @@ try {
         '/immigration-appointments': appointments,
         '/uploaded-documents': uploadedDocuments,
         '/status-timeline': statuses,
+        '/status-timeline/case-steps': caseSteps,
         '/planner-tasks': [{ id: 'today-task', title: 'Today’s unique task', completed_at: null }],
         '/planner-tasks/calendar': [{ id: 'today-task', title: 'Today’s unique task', starts_on: '2026-12-21', period: 'daily' }],
       };
@@ -118,7 +127,7 @@ try {
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await page.getByText('Example status expires', { exact: true }).waitFor();
 
-    const checklistRetry = summary.getByRole('button', { name: 'Retry', exact: true });
+    const checklistRetry = documentsCard.getByRole('button', { name: 'Retry', exact: true });
     const notesRetry = notes.getByRole('button', { name: 'Retry', exact: true });
     await checklistRetry.waitFor();
     await notesRetry.waitFor();
@@ -189,6 +198,17 @@ try {
     await pillar.getByText('No active case expiring in the next 60 days').waitFor();
     assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration');
     activeCase.end_date = '2026-12-24';
+    await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
+    const caseStepCard = page.getByRole('region', { name: 'Current Status' });
+    await caseStepCard.getByText('Manage case steps').click();
+    await caseStepCard.getByLabel('Existing step').selectOption('deadline:future');
+    await caseStepCard.getByRole('button', { name: 'Link to this case' }).click();
+    await caseStepCard.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).click();
+    await page.locator('.deadline-card[data-highlighted="true"]').getByRole('heading', { name: upcoming.title }).waitFor();
+    await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
+    await caseStepCard.getByText('Manage case steps').click();
+    await caseStepCard.getByRole('button', { name: 'Unlink' }).click();
+    await caseStepCard.getByText('No open steps linked to this case.').waitFor();
     await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const selected = page.getByRole('region', { name: /^Overdue/ }).locator('.deadline-card').filter({ hasText: overdue.title });
     await selected.getByRole('heading', { name: overdue.title }).waitFor();

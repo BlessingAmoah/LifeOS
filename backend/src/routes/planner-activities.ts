@@ -74,6 +74,19 @@ const pairFilters = [
   query('group').optional().isIn(['cross', 'same']),
   query('dismissed').optional().isIn(['true', 'false']),
 ];
+router.get('/compare-candidates', [
+  query('q').isString().bail().trim().isLength({ min: 1, max: 160 }), historyPage(),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter an activity name to search.' });
+  try {
+    const { rows } = await pool.query(`${overlapRecords}
+      SELECT id, kind, title, day, frequency, done FROM records
+      WHERE strpos(${normalized('title')}, ${normalized('$2::text')}) > 0
+      ORDER BY ${normalized('title')}, kind, id LIMIT 21 OFFSET $3`,
+    [req.userId, req.query.q, pageOffset(req.query.page)]);
+    res.json(paged(rows));
+  } catch (error) { next(error); }
+});
 router.get('/overlaps', [historyPage(), ...pairFilters], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid overlaps page.' });
   try {
@@ -205,6 +218,7 @@ router.post('/combine/:kind/:id', [
   body('keep.id').isUUID(),
   body('keep.kind').isIn(activityKinds),
   body('keep.revision').isString().bail().notEmpty(),
+  body('manual').optional().custom(value => typeof value === 'boolean'),
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose valid activities to combine.' });
   const { kind, id } = req.params;
@@ -227,11 +241,13 @@ router.post('/combine/:kind/:id', [
       }
       titles.push(current.title);
     }
-    const { rows: [{ matches }] } = await db.query(
-      `SELECT ${normalized('$1::text')} = ${normalized('$2::text')} AS matches`, titles);
-    if (!matches) {
-      await db.query('ROLLBACK');
-      return res.status(409).json({ error: 'The activity names no longer match.' });
+    if (req.body.manual !== true) {
+      const { rows: [{ matches }] } = await db.query(
+        `SELECT ${normalized('$1::text')} = ${normalized('$2::text')} AS matches`, titles);
+      if (!matches) {
+        await db.query('ROLLBACK');
+        return res.status(409).json({ error: 'The activity names no longer match.' });
+      }
     }
     await archiveSource(db, kind, id, keep.kind, keep.id);
     await db.query('COMMIT');

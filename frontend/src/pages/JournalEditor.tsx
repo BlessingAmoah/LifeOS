@@ -79,6 +79,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const [confirmTrash, setConfirmTrash] = useState(false);
   const [moving, setMoving] = useState(false);
   const [reloading, setReloading] = useState(false);
+  const [copiedDraft, setCopiedDraft] = useState<JournalDraft>();
   const dirty = JSON.stringify(draft) !== JSON.stringify(asDraft(record));
   const readOnly = Boolean(record.trashed_at);
   useRecentRecord(record.revision > 0 && !readOnly ? `/dashboard/journal?entry=${encodeURIComponent(record.id)}` : undefined,
@@ -131,6 +132,16 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     void onReload(record.id).catch(() => setActionError('Could not reload the latest entry. Your draft is still open.'))
       .finally(() => setReloading(false));
   });
+  const copyConflictDraft = async () => {
+    setActionError('');
+    try {
+      await navigator.clipboard.writeText([draft.title, draft.subtitle, editor?.getText({ blockSeparator: '\n\n' })]
+        .filter(Boolean).join('\n\n'));
+      setCopiedDraft(draft);
+    } catch {
+      setActionError('Could not copy the draft. It is still open; select and copy the text manually before reloading.');
+    }
+  };
   const trash = async () => {
     setConfirmTrash(false);
     setChangingTrash(true);
@@ -163,7 +174,11 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       {new Date(record.created_at).toLocaleDateString()}</time></p>}
     {failure && <ErrorMessage message={failure.message}
       onRetry={failure.conflict ? undefined : () => setFailure(null)} />}
-    {failure?.conflict && <button className="btn-secondary" type="button" disabled={reloading} onClick={reload}>Reload latest entry</button>}
+    {failure?.conflict && <div className="journal-row">
+      <button className="btn-secondary" type="button" disabled={reloading} onClick={() => void copyConflictDraft()}>Copy draft text</button>
+      <button className="btn-secondary" type="button" disabled={reloading} onClick={reload}>Reload latest entry</button>
+      {copiedDraft === draft && <span role="status">Draft text copied.</span>}
+    </div>}
     {actionError && <ErrorMessage message={actionError} />}
     <div className="journal-fields">
       <label>Title<input maxLength={160} value={draft.title} readOnly={readOnly || changingTrash} onChange={event => field('title', event.target.value)} /></label>
