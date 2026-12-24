@@ -244,8 +244,9 @@ function Portfolio({ ghana, today, openFinance }: { ghana: boolean; today: strin
   </section>;
 }
 
-export default function BudgetWorkspace({ today, openFinance, view, setView, children }: {
-  today: string; openFinance: (view: Destination) => void; view: BudgetView; setView: (view: BudgetView) => void; children: ReactNode;
+export default function BudgetWorkspace({ today, openFinance, view, setView, children, plannerDisplay }: {
+  today: string; openFinance: (view: Destination) => void; view: BudgetView; setView: (view: BudgetView) => void;
+  children: ReactNode; plannerDisplay?: ReactNode;
 }) {
   const year = useHistoryYear()?.year ?? null;
   const [filters, setFilters] = useState<{ year: number | null; range: Filters }>();
@@ -258,7 +259,7 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
   const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
   return <section className="budget-workspace" aria-label="Budget workspace">
-    <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} /></div>
+    <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} displayOptions={plannerDisplay} /></div>
     {view === 'limits' && children}
     {view === 'start' && <section aria-label="Getting started with budgets">
       <h3>Start with your current month</h3>

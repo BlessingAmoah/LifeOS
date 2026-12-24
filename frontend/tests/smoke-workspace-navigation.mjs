@@ -483,7 +483,10 @@ try {
     await inFirstScreen(tax.getByText('No matching activity in this range and currency.'));
     await budgetMenu.click();
     await budgetNav.getByRole('button', { name: 'Budget planner', exact: true }).click();
+    const plannerTools = page.getByText('Tools', { selector: 'summary', exact: true });
     const budgetDisplay = page.getByRole('button', { name: 'Display', exact: true });
+    assert.equal(await budgetDisplay.isVisible(), false);
+    await plannerTools.click();
     await budgetDisplay.click();
     const display = page.getByRole('dialog', { name: 'Budget display settings' });
     await Promise.all([
@@ -498,6 +501,7 @@ try {
     await enabledDisplay.click();
     await display.getByLabel('Show USD estimates').uncheck();
     await display.getByRole('button', { name: 'Close details' }).click();
+    await plannerTools.click();
     await page.setViewportSize({ width: 390, height: 844 });
     const budgetTotals = page.getByLabel('Budget period totals');
     await inFirstScreen(budgetTotals);
@@ -586,21 +590,25 @@ try {
     }));
     await open('finance?view=budgets');
     const firstAmount = page.getByRole('button', { name: 'Category 01 planned expense: $100.00' });
-    const bulkTools = page.getByText('Copy / Paste targets', { exact: true });
-    for (const width of [320, 1280, 390]) {
-      await page.setViewportSize({ width, height: 844 });
+    const filter = page.getByRole('searchbox', { name: 'Search budget categories' });
+    for (const [width, height] of [[320, 667], [1280, 720], [390, 844]]) {
+      await page.setViewportSize({ width, height });
       const box = await inFirstScreen(firstAmount);
       assert.ok(box.width >= 44 && box.height >= 44);
-      const bulkBox = await bulkTools.boundingBox();
-      assert.ok(bulkBox.height >= 44 && bulkBox.y + bulkBox.height <= box.y && box.y - bulkBox.y - bulkBox.height < 200,
-        `Clipboard tools should be immediately above the editor at ${width}px: ${JSON.stringify({ bulkBox, box })}`);
-      console.log(`Budget Planner at ${width}px: first editable amount ends at y=${Math.round(box.y + box.height)} with 12 categories`);
+      await inFirstScreen(filter);
+      assert.ok(await firstAmount.evaluate(el => {
+        const { x, width, bottom } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(x + width / 2, bottom - 2));
+      }), `Amount is covered at ${width}×${height}`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      console.log(`Budget Planner at ${width}×${height}: first editable amount ends at y=${Math.round(box.y + box.height)} with 12 categories`);
     }
-    const filter = page.getByRole('searchbox', { name: 'Search budget categories' });
     await filter.fill('Category 12');
     assert.equal(await page.getByRole('region', { name: 'Expenses plan' }).getByRole('listitem').count(), 1);
     await filter.clear();
+    await plannerTools.click();
     await page.getByRole('button', { name: 'Cards', exact: true }).click();
+    await plannerTools.click();
     const cardPositions = await page.locator('.budget-plan-row').evaluateAll(rows => rows.slice(0, 2).map(row => {
       const { x, y } = row.getBoundingClientRect();
       return { x, y };
@@ -630,7 +638,7 @@ try {
     const seventh = page.getByRole('button', { name: 'Category 07 planned expense: $100.00' });
     await seventh.and(page.locator(':focus')).waitFor();
     await page.setViewportSize({ width: 320, height: 844 });
-    await bulkTools.click();
+    await plannerTools.click();
     const preview = page.getByRole('region', { name: 'Budget changes preview' });
     const saveTargets = page.getByRole('button', { name: 'Save previewed targets' });
     await page.getByRole('button', { name: 'Copy Previous Period' }).click();
@@ -648,9 +656,13 @@ try {
     await preview.getByText('Groceries (expense)', { exact: true }).waitFor();
     await preview.getByText('New target: Not planned → $125.50').waitFor();
     assert.equal(bulkWrites.length, 1, 'Previewing the sample should not write targets');
+    await plannerTools.click();
+    assert.equal(await preview.isVisible(), false);
     await page.getByRole('button', { name: 'Compare year', exact: true }).click();
     await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Keep editing' }).click();
+    await plannerTools.click();
     assert.equal(await paste.inputValue(), pasteExample);
+    await preview.getByText('New target: Not planned → $125.50').waitFor();
     await paste.fill('Expense\tCategory 02\t1.255');
     await previewPaste.click();
     await page.getByRole('alert').getByText(/Row 1:/).waitFor();

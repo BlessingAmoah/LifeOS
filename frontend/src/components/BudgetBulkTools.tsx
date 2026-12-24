@@ -38,12 +38,13 @@ function pastedTargets(text: string): Target[] {
   return targets;
 }
 
-export default function BudgetBulkTools({ selection, current, editing, onDirty, onBusy }: {
+export default function BudgetBulkTools({ selection, current, editing, onDirty, onBusy, displayOptions }: {
   selection: BudgetSelection;
   current: CurrentTarget[];
   editing: boolean;
   onDirty: (dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
+  displayOptions: React.ReactNode;
 }) {
   const client = useQueryClient();
   const [paste, setPaste] = useState('');
@@ -100,7 +101,9 @@ export default function BudgetBulkTools({ selection, current, editing, onDirty, 
   const prepare = () => { setPreview(null); setError(''); setNotice(''); };
 
   return <details className="budget-bulk-tools">
-    <summary className="btn-secondary">Copy / Paste targets</summary>
+    <summary className="btn-secondary">Tools</summary>
+    <div className="budget-tool-options">{displayOptions}</div>
+    <h4>Copy / Paste targets</h4>
     <p>Update planned amounts for the {period} budget starting {date} ({currency}). Existing targets can be replaced;
       actuals and transactions stay unchanged.</p>
     <button type="button" className="btn-secondary" disabled={editing || busy} onClick={() => {

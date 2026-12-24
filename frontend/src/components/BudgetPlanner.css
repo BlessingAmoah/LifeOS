@@ -14,21 +14,28 @@
 .budget-planner-controls { flex-wrap: wrap; margin: 1rem 0; }
 .budget-planner-controls label { display: grid; gap: .25rem; }
 .budget-planner-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+.budget-planner-heading > h3 { margin: 0; }
 .budget-view-controls { margin: 0; }
 .budget-view-controls button, .budget-bulk-tools > summary { min-height: 44px; }
 .budget-sheet-phone-label, .budget-sheet-comparison { display: none; }
-.budget-bulk-tools[open] { flex-basis: 100%; }
+.budget-bulk-tools[open] { flex-basis: 100%; min-width: 0; }
 .budget-bulk-tools > summary { width: fit-content; cursor: pointer; }
+.budget-tool-options { display: flex; gap: .35rem; flex-wrap: wrap; margin-top: .5rem; }
+.budget-plan-notice { margin-block: .25rem; }
+.budget-plan-notice:empty:not(:focus) { position: absolute; }
 .budget-paste-example { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 3; }
-.budget-scope-toolbar, .budget-category-row, .budget-category-toolbar {
+.budget-scope-toolbar, .budget-category-row, .budget-plan-toolbar {
   display: flex;
   align-items: end;
   flex-wrap: wrap;
   gap: .35rem .65rem;
   margin-block: .5rem;
 }
-.budget-category-toolbar { flex: 0 1 19rem; min-width: 0; margin: 0; }
-.budget-category-toolbar input { min-width: 0; }
+.budget-plan-toolbar { align-items: start; }
+.budget-plan-toolbar:has(.budget-bulk-tools[open]) > .budget-category-row { flex-basis: 100%; }
+.budget-category-row { margin: 0; flex: 0 1 19rem; min-width: 0; }
+.budget-category-row input[type="search"], .budget-bulk-tools > summary { min-height: 44px; }
+.budget-category-row input[type="search"] { flex: 0 1 13rem; min-width: 0; }
 .budget-scope-toolbar .budget-planner-controls { margin: 0; gap: .35rem; }
 .budget-period-controls label { min-width: 0; }
 .budget-period-controls :is(input, select) { min-width: 0; max-width: 100%; }
@@ -45,7 +52,6 @@
 .finance-budget-navigation .grouped-views { min-width: 0; margin-bottom: 0; }
 .finance-budget-navigation .grouped-views-compact { padding-block: 0; }
 .budget-report-result { font-size: 1.05rem; }
-.budget-category-toolbar input { flex: 1 1 7rem; }
 .budget-card-toggle.btn-secondary { display: none; }
 .budget-amount-cell { min-width: 0; }
 .budget-wide-amount { display: flex; align-items: center; justify-content: end; gap: .35rem; }
@@ -116,6 +122,8 @@
 .budget-planner-controls button[aria-pressed="true"] { border-color: var(--link); box-shadow: inset 0 -2px var(--link); }
 .budget-planner-rollup th:first-child { position: sticky; left: 0; background: var(--surface); color: var(--text); white-space: normal; min-width: 9rem; max-width: 16rem; overflow-wrap: anywhere; }
 .budget-planner-count { white-space: nowrap; }
+.budget-planner .finance-metrics { margin-block: .35rem; }
+.budget-planner .finance-metrics > div { padding: .45rem .6rem; }
 .budget-planner .finance-metrics strong { white-space: nowrap; }
 .budget-planner .finance-metrics small { display: block; margin-top: .25rem; font-size: .875rem; font-weight: 400; }
 .budget-spending { display: grid; gap: .5rem; margin-block: 1rem; }
@@ -139,14 +147,18 @@
   .budget-sheet-comparison table { table-layout: fixed; }
   .budget-sheet-comparison :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
   .budget-sheet-comparison tr > :first-child { width: 25%; }
-  .budget-scope-toolbar, .budget-category-row { margin-block: .25rem; }
-  .budget-category-toolbar { flex-wrap: nowrap; gap: .3rem; }
-  .main-content .budget-category-toolbar button { padding-inline: .5rem; white-space: nowrap; }
+  .financial:has(.budget-workspace > div:not([hidden]) > .budget-planner) > .page-header { margin-bottom: .35rem; }
+  .budget-scope-toolbar, .budget-plan-toolbar { margin-block: .25rem; }
+  .budget-plan-toolbar, .budget-scope-toolbar .budget-planner-controls { gap: .25rem; }
+  .budget-category-row { flex-basis: 100%; }
+  .budget-category-row input[type="search"] { flex: 1 1 10rem; }
+  .budget-period-controls[data-monthly] { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .budget-period-controls[data-monthly] input { width: 100%; }
   .budget-planner-heading > h3 { margin-block: 0; font-size: 1.05rem; }
   .budget-planner .finance-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: .35rem;
-    margin-block: .35rem;
+    margin-block: .25rem;
   }
   .budget-planner .finance-metrics > div {
     padding: .4rem;
@@ -155,7 +167,7 @@
   .budget-planner .finance-metrics :is(dt, dd) { line-height: 1.2; }
   .budget-planner .finance-metrics dt { font-size: .8rem; }
   .budget-planner .finance-metrics strong { white-space: normal; font-size: .95rem; }
-  .budget-planner .finance-metrics small { font-size: .75rem; }
+  .budget-planner .finance-metrics small { font-size: .75rem; margin-top: .125rem; }
 
   .budget-plan-wide { display: none; }
   .budget-plan-compact {
@@ -182,6 +194,7 @@
   }
 
   .budget-plan-totals { padding: .3rem .6rem; }
+  .budget-plan-totals, .budget-plan-row-info { line-height: 1.25; }
   .budget-plan-totals h4 { margin: 0; font-size: .9rem; }
   .budget-plan-totals > span,
   .budget-plan-row-info > span:not(.budget-spending-track) { font-size: .875rem; }

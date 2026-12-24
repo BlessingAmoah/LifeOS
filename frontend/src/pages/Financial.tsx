@@ -1288,6 +1288,12 @@ const Financial = () => {
   const usdEstimateToggle = <label>
     <input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates
   </label>;
+  const budgetDisplaySettings = <DetailPanel title="Budget display settings" trigger={showUsd ? 'Display · USD on' : 'Display'}>
+    {() => <>
+      {usdEstimateToggle}
+      {showUsd && <UsdReport scope="budgets" reportingDate={reportingDate} />}
+    </>}
+  </DetailPanel>;
   return (
     <div className={`financial${viewMode === 'transactions' && !transactionPanel ? ' financial-transaction-list' : ''}`}>
       <div className="page-header history-heading">
@@ -1330,12 +1336,7 @@ const Financial = () => {
             }} />
           <ShortHelp term="budget targets and recurring limits">Planner targets apply only to the selected period and currency. Recurring limits track USD spending against a cap that resets each period. A target does not create or change a cap.</ShortHelp>
         </div>
-        <DetailPanel title="Budget display settings" trigger={showUsd ? 'Display · USD on' : 'Display'}>
-          {() => <>
-            {usdEstimateToggle}
-            {showUsd && <UsdReport scope="budgets" reportingDate={reportingDate} />}
-          </>}
-        </DetailPanel>
+        {budgetView !== 'planner' && budgetDisplaySettings}
       </div> : <GroupedViews label="Finance views" groups={financeGroups} active={activeFinanceView}
         compact={{ always: true, label: 'All Finance views', shortcuts: ['transactions', 'review'],
           hideActiveLabel: viewMode === 'summary' || (viewMode === 'transactions' && !transactionPanel) }}
@@ -2060,7 +2061,8 @@ const Financial = () => {
 
       {/* Budgets View */}
       {budgetWorkspaceVisible && (
-        <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView} view={budgetView} setView={selectBudgetView}>
+        <BudgetWorkspace today={reportingDate} openFinance={selectFinanceView} view={budgetView} setView={selectBudgetView}
+          plannerDisplay={budgetDisplaySettings}>
           <div className="section-help">
             <h3>Recurring limits (USD)</h3>
             <ShortHelp term="recurring budget limits">Weekly limits reset on Mondays. Monthly, quarterly, and yearly limits reset on the first day of their calendar period (UTC). Only USD expenses count toward limits; transfers are excluded.</ShortHelp>

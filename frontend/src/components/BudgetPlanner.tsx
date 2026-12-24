@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
@@ -266,8 +266,9 @@ function BudgetSpendingDetails({ data, selection }: { data: BudgetLine[]; select
 const budgetDiscardMessage = 'Discard unsaved budget amounts?';
 const planLineKey = (line: BudgetLine) => `${line.entry_type}:${line.category_key}`;
 
-function EditablePlan({ selection, data, onDirty, onBusy }: {
+function EditablePlan({ selection, data, onDirty, onBusy, displayOptions }: {
   selection: BudgetSelection; data: BudgetLine[]; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
+  displayOptions: ReactNode;
 }) {
   const { currency, date, period } = selection;
   const client = useQueryClient();
@@ -437,9 +438,23 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
 
   return <>
     <BudgetSummary data={data} selection={selection} />
+    <div className="budget-plan-toolbar">
     <div className="plan-actions" hidden={!!editor}>
       {(['income', 'expense'] as const).map(type => <button key={type} type="button" className="btn-primary" disabled={busy}
         onClick={event => open(type, 'new', event.currentTarget)}>+ Plan {type}</button>)}
+    </div>
+    <div className="budget-category-row">
+      <input type="search" aria-label="Search budget categories" placeholder="Find a category" value={search}
+        disabled={!!editor || save.isPending} onChange={event => setSearch(event.target.value)} />
+      <BudgetBulkTools selection={selection} current={data} editing={Boolean(editor) || save.isPending}
+        onDirty={setBulkDirty} onBusy={setBulkBusy} displayOptions={<>
+          <button type="button" className="btn-secondary" aria-pressed={showAll} disabled={!!editor || save.isPending}
+            onClick={() => setShowAll(!showAll)}>{showAll ? 'Hide unused' : 'All categories'}</button>
+          <button type="button" className="btn-secondary budget-card-toggle" aria-pressed={cards}
+            disabled={!!editor || save.isPending} onClick={() => setCards(!cards)}>Cards</button>
+          {displayOptions}
+        </>} />
+    </div>
     </div>
     {editor === 'new' && <form className="plan-card" onSubmit={submit}>
       <strong>Plan {entryType} · {periods[period]} · {date} · {currency}</strong>
@@ -470,21 +485,9 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
         }}>Cancel</button>
       </div>
     </form>}
-    <p role="status" tabIndex={-1} ref={notice}>{saved}</p>
+    <p className="budget-plan-notice" role="status" tabIndex={-1} ref={notice}>{saved}</p>
     {!editor && save.error && <p role="alert">{financeErrorMessage(save.error)}</p>}
     <span id="budget-edit-keys" className="budget-actual-context">Enter or Tab saves and moves to the next amount. Escape cancels.</span>
-    <div className="budget-category-row">
-      <div className="budget-category-toolbar">
-        <input type="search" aria-label="Search budget categories" placeholder="Find a category" value={search}
-          disabled={!!editor || save.isPending} onChange={event => setSearch(event.target.value)} />
-        <button type="button" className="btn-secondary" aria-pressed={showAll} disabled={!!editor || save.isPending}
-          onClick={() => setShowAll(!showAll)}>{showAll ? 'Hide unused' : 'All categories'}</button>
-        <button type="button" className="btn-secondary budget-card-toggle" aria-pressed={cards}
-          disabled={!!editor || save.isPending} onClick={() => setCards(!cards)}>Cards</button>
-      </div>
-      <BudgetBulkTools selection={selection} current={data} editing={Boolean(editor) || save.isPending}
-        onDirty={setBulkDirty} onBusy={setBulkBusy} />
-    </div>
     {search.trim() && !visible(income).length && !visible(expenses).length && <p role="status">No matching categories.</p>}
     <div className={`budget-plan-compact${cards ? ' budget-plan-cards' : ''}`} ref={node => { layouts.current.compact = node; }}>
       {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => <section key={label} aria-label={`${label} plan`}>
@@ -525,7 +528,7 @@ function EditablePlan({ selection, data, onDirty, onBusy }: {
       ref={node => { layouts.current.wide = node; }}>
       <table className="budget-planner-editable" role="table">
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Category</th><th scope="col" role="columnheader">Planned</th><th scope="col" role="columnheader">Actual</th><th scope="col" role="columnheader">Difference</th></tr></thead>
-        {sections.map(({ label, lines, direction, planned, actual }) => {
+        {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => {
           return <tbody key={label} role="rowgroup">
             <tr className="budget-planner-subtotal" role="row"><th colSpan={4} scope="rowgroup" role="rowheader">{label}</th></tr>
             {visible(lines).map(line => <tr key={line.category_key} role="row">
@@ -638,8 +641,9 @@ export function RollupPlan({ selection, data }: { selection: BudgetSelection; da
   </>;
 }
 
-function BudgetPlan({ selection, today, onDirty, onBusy }: {
+function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions }: {
   selection: BudgetSelection; today: string; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
+  displayOptions: ReactNode;
 }) {
   const { data, isLoading, error, refetch } = useBudgetPlan(selection);
   const { period, date, currency } = selection;
@@ -658,7 +662,8 @@ function BudgetPlan({ selection, today, onDirty, onBusy }: {
       onRetry={() => void targets.refetch()} />}
     {isLoading || (longPeriod && targets.isLoading) ? <LoadingSpinner message="Loading budget plan..." />
       : error && !data ? <ErrorMessage message={financeErrorMessage(error)} onRetry={() => void refetch()} />
-      : plan && <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} data={plan} onDirty={onDirty} onBusy={onBusy} />}
+      : plan && <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} data={plan}
+        onDirty={onDirty} onBusy={onBusy} displayOptions={displayOptions} />}
     {longPeriod && data && <details className="budget-planner-reconcile">
       <summary>Monthly breakdown</summary>
       <RollupPlan selection={selection} data={data} />
@@ -670,7 +675,7 @@ function BudgetPlan({ selection, today, onDirty, onBusy }: {
   </>;
 }
 
-export default function BudgetPlanner({ initialDate }: { initialDate: string }) {
+export default function BudgetPlanner({ initialDate, displayOptions }: { initialDate: string; displayOptions?: ReactNode }) {
   const [period, setPeriod] = useState<BudgetPeriod>('monthly');
   const [month, setMonth] = useState(initialDate.slice(0, 7));
   const [week, setWeek] = useState(initialDate);
@@ -707,9 +712,13 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
           <span className="budget-sheet-phone-label">Compare year</span>
         </button>
       </div>
+      {sheetOpen && displayOptions && <details className="budget-bulk-tools">
+        <summary className="btn-secondary">Tools</summary>
+        <div className="budget-tool-options">{displayOptions}</div>
+      </details>}
     </header>
     <div className="budget-scope-toolbar">
-    <div className="budget-planner-controls budget-period-controls">
+    <div className="budget-planner-controls budget-period-controls" data-monthly={!sheetOpen && period === 'monthly' || undefined}>
       {!sheetOpen && <label>Period <select value={period} disabled={busy} onChange={event => {
         const next = (Object.keys(periods) as BudgetPeriod[]).find(option => option === event.target.value);
         if (next) changePlan(period, next, setPeriod);
@@ -759,7 +768,7 @@ export default function BudgetPlanner({ initialDate }: { initialDate: string }) 
       </select></label>
     </>}
     {/^(?!0000)\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)
-      ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} />
+      ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions} />
       : <p role="status">Choose a valid budget date to view your plan.</p>}
     </>}
   </section>;
