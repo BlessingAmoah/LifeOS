@@ -203,7 +203,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await newFolder.waitFor({ state: 'hidden' });
     await newMenu.click();
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.locator('.journal-editor-details > summary').click();
+    const editorDetails = page.locator('.journal-editor-details summary');
+    await editorDetails.click();
     const fileType = page.getByRole('combobox', { name: 'Entry type' });
     await fileType.getByRole('option', { name: 'File', exact: true }).waitFor({ state: 'attached' });
     assert.equal(await fileType.inputValue(), 'note');
@@ -224,8 +225,6 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const createChoices = page.locator('.journal-heading .journal-dropdown-content').getByRole('button');
     assert.deepEqual(await createChoices.allTextContents(), ['Diary', 'File', 'Reflection', 'Meditation', 'Folder', 'Trash']);
     await createChoices.getByText('Reflection', { exact: true }).click();
-    const editorDetails = page.locator('.journal-editor-details > summary');
-    await editorDetails.click();
     let interrupted = false;
     await page.route('**/api/journal/entries/*', async route => {
       if (route.request().method() === 'PUT' && !interrupted) {
@@ -235,6 +234,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       return route.continue();
     });
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Evening reset');
+    await editorDetails.click();
     await page.getByRole('textbox', { name: 'Subtitle', exact: true }).fill('What helped me slow down');
     assert.equal(await page.getByRole('combobox', { name: 'Entry type' }).inputValue(), 'reflection');
     await editorDetails.click();
@@ -245,12 +245,19 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await shortcutHelp.and(page.locator(':focus')).waitFor();
     await page.getByText('Folder: Personal reflections', { exact: true }).waitFor();
     const editor = page.getByRole('textbox', { name: 'Entry body' });
+    const toolbar = page.getByRole('group', { name: 'Text formatting' });
+    await toolbar.getByRole('button', { name: 'Strikethrough' }).waitFor();
+    await toolbar.getByRole('button', { name: 'Insert table' }).waitFor();
     for (const [width, height] of [[320, 667], [390, 844], [1280, 720]]) {
       await page.setViewportSize({ width, height });
       await page.evaluate(() => window.scrollTo(0, 0));
       const firstLine = await editor.locator('p').first().boundingBox();
+      const formatting = await toolbar.boundingBox();
+      const details = await editorDetails.boundingBox();
       assert.ok(firstLine && firstLine.y + firstLine.height < height - (width < 769 ? 64 : 0),
         `A writing line must be visible at ${width}×${height}: ${JSON.stringify(firstLine)}`);
+      assert.ok(formatting && details && details.y < formatting.y && formatting.y + formatting.height < firstLine.y,
+        'Details and the expanded formatting controls belong above the writing area');
     }
     await page.setViewportSize({ width: 320, height: 844 });
     const waitForTitle = title => page.waitForFunction(expected =>
@@ -272,10 +279,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await waitForEditorFocus();
     assert.equal(await editor.locator('p').first().textContent(), 'Quiet walk');
     await page.keyboard.press('Escape');
-    await page.keyboard.press('Tab');
-    const moreFormatting = page.locator('.journal-editor-formatting > summary');
-    await moreFormatting.and(page.locator(':focus')).waitFor();
-    await moreFormatting.click();
+    await page.keyboard.press('Shift+Tab');
+    await toolbar.getByRole('button', { name: 'Insert table' }).and(page.locator(':focus')).waitFor();
     await editor.locator('p').first().click();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
@@ -369,24 +374,41 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await text.click({ position: { x: 1, y: 5 } });
     for (const _ of 'Quiet walk') await page.keyboard.press('Shift+ArrowRight');
     assert.equal(await page.evaluate(() => getSelection().toString()), 'Quiet walk');
-    const colors = page.getByText('Colors', { exact: true });
+    const colors = toolbar.getByText('Colors', { exact: true });
     await colors.click();
-    await page.getByRole('combobox', { name: 'Text color', exact: true }).selectOption('blue');
+    const textColor = toolbar.getByRole('combobox', { name: 'Text color', exact: true });
+    const palette = await textColor.locator('optgroup').evaluateAll(groups => groups.map(group => [group.label, group.children.length]));
+    assert.deepEqual(palette, [['Warm', 10], ['Cool', 10], ['Neutral', 4]]);
+    await textColor.selectOption({ label: 'Navy' });
     await waitForEditorFocus();
-    const ink = editor.locator('[data-journal-ink="blue"]');
+    const ink = editor.locator('[data-journal-ink="navy"]');
     assert.equal(await ink.textContent(), 'Quiet walk');
     assert.notEqual(await ink.evaluate(element => getComputedStyle(element).color), defaultInk);
     await colors.click();
-    await page.getByRole('combobox', { name: 'Text highlight', exact: true }).selectOption('gold');
+    await page.getByRole('combobox', { name: 'Text highlight', exact: true }).selectOption({ label: 'Peach' });
     await waitForEditorFocus();
-    assert.equal(await editor.locator('mark[data-journal-highlight="gold"]').first().textContent({ timeout: 3000 }), 'Quiet walk');
+    assert.equal(await editor.locator('mark[data-journal-highlight="peach"]').first().textContent({ timeout: 3000 }), 'Quiet walk');
     await colors.click();
-    await page.getByRole('combobox', { name: 'Page background', exact: true }).selectOption('green');
+    await page.getByRole('combobox', { name: 'Page background', exact: true }).selectOption({ label: 'Mint' });
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'green');
+    assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'mint');
     const paper = await editor.evaluate(element => getComputedStyle(element).backgroundColor);
     assert.notEqual(paper, defaultPaper);
     assert.notEqual(await editor.locator('mark').evaluate(element => getComputedStyle(element).backgroundColor), paper);
+    const themed = await editor.evaluate(element => {
+      const body = element.closest('.journal-body');
+      const palette = scheme => {
+        body.style.colorScheme = scheme;
+        return [
+          getComputedStyle(element.querySelector('[data-journal-ink]')).color,
+          getComputedStyle(element.querySelector('mark')).backgroundColor,
+          getComputedStyle(element).backgroundColor,
+        ];
+      };
+      try { return [palette('light'), palette('dark')]; }
+      finally { body.style.removeProperty('color-scheme'); }
+    });
+    assert.ok(themed[0].every((value, index) => value !== themed[1][index]), 'Ink, highlight, and paper adapt to the theme');
     const strikeTarget = editor.getByRole('heading', { name: 'Imported main', exact: true });
     await strikeTarget.click();
     await strikeTarget.evaluate(node => {
@@ -422,9 +444,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const saved = await (await request(auth, endpoint)).json();
     assert.equal(saved.content.content[0].content[0].marks[0].type, 'bold');
     assert.deepEqual(saved.content.content[0].content[0].marks.slice(1), [
-      { type: 'ink', attrs: { color: 'blue' } }, { type: 'highlight', attrs: { color: 'gold' } },
+      { type: 'ink', attrs: { color: 'navy' } }, { type: 'highlight', attrs: { color: 'peach' } },
     ]);
-    assert.equal(saved.content.attrs.paper, 'green');
+    assert.equal(saved.content.attrs.paper, 'mint');
     assert.equal(saved.content.content[1].type, 'orderedList');
     assert.deepEqual(saved.content.content.filter(node => node.type === 'heading').map(node => node.attrs.level), [1, 2, 3, 4, 5, 6]);
     assert.deepEqual(saved.content.content.find(node => node.type === 'heading').content, [
@@ -470,7 +492,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await savedVersion.getByText(remote.title, { exact: true }).waitFor();
     await versions.getByText('Differences: Title, Formatted content.').waitFor();
     for (const version of [localVersion, savedVersion]) await version.getByText('Folder: Personal reflections').waitFor();
-    await localVersion.locator('[data-journal-ink="blue"]').waitFor();
+    await localVersion.locator('[data-journal-ink="navy"]').waitFor();
     await savedVersion.locator('[data-journal-ink="red"]').waitFor();
     const mobileBox = await savedVersion.boundingBox();
     assert.ok(mobileBox.x >= 0 && mobileBox.width + mobileBox.x <= 320);
@@ -494,9 +516,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.match(await editor.innerText(), /Quiet walk/);
     assert.equal(await table.locator('tr').count(), 3);
     await editor.locator('[data-journal-ink="red"]').waitFor();
-    await editor.locator('[data-journal-highlight="gold"]').waitFor();
+    await editor.locator('[data-journal-highlight="peach"]').waitFor();
     assert.equal(await strikeTarget.locator('s').textContent(), 'Imported');
-    assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'green');
+    assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'mint');
 
     const folderPath = `/folders/${summary.folder_id}`;
     assert.equal((await request(auth, folderPath, 'DELETE')).status, 409, 'A nonempty folder must not delete active entries');

@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
-export default function WritingFocus({ children }: { children: ReactNode }) {
+export default function WritingFocus({ children, actions }: {
+  children: ReactNode;
+  actions?: (focusButton: ReactNode) => ReactNode;
+}) {
   const [focused, setFocused] = useState(false);
   useEffect(() => {
     if (!focused) return;
@@ -14,10 +17,11 @@ export default function WritingFocus({ children }: { children: ReactNode }) {
       document.removeEventListener('keydown', exit);
     };
   }, [focused]);
+  const label = focused ? 'Exit focus' : 'Focus mode';
+  const focusButton = <button type="button" className="btn-secondary writing-focus-toggle" aria-pressed={focused}
+    aria-label={label} title={label} onClick={() => setFocused(!focused)}>{label}</button>;
   return <div className="writing-focus">
-    <button type="button" className="btn-secondary" aria-pressed={focused} onClick={() => setFocused(!focused)}>
-      {focused ? 'Exit focus' : 'Focus mode'}
-    </button>
+    {actions ? actions(focusButton) : focusButton}
     {children}
   </div>;
 }

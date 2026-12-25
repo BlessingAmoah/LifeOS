@@ -157,6 +157,11 @@
   box-shadow: inset 0 0 0 1px var(--primary);
 }
 .journal-toolbar button[aria-pressed='true'] { background: var(--primary); color: white; }
+.journal-toolbar { position: relative; gap: .25rem; }
+.journal .journal-toolbar .journal-format-icon { min-width: 44px; min-height: 44px; padding-inline: .3rem; }
+.journal-toolbar .journal-symbol-picker { min-width: 48px; }
+.journal-toolbar > .journal-dropdown { position: static; }
+.journal-table-controls { display: flex; flex-wrap: wrap; gap: .4rem; }
 .journal-entry span { font-size: .8rem; font-weight: 400; color: var(--text-light); }
 .journal-date { font-size: .88rem; color: var(--text-light); }
 .journal-fields { display: grid; gap: .5rem; margin-block: .6rem; }
@@ -173,10 +178,18 @@
 .journal-version .journal-body .tiptap { min-height: 0; }
 .journal-editor-metadata { align-items: center; }
 .journal-editor-metadata > label { display: grid; flex: 1 1 12rem; min-width: 0; }
-:is(.journal-editor-details, .journal-editor-formatting) > summary { cursor: pointer; display: list-item; min-height: 44px; padding-block: .65rem; }
-.journal-editor-details > .journal-fields { margin-block: .25rem; }
+.journal-editor-actions > [role='status'] { margin: 0; }
+.journal-editor-details { margin-inline-start: auto; }
+.journal-editor-details .journal-dropdown-content { width: min(14rem, calc(100vw - 5rem)); padding: .65rem; }
+.journal-editor-details .journal-fields { margin: 0; }
 @media (max-width: 600px) {
   .journal-version-grid { grid-template-columns: minmax(0, 1fr); }
+  .journal-editor-metadata > label { flex-basis: 100%; }
+  .journal-editor-metadata > .journal-date { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  .journal-editor-actions > [role='status'] { flex: 1; min-width: 0; }
+  .journal .journal-editor-actions .writing-focus-toggle { min-width: 44px; padding-inline: .3rem; font-size: 0; }
+  .journal-editor-actions .writing-focus-toggle::before { content: '⛶' / ''; font-size: 1.2rem; }
+  .journal-editor-actions .writing-focus-toggle[aria-pressed='true']::before { content: '×' / ''; }
 }
 .journal-body .tiptap { min-height: 14rem; padding: .65rem; border: 1px solid var(--border-strong); border-radius: .4rem; background: var(--journal-paper, var(--background)); tab-size: 4; }
 .journal-body :is([data-journal-ink='blue'], [data-journal-highlight='blue'], [data-journal-paper='blue']),
@@ -187,6 +200,46 @@
 .journal-body[data-journal-paper='red'] { --journal-ink: var(--negative); --journal-fill: var(--negative-bg); }
 .journal-body :is([data-journal-ink='gold'], [data-journal-highlight='gold']),
 .journal-body[data-journal-paper='gold'] { --journal-ink: var(--caution); --journal-fill: var(--caution-bg); }
+.journal-body :is([data-journal-ink='orange'], [data-journal-highlight='orange']),
+.journal-body[data-journal-paper='orange'] { --journal-ink: light-dark(#803200, #ffd2a5); --journal-fill: light-dark(#ffead5, #452409); }
+.journal-body :is([data-journal-ink='purple'], [data-journal-highlight='purple']),
+.journal-body[data-journal-paper='purple'] { --journal-ink: light-dark(#54278a, #e0c9ff); --journal-fill: light-dark(#f1e6ff, #37234f); }
+.journal-body :is([data-journal-ink='pink'], [data-journal-highlight='pink']),
+.journal-body[data-journal-paper='pink'] { --journal-ink: light-dark(#831843, #ffc5df); --journal-fill: light-dark(#fce7f3, #4a1e33); }
+.journal-body :is([data-journal-ink='teal'], [data-journal-highlight='teal']),
+.journal-body[data-journal-paper='teal'] { --journal-ink: light-dark(#115e59, #a2f2e6); --journal-fill: light-dark(#d8faf3, #123b3b); }
+.journal-body :is([data-journal-ink='brown'], [data-journal-highlight='brown']),
+.journal-body[data-journal-paper='brown'] { --journal-ink: light-dark(#623b22, #ebc9ab); --journal-fill: light-dark(#f4e8db, #3e2b21); }
+.journal-body :is([data-journal-ink='gray'], [data-journal-highlight='gray']),
+.journal-body[data-journal-paper='gray'] { --journal-ink: light-dark(#404b5b, #d6e0ec); --journal-fill: light-dark(#e9edf2, #2c3440); }
+.journal-body :is([data-journal-ink='burgundy'], [data-journal-highlight='burgundy']),
+.journal-body[data-journal-paper='burgundy'] { --journal-ink: light-dark(#651331, #ffb8ca); --journal-fill: light-dark(#f9e0e9, #461327); }
+.journal-body :is([data-journal-ink='coral'], [data-journal-highlight='coral']),
+.journal-body[data-journal-paper='coral'] { --journal-ink: light-dark(#8c3025, #ffbfb2); --journal-fill: light-dark(#ffe3dc, #49231e); }
+.journal-body :is([data-journal-ink='peach'], [data-journal-highlight='peach']),
+.journal-body[data-journal-paper='peach'] { --journal-ink: light-dark(#85432f, #ffd7c5); --journal-fill: light-dark(#ffefe7, #412a23); }
+.journal-body :is([data-journal-ink='amber'], [data-journal-highlight='amber']),
+.journal-body[data-journal-paper='amber'] { --journal-ink: light-dark(#824500, #ffd09a); --journal-fill: light-dark(#ffedcd, #422b0b); }
+.journal-body :is([data-journal-ink='yellow'], [data-journal-highlight='yellow']),
+.journal-body[data-journal-paper='yellow'] { --journal-ink: light-dark(#684e00, #fff090); --journal-fill: light-dark(#fff8bd, #3a3108); }
+.journal-body :is([data-journal-ink='lime'], [data-journal-highlight='lime']),
+.journal-body[data-journal-paper='lime'] { --journal-ink: light-dark(#3f590e, #d9f991); --journal-fill: light-dark(#eef8d2, #2d3916); }
+.journal-body :is([data-journal-ink='mint'], [data-journal-highlight='mint']),
+.journal-body[data-journal-paper='mint'] { --journal-ink: light-dark(#1e5f45, #b7f6ce); --journal-fill: light-dark(#e5fae9, #1c3829); }
+.journal-body :is([data-journal-ink='sky'], [data-journal-highlight='sky']),
+.journal-body[data-journal-paper='sky'] { --journal-ink: light-dark(#164f73, #b8eaff); --journal-fill: light-dark(#dff4ff, #143244); }
+.journal-body :is([data-journal-ink='navy'], [data-journal-highlight='navy']),
+.journal-body[data-journal-paper='navy'] { --journal-ink: light-dark(#172d66, #bdceff); --journal-fill: light-dark(#e2e9fc, #18274a); }
+.journal-body :is([data-journal-ink='indigo'], [data-journal-highlight='indigo']),
+.journal-body[data-journal-paper='indigo'] { --journal-ink: light-dark(#373088, #c9c3ff); --journal-fill: light-dark(#e9e7ff, #292450); }
+.journal-body :is([data-journal-ink='lavender'], [data-journal-highlight='lavender']),
+.journal-body[data-journal-paper='lavender'] { --journal-ink: light-dark(#674583, #eed5ff); --journal-fill: light-dark(#f7ecfc, #392841); }
+.journal-body :is([data-journal-ink='slate'], [data-journal-highlight='slate']),
+.journal-body[data-journal-paper='slate'] { --journal-ink: light-dark(#364960, #c4d8ef); --journal-fill: light-dark(#e2eaf2, #273545); }
+.journal-body :is([data-journal-ink='charcoal'], [data-journal-highlight='charcoal']),
+.journal-body[data-journal-paper='charcoal'] { --journal-ink: light-dark(#292c33, #f2f2f5); --journal-fill: light-dark(#e4e5e8, #2e2e33); }
+.journal-body :is([data-journal-ink='beige'], [data-journal-highlight='beige']),
+.journal-body[data-journal-paper='beige'] { --journal-ink: light-dark(#635136, #f0ddbd); --journal-fill: light-dark(#f5eee0, #382f22); }
 .journal-body[data-journal-paper] { --journal-paper: var(--journal-fill); }
 .journal-body [data-journal-ink] { color: var(--journal-ink); }
 .journal-body mark[data-journal-highlight] { background-color: var(--journal-fill); color: inherit; }

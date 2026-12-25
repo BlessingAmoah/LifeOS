@@ -33,7 +33,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const boundedInteger = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
-const journalColors = ['blue', 'green', 'red', 'gold'];
+const journalColors = [
+  'red', 'burgundy', 'pink', 'coral', 'peach', 'orange', 'amber', 'gold', 'yellow', 'brown',
+  'lime', 'green', 'mint', 'teal', 'sky', 'blue', 'navy', 'indigo', 'purple', 'lavender',
+  'gray', 'slate', 'charcoal', 'beige',
+];
 const relatedModules = ['identity', 'personal', 'christian-life', 'employment', 'finance', 'health', 'immigration', 'evidence-of-grace'];
 const validColor = (value: unknown): boolean => typeof value === 'string' && journalColors.includes(value);
 
