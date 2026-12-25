@@ -50,7 +50,7 @@ const errorText = (error: unknown, fallback: string) => {
 const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim());
 function practiceLines(text: string) {
   const result = lines(text);
-  while (result.at(-1) === '') result.pop();
+  while (result[result.length - 1] === '') result.pop();
   return result;
 }
 

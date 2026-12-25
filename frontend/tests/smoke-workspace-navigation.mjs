@@ -230,8 +230,18 @@ try {
         const change = request.postDataJSON();
         roleWrites.push(change);
         const role = employmentRecords['/roles'][0];
-        Object.assign(role, change, { start_date: `${change.start_date}T00:00:00.000Z` });
+        Object.assign(role, change);
+        if (change.start_date) role.start_date = `${change.start_date}T00:00:00.000Z`;
         return route.fulfill({ json: role });
+      }
+      if (path === '/roles' && request.method() === 'POST' && employmentRecords[path]) {
+        const row = { ...request.postDataJSON(), id: 'new-role', updated_at: '2026-12-29' };
+        employmentRecords[path].unshift(row);
+        return route.fulfill({ status: 201, json: row });
+      }
+      if (path === '/roles/new-role' && request.method() === 'DELETE') {
+        employmentRecords['/roles'] = employmentRecords['/roles'].filter(row => row.id !== 'new-role');
+        return route.fulfill({ status: 204 });
       }
       if (path === '/resume-versions' && request.method() === 'POST') {
         const change = request.postDataJSON();
@@ -1615,6 +1625,16 @@ try {
       releaseSkills();
       skillsGate = undefined;
     }
+    const roleFocus = page.getByRole('region', { name: 'Current role & focus' });
+    await roleFocus.getByRole('button', { name: 'Update Current Role' }).click();
+    await roleFocus.getByLabel('Company', { exact: true }).fill('Draft company');
+    await roleFocus.getByRole('button', { name: 'More Options' }).click();
+    const roleDraft = page.getByRole('dialog', { name: 'Edit role', exact: true });
+    await roleDraft.waitFor();
+    assert.equal(await roleDraft.getByLabel('Company', { exact: true }).inputValue(), 'Draft company');
+    assert.equal(await roleDraft.getByLabel('Requirements, one per line').inputValue(), 'Keep this requirement');
+    await roleDraft.getByRole('button', { name: 'Cancel' }).click();
+    await page.goBack();
     await page.getByRole('link', { name: 'Open application' }).click();
     const application = page.getByRole('heading', { name: 'Example engineer', exact: true });
     await application.waitFor();
@@ -1702,7 +1722,7 @@ try {
       ['resumes', '/resume-versions', { version_name: longTitle, last_updated: recordDate }, 'resume'],
       ['interviews', '/interview-prep', { role: longTitle, company: 'Example company', interview_date: `${recordDate}T12:00:00Z`, outcome: 'pending' }, 'interview'],
       ['roles', '/roles', { title: longTitle, role_type: 'current', company: 'Example company', start_date: `${recordDate}T00:00:00.000Z`,
-        end_date: '2027-01-03T00:00:00.000Z',
+        end_date: '2027-01-03T00:00:00.000Z', status: 'Contracting', requirements: ['Databases, including PostgreSQL'],
         salary_range: '$90k - $110k' }, 'role'],
       ['feedback', '/feedback-notes', { source: longTitle, received_date: recordDate, feedback_type: 'general' }, 'feedback'],
       ['impact', '/impact-notes', { title: longTitle, date_achieved: recordDate, impact_type: 'project' }, 'impact'],
@@ -1751,25 +1771,63 @@ try {
       `${view}: the long title must not overlap its actions`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view} must not overflow`);
       if (view === 'roles') {
+        const library = page.getByRole('region', { name: 'Role library' });
+        assert.equal(await card.getByText('$90k - $110k', { exact: false }).isVisible(), false);
+        await card.getByText('Role details').click();
+        await card.getByText('$90k - $110k', { exact: false }).waitFor({ state: 'visible' });
+        await library.getByRole('button', { name: 'Grid', exact: true }).click();
+        await page.reload();
+        await library.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+        await library.getByRole('button', { name: 'List', exact: true }).click();
+        await library.getByLabel('Search roles').fill('PostgreSQL');
+        await card.waitFor();
+        await library.getByLabel('Search roles').fill('not a matching skill');
+        await card.waitFor({ state: 'detached' });
+        await library.getByRole('button', { name: 'Clear filters' }).click();
         await actions.click();
-        await page.getByRole('dialog', { name: `Actions for ${longTitle}` }).getByRole('button', { name: 'Edit', exact: true }).click();
-        assert.equal(await page.locator('.career-form input[name="title"]').inputValue(), longTitle);
-        assert.equal(await page.getByRole('textbox', { name: 'Salary', exact: true }).inputValue(), '$90k - $110k');
-        const startDate = page.getByLabel('Start Date', { exact: true });
+        const editAction = page.getByRole('dialog', { name: `Actions for ${longTitle}` }).getByRole('button', { name: 'Edit role', exact: true });
+        await editAction.click();
+        const editor = page.getByRole('dialog', { name: 'Edit role', exact: true });
+        assert.equal(await editor.getByRole('textbox', { name: 'Title *', exact: true }).inputValue(), longTitle);
+        assert.equal(await editor.getByRole('textbox', { name: 'Salary', exact: true }).inputValue(), '$90k - $110k');
+        const startDate = editor.getByLabel('Start date', { exact: true });
+        const endDate = editor.getByLabel('End date', { exact: true });
         assert.equal(await startDate.inputValue(), recordDate);
-        assert.equal(await page.getByLabel('End Date', { exact: true }).inputValue(), '2027-01-03');
-        const status = page.getByRole('combobox', { name: 'Status', exact: true });
+        assert.equal(await endDate.inputValue(), '2027-01-03');
+        const status = editor.getByRole('combobox', { name: 'Status', exact: true });
+        assert.equal(await status.inputValue(), 'Contracting');
         await status.selectOption({ label: 'Employed' });
         await status.selectOption({ label: 'Not started' });
-        await page.getByLabel('Role Type *').selectOption('next');
-        assert.equal(await page.getByRole('textbox', { name: 'Status', exact: true }).inputValue(), 'not started');
+        await editor.getByLabel('Role type').selectOption('next');
+        assert.equal(await editor.getByRole('textbox', { name: 'Status', exact: true }).inputValue(), 'not started');
+        await endDate.fill('2026-01-01');
+        const save = editor.getByRole('button', { name: 'Save role', exact: true });
+        await save.click();
+        await editor.getByText('End date must be on or after the start date.').waitFor();
+        await endDate.fill('');
         await startDate.fill('2026-12-28');
-        await page.getByRole('button', { name: 'Update Role', exact: true }).click();
+        await save.click();
         await startDate.waitFor({ state: 'detached' });
-        assert.equal(roleWrites[1].start_date, '2026-12-28');
+        assert.deepEqual(roleWrites.at(-1), { role_type: 'next', status: 'not started', start_date: '2026-12-28', end_date: null });
         await actions.click();
-        await page.getByRole('dialog', { name: `Actions for ${longTitle}` }).getByRole('button', { name: 'Edit', exact: true }).click();
+        await editAction.click();
         assert.equal(await startDate.inputValue(), '2026-12-28');
+        assert.equal(await endDate.inputValue(), '');
+        await editor.getByRole('button', { name: 'Cancel' }).click();
+        await library.getByRole('button', { name: 'Next 1', exact: true }).click();
+        await library.getByLabel('Status').selectOption({ label: 'Not started' });
+        await card.waitFor();
+        await page.getByRole('button', { name: 'Add role', exact: true }).click();
+        const create = page.getByRole('dialog', { name: 'Add role', exact: true });
+        await create.getByLabel('Title *').fill('Platform lead');
+        await create.getByLabel('Role type').selectOption('dream');
+        await create.getByRole('button', { name: 'Save role' }).click();
+        const createdTitle = library.getByRole('heading', { name: 'Platform lead', exact: true });
+        await createdTitle.and(page.locator(':focus')).waitFor();
+        await library.getByRole('button', { name: 'Actions for Platform lead' }).click();
+        await page.getByRole('dialog', { name: 'Actions for Platform lead' }).getByRole('button', { name: 'Delete role' }).click();
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click();
+        await createdTitle.waitFor({ state: 'detached' });
       }
     }
     employmentRecords['/interview-prep'] = [

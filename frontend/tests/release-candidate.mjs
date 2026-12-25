@@ -278,6 +278,12 @@ try {
     const reopenedRole = (await request('/roles')).data.find(role => role.id === savedRole.data.id);
     assert.equal(reopenedRole.start_date, '2026-04-04');
     assert.equal(reopenedRole.end_date, '2026-06-30');
+    const clearedRole = await request(rolePath, 'PUT', { end_date: null });
+    assert.equal(clearedRole.status, 200);
+    const roleAfterClear = (await request(rolePath)).data;
+    assert.equal(roleAfterClear.end_date, null);
+    assert.equal(roleAfterClear.start_date, '2026-04-04');
+    assert.equal(roleAfterClear.title, 'Release rehearsal role');
 
     const application = {
       company: 'Release rehearsal company', role: 'Analyst', stage: 'applied', application_date: '2025-12-31',

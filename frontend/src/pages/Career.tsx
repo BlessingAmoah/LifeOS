@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory } from '../utils/history';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +23,7 @@ import CareerApplications, { careerApplicationsQuery, pipelineStages } from './C
 import CareerMilestones, { careerMilestonesQuery } from './CareerMilestones';
 import CareerResumes from './CareerResumes';
 import CareerInterviews from './CareerInterviews';
+import CareerRoles, { careerRolesQuery, CurrentRoleStatusOptions, isActiveCurrentRole, roleStatusLabel, type RoleDraft } from './CareerRoles';
 import { CareerScheduleTime, changeInterviewFollowUp, scheduleInput, type InterviewPrep } from './careerInterviewSchedule';
 import './Career.css';
 
@@ -53,41 +55,8 @@ const redesignedPages: Partial<Record<EmploymentView, { title: string; className
   milestones: { title: 'Milestones', className: 'career-milestones-page', description: 'Remember what you achieved, how it helped, and what you learned along the way.' },
   resumes: { title: 'Resume Versions', className: 'career-resumes-page', description: 'Keep your current resume easy to find and save tailored versions for different roles.' },
   interviews: { title: 'Interview Prep', className: 'career-interviews-page', description: 'Know what’s next, practice for each round, and follow up on time.' },
+  roles: { title: 'Role Tracking', className: 'career-role-page', description: 'Keep track of where you work now, what you’re targeting next, and where you want to go.' },
 };
-
-interface RoleForm {
-  title: string;
-  company: string;
-  role_type: 'current' | 'next' | 'dream';
-  description: string;
-  requirements: string;
-  salary_range: string;
-  location: string;
-  status: string;
-  start_date: string;
-  end_date: string;
-  notes: string;
-}
-
-const currentRoleStatuses = {
-  employed: 'Employed',
-  'not started': 'Not started',
-  applying: 'Applying',
-  interviewing: 'Interviewing',
-  'offer received': 'Offer received',
-  'on leave': 'On leave',
-  ended: 'Ended',
-} as const;
-const roleStatusChoices = Object.entries(currentRoleStatuses);
-const roleStatusLabel = (value: string) => roleStatusChoices.find(([status]) => status === value)?.[1] ?? value;
-
-function CurrentRoleStatusOptions({ value }: { value?: string }) {
-  return <>
-    <option value="">Not set</option>
-    {roleStatusChoices.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
-    {value && !roleStatusChoices.some(([status]) => status === value) && <option value={value}>{value} (saved)</option>}
-  </>;
-}
 
 interface FeedbackNoteForm {
   source: string;
@@ -96,23 +65,6 @@ interface FeedbackNoteForm {
   received_date: string;
   action_items: string;
   tags: string;
-}
-
-interface Role {
-  id: string;
-  title: string;
-  company: string | null;
-  role_type: 'current' | 'next' | 'dream';
-  description: string | null;
-  requirements: string[];
-  salary_range: string | null;
-  location: string | null;
-  status: string | null;
-  start_date: string | null;
-  end_date: string | null;
-  notes: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 interface FeedbackNote {
@@ -162,6 +114,7 @@ const Career = () => {
   const [params] = useSearchParams();
   const resultId = params.get('record');
   const year = useHistoryYear()?.year ?? null;
+  const today = useLocalCalendarDate();
   const [viewMode, setViewMode] = useUrlView(employmentViews, 'dashboard');
   const [notices, setNotices] = useState<Partial<Record<EmploymentView, MutationNotice>>>({});
   const setNotice = (view: EmploymentView, notice?: MutationNotice) => {
@@ -175,6 +128,7 @@ const Career = () => {
     },
   });
   const [showRoleForm, setShowRoleForm] = useState(false);
+  const addRoleButton = useRef<HTMLButtonElement>(null);
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
   const [showResumeForm, setShowResumeForm] = useState(false);
   const addResumeButton = useRef<HTMLButtonElement>(null);
@@ -190,7 +144,7 @@ const Career = () => {
   const [quickRoleTitle, setQuickRoleTitle] = useState('');
   const [quickRoleCompany, setQuickRoleCompany] = useState('');
   const [quickRoleStatus, setQuickRoleStatus] = useState('');
-  const [selectedRole, setSelectedRole] = useState<Role | null>(null);
+  const [overviewRoleDraft, setOverviewRoleDraft] = useState<RoleDraft | null>(null);
   const [selectedFeedback, setSelectedFeedback] = useState<FeedbackNote | null>(null);
   const [overviewInterviewEdit, setOverviewInterviewEdit] = useState<InterviewPrep | null>(null);
   const [selectedImpact, setSelectedImpact] = useState<ImpactNote | null>(null);
@@ -201,12 +155,6 @@ const Career = () => {
   const { data: goals, isLoading: goalsLoading, error: goalsError } = useQuery({
     ...careerGoalsQuery,
     enabled: viewMode === 'dashboard',
-  });
-
-  const { data: roles, isLoading: rolesLoading, error: rolesError } = useQuery<Role[]>({
-    queryKey: ['roles'],
-    queryFn: () => api.get('/roles').then(res => res.data),
-    enabled: viewMode === 'roles',
   });
 
   const { data: feedbackNotes, isLoading: feedbackLoading, error: feedbackError } = useQuery<FeedbackNote[]>({
@@ -248,9 +196,8 @@ const Career = () => {
   });
 
   // Dashboard queries - need all data
-  const { data: dashboardRoles, isLoading: overviewRolesLoading, error: overviewRolesError } = useQuery<Role[]>({
-    queryKey: ['roles'],
-    queryFn: () => api.get('/roles').then(res => res.data),
+  const { data: dashboardRoles, isLoading: overviewRolesLoading, error: overviewRolesError } = useQuery({
+    ...careerRolesQuery,
     enabled: viewMode === 'dashboard',
   });
 
@@ -260,24 +207,6 @@ const Career = () => {
   });
 
   // Forms
-  const { register: registerRole, handleSubmit: handleRoleSubmit, reset: resetRole, setValue: setRoleValue, watch: watchRole } = useForm<RoleForm>({
-    defaultValues: {
-      title: '',
-      company: '',
-      role_type: 'next',
-      description: '',
-      requirements: '',
-      salary_range: '',
-      location: '',
-      status: '',
-      start_date: '',
-      end_date: '',
-      notes: '',
-    },
-  });
-  const roleFormType = watchRole('role_type');
-  const roleFormStatus = watchRole('status');
-
   const { register: registerFeedback, handleSubmit: handleFeedbackSubmit, reset: resetFeedback, setValue: setFeedbackValue } = useForm<FeedbackNoteForm>({
     defaultValues: {
       source: '',
@@ -309,47 +238,21 @@ const Career = () => {
   });
 
   // Mutations
-  const createRoleMutation = useMutation({
-    mutationFn: (data: RoleForm | any) => {
-      // Handle requirements - if it's a string, convert to array; if array, use as is; if empty/undefined, use empty array
-      let requirementsArray: string[] = [];
-      if (data.requirements) {
-        if (typeof data.requirements === 'string') {
-          requirementsArray = data.requirements.split(',').map((r: string) => r.trim()).filter(Boolean);
-        } else if (Array.isArray(data.requirements)) {
-          requirementsArray = data.requirements;
-        }
-      }
-      
-      // Clean up the data - remove undefined values and convert empty strings to undefined
-      const cleanData: any = {
-        title: data.title,
-        role_type: data.role_type,
-        requirements: requirementsArray,
-      };
-      
-      // Only include optional fields if they have values
-      if (data.company) cleanData.company = data.company;
-      if (data.description) cleanData.description = data.description;
-      if (data.salary_range) cleanData.salary_range = data.salary_range;
-      if (data.location) cleanData.location = data.location;
-      if (data.status) cleanData.status = data.status;
-      if (data.start_date) cleanData.start_date = data.start_date;
-      if (data.end_date) cleanData.end_date = data.end_date;
-      if (data.notes) cleanData.notes = data.notes;
-      
-      return api.post('/roles', cleanData);
+  const quickRoleMutation = useMutation({
+    mutationFn: async ({ id, values }: { id?: string; values: RoleDraft['values'] }) => {
+      const { title, company, status } = values;
+      const patch = { title, role_type: 'current', ...(company && { company }), ...(id || status ? { status } : {}) };
+      if (id) await api.put(`/roles/${id}`, patch);
+      else await api.post('/roles', { ...patch, requirements: [] });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] });
-      resetRole();
-      setShowRoleForm(false);
       setShowQuickRoleForm(false);
       setQuickRoleTitle('');
       setQuickRoleCompany('');
       setQuickRoleStatus('');
     },
-    ...mutationFeedback('Failed to create role'),
+    ...mutationFeedback('Failed to save current role'),
   });
 
   const quickCreateCurrentRole = () => {
@@ -357,78 +260,9 @@ const Career = () => {
       setNotice(viewMode, { error: true, message: 'Please enter a role title.' });
       return;
     }
-    // Check if there's already a current role - if so, update it; otherwise create new
-    const existingCurrentRole = dashboardRoles?.find(r => r.role_type === 'current');
-    const roleData: Pick<RoleForm, 'title' | 'role_type' | 'status'> & Partial<Pick<RoleForm, 'company'>> = {
-      title: quickRoleTitle.trim(),
-      role_type: 'current',
-      status: quickRoleStatus,
-    };
-    
-    // Only include company if it has a value
-    if (quickRoleCompany.trim()) {
-      roleData.company = quickRoleCompany.trim();
-    }
-    
-    if (existingCurrentRole) {
-      updateRoleMutation.mutate({
-        id: existingCurrentRole.id,
-        data: roleData,
-      });
-    } else {
-      createRoleMutation.mutate(roleData);
-    }
+    quickRoleMutation.mutate({ id: currentRole?.id,
+      values: { title: quickRoleTitle.trim(), company: quickRoleCompany.trim(), status: quickRoleStatus } });
   };
-
-  const updateRoleMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<RoleForm> | any }) => {
-      const payload: any = {};
-      
-      // Handle requirements
-      if (data.requirements !== undefined) {
-        if (typeof data.requirements === 'string') {
-          payload.requirements = data.requirements.split(',').map((r: string) => r.trim()).filter(Boolean);
-        } else if (Array.isArray(data.requirements)) {
-          payload.requirements = data.requirements;
-        }
-      }
-      
-      // Only include fields that are defined and not empty strings
-      if (data.title !== undefined) payload.title = data.title;
-      if (data.role_type !== undefined) payload.role_type = data.role_type;
-      if (data.company !== undefined && data.company !== '') payload.company = data.company;
-      if (data.description !== undefined && data.description !== '') payload.description = data.description;
-      if (data.salary_range !== undefined && data.salary_range !== '') payload.salary_range = data.salary_range;
-      if (data.location !== undefined && data.location !== '') payload.location = data.location;
-      if (data.status !== undefined && (data.status !== '' || data.role_type === 'current')) payload.status = data.status;
-      if (data.start_date !== undefined && data.start_date !== '') payload.start_date = data.start_date;
-      if (data.end_date !== undefined && data.end_date !== '') payload.end_date = data.end_date;
-      if (data.notes !== undefined && data.notes !== '') payload.notes = data.notes;
-      
-      return api.put(`/roles/${id}`, payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] });
-      setShowQuickRoleForm(false);
-      setQuickRoleTitle('');
-      setQuickRoleCompany('');
-      setQuickRoleStatus('');
-      resetRole();
-      setShowRoleForm(false);
-      setIsEditing(false);
-      setSelectedRole(null);
-    },
-    ...mutationFeedback('Failed to update role'),
-  });
-
-  const deleteRoleMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/roles/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Role deleted.' });
-    },
-    ...mutationFeedback('Failed to delete role'),
-  });
 
   const createFeedbackMutation = useMutation({
     mutationFn: (data: FeedbackNoteForm) => {
@@ -539,30 +373,6 @@ const Career = () => {
   });
 
   // Handlers
-  const handleCreateRole = () => {
-    setShowRoleForm(true);
-    setIsEditing(false);
-    setSelectedRole(null);
-    resetRole({ title: '', company: '', role_type: 'next', description: '', requirements: '', salary_range: '', location: '', status: '', start_date: '', end_date: '', notes: '' });
-  };
-
-  const handleEditRole = (role: Role) => {
-    setSelectedRole(role);
-    setIsEditing(true);
-    setShowRoleForm(true);
-    setRoleValue('title', role.title);
-    setRoleValue('company', role.company || '');
-    setRoleValue('role_type', role.role_type);
-    setRoleValue('description', role.description || '');
-    setRoleValue('requirements', role.requirements?.join(', ') || '');
-    setRoleValue('salary_range', role.salary_range || '');
-    setRoleValue('location', role.location || '');
-    setRoleValue('status', role.status || '');
-    setRoleValue('start_date', role.start_date?.slice(0, 10) ?? '');
-    setRoleValue('end_date', role.end_date?.slice(0, 10) ?? '');
-    setRoleValue('notes', role.notes || '');
-  };
-
   const handleCreateFeedback = () => {
     setShowFeedbackForm(true);
     setIsEditing(false);
@@ -595,14 +405,6 @@ const Career = () => {
     setImpactValue('tags', impact.tags?.join(', ') || '');
   };
 
-  const onRoleSubmit = (data: RoleForm) => {
-    if (isEditing && selectedRole) {
-      updateRoleMutation.mutate({ id: selectedRole.id, data });
-    } else {
-      createRoleMutation.mutate(data);
-    }
-  };
-
   const onFeedbackSubmit = (data: FeedbackNoteForm) => {
     if (isEditing && selectedFeedback) {
       updateFeedbackMutation.mutate({ id: selectedFeedback.id, data });
@@ -627,7 +429,7 @@ const Career = () => {
   const recentApplications = openApplications.slice(-3).reverse();
   const nextSchedule = schedule.data;
   const overdueFollowUp = nextSchedule?.kind === 'follow-up' && Date.parse(nextSchedule.date) < Date.now();
-  const currentRole = dashboardRoles?.find(role => role.role_type === 'current');
+  const currentRole = dashboardRoles?.find(role => isActiveCurrentRole(role, today));
   const overviewSkill = dashboardSkills?.find(needsSkillDevelopment) ?? dashboardSkills?.[0];
   const overviewGoal = goals?.find(goal => goal.status === 'active');
   const hasFocus = Boolean(profile?.current_theme || profile?.current_focus);
@@ -648,7 +450,7 @@ const Career = () => {
     dashboard: null,
     goals: null,
     skills: null,
-    roles: { key: 'roles', label: 'roles', error: rolesError, records: roles },
+    roles: null,
     feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
     resumes: null,
     interviews: null,
@@ -686,6 +488,8 @@ const Career = () => {
             onClick={() => setShowResumeForm(true)}>Add resume version</button> :
           viewMode === 'interviews' ? <button ref={addInterviewButton} type="button" className="btn-primary"
             onClick={() => setShowInterviewForm(true)}>Add interview</button> :
+          viewMode === 'roles' ? <button ref={addRoleButton} type="button" className="btn-primary"
+            onClick={() => setShowRoleForm(true)}>Add role</button> :
           !redesignedPage && <HistoryYearPicker />}
       </div>
 
@@ -695,12 +499,13 @@ const Career = () => {
         setShowResumeForm(false);
         setShowInterviewForm(false);
         setOverviewInterviewEdit(null);
+        setShowRoleForm(false);
+        setOverviewRoleDraft(null);
         setViewMode(view);
       }}
         primary={['dashboard', 'applications', 'goals']} />
 
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
-        {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
         {viewMode === 'feedback' && <button onClick={handleCreateFeedback} className="btn-primary">+ Add Feedback</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
       </div>}
@@ -899,10 +704,10 @@ const Career = () => {
                       <button
                         onClick={quickCreateCurrentRole}
                         className="btn-primary"
-                        disabled={createRoleMutation.isPending || updateRoleMutation.isPending}
+                        disabled={quickRoleMutation.isPending}
                         style={{ fontSize: '0.875rem', padding: '0.5rem 1rem' }}
                       >
-                        {createRoleMutation.isPending || updateRoleMutation.isPending ? 'Saving...' : 'Save'}
+                        {quickRoleMutation.isPending ? 'Saving...' : 'Save'}
                       </button>
                       <button
                         onClick={() => {
@@ -918,14 +723,10 @@ const Career = () => {
                       </button>
                       <button
                         onClick={() => {
+                          setOverviewRoleDraft({ row: currentRole,
+                            values: { title: quickRoleTitle, company: quickRoleCompany, status: quickRoleStatus } });
                           setViewMode('roles');
-                          if (currentRole) handleEditRole(currentRole);
-                          else handleCreateRole();
                           setShowQuickRoleForm(false);
-                          setRoleValue('role_type', 'current');
-                          if (quickRoleTitle) setRoleValue('title', quickRoleTitle);
-                          if (quickRoleCompany) setRoleValue('company', quickRoleCompany);
-                          setRoleValue('status', quickRoleStatus);
                         }}
                         className="btn-secondary"
                         style={{ fontSize: '0.875rem', padding: '0.5rem 1rem' }}
@@ -982,112 +783,8 @@ const Career = () => {
 
       {viewMode === 'skills' && <CareerSkills linkedId={resultId} />}
 
-      {/* Roles View */}
-      {viewMode === 'roles' && (
-        <>
-          {showRoleForm && (
-            <form onSubmit={handleRoleSubmit(onRoleSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Role' : 'Add Role'}</h3>
-              <div className="form-group">
-                <label>Title *</label>
-                <input autoFocus={!roles?.length} type="text" {...registerRole('title', { required: true })} />
-              </div>
-              <div className="form-group">
-                <label htmlFor="career-role-type">Role Type *</label>
-                <select id="career-role-type" {...registerRole('role_type', { required: true })}>
-                  <option value="current">Current</option>
-                  <option value="next">Next</option>
-                  <option value="dream">Dream</option>
-                </select>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Company</label>
-                  <input type="text" {...registerRole('company')} />
-                </div>
-                <div className="form-group">
-                  <label>Location</label>
-                  <input type="text" {...registerRole('location')} />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="career-role-salary">Salary</label>
-                  <input id="career-role-salary" type="text" {...registerRole('salary_range')} placeholder="e.g., $100,000 per year" />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="career-role-status">Status</label>
-                  {roleFormType === 'current' ? <select id="career-role-status" {...registerRole('status')}>
-                    <CurrentRoleStatusOptions value={roleFormStatus} />
-                  </select> : <input id="career-role-status" type="text" {...registerRole('status')} placeholder="e.g., applying, interviewing" />}
-                </div>
-                <div className="form-group">
-                  <label htmlFor="career-role-start-date">Start Date</label>
-                  <input id="career-role-start-date" type="date" {...registerRole('start_date')} />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="career-role-end-date">End Date</label>
-                  <input id="career-role-end-date" type="date" {...registerRole('end_date')} />
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Description</label>
-                <textarea rows={3} {...registerRole('description')} />
-              </div>
-              <div className="form-group">
-                <label>Requirements (comma-separated)</label>
-                <input type="text" {...registerRole('requirements')} placeholder="Skill 1, Skill 2, ..." />
-              </div>
-              <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={2} {...registerRole('notes')} />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createRoleMutation.isPending || updateRoleMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Role
-                </button>
-                <button type="button" onClick={() => { setShowRoleForm(false); setIsEditing(false); setSelectedRole(null); resetRole(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {rolesLoading ? (
-            <LoadingSpinner message="Loading roles..." size="large" />
-          ) : roles && roles.length > 0 ? (
-            <div className="roles-list">
-              {roles.map((role) => (
-                <div key={role.id} className="role-card">
-                  <div className="role-header">
-                    <div>
-                      <h3>{role.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
-                        {role.role_type} Role
-                        {role.company && ` • ${role.company}`}
-                        {role.location && ` • ${role.location}`}
-                        {role.status && ` • ${role.role_type === 'current' ? roleStatusLabel(role.status) : role.status}`}
-                      </span>
-                    </div>
-                  </div>
-                  {role.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{role.description}</p>}
-                  {role.requirements && role.requirements.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Requirements:</strong> {role.requirements.join(', ')}
-                    </div>
-                  )}
-                  {role.salary_range && (
-                    <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Salary:</strong> {role.salary_range}
-                    </p>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(role, 'role', role.title, () => handleEditRole(role), deleteRoleMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : roles && !rolesError && !showRoleForm && (
-            <EmptyState compact title="No roles yet" message="Track your current, next, and dream roles." actionLabel="Add Role" onAction={handleCreateRole} />
-          )}
-        </>
-      )}
+      {viewMode === 'roles' && <CareerRoles linkedId={resultId} adding={showRoleForm} addButton={addRoleButton}
+        onCloseAdd={() => setShowRoleForm(false)} draft={overviewRoleDraft} onCloseDraft={() => setOverviewRoleDraft(null)} />}
 
       {/* Feedback Notes View */}
       {viewMode === 'feedback' && (

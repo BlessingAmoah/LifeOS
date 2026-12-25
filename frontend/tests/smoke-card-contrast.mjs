@@ -81,6 +81,8 @@ const fixtures = {
   '/interview-prep': [{ id: 'ci1', company: 'Cedarline Systems', role: 'Senior Platform Engineer',
     interview_date: '2026-12-23', interview_type: 'technical', stage: 'Infrastructure deep dive', outcome: 'pending',
     questions_prepared: ['How would you design a safe rollout?'], follow_up_at: '2026-12-21T18:00:00Z', follow_up_time_zone: 'UTC' }],
+  '/roles': [{ id: 'cr1', title: 'Infrastructure Engineer', company: 'Cedarline Systems', role_type: 'current',
+    status: 'employed', start_date: '2026-07-01', salary_range: '$120,000', updated_at: '2026-12-21' }],
   '/document-checklist': [{ id: 'c1', document_name: 'Passport copy', status: 'submitted' },
     { id: 'c2', document_name: 'Employment letter', status: 'missing' }],
   '/visa-milestones': [{ id: 'm1', title: 'STEM-OPT', milestone_type: 'Filed', milestone_date: '2026-12-10', status: 'pending',
@@ -373,6 +375,13 @@ try {
             await page.getByRole('region', { name: 'Up next' }).getByText('Overdue', { exact: true }).waitFor();
             await page.getByRole('region', { name: 'Interview library' }).getByRole('heading', { name: /Cedarline Systems/ }).waitFor();
             selectors.push('.career-interview-panel button', '.career-interview-filters input', '.career-interview-filters select');
+          }
+          if (target === 'employment?view=roles') {
+            const roles = page.getByRole('region', { name: 'Role library' });
+            await roles.getByRole('heading', { name: 'Infrastructure Engineer', exact: true }).waitFor();
+            await roles.getByRole('button', { name: 'Grid', exact: true }).click();
+            await roles.getByText('Role details').click();
+            selectors.push('.career-role-panel button', '.career-role-panel input', '.career-role-panel select', '.career-role-panel summary');
           }
           if (target === 'finance?view=accounts') {
             await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();

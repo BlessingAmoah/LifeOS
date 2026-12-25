@@ -6,7 +6,7 @@ import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 const router = express.Router();
 const roleColumns = `id, user_id, title, company, role_type, description, requirements, salary_range, location,
   status, start_date::text AS start_date, end_date::text AS end_date, notes, created_at, updated_at`;
-const calendarDate = (field: 'start_date' | 'end_date') => body(field).optional().isString().bail()
+const calendarDate = (field: 'start_date' | 'end_date') => body(field).optional({ values: 'null' }).isString().bail()
   .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
   .customSanitizer((value: string) => value.slice(0, 10));
 
@@ -48,7 +48,7 @@ router.get(
           WHEN 'next' THEN 2 
           WHEN 'dream' THEN 3 
         END,
-        created_at DESC
+        created_at DESC, id DESC
         LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
       params.push(limit, offset);
 
