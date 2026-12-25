@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { addDays, format, parseISO } from 'date-fns';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
+import { habitReviewVersion } from '../utils/habitSchedule';
 import type { useDailyActivity } from '../hooks/useDailyActivity';
 import ErrorMessage from './ErrorMessage';
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import './DetailPanel.css';
 
-type Row = { id: string; title: string; kind: 'task' | 'habit' };
+type Row = { id: string; title: string; kind: 'task' | 'habit'; version?: string; partial?: boolean };
 type Choice = 'leave' | 'complete' | 'move' | 'skip';
 type Selection = { choice: Choice; to: string };
 type Change = Row & Selection;
+type Failure = { message: string; stale: boolean };
 
 export default function PlannerDayReview({ today, daily, disabled }: {
   today: string; daily: ReturnType<typeof useDailyActivity>; disabled: boolean;
@@ -21,15 +24,16 @@ export default function PlannerDayReview({ today, daily, disabled }: {
   const [notice, setNotice] = useState('');
   const rows: Row[] = [
     ...daily.todayTasks.filter(({ task }) => !task.completed_at && !task.repeat_ended)
-      .map(({ task }) => ({ id: task.id, title: task.title, kind: 'task' as const })),
-    ...daily.checkIns.filter(item => !item.done && !item.skipped)
-      .map(({ habit }) => ({ id: habit.id, title: habit.name, kind: 'habit' as const })),
+      .map(({ task }) => ({ id: task.id, title: task.title, kind: 'task' as const, version: task.review_version })),
+    ...daily.checkIns.filter(item => item.dueOn === today && !item.done && !item.skipped)
+      .map(({ habit, log }) => ({ id: habit.id, title: habit.name, kind: 'habit' as const,
+        version: habitReviewVersion(habit, today), partial: log?.status === 'partial' })),
   ];
   return <>
     {rows.length > 0 && <button ref={trigger} className="btn-secondary" type="button" aria-haspopup="dialog"
       disabled={disabled || !daily.ready} onClick={() => { setNotice(''); setDraft({ date: today, rows }); }}>Review day</button>}
     {notice && <p tabIndex={-1} ref={element => { if (!trigger.current) element?.focus({ preventScroll: true }); }} role="status">{notice}</p>}
-    {draft && <ReviewDialog {...draft} today={today} onClose={notice => {
+    {draft && <ReviewDialog {...draft} latestRows={rows} today={today} onClose={notice => {
       setDraft(undefined);
       if (notice) setNotice(notice);
       trigger.current?.focus({ preventScroll: true });
@@ -41,52 +45,89 @@ const rowKey = (row: Row) => `${row.kind}:${row.id}`;
 const label = ({ kind, choice, to }: Change) => choice === 'move' ? `Reschedule to ${to}`
   : choice === 'skip' ? 'Skip check-in' : kind === 'habit' ? 'Check in' : 'Complete';
 
-function ReviewDialog({ rows, date, today, onClose }: {
-  rows: Row[]; date: string; today: string; onClose: (notice?: string) => void;
+function ReviewDialog({ rows, latestRows, date, today, onClose }: {
+  rows: Row[]; latestRows: Row[]; date: string; today: string; onClose: (notice?: string) => void;
 }) {
   const client = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const running = useRef(false);
+  const attempted = useRef(false);
   const [busy, setBusy] = useState(false);
   const [selections, setSelections] = useState<Record<string, Selection>>({});
   const [pending, setPending] = useState<Change[]>();
   const [saved, setSaved] = useState(0);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, Failure>>({});
+  const [refreshError, setRefreshError] = useState('');
   const tomorrow = format(addDays(parseISO(date), 1), 'yyyy-MM-dd');
   const defaultSelection: Selection = { choice: 'leave', to: tomorrow };
   const changes = rows.map(row => ({ ...row, ...(selections[rowKey(row)] ?? defaultSelection) })).filter(row => row.choice !== 'leave');
+  const ready = pending?.filter(change => {
+    const error = errors[rowKey(change)];
+    return !error?.stale && (date === today || error);
+  }) ?? [];
+  const hasFailures = Object.keys(errors).length > 0;
+  const hasStale = Object.values(errors).some(error => error.stale);
   const close = (notice?: string) => { dialog.current?.close(); onClose(notice); };
-  useDraftNavigationWarning(busy ? 'A day review is saving.' : changes.length ? 'Discard unsaved day review changes?' : null, () => close());
+  useDraftNavigationWarning(busy ? 'A day review is saving.' : (pending ?? changes).length ? 'Discard unsaved day review changes?' : null, () => close());
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => { if (element?.open) element.close(); };
   }, []);
 
-  const save = async () => {
-    if (!pending?.length || running.current || date !== today && !Object.keys(errors).length) return;
+  const refresh = (throwOnError = false) => Promise.all(['planner-tasks', 'habits'].map(key =>
+    client.invalidateQueries({ queryKey: [key] }, { throwOnError })));
+  const refreshReview = async () => {
+    if (running.current) return;
     running.current = true;
     setBusy(true);
-    const failed: Change[] = [];
-    const messages: Record<string, string> = {};
+    setRefreshError('');
+    try { await refresh(true); }
+    catch { setRefreshError('Could not load the latest occurrences. Try refreshing again.'); }
+    finally { running.current = false; setBusy(false); }
+  };
+  const resolve = (key: string, latest?: Row) => {
+    setPending(rows => rows?.flatMap(row => rowKey(row) !== key ? [row] : latest ? [{ ...row, ...latest }] : []));
+    setErrors(({ [key]: _failure, ...remaining }) => remaining);
+  };
+  const savedNotice = (count: number) => `Day review saved: ${count} ${count === 1 ? 'change' : 'changes'}.`;
+  const save = async () => {
+    if (!pending?.length || !ready.length || running.current) return;
+    running.current = true;
+    attempted.current = true;
+    setBusy(true);
+    setRefreshError('');
+    const remaining = new Map(pending.map(change => [rowKey(change), change]));
+    const messages = { ...errors };
     try {
-      for (const change of pending) {
+      for (const change of ready) {
+        const key = rowKey(change);
         try {
+          const expected_review = change.version;
+          if (!expected_review) {
+            messages[key] = { stale: true, message: 'Reload this occurrence before saving it.' };
+            continue;
+          }
           if (change.kind === 'habit') await api.post(`/habits/${change.id}/logs`,
-            { completed_on: date, status: change.choice === 'skip' ? 'not_today' : 'completed' });
-          else if (change.choice === 'move') await api.patch(`/planner-tasks/${change.id}/reschedule`, { from: date, to: change.to });
-          else await api.patch(`/planner-tasks/${change.id}/completion`, { completed: true });
+            { completed_on: date, status: change.choice === 'skip' ? 'not_today' : 'completed', expected_review });
+          else if (change.choice === 'move') await api.patch(`/planner-tasks/${change.id}/reschedule`,
+            { from: date, to: change.to, expected_review });
+          else await api.patch(`/planner-tasks/${change.id}/completion`, { completed: true, review_on: date, expected_review });
+          remaining.delete(key);
+          delete messages[key];
         } catch (error) {
-          failed.push(change);
-          messages[rowKey(change)] = financeErrorMessage(error);
+          messages[key] = {
+            stale: isAxiosError<{ code?: string }>(error) && error.response?.status === 409 && error.response.data?.code === 'stale_review',
+            message: financeErrorMessage(error),
+          };
         }
       }
-      await Promise.all(['planner-tasks', 'habits'].map(key => client.invalidateQueries({ queryKey: [key] })));
-      const count = saved + pending.length - failed.length;
+      await refresh();
+      const count = saved + pending.length - remaining.size;
       setSaved(count);
       setErrors(messages);
-      setPending(failed);
-      if (!failed.length) close(`Day review saved: ${count} ${count === 1 ? 'change' : 'changes'}.`);
+      setPending([...remaining.values()]);
+      if (!remaining.size) close(savedNotice(count));
     } finally {
       running.current = false;
       setBusy(false);
@@ -103,16 +144,34 @@ function ReviewDialog({ rows, date, today, onClose }: {
       <p>Plan for <time dateTime={date}>{date}</time></p>
       {date !== today && <p role="status">The day has changed. Close and reopen to review today. Unfinished saves can still be retried for {date}.</p>}
       {pending ? <>
-        <p>{saved > 0 ? `${saved} saved. Only the remaining changes will be retried.`
+        <p>{saved > 0 ? `${saved} saved. Already saved changes will not be repeated.`
           : 'Only the changes below will be saved. Rescheduling a repeating task moves just this occurrence.'}</p>
-        <ul>{pending.map(change => <li key={rowKey(change)}><strong>{change.title}</strong> · {label(change)}
-          {errors[rowKey(change)] && <ErrorMessage message={errors[rowKey(change)]} />}</li>)}</ul>
+        <ul>{pending.map(change => {
+          const key = rowKey(change);
+          const error = errors[key];
+          const latest = date === today && latestRows.find(row => rowKey(row) === key && row.version && row.version !== change.version);
+          return <li key={key}><strong>{change.title}</strong> · {label(change)}
+            {error && <ErrorMessage message={error.message} />}
+            {error?.stale && <div>
+              {latest ? <p>Latest open occurrence: <strong>{latest.title}</strong>{latest.partial ? ' (partially complete)' : ''}. Review it before saving your action.</p>
+                : <p>This occurrence may no longer be open on {date}.</p>}
+              {latest && <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => resolve(key, latest)}>Use latest occurrence for {latest.title}</button>}
+              <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => resolve(key)}>Remove {change.title} from review</button>
+            </div>}
+          </li>;
+        })}</ul>
+        {hasStale && date === today && <button type="button" className="btn-secondary" disabled={busy}
+          onClick={() => void refreshReview()}>Refresh latest occurrences</button>}
+        {refreshError && <ErrorMessage message={refreshError} />}
         <div className="planner-add-actions">
-          <button type="button" className="btn-primary" disabled={busy || (date !== today && !Object.keys(errors).length)}
-            onClick={() => void save()}>{busy ? 'Saving…' : Object.keys(errors).length ? 'Retry failed changes' : 'Save changes'}</button>
-          {!Object.keys(errors).length && <button type="button" className="btn-secondary" disabled={busy}
+          {ready.length > 0 && <button type="button" className="btn-primary" disabled={busy}
+            onClick={() => void save()}>{busy ? 'Saving…' : ready.every(change => errors[rowKey(change)]) ? 'Retry failed changes' : 'Save changes'}</button>}
+          {!attempted.current && <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => setPending(undefined)}>Back</button>}
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => close()}>{Object.keys(errors).length ? 'Close' : 'Cancel'}</button>
+          <button type="button" className="btn-secondary" disabled={busy}
+            onClick={() => close(saved ? savedNotice(saved) : undefined)}>{hasFailures || saved || !pending.length ? 'Close' : 'Cancel'}</button>
         </div>
       </> : <form onSubmit={preview}>
         {rows.map(row => {

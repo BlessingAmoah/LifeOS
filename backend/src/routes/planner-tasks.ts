@@ -3,6 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import { staleReview, taskReviewField } from '../utils/plannerDayReview';
 import { changeOccurrence, listRecurringTasks, recurrenceId, taskRepeatRules } from '../utils/recurringPlannerTasks';
 
 const router = express.Router();
@@ -29,7 +30,8 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid task period and date.' });
   const { period, date } = req.query as { period: string; date: string };
   try {
-    const regular = pool.query(`SELECT id, title, notes, completed_at${period === 'todo' ? ', due_on::text' : ''} FROM planner_tasks
+    const reviewVersion = period === 'daily' || period === 'todo' ? ", 'r:' || xmin::text AS review_version" : '';
+    const regular = pool.query(`SELECT id, title, notes, completed_at${reviewVersion}${period === 'todo' ? ', due_on::text' : ''} FROM planner_tasks
       WHERE user_id = $1 AND converted_at IS NULL AND period = $2 AND starts_on IS NOT DISTINCT FROM $3::date
       ORDER BY created_at, id`, [req.userId, period, periodStart(period, date)]);
     const [{ rows }, repeating] = await Promise.all([regular, period === 'todo'
@@ -164,37 +166,49 @@ router.delete('/:id', [validId(), query('scope').optional().isIn(['future'])], a
 });
 
 router.patch('/:id/reschedule', [
-  validId(), body('from').custom(isCalendarDate),
+  validId(), taskReviewField(), body('from').custom(isCalendarDate),
   body('to').custom((to, { req }) => isCalendarDate(to) && to > req.body.from),
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a later date for this task.' });
-  const { from, to } = req.body;
+  const { from, to, expected_review } = req.body;
   try {
     const occurrence = recurrenceId(req.params.id);
-    const status = occurrence ? await changeOccurrence(req.userId, occurrence, { kind: 'reschedule', from, to })
+    const review = expected_review === undefined ? undefined : { date: from, version: expected_review };
+    const status = occurrence ? await changeOccurrence(req.userId, occurrence, { kind: 'reschedule', from, to }, review)
       : (await pool.query(`UPDATE planner_tasks SET
           starts_on = CASE WHEN period = 'daily' THEN $4::date ELSE starts_on END,
           due_on = CASE WHEN period = 'todo' THEN $4::date ELSE due_on END
         WHERE user_id = $1 AND id = $2 AND converted_at IS NULL AND completed_at IS NULL
-          AND CASE WHEN period = 'daily' THEN starts_on WHEN period = 'todo' THEN due_on END IN ($3::date, $4::date)`,
-      [req.userId, req.params.id, from, to])).rowCount ? 204 : 409;
+          AND CASE WHEN period = 'daily' THEN starts_on WHEN period = 'todo' THEN due_on END
+            IN ($3::date, CASE WHEN $5::text IS NULL THEN $4::date END)
+          AND ($5::text IS NULL OR 'r:' || xmin::text = $5)`,
+      [req.userId, req.params.id, from, to, expected_review ?? null])).rowCount ? 204 : 409;
     return status === 204 ? res.sendStatus(204)
-      : res.status(status).json({ error: 'This task is no longer open on the reviewed date.' });
+      : res.status(status).json(review ? staleReview : { error: 'This task is no longer open on the reviewed date.' });
   } catch (error) { next(error); }
 });
 
 router.patch('/:id/completion', [
-  validId(), body('completed').custom(value => typeof value === 'boolean'),
+  validId(), taskReviewField(), body('completed').custom(value => typeof value === 'boolean'),
+  body('review_on').if((_, { req }) => req.body.expected_review !== undefined || req.body.review_on !== undefined)
+    .custom((value, { req }) => isCalendarDate(value) && req.body.expected_review !== undefined && req.body.completed === true),
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid task and completion status.' });
+  const { completed, review_on, expected_review } = req.body;
+  const review = expected_review === undefined ? undefined : { date: review_on, version: expected_review };
   try {
     const occurrence = recurrenceId(req.params.id);
-    if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
-      { kind: 'completion', completed: req.body.completed }));
+    if (occurrence) {
+      const status = await changeOccurrence(req.userId, occurrence, { kind: 'completion', completed }, review);
+      return review && status === 409 ? res.status(409).json(staleReview) : sendOccurrenceResult(res, status);
+    }
     const { rowCount } = await pool.query(`UPDATE planner_tasks
       SET completed_at = CASE WHEN $3::boolean THEN COALESCE(completed_at, CURRENT_TIMESTAMP) END
-      WHERE user_id = $1 AND id = $2 AND converted_at IS NULL`, [req.userId, req.params.id, req.body.completed]);
-    if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
+      WHERE user_id = $1 AND id = $2 AND converted_at IS NULL AND ($4::text IS NULL OR (
+        'r:' || xmin::text = $4 AND completed_at IS NULL
+        AND CASE WHEN period = 'daily' THEN starts_on WHEN period = 'todo' THEN due_on END = $5::date
+      ))`, [req.userId, req.params.id, completed, expected_review ?? null, review_on ?? null]);
+    if (!rowCount) return review ? res.status(409).json(staleReview) : res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }
 });

@@ -1,7 +1,9 @@
 import express from 'express';
-import { body, validationResult } from 'express-validator';
+import { body, param, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { isCalendarDate } from '../utils/financeValidation';
+import { habitReviewField, staleReview } from '../utils/plannerDayReview';
 
 const router = express.Router();
 const frequencies = ['daily', 'weekdays', 'weekly', 'monthly', 'quarterly', 'yearly'];
@@ -17,7 +19,7 @@ const missingScheduleDate = 'Choose a date for a one-time habit.';
 router.get('/', authenticate, async (req: AuthRequest, res) => {
   try {
     const { identity_link } = req.query;
-    let query = 'SELECT *, scheduled_on::text AS scheduled_on FROM habits WHERE user_id = $1 AND converted_at IS NULL';
+    let query = 'SELECT *, scheduled_on::text AS scheduled_on, xmin::text AS review_version FROM habits WHERE user_id = $1 AND converted_at IS NULL';
     const params: any[] = [req.userId];
     
     if (identity_link) {
@@ -34,13 +36,15 @@ router.get('/', authenticate, async (req: AuthRequest, res) => {
       habitsResult.rows.map(async (habit) => {
         // Get all logs for this habit
         const logsResult = await pool.query(
-          'SELECT completed_on::text AS completed_on, status FROM habit_logs WHERE habit_id = $1 ORDER BY completed_on DESC',
+          `SELECT completed_on::text AS completed_on, status, xmin::text AS version
+           FROM habit_logs WHERE habit_id = $1 ORDER BY completed_on DESC`,
           [habit.id]
         );
 
         const allLogs = logsResult.rows.map((row: any) => ({
           date: row.completed_on,
           status: row.status || 'completed',
+          version: row.version,
         }));
 
         return {
@@ -188,6 +192,52 @@ router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
   }
 });
 
+async function logReviewedHabit(id: string, userId: string | undefined, date: string, status: string, expected: string) {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    // Share-locking log writers and habit edits must finish before reading the occurrence's logs.
+    const active = await db.query(`SELECT id FROM habits
+      WHERE id = $1 AND user_id = $2 AND converted_at IS NULL AND xmin::text = $3 AND
+        CASE WHEN NOT recurring THEN scheduled_on = $4::date
+          WHEN frequency = 'weekdays' THEN EXTRACT(ISODOW FROM $4::date) <= 5
+            AND (scheduled_on IS NULL OR scheduled_on <= $4::date)
+          ELSE planner_task_occurs(COALESCE(frequency, 'daily'), COALESCE(scheduled_on, '0001-01-01'), $4::date)
+        END
+      FOR UPDATE`, [id, userId, expected.split('|')[0], date]);
+    if (!active.rowCount) {
+      await db.query('ROLLBACK');
+      return undefined;
+    }
+    const { rows: [saved] } = await db.query(`
+      WITH occurrence AS (
+        SELECT id, xmin::text AS version, CASE WHEN recurring THEN CASE frequency
+          WHEN 'weekly' THEN date_trunc('week', $2::date::timestamp)::date + 7
+          WHEN 'monthly' THEN (date_trunc('month', $2::date::timestamp) + interval '1 month')::date
+          WHEN 'quarterly' THEN (date_trunc('quarter', $2::date::timestamp) + interval '3 months')::date
+          WHEN 'yearly' THEN (date_trunc('year', $2::date::timestamp) + interval '1 year')::date
+          ELSE $2::date + 1 END ELSE $2::date + 1 END AS until
+        FROM habits WHERE id = $1
+      )
+      INSERT INTO habit_logs (habit_id, completed_on, status)
+      SELECT o.id, $2, $3 FROM occurrence o
+      WHERE $4 = o.version || '|' || COALESCE((
+        SELECT string_agg(l.completed_on::text || ':' || l.xmin::text, ',' ORDER BY l.completed_on)
+        FROM habit_logs l WHERE l.habit_id = o.id AND l.completed_on >= $2 AND l.completed_on < o.until
+      ), '')
+        AND NOT EXISTS (SELECT 1 FROM habit_logs l WHERE l.habit_id = o.id AND l.completed_on = $2
+          AND COALESCE(l.status, 'completed') IN ('completed', 'not_today'))
+      ON CONFLICT (habit_id, completed_on) DO UPDATE SET status = EXCLUDED.status
+      RETURNING *, xmin::text AS version`,
+    [id, date, status, expected]);
+    await db.query('COMMIT');
+    return saved;
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  } finally { db.release(); }
+}
+
 // Log habit completion
 router.post(
   '/:id/logs',
@@ -196,12 +246,23 @@ router.post(
     body('completed_on').optional().isString().bail().matches(/^\d{4}-\d{2}-\d{2}(?:T|$)/).bail().isISO8601({ strict: true }),
     body('status').optional().isIn(['completed', 'not_completed', 'partial', 'not_today']),
     body('expected_version').optional().isString().bail().matches(/^\d{1,10}$/),
+    habitReviewField(),
+    param('id').if((_, { req }) => req.body.expected_review !== undefined).isUUID(),
+    body('completed_on').if((_, { req }) => req.body.expected_review !== undefined)
+      .custom((value, { req }) => isCalendarDate(value) && req.body.expected_version === undefined
+        && ['completed', 'not_today'].includes(req.body.status)),
   ],
   async (req: AuthRequest, res) => {
     try {
       const errors = validationResult(req);
       if (!errors.isEmpty()) {
         return res.status(400).json({ errors: errors.array() });
+      }
+
+      const { expected_review } = req.body;
+      if (expected_review !== undefined) {
+        const saved = await logReviewedHabit(req.params.id, req.userId, req.body.completed_on, req.body.status, expected_review);
+        return saved ? res.status(201).json(saved) : res.status(409).json(staleReview);
       }
 
       // Verify habit belongs to user

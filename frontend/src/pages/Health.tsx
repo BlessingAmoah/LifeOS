@@ -45,8 +45,22 @@ export type HealthLog = {
     : string | null;
 } & { id: string; updated_at?: string | null };
 const logNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
-const normalizedLogField = (value: string | number | undefined) => typeof value === 'string' ? value.trim()
-  : Number.isFinite(value) ? value : '';
+const normalizedLogField = (value: string | number | undefined): LogValue => typeof value === 'string' ? value.trim() || null
+  : typeof value === 'number' && Number.isFinite(value) ? value : null;
+type HealthField = Exclude<keyof HealthLogForm, 'logged_on'>;
+const healthFieldLabels: Record<HealthField, string> = {
+  exercise: 'Exercise', sleep_hours: 'Sleep (hours)', energy_level: 'Energy (1–10)', notes: 'Notes',
+  nutrition_notes: 'Nutrition notes', weight: 'Weight', blood_pressure_systolic: 'Systolic blood pressure (mmHg)',
+  blood_pressure_diastolic: 'Diastolic blood pressure (mmHg)', heart_rate: 'Heart rate (bpm)',
+  mental_health_score: 'Mental health score (1–10)', mental_health_notes: 'Mental health notes',
+  mood: 'Mood', stress_level: 'Stress level (1–10)',
+};
+type LogValue = string | number | null;
+type LogChanges = Partial<Record<HealthField, { before: LogValue; after: LogValue }>>;
+type LogSave = { date: string; log_id?: string; changes: LogChanges };
+type LogConflict = { field: HealthField; saved: LogValue; draft: LogValue };
+type LogConflictResponse = { log_id: string; conflicts: LogConflict[] };
+type LogResolution = 'saved' | 'draft';
 const primaryHealthViews = [
   { id: 'today', label: 'Today' }, { id: 'logs', label: 'History' }, { id: 'goals', label: 'Goals' }, { id: 'insights', label: 'Insights' },
 ] as const;
@@ -293,7 +307,9 @@ const Health = () => {
   const [params] = useSearchParams();
   const [formView, setFormView] = useState<'today' | 'logs' | null>(null);
   const [editingLog, setEditingLog] = useState<string>();
-  const [dateConflict, setDateConflict] = useState(false);
+  const [conflict, setConflict] = useState<(LogConflictResponse & { request: LogSave })>();
+  const [choices, setChoices] = useState<Partial<Record<HealthField, LogResolution>>>({});
+  const conflictTitle = useRef<HTMLHeadingElement>(null);
   const [savedLog, setSavedLog] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [requestedView, setViewMode] = useUrlView(healthViews, 'today');
@@ -322,25 +338,18 @@ const Health = () => {
   const editedLog = useWatch({ control });
   const logWarning = showForm && initialLog.current && (Object.keys(initialLog.current) as (keyof HealthLogForm)[]).some(key =>
     normalizedLogField(editedLog[key]) !== normalizedLogField(initialLog.current?.[key])) ? 'Discard unsaved health log changes?' : null;
-  const discardLog = () => { reset(); setFormView(null); };
+  const discardLog = () => { reset(); setConflict(undefined); setFormView(null); };
   const confirmDraftDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(logWarning, discardLog);
 
-  const createMutation = useMutation({
-    mutationFn: async (data: HealthLogForm) => {
-      if (editingLog) {
-        const changes = (Object.keys(data) as (keyof HealthLogForm)[]).flatMap(key => {
-          const before = normalizedLogField(initialLog.current?.[key]);
-          const after = normalizedLogField(data[key]);
-          return key === 'logged_on' || before === after ? [] : [[key, after === '' && typeof before === 'number' ? null : after]];
-        });
-        return (await api.put<HealthLog>(`/health/${editingLog}`, Object.fromEntries(changes))).data;
+  const saveMutation = useMutation({
+    mutationFn: async ({ date, ...body }: LogSave) =>
+      (await api.patch<HealthLog>(`/health/by-date/${date}`, body)).data,
+    onError: (error, request) => {
+      if (isAxiosError<LogConflictResponse>(error) && error.response?.status === 409 && error.response.data.conflicts?.length) {
+        setChoices({});
+        setConflict({ ...error.response.data, request });
       }
-      return (await api.post<HealthLog>('/health', {
-        ...Object.fromEntries(Object.entries(data).filter(([, value]) =>
-          typeof value !== 'number' || Number.isFinite(value))),
-        create_only: true,
-      })).data;
     },
     onSuccess: saved => {
       queryClient.setQueryData<HealthLog[]>(['health'], previous => [
@@ -348,14 +357,35 @@ const Health = () => {
       ].sort((a, b) => b.logged_on.localeCompare(a.logged_on)).slice(0, 50));
       queryClient.invalidateQueries({ queryKey: ['health'] });
       reset();
+      setConflict(undefined);
       setSavedLog(true);
       setFormView(null);
     },
   });
+  useEffect(() => { if (conflict) conflictTitle.current?.focus(); }, [conflict]);
+
+  const saveDraft = handleSubmit(data => {
+    const changes: LogChanges = {};
+    for (const field of Object.keys(healthFieldLabels) as HealthField[]) {
+      const before = normalizedLogField(initialLog.current?.[field]);
+      const after = normalizedLogField(data[field]);
+      if (before !== after) changes[field] = { before, after };
+    }
+    saveMutation.mutate({ date: data.logged_on, log_id: editingLog, changes });
+  });
+  const allConflictsResolved = conflict?.conflicts.every(({ field }) => choices[field]);
+  const saveResolvedDraft = () => {
+    if (!conflict || !allConflictsResolved) return;
+    const changes = { ...conflict.request.changes };
+    for (const { field, saved, draft } of conflict.conflicts) {
+      changes[field] = { before: saved, after: choices[field] === 'saved' ? saved : draft };
+    }
+    saveMutation.mutate({ date: conflict.request.date, log_id: conflict.log_id, changes });
+  };
   const openLog = (view: 'today' | 'logs', log?: HealthLog) => {
-    createMutation.reset();
+    saveMutation.reset();
     setSavedLog(false);
-    setDateConflict(false);
+    setConflict(undefined);
     setEditingLog(log?.id);
     initialLog.current = {
       logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
@@ -387,7 +417,7 @@ const Health = () => {
       </div>
       <nav className="daily-views health-views" aria-label="Health views">
         {primaryHealthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
-          disabled={createMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
+          disabled={saveMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>
       <div className="daily-actions">
           {viewMode === 'logs' && (
@@ -477,15 +507,14 @@ const Health = () => {
       )}
 
       {logView && showForm && (
-        <form onSubmit={handleSubmit(data => {
-          if (!editingLog && formView === 'logs' && healthLogs?.some(log => log.logged_on.slice(0, 10) === data.logged_on)) {
-            setDateConflict(true);
-            return;
-          }
-          setDateConflict(false);
-          createMutation.mutate(data);
-        })} className="health-form">
+        <form onSubmit={event => {
+          if (saveMutation.isPending || conflict) {
+            event.preventDefault();
+            if (!saveMutation.isPending) saveResolvedDraft();
+          } else void saveDraft(event);
+        }} className="health-form">
           <h2>{formView === 'today' ? (editingLog ? 'Edit today’s log' : 'Log today') : (editingLog ? 'Edit health log' : 'Add past log')}</h2>
+          <fieldset className="health-log-fields" disabled={saveMutation.isPending || !!conflict} hidden={!!conflict}>
           <div className="form-group">
             <label htmlFor="health-log-date">Date</label>
             <input
@@ -658,17 +687,36 @@ const Health = () => {
           </div>
 
           </details>
-          {dateConflict && <ErrorMessage message="A log already exists for that date. Cancel and open that entry from History to edit it." />}
-          {createMutation.isError && <ErrorMessage message={
-            isAxiosError(createMutation.error) && createMutation.error.response?.status === 409
-              ? 'A log already exists for that date. Your changes were not applied.'
-              : 'Could not save your health log. Your entries are still here; try again.'
-          } />}
+          </fieldset>
+          {conflict && (
+            <section aria-labelledby="health-conflict-title" className="health-log-conflict">
+              <h3 id="health-conflict-title" tabIndex={-1} ref={conflictTitle}>Which values do you want to keep?</h3>
+              <p>This log changed since you opened it. Nothing from this save was applied. Choose a value for each field below.</p>
+              {conflict.conflicts.map(({ field, saved, draft }) => (
+                <fieldset key={field} disabled={saveMutation.isPending}>
+                  <legend>{healthFieldLabels[field]}</legend>
+                  {([['saved', 'Keep saved value', saved], ['draft', 'Keep my value', draft]] as const).map(([choice, label, value]) => (
+                    <label key={choice}>
+                      <input type="radio" name={`health-conflict-${field}`} checked={choices[field] === choice}
+                        onChange={() => setChoices(current => ({ ...current, [field]: choice }))} />
+                      <span>{label}: <strong>{value ?? 'Not logged'}</strong></span>
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+            </section>
+          )}
+          {saveMutation.isError && !(isAxiosError(saveMutation.error) && saveMutation.error.response?.status === 409 && conflict) &&
+            <ErrorMessage message={isAxiosError(saveMutation.error) && saveMutation.error.response?.status === 404
+              ? 'This health log no longer exists. Your entries are still here.'
+              : 'Could not save your health log. Your entries are still here; try again.'} />}
           <div className="daily-actions">
-            <button type="submit" className="btn-primary" disabled={createMutation.isPending}>
-              {createMutation.isPending ? 'Saving...' : editingLog ? 'Update log' : 'Save log'}
+            <button type="submit" className="btn-primary" disabled={saveMutation.isPending || (!!conflict && !allConflictsResolved)}>
+              {saveMutation.isPending ? 'Saving...' : conflict ? 'Save choices' : editingLog ? 'Update log' : 'Save log'}
             </button>
-            <button type="button" className="btn-secondary" disabled={createMutation.isPending}
+            {conflict && <button type="button" className="btn-secondary" disabled={saveMutation.isPending}
+              onClick={() => { setConflict(undefined); saveMutation.reset(); }}>Back to editing</button>}
+            <button type="button" className="btn-secondary" disabled={saveMutation.isPending}
               onClick={() => confirmDraftDiscard(logWarning, discardLog)}>Cancel</button>
           </div>
         </form>

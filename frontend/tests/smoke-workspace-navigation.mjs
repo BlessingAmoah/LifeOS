@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
-  const browser = await chromium.launch();
+  const browser = await launchSmokeBrowser();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC' });
@@ -73,6 +73,7 @@ try {
     const taskWrites = [];
     const taskDeletes = [];
     const reads = new Set();
+    let scheduleUnavailable = false;
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -81,6 +82,7 @@ try {
       if (path === '/skills' && skillsGate) await skillsGate;
       if (request.method() === 'GET') reads.add(path);
       if (path === '/interview-prep/next-schedule') {
+        if (scheduleUnavailable) return route.fulfill({ status: 503, json: { error: 'Schedule unavailable' } });
         assert.ok(url.searchParams.has('zone'));
         assert.ok(!url.searchParams.has('start_date'));
         const record = employmentRecords['/interview-prep']?.[0];
@@ -1185,6 +1187,7 @@ try {
     roles = [{ id: 'role', title: 'Engineer', company: 'Current company', role_type: 'current' }];
     let releaseSkills;
     skillsGate = new Promise(resolve => { releaseSkills = resolve; });
+    scheduleUnavailable = true;
     try {
       await open('employment');
       const focus = page.getByRole('region', { name: 'Career Focus' });
@@ -1195,6 +1198,11 @@ try {
       await page.getByRole('dialog', { name: 'Actions for Career Focus' }).getByRole('button', { name: 'Edit career focus' }).click();
       assert.equal(await focus.getByLabel('Current Focus', { exact: true }).inputValue(), 'Practice examples');
       await focus.getByRole('button', { name: 'Cancel' }).click();
+      const scheduleError = page.getByRole('region', { name: 'Next step' });
+      await scheduleError.getByText('Could not load schedule.').waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Open application' }).count(), 0);
+      scheduleUnavailable = false;
+      await scheduleError.getByRole('button', { name: 'Retry' }).click();
       assert.equal(await page.getByRole('region', { name: 'Application follow-up' })
         .locator('time[datetime="2026-12-01"]').textContent(), 'Dec 1');
       await page.setViewportSize({ width: 320, height: 844 });

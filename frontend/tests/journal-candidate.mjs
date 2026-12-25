@@ -343,7 +343,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     invalidMark.content[0].content[0].marks[1].attrs.color = '#fff';
     assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidMark })).status, 400);
 
-    const remote = { ...saved, title: 'Edited on another device' };
+    const remote = { ...saved, title: 'Edited on another device', content: structuredClone(saved.content) };
+    remote.content.content[0].content[0].marks.find(mark => mark.type === 'ink').attrs.color = 'red';
     const updated = await request(auth, endpoint, 'PUT', remote);
     assert.equal(updated.status, 200);
     assert.equal((await request(auth, endpoint, 'PUT', remote)).status, 200, 'A lost response must not duplicate a write');
@@ -360,7 +361,10 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const savedVersion = versions.getByRole('region', { name: 'Latest saved version' });
     await localVersion.getByText('Unsaved local draft', { exact: true }).waitFor();
     await savedVersion.getByText(remote.title, { exact: true }).waitFor();
-    for (const version of [localVersion, savedVersion]) await version.locator('[data-journal-ink="blue"]').waitFor();
+    await versions.getByText('Differences: Title, Formatted content.').waitFor();
+    for (const version of [localVersion, savedVersion]) await version.getByText('Folder: Personal reflections').waitFor();
+    await localVersion.locator('[data-journal-ink="blue"]').waitFor();
+    await savedVersion.locator('[data-journal-ink="red"]').waitFor();
     const mobileBox = await savedVersion.boundingBox();
     assert.ok(mobileBox.x >= 0 && mobileBox.width + mobileBox.x <= 320);
     assert.ok(mobileBox.y > (await localVersion.boundingBox()).y, 'Versions stack on phones');
@@ -382,7 +386,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();
     assert.match(await editor.innerText(), /Quiet walk/);
     assert.equal(await table.locator('tr').count(), 3);
-    await editor.locator('[data-journal-ink="blue"]').waitFor();
+    await editor.locator('[data-journal-ink="red"]').waitFor();
     await editor.locator('[data-journal-highlight="gold"]').waitFor();
     assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'green');
 

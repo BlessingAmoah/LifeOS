@@ -1,10 +1,115 @@
 import express from 'express';
-import { body, query, validationResult } from 'express-validator';
+import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
 
 const router = express.Router();
+
+const numericLogFields = new Map<string, [min: number, max: number, decimals: number]>([
+  ['sleep_hours', [0, 24, 1]], ['energy_level', [1, 10, 0]], ['weight', [0, 999.99, 2]],
+  ['blood_pressure_systolic', [0, 300, 0]], ['blood_pressure_diastolic', [0, 200, 0]],
+  ['heart_rate', [0, 300, 0]], ['mental_health_score', [1, 10, 0]], ['stress_level', [1, 10, 0]],
+]);
+const textLogFields = new Set(['exercise', 'notes', 'nutrition_notes', 'mental_health_notes', 'mood']);
+type LogValue = string | number | null;
+type LogChange = { before: LogValue; after: LogValue };
+
+const validLogValue = (field: string, value: unknown): boolean => {
+  if (value === null) return true;
+  const numeric = numericLogFields.get(field);
+  if (!numeric) return typeof value === 'string' && (field !== 'mood' || [...value].length <= 50);
+  const [min, max, decimals] = numeric;
+  return typeof value === 'number' && value >= min && value <= max && Number(value.toFixed(decimals)) === value;
+};
+const logValue = (field: string, value: LogValue): LogValue =>
+  value === null ? null : numericLogFields.has(field) ? Number(value) : String(value).trim() || null;
+
+router.patch(
+  '/by-date/:date',
+  authenticate,
+  [
+    param('date').custom(isCalendarDate),
+    body('log_id').optional().isUUID(),
+    body('changes').isObject().bail().custom((changes, { req }) =>
+      Object.entries(changes).every(([field, change]) => {
+        if (!numericLogFields.has(field) && !textLogFields.has(field)) return false;
+        if (change === null || typeof change !== 'object' || Array.isArray(change)) return false;
+        const { before, after } = change as LogChange;
+        return validLogValue(field, before) && validLogValue(field, after) && (!!req.body.log_id || before === null);
+      })
+    ).withMessage('Each change must include valid before and after values for an editable health field.'),
+  ],
+  async (req: AuthRequest, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const { log_id, changes } = req.body as { log_id?: string; changes: Record<string, LogChange> };
+    const entries = Object.entries(changes);
+    const key = [req.userId, req.params.date];
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        if (!log_id) {
+          const fields = entries.map(([field]) => field);
+          const inserted = await client.query(
+            `INSERT INTO health_logs (user_id, logged_on, updated_at${fields.map(field => `, ${field}`).join('')})
+             VALUES ($1, $2, NOW()${fields.map((_, i) => `, $${i + 3}`).join('')})
+             ON CONFLICT (user_id, logged_on) DO NOTHING RETURNING *`,
+            [...key, ...entries.map(([field, change]) => logValue(field, change.after))]
+          );
+          if (inserted.rows[0]) {
+            await client.query('COMMIT');
+            return res.status(201).json(inserted.rows[0]);
+          }
+        }
+
+        // Compare and write under the same row lock so a resolution cannot overwrite a newer edit.
+        const { rows: [current] } = await client.query(
+          'SELECT * FROM health_logs WHERE user_id = $1 AND logged_on = $2 FOR UPDATE', key
+        );
+        if (!current || (log_id && current.id !== log_id.toLowerCase())) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Health log not found' });
+        }
+
+        const conflicts = [];
+        const updates: [string, LogValue][] = [];
+        for (const [field, change] of entries) {
+          const saved = logValue(field, current[field]);
+          const after = logValue(field, change.after);
+          if (saved === after) continue;
+          if (saved === logValue(field, change.before)) updates.push([field, after]);
+          else conflicts.push({ field, saved, draft: after });
+        }
+        if (conflicts.length) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ log_id: current.id, conflicts });
+        }
+
+        const saved = updates.length ? (await client.query(
+          `UPDATE health_logs
+           SET ${['updated_at = NOW()', ...updates.map(([field], i) => `${field} = $${i + 3}`)].join(', ')}
+           WHERE user_id = $1 AND logged_on = $2 RETURNING *`,
+          [...key, ...updates.map(([, value]) => value)]
+        )).rows[0] : current;
+        await client.query('COMMIT');
+        return res.json(saved);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      console.error('Save health log error:', error);
+      return res.status(500).json({ error: 'Failed to save health log' });
+    }
+  }
+);
 
 // Get all health logs
 router.get(

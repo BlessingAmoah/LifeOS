@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
 const today = '2026-12-22';
@@ -252,7 +252,7 @@ const firstViewport = async (result, description, width) => {
 };
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
-const browser = await chromium.launch();
+const browser = await launchSmokeBrowser();
 const failures = [];
 const layouts = [];
 const nativeDialogs = [];

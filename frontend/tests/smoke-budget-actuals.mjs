@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { createServer } from 'vite';
 
 test('budget actual drilldown, correction and reconciliation on mobile', async t => {
   const server = await createServer({ server: { port: 0, host: '127.0.0.1' } });
   await server.listen();
   t.after(() => server.close());
-  const browser = await chromium.launch();
+  const browser = await launchSmokeBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC' });
   page.setDefaultTimeout(10000);
@@ -19,6 +19,10 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   const writes = [];
   let manual = null;
   const records = [];
+  const purchase = { id: 'purchase', description: 'February market purchase', transaction_date: '2025-02-27',
+    type: 'expense', category: 'Food', currency: 'CAD', amount: '8.00', has_refunds: true };
+  const firstRefund = { ...purchase, id: 'refund', refund_of_id: purchase.id, description: 'Market refund',
+    transaction_date: '2025-03-03', amount: '-4.00' };
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -35,13 +39,11 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
     if (url.pathname.endsWith('/transactions/txn')) return route.fulfill({ json: {
       id: 'txn', description: 'Market', transaction_date: '2026-12-03', type: 'expense', category: 'Food', currency: 'USD', amount: '8.00',
     } });
-    if (url.pathname.endsWith('/transactions/refund')) return route.fulfill({ json: {
-      id: 'refund', refund_of_id: 'purchase', description: 'Market refund', transaction_date: '2025-03-03',
-      type: 'expense', category: 'Food', currency: 'CAD', amount: '-4.00',
-    } });
-    if (url.pathname.endsWith('/transactions/purchase')) return route.fulfill({ json: {
-      id: 'purchase', description: 'February market purchase', transaction_date: '2025-02-27',
-      type: 'expense', category: 'Food', currency: 'CAD', amount: '8.00',
+    if (url.pathname.endsWith('/transactions/refund')) return route.fulfill({ json: firstRefund });
+    if (url.pathname.endsWith('/transactions/purchase')) return route.fulfill({ json: purchase });
+    if (url.pathname.endsWith('/transactions/purchase/refunds')) return route.fulfill({ json: {
+      purchase, refunds: [{ ...firstRefund, id: 'second', amount: '-2.00', transaction_date: '2025-04-01' }, firstRefund],
+      remaining_refundable: '2.00',
     } });
     return route.fulfill({ json: [] });
   });
@@ -99,8 +101,18 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   await refund.getByText(/reduces expense actuals for March 2025/).waitFor();
   await refund.getByText(/February market purchase/).waitFor();
   await refund.getByText(/counts toward expense actuals for February 2025/).waitFor();
+  await refund.getByText(/reduces expense actuals for April 2025/).waitFor();
+  assert.equal(await refund.getByRole('list', { name: 'Recorded refunds' }).getByRole('listitem').count(), 2);
+  await refund.getByText(/Amount still unrefunded:.*2\.00 CAD/).waitFor();
   await refund.getByRole('button', { name: 'Close details' }).click();
   await page.getByRole('button', { name: 'Back to budget actual' }).click();
   await returned.getByRole('heading', { name: /Food.*2025-03-01.*CAD/ }).waitFor();
+  records.splice(0, 1, { id: purchase.id, date: '2025-02-27', amount: '8.00', currency: 'CAD', source: 'Transaction', description: purchase.description });
+  await page.getByRole('button', { name: 'Close returned actual' }).click();
+  await page.getByLabel('Budget month').fill('2025-02');
+  await openRecords();
+  await panel.getByRole('link', { name: purchase.description }).click();
+  await page.getByRole('button', { name: 'View refund history' }).click();
+  await refund.getByText(/reduces expense actuals for April 2025/).waitFor();
   assert.equal(writes.length, 3);
 });

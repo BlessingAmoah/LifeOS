@@ -9,7 +9,7 @@ export const taskRepeatRules = { daily: 'Daily', weekly: 'Weekly', monthly: 'Mon
 export type TaskRepeat = keyof typeof taskRepeatRules;
 export type Task = {
   id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null;
-  repeat_rule?: TaskRepeat; scheduled_on?: string; repeat_ended?: boolean;
+  repeat_rule?: TaskRepeat; scheduled_on?: string; repeat_ended?: boolean; review_version?: string;
 };
 export type OverviewTask = Task & { period: TaskPeriod; starts_on: string | null };
 export const plannerTasksPath = '/planner-tasks';

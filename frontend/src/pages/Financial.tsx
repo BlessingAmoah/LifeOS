@@ -185,29 +185,32 @@ const transactionAmount = (transaction: Transaction) => {
   return `${sign}${financeMoney(currency, transaction.amount.replace(/^-/, ''))}`;
 };
 
-function BudgetRefundSource({ refund, period }: { refund: Transaction; period: string | null }) {
-  const purchase = useQuery({
-    queryKey: ['linked-transaction', refund.refund_of_id],
-    queryFn: async ({ signal }) => (await api.get<Transaction>(`/transactions/${encodeURIComponent(refund.refund_of_id!)}`, { signal })).data,
+function BudgetRefundSource({ transaction, period }: { transaction: Transaction; period: string | null }) {
+  const id = transaction.refund_of_id ?? transaction.id;
+  const trail = useQuery({
+    queryKey: ['transactions', 'refunds', id],
+    queryFn: async ({ signal }) => (await api.get<ExpenseRefunds>(`/transactions/${encodeURIComponent(id)}/refunds`, { signal })).data,
     retry: false,
   });
   const scope = (day: string) => period === 'weekly'
     ? `the week of ${format(startOfWeek(parseISO(day), { weekStartsOn: 1 }), 'MMM d, yyyy')}`
     : format(parseISO(day), 'MMMM yyyy');
-  const posted = refund.transaction_date.slice(0, 10);
+  if (trail.isPending) return <p role="status">Loading refund history…</p>;
+  if (trail.isError) return <ErrorMessage message="Could not load the purchase and refunds." onRetry={() => void trail.refetch()} />;
+  const { purchase, refunds, remaining_refundable: remaining } = trail.data;
+  const day = purchase.transaction_date.slice(0, 10);
   return <>
-    <p><strong>Refund:</strong> {transactionAmount(refund)} {refund.currency} · <time dateTime={posted}>{posted}</time></p>
-    <p>The refund reduces expense actuals for {scope(posted)}.</p>
-    {purchase.isPending && <p role="status">Loading original purchase…</p>}
-    {purchase.isError && <ErrorMessage message="Could not open the original purchase." onRetry={() => void purchase.refetch()} />}
-    {purchase.data && (() => {
-      const day = purchase.data.transaction_date.slice(0, 10);
-      return <>
-        <p><strong>Original purchase:</strong> {purchase.data.description || purchase.data.category} · {transactionAmount(purchase.data)}
-          {' '}{purchase.data.currency} · <time dateTime={day}>{day}</time></p>
-        <p>The purchase counts toward expense actuals for {scope(day)}.</p>
-      </>;
-    })()}
+    <p><strong>Original purchase:</strong> {purchase.description || purchase.category} · {transactionAmount(purchase)}
+      {' '}{purchase.currency} · <time dateTime={day}>{day}</time></p>
+    <p>The purchase counts toward expense actuals for {scope(day)}.</p>
+    <p><strong>Amount still unrefunded:</strong> {financeMoney(purchase.currency, remaining)} {purchase.currency}</p>
+    {refunds.length > 0 ? <ul aria-label="Recorded refunds">{refunds.map(refund => {
+      const posted = refund.transaction_date.slice(0, 10);
+      return <li key={refund.id}>{transactionAmount(refund)} {refund.currency} · <time dateTime={posted}>{posted}</time>
+        {transaction.refund_of_id && refund.id === transaction.id && ' · Selected refund'}
+        <p>This refund reduces expense actuals for {scope(posted)}.</p>
+      </li>;
+    })}</ul> : <p>No refunds recorded.</p>}
   </>;
 }
 
@@ -1515,9 +1518,9 @@ const Financial = () => {
           <h2>{linkedTransaction.data.description || linkedTransaction.data.category}</h2>
           <p>{transactionAmount(linkedTransaction.data)}</p>
           <p>{linkedTransaction.data.transaction_date.slice(0, 10)} · {linkedTransaction.data.type} · {linkedTransaction.data.category}</p>
-          {searchParams.has('budget_actual') && linkedTransaction.data.refund_of_id &&
-            <DetailPanel title="Refund and original purchase" trigger="View original purchase">
-              {() => <BudgetRefundSource refund={linkedTransaction.data!} period={searchParams.get('actual_period')} />}
+          {searchParams.has('budget_actual') && (linkedTransaction.data.refund_of_id || linkedTransaction.data.has_refunds) &&
+            <DetailPanel title="Refund and original purchase" trigger={linkedTransaction.data.refund_of_id ? 'View original purchase' : 'View refund history'}>
+              {() => <BudgetRefundSource transaction={linkedTransaction.data!} period={searchParams.get('actual_period')} />}
             </DetailPanel>}
           {activeFinanceView === 'transactions' && !transactionPanel && linkedTransaction.isSuccess &&
             !linkedTransaction.data.refund_of_id && !linkedTransaction.data.has_refunds &&

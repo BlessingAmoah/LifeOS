@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { build, preview } from 'vite';
 
 const outDir = `.statement-build-${process.pid}`;
@@ -21,7 +21,7 @@ let browser, server;
 try {
   await build(config);
   server = await preview({ ...config, preview: { host: '127.0.0.1', port: 0 } });
-  browser = await chromium.launch();
+  browser = await launchSmokeBrowser();
   for (const width of [320, 390, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 768 });
     const page = await context.newPage();

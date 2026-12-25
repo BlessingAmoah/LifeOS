@@ -14,6 +14,7 @@ import CardActions from '../components/CardActions';
 import ImmigrationAppointments, { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
+import ConfirmationDialog from '../components/ConfirmationDialog';
 import DetailPanel from '../components/DetailPanel';
 import ShortHelp from '../components/ShortHelp';
 import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, pendingCaseStatuses, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
@@ -200,6 +201,8 @@ const Immigration = () => {
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [attachItem, setAttachItem] = useState<string | null>(null);
   const { key: attachmentLocation } = useLocation();
+  const locationRef = useRef(attachmentLocation);
+  useEffect(() => { locationRef.current = attachmentLocation; }, [attachmentLocation]);
   useEffect(() => { setAttachItem(null); }, [attachmentLocation]);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<StatusTimeline | null>(null);
@@ -238,6 +241,34 @@ const Immigration = () => {
     queryFn: async () => (await api.get<CaseStep[]>('/status-timeline/case-steps')).data,
     enabled: showNextUp,
   });
+  const [sharedEdit, setSharedEdit] = useState<{ location: string; cases: string[]; title: string; apply: () => void }>();
+  useEffect(() => { setSharedEdit(undefined); }, [attachmentLocation]);
+  const checkSharedEdit = useMutation({
+    mutationFn: async ({ kind, id }: { kind: CaseStepKind; id: string }) => {
+      const { data } = await caseSteps.refetch({ throwOnError: true });
+      const ids = [...new Set(data?.filter(link => link.kind === kind && link.record_id === id).map(link => link.case_id))];
+      if (ids.length < 2) return [];
+      const { data: cases } = await statusQuery.refetch({ throwOnError: true });
+      if (!cases || ids.some(id => !cases.some(item => item.id === id))) throw new Error('Case links changed.');
+      return ids.map(id => cases.find(item => item.id === id)!.case_type);
+    },
+  });
+  const confirmSharedEdit = (kind: CaseStepKind, id: string, title: string, apply: () => void) => {
+    if (checkSharedEdit.isPending) return;
+    setNotice(viewMode);
+    checkSharedEdit.mutate({ kind, id }, {
+      onSuccess: cases => {
+        if (locationRef.current !== attachmentLocation) return;
+        if (cases.length) setSharedEdit({ location: attachmentLocation, cases, title, apply });
+        else apply();
+      },
+      onError: () => {
+        if (locationRef.current === attachmentLocation) setNotice(viewMode, {
+          error: true, message: 'Could not check which cases use this step. Try the action again.',
+        });
+      },
+    });
+  };
   const saveCaseStep = useMutation({
     mutationFn: ({ caseId, kind, id, linked }: { caseId: string; kind: CaseStepKind; id: string; linked: boolean }) =>
       api.put(`/status-timeline/${caseId}/case-steps/${kind}/${id}`, { linked }),
@@ -866,9 +897,11 @@ const Immigration = () => {
       {deadline.description && <p>{deadline.description}</p>}
       {deadline.notes && <p className="deadline-meta">{deadline.notes}</p>}
       <div className="daily-actions deadline-actions">
-        {!deadline.completed && <button type="button" className="btn-secondary" disabled={updateDeadlineMutation.isPending}
-          onClick={() => updateDeadlineMutation.mutate({ id: deadline.id, data: { completed: true, completed_date: today } })}>Mark complete</button>}
-        {recordActions(deadline, 'deadline', deadline.title, deleteDeadlineMutation, () => handleEditDeadline(deadline), 'This also removes its reminder.')}
+        {!deadline.completed && <button type="button" className="btn-secondary" disabled={updateDeadlineMutation.isPending || checkSharedEdit.isPending}
+          onClick={() => confirmSharedEdit('deadline', deadline.id, deadline.title,
+            () => updateDeadlineMutation.mutate({ id: deadline.id, data: { completed: true, completed_date: today } }))}>Mark complete</button>}
+        {recordActions(deadline, 'deadline', deadline.title, deleteDeadlineMutation,
+          () => confirmSharedEdit('deadline', deadline.id, deadline.title, () => handleEditDeadline(deadline)), 'This also removes its reminder.')}
       </div>
     </article>
   );
@@ -884,6 +917,11 @@ const Immigration = () => {
       <div className="page-header">
         <h1>Immigration</h1>
       </div>
+      {checkSharedEdit.isPending && <p role="status">Checking linked cases…</p>}
+      {sharedEdit?.location === attachmentLocation && <ConfirmationDialog title={`Continue with ${sharedEdit.title}?`}
+        consequence={`This is one shared step. Changes affect these cases: ${sharedEdit.cases.join('; ')}.`}
+        confirmLabel="Continue" onCancel={() => setSharedEdit(undefined)}
+        onConfirm={() => { setSharedEdit(undefined); sharedEdit.apply(); }} />}
       <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
         active={viewMode} onChange={setViewMode} primary={['dashboard', 'deadlines', 'appointments']} />
       <div className="daily-actions">
@@ -897,7 +935,8 @@ const Immigration = () => {
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
-      {viewMode === 'appointments' && <ImmigrationAppointments today={today} highlightedId={searchParams.get('appointment')} />}
+      {viewMode === 'appointments' && <ImmigrationAppointments today={today} highlightedId={searchParams.get('appointment')}
+        beforeEdit={(id, title, edit) => confirmSharedEdit('appointment', id, title, edit)} />}
 
       {showNextUp && <section className="immigration-next-up" aria-labelledby="immigration-next-up">
         <h2 id="immigration-next-up">Next up</h2>
@@ -1175,12 +1214,14 @@ const Immigration = () => {
                         <button className="btn-secondary" type="button" disabled={loadFile.isPending}
                           onClick={() => { if (doc.document_id) loadFile.mutate(doc.document_id); }}>View shared file</button>)}
                       {privateFile?.access_url && <a className="btn-secondary" href={privateFile.access_url} target="_blank" rel="noopener noreferrer">View private file</a>}
-                      <button className="btn-secondary" type="button" onClick={() => handleEditDocument(doc)}>Edit or renew</button>
+                      <button className="btn-secondary" type="button" onClick={() =>
+                        confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc))}>Edit or renew</button>
                       <ConfirmButton className="btn-secondary" disabled={unlink.isPending} confirmationTitle={`Unlink ${doc.document_name}?`}
                         consequence="The file will remain in its original location." confirmLabel="Unlink file" onConfirm={() => unlink.mutate(doc.id)}>Unlink</ConfirmButton>
                     </> : <>
                       <button className="btn-secondary" type="button" onClick={() => setAttachItem(doc.id)}>Attach file</button>
-                      {recordActions(doc, 'checklist item', doc.document_name, deleteDocumentMutation, () => handleEditDocument(doc))}
+                      {recordActions(doc, 'checklist item', doc.document_name, deleteDocumentMutation,
+                        () => confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc)))}
                     </>}
                   </div>
                   {attachItem === doc.id && !attached && <ImmigrationAttachment key={doc.id} item={doc}

@@ -51,11 +51,13 @@ export async function listRecurringTasks(userId: string | undefined, window: { f
       COALESCE(o.notes, e.notes, s.notes) AS notes, 'todo' AS period, NULL::text AS starts_on,
       COALESCE(o.due_on, c.scheduled_on)::text AS due_on, o.completed_at,
       s.repeat_rule, c.scheduled_on::text AS scheduled_on,
+      's:' || COALESCE(o.xmin::text, '0') || ':' || COALESCE(e.version, '0')
+        || COALESCE(':' || e.effective_on::text, '') AS review_version,
       COALESCE(c.scheduled_on >= s.ends_before, false) AS repeat_ended
     FROM candidates c JOIN series s ON s.id = c.series_id
     LEFT JOIN planner_task_occurrences o USING (series_id, scheduled_on)
     LEFT JOIN LATERAL (
-      SELECT title, notes FROM planner_task_series_edits
+      SELECT title, notes, xmin::text AS version, effective_on FROM planner_task_series_edits
       WHERE series_id = s.id AND effective_on <= c.scheduled_on ORDER BY effective_on DESC LIMIT 1
     ) e ON true
     WHERE NOT COALESCE(o.deleted, false)
@@ -69,7 +71,8 @@ type Action = { kind: 'edit'; scope: 'this' | 'future'; title: string; notes: st
   | { kind: 'reschedule'; from: string; to: string }
   | { kind: 'completion'; completed: boolean } | { kind: 'delete'; future: boolean };
 
-export async function changeOccurrence(userId: string | undefined, id: NonNullable<ReturnType<typeof recurrenceId>>, action: Action) {
+export async function changeOccurrence(userId: string | undefined, id: NonNullable<ReturnType<typeof recurrenceId>>,
+  action: Action, review?: { date: string; version: string }) {
   const db = await pool.connect();
   const key = [id.series, id.scheduled];
   try {
@@ -80,11 +83,12 @@ export async function changeOccurrence(userId: string | undefined, id: NonNullab
         AND planner_task_occurs(repeat_rule, first_on, $2::date)
       FOR UPDATE`, [...key, userId]);
     const { rows: [occurrence] } = series ? await db.query(
-      'SELECT *, due_on::text AS due_on FROM planner_task_occurrences WHERE series_id = $1 AND scheduled_on = $2', key,
+      `SELECT *, due_on::text AS due_on, xmin::text AS version
+       FROM planner_task_occurrences WHERE series_id = $1 AND scheduled_on = $2`, key,
     ) : { rows: [] };
     if (!series || occurrence?.deleted || (series.ended && !occurrence?.completed_at)) {
       await db.query('ROLLBACK');
-      return 404;
+      return review ? 409 : 404;
     }
     if (series.ended && ((action.kind === 'completion' && !action.completed)
       || (action.kind === 'edit' && action.scope === 'future'))) {
@@ -92,9 +96,15 @@ export async function changeOccurrence(userId: string | undefined, id: NonNullab
       return 409;
     }
     const { rows: [revision] } = await db.query(`
-      SELECT title, notes FROM planner_task_series_edits WHERE series_id = $1 AND effective_on <= $2
+      SELECT title, notes, xmin::text AS version, effective_on::text FROM planner_task_series_edits WHERE series_id = $1 AND effective_on <= $2
       ORDER BY effective_on DESC LIMIT 1`, key);
     const dueOn = occurrence?.due_on ?? id.scheduled;
+    // The series row's xmin also changes for writes to other occurrences.
+    if (review && (series.ended || occurrence?.completed_at || dueOn !== review.date
+      || review.version !== `s:${occurrence?.version ?? '0'}:${revision ? `${revision.version}:${revision.effective_on}` : '0'}`)) {
+      await db.query('ROLLBACK');
+      return 409;
+    }
     if (action.kind === 'reschedule' && (series.ended || occurrence?.completed_at || (dueOn !== action.from && dueOn !== action.to))) {
       await db.query('ROLLBACK');
       return 409;

@@ -6,6 +6,37 @@
   margin-bottom: 2rem;
 }
 
+.health-log-fields {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.health-log-conflict {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.health-log-conflict fieldset {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+
+.health-log-conflict label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-block: 0.25rem;
+}
+
+.health-log-conflict label span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .health-logs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));

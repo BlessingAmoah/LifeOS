@@ -61,29 +61,48 @@ const withMetadata = ({ attrs: _attrs, ...content }: JSONContent, attrs?: Record
 };
 export type JournalRecovery = { record: JournalEntry; draft: JournalDraft };
 
-function JournalVersion({ label, draft }: { label: string; draft: JournalDraft }) {
+function JournalVersion({ label, draft, folders }: { label: string; draft: JournalDraft; folders: JournalFolder[] }) {
   const preview = useEditor({ extensions, content: withMetadata(draft.content), editable: false });
   return <section className="journal-version" aria-label={label}>
     <h4>{label}</h4>
     <p><strong>{journalTitle(draft)}</strong></p>
     {draft.subtitle && <p>{draft.subtitle}</p>}
+    <p>Folder: {draft.folder_id ? folders.find(folder => folder.id === draft.folder_id)?.name ?? 'Unavailable folder' : 'Journal (no folder)'}</p>
     <div className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)}>
       <EditorContent editor={preview} />
     </div>
   </section>;
 }
 
-function JournalConflictPreview({ id, draft }: { id: string; draft: JournalDraft }) {
+function JournalConflictPreview({ id, draft, folders }: { id: string; draft: JournalDraft; folders: JournalFolder[] }) {
   const latest = useQuery({ queryKey: ['journal', 'conflict-preview', id], staleTime: 0, gcTime: 0,
     queryFn: ({ signal }) => journalApi.entry(id, signal),
   });
-  return <div className="journal-version-grid">
-    <JournalVersion label="Your unsaved draft" draft={draft} />
-    {latest.isFetching ? <p role="status">Loading the latest saved version…</p>
-      : latest.isError ? <ErrorMessage message="Could not load the saved version. Your draft is unchanged."
-        onRetry={() => void latest.refetch()} />
-        : latest.data && <JournalVersion key={latest.data.revision} label="Latest saved version" draft={latest.data} />}
-  </div>;
+  const saved = latest.data;
+  const differences = saved ? [
+    draft.title !== saved.title && 'Title',
+    (draft.subtitle ?? '') !== (saved.subtitle ?? '') && 'Subtitle',
+    draft.folder_id !== saved.folder_id && 'Folder',
+    !sameContent(draft.content, saved.content) && 'Formatted content',
+  ].filter(Boolean) : [];
+  return <>
+    {saved && !latest.isFetching && !latest.isError && <p role="status">{differences.length
+      ? `Differences: ${differences.join(', ')}.` : 'Title, subtitle, folder and formatted content are the same.'}</p>}
+    <div className="journal-version-grid">
+      <JournalVersion label="Your unsaved draft" draft={draft} folders={folders} />
+      {latest.isFetching ? <p role="status">Loading the latest saved version…</p>
+        : latest.isError ? <ErrorMessage message="Could not load the saved version. Your draft is unchanged."
+          onRetry={() => void latest.refetch()} />
+          : saved && <JournalVersion key={saved.revision} label="Latest saved version" draft={saved} folders={folders} />}
+    </div>
+  </>;
+}
+
+function sameContent(first: JSONContent, second: JSONContent) {
+  const normalize = (value: unknown): unknown => Array.isArray(value) ? value.map(normalize)
+    : value !== null && typeof value === 'object' ? Object.fromEntries(Object.entries(value)
+      .sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, normalize(child)])) : value;
+  return JSON.stringify(normalize(withMetadata(first, first.attrs))) === JSON.stringify(normalize(withMetadata(second, second.attrs)));
 }
 
 export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload, recovery, onRecovery }: {
@@ -203,7 +222,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       onRetry={failure.conflict ? undefined : () => setFailure(null)} />}
     {failure?.conflict && <div className="journal-row">
       <DetailPanel title="Compare Journal versions" trigger="Compare versions">
-        {() => <JournalConflictPreview id={record.id} draft={draft} />}
+        {() => <JournalConflictPreview id={record.id} draft={draft} folders={folders} />}
       </DetailPanel>
       <button className="btn-secondary" type="button" disabled={reloading} onClick={() => void copyConflictDraft()}>Copy draft text</button>
       <button className="btn-secondary" type="button" disabled={reloading} onClick={reload}>Reload latest entry</button>

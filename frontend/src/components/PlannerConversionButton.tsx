@@ -37,8 +37,9 @@ export function MoveTaskButton({ task, closeActions }: { task: Task; closeAction
     id={task.id.split('.')[0]} closeActions={closeActions} />;
 }
 
-export default function PlannerConversionButton({ kind, id, closeActions, keep, choice, manual = false, onWritten }: ActivityRef & {
+export default function PlannerConversionButton({ kind, id, closeActions, keep, choice, manual = false, onWritten, keepBoth }: ActivityRef & {
   closeActions?: () => void; keep?: ActivityRef; choice?: string; manual?: boolean; onWritten?: () => void;
+  keepBoth?: () => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -47,13 +48,14 @@ export default function PlannerConversionButton({ kind, id, closeActions, keep, 
     <button ref={trigger} type="button" className="btn-secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {choice ?? (keep ? `Keep ${keep.kind === 'habit' ? 'habit' : 'task'}` : kind === 'habit' ? 'Move to Tasks' : 'Move to Habits')}
     </button>
-    {open && <ConversionDialog kind={kind} id={id} keep={keep} manual={manual} onCancel={dismiss}
+    {open && <ConversionDialog kind={kind} id={id} keep={keep} manual={manual} keepBoth={keepBoth} onCancel={dismiss}
       onDone={() => { (closeActions ?? dismiss)(); onWritten?.(); }} />}
   </>;
 }
 
-function ConversionDialog({ kind, id, keep, manual, onCancel, onDone }: ActivityRef & {
+function ConversionDialog({ kind, id, keep, manual, keepBoth, onCancel, onDone }: ActivityRef & {
   keep?: ActivityRef; manual: boolean; onCancel: () => void; onDone: () => void;
+  keepBoth?: () => Promise<unknown>;
 }) {
   const userId = useAuthStore(auth => auth.user?.id);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -76,11 +78,12 @@ function ConversionDialog({ kind, id, keep, manual, onCancel, onDone }: Activity
 
   const cancel = () => { if (!busy) { dialog.current?.close(); onCancel(); } };
   const done = () => { dialog.current?.close(); onDone(); };
-  return <dialog ref={dialog} className="detail-panel detail-panel-centered planner-conversion" aria-label={manual ? 'Compare selected activities' : keep ? 'Review overlap' : 'Preview move'}
+  const title = keep ? manual ? 'Compare selected activities' : 'Compare suggested overlap' : kind === 'habit' ? 'Move habit to Tasks'
+    : kind === 'series' ? 'Move repeating task to Habits' : 'Move task to Habits';
+  return <dialog ref={dialog} className="detail-panel detail-panel-centered planner-conversion" aria-label={keep ? title : 'Preview move'}
     onCancel={event => { event.preventDefault(); cancel(); }}>
     <header className="detail-panel-heading">
-      <h2>{keep ? manual ? 'Compare selected activities' : 'Compare and combine activities' : kind === 'habit' ? 'Move habit to Tasks'
-        : kind === 'series' ? 'Move repeating task to Habits' : 'Move task to Habits'}</h2>
+      <h2>{title}</h2>
       <button type="button" className="btn-secondary" disabled={busy} onClick={cancel}>Close</button>
     </header>
     <div className="detail-panel-content">
@@ -88,7 +91,7 @@ function ConversionDialog({ kind, id, keep, manual, onCancel, onDone }: Activity
         : preview.isError || !preview.data ? <ErrorMessage message={financeErrorMessage(preview.error)}
           onRetry={() => void preview.refetch()} />
         : keep && preview.data.target ? <CombineForm kind={kind} id={id} keep={keep} source={preview.data.source}
-          target={preview.data.target} manual={manual} onCancel={cancel} onSaving={setBusy} onDone={done} />
+          target={preview.data.target} manual={manual} keepBoth={keepBoth} onCancel={cancel} onSaving={setBusy} onDone={done} />
         : <ConversionForm kind={kind} id={id} path={path} source={preview.data.source} onCancel={cancel} onSaving={setBusy}
           onDone={done} />}
     </div>
@@ -115,8 +118,9 @@ function ActivitySummary({ activity, kind }: { activity: Source; kind: Conversio
   </>;
 }
 
-function CombineForm({ kind, id, keep, source, target, manual, onCancel, onDone, onSaving }: ActivityRef & {
+function CombineForm({ kind, id, keep, source, target, manual, keepBoth, onCancel, onDone, onSaving }: ActivityRef & {
   keep: ActivityRef; source: Source; target: Source; manual: boolean; onCancel: () => void; onDone: () => void; onSaving: (busy: boolean) => void;
+  keepBoth?: () => Promise<unknown>;
 }) {
   const navigate = useNavigate();
   const refresh = useRefreshActivities();
@@ -137,31 +141,35 @@ function CombineForm({ kind, id, keep, source, target, manual, onCancel, onDone,
     },
     onSettled: () => onSaving(false),
   });
+  const retain = useMutation({
+    mutationFn: async () => keepBoth?.(),
+    onMutate: () => onSaving(true),
+    onSuccess: onDone,
+    onSettled: () => onSaving(false),
+  });
+  const busy = save.isPending || retain.isPending;
   return <form className="planner-conversion-form" onSubmit={event => {
     event.preventDefault();
-    if (!save.isPending && (!manual || choice)) save.mutate();
+    if (!busy && choice) save.mutate();
   }}>
-    {manual ? <>
       <h3>First activity</h3><ActivitySummary activity={source} kind={kind} />
       <h3>Second activity</h3><ActivitySummary activity={target} kind={keep.kind} />
       <fieldset>
         <legend>Which activity should stay active?</legend>
-        <label><input type="radio" name="keep" checked={choice === 'first'} disabled={save.isPending}
+        <label><input type="radio" name="keep" checked={choice === 'first'} disabled={busy}
           onChange={() => setChoice('first')} /> Keep first: {source.title}</label>
-        <label><input type="radio" name="keep" checked={choice === 'second'} disabled={save.isPending}
+        <label><input type="radio" name="keep" checked={choice === 'second'} disabled={busy}
           onChange={() => setChoice('second')} /> Keep second: {target.title}</label>
       </fieldset>
       {choice && <p>Archive <strong>{choice === 'first' ? target.title : source.title}</strong>.</p>}
-    </> : <>
-      <h3>Keep active</h3><ActivitySummary activity={target} kind={keep.kind} />
-      <h3>Move to history</h3><ActivitySummary activity={source} kind={kind} />
-    </>}
     <p>The record you keep stays unchanged. The other record and its history stay available in Conversion history.</p>
-    {save.isError && <ErrorMessage message={financeErrorMessage(save.error)} />}
+    {(save.isError || retain.isError) && <ErrorMessage message={financeErrorMessage(retain.error ?? save.error)} />}
     <div className="planner-add-actions">
-      <button type="submit" className="btn-primary" disabled={save.isPending || manual && !choice}>{save.isPending ? 'Saving…' : manual ? 'Confirm archive' : 'Confirm combine'}</button>
-      {manual && <button type="button" className="btn-secondary" disabled={save.isPending} onClick={onCancel}>Keep both</button>}
-      <button type="button" className="btn-secondary" disabled={save.isPending} onClick={onCancel}>Cancel</button>
+      <button type="submit" className="btn-primary" disabled={busy || !choice}>{save.isPending ? 'Saving…' : 'Confirm archive'}</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => keepBoth ? retain.mutate() : onCancel()}>
+        {retain.isPending ? 'Saving…' : 'Keep both'}
+      </button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancel</button>
     </div>
   </form>;
 }

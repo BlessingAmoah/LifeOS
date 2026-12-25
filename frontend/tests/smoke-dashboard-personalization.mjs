@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
-  const browser = await chromium.launch();
+  const browser = await launchSmokeBrowser();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     const setup = async (timezoneId, timestamp, appointment = null, identityStatement = '', moduleFixtures = {}, todos = []) => {
@@ -52,7 +52,7 @@ try {
             quarterly: `Quarter focus on ${url.searchParams.get('date')}`,
           },
           '/planner-tasks': url.searchParams.get('period') === 'todo' ? todos
-            : [{ id: 'task', title: `Task for ${url.searchParams.get('date')}`, notes: '', completed_at: null }],
+            : [{ id: 'task', title: `Task for ${url.searchParams.get('date')}`, notes: '', completed_at: null, review_version: 'r:44' }],
           '/stewardship/evidence-of-grace': entries.filter(entry => !year || entry.year === Number(year)).slice(0, limit),
           '/deadlines-reminders': ['2026-12-31', '2027-01-01'].map(date => ({
             id: date, title: `Deadline ${date}`, deadline_calendar_date: date, completed: false,
@@ -154,8 +154,8 @@ try {
 
     const older = { id: 'older-todo', title: 'Very old to-do', due_on: '2026-01-01', notes: '', completed_at: null };
     const overlap = { id: 'overlap-todo', title: 'Overlapping to-do', due_on: '2026-12-29', notes: '', completed_at: null };
-    const journalHabit = { id: 'journal-habit', name: 'Reflect', frequency: 'daily',
-      calendarDataWithStatus: [{ date: '2027-01-03', status: 'partial' }] };
+    const journalHabit = { id: 'journal-habit', name: 'Reflect', frequency: 'daily', review_version: '60',
+      calendarDataWithStatus: [{ date: '2027-01-03', status: 'partial', version: '61' }] };
     const recovery = await setup('UTC', '2027-01-03T23:58:00Z', null, '', {
       '/planner-tasks/calendar': { json: [{ ...overlap, period: 'todo' }] },
       '/habits': { json: [journalHabit] },
@@ -170,7 +170,7 @@ try {
         assert.equal(expected_version, '61');
         if (failUndo) return route.fulfill({ status: 503, json: { error: 'Try again' } });
       }
-      journalHabit.calendarDataWithStatus = [{ date: completed_on, status }];
+      journalHabit.calendarDataWithStatus = [{ date: completed_on, status, version: '61' }];
       await route.fulfill({ status: 201, json: { id: 'existing-log', version: '61' } });
     });
     await recovery.page.goto(`${origin}/dashboard`);
@@ -208,7 +208,7 @@ try {
         await offlineWrite.promise;
         return route.fulfill({ status: 503, json: { error: 'Synthetic offline write' } });
       }
-      journalHabit.calendarDataWithStatus = [{ date: '2027-01-03', status: 'not_today' }];
+      journalHabit.calendarDataWithStatus = [{ date: '2027-01-03', status: 'not_today', version: '62' }];
       return route.fulfill({ status: 201, json: { id: 'existing-log', version: '62' } });
     });
     const previewReview = async () => {
@@ -237,9 +237,9 @@ try {
     await retryReview.click();
     await recovery.page.getByText('Day review saved: 2 changes.').waitFor();
     assert.deepEqual(writes, [
-      { from: '2027-01-03', to: '2027-01-04' },
-      { completed_on: '2027-01-03', status: 'not_today' },
-      { completed_on: '2027-01-03', status: 'not_today' },
+      { from: '2027-01-03', to: '2027-01-04', expected_review: 'r:44' },
+      { completed_on: '2027-01-03', status: 'not_today', expected_review: '60|2027-01-03:61' },
+      { completed_on: '2027-01-03', status: 'not_today', expected_review: '60|2027-01-03:61' },
     ]);
     await recovery.page.close();
 

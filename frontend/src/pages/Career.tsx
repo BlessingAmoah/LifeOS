@@ -1355,9 +1355,9 @@ const Career = () => {
         <>
           <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
             <div>
-              <h2 id="career-follow-up-title">{nextSchedule ? `Next ${nextSchedule.kind}` : !schedule.isPending && oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
+              <h2 id="career-follow-up-title">{nextSchedule ? `Next ${nextSchedule.kind}` : schedule.isSuccess && oldestOpenApplication ? 'Application follow-up' : 'Next step'}</h2>
               {schedule.isPending && <p role="status">Checking scheduled follow-ups…</p>}
-              {schedule.isError && <ErrorMessage message="Could not refresh interview and follow-up dates."
+              {schedule.isError && <ErrorMessage message={nextSchedule ? 'Could not refresh the schedule. Showing the last loaded item.' : 'Could not load schedule.'}
                 onRetry={() => void schedule.refetch()} />}
               {applicationsLoading && <p role="status">Loading applications...</p>}
               {applicationsError && <ErrorMessage message={oldestOpenApplication
@@ -1368,7 +1368,7 @@ const Career = () => {
                 {' · '}<CareerScheduleTime date={nextSchedule.date} zone={nextSchedule.zone} />
                 {nextSchedule.kind === 'follow-up' && Date.parse(nextSchedule.date) < Date.now() && ' · Overdue'}
                 {!nextSchedule.zone && ' · Time not set'}</p>}
-              {!nextSchedule && !schedule.isPending && oldestOpenApplication && (
+              {!nextSchedule && schedule.isSuccess && oldestOpenApplication && (
                 <p>Oldest open application: <strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong>
                   {' '}({oldestOpenApplication.stage}, applied <time dateTime={oldestOpenApplication.application_date.slice(0, 10)}>
                     {format(parseISO(oldestOpenApplication.application_date.slice(0, 10)), 'MMM d')}</time>).</p>
@@ -1377,7 +1377,7 @@ const Career = () => {
             <div className="grouped-view-actions">
               {nextSchedule ? <Link className="btn-primary" to={{ search: scheduleSearch.toString() }}>
                 Open {nextSchedule.kind}
-              </Link> : schedule.isPending ? null : oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
+              </Link> : !schedule.isSuccess ? null : oldestOpenApplication ? <Link className="btn-primary" to={{ search: applicationSearch.toString() }}>
                 Open application
               </Link> : !applicationsLoading && !applicationsError && <button type="button" className="btn-primary" onClick={() => {
                 addApplication();

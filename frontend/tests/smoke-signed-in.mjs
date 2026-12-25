@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 
 const { LIFEOS_STAGING_URL, LIFEOS_SMOKE_EMAIL, LIFEOS_SMOKE_PASSWORD, LIFEOS_SMOKE_ACCOUNT,
   LIFEOS_SMOKE_RESTORED_DOCUMENT, LIFEOS_SMOKE_RESTORED_CONTENT, LIFEOS_SMOKE_LINKED_CHECKLIST } = process.env;
@@ -15,7 +15,7 @@ if (LIFEOS_SMOKE_RESTORED_DOCUMENT || LIFEOS_SMOKE_RESTORED_CONTENT) {
     'Use the restored document fixture only with the disposable local candidate.');
 }
 
-const browser = await chromium.launch();
+const browser = await launchSmokeBrowser();
 try {
   const page = await browser.newPage({ timezoneId: 'UTC', acceptDownloads: false });
   page.setDefaultTimeout(10_000);

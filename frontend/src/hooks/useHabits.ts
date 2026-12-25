@@ -8,6 +8,7 @@ export type Habit = HabitSchedule & {
   name: string;
   category: string;
   identity_link: string;
+  review_version?: string;
   calendarDataWithStatus: HabitLog[];
 };
 

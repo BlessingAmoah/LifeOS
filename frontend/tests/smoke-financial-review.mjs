@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ build: { outDir: process.env.REVIEW_OUT_DIR ?? 'dist' }, preview: { host: '127.0.0.1', port: 0 } });
 try {
-  const browser = await chromium.launch();
+  const browser = await launchSmokeBrowser();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC', hasTouch: true });

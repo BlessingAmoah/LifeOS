@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
-  const browser = await chromium.launch();
+  const browser = await launchSmokeBrowser();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     const page = await browser.newPage({ timezoneId: 'UTC' });
@@ -230,12 +230,38 @@ try {
     await pendingCases.getByRole('button', { name: 'Link to this case' }).click();
     await caseStepCard.getByRole('list', { name: `Other cases linked to ${upcoming.title}` }).getByRole('link', { name: 'Example renewal' }).waitFor();
     await caseStepCard.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).click();
-    await page.locator('.deadline-card[data-highlighted="true"]').getByRole('heading', { name: upcoming.title }).waitFor();
+    const sharedDeadline = page.locator('.deadline-card[data-highlighted="true"]');
+    await sharedDeadline.getByRole('heading', { name: upcoming.title }).waitFor();
+    await sharedDeadline.getByRole('button', { name: 'Mark complete' }).click();
+    const sharedWarning = page.getByRole('alertdialog', { name: `Continue with ${upcoming.title}?` });
+    await sharedWarning.getByText(/Changes affect these cases: .*Example renewal/).waitFor();
+    await sharedWarning.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(upcoming.completed, false);
+    await sharedDeadline.getByRole('button', { name: `Actions for ${upcoming.title}` }).click();
+    await page.getByRole('dialog', { name: `Actions for ${upcoming.title}` }).getByRole('button', { name: 'Edit' }).click();
+    await sharedWarning.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { name: 'Edit Deadline' }).waitFor();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     await caseStepCard.getByText('Manage case steps').click();
     await caseStepCard.getByRole('button', { name: `Unlink ${upcoming.title} from Example` }).click();
     await caseStepCard.getByText('No open steps linked to this case.').waitFor();
     await pendingCases.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).waitFor();
+    const fixtureStepCount = caseSteps.length;
+    caseSteps.push({ case_id: 'status', kind: 'appointment', record_id: 'case-appointment' });
+    for (const case_id of ['status', 'pending']) caseSteps.push({ case_id, kind: 'document', record_id: 'doc' });
+    await page.goto(`${origin}/dashboard/immigration?view=appointments`);
+    await page.getByRole('button', { name: 'Actions for Open case appointment' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Open case appointment' }).getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('alertdialog', { name: 'Continue with Open case appointment?' }).getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await page.getByRole('heading', { name: 'Edit appointment' }).count(), 0);
+    await page.goto(`${origin}/dashboard/immigration?view=documents`);
+    await page.getByRole('button', { name: `Actions for ${checklist[0].document_name}` }).click();
+    await page.getByRole('dialog', { name: `Actions for ${checklist[0].document_name}` }).getByRole('button', { name: 'Edit' }).click();
+    const documentWarning = page.getByRole('alertdialog', { name: `Continue with ${checklist[0].document_name}?` });
+    await documentWarning.getByText('This is one shared step. Changes affect these cases: Example; Example renewal.').waitFor();
+    await documentWarning.getByRole('button', { name: 'Cancel' }).click();
+    caseSteps.length = fixtureStepCount;
     await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const selected = page.getByRole('region', { name: /^Overdue/ }).locator('.deadline-card').filter({ hasText: overdue.title });
     await selected.getByRole('heading', { name: overdue.title }).waitFor();

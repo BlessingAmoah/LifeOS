@@ -104,12 +104,10 @@ export default function PlannerOverlaps() {
           <strong>{habit.title}</strong>
           {detail(habit)}
           <div className="planner-add-actions">
-            {!dismissed && <>
-              <PlannerConversionButton kind={habit.kind} id={habit.id} keep={task} choice={same ? 'Keep first record' : undefined} />
-              <PlannerConversionButton kind={task.kind} id={task.id} keep={habit} choice={same ? 'Keep second record' : undefined} />
-            </>}
-            <button type="button" className="btn-secondary" disabled={decision.isPending}
-              onClick={() => decision.mutate({ task, habit, keepBoth: !dismissed })}>{dismissed ? 'Return to review' : 'Keep both'}</button>
+            {dismissed ? <button type="button" className="btn-secondary" disabled={decision.isPending}
+              onClick={() => decision.mutate({ task, habit, keepBoth: false })}>Return to review</button>
+              : <PlannerConversionButton {...task} keep={habit} choice="Compare suggested overlap"
+                keepBoth={() => decision.mutateAsync({ task, habit, keepBoth: true })} />}
           </div>
         </li>)}
       </ul>)}

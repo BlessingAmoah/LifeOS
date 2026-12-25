@@ -2,7 +2,15 @@ import { addDays, addMonths, format, getDaysInMonth, isWeekend, parseISO, setDat
 
 export type HabitFrequency = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 export type HabitSchedule = { frequency: HabitFrequency | null; recurring?: boolean; scheduled_on?: string | null };
-export type HabitLog = { date: string; status: 'completed' | 'not_completed' | 'partial' | 'not_today' };
+export type HabitLog = { date: string; status: 'completed' | 'not_completed' | 'partial' | 'not_today'; version?: string };
+
+export function habitReviewVersion(habit: HabitSchedule & { review_version?: string; calendarDataWithStatus: HabitLog[] }, date: string) {
+  const occurrence = habitOccurrence(habit, parseISO(date));
+  if (!habit.review_version || !occurrence || occurrence.dueOn !== date) return;
+  const logs = habit.calendarDataWithStatus.filter(log => log.date >= date && log.date < occurrence.until);
+  if (logs.some(log => !log.version)) return;
+  return `${habit.review_version}|${logs.map(log => `${log.date}:${log.version}`).sort().join(',')}`;
+}
 
 export function habitOccurrence(habit: HabitSchedule, day: Date) {
   const date = format(day, 'yyyy-MM-dd');

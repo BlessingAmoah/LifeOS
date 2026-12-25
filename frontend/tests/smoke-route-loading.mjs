@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
-  const browser = await chromium.launch();
+  const diagnostics = [];
+  const browser = await launchSmokeBrowser(undefined, message => {
+    diagnostics.push(message);
+    console.error(message);
+  });
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     const samples = { cold: [], warm: [] };
@@ -62,6 +66,7 @@ try {
         await page.unroute(documentChunk);
         await page.getByRole('button', { name: 'Retry' }).click();
         await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();
+        assert.ok(diagnostics.some(message => message.startsWith('[browser exception] /dashboard/documents: TypeError (could not load a route bundle)')));
       }
       await page.close();
     }

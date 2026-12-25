@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
 function pdfTablePages(source) {
@@ -13,7 +13,7 @@ function pdfTablePages(source) {
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
-  const browser = await chromium.launch();
+  const browser = await launchSmokeBrowser();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     const page = await browser.newPage({ timezoneId: 'America/Los_Angeles', viewport: { width: 1280, height: 844 } });
@@ -772,7 +772,8 @@ try {
     await page.setViewportSize({ width: 320, height: 844 });
     await views.locator('summary').press('Enter');
     await views.getByRole('link', { name: 'Review overlaps' }).click();
-    const overlap = page.getByRole('dialog', { name: 'Review overlap' });
+    const overlap = page.getByRole('dialog', { name: 'Compare suggested overlap' });
+    const compareSuggestion = page.getByRole('button', { name: 'Compare suggested overlap' });
     await page.getByText('Compare two activities by name').click();
     const findActivity = async query => {
       await page.getByLabel('Activity name').fill(query);
@@ -799,15 +800,17 @@ try {
     await page.getByText('Compare two activities by name').click();
     const matchedType = page.getByLabel('Match type');
     await matchedType.selectOption('same');
-    await page.getByRole('button', { name: 'Keep first record' }).click();
+    await compareSuggestion.click();
     const checkIns = overlap.locator('summary').filter({ hasText: '1 saved check-ins' });
     await checkIns.nth(0).click();
     await checkIns.nth(1).click();
     await overlap.getByText(/Partial/).waitFor();
     await overlap.getByText(/Completed/).waitFor();
+    assert.equal(await overlap.getByRole('button', { name: 'Confirm archive' }).isEnabled(), false);
     await overlap.getByRole('button', { name: 'Cancel' }).click();
     await matchedType.selectOption('cross');
-    await page.getByRole('button', { name: 'Keep both' }).click();
+    await compareSuggestion.click();
+    await overlap.getByRole('button', { name: 'Keep both' }).click();
     await page.getByText('No overlaps found on this page.').waitFor();
     await page.reload();
     await page.getByText('No overlaps found on this page.').waitFor();
@@ -815,17 +818,18 @@ try {
     await page.getByRole('button', { name: 'Return to review' }).click();
     await page.getByText('No overlaps found on this page.').waitFor();
     await page.getByRole('button', { name: 'Show kept pairs', pressed: true }).click();
-    const keepHabit = page.getByRole('button', { name: 'Keep habit' });
-    await keepHabit.click();
-    await overlap.getByRole('heading', { name: 'Keep active' }).waitFor();
+    await compareSuggestion.click();
+    await overlap.getByRole('heading', { name: 'Second activity' }).waitFor();
+    await overlap.getByRole('radio', { name: 'Keep second: Review bills' }).check();
     await overlap.getByRole('button', { name: 'Cancel' }).click();
     assert.equal(combined, undefined);
-    await keepHabit.and(page.locator(':focus')).waitFor();
-    await page.getByRole('button', { name: 'Keep task' }).click();
+    await compareSuggestion.and(page.locator(':focus')).waitFor();
+    await compareSuggestion.click();
     await overlap.getByText('Notes: Keep the task notes').waitFor();
     const overlapBox = await overlap.boundingBox();
     assert.ok(overlapBox.x >= 0 && overlapBox.x + overlapBox.width <= 320);
-    await overlap.getByRole('button', { name: 'Confirm combine' }).click();
+    await overlap.getByRole('radio', { name: 'Keep first: Review bills' }).check();
+    await overlap.getByRole('button', { name: 'Confirm archive' }).click();
     await page.getByText('Combined. The record you chose stays active; the other is saved here.').waitFor();
     await page.getByRole('list', { name: 'Original check-ins' }).getByText(/Partial/).waitFor();
     assert.deepEqual(combined, { revision: overlapHabit.revision,

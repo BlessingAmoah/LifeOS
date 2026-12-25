@@ -54,7 +54,9 @@ const defaultDraft = (today: string): Draft => ({
 
 const focusAppointment = (element: HTMLElement | null) => element?.focus();
 
-export default function ImmigrationAppointments({ today, highlightedId }: { today: string; highlightedId?: string | null }) {
+export default function ImmigrationAppointments({ today, highlightedId, beforeEdit }: {
+  today: string; highlightedId?: string | null; beforeEdit: (id: string, title: string, edit: () => void) => void;
+}) {
   const client = useQueryClient();
   const [editor, setEditor] = useState<{ id?: string; draft: Draft } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -128,7 +130,7 @@ export default function ImmigrationAppointments({ today, highlightedId }: { toda
           onClick={() => { remove.reset(); setConfirmDelete(null); }}>Keep appointment</button>
       </> : <CardActions name={item.title}>{close => <>
         <button type="button" className="btn-secondary" disabled={save.isPending || remove.isPending}
-          onClick={() => { close(); open(item); }}>Edit</button>
+          onClick={() => { close(); beforeEdit(item.id, item.title, () => open(item)); }}>Edit</button>
         <button type="button" className="btn-secondary" disabled={remove.isPending || !!editor} onClick={() => {
           close(); remove.reset(); setNotice(''); setConfirmDelete(item.id);
         }}>Delete</button>
