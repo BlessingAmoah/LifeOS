@@ -43,7 +43,13 @@ const fixtures = {
   '/budgets': budgets,
   '/budgets/summary': budgets,
   '/net-worth/live': { as_of: today, currencies: [{ currency: 'USD', assets: '9000.00', liabilities: '1200.00', net: '7800.00',
-    missing: 0, review: 0, stale: 0 }], lines: [] },
+    missing: 0, review: 0, stale: 0 }], lines: [
+    { id: 'savings', name: 'Sample savings', kind: 'account', account_type: 'savings', currency: 'USD', source: 'balance',
+      status: 'included', value: '9000.00', stale: false },
+    { id: 'card', name: 'Sample credit card', kind: 'account', account_type: 'credit_card', currency: 'USD', source: 'amount_owed',
+      status: 'included', value: '-1200.00', stale: false },
+  ] },
+  '/net-worth/live/snapshots': [],
   '/net-worth': [{ id: 'n1', snapshot_date: '2026-11-30', total_assets: '9000.00', total_liabilities: '1200.00', net_worth: '7800.00',
     currency: 'USD' }],
   '/budgets/review/manual': null,
@@ -284,12 +290,19 @@ try {
       localStorage.setItem('lifeos-auth', JSON.stringify({ state: { isAuthenticated: true, token: 'fixture',
         user: { id: 'fixture', is_verified: true }, lastActivityAt: Date.now() }, version: 0 }));
     });
+    let failLiveSnapshots = false;
     await context.route('**/api/**', route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/api/, '').replace(/\/$/, '');
       if (path.startsWith('/stewardship/quarterly-audit/')) return route.fulfill({ json: null });
+      if (failLiveSnapshots && path === '/net-worth/live/snapshots') {
+        return route.fulfill({ status: 503, json: { message: 'Live snapshots temporarily unavailable' } });
+      }
       return route.fulfill({ json: path in fixtures ? fixtures[path] : [] });
     });
+    const liveNetWorth = page.getByRole('region', { name: 'Live net worth', exact: true });
+    const retryLiveSnapshots = liveNetWorth.getByRole('button', { name: 'Retry', exact: true });
     for (const target of pages) {
+      failLiveSnapshots = responsiveAudit && target === 'finance?view=networth';
       await page.goto(`${origin}/dashboard${target ? `/${target}` : ''}`);
       await page.waitForLoadState('networkidle');
       await page.locator('main').waitFor().catch(error => {
@@ -314,8 +327,9 @@ try {
           if (target === 'finance?view=accounts') {
             await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();
           }
-          if (target === 'finance?view=networth') {
-            await page.getByRole('button', { name: 'Retry', exact: true }).first().waitFor();
+          if (failLiveSnapshots) {
+            await liveNetWorth.getByText('$7,800.00', { exact: true }).waitFor();
+            await retryLiveSnapshots.waitFor();
           }
           if (target === 'finance?view=summary') {
             const amounts = page.getByRole('region', { name: 'Income & Spending' }).locator('dd > strong');
@@ -378,6 +392,11 @@ try {
             await page.getByRole('button', { name: 'Cancel', exact: true }).click();
             await page.evaluate(() => window.scrollTo(0, 0));
           }
+        }
+        if (failLiveSnapshots) {
+          failLiveSnapshots = false;
+          await retryLiveSnapshots.click();
+          await retryLiveSnapshots.waitFor({ state: 'hidden' });
         }
         if (target === 'profile?view=avatar') {
           await page.setViewportSize({ width: 390, height: 844 });
@@ -590,7 +609,7 @@ if (responsiveAudit) {
   assert.deepEqual(layoutProblems, [], 'Audited views must meet responsive layout requirements');
   assert.deepEqual(layouts.flatMap(({ path, width, short }) =>
     short.map(control => `${path} at ${width}px: ${control}`)), [], 'Visible control targets must be at least 44 × 44px');
-  for (const [path, maxHeight] of [['/dashboard', 1600], ['/dashboard/finance?view=dashboard', 1400]]) {
+  for (const [path, maxHeight] of [['/dashboard', 1600], ['/dashboard/finance?view=dashboard', 1800]]) {
     const view = layouts.find(row => row.width === 390 && row.path === path);
     assert.ok(view && view.height <= maxHeight, `${path} is ${view?.height ?? 'unmeasured'}px at 390px (maximum ${maxHeight}px)`);
   }

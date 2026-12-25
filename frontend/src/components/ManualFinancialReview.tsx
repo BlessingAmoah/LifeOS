@@ -7,6 +7,8 @@ import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../uti
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
+import CardActions from './CardActions';
+import ConfirmButton from './ConfirmButton';
 
 type ManualEntry = { type: 'income' | 'expense'; category: string; group: SpendingGroup | 'savings' | null; amount: string };
 type Report = { entries: ManualEntry[]; notes: string };
@@ -82,6 +84,8 @@ export default function ManualFinancialReview({ selection }: {
   const [submitted, setSubmitted] = useState(false);
   const [coverage, setCoverage] = useState<{ dates: string[]; conflicts: string[] } | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
+  const reviewStart = useRef<HTMLButtonElement>(null);
+  const addEntry = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
@@ -186,14 +190,19 @@ export default function ManualFinancialReview({ selection }: {
   }}>
     {saved.error && <ErrorMessage message="Could not refresh this review. The displayed data may be out of date." onRetry={() => void saved.refetch()} />}
     {!report ? <div className="review-actions">
-      <button type="button" className="btn-primary" disabled={busy} onClick={() => { resetDraft(); setSectionKey('income'); setDraft({ entries: [], notes: '' }); }}>Start blank report</button>
+      <button ref={reviewStart} type="button" className="btn-primary" disabled={busy} onClick={() => { resetDraft(); setSectionKey('income'); setDraft({ entries: [], notes: '' }); }}>Start blank report</button>
       {source && <button type="button" className="btn-secondary" disabled={busy} onClick={() => rollup.mutate(null)}>
         {rollup.isPending ? 'Loading saved reviews…' : 'Build from saved reviews'}</button>}
     </div> : <>
       {draft ? <div className="review-actions review-toolbar" ref={toolbar}>
         <span role="status">{save.isPending ? 'Saving…' : save.error ? 'Save failed · Draft kept' : 'Unsaved draft'}</span>
         <button type="button" className="btn-primary" disabled={busy} aria-keyshortcuts="Control+s Meta+s" onClick={saveDraft}>Save review</button>
-      </div> : <button type="button" className="btn-primary" onClick={() => { resetDraft(); setDraft(makeDraft(report)); }}>Edit saved review</button>}
+        <ConfirmButton className="btn-secondary" disabled={busy} confirmationTitle="Discard draft?"
+          consequence="Unsaved changes will be lost. Any saved review will stay unchanged." confirmLabel="Discard draft" onConfirm={() => {
+            resetDraft();
+            requestAnimationFrame(() => reviewStart.current?.focus());
+          }}>Discard draft</ConfirmButton>
+      </div> : <button ref={reviewStart} type="button" className="btn-primary" onClick={() => { resetDraft(); setDraft(makeDraft(report)); }}>Edit saved review</button>}
       {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
       {save.isSuccess && !draft && <p role="status">Financial review saved.</p>}
       {coverage && draft && <div role="status">
@@ -212,8 +221,9 @@ export default function ManualFinancialReview({ selection }: {
         <div><dt>Income</dt><dd>{money(income)}</dd></div>
         <div><dt>− Spending</dt><dd>{money(spending)}</dd></div>
         <div><dt>− Savings &amp; Investments</dt><dd>{money(savings)}</dd></div>
-        <div><dt>= Cash left</dt><dd>{money(cash)}{cash < 0n && ' (shortfall)'}</dd></div>
+        <div data-negative={cash < 0n}><dt>= Cash left</dt><dd>{money(cash)}{cash < 0n && ' (shortfall)'}</dd></div>
       </dl>}
+      <div className="review-workspace">
       <nav className="review-cards" aria-label="Review sections">
         {sections.map(item => {
           const matches = (row: ManualEntry) => entrySection(row) === item.key;
@@ -227,9 +237,10 @@ export default function ManualFinancialReview({ selection }: {
           </button>;
         })}
       </nav>
+      <section className="review-sheet" aria-labelledby={`${categoryId}-section`}>
       <div className="review-actions">
-        <h3>{section.label}</h3>
-        {draft && <button type="button" className="btn-secondary" disabled={busy || full} onClick={() => {
+        <h3 id={`${categoryId}-section`}>{section.label}</h3>
+        {draft && <button ref={addEntry} type="button" className="btn-primary" disabled={busy || full} onClick={() => {
           const row = { id: crypto.randomUUID(), ...sectionFields(section.key), category: '', amount: '' };
           setDraft({ ...draft, entries: [...draft.entries, row] });
           focusRow(row, 'category');
@@ -239,45 +250,53 @@ export default function ManualFinancialReview({ selection }: {
       {draft ? <>
         <datalist id={categoryId}>{section.categories.map(category =>
           <option key={category} value={category} />)}</datalist>
+        {report.entries.some(row => entrySection(row) === section.key) && <div className="review-entry-header" aria-hidden="true">
+          <span>Category</span><span>Amount ({currency})</span><span />
+        </div>}
         {draft.entries.map((row, i) => entrySection(row) === section.key && <fieldset key={row.id} disabled={busy}>
           <legend>Entry {i + 1}</legend>
-          <label>Category <input {...fieldProps(row.id, 'category')} required maxLength={100} list={categoryId} value={row.category}
+          <label><span>Category</span><input {...fieldProps(row.id, 'category')} required maxLength={100} list={categoryId} value={row.category}
             onChange={event => change(row.id, { category: event.target.value })} /></label>
-          <label>Amount ({currency}) <input {...fieldProps(row.id, 'amount')} required inputMode="decimal" pattern={amountPattern} value={row.amount}
+          <label><span>Amount ({currency})</span><input {...fieldProps(row.id, 'amount')} required inputMode="decimal" pattern={amountPattern} value={row.amount}
             onChange={event => change(row.id, { amount: event.target.value })} /></label>
-          <details><summary>Move entry</summary>
-          <label>Review section <select value={section.key} onChange={event => {
-            const next = sections.find(item => item.key === event.target.value);
-            if (next) {
-              const fields = sectionFields(next.key);
-              change(row.id, fields);
-              focusRow({ ...row, ...fields }, 'category');
-            }
-          }}>
-            {sections.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </select></label></details>
-          <button type="button" className="btn-secondary" onClick={() => setDraft({
-            ...draft, entries: draft.entries.filter(item => item.id !== row.id),
-          })}>Remove entry {i + 1}</button>
+          <CardActions name={`entry ${i + 1}`}>{close => <>
+            <label>Move entry to <select value={section.key} disabled={busy} onChange={event => {
+              const next = sections.find(item => item.key === event.target.value);
+              if (next && next.key !== section.key) {
+                const fields = sectionFields(next.key);
+                close();
+                change(row.id, fields);
+                focusRow({ ...row, ...fields }, 'category');
+              }
+            }}>
+              {sections.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </select></label>
+            <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+              close();
+              setDraft({ ...draft, entries: draft.entries.filter(item => item.id !== row.id) });
+              requestAnimationFrame(() => addEntry.current?.focus());
+            }}>Remove entry {i + 1}</button>
+          </>}</CardActions>
         </fieldset>)}
-        <details key="draft-notes"><summary>{draft.notes ? 'Notes added' : 'Add notes'}</summary>
-          <label htmlFor={`${categoryId}-notes`}>Review notes</label>
-          <textarea id={`${categoryId}-notes`} maxLength={5000} rows={3} disabled={busy}
+        <label className="review-notes-field">Review notes
+          <textarea maxLength={5000} rows={3} disabled={busy}
             value={draft.notes} onChange={event => setDraft({ ...draft, notes: event.target.value })} />
-        </details>
+        </label>
         {full && <p>This review has reached its 200-entry limit.</p>}
         {source && <button type="button" className="btn-secondary" disabled={busy || full}
             onClick={() => rollup.mutate(draft)}>{rollup.isPending ? 'Loading saved reviews…' : 'Add missing categories from saved reviews'}</button>}
       </> : <>
-        {report.entries.some(entry => entrySection(entry) === section.key) && <ul className="dashboard-card-list" role="list">
+        {report.entries.some(entry => entrySection(entry) === section.key) && <ul className="review-saved-entries" role="list">
           {report.entries.map((entry, index) => entrySection(entry) === section.key && <li key={index}><strong>{entry.category}</strong>
             <span className="dashboard-card-value">{money(financeCents(entry.amount))}</span></li>)}
         </ul>}
         {!!report.notes && <details key="saved-notes"><summary>Notes added</summary><p className="financial-review-notes">{report.notes}</p></details>}
       </>}
+      </section>
+      </div>
     </>}
     {rollup.error && <ErrorMessage message={financeErrorMessage(rollup.error)} />}
-    <details><summary>How periods combine</summary>
+    <details className="review-method"><summary>How periods combine</summary>
       <p>Only saved reviews in {currency} count. Weeks combine into months, months into quarters and quarters into years.
         A week belongs to the month containing its Monday. For example, the week starting Monday, Nov 30, 2026 counts toward November, not December.</p>
       {source && <p>Expected {source} starts: {sourceDates(selection.date, period).join(', ')}.

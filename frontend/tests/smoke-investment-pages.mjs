@@ -26,6 +26,7 @@ try {
     let deleteAttempts = 0;
     let cashUnavailable = true;
     let historyRequests = 0;
+    let priceReport = null;
     await page.route('**/api/**', async route => {
       const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/investments/page') {
@@ -51,7 +52,7 @@ try {
         await route.fulfill({ json: [{ currency: 'USD', total_investments: holdings.length,
           market_value: '1500.00', cost_basis: null, gain_loss: null, missing_cost_basis: holdings.length }] });
       } else if (pathname === '/api/investments/price-check') {
-        await route.fulfill({ json: null });
+        await route.fulfill({ json: priceReport });
       } else if (pathname === '/api/investments/cash-activity') {
         await route.fulfill(cashUnavailable
           ? { status: 503, json: { error: 'Could not load investment cash activity.' } }
@@ -77,10 +78,23 @@ try {
     await page.getByText('Missing purchase cost: 101 of 101 holdings.').waitFor();
     await page.getByRole('region', { name: 'Portfolio overview' }).getByText('Not available', { exact: true }).waitFor();
     await page.getByText('Unrealized gain / loss', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Check price status' }).click();
+    const checkPriceStatus = page.getByRole('button', { name: 'Check price status' });
+    await checkPriceStatus.click();
     const priceStatus = page.getByRole('dialog', { name: 'Investment price status' });
     await priceStatus.getByText('No scheduled price check has been recorded yet.').waitFor();
     await priceStatus.press('Escape');
+    priceReport = {
+      price_date: '2026-12-24', started_at: '2026-12-24T22:00:00Z', status: 'finished',
+      tickers: [{ symbol: 'VOO', close: '500.00', status: 'updated', older_close_date: null, has_manual_price: false }],
+    };
+    await checkPriceStatus.click();
+    const priceSummary = /Price check for 2026-12-24: 1 updated/;
+    await priceStatus.getByText(priceSummary).waitFor();
+    await priceStatus.getByText('$500.00 closing price', { exact: true }).waitFor();
+    await priceStatus.press('Escape');
+    await priceStatus.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByText(priceSummary).filter({ visible: true }).count(), 0,
+      'The price check summary should only appear in the dialog');
     const activity = page.getByRole('region', { name: 'Investment cash activity', exact: true });
     await page.getByRole('button', { name: 'Investment cash activity', exact: true }).click();
     assert.equal(new URL(page.url()).searchParams.get('investment_tab'), 'activity');
@@ -134,6 +148,19 @@ try {
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `Holding actions are too small at ${width}px`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    const gridToggle = page.getByRole('button', { name: 'Grid view', exact: true });
+    await gridToggle.click();
+    const grid = page.locator('.investment-ledger[data-grid]');
+    await grid.waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const [first, second] = await grid.locator('tbody tr').evaluateAll(rows =>
+        rows.slice(0, 2).map(row => row.getBoundingClientRect().toJSON()));
+      if (width >= 390) assert.ok(first.x < second.x && first.y === second.y, `Holdings should fit side by side at ${width}px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Holding grid overflows at ${width}px`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.getByLabel('Sort by').inputValue(), 'market_value');
     await largestCard.click();
     const largestDetails = page.getByRole('dialog', { name: 'Largest holding' });
     await largestDetails.waitFor();
@@ -157,6 +184,10 @@ try {
       await next.click();
       await range(start, end, 101).waitFor();
     }
+    assert.equal(await gridToggle.getAttribute('aria-pressed'), 'true');
+    await gridToggle.press('Enter');
+    assert.equal(await gridToggle.getAttribute('aria-pressed'), 'false');
+    await range(101, 101, 101).waitFor();
     assert.ok(await next.isDisabled());
     await page.getByRole('button', { name: 'Actions for Regular holding 100', exact: true }).click();
     const details = page.getByRole('dialog', { name: 'Actions for Regular holding 100' });

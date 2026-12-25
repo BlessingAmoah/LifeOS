@@ -6,6 +6,7 @@ import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
 import CardActions from './CardActions';
+import FinanceLayoutToggle from './FinanceLayoutToggle';
 import { financialCurrencies as currencies, financeErrorMessage as message, financeMoney, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { getReportingDate } from '../utils/reportingPeriod';
@@ -129,8 +130,8 @@ const accountType = (account: Account) => account.is_retirement ? 'retirement' :
 const cashTypes: AccountGroup[] = ['checking', 'savings', 'cash'];
 const wideAccounts = '(min-width: 1100px)';
 
-export default function FinancialAccounts({ showUsd = false, reportingDate = getReportingDate() }: {
-  showUsd?: boolean; reportingDate?: string;
+export default function FinancialAccounts({ showUsd = false, reportingDate = getReportingDate(), grid = false, onToggleLayout }: {
+  showUsd?: boolean; reportingDate?: string; grid?: boolean; onToggleLayout?: () => void;
 } = {}) {
   const client = useQueryClient();
   const [wide, setWide] = useState(false);
@@ -176,8 +177,8 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   const visibleAccounts = availableAccounts.filter(account => (includeArchived || !account.is_archived)
     && (typeFilter === 'all' || accountType(account) === typeFilter)
     && (currencyFilter === 'all' || account.currency === currencyFilter));
-  const groupedAccounts = accountTypes.map(([group, , heading]) => ({
-    group, heading,
+  const groupedAccounts = accountTypes.map(([group, label, heading]) => ({
+    group, label, heading,
     entries: visibleAccounts.filter(account => accountType(account) === group),
   })).filter(({ entries }) => entries.length > 0);
   const detail = useQuery<{ account: Account; balance_history: Balance[] }>({
@@ -267,10 +268,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     setShowForm(true);
   };
   const submit = (event: FormEvent) => { event.preventDefault(); save.mutate(); };
-  const renderGroup = ({ group, heading, entries }: typeof groupedAccounts[number]) => (
-    <section key={group} className="account-group" aria-label={group === 'cash' ? 'Cash on hand' : heading}>
-      {group !== 'cash' && <h3>{heading}</h3>}
-      <div className="account-list">{entries.map(account => (
+  const renderAccount = (account: Account, typeLabel?: string) => (
         <div key={account.id} className={`account-card-shell${isOverTarget(account) ? ' account-card-over-target' : ''}`}
           data-selected={selectedId === account.id || undefined}>
           <button type="button" className="account-card"
@@ -291,7 +289,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
             }}>
             <span className="account-row-name">
               <strong>{account.name}{account.is_archived ? ' (Archived)' : ''}</strong>
-              <small>{account.currency} · {account.balance_as_of
+              <small>{typeLabel && `${typeLabel} · `}{account.currency}{typeLabel ? <br /> : ' · '}{account.balance_as_of
                 ? <>{balanceStatus(account)} as of <time dateTime={account.balance_as_of}>{account.balance_as_of}</time></>
                 : 'Balance not recorded'}</small>
               {account.account_type === 'credit_card' &&
@@ -317,7 +315,11 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
             </button>
           </>}</CardActions>
         </div>
-      ))}</div>
+  );
+  const renderGroup = ({ group, heading, entries }: typeof groupedAccounts[number]) => (
+    <section key={group} className="account-group" aria-label={group === 'cash' ? 'Cash on hand' : heading}>
+      {group !== 'cash' && <h3>{heading}</h3>}
+      <div className="account-list">{entries.map(account => renderAccount(account))}</div>
     </section>
   );
   const AccountDetail = wide ? 'section' : 'dialog';
@@ -427,10 +429,13 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                 if (!event.target.checked && availableAccounts.some(account => account.id === selectedId && account.is_archived)) setSelectedId(null);
                 setIncludeArchived(event.target.checked);
               }} /> Include archived accounts</label>
+            {onToggleLayout && <FinanceLayoutToggle grid={grid} onToggle={onToggleLayout} />}
           </div>}
           {accounts.isLoading ? <LoadingSpinner message="Loading accounts..." /> :
             accounts.error ? <ErrorMessage message={message(accounts.error)} onRetry={() => { void accounts.refetch(); }} /> :
-              groupedAccounts.length ? <div className="account-directory-list">
+              groupedAccounts.length ? grid ? <div className="account-grid" role="group" aria-label="Accounts grid">
+                {groupedAccounts.flatMap(({ label, entries }) => entries.map(account => renderAccount(account, label)))}
+              </div> : <div className="account-directory-list">
                 {groupedAccounts.some(({ group }) => cashTypes.includes(group)) && <div className="account-cash-group">
                   <h3>Cash accounts</h3>
                   {groupedAccounts.filter(({ group }) => cashTypes.includes(group)).map(renderGroup)}

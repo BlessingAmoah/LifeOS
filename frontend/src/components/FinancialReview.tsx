@@ -44,21 +44,25 @@ export default function FinancialReview({ initialDate }: { initialDate: string }
       return next;
     }, { replace: true });
   };
-  return <section className="financial-review" aria-labelledby="financial-review-title">
-    <h2 id="financial-review-title">Financial Review</h2>
-    <p>Manual · Not linked to transactions</p>
-    <div className="review-controls">
-      <label>Period <select aria-label="Review period" value={period} onChange={event => set('review_period', event.target.value)}>
-        {periods.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-      </select></label>
-      <label>Date <input aria-label="Day in the period" type="date" value={date} onChange={event => set('review_date', event.target.value)} /></label>
-      <label>Currency <select aria-label="Review currency" value={currency} onChange={event => set('review_currency', event.target.value)}>
-        {financialCurrencies.map(code => <option key={code}>{code}</option>)}
-      </select></label>
-    </div>
-    {!bounds ? <p role="status">Choose a valid date to see the review.</p> : <>
-      <p><time dateTime={bounds.first}>{readable.format(new Date(bounds.first))}</time> – <time dateTime={bounds.last}>{readable.format(new Date(bounds.last))}</time></p>
-      <ManualFinancialReview key={`${period}:${bounds.first}:${currency}`} selection={{ period, date: bounds.first, currency }} />
-    </>}
+  return <section className="financial-review" aria-label="Financial Review">
+    <header className="review-header">
+      <div className="finance-overview-title">
+        <h2>Manual Financial Review</h2>
+        <p className="finance-muted">Manual worksheet · Not linked to transactions</p>
+      </div>
+      <div className="review-controls">
+        <label>Period <select aria-label="Review period" value={period} onChange={event => set('review_period', event.target.value)}>
+          {periods.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+        </select></label>
+        <label>Day in period <input aria-label="Day in the period" type="date" value={date} onChange={event => set('review_date', event.target.value)} /></label>
+        <label>Currency <select aria-label="Review currency" value={currency} onChange={event => set('review_currency', event.target.value)}>
+          {financialCurrencies.map(code => <option key={code}>{code}</option>)}
+        </select></label>
+        {bounds && <p className="finance-muted review-range"><time dateTime={bounds.first}>{readable.format(new Date(bounds.first))}</time>
+          {' – '}<time dateTime={bounds.last}>{readable.format(new Date(bounds.last))}</time></p>}
+      </div>
+    </header>
+    {!bounds ? <p role="status">Choose a valid date to see the review.</p>
+      : <ManualFinancialReview key={`${period}:${bounds.first}:${currency}`} selection={{ period, date: bounds.first, currency }} />}
   </section>;
 }

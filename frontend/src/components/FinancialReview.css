@@ -1,11 +1,13 @@
 .financial-review { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .financial-review p, .financial-review h3 { margin-block: .5rem; }
-.review-controls, .review-cards, .review-equation, .financial-review fieldset {
+.review-header { display: flex; flex-wrap: wrap; align-items: start; gap: .65rem 1rem; margin-bottom: .75rem; }
+.review-header .finance-overview-title p { margin: .2rem 0 0; }
+.review-controls, .review-cards, .review-equation {
   display: grid;
   gap: .5rem;
-  margin: .65rem 0;
 }
-.review-controls { grid-template-columns: minmax(0, 8rem) minmax(0, 11rem) minmax(0, 7rem); }
+.review-controls { grid-template-columns: minmax(0, 8rem) minmax(0, 10rem) minmax(0, 6rem); }
+.financial-review .review-range { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
 .financial-review label { display: grid; gap: .2rem; min-width: 0; }
 .financial-review :is(input, select, textarea) { width: 100%; min-width: 0; padding: .4rem; font-size: 1rem; }
 .financial-review :is(button, summary, input, select, textarea) {
@@ -22,45 +24,103 @@
   top: max(var(--dashboard-header-height, 4rem), var(--review-offset, 0px));
   z-index: 5;
   background: var(--surface);
-  padding-block: .35rem;
-  border-bottom: 1px solid var(--border);
-}
-.review-toolbar span { flex: 1; font-size: .875rem; }
-.review-error { display: block; text-align: left; text-decoration: underline; background: none; border: none; color: var(--negative); }
-.financial-review [aria-invalid="true"] { border-color: var(--negative); }
-.review-equation { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.review-equation dd { margin: 0; font-weight: 700; }
-.review-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.review-cards button {
-  display: grid;
-  gap: .2rem;
-  padding: .5rem;
-  background: var(--surface);
-  color: inherit;
+  padding: .35rem .5rem;
   border: 1px solid var(--border);
   border-radius: .5rem;
-  text-align: left;
-  font-size: .9rem;
 }
-.review-cards [aria-pressed="true"] { border-color: var(--link); box-shadow: inset 0 -3px var(--link); }
-.financial-review fieldset {
+.review-toolbar > span { flex: 1; font-size: .875rem; }
+.review-error { display: block; text-align: left; text-decoration: underline; background: none; border: none; color: var(--negative); }
+.financial-review [aria-invalid="true"] { border-color: var(--negative); }
+.review-equation { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: .75rem 0; }
+.review-equation > div {
   min-width: 0;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto auto;
-  align-items: end;
-  padding: .5rem;
+  padding: .65rem;
+  background: var(--surface);
   border: 1px solid var(--border);
+  border-radius: .5rem;
 }
+.review-equation [data-negative="false"] { color: var(--positive); background: var(--positive-bg); }
+.review-equation [data-negative="true"] { color: var(--negative); background: var(--negative-bg); }
+.review-equation dt { font-size: .875rem; }
+.review-equation dd { margin: .15rem 0 0; font-weight: 700; font-size: clamp(1rem, 2.4vw, 1.5rem); }
+.review-workspace {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 3.5fr);
+  align-items: start;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--surface);
+}
+.review-cards { padding: .55rem; }
+.review-cards button {
+  display: grid;
+  gap: .1rem;
+  padding: .5rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  text-align: start;
+  font-size: .9rem;
+  cursor: pointer;
+}
+.review-cards button:hover { border-color: var(--border-strong); }
+.review-cards [aria-pressed="true"] { background: var(--info-bg); border-color: var(--link); box-shadow: inset 3px 0 var(--link); }
+.review-cards small { color: var(--text-light); }
+.review-sheet {
+  min-width: 0;
+  padding: .8rem;
+  border-inline-start: 1px solid var(--border);
+}
+.review-sheet > .review-actions { justify-content: space-between; }
+.review-entry-header,
+.review-sheet > fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+  margin: 0;
+  padding: .45rem .5rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+.review-entry-header { margin-top: .5rem; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 44px; background: var(--muted-bg); color: var(--text-light); }
+.review-sheet > fieldset legend,
+.review-sheet > fieldset > label > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.review-sheet .card-actions-list label { width: 100%; }
+.review-notes-field { margin-block: .8rem; }
+.review-saved-entries { padding: 0; margin: .5rem 0; list-style: none; }
+.review-saved-entries > li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: .5rem;
+  padding: .5rem;
+  border-bottom: 1px solid var(--border);
+}
+.review-saved-entries .dashboard-card-value { text-align: end; }
+.review-method { margin-top: .65rem; }
 .financial-review-notes { white-space: pre-wrap; }
-@media (max-width: 1050px) {
+@media (max-width: 800px) {
+  .review-workspace { grid-template-columns: minmax(0, 1fr); }
+  .review-sheet { border-inline-start: 0; border-top: 1px solid var(--border); }
   .review-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .financial-review fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .review-equation, .review-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .financial-review fieldset label { grid-column: 1 / -1; }
-  .financial-review fieldset button { padding-inline: .25rem; }
+  .review-entry-header { display: none; }
+  .review-sheet > fieldset { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .review-sheet > fieldset > label { grid-column: 1; }
+  .review-sheet > fieldset > label > span { position: static; width: auto; height: auto; clip-path: none; }
+  .review-sheet > fieldset > .card-actions-trigger { grid-column: 2; grid-row: 1 / 3; align-self: start; }
 }
 @media (max-width: 410px) {
-  .review-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .review-controls label:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .review-controls { grid-template-columns: minmax(0, .9fr) minmax(0, 1.15fr) minmax(0, .7fr); width: 100%; }
 }

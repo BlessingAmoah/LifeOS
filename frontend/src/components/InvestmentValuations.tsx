@@ -5,6 +5,7 @@ import { financialCurrencies, financeErrorMessage, financeMoney as money } from 
 import EmptyState from './EmptyState';
 import ErrorMessage from './ErrorMessage';
 import CardActions from './CardActions';
+import FinanceLayoutToggle from './FinanceLayoutToggle';
 import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
@@ -253,8 +254,8 @@ function HoldingPriceHistory({ id, symbol }: { id: string; symbol: string }) {
   </details>;
 }
 
-export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit, renderDelete }: HoldingActions & {
-  reportingDate: string; currency: string; onCurrency: (currency: string) => void;
+export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit, renderDelete, grid, onToggleLayout }: HoldingActions & {
+  reportingDate: string; currency: string; onCurrency: (currency: string) => void; grid: boolean; onToggleLayout: () => void;
 }) {
   const [type, setType] = useState<typeof holdingTypes[number]['value']>('all');
   const [account, setAccount] = useState('all');
@@ -275,7 +276,10 @@ export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit,
   const accountOptions = data?.accounts ?? [];
   const clearFilters = () => { setType('all'); setAccount('all'); setOffset(0); };
   return <section className="finance-holdings" aria-labelledby="investment-holdings-heading">
-    <h2 id="investment-holdings-heading">{currency === 'all' ? 'Holdings' : `${currency} holdings`}</h2>
+    <div className="investment-holdings-heading">
+      <h2 id="investment-holdings-heading">{currency === 'all' ? 'Holdings' : `${currency} holdings`}</h2>
+      <FinanceLayoutToggle grid={grid} onToggle={onToggleLayout} />
+    </div>
     <div className="investment-holding-controls">
       <label>Holding currency <select value={currency} onChange={event => onCurrency(event.target.value)}>
         <option value="all">All currencies</option>
@@ -330,18 +334,18 @@ export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit,
       </nav>}
     </div>}
     {loading ? <LoadingSpinner message="Loading investments..." size="large" />
-      : data && data.total > 0 ? <InvestmentHoldings investments={data.holdings} onEdit={onEdit} renderDelete={renderDelete} />
+      : data && data.total > 0 ? <InvestmentHoldings grid={grid} investments={data.holdings} onEdit={onEdit} renderDelete={renderDelete} />
       : page.isSuccess && (type !== 'all' || account !== 'all' || currency !== 'all'
         ? <p role="status">No holdings match these filters.</p>
         : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio." />)}
   </section>;
 }
 
-export function InvestmentHoldings({ investments, onEdit, renderDelete }: HoldingActions & {
-  investments: Investment[];
+export function InvestmentHoldings({ investments, onEdit, renderDelete, grid = false }: HoldingActions & {
+  investments: Investment[]; grid?: boolean;
 }) {
   return <>
-    <table className="investment-ledger" role="table" aria-label="Investment holdings">
+    <table className="investment-ledger" data-grid={grid || undefined} role="table" aria-label="Investment holdings">
       <thead role="rowgroup"><tr role="row">
         {['Holding', 'Account', 'Market value', 'Gain / loss', 'Price status', 'Actions'].map(column =>
           <th key={column} scope="col" role="columnheader">{column}</th>)}
@@ -360,7 +364,8 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete }: Holdin
                 <small>{[holding.symbol, holdingTypes.find(({ value }) => holding.type === value)?.label].filter(Boolean).join(' · ')}</small>
               </>}>{() => <HoldingDetails holding={holding} />}</DetailPanel>
           </th>
-          <td role="cell" className="investment-ledger-account">{holdingAccountLabel(holding)}</td>
+          <td role="cell" className="investment-ledger-account">
+            {grid && <small aria-hidden="true">Account</small>}{holdingAccountLabel(holding)}</td>
           <td role="cell" className="investment-ledger-value"><small className="investment-mobile-label" aria-hidden="true">Market value</small>
             <strong>{money(holding.currency, holding.market_value, '—')}</strong>
             <small>{holding.currency}</small></td>

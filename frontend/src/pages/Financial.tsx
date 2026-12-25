@@ -714,6 +714,8 @@ const Financial = () => {
   const [refundAmount, setRefundAmount] = useState('');
   const [refundDate, setRefundDate] = useState('');
   const [showUsd, setShowUsd] = useState(false);
+  const [accountsGrid, setAccountsGrid] = useState(false);
+  const [holdingsGrid, setHoldingsGrid] = useState(false);
   const supportsUsd = viewMode === 'transactions' ? transactionPanel === null
     : ['dashboard', 'budgets', 'summary', 'cashflow', 'accounts'].includes(viewMode);
   const reportingMonth = reportingDate.slice(0, 7);
@@ -1819,7 +1821,8 @@ const Financial = () => {
         </div>
       )}
 
-      {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}
+      {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate}
+        grid={accountsGrid} onToggleLayout={() => setAccountsGrid(value => !value)} />}
       {viewMode === 'review' && <FinancialReview initialDate={financialHistoryDate} />}
       {viewMode === 'payroll' && <PaystubImport reportingDate={reportingDate} focusUpload={requestedPanel === 'upload'} />}
       {viewMode === 'insurance' && <InsurancePolicies />}
@@ -2697,21 +2700,17 @@ const Financial = () => {
             </form>
           )}
 
-          {showInvestmentPortfolio && <>
-            {investmentSummaryLoading ? (
-              <LoadingSpinner message="Loading investment summary..." size="medium" />
-            ) : investmentSummaryError ? (
-              <ErrorMessage
-                message={investmentSummaryError instanceof Error ? investmentSummaryError.message : 'Failed to load investment summary'}
-                onRetry={() => queryClient.invalidateQueries({ queryKey: ['investment-summary'] })}
-              />
-            ) : investmentSummary && <InvestmentSummary totals={investmentSummary.filter(total => holdingsCurrency === 'all' || total.currency === holdingsCurrency)} />}
-            {priceCheck.isError ? <ErrorMessage message={`Could not load price check: ${financeErrorMessage(priceCheck.error)}`}
-              onRetry={() => void priceCheck.refetch()} />
-              : priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
-          </>}
+          {showInvestmentPortfolio && (investmentSummaryLoading ? (
+            <LoadingSpinner message="Loading investment summary..." size="medium" />
+          ) : investmentSummaryError ? (
+            <ErrorMessage
+              message={investmentSummaryError instanceof Error ? investmentSummaryError.message : 'Failed to load investment summary'}
+              onRetry={() => queryClient.invalidateQueries({ queryKey: ['investment-summary'] })}
+            />
+          ) : investmentSummary && <InvestmentSummary totals={investmentSummary.filter(total => holdingsCurrency === 'all' || total.currency === holdingsCurrency)} />)}
 
           {showInvestmentPortfolio && <InvestmentBrowser key={holdingsCurrency} reportingDate={reportingDate} currency={holdingsCurrency}
+              grid={holdingsGrid} onToggleLayout={() => setHoldingsGrid(value => !value)}
               onCurrency={currency => openInvestment(currency, investmentActivity)} onEdit={handleEditInvestment}
               renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} />}
           <button type="button" className="investment-activity-trigger" aria-expanded={investmentActivity}

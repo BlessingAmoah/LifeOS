@@ -20,6 +20,7 @@ import { BudgetExpenseTracker, BudgetTracker, type WorkspaceSelection } from './
 import { BudgetCategoryView, SavedBudgetViewForm } from './BudgetWorkspaceViews';
 import { BudgetWorkspaceColumns, workspaceApi } from './BudgetWorkspaceColumns';
 import './BudgetWorkspaceTabs.css';
+import './FinanceReports.css';
 
 export const budgetGroups = [
   { label: 'Planning', items: [{ id: 'overview', label: 'Overview' }, { id: 'planner', label: 'Budget planner' },
@@ -131,6 +132,31 @@ export function CashFlow({ activity, currency }: { activity: Activity[]; currenc
   </section>;
 }
 
+function ReportCategoryBreakdown({ entries, kind, currency, renderDetails }: {
+  entries: CategoryTotal[]; kind: Activity['type']; currency: string; renderDetails?: (entry: CategoryTotal) => ReactNode;
+}) {
+  const heading = kind === 'income' ? 'Income by category' : 'Expenses by category';
+  const magnitude = (value: bigint) => value < 0n ? -value : value;
+  const largest = entries.reduce((max, entry) => magnitude(entry.total) > max ? magnitude(entry.total) : max, 0n);
+  return <section className="finance-report-breakdown" aria-label={heading}>
+    <h4>{heading}</h4>
+    {!entries.length ? <p className="finance-muted">No {kind === 'income' ? 'income' : 'expenses'} in this range.</p> :
+      <table aria-label={heading}>
+        <thead><tr><th scope="col">Category</th><th scope="col">Amount</th>
+          {renderDetails && <th scope="col" aria-label="Transaction details" />}</tr></thead>
+        <tbody>{[...entries].sort((a, b) => a.total === b.total ? a.category.localeCompare(b.category) : a.total > b.total ? -1 : 1)
+          .map(entry => <tr key={entry.category_key}>
+            <th scope="row">{entry.category || 'Uncategorized'}
+              {kind === 'expense' && largest > 0n && <span className="finance-report-category-bar" aria-hidden="true"
+                data-negative={entry.total < 0n}><span style={{ width: `${Number(magnitude(entry.total) * 1000n / largest) / 10}%` }} /></span>}
+            </th>
+            <td>{financeMoneyFromCents(currency, entry.total)}</td>
+            {renderDetails && <td>{renderDetails(entry)}</td>}
+          </tr>)}</tbody>
+      </table>}
+  </section>;
+}
+
 function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCategory }: {
   view: ActivityView; filters: Filters; openFinance: (view: Destination) => void;
   openInvestment?: (currency: string, activity: boolean, range?: ReportFilters) => void; trackerCategory?: string;
@@ -161,17 +187,25 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   const entries = [...combined.values()].sort((a, b) => a.category.localeCompare(b.category));
   const money = (value: bigint) => financeMoneyFromCents(filters.currency, value);
   const sum = (rows: CategoryTotal[]) => rows.reduce((total, category) => total + category.total, 0n);
+  const income = entries.filter(row => row.type === 'income');
   const expense = entries.filter(row => row.type === 'expense');
   const detailButton = (row: CategoryChoice) => <button type="button" className="btn-secondary"
     aria-label={`View ${row.category} ${row.type} transactions`} onClick={() => setDetail(row)}>View transactions</button>;
+  const breakdown = (withDetails = false) => <div className="finance-report-breakdowns">
+    <ReportCategoryBreakdown kind="income" entries={income} currency={filters.currency} renderDetails={withDetails ? detailButton : undefined} />
+    <ReportCategoryBreakdown kind="expense" entries={expense} currency={filters.currency} renderDetails={withDetails ? detailButton : undefined} />
+  </div>;
   if (view === 'summary') return <section aria-label="Income and spending summary">
-    <h3>Income &amp; Spending</h3>
     {!entries.length ? <p>No income or expense transactions in this range and currency.</p>
-      : <dl className="finance-metrics">
-        <div><dt>Income</dt><dd>{money(sum(entries.filter(row => row.type === 'income')))}</dd></div>
+      : <>
+      <dl className="finance-report-totals" aria-label="Report totals">
+        <div><dt>Income</dt><dd>{money(sum(income))}</dd></div>
         <div><dt>Expenses</dt><dd>{money(sum(expense))}</dd></div>
-        <div><dt>Net cash flow</dt><dd>{money(sum(entries.filter(row => row.type === 'income')) - sum(expense))}</dd></div>
-      </dl>}
+        <div data-negative={sum(income) < sum(expense)}><dt>Net cash flow</dt>
+          <dd>{sum(income) > sum(expense) ? '+' : ''}{money(sum(income) - sum(expense))}</dd></div>
+      </dl>
+      {breakdown()}
+      </>}
   </section>;
   if (view === 'trends') return <section aria-label="Spending trends">
     <h3>Spending trends</h3>
@@ -233,9 +267,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
     </section> : view === 'categories' ? <section aria-label="Report categories">
       <h3>Categories</h3>
       {!entries.length ? <p>No income or expense transactions in this range and currency.</p>
-        : <ul className="dashboard-card-list" role="list">{entries.map(row => <li key={`${row.type}:${row.category_key}`}>
-          <strong>{row.category || 'Uncategorized'} · {row.type}</strong><span>{money(row.total)}</span>{detailButton(row)}
-        </li>)}</ul>}
+        : breakdown(true)}
     </section> : <section aria-label="Needs, wants and debt">
       <div className="section-help">
         <h3>Needs, wants & debt</h3>
@@ -270,13 +302,14 @@ const reportTabs = [['summary', 'Summary'], ['cashflow', 'Cash Flow'], ['categor
 const reportRangeValid = (range: Filters) => /^\d{4}-\d{2}-\d{2}$/.test(range.start_date)
   && /^\d{4}-\d{2}-\d{2}$/.test(range.end_date) && range.start_date <= range.end_date;
 
-function ReportScope({ range, setRange }: { range: Filters; setRange: (range: Filters) => void }) {
+function ReportScope({ range, setRange, children }: { range: Filters; setRange: (range: Filters) => void; children?: ReactNode }) {
   return <div className="budget-planner-controls">
     <label>From <input type="date" value={range.start_date} onChange={e => setRange({ ...range, start_date: e.target.value })} /></label>
     <label>Through <input type="date" value={range.end_date} onChange={e => setRange({ ...range, end_date: e.target.value })} /></label>
     <label>Report currency <select value={range.currency} onChange={e => setRange({ ...range, currency: e.target.value })}>
       {financialCurrencies.map(code => <option key={code}>{code}</option>)}
     </select></label>
+    {children}
   </div>;
 }
 
@@ -292,23 +325,37 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
     end_date: params.get('report_to') ?? yearRange?.end_date ?? today,
     currency: financialCurrencies.find(code => code === params.get('report_currency')) ?? 'USD',
   };
-  return <section className="budget-planner" aria-label="Finance reports">
-    <h2>Reports</h2>
-    <ReportScope range={range} setRange={next => onChange(tab, next)} />
-    <div className="finance-actions" role="group" aria-label="Report views">
+  return <section className="budget-planner finance-reports" aria-label="Finance reports">
+    <header className="finance-overview-title">
+      <h2>Reports</h2>
+      <p className="finance-muted">Explore recorded income and spending by period and currency.</p>
+    </header>
+    <div className="finance-report-scope">
+      <ReportScope range={range} setRange={next => onChange(tab, next)}>
+        <DetailPanel title="Report display settings" triggerLabel="Report display settings" trigger={<>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6" />
+          </svg> {estimates ? 'Display · USD estimate on' : 'Display'}
+        </>}>{() => <label><input type="checkbox" checked={estimates} onChange={event => setEstimates(event.target.checked)} /> Show separate estimated USD report</label>}</DetailPanel>
+      </ReportScope>
+    </div>
+    <div className="finance-report-tabs" role="group" aria-label="Report views">
       {reportTabs.map(([key, label]) => <button key={key} type="button" className="btn-secondary" aria-pressed={tab === key}
         onClick={() => onChange(key, range)}>{label}</button>)}
     </div>
-    <p>{range.currency} transactions only. Refunds reduce expenses. Transfers and manual worksheets are excluded.</p>
+    <p className="finance-muted">{range.currency} transactions only · Refunds reduce expenses · Transfers and manual worksheets excluded</p>
     {reportRangeValid(range) ? <>
-      <BudgetActivity view={tab} filters={range} openFinance={openFinance} />
-      <label><input type="checkbox" checked={estimates} onChange={event => setEstimates(event.target.checked)} /> Show separate estimated USD report</label>
+      <div className="finance-report-content" data-report={tab}>
+        <BudgetActivity key={tab} view={tab} filters={range} openFinance={openFinance} />
+      </div>
       {estimates && <UsdReport scope="cashflow" reportingDate={today} range={{ start_date: range.start_date, end_date: range.end_date }} />}
     </> : <p role="status">Choose a valid date range to view this report.</p>}
+    <div className="finance-report-footer">
     <DetailPanel title="USD-only saved report views" trigger="USD-only report views">{() => <div className="finance-actions">
       <button type="button" className="btn-secondary" onClick={() => onLegacy('summary')}>Income &amp; spending history</button>
       <button type="button" className="btn-secondary" onClick={() => onLegacy('cashflow')}>Cash flow history</button>
     </div>}</DetailPanel>
+    </div>
   </section>;
 }
 

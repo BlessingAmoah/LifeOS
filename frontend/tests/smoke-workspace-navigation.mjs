@@ -1126,11 +1126,30 @@ try {
     await unifiedReports.getByRole('button', { name: 'Summary', exact: true }).click();
     await unifiedReports.locator('dd').getByText('-$575.00', { exact: true }).waitFor();
     assert.deepEqual(await unifiedReports.locator('dd').allTextContents(), ['$0.00', '$575.00', '-$575.00']);
+    const expenseBreakdown = unifiedReports.getByRole('table', { name: 'Expenses by category' });
+    await expenseBreakdown.getByRole('rowheader', { name: /Estimated Taxes/ }).waitFor();
+    await unifiedReports.getByRole('button', { name: 'Report display settings' }).click();
+    const reportDisplay = page.getByRole('dialog', { name: 'Report display settings' });
+    const reportEstimate = reportDisplay.getByLabel('Show separate estimated USD report');
+    await Promise.all([
+      page.waitForRequest(request => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith('/exchange-rates/reports') && url.searchParams.get('scope') === 'cashflow'
+          && url.searchParams.get('start_date') === '2026-01-01';
+      }),
+      reportEstimate.check(),
+    ]);
+    await reportEstimate.uncheck();
+    await page.keyboard.press('Escape');
+    await reportDisplay.waitFor({ state: 'hidden' });
     await unifiedReports.getByLabel('Report currency').selectOption('CAD');
     await unifiedReports.getByText('CAD 0.00', { exact: true }).first().waitFor();
     await unifiedReports.getByRole('button', { name: 'Categories', exact: true }).click();
     assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'CAD');
-    await unifiedReports.getByText('Estimated Taxes · expense', { exact: true }).waitFor();
+    await expenseBreakdown.getByRole('button', { name: 'View Estimated Taxes expense transactions' }).click();
+    const categoryTransactions = unifiedReports.getByRole('region', { name: 'Estimated Taxes transactions' });
+    await categoryTransactions.getByRole('button', { name: 'Close transaction details' }).click();
+    await categoryTransactions.waitFor({ state: 'hidden' });
     await open('finance?view=summary');
     const incomeAndSpending = page.getByRole('region', { name: 'Income & Spending' });
     const summaryAmounts = incomeAndSpending.locator('dd > strong');
@@ -1504,6 +1523,12 @@ try {
             console.log(`Transactions at 390px: first record starts at y=${Math.round(first.y)}`);
           }
           const ledger = page.getByRole('table', { name: 'Transaction ledger' });
+          const expensePill = ledger.locator('.finance-pill[data-kind="expense"]').first();
+          assert.equal(await expensePill.evaluate(pill => {
+            const label = document.createRange();
+            label.selectNodeContents(pill);
+            return label.getClientRects().length;
+          }), 1, `Expense must stay on one line at ${width}px`);
           const actions = ledger.getByRole('button', { name: 'Actions for Example grocery payment', exact: true });
           const actionBounds = await actions.boundingBox();
           assert.ok(actionBounds.width >= 44 && actionBounds.height >= 44);

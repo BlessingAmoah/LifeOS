@@ -230,6 +230,20 @@ try {
       await accountType.selectOption('checking');
       await page.getByRole('heading', { name: 'No matching accounts' }).waitFor();
       await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+      const layoutToggle = accountFilters.getByRole('button', { name: 'Grid view' });
+      assert.equal(await layoutToggle.getAttribute('aria-pressed'), 'false');
+      await layoutToggle.press('Enter');
+      const accountGrid = page.getByRole('group', { name: 'Accounts grid' });
+      const tiles = accountGrid.locator('.account-card');
+      assert.equal(await tiles.count(), 2);
+      if (width >= 390) {
+        const boxes = await tiles.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+        assert.ok(boxes[0].x < boxes[1].x && boxes[0].y === boxes[1].y, `Accounts should fit side by side at ${width}px`);
+      }
+      await accountCurrency.selectOption('CAD');
+      assert.equal(await tiles.count(), 1);
+      assert.equal(await layoutToggle.getAttribute('aria-pressed'), 'true');
+      await accountCurrency.selectOption('all');
       const archives = accountFilters.getByLabel('Include archived accounts');
       await archives.check();
       await page.getByRole('button', { name: /^Former checking/ }).waitFor();
@@ -255,6 +269,9 @@ try {
       await page.keyboard.press('Escape');
       await cardDetail.waitFor({ state: 'hidden' });
       await cardRow.and(page.locator(':focus')).waitFor();
+      await layoutToggle.click();
+      await page.getByRole('heading', { name: 'Checking accounts' }).waitFor();
+      assert.equal(await layoutToggle.getAttribute('aria-pressed'), 'false');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await open('finance?view=networth');
       await page.getByText('Known net worth', { exact: true }).waitFor();

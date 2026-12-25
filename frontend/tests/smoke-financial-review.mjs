@@ -77,7 +77,6 @@ try {
     assert.equal(await manual.locator('datalist option[value="Salary"]').count(), 1);
     await entry(1).getByLabel('Category').fill('Uncategorized');
     await entry(1).getByLabel('Amount (USD)').fill('100.00');
-    await manual.getByText('Add notes', { exact: true }).click();
     await manual.getByLabel('Review notes').fill('Review from my statement');
     await open('Needs');
     await add();
@@ -92,7 +91,9 @@ try {
     await manual.getByRole('button', { name: /Needs .*Duplicate/ }).click();
     await groceries.locator('input:focus[aria-invalid=true]').waitFor();
     await manual.getByRole('button', { name: /Wants .*Duplicate/ }).click();
-    await entry(3).getByRole('button', { name: 'Remove entry 3' }).click();
+    await entry(3).getByRole('button', { name: 'Actions for entry 3' }).click();
+    await page.getByRole('dialog', { name: 'Actions for entry 3' }).getByRole('button', { name: 'Remove entry 3' }).click();
+    await manual.getByRole('button', { name: 'Add entry' }).and(page.locator(':focus')).waitFor();
     await open('Savings & Investments');
     await add();
     await entry(3).getByLabel('Category').fill('Weekly Savings');
@@ -123,12 +124,23 @@ try {
     await manual.getByRole('list').getByText('$8.00', { exact: true }).waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual']);
     await manual.getByRole('button', { name: 'Edit saved review' }).click();
+    const discard = manual.getByRole('button', { name: 'Discard draft' });
+    await manual.getByLabel('Review notes').fill('Do not save this');
+    await discard.click();
+    const discardDialog = page.getByRole('alertdialog', { name: 'Discard draft?' });
+    await discardDialog.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Do not save this');
+    await discard.click();
+    await discardDialog.getByRole('button', { name: 'Discard draft' }).click();
+    const editReview = manual.getByRole('button', { name: 'Edit saved review' });
+    await editReview.and(page.locator(':focus')).waitFor();
+    await editReview.click();
+    assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Review from my statement');
     for (const width of [320, 1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.evaluate(() => scrollTo(0, 0));
       await checkReachable(save);
     }
-    await manual.getByText('Notes added').click();
     await manual.getByRole('button', { name: 'Add missing categories from saved reviews' }).click();
     const utilities = entry(4);
     await utilities.getByLabel('Category').waitFor();
@@ -159,14 +171,13 @@ try {
     await manual.getByRole('button', { name: 'Build from saved reviews' }).click();
     await manual.getByText('Group conflicts in Other: Groceries', { exact: false }).waitFor();
     assert.equal(await entry(1).getByLabel('Amount (USD)').inputValue(), '22.00');
-    await entry(1).getByText('Move entry', { exact: true }).click();
-    await entry(1).getByLabel('Review section').selectOption('needs');
+    await entry(1).getByRole('button', { name: 'Actions for entry 1' }).click();
+    await page.getByRole('dialog', { name: 'Actions for entry 1' }).getByLabel('Move entry to').selectOption('needs');
     assert.equal(await tabs.getByRole('button', { name: 'Needs' }).getAttribute('aria-pressed'), 'true');
     await add();
     const extra = entry(2);
     await extra.getByLabel('Category').fill('Car maintenance');
     await extra.getByLabel('Amount (USD)').fill('13.50');
-    await manual.getByText('Add notes', { exact: true }).click();
     await manual.getByLabel('Review notes').fill('Separate yearly report');
     await save.click();
     await manual.getByRole('button', { name: 'Edit saved review' }).waitFor();
