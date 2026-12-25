@@ -414,9 +414,9 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     }] })
   )).replace(/<!--.*?-->/g, '');
   assert.match(html, /Manual brokerage \(GHS\)/);
-  assert.match(html, /<strong>Cedi ETF<\/strong><span>GHS 500\.00<\/span><small>Stale manual price/);
+  assert.match(html, /<tr[^>]*>(?:(?!<\/tr>).)*<strong>Cedi ETF<\/strong>(?:(?!<\/tr>).)*GHS 500\.00(?:(?!<\/tr>).)*Stale manual price/s);
   assert.match(html, /Holdings without an account/);
-  assert.match(html, /<strong>Legacy holding<\/strong><span>Awaiting price/);
+  assert.match(html, /<tr[^>]*>(?:(?!<\/tr>).)*<strong>Legacy holding<\/strong>(?:(?!<\/tr>).)*<strong>—<\/strong>(?:(?!<\/tr>).)*Awaiting price/s);
   assert.doesNotMatch(html, /Unrealized:|Purchase date:|Saved price:/);
   assert.match(html, /Known value<\/dt><dd>GHS 500\.00/);
   assert.match(html, /1 holding is waiting for a price/);
@@ -428,9 +428,9 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     ...holding, id: 'fallback', currency: 'USD', financial_account_id: null, automatic_pricing: true,
     automatic_price_date: null,
   }], onEdit() {}, renderDelete: () => null })).replace(/<!--.*?-->/g, '');
-  assert.match(quotes, /<strong>VOO<\/strong><span>\$5,000\.00<\/span><small>Older close/);
+  assert.match(quotes, /<strong>VOO<\/strong>.*?\$5,000\.00.*?Older close.*?<time dateTime="2026-11-27">2026-11-27<\/time>/s);
   assert.match(quotes, /Stale manual price/);
-  assert.doesNotMatch(quotes, /2026-11-27|Used until a daily close is available/);
+  assert.doesNotMatch(quotes, /Used until a daily close is available/);
 
   const valuations = [
     { ...holding, id: 'gain', currency: 'USD', gain_loss: '25.00' },
@@ -441,9 +441,9 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
     React.createElement(InvestmentHoldings, { investments: valuations, onEdit() {}, renderDelete: () => null }),
     React.createElement(InvestmentSummary, { totals: [{ ...valuations[0], total_investments: 3 }] }),
   )).replace(/<!--.*?-->/g, '');
-  assert.match(changes, /Unrealized: <span class="investment-gain"><span aria-hidden="true">↑<\/span> \+\$25\.00/);
-  assert.match(changes, /Unrealized: <span class="investment-loss"><span aria-hidden="true">↓<\/span> -\$10\.50/);
-  assert.match(changes, /Unrealized: \$0\.00<\/small>/);
+  assert.match(changes, /investment-ledger-gain"><small[^>]*>Gain \/ loss<\/small><span class="investment-gain"><span aria-hidden="true">↑<\/span> \+\$25\.00/);
+  assert.match(changes, /investment-ledger-gain"><small[^>]*>Gain \/ loss<\/small><span class="investment-loss"><span aria-hidden="true">↓<\/span> -\$10\.50/);
+  assert.match(changes, /investment-ledger-gain"><small[^>]*>Gain \/ loss<\/small>\$0\.00<\/td>/);
 });
 
 test('Live net worth distinguishes counted investments from possible overlap and preserves currencies', async (t) => {

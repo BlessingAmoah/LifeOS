@@ -634,6 +634,9 @@ const Financial = () => {
   const investmentStart = searchParams.get('activity_from');
   const investmentEnd = searchParams.get('activity_to');
   const investmentRange = investmentStart && investmentEnd ? { start_date: investmentStart, end_date: investmentEnd } : undefined;
+  const showInvestmentPortfolio = !investmentActivity || !investmentRange;
+  const investmentActivityLabel = !investmentActivity ? 'Investment cash activity'
+    : showInvestmentPortfolio ? 'Hide cash activity' : 'Back to portfolio';
   const openInvestment = (currency = 'all', activity = false, range?: ReportFilters) => {
     const next = new URLSearchParams(searchParams);
     next.set('view', 'investments');
@@ -2635,22 +2638,32 @@ const Financial = () => {
       {/* Investments View */}
       {viewMode === 'investments' && (
         <>
-          <div className="budget-workspace-heading">
-            <h2>Investments</h2>
-            {!showInvestmentForm && <button type="button" className="btn-primary" onClick={handleCreateInvestment}>+ Add Investment</button>}
-          </div>
-          <div className="finance-actions" role="group" aria-label="Investment views">
-            {[false, true].map(activity => <button key={String(activity)} type="button"
-              className="btn-secondary" aria-pressed={investmentActivity === activity}
-              onClick={() => openInvestment(holdingsCurrency, activity)}>{activity ? 'Activity' : 'Portfolio'}</button>)}
+          <div className="budget-workspace-heading investment-page-heading">
+            <div>
+              <h2>Investments</h2>
+              <p className="finance-muted">Track holdings, recorded prices, and cash activity.</p>
+            </div>
+            {!showInvestmentForm && <div className="finance-actions">
+              <DetailPanel title="Investment price status" trigger="Check price status" onOpen={() => { void priceCheck.refetch(); }}>
+                {() => <>
+                  <p className="finance-muted">Shows the latest scheduled closing-price check. This does not request live quotes.</p>
+                  {priceCheck.isError ? <ErrorMessage message={`Could not load price check: ${financeErrorMessage(priceCheck.error)}`}
+                    onRetry={() => void priceCheck.refetch()} />
+                    : priceCheck.data ? <InvestmentPriceCheck report={priceCheck.data} expanded />
+                      : priceCheck.isFetching ? <LoadingSpinner message="Loading price status..." />
+                        : <p>No scheduled price check has been recorded yet.</p>}
+                </>}
+              </DetailPanel>
+              <button type="button" className="btn-primary" onClick={handleCreateInvestment}>+ Add Investment</button>
+            </div>}
           </div>
           {historyYear !== null && <p className="finance-muted">Holdings and prices are current, not a {historyYear} portfolio snapshot.</p>}
           {showInvestmentForm && (
             <form onSubmit={handleInvestmentSubmit(onInvestmentSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Investment' : 'Add Investment'}</h3>
               <div className="form-group">
-                <label>Name *</label>
-                <input type="text" {...registerInvestment('name', { required: true })} placeholder="e.g., Apple Inc., Bitcoin" />
+                <label htmlFor="holding-name">Name *</label>
+                <input id="holding-name" type="text" autoFocus {...registerInvestment('name', { required: true })} placeholder="e.g., Apple Inc., Bitcoin" />
               </div>
               <div className="form-group">
                 <label>Type *</label>
@@ -2724,7 +2737,7 @@ const Financial = () => {
             </form>
           )}
 
-          {!investmentActivity && <div className="investment-overview-grid">
+          {showInvestmentPortfolio && <>
             {investmentSummaryLoading ? (
               <LoadingSpinner message="Loading investment summary..." size="medium" />
             ) : investmentSummaryError ? (
@@ -2736,13 +2749,23 @@ const Financial = () => {
             {priceCheck.isError ? <ErrorMessage message={`Could not load price check: ${financeErrorMessage(priceCheck.error)}`}
               onRetry={() => void priceCheck.refetch()} />
               : priceCheck.data && <InvestmentPriceCheck report={priceCheck.data} />}
-          </div>}
+          </>}
 
-          {investmentActivity ? <InvestmentCashActivity reportingDate={reportingDate} ownerId={ownerId} scope={investmentRange}
-            currency={holdingsCurrency === 'all' ? undefined : holdingsCurrency} />
-            : <InvestmentBrowser key={holdingsCurrency} reportingDate={reportingDate} currency={holdingsCurrency}
-              onCurrency={openInvestment} onEdit={handleEditInvestment}
+          {showInvestmentPortfolio && <InvestmentBrowser key={holdingsCurrency} reportingDate={reportingDate} currency={holdingsCurrency}
+              onCurrency={currency => openInvestment(currency, investmentActivity)} onEdit={handleEditInvestment}
               renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} />}
+          <button type="button" className="investment-activity-trigger" aria-expanded={investmentActivity}
+            aria-label={investmentActivityLabel}
+            aria-controls="finance-investment-activity"
+            onClick={() => openInvestment(holdingsCurrency, !investmentActivity)}>
+            <span><strong>{investmentActivityLabel}</strong>
+              {!investmentActivity && <small>Contributions, withdrawals, dividends, and brokerage cash</small>}</span>
+            <span aria-hidden="true">{investmentActivity ? '▴' : '▾'}</span>
+          </button>
+          <div id="finance-investment-activity" hidden={!investmentActivity}>
+            {investmentActivity && <InvestmentCashActivity reportingDate={reportingDate} ownerId={ownerId} scope={investmentRange}
+              currency={holdingsCurrency === 'all' ? undefined : holdingsCurrency} />}
+          </div>
         </>
       )}
 

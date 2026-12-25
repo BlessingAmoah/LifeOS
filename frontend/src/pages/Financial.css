@@ -69,7 +69,6 @@
 
 .budgets-list,
 .goals-list,
-.investments-list,
 .networth-list,
 .financial-plan-fields {
   display: grid;
@@ -320,6 +319,10 @@
 
 .finance-holdings {
   margin-block: 1rem;
+  padding: .8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
 }
 
 .finance-holdings h2 {
@@ -329,13 +332,12 @@
 
 .investment-holding-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 0.5rem;
-  max-width: 32rem;
   margin-bottom: 0.75rem;
 }
 
-.investment-holding-controls > div {
+.investment-holding-controls > :is(div, label) {
   display: grid;
   min-width: 0;
   gap: 0.25rem;
@@ -344,21 +346,121 @@
 .investment-holding-controls select {
   width: 100%;
   min-width: 0;
+  min-height: 44px;
   padding: 0.5rem;
   border: 1px solid var(--border);
   border-radius: 4px;
   font: inherit;
+  color: var(--text);
+  background: var(--surface);
 }
 
-.investment-overview-grid {
+.investment-page-heading :is(h2, p), .investment-summary-heading h2 { margin: 0; }
+.investment-page-heading h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); }
+.investment-summary-heading { display: flex; align-items: center; gap: .35rem; margin: .5rem 0; }
+.investment-summary-heading h2 { font-size: 1.15rem; }
+.investment-portfolio-currencies {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-  align-items: start;
-  gap: 0.65rem;
+  gap: .65rem;
+  margin-bottom: .75rem;
 }
-
-.investment-overview-grid > * {
+.investment-currency-card {
   min-width: 0;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.investment-currency-card h3 { margin: 0 0 .65rem; }
+.investment-currency-card .finance-metrics { margin: 0; }
+.investment-currency-card .finance-metrics dd { font-size: 1.05rem; font-weight: 700; }
+.investment-currency-card p { margin: .4rem 0 0; font-size: .85rem; }
+.investment-data-warning,
+.investment-price-badge[data-warning='true'] { color: var(--caution); background: var(--caution-bg); }
+.investment-data-warning,
+.investment-price-badge {
+  width: fit-content;
+  padding: .16rem .45rem;
+  border-radius: .4rem;
+}
+.investment-price-badge { display: inline-block; font-size: .8rem; }
+.investment-price-badge[data-warning='false'] { color: var(--positive); background: var(--positive-bg); }
+.investment-ledger {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: .6rem;
+  font-size: .9rem;
+}
+.investment-ledger :is(td, th) {
+  border-bottom: 1px solid var(--border);
+  padding: .35rem .5rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.investment-ledger thead th { background: var(--muted-bg); color: var(--text-light); font-size: .8rem; }
+.investment-ledger small { display: block; color: var(--text-light); }
+.investment-ledger .investment-mobile-label { display: none; }
+.investment-ledger .investment-ledger-actions { width: 1%; text-align: end; }
+.investment-ledger .investment-holding-trigger {
+  width: 100%;
+  min-height: 44px;
+  padding: .25rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.investment-holding-trigger:hover strong { text-decoration: underline; }
+.investment-activity-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  width: 100%;
+  min-height: 44px;
+  margin-block: .75rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.investment-activity-trigger small { display: block; color: var(--text-light); }
+
+@media (max-width: 1050px) {
+  .investment-ledger, .investment-ledger tbody { display: block; }
+  .investment-ledger thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .investment-ledger tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) auto;
+    grid-template-areas: 'holding holding actions' 'account price price' 'value gain gain';
+    align-items: center;
+    gap: .4rem .45rem;
+    padding: .45rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .investment-ledger tbody :is(td, th) { border: 0; padding: 0; }
+  .investment-ledger .investment-mobile-label { display: block; }
+  .investment-ledger-holding { grid-area: holding; }
+  .investment-ledger-account { grid-area: account; }
+  .investment-ledger-value { grid-area: value; }
+  .investment-ledger-gain { grid-area: gain; }
+  .investment-ledger-price { grid-area: price; }
+  .investment-ledger .investment-ledger-actions { grid-area: actions; width: auto; }
 }
 
 .finance-card-footer,
@@ -503,31 +605,6 @@
 
 .investment-currency-grid .finance-metrics > div {
   padding: 0.4rem 0.5rem;
-}
-
-.investments-list {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
-}
-
-.investments-list .finance-record-trigger {
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-  gap: 0.15rem 0.65rem;
-  align-items: baseline;
-  padding: 0.6rem;
-}
-
-.investments-list .finance-record-trigger > span {
-  justify-self: end;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-
-.investments-list .finance-record-trigger > small {
-  grid-column: 1 / -1;
-}
-
-.holding-account {
-  color: var(--text-light);
 }
 
 .receipt-draft-summary {

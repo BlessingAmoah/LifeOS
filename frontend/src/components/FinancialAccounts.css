@@ -6,44 +6,88 @@
   margin: 1rem 0;
 }
 
-.financial-accounts .account-fields,
-.financial-accounts .account-list {
+.financial-accounts .account-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
 }
 
-.financial-accounts .account-card-shell,
-.financial-accounts .account-detail {
-  padding: 1.25rem;
+.account-page-heading { justify-content: space-between; }
+.account-page-heading :is(h2, p), .account-detail-heading h3 { margin: 0; }
+.account-page-heading h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); }
+.account-page-heading p { color: var(--text-light); }
+
+.account-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .85rem;
+}
+
+@media (min-width: 1100px) {
+  .account-workspace[data-with-details] {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+}
+
+.account-filters, .account-directory-list, .financial-accounts .account-detail {
+  min-width: 0;
+  padding: .85rem;
+  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  color: var(--text);
   overflow-wrap: anywhere;
-  margin-bottom: 1rem;
+}
+.account-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-bottom: .75rem;
+}
+.account-filters label { min-width: 0; font-size: .875rem; }
+.account-filters select {
+  display: block;
+  min-height: 44px;
+  max-width: 100%;
+  padding: .45rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.account-archived-filter { display: flex; align-items: center; gap: .35rem; min-height: 44px; }
+.account-directory-list h3 { margin: .65rem 0 .3rem; font-size: 1rem; }
+.account-cash-group .account-group h3 { font-size: .875rem; color: var(--text-light); }
+.account-directory-list > :first-child > h3 { margin-top: 0; }
+.account-directory-list > * + * { margin-top: .85rem; }
+.account-card-shell[data-selected] { background: var(--info-bg); }
+.account-list {
+  border-top: 1px solid var(--border);
 }
 
 .financial-accounts .account-card-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  border: 1px solid var(--border);
-  min-width: 0;
-  margin: 0;
-  padding: .35rem;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-inline-end: .25rem;
 }
 
 .financial-accounts .account-card {
   display: grid;
-  justify-items: start;
-  gap: 0.35rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .65fr);
+  align-items: center;
+  gap: .35rem;
   border: 1px solid transparent;
   border-radius: .5rem;
   background: transparent;
   color: inherit;
   font: inherit;
   margin-bottom: 0;
-  padding: .65rem;
+  min-height: 44px;
+  padding: .65rem .35rem;
   min-width: 0;
   text-align: left;
   cursor: pointer;
@@ -58,18 +102,22 @@
   outline-offset: 3px;
 }
 
-.financial-accounts .account-card-over-target,
-.financial-accounts .account-card-over-target:hover {
-  background: var(--negative-bg);
-  border-color: #b91c1c;
-  color: var(--negative);
+.account-row-name > *, .account-row-amount > * { display: block; }
+.account-row-name small, .account-row-amount small { color: var(--text-light); }
+.account-row-amount { text-align: end; font-variant-numeric: tabular-nums; }
+.account-card-over-target .account-utilization-label {
+  width: fit-content;
+  margin-top: .25rem;
+  padding: .12rem .45rem;
+  border-radius: 1rem;
+  color: var(--caution);
+  background: var(--caution-bg);
 }
 
-.financial-accounts .account-detail {
+.financial-accounts dialog.account-detail {
   width: min(42rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   margin: auto;
-  border: 1px solid var(--border);
   box-sizing: border-box;
   overflow: auto;
 }
@@ -85,6 +133,29 @@
   flex-wrap: wrap;
   gap: 0.75rem;
 }
+.account-detail-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.account-detail-badge {
+  display: inline-block;
+  margin-top: .25rem;
+  padding: .15rem .5rem;
+  border-radius: 1rem;
+  font-size: .8rem;
+  background: var(--info-bg);
+}
+.account-key-balances {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+.account-key-balances dt { color: var(--text-light); font-size: .875rem; }
+.account-key-balances dd { margin: .25rem 0; font-size: 1.15rem; font-weight: 700; }
+.account-utilization-meter { color: var(--positive); }
+.account-utilization-meter[data-over-target='true'] { color: var(--caution); }
+.account-utilization-meter progress { display: block; width: 100%; accent-color: currentColor; }
+.account-balance-history { width: 100%; border-collapse: collapse; }
+.account-balance-history :is(th, td) { border-bottom: 1px solid var(--border); padding: .5rem .25rem; text-align: start; }
+.account-balance-history :is(th, td):last-child { text-align: end; }
+.account-balance-history small { display: block; color: var(--text-light); font-weight: normal; }
 
 .financial-accounts .account-detail-group {
   border-top: 1px solid var(--border);
@@ -93,9 +164,9 @@
 }
 
 .financial-accounts .account-utilization-warning {
-  color: var(--negative);
-  background: var(--negative-bg);
-  border: 1px solid #fca5a5;
+  color: var(--caution);
+  background: var(--caution-bg);
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 0.75rem;
 }
@@ -121,8 +192,7 @@
 }
 
 @media (max-width: 800px) {
-  .financial-accounts .account-fields,
-  .financial-accounts .account-list {
+  .financial-accounts .account-fields {
     grid-template-columns: 1fr;
   }
 }

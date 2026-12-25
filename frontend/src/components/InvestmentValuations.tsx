@@ -4,7 +4,8 @@ import api from '../services/api';
 import { financialCurrencies, financeErrorMessage, financeMoney as money } from '../utils/finance';
 import EmptyState from './EmptyState';
 import ErrorMessage from './ErrorMessage';
-import FinanceRecordCard from './FinanceRecordCard';
+import CardActions from './CardActions';
+import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
 
@@ -59,7 +60,7 @@ export interface InvestmentPriceCheckReport {
   }[];
 }
 
-export function InvestmentPriceCheck({ report }: { report: InvestmentPriceCheckReport }) {
+export function InvestmentPriceCheck({ report, expanded }: { report: InvestmentPriceCheckReport; expanded?: boolean }) {
   const updated = report.tickers.filter(ticker => ticker.status === 'updated').length;
   const remaining = report.tickers.length - updated;
   const checking = report.status === 'checking';
@@ -72,7 +73,7 @@ export function InvestmentPriceCheck({ report }: { report: InvestmentPriceCheckR
   };
   return <section className="finance-panel" aria-label="Investment price check">
     {checking && <div role="status"><LoadingSpinner size="small" message="Checking closing prices…" /></div>}
-    <details>
+    <details open={expanded}>
       <summary>Price check for <time dateTime={report.price_date}>{report.price_date}</time>: {updated} updated
         {remaining > 0 && ` · ${remaining} ${checking ? 'checking' : failed ? 'could not verify' : 'awaiting prices'}`}
       </summary>
@@ -102,16 +103,15 @@ function GainLossAmount({ currency, value, fallback }: { currency: string; value
 
 export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
   if (!totals.length) return null;
-  return <section className="finance-panel finance-panel-compact">
-    <h2>Portfolio overview</h2>
-    <details>
-      <summary>How to read gain / loss</summary>
-      <p>Unrealized gain / loss is the current value of holdings minus their recorded purchase cost.
-        It does not include realized gains, dividends, fees, or cash flows and is not total return.</p>
-    </details>
-    <div className="finance-tile-grid investment-currency-grid">
-      {totals.map(total => <section key={total.currency} className="finance-source-row">
-      <h3>{total.currency} <span className="finance-muted">· {total.total_investments} {total.total_investments === 1 ? 'holding' : 'holdings'}</span></h3>
+  return <section className="investment-portfolio-summary" aria-labelledby="portfolio-overview-title">
+    <div className="investment-summary-heading">
+      <h2 id="portfolio-overview-title">Portfolio overview</h2>
+      <ShortHelp term="unrealized gain / loss">The current value of holdings minus their recorded purchase cost.
+        This does not include realized gains, dividends, fees, or cash flows and is not total return.</ShortHelp>
+    </div>
+    <div className="investment-portfolio-currencies">
+      {totals.map(total => <section key={total.currency} className="investment-currency-card">
+      <h3>{total.currency} portfolio <span className="finance-muted">· {total.total_investments} {total.total_investments === 1 ? 'holding' : 'holdings'}</span></h3>
       <dl className="finance-metrics">
         <div><dt>{total.missing_valuations && total.market_value !== null ? 'Known value' : 'Market value'}</dt>
           <dd>{money(total.currency, total.market_value, 'Awaiting prices')}</dd></div>
@@ -119,7 +119,7 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
           <dd>{money(total.currency, total.cost_basis, 'Not recorded')}</dd></div>
         <div><dt>Unrealized gain / loss</dt><dd><GainLossAmount currency={total.currency} value={total.gain_loss} fallback="Not available" /></dd></div>
       </dl>
-      {total.missing_valuations > 0 && <p className="finance-muted">
+      {total.missing_valuations > 0 && <p className="investment-data-warning">
         {total.missing_valuations === 1 ? '1 holding is' : `${total.missing_valuations} holdings are`} waiting for a price.
       </p>}
       {total.missing_cost_basis > 0 && <p className="finance-muted">
@@ -330,7 +330,7 @@ export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit,
       </nav>}
     </div>}
     {loading ? <LoadingSpinner message="Loading investments..." size="large" />
-      : data && data.total > 0 ?       <InvestmentHoldings investments={data.holdings} onEdit={onEdit} renderDelete={renderDelete} />
+      : data && data.total > 0 ? <InvestmentHoldings investments={data.holdings} onEdit={onEdit} renderDelete={renderDelete} />
       : page.isSuccess && (type !== 'all' || account !== 'all' || currency !== 'all'
         ? <p role="status">No holdings match these filters.</p>
         : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio." />)}
@@ -340,53 +340,84 @@ export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit,
 export function InvestmentHoldings({ investments, onEdit, renderDelete }: HoldingActions & {
   investments: Investment[];
 }) {
-  return <div className="investments-list">{investments.map(holding => <FinanceRecordCard key={holding.id} title={holding.name}
-      actions={close => <>
-        <button type="button" onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
-        {renderDelete(holding)}
-      </>}
-      summary={<>
-        <span>{money(holding.currency, holding.market_value, 'Awaiting price')}</span>
-        <small>{[holding.symbol, holding.automatic_price_date
-          ? holding.automatic_price_stale ? 'Older close' : 'Daily close'
-          : holding.valuation_stale && holding.valuation_date ? 'Stale manual price' : holding.valuation_date ? 'Manual price' : null]
-          .filter(Boolean).join(' · ') || holding.type.replace('_', ' ')}</small>
-        <small className="holding-account">{holdingAccountLabel(holding)}</small>
-        {holding.gain_loss != null && <small>
-          Unrealized: <GainLossAmount currency={holding.currency} value={holding.gain_loss} />
-        </small>}
-      </>}>{() => <article className="investment-card">
-      <div className="finance-panel-heading">
-        <div><h4>{holding.name}</h4>
-          <p className="finance-muted">{[holding.symbol, holding.type.replace('_', ' '), `${holding.quantity.replace(/(?:\.0+|(\.\d*?)0+)$/, '$1')} units`].filter(Boolean).join(' · ')}</p>
-        </div>
-        <div className="finance-value">
-          <small>Market value</small>
-          <strong>{money(holding.currency, holding.market_value, 'Awaiting price')}</strong>
-        </div>
+  return <>
+    <table className="investment-ledger" role="table" aria-label="Investment holdings">
+      <thead role="rowgroup"><tr role="row">
+        {['Holding', 'Account', 'Market value', 'Gain / loss', 'Price status', 'Actions'].map(column =>
+          <th key={column} scope="col" role="columnheader">{column}</th>)}
+      </tr></thead>
+      <tbody role="rowgroup">{investments.map(holding => {
+        const closeDate = holding.automatic_pricing ? holding.automatic_price_date : null;
+        const valueDate = closeDate ?? holding.valuation_date;
+        const priceStatus = holding.market_value == null ? 'Awaiting price'
+          : closeDate ? holding.automatic_price_stale ? 'Older close' : 'Daily close'
+            : holding.valuation_stale ? 'Stale manual price' : 'Manual price';
+        return <tr key={holding.id} role="row">
+          <th scope="row" role="rowheader" className="investment-ledger-holding">
+            <DetailPanel title={holding.name} centered triggerLabel={holding.name}
+              triggerClassName="investment-holding-trigger" trigger={<>
+                <strong>{holding.name}</strong>
+                <small>{[holding.symbol, holdingTypes.find(({ value }) => holding.type === value)?.label].filter(Boolean).join(' · ')}</small>
+              </>}>{() => <HoldingDetails holding={holding} />}</DetailPanel>
+          </th>
+          <td role="cell" className="investment-ledger-account">{holdingAccountLabel(holding)}</td>
+          <td role="cell" className="investment-ledger-value"><small className="investment-mobile-label" aria-hidden="true">Market value</small>
+            <strong>{money(holding.currency, holding.market_value, '—')}</strong>
+            <small>{holding.currency}</small></td>
+          <td role="cell" className="investment-ledger-gain">
+            <small className="investment-mobile-label" aria-hidden="true">Gain / loss</small>
+            <GainLossAmount currency={holding.currency} value={holding.gain_loss} fallback="—" />
+          </td>
+          <td role="cell" className="investment-ledger-price">
+            <span className="investment-price-badge" data-warning={holding.market_value == null || (closeDate ? holding.automatic_price_stale : holding.valuation_stale)}>{priceStatus}</span>
+            {holding.market_value != null && valueDate && <small><time dateTime={valueDate}>{valueDate}</time></small>}
+          </td>
+          <td role="cell" className="investment-ledger-actions">
+            <CardActions name={holding.name}>{close => <>
+              <button type="button" onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
+              {renderDelete(holding)}
+            </>}</CardActions>
+          </td>
+        </tr>;
+      })}</tbody>
+    </table>
+    <p className="finance-muted">Recorded prices, not live quotes.</p>
+  </>;
+}
+
+function HoldingDetails({ holding }: { holding: Investment }) {
+  const closeDate = holding.automatic_pricing ? holding.automatic_price_date : null;
+  return <article className="investment-card">
+    <div className="finance-panel-heading">
+      <div>
+        <p className="finance-muted">{[holding.symbol, holding.type.replace('_', ' '),
+          `${holding.quantity.replace(/(?:\.0+|(\.\d*?)0+)$/, '$1')} units`].filter(Boolean).join(' · ')}</p>
+        <p>{holdingAccountLabel(holding)}</p>
       </div>
-      {holding.automatic_pricing && holding.automatic_price_date && <p>
-        <span className="finance-badge">{holding.automatic_price_stale ? 'Older close' : 'Daily close'}</span>{' '}
-        {money(holding.currency, holding.automatic_price)} · <time dateTime={holding.automatic_price_date}>{holding.automatic_price_date}</time> · Massive
-      </p>}
-      {(!holding.automatic_pricing || !holding.automatic_price_date) && (holding.valuation_date ? <p>Manual price: {money(holding.currency, holding.current_price)} as of{' '}
-        <time dateTime={holding.valuation_date}>{holding.valuation_date}</time>
-        {holding.valuation_stale && ' (older than 30 days)'}
-        {holding.automatic_pricing && ' · Used until a daily close is available'}</p>
-        : <p className="finance-muted">{holding.automatic_pricing
-          ? holding.automatic_price_missing ? `No close found for ${holding.symbol}. Check the U.S. ticker.` : 'Checking for the latest U.S. close.'
-          : 'Add a dated price to calculate this holding’s value.'}
-        {holding.current_price !== null && ` Saved price: ${money(holding.currency, holding.current_price)} (add a date to use it).`}</p>)}
-       {holding.automatic_pricing && holding.symbol && <HoldingPriceHistory id={holding.id} symbol={holding.symbol} />}
-      <div className="finance-card-footer">
-        <div>
-          <h4>Holding details</h4>
-          <p>Purchase cost: {money(holding.currency, holding.cost_basis, 'Not recorded')}</p>
-          <p>Unrealized gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} /></p>
-          {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
-          <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
-          {holding.notes && <p>{holding.notes}</p>}
-        </div>
+      <div className="finance-value">
+        <small>Market value</small>
+        <strong>{money(holding.currency, holding.market_value, 'Awaiting price')}</strong>
       </div>
-    </article>}</FinanceRecordCard>)}</div>;
+    </div>
+    {closeDate ? <p>
+      <span className="finance-badge">{holding.automatic_price_stale ? 'Older close' : 'Daily close'}</span>{' '}
+      {money(holding.currency, holding.automatic_price)} · <time dateTime={closeDate}>{closeDate}</time> · Massive
+    </p> : holding.valuation_date ? <p>Manual price: {money(holding.currency, holding.current_price)} as of{' '}
+      <time dateTime={holding.valuation_date}>{holding.valuation_date}</time>
+      {holding.valuation_stale && ' (older than 30 days)'}
+      {holding.automatic_pricing && ' · Used until a daily close is available'}</p>
+      : <p className="finance-muted">{holding.automatic_pricing
+        ? holding.automatic_price_missing ? `No close found for ${holding.symbol}. Check the U.S. ticker.` : 'Checking for the latest U.S. close.'
+        : 'Add a dated price to calculate this holding’s value.'}
+      {holding.current_price !== null && ` Saved price: ${money(holding.currency, holding.current_price)} (add a date to use it).`}</p>}
+    {holding.automatic_pricing && holding.symbol && <HoldingPriceHistory id={holding.id} symbol={holding.symbol} />}
+    <div className="finance-card-footer">
+      <h4>Holding details</h4>
+      <p>Purchase cost: {money(holding.currency, holding.cost_basis, 'Not recorded')}</p>
+      <p>Unrealized gain / loss: <GainLossAmount currency={holding.currency} value={holding.gain_loss} /></p>
+      {holding.purchase_price !== null && <p>Purchase price per unit: {money(holding.currency, holding.purchase_price)}</p>}
+      <p>Purchase date: <time dateTime={holding.purchase_date}>{holding.purchase_date}</time></p>
+      {holding.notes && <p>{holding.notes}</p>}
+    </div>
+  </article>;
 }

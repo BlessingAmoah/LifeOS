@@ -75,10 +75,16 @@ try {
     const range = (start, end, total) => page.getByText(`Showing ${start}–${end} of ${total} matching holdings`, { exact: true });
     await range(1, 25, 101).waitFor();
     await page.getByText('Missing purchase cost: 101 of 101 holdings.').waitFor();
-    await page.locator('.investment-currency-grid').getByText('Not available', { exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Portfolio overview' }).getByText('Not available', { exact: true }).waitFor();
     await page.getByText('Unrealized gain / loss', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Check price status' }).click();
+    const priceStatus = page.getByRole('dialog', { name: 'Investment price status' });
+    await priceStatus.getByText('No scheduled price check has been recorded yet.').waitFor();
+    await priceStatus.press('Escape');
     const activity = page.getByRole('region', { name: 'Investment cash activity', exact: true });
-    await page.getByRole('button', { name: 'Activity', exact: true }).click();
+    await page.getByRole('button', { name: 'Investment cash activity', exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get('investment_tab'), 'activity');
+    await page.getByRole('table', { name: 'Investment holdings' }).waitFor();
     await activity.getByRole('alert').getByText('Could not load investment cash activity.').waitFor();
     cashUnavailable = false;
     await activity.getByRole('button', { name: /retry/i }).click();
@@ -95,7 +101,8 @@ try {
       assert.ok(await activity.evaluate(node => node.scrollWidth <= node.clientWidth), `Cash activity overflows at ${width}px`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
+    await page.getByRole('button', { name: 'Hide cash activity', exact: true }).click();
+    await activity.waitFor({ state: 'hidden' });
     await page.getByLabel('Holding currency').selectOption('GHS');
     await page.getByRole('heading', { name: 'GHS holdings' }).waitFor();
     await page.getByText('No holdings match these filters.').waitFor();
@@ -118,6 +125,11 @@ try {
     const largestActions = page.getByRole('button', { name: 'Actions for Largest holding', exact: true });
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
+      const ledger = page.getByRole('table', { name: 'Investment holdings' });
+      await ledger.getByRole('row').filter({ has: largestCard }).getByText('Archived brokerage (USD) — archived').waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Holdings overflow at ${width}px`);
+      if (width === 1280) assert.deepEqual(await ledger.getByRole('columnheader').allTextContents(),
+        ['Holding', 'Account', 'Market value', 'Gain / loss', 'Price status', 'Actions']);
       const bounds = await largestActions.boundingBox();
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `Holding actions are too small at ${width}px`);
     }
@@ -133,6 +145,12 @@ try {
     await largestDetails.getByText('Not enough comparable closing prices for this period.').waitFor();
     assert.equal(historyRequests, 1);
     await page.keyboard.press('Escape');
+    await largestActions.click();
+    await page.getByRole('dialog', { name: 'Actions for Largest holding' }).getByRole('button', { name: 'Edit Largest holding' }).click();
+    const holdingName = page.getByLabel('Name *', { exact: true });
+    await holdingName.and(page.locator(':focus')).waitFor();
+    assert.equal(await holdingName.inputValue(), 'Largest holding');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     const pages = page.getByRole('navigation', { name: 'Holdings pages' });
     const next = pages.getByRole('button', { name: 'Next', exact: true });
     for (const [start, end] of [[26, 50], [51, 75], [76, 100], [101, 101]]) {
