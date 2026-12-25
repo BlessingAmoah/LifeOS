@@ -188,6 +188,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const daily = folders.getByRole('link', { name: 'Daily notes', exact: true });
     const title = name => page.getByRole('heading', { name, level: 1, exact: true });
     const search = page.getByLabel('Search entries', { exact: true });
+    const trashSearch = page.getByRole('searchbox', { name: 'Search Trash', exact: true });
     const backToFolders = page.getByRole('link', { name: 'Back to folders', exact: true });
     const newMenu = page.locator('.journal-browser > .journal-heading summary').getByText(/^New(?: entry(?: here)?)?$/);
     const openTrash = async () => {
@@ -197,8 +198,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
         await page.getByRole('button', { name: 'Trash', exact: true }).click();
       }
       await title('Trash').waitFor();
-      await search.waitFor();
+      await trashSearch.waitFor();
       assert.equal(await folders.count(), 0, 'Trash must not show the folder grid');
+      assert.equal(await newMenu.count(), 0, 'Trash must not show entry creation controls');
     };
     await archive.waitFor();
     await page.getByRole('link', { name: 'Unfiled', exact: true }).waitFor();
@@ -705,9 +707,28 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal((await request(auth, `${endpoint}/trash`, 'PATCH', { revision: undone.revision, trashed: true })).status, 200);
     assert.equal((await request(auth, folderPath, 'DELETE')).status, 204);
     await openTrash();
-    await cardOptions.click();
-    await page.getByRole('button', { name: 'Restore', exact: true }).click();
+    const trashedTitle = 'Edited on another device';
+    const viewTrashed = page.getByRole('button', { name: `View ${trashedTitle}`, exact: true });
+    const trashRow = page.getByRole('listitem').filter({ has: viewTrashed });
+    const trashKind = page.getByRole('combobox', { name: 'Entry type' });
+    await trashRow.getByText(/Restores to Unfiled/).waitFor();
+    assert.ok(await trashRow.locator('time[datetime]').count());
+    await trashKind.selectOption('note');
+    await page.getByText('No matching entries in Trash.', { exact: true }).waitFor();
+    await trashKind.selectOption('reflection');
+    await trashSearch.fill('Quiet walk');
+    await trashSearch.press('Enter');
+    await viewTrashed.click();
+    await waitForTitle(trashedTitle);
+    assert.equal(await page.getByRole('textbox', { name: 'Entry body' }).getAttribute('contenteditable'), 'false',
+      'Trashed entry is read-only');
+    await page.getByRole('button', { name: 'Back to entries' }).click();
+    await viewTrashed.and(page.locator(':focus')).waitFor();
+    assert.equal(await trashSearch.inputValue(), 'Quiet walk');
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await page.getByRole('button', { name: `Restore ${trashedTitle}`, exact: true }).click();
     await page.getByText('Entry restored.', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Deleted entries' }).and(page.locator(':focus')).waitFor();
     const restored = await (await request(auth, endpoint)).json();
     assert.equal(restored.folder_id, null);
     assert.equal(restored.trashed_at, null);
@@ -729,8 +750,11 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal((await request(auth, `${endpoint}?revision=${restored.revision}`, 'DELETE')).status, 409);
     assert.equal((await request(auth, `${endpoint}/trash`, 'PATCH', { revision: restored.revision, trashed: true })).status, 200);
     await openTrash();
-    await cardOptions.click();
-    await page.getByRole('button', { name: 'Delete forever', exact: true }).click();
+    const deleteForever = page.getByRole('button', { name: `Delete forever: ${trashedTitle}`, exact: true });
+    await deleteForever.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await deleteForever.and(page.locator(':focus')).waitFor();
+    await deleteForever.click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Permanently delete', exact: true }).click();
     await page.getByText('Entry permanently deleted.', { exact: true }).waitFor();
     assert.equal((await request(auth, endpoint)).status, 404);

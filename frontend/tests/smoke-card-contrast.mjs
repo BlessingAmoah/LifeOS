@@ -123,7 +123,7 @@ fixtures['/planner-activities/overlaps'] = { more: false, rows: [{
 }] };
 
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
-  'journal', 'journal?view=notes', 'journal?view=weekly-notes', 'journal?entry=entry',
+  'journal', 'journal?view=notes', 'journal?view=weekly-notes', 'journal?entry=entry', 'journal?view=trash',
   'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner?view=goals', 'planner?view=review&period=weekly',
   'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   ...['weekly', 'monthly', 'quarterly', 'yearly', 'resolution'].map(view => `planner/tasks?view=${view}`),
@@ -308,6 +308,10 @@ try {
     let failLiveSnapshots = false;
     await context.route('**/api/**', route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/api/, '').replace(/\/$/, '');
+      if (path === '/journal/entries/search' && route.request().postDataJSON().view === 'trash') {
+        return route.fulfill({ json: { entries: [{ id: 'deleted-entry', title: 'Notes for the next weekly review',
+          kind: 'reflection', folder_id: 'weekly-notes', trashed_at: `${today}T12:00:00Z` }], hasMore: false } });
+      }
       if (path.startsWith('/stewardship/quarterly-audit/')) return route.fulfill({ json: null });
       if (failLiveSnapshots && path === '/net-worth/live/snapshots') {
         return route.fulfill({ status: 503, json: { message: 'Live snapshots temporarily unavailable' } });
@@ -323,6 +327,7 @@ try {
       await page.locator('main').waitFor().catch(error => {
         throw new Error(`Could not load ${target || 'dashboard'} (${page.url()}): ${error.message}`);
       });
+      if (target === 'journal?view=trash') await page.getByText(/Restores to Personal notes \/ Weekly notes/).waitFor();
       if (responsiveAudit) {
         for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 844 });
@@ -332,6 +337,7 @@ try {
             '.financial label:has(> input[type="checkbox"])',
             '.financial .btn-retry',
           ];
+          if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
           if (target === 'habits?view=calendar' && width === 1280) {
             await page.locator('.habit-calendar-entry').first().waitFor();
             selectors.push('.habit-calendar-entry');
