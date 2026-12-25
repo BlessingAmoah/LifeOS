@@ -80,8 +80,7 @@
 .roles-list,
 .feedback-list,
 .resumes-list,
-.interviews-list,
-.milestones-list {
+.interviews-list {
   display: grid;
   gap: 1rem;
 }
@@ -91,8 +90,7 @@
 .role-card,
 .feedback-card,
 .resume-card,
-.interview-card,
-.milestone-card {
+.interview-card {
   background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
@@ -105,8 +103,7 @@
 .role-card:hover,
 .feedback-card:hover,
 .resume-card:hover,
-.interview-card:hover,
-.milestone-card:hover {
+.interview-card:hover {
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
 }
 
@@ -115,8 +112,7 @@
 .role-header,
 .feedback-header,
 .resume-header,
-.interview-header,
-.milestone-header {
+.interview-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -128,8 +124,7 @@
 .role-header h3,
 .feedback-header h3,
 .resume-header h3,
-.interview-header h3,
-.milestone-header h3 {
+.interview-header h3 {
   margin: 0 0 0.25rem 0;
   font-size: 1.1rem;
   color: var(--text);

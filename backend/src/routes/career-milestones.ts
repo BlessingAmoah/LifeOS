@@ -4,6 +4,11 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = express.Router();
+const milestoneColumns = `id, user_id, title, milestone_type, achieved_date::text AS achieved_date,
+  description, impact, skills_gained, recognition, created_at, updated_at`;
+const achievedDate = () => body('achieved_date').isString().bail()
+  .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
+  .customSanitizer((value: string) => value.slice(0, 10));
 
 // Get all career milestones
 router.get(
@@ -25,7 +30,7 @@ router.get(
 
       const { milestone_type, start_date, end_date, limit = 100, offset = 0 } = req.query;
 
-      let query = 'SELECT * FROM career_milestones WHERE user_id = $1';
+      let query = `SELECT ${milestoneColumns} FROM career_milestones WHERE user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
 
@@ -42,7 +47,7 @@ router.get(
         params.push(end_date);
       }
 
-      query += ` ORDER BY achieved_date DESC, created_at DESC, id DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      query += ` ORDER BY career_milestones.achieved_date DESC, created_at DESC, id DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
       params.push(limit, offset);
 
       const result = await pool.query(query, params);
@@ -59,7 +64,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      'SELECT * FROM career_milestones WHERE id = $1 AND user_id = $2',
+      `SELECT ${milestoneColumns} FROM career_milestones WHERE id = $1 AND user_id = $2`,
       [id, req.userId]
     );
     if (result.rows.length === 0) {
@@ -79,7 +84,7 @@ router.post(
   [
     body('title').notEmpty().isString().trim(),
     body('milestone_type').isIn(['promotion', 'role_change', 'skill_achievement', 'certification', 'project_completion', 'recognition', 'other']),
-    body('achieved_date').isISO8601().toDate(),
+    achievedDate(),
     body('description').optional().isString(),
     body('impact').optional().isString(),
     body('skills_gained').optional().isArray(),
@@ -97,7 +102,7 @@ router.post(
       const result = await pool.query(
         `INSERT INTO career_milestones (user_id, title, milestone_type, achieved_date, description, impact, skills_gained, recognition)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING *`,
+         RETURNING ${milestoneColumns}`,
         [
           req.userId,
           title,
@@ -125,7 +130,7 @@ router.put(
   [
     body('title').optional().isString().trim(),
     body('milestone_type').optional().isIn(['promotion', 'role_change', 'skill_achievement', 'certification', 'project_completion', 'recognition', 'other']),
-    body('achieved_date').optional().isISO8601().toDate(),
+    achievedDate().optional(),
     body('description').optional().isString(),
     body('impact').optional().isString(),
     body('skills_gained').optional().isArray(),
@@ -192,7 +197,7 @@ router.put(
       const result = await pool.query(
         `UPDATE career_milestones SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
          WHERE id = $${paramIndex++} AND user_id = $${paramIndex++}
-         RETURNING *`,
+         RETURNING ${milestoneColumns}`,
         values
       );
 

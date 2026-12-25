@@ -30,6 +30,7 @@ try {
     const roleWrites = [];
     let employmentRecords = {};
     const careerGoalPatches = [];
+    const milestoneWrites = [];
     const skillWrites = [];
     let skillsGate;
     let applicationDeleteAttempts = 0;
@@ -194,6 +195,29 @@ try {
         const role = employmentRecords['/roles'][0];
         Object.assign(role, change, { start_date: `${change.start_date}T00:00:00.000Z` });
         return route.fulfill({ json: role });
+      }
+      if (path === '/career-milestones' && request.method() === 'POST') {
+        const change = request.postDataJSON();
+        milestoneWrites.push(change);
+        const milestone = { ...change, id: 'new-milestone' };
+        employmentRecords[path].push(milestone);
+        return route.fulfill({ status: 201, json: milestone });
+      }
+      if (path.startsWith('/career-milestones/')) {
+        const items = employmentRecords['/career-milestones'];
+        const index = items?.findIndex(item => path === `/career-milestones/${item.id}`) ?? -1;
+        if (index < 0) return route.fulfill({ status: 404, json: {} });
+        if (request.method() === 'PUT') {
+          const change = request.postDataJSON();
+          milestoneWrites.push(change);
+          Object.assign(items[index], change);
+          return route.fulfill({ json: items[index] });
+        }
+        if (request.method() === 'DELETE') {
+          milestoneWrites.push('delete');
+          items.splice(index, 1);
+          return route.fulfill({ status: 204 });
+        }
       }
       if (path === '/skills' && request.method() === 'POST') {
         const change = request.postDataJSON();
@@ -1682,6 +1706,71 @@ try {
         assert.equal(await startDate.inputValue(), '2026-12-28');
       }
     }
+    employmentRecords['/career-milestones'] = [
+      { ...baseRecord, id: 'report', title: 'Shipped the reporting dashboard', milestone_type: 'project_completion',
+        achieved_date: '2026-02-01T00:00:00.000Z', description: 'Combined four reports', impact: 'Saved three hours a week',
+        recognition: 'Operations review', skills_gained: ['Research, qualitative', 'Dashboard design'] },
+      { ...baseRecord, id: 'award', title: 'Received the collaboration award', milestone_type: 'recognition', achieved_date: '2025-11-06' },
+    ];
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await open('employment?view=milestones&year=2025&record=report');
+    const milestonePanel = page.getByRole('region', { name: 'Your milestones' });
+    const milestoneTitle = milestonePanel.getByRole('heading', { name: 'Shipped the reporting dashboard', exact: true });
+    const milestoneCard = milestonePanel.locator('.milestone-card').filter({
+      has: page.getByRole('heading', { name: 'Shipped the reporting dashboard', exact: true }),
+    });
+    await milestoneTitle.and(page.locator(':focus')).waitFor();
+    assert.equal(await historyYear.inputValue(), '');
+    assert.deepEqual(await milestonePanel.locator('.career-milestone-year h3').allTextContents(), ['2026', '2025']);
+    await milestonePanel.getByRole('combobox', { name: 'Sort by' }).selectOption('oldest');
+    assert.deepEqual(await milestonePanel.locator('.career-milestone-year h3').allTextContents(), ['2025', '2026']);
+    await milestonePanel.getByRole('button', { name: 'Grid', exact: true }).click();
+    const [leftCard, rightCard] = await Promise.all([0, 1].map(index => milestonePanel.locator('.milestone-card').nth(index).boundingBox()));
+    assert.ok(leftCard && rightCard && leftCard.y === rightCard.y && leftCard.x < rightCard.x);
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open('employment?view=milestones');
+    await milestonePanel.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    await milestonePanel.getByRole('button', { name: 'List', exact: true }).click();
+    assert.equal(await milestonePanel.locator('.career-milestone-year').count(), 0);
+    await historyYear.selectOption('2025');
+    await milestonePanel.getByRole('combobox', { name: 'Type', exact: true }).selectOption('project_completion');
+    await milestonePanel.getByText('No milestones match these filters.').waitFor();
+    await milestonePanel.getByRole('button', { name: 'Clear filters' }).click();
+    await milestonePanel.getByRole('searchbox', { name: 'Search milestones' }).fill('qualitative');
+    await milestoneCard.getByText('Milestone details', { exact: true }).click();
+    await milestoneCard.getByText('Saved three hours a week', { exact: false }).waitFor();
+    assert.deepEqual(await milestoneCard.getByRole('list', { name: 'Skills gained' }).getByRole('listitem').allTextContents(),
+      ['Research, qualitative', 'Dashboard design']);
+    const milestoneActions = milestoneCard.getByRole('button', { name: 'Actions for Shipped the reporting dashboard', exact: true });
+    const milestoneMenu = page.getByRole('dialog', { name: 'Actions for Shipped the reporting dashboard' });
+    await milestoneActions.click();
+    await milestoneMenu.getByRole('button', { name: 'Edit milestone' }).click();
+    const editMilestone = page.getByRole('dialog', { name: 'Edit milestone' });
+    assert.equal(await editMilestone.getByLabel('Date achieved *').inputValue(), '2026-02-01');
+    await editMilestone.getByLabel('Skills gained').fill('');
+    await editMilestone.getByRole('button', { name: 'Save milestone' }).click();
+    await milestonePanel.getByText('Milestone saved. The milestone is outside the current filters.').waitFor();
+    assert.deepEqual(milestoneWrites[0], { skills_gained: [] });
+    await milestonePanel.getByRole('button', { name: 'Clear filters' }).click();
+    await milestoneActions.click();
+    await milestoneMenu.getByRole('button', { name: 'Delete milestone' }).click();
+    await page.keyboard.press('Escape');
+    await milestoneActions.and(page.locator(':focus')).waitFor();
+    await milestoneActions.click();
+    await milestoneMenu.getByRole('button', { name: 'Delete milestone' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete milestone' }).click();
+    await milestoneTitle.waitFor({ state: 'detached' });
+    assert.equal(milestoneWrites[1], 'delete');
+    await page.getByRole('button', { name: 'Add milestone', exact: true }).click();
+    const newMilestone = page.getByRole('dialog', { name: 'Add milestone' });
+    await newMilestone.getByLabel('Milestone title *').fill('Completed the portfolio');
+    await newMilestone.getByLabel('Skills gained').fill('Research, qualitative\nWriting');
+    await newMilestone.getByRole('button', { name: 'Save milestone' }).click();
+    await milestonePanel.getByRole('heading', { name: 'Completed the portfolio' }).waitFor();
+    assert.deepEqual(milestoneWrites[2].skills_gained, ['Research, qualitative', 'Writing']);
+
     employmentRecords['/skills'] = [
       { ...baseRecord, id: 'design', name: 'System design', category: 'Engineering', proficiency_level: 'intermediate',
         target_level: 'expert', notes: 'Practice trade-offs', resources: ['Guide, first edition', 'https://example.com/guide', 'javascript:void(0)'] },

@@ -19,6 +19,7 @@ import GroupedViews from '../components/GroupedViews';
 import CareerGoals, { careerGoalsQuery } from './CareerGoals';
 import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './CareerSkills';
 import CareerApplications, { careerApplicationsQuery, pipelineStages } from './CareerApplications';
+import CareerMilestones, { careerMilestonesQuery } from './CareerMilestones';
 import './Career.css';
 
 const employmentGroups = [
@@ -42,6 +43,12 @@ const employmentGroups = [
 type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
 type MutationNotice = { error: boolean; message: string };
 const employmentViews = employmentGroups.flatMap<{ id: EmploymentView }>(group => group.items);
+const redesignedPages: Partial<Record<EmploymentView, { title: string; className: string; description: string }>> = {
+  goals: { title: 'Career Goals', className: 'career-goals-page', description: 'See what you’re working toward and what needs attention.' },
+  skills: { title: 'Skills Roadmap', className: 'career-skills-page', description: 'Track what you know today and what you want to learn next.' },
+  applications: { title: 'Applications', className: 'career-applications-page', description: 'See where each application stands and update its stage as things move forward.' },
+  milestones: { title: 'Milestones', className: 'career-milestones-page', description: 'Remember what you achieved, how it helped, and what you learned along the way.' },
+};
 
 interface RoleForm {
   title: string;
@@ -113,16 +120,6 @@ interface InterviewPrepForm {
   follow_up_actions: string;
 }
 
-interface MilestoneForm {
-  title: string;
-  milestone_type: 'promotion' | 'role_change' | 'skill_achievement' | 'certification' | 'project_completion' | 'recognition' | 'other';
-  achieved_date: string;
-  description: string;
-  impact: string;
-  skills_gained: string;
-  recognition: string;
-}
-
 interface Role {
   id: string;
   title: string;
@@ -184,19 +181,6 @@ interface InterviewPrep {
   feedback: string | null;
   outcome: 'pending' | 'passed' | 'failed' | 'withdrawn' | 'offer';
   follow_up_actions: string[];
-  created_at: string;
-  updated_at: string;
-}
-
-interface CareerMilestone {
-  id: string;
-  title: string;
-  milestone_type: 'promotion' | 'role_change' | 'skill_achievement' | 'certification' | 'project_completion' | 'recognition' | 'other';
-  achieved_date: string;
-  description: string | null;
-  impact: string | null;
-  skills_gained: string[];
-  recognition: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -268,6 +252,7 @@ const Career = () => {
   const [showResumeForm, setShowResumeForm] = useState(false);
   const [showInterviewForm, setShowInterviewForm] = useState(false);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
+  const addMilestoneButton = useRef<HTMLButtonElement>(null);
   const [showImpactForm, setShowImpactForm] = useState(false);
   const [showApplicationForm, setShowApplicationForm] = useState(false);
   const addApplicationButton = useRef<HTMLButtonElement>(null);
@@ -280,7 +265,6 @@ const Career = () => {
   const [selectedFeedback, setSelectedFeedback] = useState<FeedbackNote | null>(null);
   const [selectedResume, setSelectedResume] = useState<ResumeVersion | null>(null);
   const [selectedInterview, setSelectedInterview] = useState<InterviewPrep | null>(null);
-  const [selectedMilestone, setSelectedMilestone] = useState<CareerMilestone | null>(null);
   const [selectedImpact, setSelectedImpact] = useState<ImpactNote | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
@@ -334,10 +318,9 @@ const Career = () => {
     }[]>('/interview-prep/next-schedule', { signal, params: { zone } })).data[0] ?? null,
   });
 
-  const { data: milestones, isLoading: milestonesLoading, error: milestonesError } = useQuery<CareerMilestone[]>({
-    queryKey: ['career-milestones', year],
-    queryFn: ({ signal }) => fetchHistory<CareerMilestone>('/career-milestones', year, signal),
-    enabled: viewMode === 'milestones' || viewMode === 'dashboard',
+  const { data: milestones, isLoading: milestonesLoading, error: milestonesError } = useQuery({
+    ...careerMilestonesQuery(year),
+    enabled: viewMode === 'dashboard',
   });
 
   const { data: profile, isLoading: profileLoading, isError: profileError } = useQuery<CareerProfile>({
@@ -427,18 +410,6 @@ const Career = () => {
       feedback: '',
       outcome: 'pending',
       follow_up_actions: '',
-    },
-  });
-
-  const { register: registerMilestone, handleSubmit: handleMilestoneSubmit, reset: resetMilestone, setValue: setMilestoneValue } = useForm<MilestoneForm>({
-    defaultValues: {
-      title: '',
-      milestone_type: 'other',
-      achieved_date: new Date().toISOString().split('T')[0],
-      description: '',
-      impact: '',
-      skills_gained: '',
-      recognition: '',
     },
   });
 
@@ -736,46 +707,6 @@ const Career = () => {
     ...mutationFeedback('Failed to delete interview prep'),
   });
 
-  const createMilestoneMutation = useMutation({
-    mutationFn: (data: MilestoneForm) => {
-      const skillsArray = data.skills_gained ? data.skills_gained.split(',').map(s => s.trim()).filter(Boolean) : [];
-      return api.post('/career-milestones', { ...data, skills_gained: skillsArray });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['career-milestones'] });
-      resetMilestone();
-      setShowMilestoneForm(false);
-    },
-    ...mutationFeedback('Failed to create milestone'),
-  });
-
-  const updateMilestoneMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<MilestoneForm> }) => {
-      const payload: any = { ...data };
-      if (data.skills_gained) {
-        payload.skills_gained = data.skills_gained.split(',').map(s => s.trim()).filter(Boolean);
-      }
-      return api.put(`/career-milestones/${id}`, payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['career-milestones'] });
-      resetMilestone();
-      setShowMilestoneForm(false);
-      setIsEditing(false);
-      setSelectedMilestone(null);
-    },
-    ...mutationFeedback('Failed to update milestone'),
-  });
-
-  const deleteMilestoneMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/career-milestones/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['career-milestones'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Milestone deleted.' });
-    },
-    ...mutationFeedback('Failed to delete milestone'),
-  });
-
   const createImpactMutation = useMutation({
     mutationFn: (data: ImpactNoteForm) => {
       const skillsArray = data.skills_demonstrated ? data.skills_demonstrated.split(',').map(s => s.trim()).filter(Boolean) : [];
@@ -920,26 +851,6 @@ const Career = () => {
     setInterviewValue('follow_up_actions', interview.follow_up_actions?.join(', ') || '');
   };
 
-  const handleCreateMilestone = () => {
-    setShowMilestoneForm(true);
-    setIsEditing(false);
-    setSelectedMilestone(null);
-    resetMilestone({ title: '', milestone_type: 'other', achieved_date: new Date().toISOString().split('T')[0], description: '', impact: '', skills_gained: '', recognition: '' });
-  };
-
-  const handleEditMilestone = (milestone: CareerMilestone) => {
-    setSelectedMilestone(milestone);
-    setIsEditing(true);
-    setShowMilestoneForm(true);
-    setMilestoneValue('title', milestone.title);
-    setMilestoneValue('milestone_type', milestone.milestone_type);
-    setMilestoneValue('achieved_date', milestone.achieved_date);
-    setMilestoneValue('description', milestone.description || '');
-    setMilestoneValue('impact', milestone.impact || '');
-    setMilestoneValue('skills_gained', milestone.skills_gained?.join(', ') || '');
-    setMilestoneValue('recognition', milestone.recognition || '');
-  };
-
   const handleEditImpact = (impact: ImpactNote) => {
     setSelectedImpact(impact);
     setIsEditing(true);
@@ -985,14 +896,6 @@ const Career = () => {
     }
   };
 
-  const onMilestoneSubmit = (data: MilestoneForm) => {
-    if (isEditing && selectedMilestone) {
-      updateMilestoneMutation.mutate({ id: selectedMilestone.id, data });
-    } else {
-      createMilestoneMutation.mutate(data);
-    }
-  };
-
   const onImpactSubmit = (data: ImpactNoteForm) => {
     if (isEditing && selectedImpact) {
       updateImpactMutation.mutate({ id: selectedImpact.id, data });
@@ -1034,7 +937,7 @@ const Career = () => {
     feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
     resumes: { key: 'resume-versions', label: 'resume versions', error: resumesError, records: resumeVersions },
     interviews: { key: 'interview-prep', label: 'interview prep', error: interviewsError, records: interviews },
-    milestones: { key: 'career-milestones', label: 'milestones', error: milestonesError, records: milestones },
+    milestones: null,
     impact: { key: 'impact-notes', label: 'impact notes', error: impactError, records: impactNotes },
     applications: null,
   }[viewMode];
@@ -1050,24 +953,26 @@ const Career = () => {
     </>}</CardActions>
   );
 
+  const redesignedPage = redesignedPages[viewMode];
+
   return (
-    <div className={`career${overview ? ' career-overview' : viewMode === 'goals' ? ' career-goals-page' : viewMode === 'skills' ?
-      ' career-skills-page' : viewMode === 'applications' ? ' career-applications-page' : ''}`}>
+    <div className={`career${overview ? ' career-overview' : redesignedPage ? ` ${redesignedPage.className}` : ''}`}>
       <div className="page-header history-heading">
-        <div><h1>{viewMode === 'goals' ? 'Career Goals' : viewMode === 'skills' ? 'Skills Roadmap' : viewMode === 'applications' ? 'Applications' : 'Employment'}</h1>
+        <div><h1>{redesignedPage?.title ?? 'Employment'}</h1>
           {overview && <p>See what needs attention and where your work is heading.</p>}
-          {viewMode === 'goals' && <p>See what you’re working toward and what needs attention.</p>}
-          {viewMode === 'skills' && <p>Track what you know today and what you want to learn next.</p>}
-          {viewMode === 'applications' && <p>See where each application stands and update its stage as things move forward.</p>}
+          {redesignedPage && <p>{redesignedPage.description}</p>}
         </div>
         {overview || viewMode === 'applications' ? <button ref={addApplicationButton} type="button" className="btn-primary" onClick={() => {
           setShowApplicationForm(true);
           if (overview) setViewMode('applications');
-        }}>Add application</button> : viewMode !== 'skills' && viewMode !== 'goals' && <HistoryYearPicker />}
+        }}>Add application</button> : viewMode === 'milestones' ?
+          <button ref={addMilestoneButton} type="button" className="btn-primary" onClick={() => setShowMilestoneForm(true)}>Add milestone</button> :
+          !redesignedPage && <HistoryYearPicker />}
       </div>
 
       <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={view => {
         setShowApplicationForm(false);
+        setShowMilestoneForm(false);
         setViewMode(view);
       }}
         primary={['dashboard', 'applications', 'goals']} />
@@ -1077,7 +982,6 @@ const Career = () => {
         {viewMode === 'feedback' && <button onClick={handleCreateFeedback} className="btn-primary">+ Add Feedback</button>}
         {viewMode === 'resumes' && <button onClick={handleCreateResume} className="btn-primary">+ New Resume</button>}
         {viewMode === 'interviews' && <button onClick={handleCreateInterview} className="btn-primary">+ New Interview</button>}
-        {viewMode === 'milestones' && <button onClick={handleCreateMilestone} className="btn-primary">+ Add Milestone</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
       </div>}
       {history?.error && <ErrorMessage
@@ -1780,100 +1684,8 @@ const Career = () => {
         </>
       )}
 
-      {/* Career Milestones View */}
-      {viewMode === 'milestones' && (
-        <>
-          {showMilestoneForm && (
-            <form onSubmit={handleMilestoneSubmit(onMilestoneSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Milestone' : 'Add Milestone'}</h3>
-              <div className="form-group">
-                <label>Title *</label>
-                <input autoFocus={!milestones?.length} type="text" {...registerMilestone('title', { required: true })} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Milestone Type *</label>
-                  <select {...registerMilestone('milestone_type', { required: true })}>
-                    <option value="promotion">Promotion</option>
-                    <option value="role_change">Role Change</option>
-                    <option value="skill_achievement">Skill Achievement</option>
-                    <option value="certification">Certification</option>
-                    <option value="project_completion">Project Completion</option>
-                    <option value="recognition">Recognition</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Achieved Date *</label>
-                  <input type="date" {...registerMilestone('achieved_date', { required: true })} />
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Description</label>
-                <textarea rows={3} {...registerMilestone('description')} />
-              </div>
-              <div className="form-group">
-                <label>Impact</label>
-                <textarea rows={3} {...registerMilestone('impact')} placeholder="Description of impact/achievement" />
-              </div>
-              <div className="form-group">
-                <label>Skills Gained (comma-separated)</label>
-                <input type="text" {...registerMilestone('skills_gained')} />
-              </div>
-              <div className="form-group">
-                <label>Recognition</label>
-                <input type="text" {...registerMilestone('recognition')} placeholder="Awards, acknowledgments, etc." />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createMilestoneMutation.isPending || updateMilestoneMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Milestone
-                </button>
-                <button type="button" onClick={() => { setShowMilestoneForm(false); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {milestonesLoading ? (
-            <LoadingSpinner message="Loading milestones..." size="large" />
-          ) : milestones && milestones.length > 0 ? (
-            <div className="milestones-list">
-              {milestones.map((milestone) => (
-                <div key={milestone.id} className="milestone-card">
-                  <div className="milestone-header">
-                    <div>
-                      <h3>{milestone.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
-                        {milestone.milestone_type.replace('_', ' ')} • {new Date(milestone.achieved_date).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-                  {milestone.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{milestone.description}</p>}
-                  {milestone.impact && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--positive-bg)', borderRadius: '4px' }}>
-                      <strong>Impact:</strong> {milestone.impact}
-                    </div>
-                  )}
-                  {milestone.skills_gained && milestone.skills_gained.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Skills Gained:</strong> {milestone.skills_gained.join(', ')}
-                    </div>
-                  )}
-                  {milestone.recognition && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Recognition:</strong> {milestone.recognition}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(milestone, 'milestone', milestone.title, () => handleEditMilestone(milestone), deleteMilestoneMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : milestones && !milestonesError && !showMilestoneForm && (
-            <EmptyState compact title="No milestones yet" message="Track your career achievements and growth." actionLabel="Add Milestone" onAction={handleCreateMilestone} />
-          )}
-        </>
-      )}
+      {viewMode === 'milestones' && <CareerMilestones linkedId={resultId} adding={showMilestoneForm}
+        onCloseAdd={() => setShowMilestoneForm(false)} addButton={addMilestoneButton} />}
 
       {/* Impact Notes View */}
       {viewMode === 'impact' && (

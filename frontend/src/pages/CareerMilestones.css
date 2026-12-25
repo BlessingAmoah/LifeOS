@@ -1,0 +1,115 @@
+.career-milestones-page .page-header {
+  padding: clamp(.85rem, 2.5vw, 1.3rem);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--positive-bg);
+}
+.career-milestones-page .page-header :is(h1, p) { margin: 0; }
+.career-milestones-page .page-header p, .career-milestone-muted { color: var(--text-light); }
+.career-milestones-panel {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  padding: clamp(.8rem, 2.5vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: .85rem;
+  background: var(--surface);
+}
+.career-milestones-panel, .career-milestone-dialog { overflow-wrap: anywhere; }
+.career-milestones-panel :is(h2, h3, h4, p), .career-milestone-dialog h2 { margin: 0; }
+.career-milestones-panel h2 { font-size: 1.25rem; }
+.career-milestone-bar, .career-milestone-options, .career-milestone-year {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .55rem;
+}
+.career-milestone-bar { justify-content: space-between; }
+.career-milestone-options button[aria-pressed='true'] {
+  color: var(--positive);
+  border-color: var(--positive);
+  background: var(--positive-bg);
+}
+.career-milestone-filters, .career-milestone-field-grid { display: grid; gap: .5rem; }
+.career-milestone-filters { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+.career-milestone-field-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.career-milestone-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.career-milestone-fields, .career-milestone-dialog form { display: grid; gap: .65rem; }
+.career :is(.career-milestone-filters, .career-milestone-fields) label { display: grid; gap: .25rem; min-width: 0; }
+.career :is(.career-milestone-filters, .career-milestone-fields) :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .4rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.career-milestone-fields [role='alert'] { color: var(--negative); }
+.career :is(.career-milestones-page .page-header, .career-milestones-panel, .career-milestone-dialog)
+  :is(.btn-primary, .btn-secondary, .btn-danger, summary) { min-height: 44px; }
+.career-milestone-groups, .career-milestone-group { display: grid; gap: .65rem; min-width: 0; }
+.career-milestone-year { align-items: baseline; padding-block-end: .25rem; border-bottom: 1px solid var(--border); }
+.career-milestone-year h3 { font-size: 1.2rem; }
+.milestones-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .55rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.milestones-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.milestones-timeline { border-inline-start: 2px solid var(--border); padding-inline-start: .8rem; margin-inline-start: .3rem; }
+.milestone-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: .35rem;
+  padding: .7rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--surface);
+}
+.milestones-timeline .milestone-card::before {
+  content: '';
+  position: absolute;
+  inset-block-start: .95rem;
+  inset-inline-start: -1.14rem;
+  width: .5rem;
+  height: .5rem;
+  border: 1px solid var(--surface);
+  border-radius: 50%;
+  background: var(--positive);
+}
+.milestone-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .5rem; }
+.career-milestone-identity { display: grid; gap: .25rem; }
+.milestone-header :is(h3, h4) { font-size: 1.08rem; color: var(--text); }
+.career-milestone-badge {
+  padding: .08rem .46rem;
+  border-radius: 2rem;
+  background: var(--positive-bg);
+  color: var(--positive);
+  font-size: .85rem;
+  font-weight: 650;
+}
+.milestone-card summary { align-content: center; cursor: pointer; color: var(--positive); font-weight: 650; }
+.milestone-card details > :not(summary) { margin-block: .2rem .35rem; }
+.career-milestone-copy { white-space: pre-wrap; }
+.career-milestone-skills { display: flex; flex-wrap: wrap; gap: .3rem; padding: 0; margin: .25rem 0 0; list-style: none; }
+.career-milestone-skills li { padding: .08rem .46rem; border-radius: 2rem; background: var(--background); }
+.career-milestones-empty {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--background);
+}
+@media (max-width: 640px) {
+  .career-milestone-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

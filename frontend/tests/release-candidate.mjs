@@ -296,6 +296,23 @@ try {
       assert.deepEqual(persistedApp[field], value);
     }
 
+    const savedMilestone = await request('/career-milestones', 'POST', {
+      title: 'Release rehearsal milestone', milestone_type: 'project_completion', achieved_date: '2026-01-01T00:00:00+10:00',
+      description: 'Delivered the report', impact: 'Saved time', skills_gained: ['Research, qualitative', 'Writing'],
+    });
+    assert.equal(savedMilestone.status, 201);
+    assert.equal(savedMilestone.data.achieved_date, '2026-01-01');
+    const milestonePath = `/career-milestones/${savedMilestone.data.id}`;
+    assert.equal((await request(milestonePath, 'PUT', { achieved_date: '2026-02-30' })).status, 400);
+    assert.equal((await peer(milestonePath, 'PUT', { skills_gained: [] })).status, 404);
+    assert.equal((await request(milestonePath, 'PUT', { skills_gained: [] })).status, 200);
+    const milestone = (await request('/career-milestones?start_date=2026-01-01&end_date=2026-01-01')).data
+      .find(item => item.id === savedMilestone.data.id);
+    assert.equal(milestone.achieved_date, '2026-01-01');
+    assert.equal(milestone.description, 'Delivered the report');
+    assert.equal(milestone.impact, 'Saved time');
+    assert.deepEqual(milestone.skills_gained, []);
+
     const skill = {
       name: 'Release rehearsal skill', category: 'Research', proficiency_level: 'beginner',
       target_level: 'advanced', notes: 'Keep these notes', resources: ['Guide, first edition', 'https://example.com/guide'],
