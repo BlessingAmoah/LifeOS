@@ -38,3 +38,6 @@ logs/
 # Testing
 coverage/
 .nyc_output/
+
+# Local improvement plan mockups
+/docs/local-mockups/

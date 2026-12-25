@@ -1483,8 +1483,11 @@ Habits and Core Identity use the same compact card width across tabs, even when 
 ### Health
 Use **Today** to log or edit your check-in for your local date. Nutrition, vitals, and mood are optional. **History** lets you add or edit a past log; trends, goals, and weekly summaries remain available.
 
+If two tabs change different fields on the same date, both changes are kept. If they change the same field to different values, choose which value to keep before your current save is applied.
+
 - `GET /api/health` - List health logs
 - `GET /api/health/:id` - Get health log
+- `PATCH /api/health/by-date/:date` - Save only edited fields as `changes: { field: { before, after } }`; include `log_id` for an existing log, or use `null` baselines for a new one. Returns `409` with `log_id` and `conflicts` if any field needs a choice; no changes are applied.
 - `POST /api/health` - Create or replace a health log by date; pass `create_only: true` to return `409` rather than replace an existing log
 - `PUT /api/health/:id` - Update health log
 - `DELETE /api/health/:id` - Delete health log
