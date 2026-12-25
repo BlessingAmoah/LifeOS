@@ -33,6 +33,9 @@ export const journalApi = {
   entries: async (params: { view: string; kind?: JournalKind; q: string; page: number }, signal: AbortSignal) =>
     (await api.post<{ entries: JournalSummary[]; hasMore: boolean }>('/journal/entries/search', params, { signal })).data,
   entry: async (id: string, signal?: AbortSignal) => (await api.get<JournalEntry>(`/journal/entries/${id}`, { signal })).data,
+  reviewHistory: async (period: string, page: number, signal: AbortSignal) =>
+    (await api.get<{ rows: Pick<JournalSummary, 'id' | 'title' | 'updated_at'>[]; more: boolean }>(
+      '/journal/review-history', { params: { period, page }, signal })).data,
   save: async (id: string, revision: number, draft: JournalDraft) =>
     (await api.put<JournalSummary>(`/journal/entries/${id}`, { ...draft, revision })).data,
   move: (entry: JournalSummary, folder: string | null) =>

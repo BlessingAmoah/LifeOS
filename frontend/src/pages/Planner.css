@@ -7,6 +7,7 @@
 .planner-heading { justify-content: space-between; margin-bottom: .65rem; }
 .planner-heading h1 { margin: 0; }
 .planner-review, .planner-review-controls { display: grid; gap: .85rem; }
+.planner-review-writing { min-width: 0; }
 .planner-review-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), max-content)); align-items: end; }
 .planner-review-controls label { display: grid; gap: .25rem; }
 .planner-review-controls :is(select, input, button), .planner-heading .btn-secondary,
@@ -118,6 +119,39 @@
   background: var(--surface);
 }
 .planner-rows li.is-done { background: var(--positive-bg); }
+.planner-rows.planner-overlap-pairs > li,
+.planner-rows.planner-auto-merge-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: .5rem;
+  overflow-wrap: anywhere;
+}
+.planner-rows.planner-overlap-pairs { gap: .65rem; }
+.planner-rows.planner-overlap-pairs > li { border-color: var(--border-strong); }
+.planner-overlap-label { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
+.planner-overlap-label > strong {
+  padding: .15rem .4rem;
+  border-radius: .35rem;
+  background: var(--info-bg);
+  color: var(--link);
+  font-size: .85rem;
+}
+.planner-overlap-label > strong[data-similar] { background: var(--caution-bg); color: var(--caution); }
+.planner-overlap-records { display: grid; gap: .35rem; }
+.planner-overlap-records > div {
+  display: grid;
+  gap: .125rem;
+  padding: .35rem .5rem;
+  border-inline-start: 2px solid var(--border-strong);
+  background: var(--muted-bg);
+}
+.planner-overlap-position { color: var(--text-light); }
+.planner-review-heading { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.planner-review-heading h2 { margin: 0; }
+.planner-empty-merges > summary { min-height: 44px; padding-block: .55rem; cursor: pointer; }
+@media (min-width: 769px) {
+  .planner-overlap-records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .planner-check { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; cursor: pointer; }
 .planner-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
 .planner-row-title { flex: 1; min-width: 0; overflow-wrap: anywhere; padding-block: .2rem; }

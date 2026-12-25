@@ -105,6 +105,7 @@ try {
           const update = request.postDataJSON();
           if (update.full_name !== undefined) profile = { ...profile, fullName: update.full_name };
           if (update.identity_statement !== undefined) profile = { ...profile, identityStatement: update.identity_statement };
+          if (update.identity_statement_notes !== undefined) profile = { ...profile, identityStatementNotes: update.identity_statement_notes };
         }
       }
       const fixtures = {
@@ -282,6 +283,7 @@ try {
     };
     assert.ok(contrast(styles.foreground, styles.background) >= 4.5);
     assert.ok(contrast(styles.border, styles.background) >= 3);
+    await page.locator('.budget-scope-picker > summary').click();
     const budgetPeriod = page.getByRole('combobox', { name: 'Period', exact: true });
     await budgetPeriod.focus();
     await confirm(() => budgetPeriod.selectOption('yearly'), false, /unsaved budget/);
@@ -650,12 +652,20 @@ try {
     await selectSection('Identity Statement');
     const saveStatement = identity.getByRole('button', { name: 'Save statement' });
     const statement = identity.getByRole('textbox', { name: 'Statement', exact: true });
+    const notes = identity.getByRole('textbox', { name: /^Notes \(optional\)/ });
     await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
     assert.equal(await period.isDisabled(), true);
     await statement.fill('Be present');
+    await notes.fill('A private note for the current statement');
     await saveStatement.click();
     const currentStatementActions = identity.getByRole('button', { name: 'Actions for Identity statement', exact: true });
     await currentStatementActions.waitFor();
+    const currentDetails = identity.getByRole('button', { name: 'Statement details' });
+    assert.equal(await identity.getByText('A private note for the current statement', { exact: true }).count(), 0);
+    await currentDetails.click();
+    await identity.getByRole('dialog', { name: 'Identity statement' }).getByText('A private note for the current statement').waitFor();
+    await page.keyboard.press('Escape');
+    await currentDetails.and(page.locator(':focus')).waitFor();
     assert.equal(await identity.getByRole('button', { name: 'Edit statement' }).count(), 0);
     const statementBox = await identity.getByRole('article').boundingBox();
     assert.ok(statementBox && Math.abs(statementBox.width - valueCardWidth) < 1,
@@ -668,12 +678,16 @@ try {
     await identity.getByText('Week starts Monday, Dec 28, 2026').waitFor();
     await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
     await statement.fill('Show up for others');
+    await notes.fill('An example dated note');
     await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/profiles/identity-records')
         && response.request().method() === 'POST' && response.ok()),
       saveStatement.click(),
     ]);
     await identity.getByText('Show up for others', { exact: true }).waitFor();
+    await identity.getByRole('button', { name: 'Statement details' }).click();
+    await identity.getByRole('dialog', { name: 'Identity statement' }).getByText('An example dated note').waitFor();
+    await page.keyboard.press('Escape');
     assert.equal(identityRecords[0].starts_on, '2026-12-28');
     await selectSection('Core Values');
     assert.equal(await page.getByText('Show up for others', { exact: true }).count(), 0);
@@ -739,6 +753,7 @@ try {
     const weeklyStatementActions = identity.getByRole('article').getByRole('button', { name: /^Actions for/ });
     await weeklyStatementActions.click();
     await identity.getByRole('button', { name: 'Edit statement' }).click();
+    assert.equal(await notes.inputValue(), 'An example dated note');
     await statement.fill('Be present and listen');
     failSave = true;
     await saveStatement.click();

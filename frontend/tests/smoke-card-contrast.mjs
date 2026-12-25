@@ -383,6 +383,7 @@ try {
       if (target === 'finance?view=budgets&budget=planner') views.push([`${target} (quarterly rollup)`, 'quarterly']);
       for (const [name, period] of views) {
         if (period) {
+          await page.locator('.budget-scope-picker > summary').click();
           await page.getByRole('combobox', { name: 'Period', exact: true }).selectOption(period);
           await page.getByText('Monthly breakdown', { exact: true }).click();
           await page.locator('.budget-planner-rollup').waitFor();
@@ -483,6 +484,7 @@ try {
       }
       if (target === 'finance?view=budgets&budget=planner') {
         await page.getByRole('combobox', { name: 'Period', exact: true }).selectOption('monthly');
+        await page.locator('.budget-scope-picker > summary').click();
         await page.locator('.budget-planner-editable').waitFor();
         const planner = page.getByRole('region', { name: 'Budget planner', exact: true });
         for (const width of [1280, 390, 320]) {
@@ -511,6 +513,28 @@ try {
           }
           const problems = await auditPage(page, appearance);
           for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (${width}px): ${problem}`);
+          const income = planner.getByRole('region', { name: 'Income plan', exact: true });
+          const variance = income.getByText('$3,200.00 below plan', { exact: true });
+          assert.equal(await variance.count(), 1);
+          const incomeToggle = income.getByRole('button', { name: 'Income', exact: true });
+          await incomeToggle.click();
+          assert.equal(await variance.count(), 1, 'The collapsed one-row group still shows its variance');
+          await incomeToggle.click();
+          const tools = planner.locator('.budget-bulk-tools > summary');
+          await tools.click();
+          const compact = planner.getByRole('button', { name: 'Compact rows', exact: true });
+          await compact.click();
+          await tools.click();
+          const compactRow = income.locator('.budget-plan-row');
+          await compactRow.getByText('Left', { exact: false }).waitFor();
+          assert.equal(await variance.count(), 1);
+          assert.ok(await compactRow.evaluate(row => row.scrollWidth <= row.clientWidth + 1), `Compact row clips at ${width}px`);
+          await edit.click();
+          await compactRow.getByRole('button', { name: 'Cancel', exact: true }).click();
+          await tools.click();
+          await compact.click();
+          await tools.click();
+          await page.evaluate(() => window.scrollTo(0, 0));
         }
         await page.setViewportSize({ width: 1280, height: 900 });
       }

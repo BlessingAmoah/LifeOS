@@ -59,16 +59,17 @@ try {
     let paymentsAvailable = true;
     let taskCreationAvailable = true;
     const created = [];
-    const overlapTask = { kind: 'task', id: 'overlap-task', title: 'Review bills', notes: 'Keep the task notes', day: tomorrow, revision: 'task-revision' };
-    const overlapHabit = { kind: 'habit', id: 'overlap-habit', title: 'Review bills', frequency: 'monthly', recurring: true,
+    const overlapTask = { kind: 'task', id: 'overlap-task', title: 'Review bills', notes: 'Keep the task notes', day: today, revision: 'task-revision' };
+    const overlapHabit = { kind: 'habit', id: 'overlap-habit', title: 'Review bills!', frequency: 'monthly', recurring: true,
       day: today, revision: 'habit-revision', logs: [{ day: today, status: 'partial' }] };
-    const duplicateHabit = { ...overlapHabit, id: 'duplicate-habit', frequency: 'weekly', revision: 'duplicate-revision',
+    const duplicateHabit = { ...overlapHabit, id: 'duplicate-habit', revision: 'duplicate-revision',
       logs: [{ day: '2026-12-22', status: 'completed' }] };
     const manualHabit = { ...duplicateHabit, id: 'manual-habit', title: 'Check balances' };
     let kept = false;
     let combined;
     let autoFixtureReady = false;
     let autoApplied = false;
+    let scans = 0;
     let pendingMerges = [];
     const mergeDecisions = [];
     await page.context().route('**/api/**', async route => {
@@ -76,13 +77,15 @@ try {
       const { pathname, searchParams } = new URL(request.url());
       if (pathname.endsWith('/planner-activities/auto-overlaps')) {
         if (request.method() === 'POST') {
+          scans += 1;
           if (!autoFixtureReady || autoApplied) return route.fulfill({ json: { merged: 0 } });
           autoApplied = true;
           pendingMerges = [
-            { id: 'auto-habit', kept_kind: 'habit', task_title: 'Run outdoors!', habit_title: 'Run outdoors' },
-            { id: 'auto-task', kept_kind: 'task', task_title: 'Pay invoice', habit_title: 'Pay invoice!' },
+            { id: 'auto-habit', task_kind: 'series', kept_kind: 'habit', task_title: 'Run outdoors!', habit_title: 'Run outdoors' },
+            { id: 'auto-task', task_kind: 'task', kept_kind: 'task', task_title: 'Pay invoice', habit_title: 'Pay invoice!' },
+            { id: 'auto-extra', task_kind: 'task', kept_kind: 'task', task_title: 'Water plants', habit_title: 'Water plants!' },
           ];
-          return route.fulfill({ json: { merged: 2 } });
+          return route.fulfill({ json: { merged: 3 } });
         }
         return route.fulfill({ json: { rows: pendingMerges, more: false } });
       }
@@ -90,6 +93,9 @@ try {
         const id = pathname.split('/').at(-1);
         assert.equal(request.method(), 'PUT');
         mergeDecisions.push({ id, ...request.postDataJSON() });
+        if (id === 'auto-task' && request.postDataJSON().decision === 'undo') {
+          habits.unshift(habit('restored-invoice', 'Pay invoice!', 'daily'));
+        }
         pendingMerges = pendingMerges.filter(merge => merge.id !== id);
         return route.fulfill({ status: 204 });
       }
@@ -98,8 +104,10 @@ try {
       });
       if (pathname.endsWith('/planner-activities/overlaps')) return route.fulfill({
         json: { rows: combined ? [] : searchParams.get('group') === 'same'
-          ? (searchParams.get('dismissed') === 'true' ? [] : [{ task: overlapHabit, habit: duplicateHabit }])
-          : (searchParams.get('dismissed') === String(kept) ? [{ task: overlapTask, habit: overlapHabit, match: 'similar' }] : []), more: false },
+          ? (searchParams.get('dismissed') === 'true' ? [] : [{ task: overlapHabit, habit: duplicateHabit, overlap: 'schedule' }])
+          : (searchParams.get('dismissed') === String(kept) ? [{
+            task: overlapTask, habit: overlapHabit, match: 'similar', overlap: 'date', day: today,
+          }] : []), more: false },
       });
       if (pathname.endsWith('/planner-activities/overlap-decision')) {
         assert.equal(request.method(), 'PUT');
@@ -799,6 +807,22 @@ try {
     const compareSuggestion = page.getByRole('button', { name: 'Compare suggested overlap' });
     assert.equal(await page.getByLabel('Match type').inputValue(), 'all');
     await page.getByText('Similar names', { exact: true }).waitFor();
+    const pair = page.locator('.planner-overlap-pairs > li').first();
+    await pair.getByText(`Same day: ${today}`, { exact: true }).waitFor();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const records = await pair.locator('.planner-overlap-records > div').evaluateAll(elements => elements.map(element => {
+        const title = document.createRange();
+        title.selectNodeContents(element.querySelector('strong'));
+        return { top: element.getBoundingClientRect().top, lines: title.getClientRects().length, text: element.textContent };
+      }));
+      assert.equal(records.length, 2);
+      assert.ok(records[0].top < records[1].top && records.every(record => record.lines === 1));
+      assert.match(records[0].text, /First activity.*Review bills.*Task.*2026-12-23/i);
+      assert.match(records[1].text, /Second activity.*Review bills!.*Habit.*monthly.*2026-12-23/i);
+      assert.ok(await pair.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
     await page.getByText('Compare two activities by name').click();
     const findActivity = async query => {
       await page.getByLabel('Activity name').fill(query);
@@ -825,6 +849,7 @@ try {
     await page.getByText('Compare two activities by name').click();
     const matchedType = page.getByLabel('Match type');
     await matchedType.selectOption('same');
+    await page.getByText('Same repeat schedule', { exact: true }).waitFor();
     await compareSuggestion.click();
     const checkIns = overlap.locator('summary').filter({ hasText: '1 saved check-ins' });
     await checkIns.nth(0).click();
@@ -834,8 +859,7 @@ try {
     assert.equal(await overlap.getByRole('button', { name: 'Confirm archive' }).isEnabled(), false);
     await overlap.getByRole('button', { name: 'Cancel' }).click();
     await matchedType.selectOption('cross');
-    await compareSuggestion.click();
-    await overlap.getByRole('button', { name: 'Keep both' }).click();
+    await pair.getByRole('button', { name: 'Keep both', exact: true }).click();
     await page.getByText('No overlaps found on this page.').waitFor();
     await page.reload();
     await page.getByText('No overlaps found on this page.').waitFor();
@@ -845,7 +869,7 @@ try {
     await page.getByRole('button', { name: 'Show kept pairs', pressed: true }).click();
     await compareSuggestion.click();
     await overlap.getByRole('heading', { name: 'Second activity' }).waitFor();
-    await overlap.getByRole('radio', { name: 'Keep second: Review bills' }).check();
+    await overlap.getByRole('radio', { name: 'Keep second: Review bills!' }).check();
     await overlap.getByRole('button', { name: 'Cancel' }).click();
     assert.equal(combined, undefined);
     await compareSuggestion.and(page.locator(':focus')).waitFor();
@@ -864,17 +888,31 @@ try {
     autoFixtureReady = true;
     await page.goto(`${origin}/dashboard/planner/calendar?mode=day&date=${acceptanceDay}`);
     await page.getByRole('link', { name: 'Review automatic merges' }).waitFor();
-    await views.getByRole('link', { name: 'Habits', exact: true }).click();
-    await page.getByRole('link', { name: 'Review automatic merges' }).click();
+    const beforeHome = scans;
+    await page.goto(`${origin}/dashboard`);
+    const homeMerges = page.getByRole('region', { name: 'Automatic Planner merges' });
+    await homeMerges.getByText('Automatic merges to review', { exact: true }).waitFor();
+    const homeToday = page.getByRole('region', { name: 'Today', exact: true });
+    const habitHeading = homeToday.getByRole('heading', { name: /^Habits ·/ });
+    const dueBefore = Number((await habitHeading.innerText()).split('/').at(-1));
+    await homeMerges.getByText('Choose a merge to undo', { exact: true }).click();
+    await homeMerges.getByRole('button', { name: 'Undo merge of Pay invoice and Pay invoice!' }).click();
+    await homeMerges.getByRole('status').getByText('Undo complete. Both records are active again.').waitFor();
+    await homeToday.getByRole('checkbox', { name: 'Complete Pay invoice!' }).waitFor();
+    assert.equal(Number((await habitHeading.innerText()).split('/').at(-1)), dueBefore + 1);
+    assert.equal(scans, beforeHome, 'Home reads pending merges without triggering a scan');
+    await homeMerges.getByRole('link', { name: 'Review automatic merges in Planner' }).click();
     const autoReview = page.getByRole('region', { name: 'Automatic merges to review' });
     await autoReview.getByText('Habit kept: Run outdoors', { exact: true }).waitFor();
     await autoReview.getByRole('button', { name: 'Yes, keep as habit' }).click();
     await autoReview.getByText('Merge confirmed.', { exact: true }).waitFor();
-    await autoReview.getByText('Task kept: Pay invoice', { exact: true }).waitFor();
+    await autoReview.getByText('Task kept: Water plants', { exact: true }).waitFor();
     await autoReview.getByRole('button', { name: 'No, undo merge' }).click();
     await autoReview.getByText('Undo complete. Both records are active again.', { exact: true }).waitFor();
     await autoReview.getByText('No automatic merges to review on this page.', { exact: true }).waitFor();
-    assert.deepEqual(mergeDecisions, [{ id: 'auto-habit', decision: 'confirm' }, { id: 'auto-task', decision: 'undo' }]);
+    assert.deepEqual(mergeDecisions, [
+      { id: 'auto-task', decision: 'undo' }, { id: 'auto-habit', decision: 'confirm' }, { id: 'auto-extra', decision: 'undo' },
+    ]);
 
     await page.goto(`${origin}/dashboard/planner?view=conversions`);
     const conversion = page.getByRole('region', { name: 'Conversion history' });

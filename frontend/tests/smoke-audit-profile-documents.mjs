@@ -24,6 +24,7 @@ try {
     let linked = [];
     const auditRows = new Map();
     const posts = [];
+    const documentCreates = [];
     const file = { id: 'remote', file_name: `Outside${'VeryLongFilename'.repeat(10)}.pdf`, created_at: '2026-12-01',
       document_type: 'file', folder_id: 'archive', folder_name: 'Archive' };
     const newer = { id: 'newer', name: 'Outside newer.pdf', document_type: 'file', folder_name: null };
@@ -34,13 +35,20 @@ try {
       const req = route.request();
       const url = new URL(req.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (req.method() === 'POST' && ['/documents', '/documents/folders', '/documents/text'].includes(path)) {
+        const data = path === '/documents' ? req.postData() : req.postDataJSON();
+        documentCreates.push([path, data]);
+        return route.fulfill({ status: 201, json: { id: 'created' } });
+      }
       if (path === '/documents') {
         assert.equal(url.searchParams.get('page'), 'true');
         if (url.searchParams.get('cursor') === 'fixture-next-page') {
           if (++folderPageAttempts <= 2) return route.fulfill({ status: 503, json: {} });
           return route.fulfill({ json: { rows: [{ ...note, id: 'older', file_name: 'Older note' }], next_cursor: null } });
         }
-        return route.fulfill({ json: { rows: [note], next_cursor: url.searchParams.get('folder_id') === 'records' ? 'fixture-next-page' : null } });
+        const inFolder = url.searchParams.get('folder_id') === 'records';
+        return route.fulfill({ json: { rows: inFolder ? [note, { ...file, id: 'lease', file_name: 'Lease.pdf' }] : [note],
+          next_cursor: inFolder ? 'fixture-next-page' : null } });
       }
       if (path === '/search') {
         assert.equal(url.searchParams.get('modules'), 'documents');
@@ -258,6 +266,32 @@ try {
     await page.keyboard.press('Escape');
     await folderActions.and(page.locator(':focus')).waitFor();
     await button('Records').click();
+    const lease = button('Lease.pdf');
+    await lease.waitFor();
+    const segments = await lease.locator('.document-filename > span').evaluateAll(parts =>
+      parts.map(part => ({ y: part.getBoundingClientRect().y, truncated: part.scrollWidth > part.clientWidth })));
+    assert.equal(segments[0].y, segments[1].y);
+    assert.ok(segments.every(part => !part.truncated), `Lease.pdf must stay on one line at ${width}px`);
+    const newMenu = page.locator('.documents-new > summary');
+    await newMenu.press('Enter');
+    await button('New folder').click();
+    await page.getByPlaceholder('Folder name').fill('Inside Records');
+    await button('Create Folder').click();
+    await page.getByPlaceholder('Folder name').waitFor({ state: 'hidden' });
+    await newMenu.click();
+    await button('New document').click();
+    await page.getByPlaceholder('Document title').fill('Note inside Records');
+    await button('Create Document').click();
+    await page.getByPlaceholder('Document title').waitFor({ state: 'hidden' });
+    await newMenu.click();
+    const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), button('Upload file').click()]);
+    await fileChooser.setFiles({ name: 'Selected.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture') });
+    await page.getByText('Uploaded Selected.txt.', { exact: true }).waitFor();
+    assert.deepEqual(documentCreates.map(([path]) => path), ['/documents/folders', '/documents/text', '/documents']);
+    assert.equal(documentCreates[0][1].parent_folder_id, 'records');
+    assert.equal(documentCreates[1][1].folder_id, 'records');
+    assert.match(documentCreates[2][1], /name="folder_id"\r\n\r\nrecords\r\n/);
+    assert.equal(await button('Records').getAttribute('aria-current'), 'location');
     await button('Local note').click();
     await page.getByText('Saved text').waitFor();
     await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
@@ -289,6 +323,11 @@ try {
     assert.ok(fileBox.height <= 104, `Long filename previews must stay compact at ${width}px`);
     assert.ok(actionsBox.width >= 44 && actionsBox.height >= 44 && actionsBox.x + actionsBox.width <= width);
     assert.ok(fileBox.x + fileBox.width <= actionsBox.x, 'The long filename must not overlap the actions button');
+    assert.equal(await tile.locator('.document-extension').textContent(), '.pdf');
+    await fileActions.focus();
+    await page.keyboard.press('Shift+Tab');
+    await tile.and(page.locator(':focus-visible')).waitFor();
+    assert.equal(await tile.locator('.document-filename > span').first().evaluate(element => getComputedStyle(element).whiteSpace), 'normal');
     await tile.press('Enter');
     await page.getByRole('link', { name: /Open preview/ }).waitFor();
     await page.keyboard.press('Escape');

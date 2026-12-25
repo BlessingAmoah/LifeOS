@@ -10,11 +10,14 @@ import NavigationArrow from '../components/NavigationArrow';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import ErrorMessage from '../components/ErrorMessage';
 import DetailPanel from '../components/DetailPanel';
+import ReviewGuideButton from '../components/ReviewGuideButton';
 import { useQuery } from '@tanstack/react-query';
 import JournalDropdown from './JournalDropdown';
 import JournalMoveDialog from './JournalMoveDialog';
 import WritingFocus from '../components/WritingFocus';
 import { useRecentRecord } from '../hooks/useWorkspacePreferences';
+import { pasteJournalList } from '../utils/journalListPaste';
+import { reviewWriteupPeriod } from '../utils/reviewWriteup';
 
 const colors = { blue: 'Blue', green: 'Green', red: 'Red', gold: 'Gold' } as const;
 type Color = keyof typeof colors;
@@ -105,16 +108,17 @@ function sameContent(first: JSONContent, second: JSONContent) {
   return JSON.stringify(normalize(withMetadata(first, first.attrs))) === JSON.stringify(normalize(withMetadata(second, second.attrs)));
 }
 
-export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload, recovery, onRecovery }: {
+export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload, recovery, onRecovery, closeNavigates }: {
   initial: JournalEntry;
   folders: JournalFolder[];
   backLabel: string;
   onClose: () => void;
-  onSaved: () => void;
-  onTrash: (entry: JournalSummary) => Promise<void>;
+  onSaved: (saved: JournalSummary) => void;
+  onTrash?: (entry: JournalSummary) => Promise<void>;
   onReload: (id: string) => Promise<void>;
   recovery?: JournalRecovery | null;
   onRecovery?: (id: string, value: JournalRecovery | null) => void;
+  closeNavigates?: boolean;
 }) {
   const [record, setRecord] = useState(initial);
   const [draft, setDraft] = useState(() => recovery?.draft ?? asDraft(initial));
@@ -132,11 +136,11 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     journalTitle(record));
   const warning = dirty || saving ? draftWarning : null;
   const confirmDiscard = useConfirmDraftDiscard();
-  useDraftNavigationWarning(warning);
+  useDraftNavigationWarning(warning, undefined, undefined, undefined, undefined, saving);
   const editor = useEditor({
     extensions, content: withMetadata(draft.content), editable: !readOnly,
     shouldRerenderOnTransaction: true,
-    editorProps: { attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true' } },
+    editorProps: { attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true' }, handlePaste: pasteJournalList },
     onUpdate: ({ editor: current }) => setDraft(value => ({
       ...value, content: withMetadata(current.getJSON(), value.content.attrs),
     })),
@@ -159,7 +163,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       setRecord({ ...saved, content: draft.content });
       onRecovery?.(record.id, null);
       setFailure(null);
-      onSaved();
+      onSaved(saved);
     } catch (error) {
       const conflict = isAxiosError<{ code?: string }>(error) && error.response?.data?.code === 'JOURNAL_REVISION_CONFLICT';
       setFailure({ conflict, message: journalError(error, 'Could not save your entry. Your draft is still open.') });
@@ -192,24 +196,26 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     setConfirmTrash(false);
     setChangingTrash(true);
     setActionError('');
-    try { await onTrash(record); }
+    try { await onTrash?.(record); }
     catch (error) { setActionError(journalError(error, 'Could not send this entry to Trash.')); }
     finally { setChangingTrash(false); }
   };
   const field = <K extends keyof JournalDraft>(key: K, value: JournalDraft[K]) =>
     setDraft(current => ({ ...current, [key]: value }));
   const related = relatedModule(draft.content.attrs?.related);
+  const reviewPeriod = !closeNavigates && reviewWriteupPeriod(record.id);
 
   return <WritingFocus>
     <div className="journal-row">
       <button type="button" className="navigation-arrow" aria-label={backLabel} title={backLabel}
-        disabled={saving || changingTrash} onClick={() => confirmDiscard(warning, () => {
+        disabled={saving || changingTrash} onClick={() => closeNavigates ? onClose() : confirmDiscard(warning, () => {
           if (dirty) onRecovery?.(record.id, null);
           onClose();
         })}><NavigationArrow /></button>
       <p role="status">{readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
         : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry'}</p>
-      {!readOnly && <JournalDropdown icon label="Entry options">{close => <>
+      {reviewPeriod && <ReviewGuideButton period={reviewPeriod} />}
+      {!readOnly && onTrash && <JournalDropdown icon label="Entry options">{close => <>
         <button type="button" disabled={changingTrash} onClick={() => { close(); setMoving(true); }}>Move to folder</button>
         {record.revision > 0 && <button type="button" disabled={dirty || saving || changingTrash}
           onClick={() => { close(); setConfirmTrash(true); }}>Send to Trash</button>}
@@ -250,6 +256,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       {related && <Link to={`/dashboard/${related}`}>Open {relatedModules[related]}</Link>}
     </div>
     {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
+    {!readOnly && editor && <p className="journal-date">In a list, start a new item with Enter, then use Tab to indent or Shift+Tab to outdent.</p>}
     {!readOnly && editor && <div className="journal-toolbar" role="group" aria-label="Text formatting">
       {[
         { label: 'Bold', active: editor.isActive('bold'), apply: () => editor.chain().focus().toggleBold().run() },
@@ -258,6 +265,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         { label: 'Subheading', active: editor.isActive('heading', { level: 3 }), apply: () => editor.chain().focus().toggleHeading({ level: 3 }).run() },
         { label: 'Bullets', active: editor.isActive('bulletList'), apply: () => editor.chain().focus().toggleBulletList().run() },
         { label: 'Numbering', active: editor.isActive('orderedList'), apply: () => editor.chain().focus().toggleOrderedList().run() },
+        { label: 'Indent list item', disabled: !editor.can().sinkListItem('listItem'), apply: () => editor.chain().focus().sinkListItem('listItem').run() },
+        { label: 'Outdent list item', disabled: !editor.can().liftListItem('listItem'), apply: () => editor.chain().focus().liftListItem('listItem').run() },
         { label: 'Undo', disabled: !editor.can().undo(), apply: () => editor.chain().focus().undo().run() },
         { label: 'Redo', disabled: !editor.can().redo(), apply: () => editor.chain().focus().redo().run() },
       ].map(({ label, active, apply, disabled }) => <button key={label} type="button" className="btn-secondary"

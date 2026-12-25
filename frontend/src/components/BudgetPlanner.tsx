@@ -337,7 +337,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
   const [newAmount, setNewAmount] = useState(() => editor && editor !== 'new' ? editor.planned ?? '' : '');
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
-  const [cards, setCards] = useState(false);
+  const [compactRows, setCompactRows] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [editingLayout, setEditingLayout] = useState<PlanLayout>(() =>
     comparisonEdit && window.matchMedia('(max-width: 768px)').matches ? 'compact' : 'wide');
@@ -541,8 +541,8 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
         onDirty={setBulkDirty} onBusy={setBulkBusy} displayOptions={<>
           <button type="button" className="btn-secondary" aria-pressed={showAll} disabled={!!editor || save.isPending}
             onClick={() => setShowAll(!showAll)}>{showAll ? 'Hide unused' : 'All categories'}</button>
-          <button type="button" className="btn-secondary budget-card-toggle" aria-pressed={cards}
-            disabled={!!editor || save.isPending} onClick={() => setCards(!cards)}>Cards</button>
+          <button type="button" className="btn-secondary budget-row-toggle" aria-pressed={compactRows}
+            disabled={!!editor || save.isPending} onClick={() => setCompactRows(!compactRows)}>Compact rows</button>
           {displayOptions}
         </>} />
     </div>
@@ -584,26 +584,29 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
       : 'Enter or Tab saves and moves to the next amount. Escape cancels.'}</span>
     {search.trim() && !visible(income).length && !visible(expenses).length && <p role="status">No matching categories.</p>}
     <BudgetSummary data={data} selection={selection} />
-    <div className={`budget-plan-compact${cards ? ' budget-plan-cards' : ''}`} ref={node => { layouts.current.compact = node; }}>
+    <div className={`budget-plan-compact${compactRows ? ' budget-plan-rows' : ' budget-plan-cards'}`} ref={node => { layouts.current.compact = node; }}>
       {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => <section key={label} aria-label={`${label} plan`}>
         <header className="budget-plan-totals">
           <h4>{comparisonEdit ? label : groupToggle(label)}</h4>
           <span>{comparison(lines, actual, planned)}</span>
-          {hasActivity(lines) && hasPlan(lines) && <small>{difference(lines, (actual - planned) * direction, direction < 0n)}</small>}
+          {hasActivity(lines) && hasPlan(lines) && (lines.length !== 1 || !isExpanded(label) || !visible(lines).length)
+            && <small>{difference(lines, (actual - planned) * direction, direction < 0n)}</small>}
         </header>
         {isExpanded(label) && visible(lines).length > 0 && <ul role="list">{visible(lines).map(line => {
           const actual = cents(line.actual ?? '0');
           const planned = cents(line.planned ?? '0');
           const progress = line.actual !== null && planned > 0n && actual >= 0n
             ? Number((actual > planned ? planned : actual) * 10000n / planned) / 100 : null;
+          const variance = difference([line], (actual - planned) * direction, direction < 0n);
           return <li className="budget-plan-row" key={line.category_key}>
             <div className="budget-plan-row-info">
               <strong>{line.category}</strong>
               <div className="budget-row-values">
                 <div>Planned {planAmount(line, 'compact')}</div>
                 <div>Actual <Actual line={line} selection={selection} /></div>
+                {compactRows && <div className="budget-row-left">Left <small>{variance}</small></div>}
               </div>
-              {line.actual !== null && line.planned !== null && <small>{difference([line], (actual - planned) * direction, direction < 0n)}</small>}
+              {!compactRows && line.actual !== null && line.planned !== null && <small>{variance}</small>}
               {line.category_key === 'rsu sale proceeds' && <small>Budget spendable sale proceeds, not vesting.</small>}
               {progress !== null && <span className="budget-spending-track" aria-hidden="true">
                 <span style={{ width: `${progress}%` }} />
@@ -871,12 +874,6 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport 
     </header>
     {!comparisonMonth && <div className="budget-scope-toolbar">
     <div className="budget-planner-controls budget-period-controls" data-monthly={!sheetOpen && period === 'monthly' || undefined}>
-      {!sheetOpen && <label>Period <select value={period} disabled={busy} onChange={event => {
-        const next = (Object.keys(periods) as BudgetPeriod[]).find(option => option === event.target.value);
-        if (next) changePlan(period, next, setPeriod);
-      }}>
-        {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select></label>}
       {sheetOpen && sheetYear !== undefined && <label>Sheet year <select value={sheetYear} disabled={busy}
         onChange={event => changePlan(sheetYear, event.target.value, setSheetYear)}>
         {!yearOptions.some(option => String(option) === sheetYear) && <option value={sheetYear}>{sheetYear}</option>}
@@ -898,9 +895,20 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport 
         onChange={event => changePlan(quarter, event.target.value, setQuarter)}>
         {['1', '2', '3', '4'].map(q => <option key={q} value={q}>Q{q}</option>)}
       </select></label>}
-      <label>Currency <select aria-label="Budget currency" value={currency} disabled={busy} onChange={event => changePlan(currency, event.target.value, setCurrency)}>
-        {financialCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
-      </select></label>
+      <details className="budget-scope-picker">
+        <summary className="btn-secondary"><span className="visually-hidden">Budget scope: </span>{sheetOpen ? 'Year sheet' : periods[period]} · {currency}</summary>
+        <div className="budget-scope-options">
+          {!sheetOpen && <label>Period <select value={period} disabled={busy} onChange={event => {
+            const next = (Object.keys(periods) as BudgetPeriod[]).find(option => option === event.target.value);
+            if (next) changePlan(period, next, setPeriod);
+          }}>
+            {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>}
+          <label>Currency <select aria-label="Budget currency" value={currency} disabled={busy} onChange={event => changePlan(currency, event.target.value, setCurrency)}>
+            {financialCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
+          </select></label>
+        </div>
+      </details>
     </div>
     </div>}
     {sheetOpen && sheetYear !== undefined

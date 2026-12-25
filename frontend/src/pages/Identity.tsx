@@ -28,20 +28,23 @@ type Item = { value: string; title?: string; description?: string };
 type Profile = Partial<Record<DetailSection['field'] | DetailSection['alias'], (Item | string)[] | null>> & {
   identityStatement?: string | null;
   identity_statement?: string | null;
+  identityStatementNotes?: string | null;
+  identity_statement_notes?: string | null;
 };
-type Patch = Partial<Record<DetailSection['field'], Item[]>> & { identity_statement?: string };
+type Patch = Partial<Record<DetailSection['field'], Item[]>> & { identity_statement?: string; identity_statement_notes?: string };
 const periods = { current: 'Current', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' } as const;
 type View = keyof typeof periods;
 type Period = Exclude<View, 'current'>;
 const periodOptions = (Object.keys(periods) as View[]).map(field => ({ field, label: periods[field] }));
 type IdentityRecord = { id: string; period: Period; starts_on: string; snapshot: Profile };
 type Target = { period: Period; date: string; record?: IdentityRecord };
-type Draft = ({ kind: 'statement'; value?: string; original: string }
+type Draft = ({ kind: 'statement'; value?: string; original: string; notes?: string; originalNotes?: string }
   | { kind: 'item'; index: number; item: Item; original?: Item }) & { target?: Target };
 
 const recordsPath = '/profiles/identity-records';
 const emptySnapshot = { identity_statement: '', core_values: [], life_pillars: [], personal_rules: [], strengths: [], growth_areas: [] };
 const statementOf = (source?: Profile) => source?.identityStatement ?? source?.identity_statement ?? '';
+const notesOf = (source?: Profile) => source?.identityStatementNotes ?? source?.identity_statement_notes ?? '';
 const itemsOf = (section: DetailSection, source?: Profile) =>
   (source?.[section.alias] ?? source?.[section.field] ?? []).map(item => typeof item === 'string' ? { value: item } : item);
 
@@ -176,8 +179,10 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
   const reset = () => { save.reset(); setNotice(''); };
   const closeEditor = () => { reset(); setDraft(null); heading.current?.focus(); };
   const currentStatement = draft?.kind === 'statement' ? draft.value ?? statementOf(profile.data) : '';
+  const currentNotes = draft?.kind === 'statement' ? draft.notes ?? notesOf(profile.data) : '';
   const dirty = draft?.kind === 'statement'
     ? currentStatement.trim() !== (draft.value === undefined ? currentStatement : draft.original).trim()
+      || currentNotes.trim() !== (draft.originalNotes ?? currentNotes).trim()
     : draft && (['value', 'title', 'description'] as const).some(field =>
       (draft.item[field] ?? '').trim() !== (draft.original?.[field] ?? '').trim());
   const warning = dirty ? 'Discard unsaved identity changes?' : null;
@@ -195,8 +200,8 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
       && (section.field !== 'statement' || !statementOf(record.snapshot)));
     return { period: view, date: scope, record };
   };
-  const openStatement = (value: string, target?: Target) => {
-    reset(); setDraft({ kind: 'statement', value, original: value, target });
+  const openStatement = (value: string, notes: string, target?: Target) => {
+    reset(); setDraft({ kind: 'statement', value, original: value, notes, originalNotes: notes, target });
   };
   const openItem = (index: number, item: Item, target?: Target) => {
     reset(); setDraft({ kind: 'item', index, item, original: index >= 0 ? item : undefined, target });
@@ -205,7 +210,7 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
     event.preventDefault();
     if (!draft || save.isPending) return;
     if (draft.kind === 'statement' && currentStatement.trim()) {
-      submit({ identity_statement: currentStatement.trim() }, draft.target);
+      submit({ identity_statement: currentStatement.trim(), identity_statement_notes: currentNotes.trim() }, draft.target);
     } else if (draft.kind === 'item' && section.field !== 'statement' && draft.item.value.trim()) {
       const entries = itemsOf(section, draft.target ? draft.target.record?.snapshot : profile.data);
       const item = { value: draft.item.value.trim(), title: draft.item.title?.trim(), description: draft.item.description?.trim() };
@@ -221,11 +226,12 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
   const renderEntries = (source?: Profile, target?: Target) => {
     if (section.field === 'statement') {
       const statement = statementOf(source);
+      const notes = notesOf(source).trim();
       return statement ? <article className="identity-entry identity-statement dashboard-compact-card">
-        <ReadingPreview text={statement} title="Identity statement" action="Read full statement" />
+        <ReadingPreview text={statement} title="Identity statement" action={notes ? 'Statement details' : 'Read full statement'} notes={notes} />
         <CardActions name={target ? `${periodLabel(target.period, target.date)} identity statement` : 'Identity statement'}>{close => <>
           <button type="button" className="btn-secondary" disabled={disabled}
-            onClick={() => { close(); openStatement(statement, target); }}>Edit statement</button>
+            onClick={() => { close(); openStatement(statement, notes, target); }}>Edit statement</button>
           <ConfirmButton className="btn-secondary" disabled={disabled}
             confirmationTitle="Delete this identity statement?"
             consequence="Other identity sections and dates won’t change."
@@ -275,7 +281,7 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
               <button type="button" className="btn-primary" disabled={disabled}
                 onClick={() => {
                   const target = addTarget();
-                  if (sectionKey === 'statement') openStatement('', target);
+                  if (sectionKey === 'statement') openStatement('', '', target);
                   else openItem(-1, { value: '' }, target);
                 }}>Add {name}{allDates && datedLabel ? ` for ${datedLabel}` : ''}</button>}
           </div>
@@ -292,8 +298,14 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
           {draft && <form onSubmit={saveDraft} aria-label={`${draft.kind === 'statement' ? draft.original ? 'Edit' : 'Add' : draft.index >= 0 ? 'Edit' : 'Add'} ${name}`}>
             <fieldset disabled={save.isPending} className="identity-fields">
               {draft.target && <strong>{periodLabel(draft.target.period, draft.target.date)}</strong>}
-              {draft.kind === 'statement' ? <label>Statement <textarea autoFocus required rows={4} value={currentStatement}
-                onChange={event => setDraft({ ...draft, original: draft.value === undefined ? currentStatement : draft.original, value: event.target.value })} /></label>
+              {draft.kind === 'statement' ? <>
+                <label>Statement <textarea autoFocus required rows={4} value={currentStatement}
+                  onChange={event => setDraft({ ...draft, original: draft.value === undefined ? currentStatement : draft.original, value: event.target.value })} /></label>
+                <label>Notes (optional) <textarea rows={3} maxLength={5000} value={currentNotes}
+                  onChange={event => setDraft({ ...draft, notes: event.target.value, originalNotes: draft.originalNotes ?? currentNotes })} />
+                  <small>Shown in statement details only, not on Home.</small>
+                </label>
+              </>
                 : <>
                   <label>Name <input autoFocus required value={draft.item.value}
                     onChange={event => setDraft({ ...draft, item: { ...draft.item, value: event.target.value } })} /></label>

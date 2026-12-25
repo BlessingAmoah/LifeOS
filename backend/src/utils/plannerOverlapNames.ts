@@ -1,13 +1,10 @@
 export type NameMatch = 'exact' | 'similar';
 
 const normalize = (title: string) => title.trim().toLowerCase().replace(/\s+/g, ' ');
-const cadence = /^(?:(?:daily|weekly|monthly|quarterly|yearly|morning|evening) )+|(?: (?:daily|weekly|monthly|quarterly|yearly|morning|evening))+$/g;
-
 export function overlapName(title: string) {
   const exact = normalize(title);
   const words = exact.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const base = words.replace(cadence, '').trim();
-  return { exact, words, base, typo: /^[a-z ]{6,80}$/.test(base) ? base : '' };
+  return { exact, words, typo: /^[a-z ]{6,80}$/.test(words) ? words : '' };
 }
 
 type Name = ReturnType<typeof overlapName>;
@@ -25,12 +22,13 @@ function oneEdit(a: string, b: string) {
 
 export function overlapMatch(a: Name, b: Name): NameMatch | undefined {
   if (a.exact === b.exact) return 'exact';
-  if ((a.base.length >= 4 && a.base === b.base) || oneEdit(a.typo, b.typo)) return 'similar';
+  if ((a.words.length >= 4 && a.words === b.words)
+    || (a.typo.split(' ').length === b.typo.split(' ').length && oneEdit(a.typo, b.typo))) return 'similar';
 }
 
 export function overlapKeys(name: Name) {
   const keys = [`exact:${name.exact}`];
-  if (name.base.length >= 4) keys.push(`base:${name.base}`);
+  if (name.words.length >= 4) keys.push(`words:${name.words}`);
   if (name.typo) {
     keys.push(`typo:${name.typo}`);
     for (let i = 0; i < name.typo.length; i++) {

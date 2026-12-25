@@ -7,6 +7,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import DashboardModules, { useDashboardModuleSettings } from '../components/DashboardModules';
 import HomeDailyShortcuts from '../components/HomeDailyShortcuts';
+import HomeMergeNotice from '../components/HomeMergeNotice';
 import ReminderSnooze, { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
@@ -212,7 +213,7 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
   const skippedHabits = daily.checkIns.filter(item => item.skipped);
   return <section className="dashboard-today" aria-labelledby="dashboard-today-title">
     <div className="dashboard-today-heading">
-      <h2><span id="dashboard-today-title">Today</span> <time dateTime={today}>· {format(parseISO(today), 'MMM d')}</time></h2>
+      <h2 id="dashboard-today-title">Today</h2>
       <Link to={plannerPaths.today}>Open Planner</Link>
     </div>
     <DailyProgress daily={daily} compact />
@@ -227,6 +228,8 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
         <DailyRows rows={openHabits.map(habitRow)} />
       </section>
     </div>}
+    <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
+    <HomeMergeNotice key={userId} />
     {(finishedTasks.length > 0 || finishedHabits.length > 0) && <details>
       <summary>Completed ({daily.tasksDone + daily.habitsDone})</summary>
       <ul className="dashboard-day-items" role="list">{finishedTasks.map(taskRow)}{finishedHabits.map(habitRow)}</ul>
@@ -235,7 +238,6 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
       <summary>Skipped ({skippedHabits.length})</summary>
       <ul className="dashboard-day-items" role="list">{skippedHabits.map(habitRow)}</ul>
     </details>}
-    <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
   </section>;
 }
 
@@ -499,15 +501,15 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   ];
 
   const dateStrip = <header className="dashboard-quarter">
-        <div className="dashboard-quarter-heading">
-          <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
-          <div className="dashboard-quarter-progress">
-            <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
-            <p>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</p>
-          </div>
-        </div>
+        <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
         <details>
-          <summary>Year and quarter themes</summary>
+          <summary className="dashboard-theme-summary">
+            <span>Year and quarter themes</span>
+            <span className="dashboard-quarter-progress">
+              <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
+              <span>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</span>
+            </span>
+          </summary>
           {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter themes unavailable.{' '}
             <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry themes</button>
           </p> : periodStatements.isPending ? <p role="status">Loading year and quarter themes…</p> :

@@ -254,6 +254,26 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.keyboard.type('10');
     await editor.locator('ol').getByText('Saved ₵10', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
+    await page.keyboard.type('A detail');
+    await page.keyboard.press('Tab');
+    await editor.locator('ol ol > li').getByText('A detail', { exact: true }).waitFor();
+    await editWithToolbar('Outdent list item');
+    await editor.locator('ol > li').filter({ hasText: /^A detail$/ }).waitFor();
+    await editWithToolbar('Indent list item');
+    await editor.locator('ol ol > li').getByText('A detail', { exact: true }).waitFor();
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await editor.locator('ol ol').count(), 0);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await editor.evaluate(node => {
+      const data = new DataTransfer();
+      data.setData('text/plain', '3. First pasted point\r\n\t- Indented detail\r\n4. Next pasted point');
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    const pasted = editor.locator('ol[start="3"]');
+    await pasted.locator('ul > li').getByText('Indented detail', { exact: true }).waitFor();
+    assert.equal(await pasted.locator(':scope > li').count(), 2);
+    await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     await editWithToolbar('Insert table');
     const table = editor.locator('table');
@@ -464,6 +484,90 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('alertdialog').getByRole('button', { name: 'Permanently delete', exact: true }).click();
     await page.getByText('Entry permanently deleted.', { exact: true }).waitFor();
     assert.equal((await request(auth, endpoint)).status, 404);
+    const profile = '/profiles';
+    const savedStatement = await workspaceRequest(auth, profile, 'PUT', {
+      identity_statement: 'Example identity statement', identity_statement_notes: 'First line\nSecond line',
+    });
+    assert.equal(savedStatement.status, 200);
+    assert.equal((await (await workspaceRequest(auth, profile)).json()).identityStatementNotes, 'First line\nSecond line');
+    assert.notEqual((await (await workspaceRequest(other, profile)).json()).identityStatementNotes, 'First line\nSecond line');
+    const updatedStatement = await workspaceRequest(auth, profile, 'PUT', { identity_statement: 'Edited main statement' });
+    assert.equal((await updatedStatement.json()).identityStatementNotes, 'First line\nSecond line');
+    const deletedStatement = await workspaceRequest(auth, profile, 'PUT', { identity_statement: '' });
+    assert.equal((await deletedStatement.json()).identityStatementNotes, null);
+    const reviewUrl = (period, date) => `${frontend}/dashboard/planner?view=review&period=${period}&date=${date}`;
+    const reviewBody = page.getByRole('textbox', { name: 'Entry body' });
+    const savedReviews = [];
+    for (const [period, date, heading] of [
+      ['daily', '2026-01-15', 'Daily reflection'],
+      ['weekly', '2026-01-15', 'Core reflection'],
+      ['monthly', '2026-01-15', 'Decision review'],
+      ['quarterly', '2026-02-15', 'Pillar-by-pillar audit'],
+      ['yearly', '2026-02-15', 'Habit & systems review'],
+      ['monthly', '2026-02-15', 'Decision review'],
+    ]) {
+      await page.goto(reviewUrl(period, date));
+      const guideButton = page.getByRole('button', { name: `How to do the ${period} review` });
+      await guideButton.click();
+      const guide = page.getByRole('dialog', { name: /guide$/ });
+      await guide.getByText('What to write', { exact: true }).waitFor();
+      await guide.getByText(heading === 'Pillar-by-pillar audit' ? 'Quarterly data snapshot' : heading, { exact: true }).waitFor();
+      if (period === 'monthly') await guide.getByText(/A 3 is a solid baseline/).waitFor();
+      await page.keyboard.press('Escape');
+      await guide.waitFor({ state: 'hidden' });
+      await guideButton.and(page.locator(':focus')).waitFor();
+      await page.getByRole('button', { name: 'Open review write-up' }).click();
+      await reviewBody.getByRole('heading', { name: heading, exact: true }).waitFor();
+      assert.equal(await reviewBody.getByText(/A 3 is a solid baseline|Record evidence from work|In 1–3 lines/).count(), 0);
+      if (period !== 'yearly') await reviewBody.getByRole('cell', { name: 'Environment & Order' }).waitFor();
+      const done = reviewBody.getByText('Done on date:', { exact: true });
+      await done.click();
+      await page.keyboard.press('End');
+      await page.keyboard.insertText(date);
+      const link = page.getByRole('link', { name: 'Open this write-up in Journal' });
+      await link.waitFor();
+      if (period === 'monthly') {
+        const mark = reviewBody.getByRole('row').filter({ hasText: 'Spiritual Life' }).getByRole('cell').nth(1);
+        await mark.locator('p').click();
+        await page.keyboard.insertText('4');
+        await mark.getByText('4', { exact: true }).waitFor();
+        await page.getByText('Saved', { exact: true }).waitFor();
+      }
+      const id = new URL(await link.getAttribute('href'), frontend).searchParams.get('entry');
+      const stored = await (await request(auth, `/entries/${id}`)).json();
+      assert.match(JSON.stringify(stored.content), new RegExp(`Done on date: ${date}`));
+      assert.equal(stored.revision, period === 'monthly' ? 2 : 1);
+      savedReviews.push({ period, date, id, title: stored.title });
+    }
+    assert.equal(new Set(savedReviews.map(row => row.id)).size, 6);
+    for (const period of new Set(savedReviews.map(row => row.period))) {
+      const history = await request(auth, `/review-history?period=${period}`);
+      assert.equal(history.status, 200);
+      assert.deepEqual((await history.json()).rows.map(row => row.id),
+        savedReviews.filter(row => row.period === period).reverse().map(row => row.id));
+    }
+    assert.deepEqual((await (await request(other, '/review-history?period=monthly')).json()).rows, []);
+    assert.equal((await request(auth, '/review-history?period=unsupported')).status, 400);
+    const january = savedReviews.find(row => row.period === 'monthly');
+    await page.reload();
+    await page.getByText('Review records for this cadence').click();
+    await page.getByRole('link', { name: january.title }).click();
+    await reviewBody.getByText('Done on date: 2026-01-15', { exact: true }).waitFor();
+    await reviewBody.getByRole('cell', { name: '4', exact: true }).waitFor();
+    const tableWidth = await reviewBody.locator('.tableWrapper').evaluate(el => [el.clientWidth, el.scrollWidth]);
+    assert.ok(tableWidth[0] <= 320);
+    await page.getByRole('link', { name: 'Open this write-up in Journal' }).click();
+    await reviewBody.getByText('Done on date: 2026-01-15', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'How to do the monthly review' }).click();
+    const monthlyGuide = page.getByRole('dialog', { name: 'Monthly Life Performance Review guide' });
+    await monthlyGuide.getByText(/A 3 is a solid baseline/).waitFor();
+    await monthlyGuide.getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('January review updated in Journal');
+    await page.getByText('Saved', { exact: true }).waitFor();
+    await page.goBack();
+    await page.getByRole('textbox', { name: 'Title', exact: true }).waitFor();
+    assert.equal(await page.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'January review updated in Journal');
+    console.log('Planner write-ups verified: separate persisted records for all five cadences, history, scores, and edits shared with Journal.');
     console.log('Journal verified: responsive editor, formatting, autosave retry, account isolation, conflicts, search, moves, Trash, and deletion.');
   } finally { await browser.close(); }
 }

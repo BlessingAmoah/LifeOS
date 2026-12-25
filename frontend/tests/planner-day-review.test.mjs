@@ -22,16 +22,33 @@ test('day review recovers a stale row without replaying saved changes or droppin
   const move = { id: 'move', title: 'Plan errands', completed_at: null, due_on: today, review_version: 'r:12' };
   const habit = { id: 'walk', name: 'Walk', frequency: 'daily', recurring: true, review_version: '13', calendarDataWithStatus: [] };
   const writes = [];
+  const unexpected = [];
+  let scans = 0;
+  const duringSave = Promise.withResolvers();
+  const isScan = request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/planner-activities/auto-overlaps';
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  await page.route(url => url.origin === origin && url.pathname.startsWith('/api/'), route => {
+  await page.route(url => url.origin === origin && url.pathname.startsWith('/api/'), async route => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
     if (request.method() === 'GET') {
+      if (pathname === '/api/planner-activities/auto-overlaps') return route.fulfill({ json: { rows: [], more: false } });
+      if (writes.length === 3 && pathname === '/api/planner-tasks') await duringSave.promise;
       if (pathname.endsWith('/planner-tasks')) return route.fulfill({
         json: searchParams.get('period') === 'daily' ? [edit] : [move],
       });
       if (pathname.endsWith('/habits')) return route.fulfill({ json: [habit] });
       return route.fulfill({ json: pathname.endsWith('/profiles') ? {} : [] });
+    }
+    if (isScan(request)) {
+      scans += 1;
+      await route.fulfill({ json: { merged: 0 } });
+      if (scans === 2) duringSave.resolve();
+      return;
+    }
+    if (!['PATCH /api/planner-tasks/edit/completion', 'PATCH /api/planner-tasks/move/reschedule', 'POST /api/habits/walk/logs']
+      .includes(`${request.method()} ${pathname}`)) {
+      unexpected.push(`${request.method()} ${pathname}`);
+      return route.fulfill({ status: 400, json: { error: 'Unexpected write' } });
     }
     const [, , , id, action] = pathname.split('/');
     writes.push([id, action, request.postDataJSON()]);
@@ -45,7 +62,9 @@ test('day review recovers a stale row without replaying saved changes or droppin
     }
     return route.fulfill({ status: 204 });
   });
+  const initialScan = page.waitForResponse(response => isScan(response.request()));
   await page.goto(`${origin}/dashboard/planner`);
+  await initialScan;
   await page.getByRole('link', { name: 'Review', exact: true }).click();
   await page.getByRole('button', { name: 'Review day' }).click();
   const dialog = page.getByRole('dialog', { name: 'Review day' });
@@ -53,7 +72,10 @@ test('day review recovers a stale row without replaying saved changes or droppin
     await dialog.getByRole('group', { name }).getByRole('combobox').selectOption(choice);
   }
   await dialog.getByRole('button', { name: 'Preview changes' }).click();
+  const saveScan = page.waitForResponse(response => isScan(response.request()));
   await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await saveScan;
+  assert.equal(writes.length, 3, 'the second scan overlapped the first Save');
   await dialog.getByText('This occurrence changed after you opened the review.').waitFor();
   await dialog.getByText('Could not reschedule yet.').waitFor();
   await dialog.getByRole('button', { name: 'Retry failed changes' }).click();
@@ -73,4 +95,5 @@ test('day review recovers a stale row without replaying saved changes or droppin
     ['move', 'reschedule', reschedule],
     ['edit', 'completion', { completed: true, review_on: today, expected_review: 'r:14' }],
   ]);
+  assert.deepEqual(unexpected, []);
 });

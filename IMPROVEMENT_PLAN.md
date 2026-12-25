@@ -2,9 +2,10 @@
 
 ## Implementation review — December 24, 2026
 
-**Status:** The local-only PNGs in `docs/local-mockups/` are excluded from Git.
-They show proposed layouts with sample records,
-not screenshots or evidence of completion. Read each group left to right.
+**Status:** [Six daily-use follow-ups implemented](#daily-use-review).
+The local-only PNGs in `docs/local-mockups/` are excluded from Git.
+Images under `review-1841/` are browser captures with synthetic records.
+Other images are proposed layouts, not evidence of completion.
 Checked items describe existing behavior; unchecked items are engineering
 work or repeatable release checks.
 Human sign-off is tracked in the [release runbook](README.md#manual-release-sign-off).
@@ -36,6 +37,94 @@ screens. Tall content scrolls normally. Dashboard
 history arrows stay off the home page and appear only for available
 destinations elsewhere.
 
+## Daily-use review
+
+December 24, 2026 · `45c858c`. The three previous fixes are in place.
+The responsive audit found no page overflow at 320, 390 or 1280 px, but
+the captures show words breaking inside cards. Check readability as well
+as page width. The following changes take precedence over older mockups.
+The captures below show the earlier layouts, before these follow-ups.
+
+### High priority
+
+- [x] **1. Make Planner overlap comparisons readable on phones.** At 390 px,
+  the match label, two titles, schedules and Compare button squeeze into one
+  horizontal row. In [Planner.css](frontend/src/pages/Planner.css), prevent
+  the general `.planner-rows li` flex rule from overriding the comparison
+  layout. Stack the two records with their types and dates, then show Compare
+  and Keep both. Collapse empty automatic-merge history and move explanatory
+  text into accessible help. Keep pending merges and Undo visible. At 320
+  and 390 px, verify normal words and button labels do not split mid-word
+  and both records are readable before a decision.
+
+<details>
+<summary>Current Planner comparison at 390 px</summary>
+
+![Six squeezed columns break the match label, activity names and Compare button into fragments](docs/local-mockups/review-1841/screen-planner_view_overlaps.png)
+
+</details>
+
+### Medium priority
+
+- [x] **2. Put daily actions ahead of history.** In [Home](frontend/src/pages/Dashboard.tsx),
+  show the date once, combine quarter progress and Themes into one compact
+  strip, and move pinned actions immediately after open activities, before
+  Completed and Skipped. Use spare desktop space below reminders for pinned
+  modules rather than leaving a blank column. With the 3/15 fixture, verify
+  shortcuts precede history in visual and keyboard order, remain clear of
+  mobile navigation and do not move when history expands.
+- [x] **3. Keep filenames readable in Documents.** Even `Lease.pdf` wraps
+  onto a second line for the final letter. Use full-width phone rows with
+  a separate actions button. Group New folder, New document and Upload file
+  under one labeled New menu. At 320 and 390 px, keep short names on one
+  line, preserve the extension on long names, expose the full name on
+  focus or tap and verify all three creation paths retain the current folder.
+
+<details>
+<summary>Current mobile Home, desktop Home and Documents</summary>
+
+![Mobile Home repeats the date and places history before daily shortcuts](docs/local-mockups/review-1841/home-390.png)
+![Desktop Home leaves space below the single reminder while modules start below the checklist](docs/local-mockups/review-1841/home-1280.png)
+![Documents wraps the last letter of Lease.pdf beside the actions button](docs/local-mockups/review-1841/screen-documents.png)
+
+</details>
+
+### Lower priority
+
+- [x] **4. Reduce repetition in mobile Budget.** Keep the card editor as
+  default. Offer compact Category / Planned / Actual / Left rows where
+  amounts fit, with tap-to-edit and a labeled stacked fallback. Summarize
+  period and currency in one control. When a group has one row, show its
+  variance once, including when collapsed. Verify both layouts preserve
+  totals, edits and selected month, with no clipped amounts at 320 px.
+- [x] **5. Explain automatic merges on Home.** Reuse Planner's pending
+  merge records, not a second scan. Show one compact notice when a record
+  was archived automatically: “2 activities combined · Review · Undo”.
+  For multiple merges, let the user select which to undo. After confirmation
+  or reversal on either page, refresh both views and today's totals. Check
+  that dismissed pairs stay dismissed and restored pairs are not remerged.
+
+<details>
+<summary>Current mobile Budget</summary>
+
+![Budget repeats the same below-plan amount on the Income group and its only Salary row](docs/local-mockups/review-1841/screen-finance_view_budgets_budget_planner.png)
+
+</details>
+
+### Regression coverage
+
+- [x] **6. Stabilize the [evening-review test](frontend/tests/planner-day-review.test.mjs).**
+  The first run counted a background `POST /planner-activities/auto-overlaps`
+  as a review write; the rerun passed. Mock the scan separately and record
+  only completion, reschedule and habit-log requests in the review assertions.
+  Fail on unexpected writes. Exercise the scan before and during Save and
+  verify that retry resends only failed changes, never a successful check-in.
+
+The hosted Savings run (`c66a7ca`) later hit the same test failure before
+deployment. The test now waits for the initial scan and holds the
+first post-Save refresh until a second scan completes, keeping both scans
+out of the review-write assertions.
+
 ## Connections and duplicates
 
 The local review used browser fixtures and source code, not a live account
@@ -44,7 +133,7 @@ inventory. A record shown on two pages is not necessarily two stored records.
 | Connection | Current behavior |
 |---|---|
 | Home ↔ Planner | Share today's occurrences and completion state. Keep the backlog in Planner, not Home. |
-| Tasks ↔ Habits | Planner → More → Review overlaps shows exact and fuzzy matches across all Planner tabs. High-confidence Task–Habit pairs can merge automatically and are flagged for confirmation or Undo. Other pairs require an explicit choice. Streaks and logs are not combined. |
+| Tasks ↔ Habits | Planner → More → Review overlaps shows date- and schedule-aware exact and fuzzy matches across Planner. High-confidence Task–Habit pairs can merge automatically and are flagged for confirmation or Undo. Other pairs require an explicit choice. Streaks and logs are not combined. |
 | My Goals ↔ Finance, Employment, Health | Links point to source records. A linked audit commitment annotates a matching goal rather than adding another copy. |
 | Documents ↔ Immigration | A case can reference an existing file. Attachment and submission are different statuses. |
 | Receipts and imports ↔ Transactions | Possible matches require review. An equal amount and date alone do not identify a purchase. |
@@ -67,20 +156,23 @@ inventory. A record shown on two pages is not necessarily two stored records.
 ### Similar activity names
 
 - [x] **Scan all Planner activity types for similar names.** The
-  [review queue](frontend/src/pages/PlannerOverlaps.tsx) distinguishes exact and
-  fuzzy matches such as “Devotion”, “Morning Devotion” and “Daily Devotion”.
+  [review queue](frontend/src/pages/PlannerOverlaps.tsx) requires a shared
+  calendar day or matching repeating schedule. It tolerates punctuation and
+  small typos without dropping words: “Devotion” and “Morning Devotion” are
+  distinct. Completed tasks on different dates do not become suggestions.
   Keep both or explicitly choose which record to archive; histories stay separate.
 - [x] **Automatically merge high-confidence Task–Habit pairs.** A unique pair
-  with equivalent names and compatible schedules keeps the Habit for recurring
-  activity and the Task for one-time activity. If archiving would hide history
-  or linked information, leave the pair for manual review. Flag automatic merges
-  across Planner for confirmation or Undo; restored pairs are not merged again.
+  with equivalent names on the same scheduled day keeps the recurring Habit
+  when it has an occurrence that day, or keeps the Task when both records are
+  one-time. Equivalent recurring schedules can also keep the Habit. If archiving
+  would hide history or linked information, leave the pair for manual review.
+  Flag automatic merges for confirmation or Undo; restored pairs are not suggested
+  or merged again.
 
 ## Daily-use refinements
 
-**Delivery order:** Confirm cross-page updates and reliable balance masking,
-then build the daily reviews, pinning, snooze and
-completion states on those controls. Do not add another navigation tab.
+Preserve the existing daily controls while applying the
+[review findings](#daily-use-review). Do not add another navigation tab.
 
 ### Morning, evening and completion
 
@@ -461,7 +553,7 @@ The mockup uses illustrative schedules, not a corrected account total.
   counts in their headings. Remove repeated Task/Habit labels and the
   redundant “9 check-ins left” link. Show three open rows per group, then
   “Show 6 more” if nine are open. Expand in place. Keep Completed collapsed,
-  skips separate, and Expense, Journal and Health directly below the list.
+  skips separate, and daily shortcuts before both histories in the same card.
 - [x] **Count the filtered set, not the preview.** Derive progress, remaining
   rows, Completed and all-done from the same unique occurrences before
   collapsing rows. Count a source type + record ID + occurrence date once;
@@ -792,7 +884,15 @@ Verification for this batch:
 
 ## Automated release checks
 
-Local review, December 24, 2026, updated through `94b63ef`. See
+**December 24 follow-up (`45c858c`):** The live frontend bundle matched the
+production build and the backend deployment succeeded. Seven public routes
+loaded on mobile. Locally, 41 frontend tests passed on rerun, 50 backend
+tests passed, and the disposable signed-in rehearsal and responsive audit
+(85 screens at each of three widths) passed. The follow-up to the intermittent
+evening-review failure is in [item 6](#regression-coverage). Signed-in checks did
+not use production accounts.
+
+**Earlier baseline (`94b63ef`).** See
 [Release checks](.github/workflows/release-checks.yml) for the build order
 and Node 24 runtime. These results are not a hosted run.
 

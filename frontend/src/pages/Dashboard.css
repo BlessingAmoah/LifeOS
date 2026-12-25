@@ -137,7 +137,7 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.dashboard-quarter-heading, .dashboard-today-heading {
+.dashboard-today-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -146,7 +146,8 @@
 }
 
 .dashboard-quarter a { min-height: 44px; }
-.dashboard-quarter-progress { width: min(60%, 15rem); }
+.dashboard-theme-summary > span:first-child { margin-inline-end: .5rem; }
+.dashboard-quarter-progress { display: inline-grid; vertical-align: middle; width: min(100%, 12rem); gap: .15rem; }
 
 .dashboard-quick-actions,
 .dashboard-reminders,
@@ -175,8 +176,7 @@
   accent-color: var(--primary);
 }
 
-.dashboard-quarter-progress p {
-  margin: 0.2rem 0 0;
+.dashboard-quarter-progress > span {
   color: var(--text-light);
   font-size: 0.8rem;
 }
@@ -237,12 +237,27 @@
 .dashboard-pinned-slot:empty { display: none; }
 .dashboard-pinned-modules { display: grid; gap: .45rem; }
 .dashboard-pinned-modules h2 { font-size: 1rem; margin: 0; }
-.dashboard-quarter-heading time { display: block; color: var(--text); font-size: 1rem; }
+.dashboard-quarter h1 time { color: var(--text); font-size: 1rem; }
 .dashboard-quarter summary, .dashboard-today summary { cursor: pointer; min-height: 44px; padding-block: .55rem; }
 .dashboard-today p { margin: 0; }
 .dashboard-today progress { width: 100%; }
 .dashboard-today-heading a { display: inline-flex; align-items: center; min-height: 44px; }
-.dashboard-today-heading time { color: var(--text-light); font-weight: 400; }
+.dashboard-merge-notice {
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  padding: .35rem .5rem;
+  background: var(--info-bg);
+}
+.dashboard-merge-notice > div, .dashboard-merge-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .6rem;
+  overflow-wrap: anywhere;
+}
+.dashboard-merge-notice a { display: inline-flex; align-items: center; min-height: 44px; }
+.dashboard-merge-notice details { flex-basis: 100%; }
+.dashboard-merge-pair + .dashboard-merge-pair { margin-top: .3rem; }
 .dashboard-day-groups { display: grid; gap: .45rem; }
 .dashboard-agenda .dashboard-day-groups > section { display: block; }
 .dashboard-day-groups h3 { margin: 0; font-size: .9rem; }
@@ -556,11 +571,6 @@
     padding-block: 7px;
   }
 
-  .dashboard-quarter-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(8rem, 1fr);
-  }
-  .dashboard-quarter-progress { width: auto; }
   .stewardship-grid .pillar-tile {
     display: grid;
     grid-template-columns: minmax(7rem, .85fr) minmax(0, 1.5fr);

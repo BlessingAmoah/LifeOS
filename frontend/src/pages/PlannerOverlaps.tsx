@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import ShortHelp from '../components/ShortHelp';
 import { Link, useSearchParams } from 'react-router-dom';
 import PlannerConversionButton, { type ActivityRef } from '../components/PlannerConversionButton';
 import ErrorMessage from '../components/ErrorMessage';
@@ -8,7 +9,7 @@ import api from '../services/api';
 import { plannerOverlapsLink } from '../utils/planner';
 
 type Activity = ActivityRef & { title: string; day: string | null; frequency: string | null; done?: boolean };
-type Pair = { task: Activity; habit: Activity; match?: 'exact' | 'similar' };
+type Pair = { task: Activity; habit: Activity; match?: 'exact' | 'similar'; overlap?: 'date' | 'schedule'; day?: string };
 type MatchGroup = 'all' | 'cross' | 'same';
 const activityKey = (entry: ActivityRef) => `${entry.kind}:${entry.id}`;
 
@@ -82,10 +83,12 @@ export default function PlannerOverlaps() {
   const pageLink = (targetPage: number) => ({ ...plannerOverlapsLink(targetPage), search: filters(group, dismissed, targetPage).toString() });
   const detail = (entry: Activity) => <small>{entry.kind === 'habit' ? 'Habit' : entry.kind === 'series' ? 'Recurring task' : 'Task'}
     {entry.frequency && ` · ${entry.frequency}`}{entry.done && ' · Completed'}
-    {entry.day && <> · <time dateTime={entry.day}>{entry.day}</time></>}</small>;
+    {' · '}{entry.day ? <time dateTime={entry.day}>{entry.day}</time> : 'No scheduled date'}</small>;
   return <section aria-labelledby="planner-overlaps">
-    <h2 id="planner-overlaps">Review overlaps</h2>
-    <p>Exact and similar names are suggestions only. Compare schedules and history before choosing which record to keep.</p>
+    <div className="planner-review-heading">
+      <h2 id="planner-overlaps">Review overlaps</h2>
+      <ShortHelp term="overlap suggestions">Suggestions have similar names and share a date or repeat schedule. Safe Task–Habit duplicates appear under Automatic merges. Compare any remaining pair before choosing which record to keep.</ShortHelp>
+    </div>
     <ManualComparison key={userId} userId={userId} />
     <div className="planner-add-actions">
       <label>Match type <select value={group} onChange={event => setParams(filters(event.target.value as MatchGroup, dismissed))}>
@@ -99,18 +102,28 @@ export default function PlannerOverlaps() {
     {overlaps.isPending && <p role="status">Looking for overlaps…</p>}
     {overlaps.isError && <ErrorMessage message="Could not check for overlaps." onRetry={() => void overlaps.refetch()} />}
     {overlaps.isSuccess && (!overlaps.data.rows.length ? <p>No overlaps found on this page.</p> :
-      <ul className="planner-rows planner-conversion-history" role="list">
-        {overlaps.data.rows.map(({ task, habit, match }) => <li key={`${task.kind}:${task.id}:${habit.kind}:${habit.id}`}>
-          <small>{match === 'similar' ? 'Similar names' : 'Exact name match'}</small>
-          <strong>{task.title}</strong>
-          {detail(task)}
-          <strong>{habit.title}</strong>
-          {detail(habit)}
+      <ul className="planner-rows planner-overlap-pairs" role="list">
+        {overlaps.data.rows.map(({ task, habit, match, overlap, day }) => <li key={`${task.kind}:${task.id}:${habit.kind}:${habit.id}`}>
+          <div className="planner-overlap-label">
+            <strong data-similar={match === 'similar' || undefined}>{match === 'similar' ? 'Similar names' : 'Exact name match'}</strong>
+            {overlap === 'schedule' ? <small>Same repeat schedule</small>
+              : day && <small>Same day: <time dateTime={day}>{day}</time></small>}
+          </div>
+          <div className="planner-overlap-records">
+            {[task, habit].map((entry, index) => <div key={`${entry.kind}:${entry.id}`}>
+              <small className="planner-overlap-position">{index === 0 ? 'First activity' : 'Second activity'}</small>
+              <strong>{entry.title}</strong>{detail(entry)}
+            </div>)}
+          </div>
           <div className="planner-add-actions">
             {dismissed ? <button type="button" className="btn-secondary" disabled={decision.isPending}
               onClick={() => decision.mutate({ task, habit, keepBoth: false })}>Return to review</button>
-              : <PlannerConversionButton {...task} keep={habit} choice="Compare suggested overlap"
-                keepBoth={() => decision.mutateAsync({ task, habit, keepBoth: true })} />}
+              : <>
+                <PlannerConversionButton {...task} keep={habit} choice="Compare suggested overlap"
+                  keepBoth={() => decision.mutateAsync({ task, habit, keepBoth: true })} />
+                <button type="button" className="btn-secondary" disabled={decision.isPending}
+                  onClick={() => decision.mutate({ task, habit, keepBoth: true })}>Keep both</button>
+              </>}
           </div>
         </li>)}
       </ul>)}

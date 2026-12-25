@@ -1,10 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
+import { journalApi, journalTitle } from '../api/journal';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import ErrorMessage from '../components/ErrorMessage';
+import ReviewGuideButton from '../components/ReviewGuideButton';
 import PlannerDayReview, { PlannerPeriodReviewActions } from '../components/PlannerDayReview';
 import { useDailyActivity } from '../hooks/useDailyActivity';
 import { useDailyActivityActions } from '../components/DailyActivityFeedback';
@@ -19,6 +21,7 @@ type Progress = { total: number; completed: number };
 type PeriodReview = { items: Task[]; dated: Progress; breakdown: (Progress & { date: string })[] };
 const displayDate = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const reviewReturns = new Map<string, { href: string; scroll: number }>();
+const PlannerReviewWriteup = lazy(() => import('./PlannerReviewWriteup'));
 
 export default function PlannerReview() {
   const userId = useAuthStore(auth => auth.user?.id);
@@ -73,6 +76,7 @@ export default function PlannerReview() {
   const next = shiftReview(period, start, 1);
   const select = (value: ReviewPeriod, date?: string) => setParams(reviewLink(value, date).search);
   const unit = reviewPeriods[period];
+  const writeupOpen = params.get('writeup') === '1';
   return <section ref={container} onClickCapture={remember} className="planner-review" aria-labelledby="planner-review-title">
     <header>
       <h2 id="planner-review-title" tabIndex={-1}>Planner review</h2>
@@ -96,9 +100,61 @@ export default function PlannerReview() {
       <p role="status">{unit}: <time dateTime={start}>{displayDate(start)}</time>
         {start !== end && <> through <time dateTime={end}>{displayDate(end)}</time></>}</p>
     </header>
+    <ReviewWriting key={`${userId}:${period}:${start}`} period={period} start={start} end={end}
+      open={writeupOpen} onOpen={open => setParams(reviewLink(period, anchor, open).search, { preventScrollReset: true })} />
     {period === 'daily' ? <DayReview date={start} today={today} />
       : <LongerReview key={`${period}:${start}`} period={period} start={start} end={end} today={today} />}
   </section>;
+}
+
+function ReviewWriting({ period, start, end, open, onOpen }: {
+  period: ReviewPeriod; start: string; end: string; open: boolean; onOpen: (open: boolean) => void;
+}) {
+  const [history, setHistory] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <section className="planner-review-writing" aria-labelledby="planner-review-writing">
+    <div className="planner-review-heading">
+      <h3 id="planner-review-writing">Review write-up</h3>
+      <ReviewGuideButton period={period} />
+    </div>
+    <p>Fill in the prompts and the date you actually did the review. Edits save to Journal.</p>
+    <details onToggle={event => setHistory(event.currentTarget.open)}>
+      <summary>Review records for this cadence</summary>
+      {history && <ReviewRecords period={period} />}
+    </details>
+    {!open ? <button type="button" className="btn-secondary" ref={trigger} onClick={() => onOpen(true)}>Open review write-up</button>
+      : <Suspense fallback={<p role="status">Loading review write-up...</p>}>
+        <PlannerReviewWriteup period={period} start={start} end={end} onClose={() => {
+          onOpen(false);
+          requestAnimationFrame(() => trigger.current?.focus());
+        }} />
+      </Suspense>}
+  </section>;
+}
+
+function ReviewRecords({ period }: { period: ReviewPeriod }) {
+  const userId = useAuthStore(auth => auth.user?.id);
+  const [page, setPage] = useState(1);
+  const records = useQuery({
+    queryKey: ['journal', userId, 'review-history', period, page],
+    queryFn: ({ signal }) => journalApi.reviewHistory(period, page, signal),
+  });
+  if (records.isError) return <ErrorMessage message="Could not load saved reviews." onRetry={() => void records.refetch()} />;
+  if (records.isPending) return <p role="status">Loading saved reviews...</p>;
+  return <>
+    {records.data.rows.length === 0 ? <p>No saved reviews on this page.</p> : <ul className="planner-review-list">
+      {records.data.rows.map(row => {
+        const date = row.id.slice(-8).replace(/^(.{4})(.{2})(.{2})$/, '$1-$2-$3');
+        if (!isPlannerCalendarDate(date)) return null;
+        return <li key={row.id}><Link to={reviewLink(period, date, true)}>{journalTitle(row)}</Link>
+          {' · '}Period starts <time dateTime={date}>{displayDate(date)}</time></li>;
+      })}
+    </ul>}
+    {(page > 1 || records.data.more) && <nav className="planner-add-actions" aria-label="Saved review pages">
+      {page > 1 && <button type="button" className="btn-secondary" onClick={() => setPage(page - 1)}>Newer reviews</button>}
+      {records.data.more && page < 10000 && <button type="button" className="btn-secondary" onClick={() => setPage(page + 1)}>Older reviews</button>}
+    </nav>}
+  </>;
 }
 
 function GoToReviewDate({ anchor, onDate }: { anchor: string; onDate: (date: string) => void }) {

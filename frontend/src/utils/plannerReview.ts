@@ -29,9 +29,10 @@ export function reviewEnd(period: ReviewPeriod, start: string) {
   return end > limit ? limit : end;
 }
 
-export function reviewLink(period: ReviewPeriod, date?: string) {
+export function reviewLink(period: ReviewPeriod, date?: string, writeup?: boolean) {
   const search = new URLSearchParams({ view: 'review', period });
   if (date && isPlannerCalendarDate(date)) search.set('date', date);
+  if (writeup) search.set('writeup', '1');
   return { pathname: plannerPaths.today, search: search.toString() };
 }
 

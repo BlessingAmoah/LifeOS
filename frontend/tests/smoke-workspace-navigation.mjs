@@ -579,6 +579,7 @@ try {
     await page.locator('summary').filter({ hasText: 'Show period totals' }).click();
     await budgetTotals.waitFor();
     await page.locator('summary').filter({ hasText: 'Show period totals' }).click();
+    await page.locator('.budget-scope-picker > summary').click();
     const budgetPeriod = page.getByRole('combobox', { name: 'Period', exact: true });
     const month = await page.getByLabel('Budget month').inputValue();
     const currency = await page.getByRole('combobox', { name: /Budget currency/ }).inputValue();
@@ -593,7 +594,12 @@ try {
     ]);
     assert.equal(budgetWrites.length, 0);
     await budgetPeriod.selectOption('monthly');
+    await page.locator('.budget-scope-picker > summary').click();
     assert.equal(await page.getByLabel('Budget month').inputValue(), month);
+    const rowOptions = page.locator('.budget-bulk-tools > summary');
+    await rowOptions.click();
+    await page.getByRole('button', { name: 'Compact rows', exact: true }).click();
+    await rowOptions.click();
     await page.getByRole('button', { name: '+ Plan income', exact: true }).click();
     await page.getByPlaceholder('Choose or type a category').fill('Salary');
     await page.getByLabel('Salary planned income', { exact: true }).fill('100');
@@ -637,6 +643,7 @@ try {
     await page.getByText('Salary: plan cleared.').waitFor();
     assert.deepEqual(budgetWrites.map(item => item.planned), ['100', '0', null]);
     const foodRow = page.locator('.budget-plan-compact').getByRole('listitem').filter({ hasText: 'Food' });
+    await page.locator('.budget-scope-picker > summary').click();
     for (const [label, amount] of [['Quarterly', '90'], ['Yearly', '400']]) {
       await budgetPeriod.selectOption(label.toLowerCase());
       await page.getByLabel('Budget year').selectOption('2026');
@@ -691,9 +698,6 @@ try {
     await filter.fill('Category 12');
     assert.equal(await page.locator('.budget-plan-compact').getByRole('listitem').count(), 1);
     await filter.clear();
-    await plannerTools.click();
-    await page.getByRole('button', { name: 'Cards', exact: true }).click();
-    await plannerTools.click();
     const cardPositions = await page.locator('.budget-plan-row').evaluateAll(rows => rows.slice(0, 2).map(row => {
       const { x, y } = row.getBoundingClientRect();
       return { x, y };
@@ -899,7 +903,9 @@ try {
     }
     await editorViews.getByRole('button', { name: 'Compare year', exact: true }).click();
     await page.getByLabel('Sheet year').selectOption('2025');
+    await page.locator('.budget-scope-picker > summary').click();
     await page.getByLabel('Budget currency').selectOption('CAD');
+    await page.locator('.budget-scope-picker > summary').click();
     const comparisonCategory = page.getByLabel('Category to compare');
     await comparisonCategory.selectOption('expense:winter supplies');
     const winter = page.getByRole('table', { name: 'Winter supplies (expense) monthly comparison for 2025 in CAD' });
@@ -941,7 +947,7 @@ try {
     await decemberLink.and(page.locator(':focus')).waitFor();
     assert.equal(await page.evaluate(() => window.scrollY), comparisonScroll);
     assert.equal(await page.getByLabel('Sheet year').inputValue(), '2025');
-    assert.equal(await page.getByLabel('Budget currency').inputValue(), 'CAD');
+    assert.match(await page.locator('.budget-scope-picker > summary').innerText(), /Year sheet · CAD/);
     assert.equal(await comparisonCategory.inputValue(), 'expense:winter supplies');
     assert.deepEqual(await decemberValues.allTextContents(), ['CAD 0.00', 'CAD 75.00']);
     assert.deepEqual(comparisonWrites, [

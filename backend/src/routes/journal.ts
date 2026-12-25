@@ -193,6 +193,24 @@ router.post('/entries/search', [
   } catch (error) { rejected(res, error); }
 });
 
+const reviewCodes = { daily: 1, weekly: 2, monthly: 3, quarterly: 4, yearly: 5 } as const;
+router.get('/review-history', [
+  query('period').isString().bail().isIn(Object.keys(reviewCodes)),
+  query('page').optional().isString().bail().isInt({ min: 1, max: 10000 }).toInt(),
+], async (req: AuthRequest, res) => {
+  if (!valid(req, res)) return;
+  const period = req.query.period as keyof typeof reviewCodes;
+  const prefix = `d1c925bd-e338-431f-8467-0${reviewCodes[period]}00`;
+  const limit = 20;
+  const offset = (Number(req.query.page ?? 1) - 1) * limit;
+  try {
+    const { rows } = await pool.query(`SELECT id, title, updated_at FROM journal_workspace_entries
+      WHERE user_id = $1 AND trashed_at IS NULL AND id BETWEEN $2::uuid AND $3::uuid
+      ORDER BY id DESC LIMIT $4 OFFSET $5`, [req.userId, `${prefix}19000101`, `${prefix}99981231`, limit + 1, offset]);
+    res.json({ rows: rows.slice(0, limit), more: rows.length > limit });
+  } catch (error) { rejected(res, error); }
+});
+
 router.get('/entries/:id', id, async (req: AuthRequest, res) => {
   if (!valid(req, res)) return;
   try {

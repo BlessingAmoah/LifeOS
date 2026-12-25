@@ -16,8 +16,11 @@ const isIdentityItem = (item: unknown) =>
     (!('description' in item) || typeof item.description === 'string'));
 const periodUnits = { weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' } as const;
 const identityRecordColumns = 'id, period, starts_on::text, snapshot, created_at';
+const statementNotes = () => body('identity_statement_notes').optional().isString().bail()
+  .isLength({ max: 5000 }).not().contains('\0');
 const identitySnapshotFields = [
   body('identity_statement').isString(),
+  statementNotes(),
   ...identityLists.map(field => body(field).isArray().bail()
     .custom((items: unknown[]) => items.every(isIdentityItem))),
 ];
@@ -68,6 +71,7 @@ router.post('/identity-records', authenticate, [
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a valid period, date, and Core Identity details.' });
   const { period, date, ...snapshot } = matchedData<{ period: keyof typeof periodUnits; date: string } & Record<string, unknown>>(req);
+  if (typeof snapshot.identity_statement === 'string' && !snapshot.identity_statement.trim()) delete snapshot.identity_statement_notes;
   try {
     const { rows } = await pool.query(`INSERT INTO core_identity_records (user_id, period, starts_on, snapshot)
       VALUES ($1, $2, date_trunc($3, $4::date::timestamp)::date, $5) RETURNING ${identityRecordColumns}`,
@@ -79,13 +83,18 @@ router.post('/identity-records', authenticate, [
 router.patch('/identity-records/:id', authenticate, [
   param('id').isUUID(),
   body('identity_statement').optional().isString(),
+  statementNotes(),
   ...identityLists.map(field => body(field).optional().isArray().bail()
     .custom((items: unknown[]) => items.every(isIdentityItem))),
 ],
   async (req: AuthRequest, res, next) => {
     const section = matchedData(req, { locations: ['body'] });
-    if (!validationResult(req).isEmpty() || Object.keys(section).length !== 1)
+    const fields = Object.keys(section);
+    const statement = fields.includes('identity_statement') && fields.every(key => key === 'identity_statement' || key === 'identity_statement_notes');
+    const list = fields.length === 1 && identityLists.includes(fields[0]);
+    if (!validationResult(req).isEmpty() || !(statement || list))
       return res.status(400).json({ error: 'Enter valid details for one Core Identity section.' });
+    if (statement && !section.identity_statement.trim()) section.identity_statement_notes = '';
     try {
       const { rows } = await pool.query(`UPDATE core_identity_records SET snapshot = snapshot || $3::jsonb
         WHERE user_id = $1 AND id = $2 RETURNING ${identityRecordColumns}`, [req.userId, req.params.id, section]);
@@ -105,6 +114,7 @@ router.put(
     body('phone_numbers').optional().isArray(),
     body('phone_numbers.*').optional().isString(),
     body('identity_statement').optional().isString(),
+    statementNotes(),
     body('vision_short_term').optional().isString(),
     body('vision_long_term').optional().isString(),
     ...identityLists.map(field => body(field).optional().isArray().bail()

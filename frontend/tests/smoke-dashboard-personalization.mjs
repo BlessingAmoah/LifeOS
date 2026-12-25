@@ -22,7 +22,7 @@ try {
         }));
       });
       const calls = [];
-      let profile = { identityStatement };
+      let profile = { identityStatement, identityStatementNotes: 'Identity card notes must never appear on Home' };
       const entries = [
         ...[1, 2, 3].map(id => ({ id, year: 2026, title: `Newer entry ${id}` })),
         { id: 4, year: 2024, title: 'Older entry in selected year' },
@@ -76,6 +76,7 @@ try {
       const planLink = date => page.getByRole('region', { name: 'Today', exact: true }).getByRole('link', { name: `Task for ${date}`, exact: true });
       await planLink('2026-12-31').waitFor();
       await page.getByRole('heading', { name: /^Home Thursday/ }).waitFor();
+      assert.equal(await page.getByText('Identity card notes must never appear on Home').count(), 0);
       await page.getByText('Year and quarter themes', { exact: true }).click();
       await page.getByRole('region', { name: 'Year theme' }).getByText('Theme for 2026', { exact: true }).waitFor();
       await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2026-12-31', { exact: true }).waitFor();
@@ -124,7 +125,7 @@ try {
 
     const utc = await setup('Asia/Tokyo', '2026-12-31T23:59:40Z');
     await utc.page.goto(`${origin}/dashboard`);
-    await utc.page.locator('.dashboard-today-heading time[datetime="2027-01-01"]').waitFor();
+    await utc.page.locator('.dashboard-quarter time[datetime="2027-01-01"]').waitFor();
     await utc.page.getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
     await Promise.all([
       utc.page.waitForRequest(request => {
@@ -133,7 +134,7 @@ try {
       }),
       utc.page.clock.runFor(21000),
     ]);
-    await utc.page.locator('.dashboard-today-heading time[datetime="2027-01-01"]').waitFor();
+    await utc.page.locator('.dashboard-quarter time[datetime="2027-01-01"]').waitFor();
     await utc.page.close();
 
     const due = await setup('America/Los_Angeles', '2027-01-01T07:59:40Z', null, '', {}, [
@@ -342,10 +343,27 @@ try {
     for (const width of [320, 390]) {
       await exact.page.setViewportSize({ width, height: 844 });
       assert.ok(await exact.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const shortcuts = exactToday.locator('.dashboard-today-actions');
+      const completed = exactToday.locator('summary').filter({ hasText: 'Completed (3)' });
+      const skipped = exactToday.locator('summary').filter({ hasText: 'Skipped (1)' });
+      const verticalPosition = () => shortcuts.evaluate(element => element.getBoundingClientRect().top + window.scrollY);
+      const beforeHistory = await verticalPosition();
+      assert.ok((await shortcuts.boundingBox()).y < (await completed.boundingBox()).y);
+      await shortcuts.locator(':scope > :is(a, button)').last().focus();
+      await exact.page.keyboard.press('Tab');
+      await completed.and(exact.page.locator(':focus')).waitFor();
+      await completed.press('Enter');
+      await skipped.press('Enter');
+      assert.equal(await verticalPosition(), beforeHistory);
+      await skipped.press('Enter');
+      await completed.press('Enter');
       for (const [role, name] of [['button', 'Log an expense'], ['button', 'New journal entry'], ['link', 'Health check-in']]) {
         const shortcut = exactToday.getByRole(role, { name, exact: true });
+        await shortcut.scrollIntoViewIfNeeded();
         const bounds = await shortcut.boundingBox();
         assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `Shortcut unreachable at ${width}px: ${name}`);
+        const mobileNav = await exact.page.getByRole('navigation', { name: 'Mobile navigation' }).boundingBox();
+        assert.ok(bounds.y + bounds.height <= mobileNav.y, `Mobile navigation covers ${name} at ${width}px`);
       }
     }
     habitsFixture.json = habitsFixture.json.map(habit => habit.id === 'habit7'
@@ -755,7 +773,13 @@ try {
     await modules.getByRole('button', { name: 'Move Employment down', exact: true }).click();
     await page.reload();
     await tiles.first().waitFor();
-    await page.getByRole('region', { name: 'Pinned modules' }).getByRole('heading', { name: 'Health' }).waitFor();
+    const pinnedModules = page.getByRole('region', { name: 'Pinned modules' });
+    await pinnedModules.getByRole('heading', { name: 'Health' }).waitFor();
+    const reminders = await page.getByRole('region', { name: 'Other items today' }).boundingBox();
+    const pinnedBounds = await pinnedModules.boundingBox();
+    const todayBounds = await page.getByRole('region', { name: 'Today', exact: true }).boundingBox();
+    assert.ok(pinnedBounds.y >= reminders.y + reminders.height && pinnedBounds.x > todayBounds.x + todayBounds.width,
+      'Pinned modules use the desktop column below reminders');
     assert.deepEqual((await tiles.allTextContents()).slice(0, 3), ['Identity', 'Immigration', 'Employment']);
     assert.equal(await tiles.getByText('Finance').count(), 0);
     await expenseAction.waitFor({ state: 'hidden' });

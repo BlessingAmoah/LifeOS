@@ -15,6 +15,7 @@ export interface UpdateProfileData {
   timezone?: string;
   phone_numbers?: string[];
   identity_statement?: string;
+  identity_statement_notes?: string;
   life_pillars?: string[] | IdentityItem[];
   personal_rules?: string[] | IdentityItem[];
   strengths?: string[] | IdentityItem[];
@@ -39,6 +40,7 @@ export interface ProfileResponse {
   timezone: string | null;
   phoneNumbers: string[];
   identityStatement: string | null;
+  identityStatementNotes: string | null;
   lifePillars: string[] | IdentityItem[];
   personalRules: string[] | IdentityItem[];
   strengths: string[] | IdentityItem[];
@@ -68,6 +70,7 @@ export class UsersService {
         p.timezone,
         p.phone_numbers,
         p.identity_statement,
+        p.identity_statement_notes,
         p.life_pillars,
         p.personal_rules,
         p.strengths,
@@ -104,6 +107,7 @@ export class UsersService {
       timezone: null,
       phoneNumbers: [],
       identityStatement: null,
+      identityStatementNotes: null,
       lifePillars: [],
       personalRules: [],
       strengths: [],
@@ -144,6 +148,7 @@ export class UsersService {
       timezone: row.timezone,
       phoneNumbers: row.phone_numbers || [],
       identityStatement: row.identity_statement,
+      identityStatementNotes: row.identity_statement_notes,
       lifePillars: row.life_pillars || [],
       personalRules: row.personal_rules || [],
       strengths: row.strengths || [],
@@ -171,6 +176,7 @@ export class UsersService {
       timezone,
       phone_numbers,
       identity_statement,
+      identity_statement_notes,
       life_pillars,
       personal_rules,
       strengths,
@@ -196,6 +202,8 @@ export class UsersService {
            timezone = COALESCE($4, timezone),
            phone_numbers = COALESCE($5, phone_numbers),
            identity_statement = COALESCE($6, identity_statement),
+           identity_statement_notes = CASE WHEN COALESCE(btrim(COALESCE($6, identity_statement)), '') = '' THEN NULL
+             WHEN $22::text IS NULL THEN identity_statement_notes ELSE NULLIF(btrim($22), '') END,
            life_pillars = COALESCE($7, life_pillars),
            personal_rules = COALESCE($8, personal_rules),
            strengths = COALESCE($9, strengths),
@@ -235,6 +243,7 @@ export class UsersService {
         vision_spiritual,
         core_values == null ? null : JSON.stringify(core_values),
         userId,
+        identity_statement_notes,
       ]
     );
 
@@ -264,6 +273,7 @@ export class UsersService {
       timezone: row.timezone,
       phoneNumbers: row.phone_numbers || [],
       identityStatement: row.identity_statement,
+      identityStatementNotes: row.identity_statement_notes,
       lifePillars: row.life_pillars || [],
       personalRules: row.personal_rules || [],
       strengths: row.strengths || [],

@@ -44,12 +44,26 @@ type DocumentPage = { rows: Document[]; next_cursor: string | null };
 
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
 
+function DocumentName({ name }: { name: string }) {
+  const dot = name.lastIndexOf('.');
+  const hasExtension = dot > 0 && dot < name.length - 1;
+  return <span className="document-filename" aria-hidden="true">
+    <span>{hasExtension ? name.slice(0, dot) : name}</span>
+    {hasExtension && <span className="document-extension">{name.slice(dot)}</span>}
+  </span>;
+}
+
 function documentRequestError(error: unknown, fallback: string) {
   const message = isAxiosError<{ error?: unknown }>(error) ? error.response?.data?.error : null;
   return typeof message === 'string' && message.trim() ? message : fallback;
 }
 
 const Documents = () => {
+  const newMenu = useRef<HTMLDetailsElement>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const closeNewMenu = () => {
+    if (newMenu.current) newMenu.current.open = false;
+  };
   const year = useHistoryYear()?.year ?? null;
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -314,16 +328,28 @@ const Documents = () => {
       <div className="page-header">
         <h1>Documents</h1>
         <div className="documents-toolbar">
-          <button onClick={() => setShowFolderForm(!showFolderForm)} className="btn-secondary">
-            {showFolderForm ? 'Cancel' : 'New Folder'}
-          </button>
-          <button onClick={() => { setShowTextEditor(!showTextEditor); setEditingDocument(null); resetDoc(); }} className="btn-secondary">
-            {showTextEditor ? 'Cancel' : 'New Document'}
-          </button>
-          <label className="btn-primary documents-upload">
-            {uploading ? 'Uploading...' : 'Upload File'}
-            <input type="file" onChange={handleUpload} disabled={uploading} />
-          </label>
+          <details className="documents-new" ref={newMenu} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) closeNewMenu();
+          }} onKeyDown={event => {
+            if (event.key !== 'Escape' || !event.currentTarget.open) return;
+            event.stopPropagation();
+            closeNewMenu();
+            event.currentTarget.querySelector('summary')?.focus();
+          }}>
+            <summary className="btn-primary">New</summary>
+            <div className="documents-new-options">
+              <button type="button" className="btn-secondary" onClick={() => {
+                closeNewMenu(); setShowFolderForm(true);
+              }}>New folder</button>
+              <button type="button" className="btn-secondary" onClick={() => {
+                closeNewMenu(); setShowTextEditor(true); setEditingDocument(null); resetDoc();
+              }}>New document</button>
+              <button type="button" className="btn-secondary" disabled={uploading} onClick={() => {
+                closeNewMenu(); newMenu.current?.querySelector('summary')?.focus(); uploadInput.current?.click();
+              }}>Upload file</button>
+            </div>
+          </details>
+          <input ref={uploadInput} type="file" onChange={handleUpload} disabled={uploading} hidden />
         </div>
         {uploading && <p role="status">{uploadProgress === null ? 'Uploading file…'
           : uploadProgress === 100 ? 'Upload sent. Saving file…' : `Uploading file: ${uploadProgress}%`}</p>}
@@ -521,6 +547,7 @@ const Documents = () => {
             {visibleDocuments.map((doc) => (
               <div key={doc.id} className="document-tile">
                 <button type="button" className="document-card document-name"
+                  aria-label={doc.file_name} title={doc.file_name}
                   aria-describedby={searchAll ? `document-meta-${doc.id}` : undefined}
                   aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
                     viewerTrigger.current = event.currentTarget;
@@ -528,7 +555,7 @@ const Documents = () => {
                     const next = new URLSearchParams(params);
                     next.set('document', doc.id);
                     setParams(next, { replace: !!documentId });
-                  }}><span>{doc.file_name}</span></button>
+                  }}><DocumentName name={doc.file_name} /></button>
                 <CardActions name={doc.file_name} triggerClassName="document-actions-toggle">
                   {close => renderDeleteDocument(doc, close)}
                 </CardActions>
