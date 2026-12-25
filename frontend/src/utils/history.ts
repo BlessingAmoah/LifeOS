@@ -8,9 +8,9 @@ export function historyDateRange(year: number | null) {
   return year === null ? undefined : { start_date: `${year}-01-01`, end_date: `${year}-12-31` };
 }
 
-export async function fetchHistory<T>(endpoint: string, year: number | null, signal: AbortSignal) {
+export async function fetchHistory<T>(endpoint: string, year: number | null, signal: AbortSignal, { paginateAll = false } = {}) {
   const range = historyDateRange(year);
-  if (!range) return (await api.get<T[]>(endpoint, { signal })).data;
+  if (!range && !paginateAll) return (await api.get<T[]>(endpoint, { signal })).data;
 
   const records: T[] = [];
   const limit = 100;

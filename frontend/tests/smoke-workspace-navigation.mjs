@@ -331,6 +331,10 @@ try {
         const rows = transactionRows.filter(row => row.description?.toLowerCase().includes(options.search.toLowerCase()));
         return route.fulfill({ json: { rows, total: rows.length, categories: [] } });
       }
+      if (path === '/applications' && options.limit) {
+        const offset = Number(options.offset ?? 0);
+        return route.fulfill({ json: fixtures[path].slice(offset, offset + Number(options.limit)) });
+      }
       await route.fulfill({ json: Object.hasOwn(fixtures, path) ? fixtures[path] : [] });
     });
 
@@ -1253,22 +1257,22 @@ try {
 
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const [path, selector] of [['employment', '.career-overview-links a, .career-overview-links button'], ['identity', '.identity-sections > button']]) {
+      for (const [path, selector] of [['employment', '.career-dashboard > section'], ['identity', '.identity-sections > button']]) {
         await open(path);
         const cards = page.locator(selector);
         await cards.last().waitFor();
         const boxes = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-        assert.equal(boxes.length, 6);
-        if (path === 'identity') assert.equal(boxes.filter(box => box.top === boxes[0].top).length,
-          width === 1280 ? 6 : 2, `${path} at ${width}`);
+        assert.equal(boxes.length, path === 'identity' ? 6 : 4);
+        assert.equal(boxes.filter(box => box.top === boxes[0].top).length,
+          path === 'identity' ? width === 1280 ? 6 : 2 : width === 1280 ? 2 : 1, `${path} at ${width}`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} overflow at ${width}`);
         if (path === 'employment') {
-          assert.equal(await page.locator('.career-dashboard > .dashboard-section').count(), 0);
+          await page.getByRole('region', { name: 'Up next' }).getByText('No interviews or follow-ups scheduled.').waitFor();
           const main = page.locator('main');
           assert.equal(await main.locator('.btn-primary').count(), 1);
           await inFirstScreen(main.getByRole('button', { name: 'Add application' }));
           await page.getByRole('button', { name: 'Set career focus' }).click();
-          await inFirstScreen(page.getByRole('textbox', { name: 'Current Theme' }));
+          await page.getByRole('textbox', { name: 'Current Theme' }).and(page.locator(':focus')).waitFor();
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         } else {
           await inFirstScreen(page.getByRole('region', { name: 'Identity Statement' })
@@ -1400,10 +1404,17 @@ try {
     await page.getByRole('navigation', { name: 'Employment views' }).getByRole('button', { name: 'Applications', exact: true }).click();
     assert.equal(await historyYear.inputValue(), '2025');
     await open('employment');
-    await inFirstScreen(page.getByRole('button', { name: 'Set career focus' }));
+    await inFirstScreen(page.getByRole('button', { name: 'Add application', exact: true }));
     await page.getByRole('button', { name: 'Add application', exact: true }).click();
     await page.getByRole('heading', { name: /Add Application/i }).waitFor();
-    applications = [{ id: 'app', company: 'Example company', role: 'Example engineer', stage: 'applied', application_date: '2026-12-01' }];
+    await page.getByLabel('Company *').and(page.locator(':focus')).waitFor();
+    applications = [
+      { id: 'app', company: 'Example company', role: 'Example engineer', stage: 'applied', application_date: '2026-12-01' },
+      { id: 'final', company: 'Another company', role: 'Analyst', stage: 'final', application_date: '2026-12-10' },
+      ...Array.from({ length: 98 }, (_, index) =>
+        ({ id: `closed-${index}`, company: 'Earlier company', role: 'Writer', stage: 'rejected', application_date: '2026-11-01' })),
+      { id: 'offer', company: 'Third company', role: 'Researcher', stage: 'offer', application_date: '2026-12-12' },
+    ];
     careerProfile = { current_theme: 'Interview readiness', current_focus: 'Practice examples' };
     roles = [{ id: 'role', title: 'Engineer', company: 'Current company', role_type: 'current' }];
     let releaseSkills;
@@ -1411,21 +1422,23 @@ try {
     scheduleUnavailable = true;
     try {
       await open('employment');
-      const focus = page.getByRole('region', { name: 'Career Focus' });
-      await inFirstScreen(focus.getByText('Interview readiness', { exact: true }));
-      assert.equal(await page.getByRole('navigation', { name: 'Employment setup' }).getByRole('link', { name: 'Skills' }).count(), 0);
-      await page.getByText('at Current company', { exact: false }).filter({ visible: true }).waitFor();
-      await focus.getByRole('button', { name: 'Actions for Career Focus' }).click();
-      await page.getByRole('dialog', { name: 'Actions for Career Focus' }).getByRole('button', { name: 'Edit career focus' }).click();
+      const pipeline = page.getByRole('region', { name: 'Application pipeline' });
+      await pipeline.getByRole('link', { name: 'Example engineer at Example company' }).waitFor();
+      assert.deepEqual(await pipeline.locator('dd').allTextContents(), ['3', '1', '1']);
+      assert.deepEqual(await pipeline.getByRole('listitem').getByRole('link').allTextContents(), ['Researcher', 'Analyst', 'Example engineer']);
+      const focus = page.getByRole('region', { name: 'Current role & focus' });
+      await focus.getByText('Interview readiness', { exact: true }).waitFor();
+      await focus.getByText('Current company', { exact: true }).waitFor();
+      await focus.getByRole('button', { name: 'Edit career focus' }).click();
       assert.equal(await focus.getByLabel('Current Focus', { exact: true }).inputValue(), 'Practice examples');
       await focus.getByRole('button', { name: 'Cancel' }).click();
-      const scheduleError = page.getByRole('region', { name: 'Next step' });
+      const scheduleError = page.getByRole('region', { name: 'Up next' });
       await scheduleError.getByText('Could not load schedule.').waitFor();
       assert.equal(await page.getByRole('link', { name: 'Open application' }).count(), 0);
       scheduleUnavailable = false;
       await scheduleError.getByRole('button', { name: 'Retry' }).click();
-      assert.equal(await page.getByRole('region', { name: 'Application follow-up' })
-        .locator('time[datetime="2026-12-01"]').textContent(), 'Dec 1');
+      await scheduleError.getByRole('heading', { name: 'Application follow-up' }).waitFor();
+      assert.equal(await scheduleError.locator('time[datetime="2026-12-01"]').textContent(), 'Dec 1');
       await page.setViewportSize({ width: 320, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.setViewportSize({ width: 390, height: 844 });
@@ -1439,7 +1452,8 @@ try {
     assert.ok(await application.evaluate(element => element === document.activeElement));
     await page.goBack();
     await page.getByRole('link', { name: 'Open application' }).waitFor();
-    await page.getByRole('link', { name: 'Open application' }).click();
+    await page.getByRole('link', { name: 'Example engineer at Example company' }).click();
+    await application.and(page.locator(':focus')).waitFor();
     const applicationActions = page.getByRole('button', { name: 'Actions for Example engineer at Example company', exact: true });
     const deleteApplication = page.getByRole('button', { name: 'Delete application: Example engineer at Example company', exact: true });
     const deletePrompt = page.getByRole('alertdialog', { name: 'Delete application "Example engineer at Example company"?' });

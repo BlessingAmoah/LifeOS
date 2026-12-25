@@ -183,8 +183,11 @@ test('the navbar profile destination renders the profile without ending the sess
     const html = renderToString(React.createElement(QueryClientProvider, { client },
       React.createElement(MemoryRouter, null, React.createElement(Career)))).replace(/<!--.*?-->/g, '');
     assert.match(html, /aria-label="Employment views"/);
-    assert.match(html, /Oldest open application: <strong>Developer at Open Company<\/strong>/);
-    assert.doesNotMatch(html, /Closed Company|Later Company/);
+    const upNext = html.match(/<section[^>]*aria-labelledby="career-follow-up-title"[^>]*>(.*?)<\/section>/s)?.[1];
+    assert.ok(upNext);
+    assert.match(upNext, /Application follow-up.*Developer at Open Company.*Oldest open application/s);
+    assert.doesNotMatch(upNext, /Closed Company|Later Company/);
+    assert.doesNotMatch(html, /Closed Company/);
   });
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
