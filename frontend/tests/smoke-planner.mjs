@@ -381,6 +381,19 @@ try {
       else assert.ok(followUpBounds.y > (await habitCards.last().boundingBox()).y, 'Follow-up comes after today’s work on mobile');
     }
     const taskCardWidth = (await taskCards.first().boundingBox()).width;
+    const todayDisplay = page.getByRole('group', { name: 'Today tasks and habits layout' });
+    await todayDisplay.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    await todayDisplay.getByRole('button', { name: 'Grid', exact: true }).press('Enter');
+    await progressIs(3, 8);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const cards of [taskCards, habitCards]) {
+        const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
+        if (width === 1280) assert.ok(second.x > first.x && second.y === first.y, 'Grid places activity cards side by side');
+        else assert.ok(second.y > first.y || second.x > first.x, 'Grid adapts to narrow screens');
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
     await views.getByRole('link', { name: 'Habits', exact: true }).click();
     await checkedHabits.click();
     for (const width of [320, 390]) {
@@ -394,6 +407,9 @@ try {
     }
     await page.setViewportSize({ width: 1280, height: 844 });
     await todayLink.click();
+    await todayDisplay.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await todayDisplay.getByRole('button', { name: 'List', exact: true }).click();
+    assert.ok(Math.abs((await taskCards.first().boundingBox()).width - taskCardWidth) <= 1);
     await page.getByRole('checkbox', { name: 'Complete Renew membership' }).click();
     await progressIs(4, 8);
     await completedTasks().and(page.locator(':focus')).waitFor();

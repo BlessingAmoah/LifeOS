@@ -201,6 +201,14 @@
 .planner-progress time { order: -1; font-size: .75rem; font-weight: 700; color: var(--link); }
 .planner-progress-values { font-size: .85rem; color: var(--text); }
 .planner-progress progress { display: block; width: 100%; margin-block: .25rem; accent-color: var(--primary); }
+.planner-today-display { grid-column: 1 / -1; }
+.planner-today-display button { min-height: 44px; min-width: 44px; }
+.planner-today-display button[aria-pressed='true'] {
+  color: var(--link);
+  background: var(--surface);
+  border-color: var(--link);
+  font-weight: 650;
+}
 .planner-overdue { border-inline-start: 3px solid var(--caution); background: var(--caution-bg); }
 .planner-overdue a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .planner-today-disclosure summary {
@@ -239,6 +247,15 @@
   border: 0;
   border-block-end: 1px solid var(--border);
   border-radius: 0;
+}
+.planner-today [data-activity-layout='grid'] .planner-rows {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .45rem;
+}
+.planner-today [data-activity-layout='grid'] .planner-rows > li {
+  padding-inline: .35rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .55rem;
 }
 .planner-rows.planner-overlap-pairs > li,
 .planner-rows.planner-auto-merge-list > li {
