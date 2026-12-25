@@ -15,7 +15,7 @@ test('day review guards each occurrence against concurrent changes', { skip: !so
   const database = require('../dist/config/db').default;
   const { generateToken } = require('../dist/utils/jwt');
   const schema = `review_${randomUUID().replaceAll('-', '')}`;
-  const pg = new Pool({ host: socket, port: 55434, database: 'postgres', ssl: false, options: `-c search_path=${schema},public` });
+  const pg = new Pool({ host: socket, port: Number(process.env.LIFEOS_TEST_PG_PORT || 55434), database: 'postgres', ssl: false, options: `-c search_path=${schema},public` });
   await pg.query(`CREATE SCHEMA ${schema}`);
   t.after(async () => { await pg.query(`DROP SCHEMA ${schema} CASCADE`); await pg.end(); });
   t.mock.method(database, 'query', (...args) => pg.query(...args));

@@ -7,14 +7,32 @@ export const recurrenceId = (id: string) => {
   return parts && isCalendarDate(parts[2]) ? { series: parts[1].toLowerCase(), scheduled: parts[2] } : null;
 };
 
-const dates = (from: string) => `
+const dates = (from: string, to = '$3::date') => `
   SELECT s.id AS series_id, day::date AS scheduled_on FROM series s
   CROSS JOIN LATERAL generate_series(
     GREATEST(s.first_on, ${from})::timestamp,
-    LEAST(COALESCE(s.ends_before - 1, $3::date), $3::date)::timestamp,
+    LEAST(COALESCE(s.ends_before - 1, ${to}), ${to})::timestamp,
     interval '1 day'
   ) day
   WHERE planner_task_occurs(s.repeat_rule, s.first_on, day::date)`;
+
+const ownedSeries = `series AS (SELECT * FROM planner_task_series WHERE user_id = $1 AND converted_at IS NULL)`;
+const adjustedOccurrences = `SELECT o.series_id, o.scheduled_on FROM planner_task_occurrences o JOIN series s ON s.id = o.series_id
+  WHERE NOT o.deleted`;
+const rangeCandidates = (from: string, to: string) => `
+  ${dates(from, to)}
+  UNION ${adjustedOccurrences} AND o.due_on BETWEEN ${from} AND ${to}`;
+const occurrenceRows = `FROM candidates c JOIN series s ON s.id = c.series_id
+  LEFT JOIN planner_task_occurrences o USING (series_id, scheduled_on)`;
+const visibleOccurrence = `NOT COALESCE(o.deleted, false)
+  AND (s.ends_before IS NULL OR c.scheduled_on < s.ends_before OR o.completed_at IS NOT NULL)`;
+const effectiveDueOn = 'COALESCE(o.due_on, c.scheduled_on)';
+
+export const recurringTaskRangeCountsSql = (from: string, to: string) => `
+  WITH ${ownedSeries}, candidates AS (${rangeCandidates(from, to)})
+  SELECT count(*)::int AS total, count(o.completed_at)::int AS completed
+  ${occurrenceRows}
+  WHERE ${visibleOccurrence} AND ${effectiveDueOn} BETWEEN ${from} AND ${to}`;
 
 const nextDate = `
   SELECT s.id AS series_id, next_day.scheduled_on FROM series s
@@ -36,34 +54,29 @@ export async function listRecurringTasks(userId: string | undefined, window: { f
   const selected = !calendar && window.selected ? recurrenceId(window.selected) : null;
   const values = calendar ? [userId, window.from, window.to]
     : [userId, window.today, window.today, selected?.series ?? null, selected?.scheduled ?? null];
-  const windowDates = dates(calendar ? '$2::date' : "GREATEST($2::date - 30, '1900-01-01'::date)");
+  const candidates = calendar ? rangeCandidates('$2::date', '$3::date') : `
+    ${dates("GREATEST($2::date - 30, '1900-01-01'::date)")}
+    UNION ${adjustedOccurrences}
+    UNION ${nextDate}
+    UNION SELECT s.id, $5::date FROM series s WHERE s.id = $4::uuid
+      AND planner_task_occurs(s.repeat_rule, s.first_on, $5::date)`;
   const { rows } = await pool.query(`
-    WITH series AS (SELECT * FROM planner_task_series WHERE user_id = $1 AND converted_at IS NULL), candidates AS (
-      ${windowDates}
-      UNION
-      SELECT o.series_id, o.scheduled_on FROM planner_task_occurrences o JOIN series s ON s.id = o.series_id
-      WHERE NOT o.deleted ${calendar ? 'AND o.due_on BETWEEN $2::date AND $3::date' : ''}
-      ${calendar ? '' : `UNION ${nextDate}
-        UNION SELECT s.id, $5::date FROM series s WHERE s.id = $4::uuid
-          AND planner_task_occurs(s.repeat_rule, s.first_on, $5::date)`}
-    )
+    WITH ${ownedSeries}, candidates AS (${candidates})
     SELECT s.id::text || '.' || c.scheduled_on::text AS id, COALESCE(o.title, e.title, s.title) AS title,
       COALESCE(o.notes, e.notes, s.notes) AS notes, 'todo' AS period, NULL::text AS starts_on,
-      COALESCE(o.due_on, c.scheduled_on)::text AS due_on, o.completed_at,
+      ${effectiveDueOn}::text AS due_on, o.completed_at,
       s.repeat_rule, c.scheduled_on::text AS scheduled_on,
       's:' || COALESCE(o.xmin::text, '0') || ':' || COALESCE(e.version, '0')
         || COALESCE(':' || e.effective_on::text, '') AS review_version,
       COALESCE(c.scheduled_on >= s.ends_before, false) AS repeat_ended
-    FROM candidates c JOIN series s ON s.id = c.series_id
-    LEFT JOIN planner_task_occurrences o USING (series_id, scheduled_on)
+    ${occurrenceRows}
     LEFT JOIN LATERAL (
       SELECT title, notes, xmin::text AS version, effective_on FROM planner_task_series_edits
       WHERE series_id = s.id AND effective_on <= c.scheduled_on ORDER BY effective_on DESC LIMIT 1
     ) e ON true
-    WHERE NOT COALESCE(o.deleted, false)
-      AND (s.ends_before IS NULL OR c.scheduled_on < s.ends_before OR o.completed_at IS NOT NULL)
-      ${calendar ? 'AND COALESCE(o.due_on, c.scheduled_on) BETWEEN $2::date AND $3::date' : ''}
-    ORDER BY COALESCE(o.due_on, c.scheduled_on), s.id, c.scheduled_on`, values);
+    WHERE ${visibleOccurrence}
+      ${calendar ? `AND ${effectiveDueOn} BETWEEN $2::date AND $3::date` : ''}
+    ORDER BY ${effectiveDueOn}, s.id, c.scheduled_on`, values);
   return rows;
 }
 

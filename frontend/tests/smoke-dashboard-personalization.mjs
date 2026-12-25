@@ -192,6 +192,7 @@ try {
     await recoveryToday.getByText('0 of 2 done').waitFor();
     await recoveryToday.getByText('Partial', { exact: true }).waitFor();
     await recoveryToday.getByRole('link', { name: 'Open Planner' }).click();
+    await recovery.page.getByRole('link', { name: 'Review', exact: true }).click();
     const reviewTrigger = recovery.page.getByRole('button', { name: 'Review day', exact: true });
     const review = recovery.page.getByRole('dialog', { name: 'Review day' });
     const dailyTask = review.getByRole('group', { name: 'Task for 2027-01-03' });
@@ -587,7 +588,7 @@ try {
     }
     await reveal();
     await privacy.page.getByRole('link', { name: 'Open Planner' }).click();
-    await privacy.page.getByRole('button', { name: 'Review day', exact: true }).waitFor();
+    await privacy.page.getByRole('link', { name: 'Review', exact: true }).waitFor();
     await privacy.page.goBack();
     await assertMasked();
     await privacy.page.reload();

@@ -6,7 +6,14 @@
 }
 .planner-heading { justify-content: space-between; margin-bottom: .65rem; }
 .planner-heading h1 { margin: 0; }
-.planner-heading > .btn-primary { min-height: 44px; }
+.planner-review, .planner-review-controls { display: grid; gap: .85rem; }
+.planner-review-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), max-content)); align-items: end; }
+.planner-review-controls label { display: grid; gap: .25rem; }
+.planner-review-controls :is(select, input, button), .planner-heading .btn-secondary,
+.planner-day-review :is(select, input, button) { min-height: 44px; }
+.planner-review-list { padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.planner-review-list li + li { margin-top: .4rem; }
+.planner-heading .btn-primary { min-height: 44px; }
 .planner-tabs { margin-bottom: .8rem; }
 .planner-tabs > a, .planner-tabs summary, .planner-more a {
   display: inline-flex;

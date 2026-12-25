@@ -4,6 +4,7 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
 import { staleReview, taskReviewField } from '../utils/plannerDayReview';
+import { readPeriodReview, reviewPeriods } from '../utils/plannerPeriodReview';
 import { changeOccurrence, listRecurringTasks, recurrenceId, taskRepeatRules } from '../utils/recurringPlannerTasks';
 
 const router = express.Router();
@@ -23,6 +24,16 @@ function periodStart(period: string, value: string) {
   }
   return period === 'monthly' ? `${value.slice(0, 7)}-01` : value;
 }
+
+router.get('/period-review', [
+  query('period').isString().bail().isIn(reviewPeriods), query('date').custom(isCalendarDate),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid review period and date.' });
+  const { period, date } = req.query as { period: string; date: string };
+  try {
+    res.json(await readPeriodReview(req.userId, period, periodStart(period, date)!));
+  } catch (error) { next(error); }
+});
 
 router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarDate),
   query('occurrence').optional().isString().bail().custom(value => Boolean(recurrenceId(value))),
@@ -132,6 +143,29 @@ const editScope = body('scope').if((_, { req }) => Boolean(recurrenceId(req.para
 const sendOccurrenceResult = (res: express.Response, status: number) => status === 404
   ? res.status(404).json({ error: 'Task not found.' })
   : status === 409 ? res.status(409).json({ error: 'This repeat schedule has ended.' }) : res.sendStatus(status);
+
+router.patch('/:id/period-review', [
+  param('id').isUUID(),
+  body('period').isString().bail().isIn(reviewPeriods),
+  body('from').custom((from, { req }) => isCalendarDate(from) && periodStart(req.body.period, from) === from),
+  body('expected_review').isString().bail().matches(/^r:\d{1,10}$/),
+  body('action').isString().bail().isIn(['complete', 'move']),
+  body('to').custom((to, { req }) => req.body.action === 'complete' ? to === undefined
+    : isCalendarDate(to) && periodStart(req.body.period, to) === to && to > req.body.from),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid review action and period.' });
+  const { period, from, expected_review, action, to } = req.body;
+  try {
+    const { rowCount } = await pool.query(`UPDATE planner_tasks
+      SET starts_on = COALESCE($6::date, starts_on),
+        completed_at = CASE WHEN $6::date IS NULL THEN CURRENT_TIMESTAMP ELSE completed_at END
+      WHERE user_id = $1 AND id = $2 AND period = $3 AND starts_on = $4::date
+        AND converted_at IS NULL AND completed_at IS NULL AND 'r:' || xmin::text = $5`,
+    [req.userId, req.params.id, period, from, expected_review, action === 'move' ? to : null]);
+    if (!rowCount) return res.status(409).json(staleReview);
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
 
 router.put('/:id', [validId(), ...taskFields, editScope], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {

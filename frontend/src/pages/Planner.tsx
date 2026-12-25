@@ -1,6 +1,9 @@
-import { useRef } from 'react';
+import { lazy, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { plannerConversionHistoryLink, plannerHabitHistoryLink, plannerOverlapsLink, plannerPaths } from '../utils/planner';
+import { isPlannerCalendarDate, plannerConversionHistoryLink, plannerHabitHistoryLink, plannerOverlapsLink, plannerPaths } from '../utils/planner';
+import { reviewLink, reviewPeriod } from '../utils/plannerReview';
+import { useHistoryYear } from '../hooks/useHistoryYear';
+import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import Habits from './Habits';
 import PlannerAdd from './PlannerAdd';
 import PlannerCalendar, { LegacyPlannerHabitHistory } from './PlannerCalendar';
@@ -12,6 +15,7 @@ import PlannerGoals from './PlannerGoals';
 import Tasks from './Tasks';
 import './Planner.css';
 
+const PlannerReview = lazy(() => import('./PlannerReview'));
 const tabs = [
   { label: 'Today', path: plannerPaths.today },
   { label: 'Tasks', path: plannerPaths.tasks },
@@ -34,8 +38,15 @@ export default function Planner() {
   const conversions = path === plannerPaths.today && currentView === 'conversions';
   const overlaps = path === plannerPaths.today && currentView === 'overlaps';
   const goals = path === plannerPaths.today && currentView === 'goals';
+  const review = path === plannerPaths.today && currentView === 'review';
   const legacyDate = currentView === null && (params.has('date') || params.has('year'));
   const secondary = more.find(item => item.path === path && item.view === currentView);
+  const today = useLocalCalendarDate();
+  const year = useHistoryYear()?.year;
+  const date = params.get('date') ?? '';
+  const reviewScope = path === plannerPaths.calendar ? 'monthly' : reviewPeriod(currentView);
+  const reviewDate = isPlannerCalendarDate(date) ? date
+    : year && !today.startsWith(String(year)) ? `${year}-01-01` : reviewScope === 'daily' ? undefined : today;
   const disclosure = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
   const dismiss = () => {
@@ -45,10 +56,13 @@ export default function Planner() {
   return <div className="planner">
     <header className="planner-heading">
       <h1>Planner</h1>
-      <PlannerAdd />
+      <div className="planner-add-actions">
+        {!review && <Link className="btn-secondary" to={reviewLink(reviewScope, reviewDate)}>Review</Link>}
+        <PlannerAdd />
+      </div>
     </header>
     <nav className="planner-tabs" aria-label="Planner views">
-      {tabs.map(tab => <Link key={tab.path} to={tab.path} aria-current={path === tab.path && !secondary && !conversions && !overlaps && !goals ? 'page' : undefined}>
+      {tabs.map(tab => <Link key={tab.path} to={tab.path} aria-current={path === tab.path && !secondary && !conversions && !overlaps && !goals && !review ? 'page' : undefined}>
         {tab.label}
       </Link>)}
       <details ref={disclosure} onKeyDown={event => {
@@ -79,6 +93,6 @@ export default function Planner() {
     {path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks inPlanner />)
       : path === plannerPaths.habits ? (currentView === 'calendar' ? <LegacyPlannerHabitHistory /> : <Habits inPlanner />)
       : path === plannerPaths.calendar ? <PlannerCalendar /> : conversions ? <PlannerConversions /> : overlaps ? <PlannerOverlaps />
-        : goals ? <PlannerGoals /> : <PlannerToday />}
+        : goals ? <PlannerGoals /> : review ? <PlannerReview /> : <PlannerToday />}
   </div>;
 }

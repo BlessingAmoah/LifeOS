@@ -46,6 +46,7 @@ test('day review recovers a stale row without replaying saved changes or droppin
     return route.fulfill({ status: 204 });
   });
   await page.goto(`${origin}/dashboard/planner`);
+  await page.getByRole('link', { name: 'Review', exact: true }).click();
   await page.getByRole('button', { name: 'Review day' }).click();
   const dialog = page.getByRole('dialog', { name: 'Review day' });
   for (const [name, choice] of [['Write notes', 'complete'], ['Plan errands', 'move'], ['Walk', 'skip']]) {
