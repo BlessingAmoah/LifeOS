@@ -239,7 +239,7 @@ function ConversionForm({ kind, id, path, source, onCancel, onDone, onSaving }: 
         </select>
       </label>}
       {needsStart &&
-        <label className="form-group">{habitTarget ? 'Habit start date' : repeat ? 'First task due date' : 'Task due date'}
+        <label className="form-group">{habitTarget ? 'Habit start date' : repeat === 'weekdays' ? 'Task start date' : repeat ? 'First task due date' : 'Task due date'}
           <input type="date" min="1900-01-01" max="9998-12-31" required value={start}
             onChange={event => setStart(event.currentTarget.value)} />
         </label>}

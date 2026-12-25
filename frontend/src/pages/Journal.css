@@ -171,6 +171,10 @@
 }
 .journal-version { overflow-wrap: anywhere; }
 .journal-version .journal-body .tiptap { min-height: 0; }
+.journal-editor-metadata { align-items: center; }
+.journal-editor-metadata > label { display: grid; flex: 1 1 12rem; min-width: 0; }
+:is(.journal-editor-details, .journal-editor-formatting) > summary { cursor: pointer; display: list-item; min-height: 44px; padding-block: .65rem; }
+.journal-editor-details > .journal-fields { margin-block: .25rem; }
 @media (max-width: 600px) {
   .journal-version-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -39,7 +39,7 @@ const validColor = (value: unknown): boolean => typeof value === 'string' && jou
 
 function validMark(mark: unknown) {
   if (!isRecord(mark)) return false;
-  if (mark.type === 'bold' || mark.type === 'italic') return Object.keys(mark).length === 1;
+  if (mark.type === 'bold' || mark.type === 'italic' || mark.type === 'strike') return Object.keys(mark).length === 1;
   return (mark.type === 'ink' || mark.type === 'highlight') && Object.keys(mark).length === 2
     && isRecord(mark.attrs) && Object.keys(mark.attrs).length === 1 && validColor(mark.attrs.color);
 }
@@ -61,7 +61,7 @@ function extractText(document: unknown) {
       || !types.includes(node.type)) return false;
     const { type, content, marks, attrs } = node;
     if (marks !== undefined && (!['text', 'hardBreak'].includes(type) || !Array.isArray(marks)
-      || marks.length > 4 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
+      || marks.length > 5 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
     if (attrs !== undefined || type === 'heading') {
       if (!isRecord(attrs)) return false;
       if (type === 'heading') {

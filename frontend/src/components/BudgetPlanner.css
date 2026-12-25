@@ -33,14 +33,16 @@
 }
 .budget-plan-toolbar { align-items: start; }
 .budget-plan-toolbar:has(.budget-bulk-tools[open]) > .budget-category-row { flex-basis: 100%; }
-.budget-category-row { margin: 0; flex: 0 1 19rem; min-width: 0; }
+.budget-category-row { margin: 0; flex: 1 1 auto; min-width: 0; }
 .budget-category-row input[type="search"], .budget-bulk-tools > summary { min-height: 44px; }
 .budget-category-row input[type="search"] { flex: 0 1 13rem; min-width: 0; }
 .budget-scope-toolbar .budget-planner-controls { margin: 0; gap: .35rem; }
+.budget-planner-heading > .budget-scope-toolbar { margin: 0; }
 .budget-period-controls label { min-width: 0; }
 .budget-period-controls :is(input, select) { min-width: 0; max-width: 100%; }
 .budget-report-result { font-size: 1.05rem; }
 .budget-row-toggle.btn-secondary { display: none; }
+.budget-layout-active { font-weight: 750; text-decoration: underline; }
 .budget-scope-picker { min-width: 0; }
 .budget-scope-picker > summary { cursor: pointer; min-height: 44px; }
 .budget-scope-options { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .35rem; }
@@ -93,7 +95,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.budget-sheet td { vertical-align: top; min-width: 8rem; }
+.budget-sheet td { vertical-align: top; min-width: 5.5rem; }
+.budget-sheet :is(th, td) { padding-inline: .3rem; }
+.budget-sheet-amount { min-height: 44px; }
 .budget-sheet-actual { display: block; margin-top: .35rem; }
 .budget-sheet-cell { display: grid; width: 8rem; gap: .25rem; }
 .budget-sheet-cell input { width: 100%; }
@@ -115,6 +119,8 @@
 .budget-planner table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .budget-planner th, .budget-planner td { padding: .5rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
 .budget-planner th:first-child { text-align: left; }
+.budget-planner-editable :is(th, td) { padding-block: .125rem; }
+.budget-planner-editable .budget-amount { min-height: 44px; }
 .budget-planner-subtotal { font-weight: 700; }
 .budget-planner input, .budget-planner select { padding: .4rem; }
 .budget-planner-negative { color: var(--negative); font-weight: 700; }
@@ -155,10 +161,13 @@
   .budget-scope-toolbar, .budget-plan-toolbar { margin-block: .25rem; }
   .budget-plan-toolbar, .budget-scope-toolbar .budget-planner-controls { gap: .25rem; }
   .budget-category-row { flex-basis: 100%; }
-  .budget-category-row input[type="search"] { flex: 1 1 10rem; }
-  .budget-period-controls[data-monthly] { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; }
-  .budget-period-controls[data-monthly]:has(.budget-scope-picker[open]) { grid-template-columns: minmax(0, 1fr); }
-  .budget-period-controls[data-monthly] input { width: 100%; }
+  .budget-category-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .25rem; align-items: center; }
+  .budget-category-row :is(button, summary) { min-height: 44px; padding-inline: .4rem; }
+  .budget-category-row input[type="search"] { width: 100%; }
+  .budget-category-row .budget-bulk-tools[open] { grid-column: 1 / -1; }
+  .budget-period-controls[data-monthly] { width: 100%; }
+  .budget-period-controls[data-monthly] input { width: auto; }
+  .budget-scope-picker > summary { white-space: normal; }
   .budget-planner-heading > h3 { margin-block: 0; font-size: 1.05rem; }
   .budget-planner .finance-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -234,16 +243,19 @@
   }
   .budget-row-values .budget-actual { flex-wrap: wrap; gap: .25rem; }
   .budget-row-toggle.btn-secondary { display: inline-flex; }
-  .budget-plan-rows .budget-row-values { display: contents; }
-  .budget-plan-rows .budget-plan-row-info > strong { flex: 1 0 5rem; }
-  .budget-plan-rows .budget-row-values > div {
-    flex: 1 0 auto;
-    max-width: 100%;
-    min-width: min(3.5rem, 100%);
-    font-size: .8rem;
+  .budget-plan-rows .budget-plan-row { grid-template-columns: minmax(0, 1fr) 44px; padding-block: 0; }
+  .budget-plan-rows .budget-plan-row-info {
+    display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); align-items: center; gap: 0 .25rem;
   }
-  .budget-plan-rows .budget-row-values > div:has(form) { flex-basis: 100%; }
-  .budget-row-left small { display: flex; align-items: center; min-height: 44px; font-size: inherit; }
+  .budget-plan-rows .budget-row-values { display: contents; }
+  .budget-plan-rows .budget-row-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .budget-plan-rows .budget-row-headings {
+    display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)) 44px;
+    padding-inline: .6rem .4rem; gap: .25rem; font-size: .75rem;
+  }
+  .budget-plan-rows .budget-row-headings span:first-child { grid-column: 2; }
+  .budget-plan-rows .budget-plan-row-info > small,
+  .budget-plan-rows .budget-row-values > div:has(form) { grid-column: 1 / -1; }
   .main-content .budget-amount-cell form button { min-height: 44px; }
   .budget-plan-row > .budget-row-menu { align-self: start; }
   .budget-plan-row-info .budget-spending-track {
@@ -313,6 +325,19 @@
 }
 
 .budget-planner th:has(> .budget-group-toggle) { padding-block: 0; }
+
+@media (min-width: 1100px) {
+  .budget-planner:has(> .budget-plan-toolbar) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem; align-items: start;
+  }
+  .budget-planner:has(> .budget-plan-toolbar) > * { grid-column: 1 / -1; min-width: 0; }
+  .budget-planner:has(> .budget-plan-toolbar) > .budget-planner-heading { grid-column: 1; grid-row: 1; }
+  .budget-planner > .budget-plan-toolbar { grid-column: 2; grid-row: 1; margin: 0; }
+  .budget-category-row { align-items: center; }
+  .budget-category-row > :is(div, details) { margin: 0; }
+  .budget-planner .budget-plan-toolbar:has(.budget-bulk-tools[open]) { grid-column: 1 / -1; grid-row: 2; }
+  .budget-planner .budget-planner-editable :is(th, td) { padding-block: .125rem; }
+}
 
 @media (max-width: 768px) {
   .budget-plan-totals:has(.budget-group-toggle) { align-items: center; padding-block: 0; }

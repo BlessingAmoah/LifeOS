@@ -203,6 +203,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await newFolder.waitFor({ state: 'hidden' });
     await newMenu.click();
     await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.locator('.journal-editor-details > summary').click();
     const fileType = page.getByRole('combobox', { name: 'Entry type' });
     await fileType.getByRole('option', { name: 'File', exact: true }).waitFor({ state: 'attached' });
     assert.equal(await fileType.inputValue(), 'note');
@@ -223,6 +224,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const createChoices = page.locator('.journal-heading .journal-dropdown-content').getByRole('button');
     assert.deepEqual(await createChoices.allTextContents(), ['Diary', 'File', 'Reflection', 'Meditation', 'Folder', 'Trash']);
     await createChoices.getByText('Reflection', { exact: true }).click();
+    const editorDetails = page.locator('.journal-editor-details > summary');
+    await editorDetails.click();
     let interrupted = false;
     await page.route('**/api/journal/entries/*', async route => {
       if (route.request().method() === 'PUT' && !interrupted) {
@@ -234,8 +237,24 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Evening reset');
     await page.getByRole('textbox', { name: 'Subtitle', exact: true }).fill('What helped me slow down');
     assert.equal(await page.getByRole('combobox', { name: 'Entry type' }).inputValue(), 'reflection');
+    await editorDetails.click();
+    const shortcutHelp = page.getByRole('button', { name: 'Journal keyboard shortcuts' });
+    await shortcutHelp.press('Enter');
+    await page.getByRole('dialog', { name: 'Journal keyboard shortcuts' }).getByText(/Press Escape/).waitFor();
+    await page.keyboard.press('Escape');
+    await shortcutHelp.and(page.locator(':focus')).waitFor();
     await page.getByText('Folder: Personal reflections', { exact: true }).waitFor();
     const editor = page.getByRole('textbox', { name: 'Entry body' });
+    for (const [width, height] of [[320, 667], [390, 844], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const firstLine = await editor.locator('p').first().boundingBox();
+      assert.ok(firstLine && firstLine.y + firstLine.height < height - (width < 769 ? 64 : 0),
+        `A writing line must be visible at ${width}×${height}: ${JSON.stringify(firstLine)}`);
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    const waitForTitle = title => page.waitForFunction(expected =>
+      document.querySelector('.journal-editor-metadata input')?.value === expected, title);
     const waitForEditorFocus = () => editor.and(page.locator(':focus')).waitFor();
     const editWithToolbar = async name => {
       await page.getByRole('button', { name, exact: true }).click();
@@ -254,7 +273,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await editor.locator('p').first().textContent(), 'Quiet walk');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Tab');
-    assert.equal(await editor.evaluate(node => node === document.activeElement), false);
+    const moreFormatting = page.locator('.journal-editor-formatting > summary');
+    await moreFormatting.and(page.locator(':focus')).waitFor();
+    await moreFormatting.click();
     await editor.locator('p').first().click();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
@@ -366,6 +387,19 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const paper = await editor.evaluate(element => getComputedStyle(element).backgroundColor);
     assert.notEqual(paper, defaultPaper);
     assert.notEqual(await editor.locator('mark').evaluate(element => getComputedStyle(element).backgroundColor), paper);
+    const strikeTarget = editor.getByRole('heading', { name: 'Imported main', exact: true });
+    await strikeTarget.click();
+    await strikeTarget.evaluate(node => {
+      window.getSelection().setBaseAndExtent(node.firstChild, 0, node.firstChild, 'Imported'.length);
+    });
+    await page.waitForFunction(() => getSelection()?.toString() === 'Imported');
+    const strike = page.getByRole('button', { name: 'Strikethrough' });
+    await editWithToolbar('Strikethrough');
+    assert.equal(await strikeTarget.locator('s').textContent(), 'Imported');
+    assert.equal(await strike.getAttribute('aria-pressed'), 'true');
+    await editWithToolbar('Strikethrough');
+    assert.equal(await strikeTarget.locator('s').count(), 0);
+    await editWithToolbar('Strikethrough');
     await page.getByRole('alert').getByText(/Could not save your entry/).waitFor();
     assert.match(await editor.innerText(), /Quiet walk/);
     await page.getByRole('button', { name: 'Back to entries' }).click();
@@ -393,6 +427,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(saved.content.attrs.paper, 'green');
     assert.equal(saved.content.content[1].type, 'orderedList');
     assert.deepEqual(saved.content.content.filter(node => node.type === 'heading').map(node => node.attrs.level), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(saved.content.content.find(node => node.type === 'heading').content, [
+      { type: 'text', text: 'Imported', marks: [{ type: 'strike' }] }, { type: 'text', text: ' main' },
+    ]);
     assert.match(JSON.stringify(saved.content), /₵10/);
     const savedTable = saved.content.content.find(node => node.type === 'table');
     assert.equal(savedTable.content.length, 3);
@@ -453,11 +490,12 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal((await (await request(auth, endpoint)).json()).title, remote.title);
     await page.getByRole('button', { name: 'Reload latest entry' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();
+    await waitForTitle('Edited on another device');
     assert.match(await editor.innerText(), /Quiet walk/);
     assert.equal(await table.locator('tr').count(), 3);
     await editor.locator('[data-journal-ink="red"]').waitFor();
     await editor.locator('[data-journal-highlight="gold"]').waitFor();
+    assert.equal(await strikeTarget.locator('s').textContent(), 'Imported');
     assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'green');
 
     const folderPath = `/folders/${summary.folder_id}`;
@@ -492,7 +530,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await folders.getByRole('link', { name: 'Personal reflections', exact: true }).click();
     await cardOptions.click();
     await page.getByRole('button', { name: 'Edit entry', exact: true }).click();
-    await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();
+    await waitForTitle('Edited on another device');
     await editorOptions.click();
     await page.getByRole('button', { name: 'Send to Trash' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Send to Trash' }).click();
@@ -521,7 +559,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await search.press('Enter');
     const result = page.getByRole('button', { name: /^Edited on another device/ });
     await result.click();
-    await page.getByRole('heading', { name: 'Edited on another device', exact: true }).waitFor();
+    await waitForTitle('Edited on another device');
     await page.getByRole('button', { name: 'Back to folders' }).click();
     await result.and(page.locator(':focus')).waitFor();
     assert.equal(await filters.textContent(), 'Filters (1)');

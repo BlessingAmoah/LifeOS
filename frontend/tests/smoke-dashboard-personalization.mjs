@@ -371,6 +371,23 @@ try {
       : habit.id === 'habit8' ? { ...habit, recurring: false, scheduled_on: '2026-12-25' } : habit);
     await exact.page.reload();
     await exactToday.getByText('3 of 13 done', { exact: true }).waitFor();
+    const duplicateA = exactToday.getByRole('checkbox', { name: 'Complete Review Budget · To-do · #task1', exact: true });
+    const duplicateB = exactToday.getByRole('checkbox', { name: 'Complete Review Budget · To-do · #task2', exact: true });
+    const mutations = [];
+    await exact.page.route('**/api/planner-tasks/*/completion', async route => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-2);
+      const { completed } = route.request().postDataJSON();
+      mutations.push([id, completed]);
+      datedTasks.find(task => task.id === id).completed_at = completed ? `${fixtureDay}T12:00:00Z` : null;
+      await route.fulfill({ status: 204 });
+    });
+    await duplicateA.click();
+    await exactToday.getByText('4 of 13 done', { exact: true }).waitFor();
+    assert.equal(await duplicateB.isChecked(), false);
+    await exactToday.getByRole('button', { name: 'Undo', exact: true }).click();
+    await exactToday.getByText('3 of 13 done', { exact: true }).waitFor();
+    assert.deepEqual(mutations, [['task1', true], ['task1', false]]);
+    assert.equal(await duplicateB.isChecked(), false);
     await exactToday.getByRole('link', { name: 'Open Planner' }).click();
     const catchUp = exact.page.getByRole('region', { name: 'Habit catch-up' });
     await catchUp.getByRole('button', { name: 'Earlier quarterly habit', exact: true }).waitFor();

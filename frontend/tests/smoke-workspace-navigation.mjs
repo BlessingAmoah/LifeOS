@@ -11,7 +11,7 @@ try {
     page.setDefaultTimeout(5000);
     await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'));
     await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
-      state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
+      state: { isAuthenticated: true, token: 'fixture', user: { id: sessionStorage.getItem('fixture-account') ?? 'fixture', is_verified: true },
         lastActivityAt: Number(sessionStorage.getItem('fixture-activity') ?? Date.now()) },
       version: 0,
     })));
@@ -263,6 +263,8 @@ try {
         return route.fulfill({ status: 204 });
       }
       const fixtures = {
+        '/net-worth/latest': { snapshot_date: '2026-11-30', total_assets: '100.00', total_liabilities: '10.00', net_worth: '90.00' },
+        '/net-worth/live': { as_of: '2026-12-21', currencies: [], lines: [] },
         '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
         '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [...new Set(transactionRows.map(row => row.category))] },
         '/financial-dashboard': {
@@ -594,13 +596,13 @@ try {
     ]);
     assert.equal(budgetWrites.length, 0);
     await budgetPeriod.selectOption('monthly');
-    await page.locator('.budget-scope-picker > summary').click();
     assert.equal(await page.getByLabel('Budget month').inputValue(), month);
-    const rowOptions = page.locator('.budget-bulk-tools > summary');
-    await rowOptions.click();
-    await page.getByRole('button', { name: 'Compact rows', exact: true }).click();
-    await rowOptions.click();
-    await page.getByRole('button', { name: '+ Plan income', exact: true }).click();
+    await page.locator('.budget-scope-picker > summary').click();
+    const planIncome = async () => {
+      await page.getByRole('button', { name: '+ Plan', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Add a budget plan' }).getByRole('button', { name: 'Plan income' }).click();
+    };
+    await planIncome();
     await page.getByPlaceholder('Choose or type a category').fill('Salary');
     await page.getByLabel('Salary planned income', { exact: true }).fill('100');
     await page.getByRole('button', { name: 'Save plan', exact: true }).click();
@@ -615,7 +617,7 @@ try {
     assert.equal(await salaryRow.count(), 0);
     await incomeGroup.click();
     await salaryRow.waitFor();
-    await page.getByRole('button', { name: '+ Plan income' }).click();
+    await planIncome();
     await page.getByPlaceholder('Choose or type a category').fill('salary');
     await page.getByRole('button', { name: 'Edit Salary · $100.00' }).click();
     const salaryInput = page.getByRole('textbox', { name: 'Salary planned income', exact: true });
@@ -686,23 +688,56 @@ try {
       const box = await inFirstScreen(firstAmount);
       assert.ok(box.width >= 44 && box.height >= 44);
       await inFirstScreen(filter);
-      const coveredBy = await firstAmount.evaluate(el => {
-        const { x, width, bottom } = el.getBoundingClientRect();
-        const target = document.elementFromPoint(x + width / 2, bottom - 2);
-        return el.contains(target) ? null : target?.outerHTML.slice(0, 160) ?? 'outside viewport';
-      });
-      assert.equal(coveredBy, null, `Amount is covered at ${width}×${height} (bottom ${Math.round(box.y + box.height)})`);
+      for (let index = 1; index <= (width === 320 ? 2 : 3); index++) {
+        const control = page.getByRole('button', { name: `Category 0${index} planned expense: $100.00` });
+        const coveredBy = await control.evaluate(el => {
+          const row = el.closest('tr, li');
+          const bounds = row.getBoundingClientRect();
+          const bottomNav = document.querySelector('nav[aria-label="Mobile navigation"]');
+          const viewBottom = bottomNav?.getClientRects().length ? bottomNav.getBoundingClientRect().top : innerHeight;
+          if (bounds.top < 0 || bounds.bottom > viewBottom) return `row ends at ${bounds.bottom}; visible through ${viewBottom}`;
+          const { x, width, bottom } = el.getBoundingClientRect();
+          const target = document.elementFromPoint(x + width / 2, bottom - 2);
+          return el.contains(target) ? null : target?.outerHTML.slice(0, 160) ?? 'outside viewport';
+        });
+        if (coveredBy) {
+          const bounds = await page.locator('.budget-planner-heading, .budget-plan-toolbar, .budget-period-summary, .budget-plan-wide').evaluateAll(nodes =>
+            nodes.filter(node => node.getClientRects().length).map(node => [node.className, node.getBoundingClientRect().top, node.getBoundingClientRect().height]));
+          assert.fail(`Amount ${index} is covered at ${width}×${height}: ${coveredBy}; ${JSON.stringify(bounds)}`);
+        }
+      }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       console.log(`Budget Planner at ${width}×${height}: first editable amount ends at y=${Math.round(box.y + box.height)} with 12 categories`);
     }
     await filter.fill('Category 12');
     assert.equal(await page.locator('.budget-plan-compact').getByRole('listitem').count(), 1);
     await filter.clear();
+    const layout = page.getByRole('button', { name: 'Rows / Cards', exact: true });
+    assert.equal(await layout.getAttribute('aria-pressed'), 'true');
+    await layout.click();
+    await page.reload();
+    await filter.waitFor();
+    assert.equal(await layout.getAttribute('aria-pressed'), 'false');
+    const monthScope = page.locator('.budget-scope-picker > summary');
+    await monthScope.click();
+    await page.getByLabel('Budget month').fill('2026-11');
+    assert.equal(await layout.getAttribute('aria-pressed'), 'false');
+    await page.getByLabel('Budget month').fill('2026-12');
+    await monthScope.click();
+    await page.evaluate(() => sessionStorage.setItem('fixture-account', 'other-budget-owner'));
+    await page.reload();
+    await layout.waitFor();
+    assert.equal(await layout.getAttribute('aria-pressed'), 'true');
+    await page.evaluate(() => sessionStorage.removeItem('fixture-account'));
+    await page.reload();
+    await layout.waitFor();
+    assert.equal(await layout.getAttribute('aria-pressed'), 'false');
     const cardPositions = await page.locator('.budget-plan-row').evaluateAll(rows => rows.slice(0, 2).map(row => {
       const { x, y } = row.getBoundingClientRect();
       return { x, y };
     }));
     assert.ok(cardPositions[1].x > cardPositions[0].x && cardPositions[0].y === cardPositions[1].y);
+    await layout.click();
     await page.setViewportSize({ width: 1280, height: 900 });
     await firstAmount.focus();
     await page.keyboard.press('Enter');
@@ -793,9 +828,17 @@ try {
     assert.deepEqual(await sheetTable.getByRole('columnheader').allTextContents(),
       ['Category', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const visibleMonths = await sheetTable.locator('thead th:not(:first-child)').evaluateAll(headers => {
+      const viewport = headers[0].closest('.budget-sheet-scroll').getBoundingClientRect();
+      return headers.filter(header => {
+        const { left, right } = header.getBoundingClientRect();
+        return left >= viewport.left && right <= viewport.right;
+      }).length;
+    });
+    assert.ok(visibleMonths > 6, `Only ${visibleMonths} whole months are visible at 1280px`);
     const sheetFood = sheetTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Food', exact: true }) });
     await sheetFood.getByRole('cell').nth(0).getByText('Actual: $0.00', { exact: true }).waitFor();
-    await sheetFood.getByRole('cell').nth(1).getByText('No activity', { exact: true }).waitFor();
+    assert.equal(await sheetFood.getByRole('cell').nth(1).textContent(), '—');
     await sheetFood.getByRole('button', { name: 'Food expense, Feb 2026, planned: Not planned' }).waitFor();
     await sheetFood.getByRole('button', { name: 'Food expense, Jan 2026, planned: $0.00' }).click();
     const jan = sheetFood.getByRole('textbox', { name: 'Food expense, Jan 2026, planned amount' });
@@ -808,17 +851,32 @@ try {
     assert.equal(await page.getByLabel('Sheet year').inputValue(), '2026');
     await jan.fill('42.50');
     await jan.press('Tab');
+    const febCell = sheetFood.getByRole('button', { name: /Food expense, Feb 2026, planned: Not planned/ });
+    await febCell.and(page.locator(':focus')).waitFor();
+    await febCell.press('ArrowLeft');
+    const janCell = sheetFood.getByRole('button', { name: /Food expense, Jan 2026, planned: \$42.50/ });
+    await janCell.and(page.locator(':focus')).waitFor();
+    await janCell.press('ArrowRight');
+    await febCell.and(page.locator(':focus')).waitFor();
+    await febCell.press('1');
     const feb = sheetFood.getByRole('textbox', { name: 'Food expense, Feb 2026, planned amount' });
     await feb.and(page.locator(':focus')).waitFor();
-    await feb.fill('10');
+    await page.keyboard.type('0');
+    assert.equal(await feb.inputValue(), '10');
     await feb.press('Escape');
     await sheetFood.getByRole('button', { name: 'Food expense, Feb 2026, planned: Not planned' }).and(page.locator(':focus')).waitFor();
+    await febCell.press('ArrowDown');
+    const down = sheetTable.getByRole('button', { name: /^(?!Food expense).*, Feb 2026, planned:/ }).and(page.locator(':focus'));
+    await down.waitFor();
+    await page.keyboard.press('F2');
+    await page.keyboard.press('Shift+Enter');
+    await febCell.and(page.locator(':focus')).waitFor();
     assert.deepEqual(sheetWrites.map(({ period, currency, date, planned }) => [period, currency, date, planned]), [
       ['monthly', 'USD', '2026-01-01', '999'], ['monthly', 'USD', '2026-01-01', '42.50'],
     ]);
     const sheetHelp = sheet.getByText(/Targets only · Actuals read-only/);
     await sheetHelp.click();
-    await sheet.getByText(/Enter or Tab after editing/).waitFor();
+    await sheet.getByText(/Arrow keys select cells/).waitFor();
     await sheetHelp.click();
     const originalCell = sheetFood.getByRole('button', { name: 'Food expense, Feb 2026, planned: Not planned' });
     await originalCell.focus();
@@ -840,7 +898,7 @@ try {
     await sheetScroll.evaluate(node => { node.scrollTop = node.scrollHeight; node.scrollLeft = node.scrollWidth; });
     assert.ok(await sheetScroll.evaluate(node => node.scrollTop > 1000 && node.scrollLeft > 0));
     assert.ok(Math.abs(await headerOffset(monthHeader('Dec'))) <= 2, 'December header should stay pinned while scrolling down');
-    await bottomRow.getByRole('button', { name: 'Long sheet 30 expense, Dec 2026, planned: $10.00', exact: true }).click();
+    await bottomRow.getByRole('button', { name: /Long sheet 30 expense, Dec 2026, planned: \$10.00/ }).press('F2');
     const december = bottomRow.getByRole('textbox', { name: 'Long sheet 30 expense, Dec 2026, planned amount' });
     await december.and(page.locator(':focus')).waitFor();
     await december.fill('999');
@@ -865,11 +923,13 @@ try {
     }), 'Returning to edit should reveal the focused December draft below the sticky header');
     await december.fill('95.25');
     await december.press('Enter');
-    await bottomRow.getByRole('button', { name: 'Long sheet 30 expense, Dec 2026, planned: $95.25', exact: true })
+    await bottomRow.getByRole('button', { name: /Long sheet 30 expense, Dec 2026, planned: \$95.25/ })
       .and(page.locator(':focus')).waitFor();
     assert.equal(await sheetError.count(), 0);
     await sheetScroll.evaluate(node => { node.scrollLeft = 0; });
-    const january = bottomRow.getByRole('button', { name: 'Long sheet 30 expense, Jan 2026, planned: Not planned', exact: true });
+    const january = bottomRow.getByRole('button', { name: /Long sheet 30 expense, Jan 2026, planned: Not planned/ });
+    await january.press('Shift+Tab');
+    await sheetScroll.and(page.locator(':focus')).waitFor();
     await january.click();
     const januaryInput = bottomRow.getByRole('textbox', { name: 'Long sheet 30 expense, Jan 2026, planned amount' });
     await januaryInput.and(page.locator(':focus')).waitFor();
@@ -1096,7 +1156,21 @@ try {
         }
       }
       await open('finance?view=budgets');
-      for (const name of ['+ Plan income', '+ Plan expense']) await inFirstScreen(page.getByRole('button', { name, exact: true }));
+      await inFirstScreen(page.getByRole('button', { name: '+ Plan', exact: true }));
+      await open('finance?view=budgets&budget=start');
+      const budgetHelp = page.getByRole('button', { name: 'How budgeting works' });
+      if (width < 769) await budgetHelp.click();
+      else await budgetHelp.press('Enter');
+      await page.getByRole('dialog', { name: 'How budgeting works' }).getByText(/Record transactions once/).waitFor();
+      await page.keyboard.press('Escape');
+      await budgetHelp.and(page.locator(':focus')).waitFor();
+      await open('finance?view=networth');
+      await page.getByRole('heading', { name: /^Snapshot · / }).waitFor();
+      const snapshotHelp = page.getByRole('button', { name: 'About net worth snapshots' });
+      await snapshotHelp.press('Enter');
+      await page.getByRole('dialog', { name: 'Snapshot and live net worth' }).getByText(/can differ/).waitFor();
+      await page.keyboard.press('Escape');
+      await snapshotHelp.and(page.locator(':focus')).waitFor();
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await open('tasks?view=daily');

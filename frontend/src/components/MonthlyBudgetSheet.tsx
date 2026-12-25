@@ -41,6 +41,7 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
   const [notice, setNotice] = useState('');
   const triggers = useRef(new Map<string, HTMLButtonElement>());
   const editorInput = useRef<HTMLInputElement>(null);
+  const typedToEdit = useRef(false);
   const filter = useRef<HTMLInputElement>(null);
   const comparisonFilter = useRef<HTMLSelectElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -68,6 +69,9 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
   }
   const visible = [...rows.values()].filter(row => row.category.toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a, b) => a.category.localeCompare(b.category));
+  const gridRows = [...visible.filter(row => row.type === 'income'), ...visible.filter(row => row.type === 'expense')];
+  const selection = gridRows.some(row => row.key === lastFocused?.rowKey) ? lastFocused
+    : { rowKey: gridRows[0]?.key, date: months[0].date };
   const comparable = [...rows.values()].filter(row => [...row.months.values()].some(line => line.planned !== null || line.actual !== null))
     .sort((a, b) => a.category.localeCompare(b.category));
   const comparison = comparable.find(row => row.key === comparisonKey) ?? comparable[0];
@@ -83,7 +87,7 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
       : comparisonAmount(null, field);
   };
   const discard = () => { setEditor(null); setAdding(false); setError(''); };
-  const focusCell = (key: string, advance = false) => requestAnimationFrame(() => {
+  const focusCell = (key: string) => requestAnimationFrame(() => {
     const button = triggers.current.get(key);
     if (button && !button.getClientRects().length && comparisonFilter.current) {
       comparisonFilter.current.focus();
@@ -91,7 +95,6 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
     }
     if (!button) { filter.current?.focus(); return; }
     focusSheetControl(button);
-    if (advance) button.click();
   });
   useLayoutEffect(() => {
     if (editor && editorInput.current) focusSheetControl(editorInput.current);
@@ -105,7 +108,7 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
       discard();
       if (returnTo && lastFocused && !visible.some(row => row.key === lastFocused.rowKey)) setSearch('');
       setNotice(`${cell.category} · ${cell.date.slice(0, 7)}: ${planned === null ? 'plan cleared' : 'plan saved'}.`);
-      focusCell(returnTo ?? next ?? cell.key, Boolean(next));
+      focusCell(returnTo ?? next ?? cell.key);
     },
     onError: error => setError(financeErrorMessage(error)),
   });
@@ -123,32 +126,43 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
     const planned = line?.planned ?? null;
     const actual = line?.actual ?? null;
     const context = `${row.category} ${row.type}, ${label} ${year}`;
-    const selectAdjacent = (direction: number) => {
-      const neighbor = months[index + direction];
-      return neighbor ? `${row.key}:${neighbor.date}` : undefined;
+    const selectAdjacent = (horizontal: number, vertical: number) => {
+      const neighbor = months[index + horizontal];
+      const targetRow = gridRows[gridRows.indexOf(row) + vertical];
+      return neighbor && targetRow ? `${targetRow.key}:${neighbor.date}` : undefined;
     };
     const editing = editor?.key === key;
-    const commit = (direction = 0) => {
+    const startEdit = (text = planned ?? '') => {
+      setNotice(''); setError(''); setValue(text);
+      setLastFocused({ rowKey: row.key, date });
+      setEditor({ type: row.type, category: row.category, rowKey: row.key, key, date, context, previous: planned });
+    };
+    const commit = (horizontal = 0, vertical = 0) => {
       if (!editor || save.isPending) return;
-      const next = direction ? selectAdjacent(direction) : undefined;
-      if (!dirty) { discard(); focusCell(next ?? key, Boolean(next)); return; }
+      const next = horizontal || vertical ? selectAdjacent(horizontal, vertical) : undefined;
+      if (!dirty) { discard(); focusCell(next ?? key); return; }
       if (!budgetAmountPattern.test(value)) { setError('Enter an amount with up to two decimals, or use Remove plan.'); return; }
       setError('');
       save.mutate({ cell: editor, planned: value, next });
     };
     const target = planned === null ? 'Not planned' : amount(planned);
     return <td key={date} data-active={focused?.rowKey === row.key && focused.date === date || undefined}>
-      {editing ? <form className="budget-sheet-cell" noValidate onSubmit={event => { event.preventDefault(); commit(1); }}>
+      {editing ? <form className="budget-sheet-cell" noValidate onSubmit={event => { event.preventDefault(); commit(); }}>
         <input ref={editorInput} aria-label={`${context}, planned amount`} value={value} inputMode="decimal" readOnly={save.isPending}
           aria-invalid={Boolean(error)} aria-describedby={error ? 'budget-sheet-error' : 'budget-sheet-keys'}
-          onFocus={event => event.currentTarget.select()} onChange={event => { setError(''); setValue(event.target.value); }}
+          onFocus={event => {
+            if (!typedToEdit.current) event.currentTarget.select();
+            typedToEdit.current = false;
+          }} onChange={event => { setError(''); setValue(event.target.value); }}
           onKeyDown={event => {
             if (event.key === 'Escape' && !save.isPending) { event.stopPropagation(); discard(); focusCell(key); }
-            if (dirty && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+            if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.key === 'Tab' || event.key === 'Enter') {
               const direction = event.shiftKey ? -1 : 1;
-              if (!selectAdjacent(direction)) return;
+              if (event.key === 'Tab' && !selectAdjacent(direction, 0)) return;
               event.preventDefault();
-              commit(direction);
+              if (event.key === 'Tab') commit(direction, 0);
+              else commit(0, direction);
             }
           }} />
         <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save'}</button>
@@ -160,14 +174,30 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
         </ConfirmButton>}
       </form> : <button type="button" className="btn-secondary budget-sheet-amount"
         ref={element => { if (element) triggers.current.set(key, element); else triggers.current.delete(key); }}
-        disabled={Boolean(editor) || adding || sheet.isError} aria-label={`${context}, planned: ${target}`}
+        disabled={Boolean(editor) || adding || sheet.isError}
+        tabIndex={selection?.rowKey === row.key && selection.date === date ? 0 : -1}
+        aria-label={`${context}, planned: ${target}, actual: ${comparisonAmount(actual, 'actual')}`}
         onFocus={() => setLastFocused({ rowKey: row.key, date })}
-        onClick={() => {
-          setNotice(''); setError(''); setValue(planned ?? '');
-          setLastFocused({ rowKey: row.key, date });
-          setEditor({ type: row.type, category: row.category, rowKey: row.key, key, date, context, previous: planned });
-        }}>{target}</button>}
-      <small className="budget-sheet-actual">{actual === null ? 'No activity' : `Actual: ${amount(actual)}`}</small>
+        onClick={() => startEdit()}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+          const direction = event.shiftKey ? -1 : 1;
+          const moves: Record<string, [number, number]> = {
+            ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+            Tab: [direction, 0],
+          };
+          const move = moves[event.key];
+          if (move) {
+            const next = selectAdjacent(...move);
+            if (next || event.key !== 'Tab') event.preventDefault();
+            if (next) focusCell(next);
+          } else if (event.key === 'F2' || /^[\d.]$/.test(event.key)) {
+            event.preventDefault();
+            typedToEdit.current = event.key !== 'F2';
+            startEdit(event.key === 'F2' ? undefined : event.key);
+          }
+        }}>{planned === null ? '—' : target}</button>}
+      {actual !== null && <small className="budget-sheet-actual">Actual: {amount(actual)}</small>}
     </td>;
   };
 
@@ -202,8 +232,9 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
     <div className="budget-sheet-desktop">
       <details className="budget-sheet-help">
         <summary>Targets only · Actuals read-only <span aria-hidden="true">ⓘ</span></summary>
-        <p id="budget-sheet-keys">Enter or Tab after editing saves and moves across months; Escape cancels.
-          A blank is not planned; a saved zero is a target. Use the single-period Planner to copy or preview pasted targets.</p>
+        <p id="budget-sheet-keys">Arrow keys select cells. Type or press F2 to edit. Enter saves and moves down;
+          Tab moves right, and Shift reverses direction. At the first or last month, Tab can leave the sheet.
+          Escape cancels an edit. A dash means no plan; a saved zero is a target.</p>
       </details>
       {sheet.data && <>
         <div className="budget-planner-controls">

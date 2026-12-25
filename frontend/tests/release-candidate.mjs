@@ -99,6 +99,7 @@ const listening = new Promise((resolve, reject) => {
   });
 });
 let browserServer;
+let releaseStep = 'database restore and API checks';
 let renewal;
 try {
   const origin = `http://127.0.0.1:${await listening}`;
@@ -297,6 +298,7 @@ try {
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': { target: origin } } },
   });
   const frontend = `http://127.0.0.1:${browserServer.httpServer.address().port}`;
+  releaseStep = 'signed-in browser smoke';
   const smoke = spawn(process.execPath, [fileURLToPath(new URL('./smoke-signed-in.mjs', import.meta.url))], {
     stdio: 'inherit',
     env: { ...process.env, LIFEOS_STAGING_URL: frontend,
@@ -306,6 +308,7 @@ try {
       LIFEOS_SMOKE_LINKED_EXPIRY: renewal.expiry },
   });
   assert.deepEqual(await once(smoke, 'exit'), [0, null], 'Signed-in release candidate smoke failed');
+  releaseStep = 'Planner check-in persistence and attachment renewal';
   const plannerDb = new Client({ connectionString: env.DATABASE_URL });
   await plannerDb.connect();
   try {
@@ -327,7 +330,9 @@ try {
   assert.equal(originalStatus, 200);
   assert.equal(originalFile.immigration_checklist_id, null);
   assert.equal(originalFile.immigration_expiry, null);
+  releaseStep = 'Journal and Planner write-ups';
   await verifyJournalCandidate(frontend, origin, fixture, journalPeer);
+  releaseStep = 'account export and deletion';
   const deletionDb = new Client({ connectionString: env.DATABASE_URL });
   await deletionDb.connect();
   try {
@@ -354,6 +359,7 @@ try {
     console.log('Verified synthetic account export boundaries and database cascade; Blob and hosted backup deletion are not covered.');
   } finally { await deletionDb.end(); }
   if (process.env.LIFEOS_LOAD_REHEARSAL === '1') {
+    releaseStep = 'concurrent load rehearsal';
     const { verifyLoadCandidate } = await import('./load-candidate.mjs');
     const loadDb = new Client({ host: socket, database: restoredDatabase, port: 55434 });
     await loadDb.connect();
@@ -363,6 +369,9 @@ try {
     } finally { await loadDb.end(); }
   }
   console.log(`Disposable database recovery verified: point=${recoveryPoint.toISOString()}, restore plus signed-in checks=${Math.round(performance.now() - recoveryStarted)}ms.`);
+} catch (error) {
+  console.error(`Release candidate failed during ${releaseStep}:`, error);
+  throw error;
 } finally {
   try {
     if (browserServer) await new Promise((resolve, reject) =>

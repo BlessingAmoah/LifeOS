@@ -500,7 +500,7 @@ try {
           assert.equal(await rows.count(), 2);
           assert.equal(await page.getByText('Budget planner', { exact: true }).filter({ visible: true }).count(), 1);
           assert.match(await rows.first().innerText(), /\$3,200\.00 below plan/);
-          assert.ok(await rows.first().locator('.budget-spending-track').isVisible());
+          assert.equal(await rows.first().locator('.budget-spending-track').isVisible(), false);
           const actions = await rows.first().getByRole('button', { name: 'Actions for Salary income' }).boundingBox();
           assert.ok(actions && actions.width >= 44 && actions.height >= 44,
             `Budget row actions need a 44px touch target at ${width}px: ${JSON.stringify(actions)}`);
@@ -520,20 +520,17 @@ try {
           await incomeToggle.click();
           assert.equal(await variance.count(), 1, 'The collapsed one-row group still shows its variance');
           await incomeToggle.click();
-          const tools = planner.locator('.budget-bulk-tools > summary');
-          await tools.click();
-          const compact = planner.getByRole('button', { name: 'Compact rows', exact: true });
-          await compact.click();
-          await tools.click();
+          const compact = planner.getByRole('button', { name: 'Rows / Cards', exact: true });
+          assert.equal(await compact.getAttribute('aria-pressed'), 'true');
           const compactRow = income.locator('.budget-plan-row');
-          await compactRow.getByText('Left', { exact: false }).waitFor();
           assert.equal(await variance.count(), 1);
           assert.ok(await compactRow.evaluate(row => row.scrollWidth <= row.clientWidth + 1), `Compact row clips at ${width}px`);
           await edit.click();
           await compactRow.getByRole('button', { name: 'Cancel', exact: true }).click();
-          await tools.click();
           await compact.click();
-          await tools.click();
+          assert.equal(await compact.getAttribute('aria-pressed'), 'false');
+          assert.ok(await rows.first().locator('.budget-spending-track').isVisible());
+          await compact.click();
           await page.evaluate(() => window.scrollTo(0, 0));
         }
         await page.setViewportSize({ width: 1280, height: 900 });

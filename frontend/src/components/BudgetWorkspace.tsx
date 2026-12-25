@@ -328,11 +328,13 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
     {view === 'start' && <section aria-label="Getting started with budgets">
       <h3>Start with your current month</h3>
       <button type="button" className="btn-primary" onClick={() => setView('planner')}>Open budget planner</button>
-      <ol className="dashboard-card-list">
-        <li>Pick a currency and enter your planned income and expenses in the planner.</li>
-        <li>Record transactions once. Actuals, cash flow, and expense trackers use the same records.</li>
-        <li>Group spending under Needs, wants &amp; debt, and select linked cash accounts to reconcile statement balances.</li>
-      </ol>
+      <DetailPanel title="How budgeting works" trigger="How budgeting works">
+        {() => <ol>
+          <li>Pick a currency and enter your planned income and expenses in the planner.</li>
+          <li>Record transactions once. Actuals, cash flow, and expense trackers use the same records.</li>
+          <li>Group spending under Needs, wants &amp; debt, and select linked cash accounts to reconcile statement balances.</li>
+        </ol>}
+      </DetailPanel>
     </section>}
     {report && <div className="budget-planner budget-workspace-report">
       <DetailPanel title="Report scope" trigger={validRange

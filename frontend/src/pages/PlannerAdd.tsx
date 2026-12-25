@@ -200,10 +200,11 @@ function AddDialog({ defaults, today, onClose, onDiscard, quick }: {
                 required maxLength={160} />
             </div>
             <div className="form-group">
-              <label htmlFor={`${id}-date`}>{type === 'repeat' ? 'First due date' : 'Date (optional)'}</label>
+              <label htmlFor={`${id}-date`}>{type === 'repeat' ? repeat === 'weekdays' ? 'Start date' : 'First due date' : 'Date (optional)'}</label>
               <input id={`${id}-date`} type="date" min="1900-01-01" max="9998-12-31" aria-describedby={`${id}-help`}
                 required={type === 'repeat'} value={date} onChange={event => setDate(event.currentTarget.value)} />
-              <small id={`${id}-help`}>{dateHelp}</small>
+              <small id={`${id}-help`}>{type === 'repeat' && repeat === 'weekdays'
+                ? 'Runs Monday through Friday, starting on or after this date.' : dateHelp}</small>
             </div>
             {type === 'repeat' && <div className="form-group">
               <label htmlFor={`${id}-repeat`}>Repeat</label>

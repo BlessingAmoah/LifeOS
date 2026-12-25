@@ -2754,7 +2754,13 @@ const Financial = () => {
             />
           ) : latestNetWorthDisplay ? (
             <div className="stat-tile" style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-              <h3 style={{ marginTop: 0 }}>Latest manual snapshot</h3>
+              <div className="finance-actions">
+                <h3 style={{ margin: 0 }}>Snapshot · {latestNetWorthDisplay.date}</h3>
+                <DetailPanel title="Snapshot and live net worth" trigger="ⓘ" triggerLabel="About net worth snapshots">
+                  {() => <p>A snapshot keeps the assets and liabilities you entered for that date.
+                    Live Net Worth uses the latest recorded account and investment balances and can differ as those balances change.</p>}
+                </DetailPanel>
+              </div>
               {latestNetWorthDisplay.hasUnavailableValues && (
                 <ErrorMessage
                   message="Some snapshot amounts or the date are missing or invalid. Unavailable values are shown as N/A."
@@ -2778,9 +2784,6 @@ const Financial = () => {
                   <h4 style={{ margin: '0 0 0.5rem 0' }}>Net Worth</h4>
                   <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: latestNetWorthDisplay.netWorthValue === null ? 'var(--text-light)' : latestNetWorthDisplay.netWorthValue >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
                     {latestNetWorthDisplay.netWorth}
-                  </p>
-                  <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                    As of {latestNetWorthDisplay.date}
                   </p>
                 </div>
               </div>

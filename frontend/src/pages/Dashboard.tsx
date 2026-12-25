@@ -190,12 +190,33 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
   today: string; showFinance: boolean; showHealth: boolean; daily: ReturnType<typeof useDailyActivity>;
   actions: ReturnType<typeof useDailyActivityActions>;
 }) {
-  const taskRow = ({ task, period }: typeof daily.todayTasks[number]) => <li key={`${period}:${task.id}`}>
-    <label><input type="checkbox" checked={Boolean(task.completed_at)} disabled={actions.busy || task.repeat_ended}
-      aria-label={`${task.completed_at ? 'Reopen' : 'Complete'} ${task.title}`}
-      onChange={event => actions.changeTask(task, event.currentTarget.checked)} /></label>
-    <Link to={`${plannerPaths.today}?task=${encodeURIComponent(task.id)}`}>{task.title}</Link>
-  </li>;
+  const taskDetails = new Map<string, string>();
+  const byTitle = new Map<string, typeof daily.todayTasks>();
+  for (const row of daily.todayTasks) {
+    const title = row.task.title.trim().toLowerCase();
+    byTitle.set(title, [...(byTitle.get(title) ?? []), row]);
+  }
+  for (const rows of byTitle.values()) {
+    if (rows.length < 2) continue;
+    const base = (row: typeof rows[number]) => row.task.repeat_rule ? `Repeats ${row.task.repeat_rule}`
+      : row.period === 'daily' ? 'Daily plan' : 'To-do';
+    for (const row of rows) {
+      const peers = rows.filter(other => base(other) === base(row));
+      let length = 6;
+      while (peers.some(other => other !== row && other.task.id.slice(-length) === row.task.id.slice(-length))) length++;
+      taskDetails.set(row.task.id, peers.length > 1 ? `${base(row)} · #${row.task.id.slice(-length)}` : base(row));
+    }
+  }
+  const taskRow = ({ task, period }: typeof daily.todayTasks[number]) => {
+    const detail = taskDetails.get(task.id);
+    return <li key={`${period}:${task.id}`}>
+      <label><input type="checkbox" checked={Boolean(task.completed_at)} disabled={actions.busy || task.repeat_ended}
+        aria-label={`${task.completed_at ? 'Reopen' : 'Complete'} ${task.title}${detail ? ` · ${detail}` : ''}`}
+        onChange={event => actions.changeTask(task, event.currentTarget.checked)} /></label>
+      <Link to={`${plannerPaths.today}?task=${encodeURIComponent(task.id)}`}>{task.title}</Link>
+      {detail && <small>{detail}</small>}
+    </li>;
+  };
   const habitRow = ({ habit, log, done, skipped }: typeof daily.checkIns[number]) => <li key={habit.id}>
     <label><input type="checkbox" checked={done} disabled={actions.busy || skipped}
       aria-label={`${done ? 'Reopen' : 'Complete'} ${habit.name}`}

@@ -44,7 +44,7 @@ const headingStyles = [
 const extensions = [StarterKit.configure({
   heading: { levels: [1, 2, 3, 4, 5, 6] },
   blockquote: false, code: false, codeBlock: false, horizontalRule: false,
-  link: false, strike: false, underline: false,
+  link: false, underline: false,
 }), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark')];
 const symbols = ['%', '$', '¢', '€', '£', '₵', '₦', '¥', '₹', '₩', '₽', '₱', '₫', '₺', '₴', '₿'];
 const prompts = {
@@ -242,9 +242,6 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
           onClick={() => { close(); setConfirmTrash(true); }}>Send to Trash</button>}
       </>}</JournalDropdown>}
     </div>
-    <h2>{journalTitle(draft)}</h2>
-    {record.revision > 0 && <p className="journal-date">Created <time dateTime={record.created_at}>
-      {new Date(record.created_at).toLocaleDateString()}</time></p>}
     {failure && <ErrorMessage message={failure.message}
       onRetry={failure.conflict ? undefined : () => setFailure(null)} />}
     {failure?.conflict && <div className="journal-row">
@@ -256,30 +253,16 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       {copiedDraft === draft && <span role="status">Draft text copied.</span>}
     </div>}
     {actionError && <ErrorMessage message={actionError} />}
-    <div className="journal-fields">
+    <div className="journal-row journal-editor-metadata">
       <label>Title<input maxLength={160} value={draft.title} readOnly={readOnly || changingTrash} onChange={event => field('title', event.target.value)} /></label>
-      <label>Subtitle<input maxLength={240} value={draft.subtitle} readOnly={readOnly || changingTrash} onChange={event => field('subtitle', event.target.value)} /></label>
-      <label>Entry type<select disabled={readOnly || changingTrash} value={draft.kind}
-        onChange={event => field('kind', event.target.value as JournalDraft['kind'])}>
-        {Object.entries(journalKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select></label>
+      <p className="journal-date">Folder: {folders.find(folder => folder.id === draft.folder_id)?.name ??
+        (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled')}</p>
+      {!readOnly && editor && <DetailPanel title="Journal keyboard shortcuts" trigger="ⓘ" triggerLabel="Journal keyboard shortcuts">
+        {() => <p>Use Tab to indent or Shift+Tab to outdent. In a table, Tab moves between cells.
+          Press Escape, then Tab or Shift+Tab, to leave the editor.</p>}
+      </DetailPanel>}
     </div>
-    <p className="journal-date">Folder: {folders.find(folder => folder.id === draft.folder_id)?.name ??
-      (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled')}</p>
-    <small>Destination: Journal · Title is optional.</small>
-    <div className="journal-row">
-      {!readOnly && <label>Related module (optional) <select value={related ?? ''} disabled={changingTrash}
-        onChange={event => {
-          const value = event.target.value;
-          setDraft(current => ({ ...current, content: withMetadata(current.content, { ...current.content.attrs, related: value }) }));
-        }}>
-        <option value="">None</option>{Object.entries(relatedModules).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-      </select></label>}
-      {related && <Link to={`/dashboard/${related}`}>Open {relatedModules[related]}</Link>}
-    </div>
-    {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
-    {!readOnly && editor && <p className="journal-date" id={tabHelpId}>Use Tab to indent or Shift+Tab to outdent.
-      In a table, Tab moves between cells. Press Escape, then Tab or Shift+Tab, to leave the editor.</p>}
+    {!readOnly && <span className="visually-hidden" id={tabHelpId}>Press Escape, then Tab or Shift+Tab, to leave the editor.</span>}
     {!readOnly && editor && <div className="journal-toolbar" role="group" aria-label="Text formatting">
       <select aria-label="Heading style" value={headingStyles.find(([level]) => level !== 0 && editor.isActive('heading', { level }))?.[0] ?? 0}
         disabled={changingTrash || (!editor.can().setHeading({ level: 1 }) && !editor.isActive('heading'))} onChange={event => {
@@ -296,6 +279,16 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         { label: 'Italic', active: editor.isActive('italic'), apply: () => editor.chain().focus().toggleItalic().run() },
         { label: 'Bullets', active: editor.isActive('bulletList'), apply: () => editor.chain().focus().toggleBulletList().run() },
         { label: 'Numbering', active: editor.isActive('orderedList'), apply: () => editor.chain().focus().toggleOrderedList().run() },
+      ].map(({ label, active, apply }) => <button key={label} type="button" className="btn-secondary"
+        aria-pressed={active} disabled={changingTrash} onClick={apply}>{label}</button>)}
+    </div>}
+    <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
+    {!readOnly && editor && <details className="journal-editor-formatting">
+      <summary>More formatting</summary>
+      <div className="journal-toolbar" role="group" aria-label="Additional formatting">
+      {[
+        { label: 'Strikethrough', active: editor.isActive('strike'), disabled: editor.state.selection.empty || !editor.can().toggleStrike(),
+          apply: () => editor.chain().focus().toggleStrike().run() },
         { label: 'Indent list item', disabled: !editor.can().sinkListItem('listItem'), apply: () => editor.chain().focus().sinkListItem('listItem').run() },
         { label: 'Outdent list item', disabled: !editor.can().liftListItem('listItem'), apply: () => editor.chain().focus().liftListItem('listItem').run() },
         { label: 'Undo', disabled: !editor.can().undo(), apply: () => editor.chain().focus().undo().run() },
@@ -326,8 +319,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
             {Object.entries(colors).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </select></label>)}
       </div>}</JournalDropdown>
-    </div>}
-    {!readOnly && editor && <div className="journal-row" role="group" aria-label="Table controls">
+      </div>
+      <div className="journal-row" role="group" aria-label="Table controls">
       {!editor.isActive('table') ? <button className="btn-secondary" type="button" disabled={changingTrash}
         onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run()}>Insert table</button>
         : [
@@ -338,8 +331,29 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
           { label: 'Delete table', can: editor.can().deleteTable(), apply: () => editor.chain().focus().deleteTable().run() },
         ].map(({ label, can, apply }) => <button key={label} type="button" className="btn-secondary"
           disabled={!can || changingTrash} onClick={apply}>{label}</button>)}
-    </div>}
-    <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
+      </div>
+    </details>}
+    <details className="journal-editor-details">
+      <summary>Details</summary>
+      <div className="journal-fields">
+        <label>Subtitle<input maxLength={240} value={draft.subtitle} readOnly={readOnly || changingTrash} onChange={event => field('subtitle', event.target.value)} /></label>
+        <label>Entry type<select disabled={readOnly || changingTrash} value={draft.kind}
+          onChange={event => field('kind', event.target.value as JournalDraft['kind'])}>
+          {Object.entries(journalKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select></label>
+        {!readOnly && <label>Related module (optional) <select value={related ?? ''} disabled={changingTrash}
+          onChange={event => {
+            const value = event.target.value;
+            setDraft(current => ({ ...current, content: withMetadata(current.content, { ...current.content.attrs, related: value }) }));
+          }}>
+          <option value="">None</option>{Object.entries(relatedModules).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>}
+        {related && <Link to={`/dashboard/${related}`}>Open {relatedModules[related]}</Link>}
+        {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
+        {record.revision > 0 && <p className="journal-date">Created <time dateTime={record.created_at}>
+          {new Date(record.created_at).toLocaleDateString()}</time></p>}
+      </div>
+    </details>
     {moving && <JournalMoveDialog currentFolder={draft.folder_id} folders={folders} onClose={() => setMoving(false)}
       onMove={target => field('folder_id', target)} />}
     {confirmTrash && <ConfirmationDialog title="Send entry to Trash?"

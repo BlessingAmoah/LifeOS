@@ -12,7 +12,8 @@ export function pasteJournalList(view: EditorView, event: ClipboardEvent, _slice
   const text = clipboard?.getData('text/plain');
   if (!text || text.includes('\0') || text.length > 80_000) return false;
   const html = clipboard?.getData('text/html');
-  if (html && /<(?:ul|ol|li|table|h[1-6]|b|strong|em|i)\b/i.test(html)) return false;
+  if (html && (/<(?:ul|ol|li|table|h[1-6]|b|strong|em|i|s|strike|del)\b/i.test(html)
+    || /text-decoration[^;>]*\bline-through\b/i.test(html))) return false;
 
   const nodes: JSONContent[] = [];
   type Level = { indent: number; list: JSONContent; item?: JSONContent };

@@ -85,15 +85,14 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
     .getByRole('button', { name: 'Remove manual actual', exact: true }).click();
   await row.getByText('Reconcile manual actual', { exact: true }).waitFor({ state: 'hidden' });
   assert.deepEqual(writes, ['0', '12.34', null].map(amount => ['PUT', { category: 'Food', entry_type: 'expense', amount }, 'monthly']));
-  await page.getByLabel('Budget month').fill('2025-03');
   await page.locator('.budget-scope-picker > summary').click();
+  await page.getByLabel('Budget month').fill('2025-03');
   await page.getByLabel('Budget currency').selectOption('CAD');
   await openRecords();
   await panel.getByRole('link', { name: 'Market' }).click();
   await page.getByRole('button', { name: 'Back to budget actual' }).click();
   await returned.getByRole('heading', { name: /Food.*2025-03-01.*CAD/ }).waitFor();
-  assert.equal(await page.getByLabel('Budget month').inputValue(), '2025-03');
-  assert.match(await page.locator('.budget-scope-picker > summary').innerText(), /Monthly · CAD/);
+  assert.match(await page.locator('.budget-scope-picker > summary').innerText(), /March 2025 · CAD/);
   records.splice(0, 1, { id: 'refund', date: '2025-03-03', amount: '-4.00', currency: 'CAD', source: 'Refund', description: 'Market refund' });
   await page.reload();
   await returned.getByRole('link', { name: 'Market refund' }).click();
@@ -110,6 +109,7 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   await returned.getByRole('heading', { name: /Food.*2025-03-01.*CAD/ }).waitFor();
   records.splice(0, 1, { id: purchase.id, date: '2025-02-27', amount: '8.00', currency: 'CAD', source: 'Transaction', description: purchase.description });
   await page.getByRole('button', { name: 'Close returned actual' }).click();
+  await page.locator('.budget-scope-picker > summary').click();
   await page.getByLabel('Budget month').fill('2025-02');
   await openRecords();
   await panel.getByRole('link', { name: purchase.description }).click();

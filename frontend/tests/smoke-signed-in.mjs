@@ -267,6 +267,18 @@ try {
     assert.equal(await page.getByText(quarterPlanTitle, { exact: true }).count(), 0);
     console.log('Quarterly recurrence held its month-end anchor through year rollover; a quarterly plan task did not repeat.');
 
+    const weekdayTitle = 'Weekday planning';
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await add.getByLabel('Activity type').selectOption({ label: 'Recurring task' });
+    await add.getByLabel('Repeat', { exact: true }).selectOption({ label: 'Weekdays (Mon–Fri)' });
+    await add.getByLabel('Start date', { exact: true }).fill('2028-01-08');
+    await add.getByLabel('Task name').fill(weekdayTitle);
+    await add.getByRole('button', { name: 'Add recurring task' }).click();
+    await add.waitFor({ state: 'hidden' });
+    await open('/dashboard/planner/calendar?date=2028-01-10');
+    await page.getByRole('link', { name: weekdayTitle, exact: true }).click();
+    await selectedTask.getByText('Repeats weekdays (mon–fri)', { exact: true }).waitFor();
+
     await open('/dashboard/planner?view=goals');
     const goal = page.getByRole('link', { name: 'Release rehearsal goal', exact: true });
     await goal.locator('..').getByText(/25\.00.*50\.00/).waitFor();

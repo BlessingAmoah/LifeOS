@@ -124,6 +124,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('083_archive_converted_planner_activities.sql');
   await migrate('087_review_planner_overlaps.sql');
   await migrate('088_add_quarterly_planner_repeats.sql');
+  await migrate('097_add_weekday_planner_repeats.sql');
   await migrate('089_add_planner_overlap_decisions.sql');
   await migrate('095_track_automatic_planner_overlaps.sql');
   await migrate('081_add_journal.sql');
@@ -388,6 +389,36 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual((await read()).filter(row => row.completed_at).map(row => row.due_on), ['2029-04-30']);
     assert.equal((await call(`${planner}/${capture_id}.2029-04-30/completion`, 'PATCH', { completed: false })).status, 204);
     assert.equal((await read()).filter(row => row.completed_at).length, 0);
+  });
+  await t.test('weekday repeats skip weekends and can be completed and edited individually', async () => {
+    const capture_id = randomUUID();
+    const friday = '2027-01-08';
+    const saturday = '2027-01-09';
+    const monday = '2027-01-11';
+    const title = 'Weekday capture';
+    const planner = '/planner-tasks';
+    const create = date => call(`${planner}/recurring`, 'POST', { date, title, notes: '', repeat_rule: 'weekdays', capture_id });
+    assert.equal((await create(friday)).status, 201);
+    const read = async (from, to) => {
+      const response = await call(`${planner}/calendar?from=${from}&to=${to}`);
+      assert.equal(response.status, 200);
+      return (await response.json()).filter(row => row.id.startsWith(`${capture_id}.`));
+    };
+    assert.deepEqual((await read('2027-01-07', monday)).map(row => [row.due_on, row.repeat_rule]), [
+      [friday, 'weekdays'], [monday, 'weekdays'],
+    ]);
+    assert.equal((await call(`${planner}/${capture_id}.${saturday}/completion`, 'PATCH', { completed: true })).status, 404);
+    assert.equal((await call(`${planner}/${capture_id}.${friday}/completion`, 'PATCH', { completed: true })).status, 204);
+    assert.equal((await call(`${planner}/${capture_id}.${monday}`, 'PUT', {
+      title: 'Monday only', notes: '', period: 'todo', date: monday, due_on: monday, scope: 'this',
+    })).status, 204);
+    assert.deepEqual((await read(friday, '2027-01-12')).map(row => [row.title, Boolean(row.completed_at)]), [
+      [title, true], ['Monday only', false], [title, false],
+    ]);
+    await pg.query('DELETE FROM planner_task_series WHERE id = $1', [capture_id]);
+    assert.equal((await create(saturday)).status, 201);
+    assert.deepEqual((await read(friday, monday)).map(row => row.due_on), [monday]);
+    await pg.query('DELETE FROM planner_task_series WHERE id = $1', [capture_id]);
   });
   await t.test('expense capture retries return the first record without a second ledger entry', async () => {
     const capture_id = randomUUID();
