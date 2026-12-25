@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import CardActions from '../components/CardActions';
@@ -7,11 +7,11 @@ import PlannerCheckInLink from '../components/PlannerCheckInLink';
 import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { DailyProgress, DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
-import { useAuthStore } from '../context/AuthContext';
+import PlannerLayoutOptions from '../components/PlannerLayoutOptions';
 import { useDailyActivity } from '../hooks/useDailyActivity';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { taskRepeatRules } from '../hooks/usePlannerTasks';
-import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { habitStreak } from '../utils/habitSchedule';
 import { plannerHabitHistoryLink, plannerPaths, plannerTaskLink } from '../utils/planner';
 
@@ -19,10 +19,7 @@ export default function PlannerToday() {
   const today = useLocalCalendarDate();
   const [params] = useSearchParams();
   const { hash } = useLocation();
-  const userId = useAuthStore(auth => auth.user?.id);
-  const layoutKey = userId ? `lifeos-planner-today-layout:${userId}` : null;
-  const [layout, setLayout] = useState<'list' | 'grid'>(() =>
-    readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
+  const activityLayout = usePlannerLayout('today');
   const habitsHeading = useRef<HTMLHeadingElement>(null);
   const tasksHeading = useRef<HTMLHeadingElement>(null);
   const completedSummary = useRef<HTMLElement>(null);
@@ -47,17 +44,11 @@ export default function PlannerToday() {
     <header className="planner-progress planner-today-card">
       <h2 id="planner-today">Today <time dateTime={today}>{format(parseISO(today), 'EEEE, MMM d')}</time></h2>
       <div className="planner-progress-values"><DailyProgress daily={daily} compact showPercentage /></div>
-      <div className="planner-add-actions planner-today-display" role="group" aria-label="Today tasks and habits layout">
-        {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary"
-          aria-pressed={layout === mode} onClick={() => {
-            setLayout(mode);
-            writeLocalWorkspace(layoutKey, mode);
-          }}>{mode === 'list' ? 'List' : 'Grid'}</button>)}
-      </div>
+      <PlannerLayoutOptions label="Today tasks and habits layout" {...activityLayout} />
     </header>
     <DailyUndo actions={actions} />
     <div className="planner-today-layout">
-      <div className="planner-today-stack" data-activity-layout={layout}>
+      <div className="planner-today-stack" data-activity-layout={activityLayout.layout}>
         <section className="planner-today-card planner-today-tasks" aria-labelledby="planner-tasks">
           <div className="planner-today-card-heading">
             <h3 id="planner-tasks" tabIndex={-1} ref={tasksHeading}>Tasks</h3>

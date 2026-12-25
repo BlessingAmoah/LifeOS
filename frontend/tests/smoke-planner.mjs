@@ -227,6 +227,17 @@ try {
     await laterHabits.getByText(/Next check-in Dec 24/).waitFor();
     assert.equal(await laterHabits.getByRole('checkbox').count(), 0);
     assert.equal(await habitCard('Morning prayer').count(), 0);
+    const habitLayout = page.getByRole('group', { name: 'Habits layout' });
+    const taskLayout = page.getByRole('group', { name: 'Tasks layout' });
+    const checkTabGrid = async cards => {
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
+        if (width === 1280) assert.ok(second.x > first.x && second.y === first.y, 'Grid cards sit side by side');
+        else assert.ok(second.y > first.y, 'Grid cards stack on narrow screens');
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    };
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 844 });
       const boxes = await habitGroups.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
@@ -234,6 +245,11 @@ try {
         (!index || box.y > boxes[index - 1].bottom)), `${width}px: habit groups stay in one vertical list`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
+    await habitLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    await habitLayout.getByRole('button', { name: 'Grid', exact: true }).press('Enter');
+    await checkTabGrid(dueHabits.getByRole('article'));
+    await page.reload();
+    await habitLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await page.setViewportSize({ width: 1280, height: 844 });
     for (const [value, name] of [
       ['daily', 'Morning prayer'], ['weekdays', 'Weekday practice'], ['weekly', 'Weekly practice'],
@@ -309,6 +325,7 @@ try {
     const taskFilter = name => overview.getByRole('group', { name: 'Show tasks' }).getByRole('button', { name, exact: true });
     const taskGroups = overview.locator('[data-task-group]');
     const overviewCards = overview.getByRole('listitem');
+    await taskLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
     await taskFilter('All open').and(page.locator('[aria-pressed="true"]')).waitFor();
     await taskGroups.last().waitFor();
     assert.deepEqual(await taskGroups.getByRole('heading').allTextContents(),
@@ -328,6 +345,11 @@ try {
     await page.getByRole('link', { name: 'File overdue forms', exact: true }).waitFor();
     assert.equal(await overviewCards.count(), 1);
     await taskFilter('All open').click();
+    await taskLayout.getByRole('button', { name: 'Grid', exact: true }).press('Space');
+    await checkTabGrid(overview.getByRole('region', { name: /Upcoming & active plans/ }).getByRole('listitem'));
+    await page.reload();
+    await taskLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await taskLayout.getByRole('button', { name: 'List', exact: true }).click();
 
     const views = page.getByRole('navigation', { name: 'Planner views' });
     const todayLink = views.getByRole('link', { name: 'Today', exact: true });
@@ -385,23 +407,35 @@ try {
     await todayDisplay.getByRole('button', { name: 'List', pressed: true }).waitFor();
     await todayDisplay.getByRole('button', { name: 'Grid', exact: true }).press('Enter');
     await progressIs(3, 8);
-    for (const width of [320, 390, 1280]) {
+    for (const width of [320, 390, 1280, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       for (const cards of [taskCards, habitCards]) {
         const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
-        if (width === 1280) assert.ok(second.x > first.x && second.y === first.y, 'Grid places activity cards side by side');
+        if (width >= 1280) assert.ok(second.x > first.x && second.y === first.y, 'Grid places activity cards side by side');
         else assert.ok(second.y > first.y || second.x > first.x, 'Grid adapts to narrow screens');
+        assert.ok(await cards.locator('.planner-detail').evaluateAll(titles => titles.every(title => {
+          const text = title.firstChild;
+          if (!text || text.nodeType !== Node.TEXT_NODE) return false;
+          return Array.from(text.textContent.matchAll(/\S+/g)).every(word => {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            return range.getClientRects().length === 1;
+          });
+        })), `${width}px: task and habit titles wrap between words, not within them`);
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     await views.getByRole('link', { name: 'Habits', exact: true }).click();
+    await habitLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await habitLayout.getByRole('button', { name: 'List', exact: true }).click();
     await checkedHabits.click();
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       const card = habitCard('Morning prayer');
       await card.waitFor();
       assert.ok(await card.evaluate(row => Math.abs(row.getBoundingClientRect().width -
-        row.parentElement.querySelector('summary').getBoundingClientRect().width) <= 1));
+        row.closest('details').querySelector('summary').getBoundingClientRect().width) <= 1));
       const bounds = await card.getByRole('button', { name: 'Actions for Morning prayer' }).boundingBox();
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44 && bounds.x + bounds.width <= width + 1);
     }

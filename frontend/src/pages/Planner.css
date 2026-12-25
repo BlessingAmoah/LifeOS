@@ -201,9 +201,10 @@
 .planner-progress time { order: -1; font-size: .75rem; font-weight: 700; color: var(--link); }
 .planner-progress-values { font-size: .85rem; color: var(--text); }
 .planner-progress progress { display: block; width: 100%; margin-block: .25rem; accent-color: var(--primary); }
-.planner-today-display { grid-column: 1 / -1; }
-.planner-today-display button { min-height: 44px; min-width: 44px; }
-.planner-today-display button[aria-pressed='true'] {
+.planner-progress > .planner-layout-options { grid-column: 1 / -1; }
+:is(.planner-task-overview-intro, .planner-habits-intro) > .planner-layout-options { margin-block-start: .5rem; }
+.planner-layout-options button { min-height: 44px; min-width: 44px; }
+.planner-layout-options button[aria-pressed='true'] {
   color: var(--link);
   background: var(--surface);
   border-color: var(--link);
@@ -248,14 +249,30 @@
   border-block-end: 1px solid var(--border);
   border-radius: 0;
 }
-.planner-today [data-activity-layout='grid'] .planner-rows {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+.planner [data-activity-layout='grid'] :is(.planner-rows, .planner-habit-cards) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: .45rem;
 }
-.planner-today [data-activity-layout='grid'] .planner-rows > li {
-  padding-inline: .35rem;
+.planner [data-activity-layout='grid'] :is(.planner-rows > li, .planner-habit-card .habit-header) {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-items: start;
+  gap: .35rem;
+}
+.planner [data-activity-layout='grid'] :is(.planner-rows > li, .planner-habit-card) {
+  padding: .35rem;
   border: 1px solid var(--border-strong);
   border-radius: .55rem;
+}
+.planner [data-activity-layout='grid'] .planner-habit-cards { margin-block-start: .4rem; }
+.planner [data-activity-layout='grid'] .planner-habit-card .habit-header:not(:has(> .planner-check)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.planner [data-activity-layout='grid'] :is(.planner-rows, .planner-habit-card) .card-actions-trigger {
+  grid-column: -2;
+  justify-self: end;
 }
 .planner-rows.planner-overlap-pairs > li,
 .planner-rows.planner-auto-merge-list > li {

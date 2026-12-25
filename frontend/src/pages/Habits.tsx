@@ -11,6 +11,7 @@ import api from '../services/api';
 import { HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
 import PlannerConversionButton from '../components/PlannerConversionButton';
+import PlannerLayoutOptions from '../components/PlannerLayoutOptions';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import ExportButtons from '../components/ExportButtons';
@@ -21,6 +22,7 @@ import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
@@ -57,6 +59,7 @@ export function PlannerHabits() {
 
 const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDailyActivityActions> }) => {
   const inPlanner = Boolean(plannerActions);
+  const activityLayout = usePlannerLayout('habits');
   const [params, setParams] = useSearchParams();
   const { hash, key } = useLocation();
   const resultId = params.get('record');
@@ -253,16 +256,19 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
   const notDue = plannerHabits.filter(({ status }) => !status);
   const checkedInLabel = checkedIn.some(({ status }) => status?.skipped) ? 'Checked in or skipped'
     : checkedIn.some(({ status }) => status?.log && status.log.date < today) ? 'Checked in this period' : 'Checked in today';
+  const renderPlannerCards = (rows: typeof plannerHabits) => <div className="planner-habit-cards">
+    {rows.map(({ habit, status }) => renderHabitCard(habit, status))}
+  </div>;
   const plannerGroup = (id: string, name: string, rows: typeof plannerHabits, empty?: string) =>
     (rows.length > 0 || empty) && <section className="planner-habits-panel" aria-labelledby={`planner-habits-${id}`} data-habit-group={id}>
       <div className="planner-habits-group-heading">
         <h3 id={`planner-habits-${id}`}>{name}</h3><span className="planner-habits-count">{rows.length}</span>
       </div>
-      {rows.length ? rows.map(({ habit, status }) => renderHabitCard(habit, status)) : <p>{empty}</p>}
+      {rows.length ? renderPlannerCards(rows) : <p>{empty}</p>}
     </section>;
 
   return (
-    <div className={inPlanner ? 'habits planner-habits' : 'habits'}>
+    <div className={inPlanner ? 'habits planner-habits' : 'habits'} data-activity-layout={inPlanner ? activityLayout.layout : undefined}>
       <div className={inPlanner ? 'planner-habits-panel planner-habits-intro' : undefined}>
       <div className="page-header history-heading">
         {inPlanner ? <h2 ref={plannerHeading} tabIndex={-1} id="planner-habits-heading">Habits</h2> : <h1>Habits</h1>}
@@ -321,6 +327,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
         {viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
           <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} today={today} inPlanner={inPlanner} />}
       </div>
+      {inPlanner && <PlannerLayoutOptions label="Habits layout" {...activityLayout} />}
       </div>
       {plannerActions && <DailyUndo actions={plannerActions} />}
 
@@ -409,7 +416,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
               {checkedIn.length > 0 && <details className="planner-habits-panel" data-habit-group="checked-in"
                 open={checkedIn.some(({ habit }) => habit.id === resultId) || undefined}>
                 <summary>{checkedInLabel} ({checkedIn.length})</summary>
-                {checkedIn.map(({ habit, status }) => renderHabitCard(habit, status))}
+                {renderPlannerCards(checkedIn)}
               </details>}
               {plannerGroup('not-due', 'Not due today', notDue)}
             </> : visibleHabits.map(habit => renderHabitCard(habit))

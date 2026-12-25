@@ -4,7 +4,9 @@ import { format, parseISO } from 'date-fns';
 import ErrorMessage from '../components/ErrorMessage';
 import CardActions from '../components/CardActions';
 import { MoveTaskButton } from '../components/PlannerConversionButton';
+import PlannerLayoutOptions from '../components/PlannerLayoutOptions';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { taskRepeatRules, useTaskCompletion, useTaskOverview, type OverviewTask } from '../hooks/usePlannerTasks';
 import { plannerPaths } from '../utils/planner';
 
@@ -34,6 +36,7 @@ export default function PlannerTaskOverview() {
   const today = useLocalCalendarDate();
   const tasks = useTaskOverview();
   const completion = useTaskCompletion();
+  const activityLayout = usePlannerLayout('tasks');
   const heading = useRef<HTMLHeadingElement>(null);
   const undo = useRef<HTMLButtonElement>(null);
   const selected = params.get('task');
@@ -91,7 +94,7 @@ export default function PlannerTaskOverview() {
     })}
   </ul>;
 
-  return <section className="planner-task-overview" aria-labelledby="planner-task-overview">
+  return <section className="planner-task-overview" aria-labelledby="planner-task-overview" data-activity-layout={activityLayout.layout}>
     <header className="planner-task-overview-card planner-task-overview-intro">
       <div className="planner-task-overview-heading">
         <h2 id="planner-task-overview" ref={heading} tabIndex={-1}>Tasks</h2>
@@ -102,6 +105,7 @@ export default function PlannerTaskOverview() {
         {filters.map(({ id, label }) => <button key={id} type="button" className="btn-secondary"
           aria-pressed={filter.id === id} onClick={() => setParams(id === 'all' ? {} : { view: id })}>{label}</button>)}
       </div>
+      <PlannerLayoutOptions label="Tasks layout" {...activityLayout} />
     </header>
     {tasks.isPending && <p role="status">Loading tasks…</p>}
     {tasks.isError && <ErrorMessage message="Could not load tasks." onRetry={() => void tasks.refetch()} />}
