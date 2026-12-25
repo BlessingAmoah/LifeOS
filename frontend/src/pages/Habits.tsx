@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
 import CardActions from '../components/CardActions';
+import { DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { addDays, endOfMonth, endOfQuarter, endOfWeek, endOfYear, format, parseISO, startOfWeek } from 'date-fns';
@@ -59,6 +60,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Habit | null>(null);
   const habitForm = useRef<HTMLFormElement>(null);
+  const plannerHeading = useRef<HTMLHeadingElement>(null);
   const addHabitTrigger = useRef<HTMLButtonElement>(null);
   const formTrigger = useRef<HTMLElement | null>(null);
   const [urlView, setViewMode] = useUrlView(habitViews, inPlanner ? 'list' : 'today');
@@ -69,6 +71,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     : 'all';
   const [filterIdentity, setFilterIdentity] = useState('');
   const queryClient = useQueryClient();
+  const dailyActions = useDailyActivityActions();
 
   const activeFilter = viewMode === 'list' ? filterIdentity : '';
   const { data: habits, isLoading, error } = useHabits(activeFilter);
@@ -208,12 +211,60 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     </li>
   );
 
+  const renderHabitCard = (habit: Habit, status = periodStatus(habit)) => {
+    const nextDate = !status && inPlanner
+      ? habitOccurrence(habit, habit.scheduled_on && habit.scheduled_on > today ? parseISO(habit.scheduled_on) : localToday)?.dueOn
+      : undefined;
+    const description = status ? statusText(status)
+      : nextDate && nextDate > today ? `${habit.recurring === false ? 'Scheduled' : 'Next check-in'} ${shortDate(nextDate)}` : null;
+    return <HabitCard
+      key={habit.id}
+      habit={habit}
+      year={year}
+      today={today}
+      selected={resultId === habit.id}
+      inPlanner={inPlanner}
+      checkIn={status}
+      currentStatus={description}
+      calendarSearch={calendarSearch(habit.id)}
+      onLog={(status, date = today) => {
+        if (inPlanner) {
+          if (status !== 'partial') plannerHeading.current?.focus({ preventScroll: true });
+          dailyActions.changeHabit(habit, date, status);
+        } else logMutation.mutate({ habitId: habit.id, status, completedOn: date });
+      }}
+      onEdit={trigger => openForm(habit, trigger)}
+      onMove={inPlanner && habit.recurring === false && !habit.calendarDataWithStatus?.length
+        ? trigger => openForm(habit, trigger, 'daily', 'scheduled_on') : undefined}
+      onDelete={() => deleteMutation.mutate(habit)}
+      isDeleting={deleteMutation.isPending}
+      isLogging={inPlanner ? dailyActions.busy : logMutation.isPending}
+    />;
+  };
+  const plannerHabits = inPlanner ? (visibleHabits ?? []).map(habit => ({ habit, status: periodStatus(habit) })) : [];
+  const due = plannerHabits.filter(({ status }) => status?.dueOn === today && !status.done && !status.skipped);
+  const earlier = plannerHabits.filter(({ status }) => status && status.dueOn < today && !status.done && !status.skipped);
+  const checkedIn = plannerHabits.filter(({ status }) => status?.done || status?.skipped);
+  const notDue = plannerHabits.filter(({ status }) => !status);
+  const checkedInLabel = checkedIn.some(({ status }) => status?.skipped) ? 'Checked in or skipped'
+    : checkedIn.some(({ status }) => status?.log && status.log.date < today) ? 'Checked in this period' : 'Checked in today';
+  const plannerGroup = (id: string, name: string, rows: typeof plannerHabits, empty?: string) =>
+    (rows.length > 0 || empty) && <section className="planner-habits-panel" aria-labelledby={`planner-habits-${id}`} data-habit-group={id}>
+      <div className="planner-habits-group-heading">
+        <h3 id={`planner-habits-${id}`}>{name}</h3><span className="planner-habits-count">{rows.length}</span>
+      </div>
+      {rows.length ? rows.map(({ habit, status }) => renderHabitCard(habit, status)) : <p>{empty}</p>}
+    </section>;
+
   return (
-    <div className="habits">
+    <div className={inPlanner ? 'habits planner-habits' : 'habits'}>
+      <div className={inPlanner ? 'planner-habits-panel planner-habits-intro' : undefined}>
       <div className="page-header history-heading">
-        {inPlanner ? <h2>Habits</h2> : <h1>Habits</h1>}
+        {inPlanner ? <h2 ref={plannerHeading} tabIndex={-1} id="planner-habits-heading">Habits</h2> : <h1>Habits</h1>}
+        {inPlanner && <time dateTime={today}>{format(localToday, 'EEEE, MMM d')}</time>}
         {(viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
       </div>
+      {inPlanner && <p>Check in on what is due and review your routines in one place.</p>}
       {!inPlanner && <nav className="daily-views" aria-label="Habit views">
         {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
@@ -265,6 +316,8 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         {viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
           <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} today={today} inPlanner={inPlanner} />}
       </div>
+      </div>
+      {inPlanner && <DailyUndo actions={dailyActions} />}
 
       {showForm && (
         <form ref={habitForm} onSubmit={handleSubmit((data) => saveMutation.mutate(data))} className="habit-form"
@@ -341,33 +394,20 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
           {!periodCheckIns.length && !futureCheckIns.length && <p>No {periodGroup.label.toLowerCase()} habits are scheduled {periodGroup.period}.</p>}
         </section>
       ) : viewMode === 'list' && (
-        <div className="habits-list dashboard-compact-grid">
+        <div className={inPlanner ? 'planner-habits-groups' : 'habits-list dashboard-compact-grid'}>
           {resultId && visibleHabits && !visibleHabits.some(habit => habit.id === resultId) &&
             <p className="habit-list-message" role="status">The habit isn’t available in this list.</p>}
           {visibleHabits && visibleHabits.length > 0 ? (
-            visibleHabits.map(habit => {
-              const status = periodStatus(habit);
-              return (
-                <HabitCard
-                  key={habit.id}
-                  habit={habit}
-                  year={year}
-                  today={today}
-                  selected={resultId === habit.id}
-                  inPlanner={inPlanner}
-                  checkIn={status}
-                  currentStatus={status && statusText(status)}
-                  calendarSearch={calendarSearch(habit.id)}
-                  onLog={(status, date = today) => logMutation.mutate({ habitId: habit.id, status, completedOn: date })}
-                  onEdit={trigger => openForm(habit, trigger)}
-                  onMove={inPlanner && habit.recurring === false && !habit.calendarDataWithStatus?.length
-                    ? trigger => openForm(habit, trigger, 'daily', 'scheduled_on') : undefined}
-                  onDelete={() => deleteMutation.mutate(habit)}
-                  isDeleting={deleteMutation.isPending}
-                  isLogging={logMutation.isPending}
-                />
-              );
-            })
+            inPlanner ? <>
+              {plannerGroup('due', 'Due today', due, 'No outstanding check-ins due today in this view.')}
+              {plannerGroup('earlier', 'Earlier check-ins', earlier)}
+              {checkedIn.length > 0 && <details className="planner-habits-panel" data-habit-group="checked-in"
+                open={checkedIn.some(({ habit }) => habit.id === resultId) || undefined}>
+                <summary>{checkedInLabel} ({checkedIn.length})</summary>
+                {checkedIn.map(({ habit, status }) => renderHabitCard(habit, status))}
+              </details>}
+              {plannerGroup('not-due', 'Not due today', notDue)}
+            </> : visibleHabits.map(habit => renderHabitCard(habit))
           ) : (
             <EmptyState
               icon="✅"
@@ -699,7 +739,7 @@ const HabitCard = ({
   calendarSearch,
 }: {
   habit: Habit;
-  onLog: (status: string, date?: string) => void;
+  onLog: (status: HabitStatus, date?: string) => void;
   onEdit: (trigger: HTMLButtonElement | null) => void;
   onMove?: (trigger: HTMLButtonElement | null) => void;
   onDelete: () => void;
@@ -759,7 +799,7 @@ const HabitCard = ({
     </>}
   </>;
 
-  if (inPlanner) return <article className="habit-card dashboard-compact-card planner-habit-card">
+  if (inPlanner) return <article className="habit-card planner-habit-card">
     <div className="habit-header" tabIndex={selected ? -1 : undefined} ref={selected ? focusHabit : undefined}>
       {checkIn && <label className="planner-check">
         <input type="checkbox" checked={checkIn.done} disabled={isLogging}

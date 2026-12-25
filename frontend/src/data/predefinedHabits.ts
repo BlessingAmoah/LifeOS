@@ -64,4 +64,4 @@ export const HABIT_STATUS_OPTIONS = [
   { value: 'not_completed', label: 'No' },
   { value: 'partial', label: 'Partially complete' },
   { value: 'not_today', label: 'Not today\'s task' },
-];
+] as const;

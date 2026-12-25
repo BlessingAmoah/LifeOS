@@ -210,21 +210,42 @@ try {
     const favorites = sections.getByRole('group', { name: 'Favorites', exact: true });
     assert.deepEqual(await favorites.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))),
       ['/dashboard/planner/habits', '/dashboard/planner/tasks']);
+    habits.push(habit('earlier', 'Review earlier notes', 'weekly', '2026-12-21'));
     await favorites.getByRole('link', { name: 'Habits', exact: true }).click();
     const frequency = page.getByRole('combobox', { name: 'Frequency', exact: true });
     await frequency.waitFor();
     assert.equal(await frequency.inputValue(), 'all');
     assert.equal(await page.getByRole('navigation', { name: 'Habit views' }).count(), 0);
     const habitCard = name => page.getByRole('article').filter({ has: page.getByRole('button', { name, exact: true }) });
+    const habitGroups = page.locator('[data-habit-group]');
+    const checkedHabits = page.locator('[data-habit-group="checked-in"] > summary');
+    const dueHabits = page.getByRole('region', { name: 'Due today', exact: true });
+    const earlierHabits = page.getByRole('region', { name: 'Earlier check-ins', exact: true });
+    const laterHabits = page.getByRole('region', { name: 'Not due today', exact: true });
+    await dueHabits.getByRole('checkbox', { name: 'Complete Monthly check-in' }).waitFor();
+    await earlierHabits.getByRole('checkbox', { name: 'Complete Review earlier notes' }).waitFor();
+    await laterHabits.getByText(/Next check-in Dec 24/).waitFor();
+    assert.equal(await laterHabits.getByRole('checkbox').count(), 0);
+    assert.equal(await habitCard('Morning prayer').count(), 0);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const boxes = await habitGroups.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+      assert.ok(boxes.every((box, index) => box.x === boxes[0].x && box.width === boxes[0].width &&
+        (!index || box.y > boxes[index - 1].bottom)), `${width}px: habit groups stay in one vertical list`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize({ width: 1280, height: 844 });
     for (const [value, name] of [
       ['daily', 'Morning prayer'], ['weekdays', 'Weekday practice'], ['weekly', 'Weekly practice'],
       ['monthly', 'Monthly check-in'], ['quarterly', 'Quarterly check-in'], ['yearly', 'Yearly check-in'],
       ['once', 'One-time reminder'],
     ]) {
       await frequency.selectOption(value);
+      if (value === 'daily' || value === 'weekly') await checkedHabits.click();
       await habitCard(name).waitFor();
-      assert.equal(await page.getByRole('article').count(), value === 'daily' ? 3 : 1);
+      assert.equal(await page.getByRole('article').count(), value === 'daily' ? 3 : value === 'weekly' ? 2 : 1);
     }
+    habits.pop();
     await page.getByRole('button', { name: 'Actions for One-time reminder' }).click();
     await page.getByRole('button', { name: 'Move scheduled date' }).click();
     const moveDate = page.getByLabel('Scheduled date *', { exact: true });
@@ -243,11 +264,19 @@ try {
     await monthly.getByText(/Partially complete/).waitFor();
     await monthly.getByRole('button', { name: 'Actions for Monthly check-in' }).click();
     await page.getByRole('button', { name: 'Skip check-in' }).click();
+    await checkedHabits.click();
     await monthly.getByText(/Skipped this month/).waitFor();
     await monthly.getByRole('button', { name: 'Actions for Monthly check-in' }).click();
     await page.getByRole('button', { name: 'Undo skip' }).click();
-    await monthly.getByText(/No today/).waitFor();
+    await monthly.getByText(/Partially complete/).waitFor();
+    await monthly.getByRole('checkbox', { name: 'Complete Monthly check-in' }).press('Space');
+    await page.getByRole('heading', { name: 'Habits', exact: true }).and(page.locator(':focus')).waitFor();
+    await page.getByRole('status').getByText('Saved: Monthly check-in', { exact: true }).waitFor();
+    assert.equal(await monthly.count(), 0);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await dueHabits.getByText(/Partially complete/).waitFor();
     await monthly.getByRole('checkbox', { name: 'Complete Monthly check-in' }).click();
+    await checkedHabits.click();
     await monthly.getByText('Streak: 1', { exact: true }).waitFor();
     await monthly.getByRole('checkbox', { name: 'Reopen Monthly check-in' }).click();
     await monthly.getByText('Streak: 0', { exact: true }).waitFor();
@@ -353,12 +382,13 @@ try {
     }
     const taskCardWidth = (await taskCards.first().boundingBox()).width;
     await views.getByRole('link', { name: 'Habits', exact: true }).click();
+    await checkedHabits.click();
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       const card = habitCard('Morning prayer');
       await card.waitFor();
       assert.ok(await card.evaluate(row => Math.abs(row.getBoundingClientRect().width -
-        row.parentElement.getBoundingClientRect().width) <= 1));
+        row.parentElement.querySelector('summary').getBoundingClientRect().width) <= 1));
       const bounds = await card.getByRole('button', { name: 'Actions for Morning prayer' }).boundingBox();
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44 && bounds.x + bounds.width <= width + 1);
     }

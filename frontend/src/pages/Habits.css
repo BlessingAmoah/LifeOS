@@ -49,7 +49,7 @@
   font-size: 1.25rem;
 }
 
-.habits > .daily-actions[hidden] { display: none; }
+.habits .daily-actions[hidden] { display: none; }
 .habit-schedule-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
@@ -64,8 +64,37 @@
 .habit-frequency-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .habit-frequency-filter select { min-height: 44px; padding: .35rem; }
 .habit-list-link { display: inline-flex; align-items: center; min-height: 44px; }
+.planner-habits, .planner-habits-groups { display: grid; gap: .65rem; min-width: 0; }
+.planner-habits-panel {
+  min-width: 0;
+  padding: .65rem clamp(.65rem, 1.5vw, 1rem);
+  border: 1px solid var(--border-strong);
+  border-radius: .75rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.planner-habits-intro { background: var(--info-bg); }
+.planner-habits-intro :is(h2, p), .planner-habits-group-heading h3, .planner-habits-panel > p { margin: 0; }
+.planner-habits-intro .page-header { margin-bottom: .2rem; }
+.planner-habits-intro .daily-actions { margin-block: .5rem 0; }
+.planner-habits-intro time { color: var(--text-light); font-size: .85rem; }
+.planner-habits-panel[data-habit-group="due"] { border-inline-start: 3px solid var(--link); }
+.planner-habits-panel[data-habit-group="earlier"] { border-inline-start: 3px solid var(--caution); }
+.planner-habits-group-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem; }
+.planner-habits-count {
+  padding: .1rem .5rem;
+  border-radius: 999px;
+  background: var(--info-bg);
+  color: var(--link);
+  font-size: .75rem;
+  font-weight: 650;
+}
+.planner-habits-panel > summary { min-height: 44px; padding-block: .55rem; color: var(--link); font-weight: 650; cursor: pointer; }
+.planner-habit-card { min-width: 0; padding-block: .2rem .45rem; }
+.planner-habit-card + .planner-habit-card { border-block-start: 1px solid var(--border); }
 .planner-habit-card .habit-header > .planner-detail { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.planner-habit-card .habit-current-status { margin-block: .35rem 0; }
+.planner-habit-card .habit-current-status { margin: 0; color: var(--text-light); font-size: .85rem; }
+#planner-habits-heading { scroll-margin-top: calc(var(--dashboard-header-height, 0px) + .5rem); }
 
 .habit-history-heading {
   display: flex;
