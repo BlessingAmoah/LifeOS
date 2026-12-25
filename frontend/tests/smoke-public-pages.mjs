@@ -77,7 +77,7 @@ try {
           await sectionHeadings.evaluateAll(nodes => nodes.map(node => node.id)));
         assert.ok(await sectionHeadings.last().isVisible(), 'The full legal text should remain available without expanding sections');
         const jump = contents.getByRole('link', { name: sectionLink, exact: true });
-        const hash = await jump.getAttribute('href');
+        const hash = new URL(await jump.getAttribute('href'), page.url()).hash;
         await jump.press('Enter');
         await page.waitForURL(`**/${path}${hash}`);
         const heading = page.getByRole('heading', { name: sectionLink, exact: true });
@@ -86,7 +86,15 @@ try {
         assert.ok(box && box.y >= 0 && box.y + box.height <= 844,
           `${path} at ${width}px: the jumped-to heading must be in view; got ${JSON.stringify(box)}`);
         await page.getByRole('link', { name: `Back to contents from ${sectionLink}`, exact: true }).press('Enter');
+        await page.waitForURL(`**/${path}#contents-${hash.slice(1)}`);
         await jump.and(page.locator(':focus')).waitFor();
+        if (width === 1280) {
+          await page.goBack();
+          await page.waitForURL(`**/${path}${hash}`);
+          await heading.and(page.locator(':focus')).waitFor();
+          await page.goForward();
+          await jump.and(page.locator(':focus')).waitFor();
+        }
         await noOverflow();
       }
 
