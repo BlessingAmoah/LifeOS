@@ -61,7 +61,6 @@ export default function StatementReconciliation({ report }: { report: StatementR
   const money = (value: string | null) => financeMoney(report.account.currency, value);
 
   return <section className="finance-panel" aria-label="Statement balance check">
-    <h3>Check statement balances</h3>
     <p>Compare the opening and closing balances with all activity recorded for {report.account.name}. This does not save balances or edit transactions.</p>
     {report.undone_at && <p>This import was undone. Its removed transactions are not included in the check.</p>}
     {(report.skipped > 0 || report.rejected > 0) && <p>

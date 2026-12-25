@@ -17,7 +17,12 @@ type UndoConflict = { blockers?: { id?: string; line?: number; page?: number; de
 export const statementImportsKey = ['statement-imports'] as const;
 const batchesPath = '/transactions-import/batches';
 
-function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void; onUndone: () => void }) {
+function BatchDetails({ batch, onBack, onUndone, setUndoPending }: {
+  batch: Batch; onBack: () => void; onUndone: () => void; setUndoPending: (pending: boolean) => void;
+}) {
+  const { id } = batch;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [confirming, setConfirming] = useState(false);
   const queryClient = useQueryClient();
   const queryKey = [...statementImportsKey, 'batch', id] as const;
@@ -27,6 +32,8 @@ function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void
   });
   const undo = useMutation({
     mutationFn: async () => (await api.post<UndoResult>(`${batchesPath}/${id}/undo`)).data,
+    onMutate: () => { setUndoPending(true); },
+    onSettled: () => { setUndoPending(false); },
     onSuccess: ({ undone_at }) => {
       queryClient.setQueryData<StatementReport>(queryKey, previous => previous && { ...previous, undone_at });
       setConfirming(false);
@@ -35,15 +42,22 @@ function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void
   });
   const report = detail.data;
   const conflict = isAxiosError<UndoConflict>(undo.error) && undo.error.response?.status === 409 ? undo.error.response.data : undefined;
-  return <>
+  return <section className="statement-card statement-history-detail" id="statement-history-report" aria-labelledby="statement-report-heading">
+    <p className="statement-kicker">Selected report</p>
+    <h3 id="statement-report-heading" ref={heading} tabIndex={-1}>{(report ?? batch).account.name}</h3>
+    <p className="finance-muted">{batch.account.currency} · {batch.format} · <time dateTime={batch.created_at}>{new Date(batch.created_at).toLocaleDateString()}</time></p>
     <button type="button" className="btn-secondary" disabled={undo.isPending} onClick={onBack}>Back to import history</button>
     {detail.isPending && <p role="status">Loading import report…</p>}
     {detail.isError && <ErrorMessage message={financeErrorMessage(detail.error)} onRetry={() => { void detail.refetch(); }} />}
     {report && <>
-      <h3>{report.account.name} ({report.account.currency})</h3>
-      <StatementImportReport report={report} />
+      <StatementImportReport report={report} compact />
+      {report.reconciliation_supported ? <details className="statement-report-disclosure">
+        <summary>Check statement balances</summary>
+        <StatementReconciliation report={report} />
+      </details> : <p>Balance checks are available for checking, savings, and cash accounts only.</p>}
       {undo.isSuccess && <p role="status">{undo.data.removed} {undo.data.removed === 1 ? 'transaction' : 'transactions'} removed. You can import the same file again.</p>}
-      {!report.undone_at && (confirming ? <section className="finance-panel" aria-label="Confirm undo import">
+      {!report.undone_at && <div className="statement-undo">
+      {confirming ? <section aria-label="Confirm undo import">
         <p>Remove {report.imported} {report.imported === 1 ? 'transaction' : 'transactions'} from this import into {report.account.name}? Other transactions and recorded balances won’t change.</p>
         <p>If any of these transactions were edited, linked, or already removed, the entire undo will be blocked.</p>
         {undo.isError && <ErrorMessage message={financeErrorMessage(undo.error)} />}
@@ -62,49 +76,70 @@ function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void
           </button>
           <button type="button" className="btn-secondary" disabled={undo.isPending} onClick={() => { undo.reset(); setConfirming(false); }}>Cancel</button>
         </div>
-      </section> : <button type="button" className="btn-secondary" disabled={detail.isError} onClick={() => setConfirming(true)}>Undo import</button>)}
-      {report.reconciliation_supported ? <StatementReconciliation report={report} />
-        : <p>Balance checks are available for checking, savings, and cash accounts only.</p>}
+      </section> : <>
+        <button type="button" className="btn-danger" disabled={detail.isError} onClick={() => setConfirming(true)}>Undo import</button>
+        <p className="finance-muted">Requires confirmation. Edited or linked transactions can block undo.</p>
+      </>}
+      </div>}
     </>}
-  </>;
+  </section>;
 }
 
 export default function StatementImportHistory({ onClose, onUndone }: { onClose: () => void; onUndone: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Batch | null>(null);
+  const [undoPending, setUndoPending] = useState(false);
+  const reportTrigger = useRef<HTMLButtonElement | null>(null);
+  const closeReport = () => {
+    setSelected(null);
+    reportTrigger.current?.focus();
+  };
   const history = useQuery({
     queryKey: [...statementImportsKey, 'page', page],
     queryFn: async () => (await api.get<HistoryPage>(batchesPath, { params: { page } })).data,
   });
 
-  return <section className="finance-panel" aria-label="Statement import history">
-    <div className="finance-panel-heading">
-      <h2 ref={heading} tabIndex={-1}>Import history</h2>
-      <button type="button" className="btn-secondary" onClick={onClose}>Close import history</button>
+  return <section className="finance-panel statement-history" aria-label="Statement import history">
+    <div className="finance-panel-heading statement-workspace-heading">
+      <div>
+        <p className="statement-kicker">Finance / Imports &amp; Receipts</p>
+        <h2 ref={heading} tabIndex={-1}>Import history</h2>
+        <p className="finance-muted">See what each statement import added, skipped, or rejected.</p>
+      </div>
+      <button type="button" className="btn-secondary" aria-label="Close import history" onClick={onClose}>Close</button>
     </div>
-    {selectedId ? <BatchDetails key={selectedId} id={selectedId} onBack={() => setSelectedId(null)} onUndone={onUndone} /> : <>
+    <div className="statement-history-layout" data-report-open={!!selected}>
+    <section className="statement-card statement-history-list" aria-labelledby="statement-history-list-heading">
+      <h3 id="statement-history-list-heading">Saved imports</h3>
       {history.isPending && <p role="status">Loading import history…</p>}
       {history.isError && <ErrorMessage message={financeErrorMessage(history.error)} onRetry={() => { void history.refetch(); }} />}
       {history.data && (history.data.batches.length ? <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable import history">
-        <table>
+        <table className="statement-history-table" role="table">
           <caption>Saved statement imports, newest first</caption>
-          <thead><tr><th scope="col">Account</th><th scope="col">Imported on</th><th scope="col">Format</th><th scope="col">Original outcomes</th><th scope="col">Status</th><th scope="col">Report</th></tr></thead>
-          <tbody>{history.data.batches.map(batch => <tr key={batch.id}>
-            <th scope="row">{batch.account.name} ({batch.account.currency})</th>
-            <td><time dateTime={batch.created_at}>{new Date(batch.created_at).toLocaleString()}</time></td>
-            <td>{batch.format}</td>
-            <td>{batch.imported} imported, {batch.skipped} skipped, {batch.rejected} rejected</td>
-            <td>{batch.undone_at ? 'Undone' : 'Imported'}</td>
-            <td><button type="button" className="btn-secondary" onClick={() => setSelectedId(batch.id)}>View report</button></td>
+          <thead role="rowgroup"><tr role="row"><th scope="col">Account / format</th><th scope="col">Imported on</th><th scope="col">Original outcomes</th><th scope="col">Status</th><th scope="col">Report</th></tr></thead>
+          <tbody role="rowgroup">{history.data.batches.map(batch => <tr key={batch.id} role="row" data-selected={selected?.id === batch.id}>
+            <th scope="row" role="rowheader">{batch.account.name}<small>{batch.account.currency} · {batch.format}</small></th>
+            <td role="cell"><time dateTime={batch.created_at}>{new Date(batch.created_at).toLocaleString()}</time></td>
+            <td role="cell"><strong>{batch.imported} imported</strong><small>{batch.skipped} skipped · {batch.rejected} rejected</small></td>
+            <td role="cell"><span className="statement-history-status" data-undone={!!batch.undone_at}>{batch.undone_at ? 'Undone' : 'Imported'}</span></td>
+            <td role="cell"><button type="button" className="btn-secondary" disabled={undoPending} aria-expanded={selected?.id === batch.id}
+              aria-controls={selected?.id === batch.id ? 'statement-history-report' : undefined} onClick={event => {
+                if (selected?.id === batch.id) closeReport();
+                else { reportTrigger.current = event.currentTarget; setSelected(batch); }
+              }}>{selected?.id === batch.id ? 'Viewing report' : 'View report'}</button></td>
           </tr>)}</tbody>
         </table>
       </div> : <p>{page === 1 ? 'No saved statement imports yet.' : 'No imports on this page.'}</p>)}
       {(page > 1 || history.data?.hasMore) && <div className="finance-actions">
-        <button type="button" className="btn-secondary" disabled={page === 1} onClick={() => setPage(current => current - 1)}>Previous imports</button>
-        <button type="button" className="btn-secondary" disabled={!history.data?.hasMore} onClick={() => setPage(current => current + 1)}>Next imports</button>
+        <button type="button" className="btn-secondary" disabled={page === 1 || undoPending}
+          onClick={() => { setSelected(null); setPage(current => current - 1); }}>Previous imports</button>
+        <button type="button" className="btn-secondary" disabled={!history.data?.hasMore || undoPending}
+          onClick={() => { setSelected(null); setPage(current => current + 1); }}>Next imports</button>
       </div>}
-    </>}
+    </section>
+    {selected && <BatchDetails key={selected.id} batch={selected} onBack={closeReport} onUndone={onUndone} setUndoPending={setUndoPending} />}
+    </div>
   </section>;
 }

@@ -27,16 +27,11 @@ export function StatementRowPagination({ page, rowCount, onChange }: { page: num
   </div>;
 }
 
-export default function StatementImportReport({ report }: { report: StatementReport }) {
+export default function StatementImportReport({ report, compact = false }: { report: StatementReport; compact?: boolean }) {
   const [page, setPage] = useState(0);
   const start = page * statementRowPageSize;
   const end = Math.min(start + statementRowPageSize, report.total);
-  return <section aria-label="Saved import report">
-    <div role="status">
-      {report.undone_at && <p><strong>Undone</strong> on <time dateTime={report.undone_at}>{new Date(report.undone_at).toLocaleString()}</time>. The original outcomes are shown below.</p>}
-      <p>{report.total} {report.total === 1 ? 'row' : 'rows'}: {report.imported} imported, {report.skipped} skipped, {report.rejected} rejected.</p>
-      <p>Batch: {report.id} · <time dateTime={report.created_at}>{new Date(report.created_at).toLocaleString()}</time></p>
-    </div>
+  const outcomes = <>
     <div className="statement-table" tabIndex={0} role="region" aria-label="Scrollable saved outcomes">
       <table>
         <caption>Saved outcomes: rows {start + 1}–{end} of {report.total}</caption>
@@ -47,5 +42,23 @@ export default function StatementImportReport({ report }: { report: StatementRep
       </table>
     </div>
     <StatementRowPagination page={page} rowCount={report.total} onChange={setPage} />
+  </>;
+  return <section aria-label="Saved import report">
+    <div role="status">
+      {report.undone_at && <p><strong>Undone</strong> on <time dateTime={report.undone_at}>{new Date(report.undone_at).toLocaleString()}</time>. The original outcomes are shown below.</p>}
+      {compact ? <dl className="statement-report-counts">
+        <div><dt>Imported</dt><dd>{report.imported}</dd></div>
+        <div><dt>Skipped</dt><dd>{report.skipped}</dd></div>
+        <div><dt>Rejected</dt><dd>{report.rejected}</dd></div>
+      </dl> : <>
+        <p>{report.total} {report.total === 1 ? 'row' : 'rows'}: {report.imported} imported, {report.skipped} skipped, {report.rejected} rejected.</p>
+        <p>Batch: {report.id} · <time dateTime={report.created_at}>{new Date(report.created_at).toLocaleString()}</time></p>
+      </>}
+    </div>
+    {compact ? <details className="statement-report-disclosure" open>
+      <summary>Saved row outcomes</summary>
+      <p className="finance-muted">Batch: {report.id}</p>
+      {outcomes}
+    </details> : outcomes}
   </section>;
 }

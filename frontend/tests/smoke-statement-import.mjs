@@ -81,7 +81,9 @@ try {
     const accountSelect = page.getByLabel('Destination account');
     const file = page.getByLabel('Bank statement files');
     const read = button('Read statement');
+    const activeStep = page.getByRole('list', { name: 'Statement import progress' }).locator('[aria-current="step"]');
     await accountSelect.locator(`option[value="${account.id}"]`).waitFor({ state: 'attached' });
+    assert.match(await activeStep.innerText(), /Choose file/);
     await page.evaluate(() => document.fonts.ready);
     const boxes = await Promise.all([accountSelect, file, read].map(locator => locator.boundingBox()));
     console.log(`${width} × 844: account, file, Read statement (top–bottom)`, boxes.map(b => `${b.y}–${b.y + b.height}`));
@@ -114,6 +116,7 @@ try {
       assert.deepEqual(deletes, [`/api/transactions-import/accounts/${account.id}/csv-templates/template`]);
     }
     await button('Preview rows').click();
+    await activeStep.filter({ hasText: 'Review rows' }).waitFor();
     await button('Rejected (1)').click();
     await page.getByText('Original row', { exact: true }).click();
     await page.getByText('bad,Test,1,').waitFor();
@@ -144,6 +147,7 @@ try {
     const importUrl = page.url();
     await button('Review import').click();
     await button('Import selected').waitFor();
+    assert.match(await activeStep.innerText(), /Import selected/);
     await page.getByText('Your selection includes possible transfers.').waitFor();
     await page.getByText(/Selected reversal credits will count as income/).waitFor();
     await page.getByText('Your selection includes possible duplicates.').waitFor();
@@ -181,12 +185,26 @@ try {
     await page.getByLabel('Saved import report').waitFor();
     assert.equal(importCalls, 2);
     await page.goto(importUrl.replace('panel=import', 'panel=history'));
+    const batchList = page.getByRole('region', { name: 'Saved imports' });
+    const batchReport = page.getByRole('region', { name: account.name, exact: true });
+    await button('View report').click();
+    await batchReport.getByRole('heading', { name: account.name }).and(page.locator(':focus')).waitFor();
+    await batchReport.getByRole('region', { name: 'Saved import report' }).waitFor();
+    assert.equal(await batchList.getByRole('button', { name: 'Viewing report' }).getAttribute('aria-expanded'), 'true');
+    const [listBox, reportBox] = await Promise.all([batchList.boundingBox(), batchReport.boundingBox()]);
+    if (width === 1280) assert.ok(listBox.x + listBox.width <= reportBox.x && listBox.y === reportBox.y, 'Report sits next to the batch list');
+    else assert.ok(listBox.y + listBox.height <= reportBox.y, 'Report stacks below the batch list on narrow screens');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Import history does not overflow');
+    await button('Back to import history').click();
+    await button('View report').and(page.locator(':focus')).waitFor();
+    await batchReport.waitFor({ state: 'hidden' });
     await button('View report').click();
     await button('Undo import').click();
     await button('Confirm undo').click();
     const blockers = page.getByLabel('Transactions blocking undo');
     await blockers.getByRole('link', { name: 'Lunch (new tab)' }).waitFor();
     await blockers.getByText(/Missing or removed/).waitFor();
+    await batchReport.locator('summary').filter({ hasText: 'Check statement balances' }).click();
     await page.getByLabel('Statement start date').fill('2026-12-01');
     await page.getByLabel('Statement end date').fill('2026-12-02');
     await button('Check balances').click();

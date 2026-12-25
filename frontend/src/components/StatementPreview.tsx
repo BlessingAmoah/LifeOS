@@ -539,15 +539,21 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
 
   if (paystubMode) return <PaystubImport onBack={() => setPaystubMode(false)} onClose={onClose} />;
   return <section className="finance-panel statement-import" aria-label="Bank statement import">
-    <div className="finance-panel-heading">
-      <h2 ref={stepHeadingRef} tabIndex={-1}>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Set up statement import'}</h2>
+    <div className="finance-panel-heading statement-workspace-heading">
+      <div>
+        <p className="statement-kicker">Finance / Imports &amp; Receipts</p>
+        <h2 ref={stepHeadingRef} tabIndex={-1}>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Import statement'}</h2>
+        {!result && <p className="finance-muted statement-heading-copy">Choose an account and statement, then review the rows before importing.</p>}
+      </div>
       <button type="button" className="btn-secondary" aria-label="Close statement import" disabled={busy} onClick={onClose}>Close</button>
     </div>
-    {!report && <div className="statement-steps">
-      <span aria-current={!result ? 'step' : undefined}>Choose file</span> →{' '}
-      <span aria-current={result && !confirming ? 'step' : undefined}>Review rows</span> →{' '}
-      <span aria-current={confirming ? 'step' : undefined}>Import selected</span>
-    </div>}
+    {!report && <ol className="statement-steps" aria-label="Statement import progress">
+      {['Choose file', 'Review rows', 'Import selected'].map((label, index) => (
+        <li key={label} aria-current={index === (confirming ? 2 : result ? 1 : 0) ? 'step' : undefined}>
+          <span aria-hidden="true">{index + 1}</span>{label}
+        </li>
+      ))}
+    </ol>}
     {!result && !report && recovery && <details>
       <summary>Resume saved review</summary>
       {savedReviews.length > 1 && <label>Saved review <select value={reviewId(recovery)} disabled={busy}
@@ -579,11 +585,15 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       </select>
       <p>Each file needs its own review and confirmation.</p>
     </div>}
-    <div hidden={result !== null}>
+    <div role="alert">{error && <ErrorMessage message={error} />}</div>
+    {!combined && file && /\bup to 25 PDF pages\b/i.test(error) && <button type="button" className="btn-secondary"
+      disabled={busy} onClick={() => changeMode(true)}>Switch to Combined statement</button>}
+    {templateNotice && <p role="status">{templateNotice}</p>}
+    <div className="statement-workspace-columns" hidden={result !== null}>
     {!loading && !eligible.length && <p>Add an active account in Finance → Accounts before previewing a statement.</p>}
-    <form className="financial-form" onSubmit={submit}>
+    <form className="financial-form statement-card statement-setup" onSubmit={submit}>
+      <h3>Set up statement import</h3>
       <fieldset className="statement-fields" disabled={busy || loading || !eligible.length}>
-        <label><input type="checkbox" checked={combined} onChange={event => changeMode(event.target.checked)} /> Combined statement (match accounts by last four digits)</label>
         {!combined && <div className="form-group">
           <label htmlFor="statement-account">Destination account</label>
           <select id="statement-account" required value={accountId} onChange={event => {
@@ -594,9 +604,11 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             {eligible.map(account => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
           </select>
         </div>}
-        <div className="form-group">
+        <label className="statement-combined"><input type="checkbox" checked={combined} onChange={event => changeMode(event.target.checked)} /> Combined statement (match accounts by last four digits)</label>
+        <div className="form-group statement-file">
           <label htmlFor="statement-file">Bank statement files</label>
-          <input id="statement-file" type="file" accept=".csv,text/csv,.pdf,application/pdf" multiple required={!file} disabled={!selected && !combined}
+          <input id="statement-file" type="file" accept=".csv,text/csv,.pdf,application/pdf" multiple required={!file}
+            aria-describedby="statement-file-help" disabled={!selected && !combined}
             onChange={event => {
               const next = Array.from(event.target.files ?? []);
               event.target.value = '';
@@ -612,7 +624,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
               });
             }} />
           {file && <p>Selected file: {file.name}</p>}
-          <small>CSV or selectable-text PDF · 1 MiB max</small>
+          <small id="statement-file-help">CSV or selectable-text PDF · 1 MiB max each</small>
         </div>
         {combinedHeader && <>
           <label htmlFor="statement-match">Matched account to review</label>
@@ -680,12 +692,18 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             {mapping.mode === 'split' && <>{column('debit', 'Debit (expense) column')}{column('credit', 'Credit (income) column')}</>}
           </div>
         </>)}
-        <button className="btn-primary" disabled={(!selected && (!combined || Boolean(combinedHeader))) || !file}>
-          {busy ? 'Reading statement…' : header ? 'Preview rows' : combined ? 'Find matching accounts' : 'Read statement'}
-        </button>
+        <div className="statement-setup-actions">
+          <button className="btn-primary" disabled={(!selected && (!combined || Boolean(combinedHeader))) || !file}>
+            {busy ? 'Reading statement…' : header ? 'Preview rows' : combined ? 'Find matching accounts' : 'Read statement'}
+          </button>
+          <small className="finance-muted">Nothing is imported until you confirm.</small>
+        </div>
       </fieldset>
     </form>
-    <p>Preview changes nothing. Import adds only selected transactions, without changing recorded balances.</p>
+    <aside className="statement-card statement-guide" aria-label="Statement import help">
+    <h3>What happens next</h3>
+    <p className="finance-muted">Map CSV columns if needed, then review the transactions and any duplicate warnings.</p>
+    <p className="statement-note">Only selected transactions are imported. Recorded balances do not change.</p>
     <details>
       <summary>Overlapping statements and corrections</summary>
       <p>Include one stable FITID, Transaction ID or Bank Transaction ID column in each CSV.
@@ -723,11 +741,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         }</CardActions>
       </li>)}</ul>
     </details>}
+    </aside>
     </div>
-    <div role="alert">{error && <ErrorMessage message={error} />}</div>
-    {!combined && file && /\bup to 25 PDF pages\b/i.test(error) && <button type="button" className="btn-secondary"
-      disabled={busy} onClick={() => changeMode(true)}>Switch to Combined statement</button>}
-    {templateNotice && <p role="status">{templateNotice}</p>}
     {result && <section aria-label="Statement row results">
       <h3>{result.account.name} ({result.account.currency})</h3>
       {!report && <>
