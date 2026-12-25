@@ -1,17 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { useForm, useWatch } from 'react-hook-form';
-import { format, parseISO } from 'date-fns';
 import { isAxiosError } from 'axios';
-import ConfirmButton from '../components/ConfirmButton';
-import CardActions from '../components/CardActions';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
-import EmptyState from '../components/EmptyState';
 import { useUrlView } from '../hooks/useUrlView';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { fetchHistory } from '../utils/history';
@@ -19,6 +15,7 @@ import HealthInsights from '../components/HealthInsights';
 import { HealthRecentCheckIns, HealthTodaySummary } from './HealthToday';
 import HealthHistory, { healthHistoryAddId, healthHistoryTriggerId } from './HealthHistory';
 import { healthMoods } from './HealthLogDetails';
+import HealthGoals from './HealthGoals';
 import './Health.css';
 import './DailyCheckIn.css';
 
@@ -66,245 +63,9 @@ const primaryHealthViews = [
 ] as const;
 const healthViews = [...primaryHealthViews, { id: 'trends' }, { id: 'summary' }] as const;
 
-interface HealthGoalForm {
-  title: string;
-  description?: string;
-  target_value?: number;
-  current_value?: number;
-  unit?: string;
-  target_date?: string;
-  status: 'active' | 'completed' | 'paused';
-}
-
-function HealthGoalForm({ onSuccess, onCancel }: { onSuccess: () => void; onCancel: () => void }) {
-    const formId = useId();
-    const { register, handleSubmit, reset, formState: { isDirty } } = useForm<HealthGoalForm>({
-      defaultValues: { status: 'active', current_value: 0 },
-    });
-    const warning = isDirty ? 'Discard unsaved health goal changes?' : null;
-    const confirmDraftDiscard = useConfirmDraftDiscard();
-    useDraftNavigationWarning(warning, onCancel);
-
-    const createGoalMutation = useMutation({
-      mutationFn: (data: HealthGoalForm) => api.post('/health-goals', data),
-      onSuccess: () => {
-        reset();
-        onSuccess();
-      },
-    });
-
-    return (
-      <form onSubmit={handleSubmit((data) => createGoalMutation.mutate(data))} className="health-form" style={{ marginBottom: '2rem' }}>
-        <h3>Create Health Goal</h3>
-        <div className="form-group">
-          <label htmlFor="create-health-goal-title">Title *</label>
-          <input id="create-health-goal-title" type="text" {...register('title', { required: true })} placeholder="e.g., Walk regularly" />
-        </div>
-        <div className="form-group">
-          <label htmlFor="create-health-goal-description">Description</label>
-          <textarea id="create-health-goal-description" rows={3} {...register('description')} placeholder="Optional description..." />
-        </div>
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor={`${formId}-current`}>Current Value</label>
-            <input id={`${formId}-current`} type="number" step="0.1" {...register('current_value', { valueAsNumber: true })} placeholder="0" />
-          </div>
-          <div className="form-group">
-            <label htmlFor={`${formId}-target`}>Target Value</label>
-            <input id={`${formId}-target`} type="number" step="0.1" {...register('target_value', { valueAsNumber: true })} placeholder="e.g., 10" />
-          </div>
-          <div className="form-group">
-            <label htmlFor={`${formId}-unit`}>Unit</label>
-            <input id={`${formId}-unit`} type="text" {...register('unit')} placeholder="e.g., lbs, kg, hours" />
-          </div>
-        </div>
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor={`${formId}-date`}>Target Date</label>
-            <input id={`${formId}-date`} type="date" {...register('target_date')} />
-          </div>
-          <div className="form-group">
-            <label htmlFor={`${formId}-status`}>Status</label>
-            <select id={`${formId}-status`} {...register('status')}>
-              <option value="active">Active</option>
-              <option value="paused">Paused</option>
-              <option value="completed">Completed</option>
-            </select>
-          </div>
-        </div>
-        {createGoalMutation.isError && <ErrorMessage message="Could not create the health goal. Your changes are still here." />}
-        <div className="daily-actions">
-          <button type="submit" className="btn-primary" disabled={createGoalMutation.isPending}>
-            Create Goal
-          </button>
-          <button type="button" onClick={() => confirmDraftDiscard(warning, onCancel)} className="btn-secondary"
-            disabled={createGoalMutation.isPending}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    );
-}
-
-type HealthGoal = Omit<HealthGoalForm, 'target_value' | 'current_value'> & {
-  id: string; target_value?: number | string | null; current_value?: number | string | null;
-};
-
-const goalFormValues = (goal: HealthGoal): HealthGoalForm => ({
-  title: goal.title,
-  description: goal.description ?? '',
-  target_value: logNumber(goal.target_value),
-  current_value: logNumber(goal.current_value),
-  unit: goal.unit ?? '',
-  target_date: goal.target_date?.slice(0, 10) ?? '',
-  status: goal.status,
-});
-
-function HealthGoalCard({ goal, onUpdate, onDelete }: { goal: HealthGoal; onUpdate: () => void; onDelete: () => void }) {
-    const formId = useId();
-    const [isEditing, setIsEditing] = useState(false);
-    const { register, handleSubmit, reset, formState: { isDirty } } = useForm<HealthGoalForm>({
-      defaultValues: goalFormValues(goal),
-    });
-    const warning = isEditing && isDirty ? 'Discard unsaved health goal changes?' : null;
-    const discard = () => { setIsEditing(false); reset(); };
-    const confirmDraftDiscard = useConfirmDraftDiscard();
-    useDraftNavigationWarning(warning, discard);
-
-    const updateMutation = useMutation({
-      mutationFn: (data: Partial<HealthGoalForm>) => api.put(`/health-goals/${goal.id}`, data),
-      onSuccess: () => {
-        setIsEditing(false);
-        onUpdate();
-      },
-    });
-
-    const deleteMutation = useMutation({
-      mutationFn: () => api.delete(`/health-goals/${goal.id}`),
-      onSuccess: () => {
-        onDelete();
-      },
-    });
-    const renderDelete = (close?: () => void) => (
-      <ConfirmButton confirmationTitle={`Delete "${goal.title}"?`}
-        consequence="This goal will be permanently removed." confirmLabel="Delete goal"
-        onConfirm={() => { close?.(); deleteMutation.mutate(); }} className="btn-danger"
-        aria-label={`Delete ${goal.title}`} disabled={deleteMutation.isPending || updateMutation.isPending}>
-        Delete
-      </ConfirmButton>
-    );
-
-    if (isEditing) {
-      return (
-        <form onSubmit={handleSubmit((data) => updateMutation.mutate(data))} className="health-form" style={{ marginBottom: '1rem' }}>
-          <div className="form-group">
-            <label htmlFor={`goal-title-${goal.id}`}>Title *</label>
-            <input id={`goal-title-${goal.id}`} type="text" {...register('title', { required: true })} />
-          </div>
-          <div className="form-group">
-            <label htmlFor={`${formId}-description`}>Description</label>
-            <textarea id={`${formId}-description`} rows={2} {...register('description')} />
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor={`${formId}-current`}>Current Value</label>
-              <input id={`${formId}-current`} type="number" step="0.1" {...register('current_value', { valueAsNumber: true })} />
-            </div>
-            <div className="form-group">
-              <label htmlFor={`${formId}-target`}>Target Value</label>
-              <input id={`${formId}-target`} type="number" step="0.1" {...register('target_value', { valueAsNumber: true })} />
-            </div>
-            <div className="form-group">
-              <label htmlFor={`${formId}-unit`}>Unit</label>
-              <input id={`${formId}-unit`} type="text" {...register('unit')} />
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor={`${formId}-date`}>Target Date</label>
-              <input id={`${formId}-date`} type="date" {...register('target_date')} />
-            </div>
-            <div className="form-group">
-              <label htmlFor={`${formId}-status`}>Status</label>
-              <select id={`${formId}-status`} {...register('status')}>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-                <option value="completed">Completed</option>
-              </select>
-            </div>
-          </div>
-          {updateMutation.isError && <ErrorMessage message="Could not save your health goal. Your changes are still here." />}
-          {deleteMutation.isError && <ErrorMessage message="Could not delete the health goal." />}
-          <div className="daily-actions">
-            <button type="submit" className="btn-primary" disabled={updateMutation.isPending}>
-              Update
-            </button>
-            <button type="button" onClick={() => confirmDraftDiscard(warning, discard)} className="btn-secondary"
-              disabled={updateMutation.isPending}>
-              Cancel
-            </button>
-            {renderDelete()}
-          </div>
-        </form>
-      );
-    }
-
-    return (
-      <div className="goal-card" style={{ padding: '1.5rem', background: 'var(--surface)', borderRadius: '8px', marginBottom: '1rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-          <h3>{goal.title}</h3>
-          <CardActions name={goal.title}>{close => <>
-            <button type="button" className="btn-secondary" disabled={deleteMutation.isPending}
-              onClick={() => { close(); reset(goalFormValues(goal)); setIsEditing(true); }}>Edit</button>
-            {renderDelete(close)}
-          </>}</CardActions>
-        </div>
-        {goal.description && <p style={{ marginBottom: '1rem', color: 'var(--text-light)' }}>{goal.description}</p>}
-        {deleteMutation.isError && <ErrorMessage message="Could not delete the health goal." />}
-        {Number(goal.target_value) > 0 && (
-          <div style={{ marginTop: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-              <span>Progress:</span>
-              <span><strong>{goal.current_value ?? 'Not logged'} / {goal.target_value} {goal.unit || ''}</strong></span>
-            </div>
-            {goal.current_value != null && <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
-              <div
-                style={{
-                  width: `${Math.min(Number(goal.current_value) / Number(goal.target_value) * 100, 100)}%`,
-                  height: '100%',
-                  background: goal.status === 'completed' ? 'var(--positive)' : 'var(--link)',
-                  transition: 'width 0.3s'
-                }}
-              />
-            </div>}
-          </div>
-        )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
-          {goal.target_date && (
-            <p style={{ fontSize: '0.875rem', color: 'var(--text-light)', margin: 0 }}>
-              Target: {format(parseISO(goal.target_date.slice(0, 10)), 'P')}
-            </p>
-          )}
-          <span style={{
-            display: 'inline-block',
-            padding: '0.25rem 0.75rem',
-            background: goal.status === 'completed' ? 'var(--success)' : goal.status === 'paused' ? 'var(--warning)' : 'var(--primary)',
-            color: 'white',
-            borderRadius: '1rem',
-            fontSize: '0.875rem',
-            textTransform: 'capitalize'
-          }}>
-            {goal.status}
-          </span>
-        </div>
-      </div>
-    );
-}
-
 const Health = () => {
   const { hash, pathname, search } = useLocation();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
   const [formView, setFormView] = useState<'today' | 'logs' | null>(null);
   const [editingLog, setEditingLog] = useState<string>();
   const [conflict, setConflict] = useState<(LogConflictResponse & { request: LogSave })>();
@@ -314,7 +75,6 @@ const Health = () => {
   const todayAction = useRef<HTMLButtonElement>(null);
   const previousFormView = useRef<typeof formView>(null);
   const [savedLog, setSavedLog] = useState(false);
-  const [showGoals, setShowGoals] = useState(false);
   const [requestedView, setViewMode] = useUrlView(healthViews, 'today');
   const viewMode = requestedView === 'trends' || requestedView === 'summary' ? 'insights' : requestedView;
   const queryClient = useQueryClient();
@@ -326,12 +86,6 @@ const Health = () => {
     queryKey: logYear === null ? ['health'] : ['health', logYear],
     queryFn: ({ signal }) => fetchHistory<HealthLog>('/health', logYear, signal),
     enabled: viewMode === 'today' || viewMode === 'logs',
-  });
-
-  const { data: healthGoals, isLoading: goalsLoading, error: goalsError } = useQuery({
-    queryKey: ['health-goals'],
-    queryFn: () => api.get<HealthGoal[]>('/health-goals').then(res => res.data),
-    enabled: viewMode === 'goals',
   });
 
   const todayLog = healthLogs?.find(log => log.logged_on.slice(0, 10) === today);
@@ -434,67 +188,26 @@ const Health = () => {
   </div>;
 
   return (
-    <div className={`health${isToday ? ' health-today-page' : isHistory ? ' health-history-page' : ''}`}>
+    <div className={`health${isToday ? ' health-today-page' : isHistory ? ' health-history-page' : viewMode === 'goals' ? ' health-goals-page' : ''}`}>
       <div className="page-header history-heading">
         <div><h1>Health</h1>
           {isToday && <p>Check in, review what you recorded, and keep track of your goals.</p>}
           {isHistory && <p>Review past check-ins or fill in a day you missed.</p>}
+          {viewMode === 'goals' && <p>Set goals and keep track of your progress at your own pace.</p>}
         </div>
       </div>
       <nav className="daily-views health-views" aria-label="Health views">
         {primaryHealthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           disabled={saveMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>
-      <div className="daily-actions">
-          {viewMode === 'goals' && !showGoals &&
-            <button type="button" onClick={() => setShowGoals(true)} className="btn-primary">Add goal</button>}
-      </div>
-
+      {viewMode !== 'goals' && <div className="daily-actions" />}
       {isHistory && <HealthHistory logs={healthLogs ?? []} year={year} ready={!isLoading && !error}
         editing={showForm} saved={savedLog} onOpen={log => openLog('logs', log)} />}
       {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
       {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
       {viewMode === 'insights' && <HealthInsights today={today} />}
 
-      {viewMode === 'goals' && (
-        <div className="goals-view">
-          {showGoals && (
-            <HealthGoalForm
-              onSuccess={() => {
-                setShowGoals(false);
-                queryClient.invalidateQueries({ queryKey: ['health-goals'] });
-              }}
-              onCancel={() => setShowGoals(false)}
-            />
-          )}
-          {goalsLoading ? (
-            <LoadingSpinner message="Loading goals..." size="medium" />
-          ) : healthGoals && healthGoals.length > 0 ? (
-            <div className="goals-list">
-              {healthGoals.map(goal => (
-                <div key={goal.id} id={`health-goal-${goal.id}`} tabIndex={params.get('goal') === goal.id ? -1 : undefined}
-                  ref={element => { if (params.get('goal') === goal.id) element?.focus(); }}><HealthGoalCard
-                  key={goal.id}
-                  goal={goal}
-                  onUpdate={() => queryClient.invalidateQueries({ queryKey: ['health-goals'] })}
-                  onDelete={() => queryClient.invalidateQueries({ queryKey: ['health-goals'] })}
-                /></div>
-              ))}
-            </div>
-          ) : goalsError ? (
-            <ErrorMessage
-              message={goalsError instanceof Error ? goalsError.message : 'Failed to load health goals'}
-              onRetry={() => queryClient.invalidateQueries({ queryKey: ['health-goals'] })}
-            />
-          ) : (
-            <EmptyState
-              icon="🎯"
-              title="No health goals"
-              message="Set your first health goal to start tracking your progress."
-            />
-          )}
-        </div>
-      )}
+      {viewMode === 'goals' && <HealthGoals />}
 
       <div className={isToday ? 'health-today-workspace' : undefined}>
       {todayReady && !showForm && <HealthTodaySummary today={today} log={todayLog} saved={savedLog}

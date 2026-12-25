@@ -25,6 +25,12 @@ try {
     let emailConfirmations = 0;
     const writes = [];
     const healthReads = [];
+    const goalWrites = [];
+    const healthGoals = [
+      { id: 'walk', title: 'Walk regularly', current_value: '2', target_value: '5', unit: 'walks', status: 'active' },
+      { id: 'stretch', title: 'Stretch after work', status: 'paused' },
+    ];
+    let rejectProgress = true;
     const habitLogs = [];
     const task = { id: 'task', title: 'Saved task', notes: '', completed_at: null };
     const document = { id: 'remote-file', file_name: 'Outside folder PDF', document_type: 'file', created_at: '2026-12-20' };
@@ -73,6 +79,31 @@ try {
         }
       }
       if (path === '/health' && request.method() === 'GET') healthReads.push(url.search);
+      if (path === '/health-goals' && request.method() === 'POST') {
+        const change = request.postDataJSON();
+        goalWrites.push(change);
+        const goal = { id: 'new-goal', current_value: 0, ...change };
+        healthGoals.unshift(goal);
+        return route.fulfill({ status: 201, json: goal });
+      }
+      if (path.startsWith('/health-goals/')) {
+        const index = healthGoals.findIndex(goal => path === `/health-goals/${goal.id}`);
+        if (index < 0) return route.fulfill({ status: 404, json: {} });
+        if (request.method() === 'PUT') {
+          const change = request.postDataJSON();
+          goalWrites.push(change);
+          if (rejectProgress) {
+            rejectProgress = false;
+            return route.fulfill({ status: 503, json: {} });
+          }
+          Object.assign(healthGoals[index], change);
+          return route.fulfill({ json: healthGoals[index] });
+        }
+        if (request.method() === 'DELETE') {
+          healthGoals.splice(index, 1);
+          return route.fulfill({ json: {} });
+        }
+      }
       if (path === '/habits/review/logs' && request.method() === 'POST') {
         const { completed_on, status } = request.postDataJSON();
         habitLogs.push({ date: completed_on, status });
@@ -118,6 +149,7 @@ try {
           url.searchParams.get('start_date') !== '2024-01-01' && (!url.searchParams.has('start_date') ||
             url.searchParams.get('start_date') === '2025-01-01' ||
             (log.logged_on >= url.searchParams.get('start_date') && log.logged_on <= url.searchParams.get('end_date')))),
+        '/health-goals': healthGoals,
         '/habits': [
           { id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] },
           { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: habitLogs },
@@ -401,13 +433,78 @@ try {
     await confirm(() => page.getByRole('button', { name: 'History', exact: true }).click(), false, /unsaved health goal/);
     assert.equal(await page.getByLabel('Title *').inputValue(), 'Draft health goal');
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved health goal/);
+    const goals = page.getByRole('region', { name: 'Health goals', exact: true });
+    const goalLayout = goals.getByRole('group', { name: 'Goal layout' });
+    const goalStatus = goals.getByRole('group', { name: 'Goal status' });
+    const walkMenu = goals.getByRole('button', { name: 'Actions for Walk regularly', exact: true });
+    const walkActions = page.getByRole('dialog', { name: 'Actions for Walk regularly', exact: true });
+    assert.equal(await page.getByRole('button', { name: 'Update progress', exact: true }).count(), 0);
+    await goals.getByRole('heading', { name: 'Walk regularly' }).waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const name of ['List', 'Grid']) {
+        await goalLayout.getByRole('button', { name, exact: true }).click();
+        const [walk, stretch] = await goals.getByRole('listitem').evaluateAll(cards =>
+          cards.map(card => card.getBoundingClientRect().top));
+        if (width === 1280 && name === 'Grid') assert.equal(walk, stretch);
+        else assert.ok(stretch > walk, `${name} should stack cards at ${width}px`);
+        await noOverflow();
+      }
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    await goalStatus.getByRole('button', { name: 'Active (1)', exact: true }).click();
+    assert.equal(await goals.getByRole('listitem').count(), 1);
+    await walkMenu.press('Enter');
+    await walkActions.waitFor();
+    await page.keyboard.press('Escape');
+    await walkActions.waitFor({ state: 'hidden' });
+    await walkMenu.and(page.locator(':focus')).waitFor();
+    await walkMenu.press('Enter');
+    await walkActions.getByRole('button', { name: 'Update progress', exact: true }).click();
+    const progress = goals.getByRole('form', { name: 'Update progress: Walk regularly' });
+    const currentValue = progress.getByLabel('Current value (walks)', { exact: true });
+    await currentValue.fill('5');
+    await progress.getByRole('button', { name: 'Save progress' }).click();
+    await progress.getByRole('alert').getByText(/Could not save your health goal/).waitFor();
+    assert.equal(await currentValue.inputValue(), '5');
+    await progress.getByRole('button', { name: 'Save progress' }).click();
+    await goals.getByText('Progress saved.', { exact: true }).waitFor();
+    await walkMenu.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(goalWrites, [{ current_value: 5 }, { current_value: 5 }]);
+    assert.equal(healthGoals.find(goal => goal.id === 'walk').status, 'active');
+    await walkMenu.click();
+    await walkActions.getByRole('button', { name: 'Edit', exact: true }).click();
+    const goalEdit = goals.getByRole('form', { name: 'Edit health goal' });
+    await goalEdit.getByLabel('Status', { exact: true }).selectOption('completed');
+    await goalEdit.getByRole('button', { name: 'Save goal', exact: true }).click();
+    await goalStatus.getByRole('button', { name: 'Completed (1)', exact: true }).click();
+    assert.deepEqual(goalWrites.at(-1), { status: 'completed' });
+    await walkMenu.click();
+    await walkActions.getByRole('button', { name: 'Delete', exact: true }).click();
+    const deleteGoal = page.getByRole('alertdialog', { name: /Delete “Walk regularly”/ });
+    await deleteGoal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await walkMenu.and(page.locator(':focus')).waitFor();
+    await walkMenu.click();
+    await walkActions.getByRole('button', { name: 'Delete', exact: true }).click();
+    await deleteGoal.getByRole('button', { name: 'Delete goal' }).click();
+    await goals.getByText('No completed goals.', { exact: true }).waitFor();
+    await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
+    await goals.getByLabel('Title *').fill('Evening walk');
+    await goals.getByRole('button', { name: 'Create Goal', exact: true }).click();
+    await goals.getByRole('heading', { name: 'Evening walk', exact: true }).waitFor();
+    await goals.getByRole('listitem').filter({ hasText: 'Evening walk' }).getByText('No numeric target set', { exact: true }).waitFor();
+    for (const key of ['current_value', 'target_value', 'target_date']) assert.ok(!(key in goalWrites.at(-1)));
+    await open('health?view=goals&goal=stretch');
+    await goalLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await goals.getByRole('listitem').filter({ hasText: 'Stretch after work' }).and(page.locator(':focus')).waitFor();
 
     const healthNav = page.getByRole('navigation', { name: 'Health views' });
     const insights = healthNav.getByRole('button', { name: 'Insights', exact: true });
     const healthViewTops = await healthNav.locator(':scope > button').evaluateAll(items =>
       items.map(item => item.getBoundingClientRect().top));
     assert.equal(healthViewTops.length, 4);
-    assert.ok(Math.max(...healthViewTops) - Math.min(...healthViewTops) < 2, 'Health views fit on one row at 320px');
+    assert.ok(Math.max(...healthViewTops) - Math.min(...healthViewTops) < 2,
+      `Health views fit on one row at 320px: ${healthViewTops.join(', ')}`);
     await insights.tap();
     await page.waitForURL(url => url.searchParams.get('view') === 'insights');
     await page.getByRole('heading', { name: 'Health Insights' }).waitFor();
