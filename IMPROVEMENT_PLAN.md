@@ -3,6 +3,9 @@
 ## Implementation review — December 24, 2026
 
 **Status:** [Six daily-use follow-ups implemented](#daily-use-review).
+The [Planner review and Journal follow-ups](#planner-reviews-and-journal)
+are also complete. No product implementation items in this plan are open.
+Release verification and human sign-off are tracked separately.
 The local-only PNGs in `docs/local-mockups/` are excluded from Git.
 Images under `review-1841/` are browser captures with synthetic records.
 Other images are proposed layouts, not evidence of completion.
@@ -44,6 +47,10 @@ The responsive audit found no page overflow at 320, 390 or 1280 px, but
 the captures show words breaking inside cards. Check readability as well
 as page width. The following changes take precedence over older mockups.
 The captures below show the earlier layouts, before these follow-ups.
+
+**Implementation:** All six follow-ups landed in `9a80eca`. The follow-up
+release at `3ccd96b` passed both hosted deployments. The Planner, Dashboard,
+Documents, compact Budget and evening-review checks passed again on `875ab73`.
 
 ### High priority
 
@@ -124,6 +131,25 @@ The hosted Savings run (`c66a7ca`) later hit the same test failure before
 deployment. The test now waits for the initial scan and holds the
 first post-Save refresh until a second scan completes, keeping both scans
 out of the review-write assertions.
+
+### Planner reviews and Journal
+
+- [x] **Keep reviews focused on writing.** In daily, weekly, monthly,
+  quarterly and yearly reviews, the **Tasks and habits** panel shows the
+  selected period's tasks, habit progress and breakdowns without putting
+  them inline. Quarterly and yearly dated tasks are browsable by month.
+  Guides, guided actions and saved review history remain available.
+- [x] **File new review write-ups automatically.** The first save creates
+  **Journal → Reflection & Review** if needed. Later write-ups reuse that
+  folder. Existing reviews stay where they are, and Planner and Journal
+  edit the same saved entry.
+- [x] **Add Journal heading styles.** The picker has Main heading and
+  Subheading 1–5. Rich paste preserves headings when the clipboard contains
+  them as headings; browser fixtures also cover indented lists.
+
+The Planner browser regressions and disposable signed-in PostgreSQL
+rehearsal passed for `875ab73`, including all five review cadences, folder
+creation and reuse, save retries and account isolation. No migration was required.
 
 ## Connections and duplicates
 
@@ -883,6 +909,20 @@ Verification for this batch:
   for end-to-end timings. Finance export remains a complete download.
 
 ## Automated release checks
+
+**Latest review fixes (`875ab73`):** At the December 24 check, the
+[frontend](https://github.com/BlessingAmoah/LifeOS/actions/runs/51724427273)
+and [backend](https://github.com/BlessingAmoah/LifeOS/actions/runs/51724427377)
+deployments were still running. Confirm both finish successfully. The
+preceding Journal heading release (`5e171c9`) passed its hosted
+[frontend](https://github.com/BlessingAmoah/LifeOS/actions/runs/51722911746)
+and [backend](https://github.com/BlessingAmoah/LifeOS/actions/runs/51722911745)
+checks.
+
+**Still open outside implementation:** The [manual release sign-off](README.md#manual-release-sign-off)
+covers physical-device accessibility, first-time usability, the Gmail pilot,
+privacy and support, and the review-sync decision. Hosted staging was canceled;
+the partial resource group's cleanup has not been verified in this plan.
 
 **December 24 follow-up (`45c858c`):** The live frontend bundle matched the
 production build and the backend deployment succeeded. Seven public routes

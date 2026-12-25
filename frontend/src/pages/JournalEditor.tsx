@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
@@ -17,6 +17,7 @@ import JournalMoveDialog from './JournalMoveDialog';
 import WritingFocus from '../components/WritingFocus';
 import { useRecentRecord } from '../hooks/useWorkspacePreferences';
 import { pasteJournalList } from '../utils/journalListPaste';
+import { indentJournalText } from '../utils/journalIndent';
 import { reviewWriteupPeriod } from '../utils/reviewWriteup';
 
 const colors = { blue: 'Blue', green: 'Green', red: 'Red', gold: 'Gold' } as const;
@@ -134,6 +135,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const [moving, setMoving] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [copiedDraft, setCopiedDraft] = useState<JournalDraft>();
+  const tabHelpId = useId();
+  const allowTabNavigation = useRef(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(asDraft(record));
   const readOnly = Boolean(record.trashed_at);
   useRecentRecord(record.revision > 0 && !readOnly ? `/dashboard/journal?entry=${encodeURIComponent(record.id)}` : undefined,
@@ -144,7 +147,20 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const editor = useEditor({
     extensions, content: withMetadata(draft.content), editable: !readOnly,
     shouldRerenderOnTransaction: true,
-    editorProps: { attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true' }, handlePaste: pasteJournalList },
+    editorProps: {
+      attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true',
+        ...(readOnly ? {} : { 'aria-describedby': tabHelpId }) },
+      handlePaste: pasteJournalList,
+      handleKeyDown: indentJournalText,
+      handleDOMEvents: {
+        keydown: (_view, event) => {
+          const navigate = allowTabNavigation.current && event.key === 'Tab';
+          allowTabNavigation.current = event.key === 'Escape';
+          return navigate;
+        },
+        blur: () => { allowTabNavigation.current = false; return false; },
+      },
+    },
     onUpdate: ({ editor: current }) => setDraft(value => ({
       ...value, content: withMetadata(current.getJSON(), value.content.attrs),
     })),
@@ -262,7 +278,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       {related && <Link to={`/dashboard/${related}`}>Open {relatedModules[related]}</Link>}
     </div>
     {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
-    {!readOnly && editor && <p className="journal-date">In a list, start a new item with Enter, then use Tab to indent or Shift+Tab to outdent.</p>}
+    {!readOnly && editor && <p className="journal-date" id={tabHelpId}>Use Tab to indent or Shift+Tab to outdent.
+      In a table, Tab moves between cells. Press Escape, then Tab or Shift+Tab, to leave the editor.</p>}
     {!readOnly && editor && <div className="journal-toolbar" role="group" aria-label="Text formatting">
       <select aria-label="Heading style" value={headingStyles.find(([level]) => level !== 0 && editor.isActive('heading', { level }))?.[0] ?? 0}
         disabled={changingTrash || (!editor.can().setHeading({ level: 1 }) && !editor.isActive('heading'))} onChange={event => {

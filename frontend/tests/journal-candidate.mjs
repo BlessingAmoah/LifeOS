@@ -246,6 +246,17 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.keyboard.type('Quiet walk');
     await editor.locator('strong').getByText('Quiet walk', { exact: true }).waitFor();
     await editWithToolbar('Bold');
+    await page.keyboard.press('Tab');
+    await waitForEditorFocus();
+    assert.equal(await editor.locator('p').first().textContent(), '\tQuiet walk');
+    await page.keyboard.press('Shift+Tab');
+    await waitForEditorFocus();
+    assert.equal(await editor.locator('p').first().textContent(), 'Quiet walk');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Tab');
+    assert.equal(await editor.evaluate(node => node === document.activeElement), false);
+    await editor.locator('p').first().click();
+    await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await editWithToolbar('Numbering');
     await page.keyboard.type('Saved ');
@@ -253,6 +264,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await waitForEditorFocus();
     await page.keyboard.type('10');
     await editor.locator('ol').getByText('Saved ₵10', { exact: true }).waitFor();
+    await page.keyboard.press('Tab');
+    await waitForEditorFocus();
+    assert.equal(await editor.locator('ol ol').count(), 0);
     await page.keyboard.press('Enter');
     await page.keyboard.type('A detail');
     await page.keyboard.press('Tab');
@@ -567,6 +581,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       await done.click();
       await page.keyboard.press('End');
       await page.keyboard.insertText(date);
+      if (period === 'daily') await page.keyboard.press('Tab');
       const link = page.getByRole('link', { name: 'Open this write-up in Journal' });
       await link.waitFor();
       if (period === 'monthly') {
@@ -582,6 +597,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       assert.ok(reviewFolderId);
       assert.equal(stored.folder_id, reviewFolderId);
       assert.match(JSON.stringify(stored.content), new RegExp(`Done on date: ${date}`));
+      if (period === 'daily') assert.equal(stored.content.content[0].content[0].text, `\tDone on date: ${date}`);
       assert.equal(stored.revision, period === 'monthly' ? 2 : 1);
       savedReviews.push({ period, date, id, title: stored.title });
     }

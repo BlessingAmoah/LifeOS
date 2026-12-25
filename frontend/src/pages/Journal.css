@@ -174,7 +174,7 @@
 @media (max-width: 600px) {
   .journal-version-grid { grid-template-columns: minmax(0, 1fr); }
 }
-.journal-body .tiptap { min-height: 14rem; padding: .65rem; border: 1px solid var(--border-strong); border-radius: .4rem; background: var(--journal-paper, var(--background)); }
+.journal-body .tiptap { min-height: 14rem; padding: .65rem; border: 1px solid var(--border-strong); border-radius: .4rem; background: var(--journal-paper, var(--background)); tab-size: 4; }
 .journal-body :is([data-journal-ink='blue'], [data-journal-highlight='blue'], [data-journal-paper='blue']),
 .journal-body[data-journal-paper='blue'] { --journal-ink: var(--link); --journal-fill: var(--info-bg); }
 .journal-body :is([data-journal-ink='green'], [data-journal-highlight='green']),
