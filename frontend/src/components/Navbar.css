@@ -30,19 +30,14 @@
   gap: .375rem;
 }
 
-.navbar-dashboard .navbar-links,
-.navbar-dashboard .navbar-welcome {
+.navbar-dashboard .navbar-container {
+  padding: .45rem clamp(.75rem, 2.5vw, 2rem);
+  gap: .65rem;
+}
+
+.navbar-dashboard .navbar-links {
   min-width: 0;
-}
-
-.navbar-dashboard .navbar-welcome {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.navbar-dashboard .navbar-links > :not(.navbar-welcome) {
-  flex-shrink: 0;
+  gap: .5rem;
 }
 
 .navbar-dashboard :focus-visible {
@@ -67,14 +62,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  padding: 0;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  max-width: 100%;
+  gap: .45rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--surface);
+  color: var(--text);
+  padding: .25rem .45rem;
+  font: inherit;
   cursor: pointer;
 }
+
+.navbar-account-copy { min-width: 0; display: grid; text-align: end; line-height: 1.2; }
+.navbar-account-copy small { color: var(--text-light); font-size: .69rem; }
+.navbar-account-copy strong { max-width: min(17vw, 12rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem; }
+.navbar-account-chevron { flex: none; }
+.navbar-account-greeting { margin: 0 0 .45rem; padding-bottom: .45rem; border-bottom: 1px solid var(--border); font-weight: 650; }
 
 .navbar-account-options {
   position: absolute;
@@ -126,19 +131,44 @@
 .navbar-search-btn {
   min-inline-size: 44px;
   min-block-size: 44px;
-  background: none;
-  border: none;
-  font-size: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: clamp(11rem, 24vw, 20rem);
+  background: var(--surface);
+  color: var(--text-light);
+  border: 1px solid var(--border-strong);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 650;
+  text-align: start;
   cursor: pointer;
-  padding: 0.5rem;
-  border-radius: 4px;
-  transition: background 0.2s;
+  padding: .4rem .65rem;
+  border-radius: .55rem;
 }
 
-.navbar-search-btn:hover {
-  background: var(--border);
+.navbar-search-btn svg { flex: none; }
+.navbar-search-btn kbd {
+  margin-inline-start: auto;
+  padding: .05rem .3rem;
+  border: 1px solid var(--border);
+  border-radius: .25rem;
+  background: var(--muted-bg);
+  font: inherit;
+  font-size: .7rem;
+  white-space: nowrap;
 }
+.navbar-search-btn:hover, .navbar-account-toggle:hover { background: var(--info-bg); }
 
+.navbar-dashboard .workspace-add > summary {
+  padding: .58rem .7rem;
+  border-radius: .55rem;
+  background: var(--primary);
+  color: #fff;
+  font-size: .875rem;
+  font-weight: 700;
+}
+.navbar-dashboard .workspace-add > summary:hover { background: var(--primary-dark); }
 .navbar-notifications-btn {
   background: none;
   border: none;
@@ -189,14 +219,6 @@
   padding: 0.5rem 0;
 }
 
-.navbar-welcome {
-  color: var(--text);
-  font-size: 0.95rem;
-  font-weight: 500;
-  margin-right: 1rem;
-  padding: 0.5rem 0;
-}
-
 .navbar-avatar-link {
   display: flex;
   align-items: center;
@@ -210,11 +232,11 @@
 
 .navbar-avatar,
 .navbar-avatar-placeholder {
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
+  flex: none;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid var(--primary);
   cursor: pointer;
 }
 
@@ -225,7 +247,7 @@
   align-items: center;
   justify-content: center;
   font-weight: bold;
-  font-size: 1.1rem;
+  font-size: .8rem;
 }
 
 .navbar-link-logout {
@@ -278,9 +300,12 @@
 
   .navbar-dashboard .navbar-search-btn {
     width: 2.75rem;
-    min-height: 2.75rem;
+    justify-content: center;
     padding: 0;
   }
+
+  .navbar-dashboard :is(.navbar-search-label, .navbar-search-btn kbd, .navbar-account-copy, .navbar-account-chevron) { display: none; }
+  .navbar-dashboard .navbar-account-toggle { padding: .2rem; }
 
   @media (max-width: 360px) {
     .navbar-dashboard .navbar-container { padding-inline: .375rem; }
@@ -289,7 +314,7 @@
     .navbar-dashboard .mobile-section-toggle > span { display: none; }
   }
 
-  .navbar-dashboard :is(.navbar-welcome, .navbar-avatar-link, .navbar-link-logout) {
+  .navbar-dashboard :is(.navbar-avatar-link, .navbar-link-logout) {
     display: none;
   }
 

@@ -47,6 +47,17 @@ const Navbar = () => {
   const accountOpen = accountLocation === location.key;
   const accountToggle = useRef<HTMLButtonElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isAuthenticated || !location.pathname.startsWith('/dashboard') || showSearch) return;
+    const openSearch = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)
+        || event.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      searchToggle.current?.click();
+    };
+    window.addEventListener('keydown', openSearch);
+    return () => window.removeEventListener('keydown', openSearch);
+  }, [isAuthenticated, location.pathname, showSearch]);
   // Notifications removed per design doc - only immigration deadlines are kept (handled in Immigration module)
 
   // Fetch profile to get name and avatar
@@ -79,11 +90,13 @@ const Navbar = () => {
 
   const displayName = profile?.preferredName || profile?.preferred_name || profile?.fullName || profile?.full_name || user?.email || 'User';
   const avatarUrl = profile?.profileImageUrl || profile?.profile_image_url;
+  const initials = displayName.trim().split(/\s+/u).slice(0, 2).map((part: string) => Array.from(part)[0]).join('').toUpperCase() || 'U';
+  const appleKeyboard = /Mac|iPhone|iPad/u.test(globalThis.navigator?.platform ?? '');
   const avatar = avatarUrl ? (
     <img src={avatarUrl} alt="" className="navbar-avatar" />
   ) : (
     <span aria-hidden="true" className="navbar-avatar-placeholder">
-      {displayName[0]?.toUpperCase() || 'U'}
+      {initials}
     </span>
   );
 
@@ -100,14 +113,15 @@ const Navbar = () => {
           <button ref={searchToggle} type="button" onClick={() => {
             if (viewingResult) navigate(-1);
             else { setRestoreSearch(undefined); setShowSearch(true); }
-          }} className="navbar-search-btn" aria-label={viewingResult ? 'Back to search results' : 'Global Search'}
-            title={viewingResult ? 'Back to search results' : undefined}>
-            <span aria-hidden="true">{viewingResult ? '←' : '🔍'}</span>
+          }} className="navbar-search-btn" aria-label={viewingResult ? 'Back to search results' : 'Search LifeOS — Global Search'}
+            aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              {viewingResult ? <path d="m11 5-7 7 7 7m-7-7h16" /> : <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></>}
+            </svg>
+            <span className="navbar-search-label">{viewingResult ? 'Back to search results' : 'Search LifeOS'}</span>
+            {!viewingResult && <kbd aria-hidden="true">{appleKeyboard ? '⌘ K' : 'Ctrl K'}</kbd>}
           </button>
           <WorkspaceAdd />
-          <span className="navbar-welcome">
-            Welcome back, {displayName}
-          </span>
           <div className="navbar-account" onKeyDown={event => {
             if (event.key === 'Escape' && accountOpen) {
               setAccountLocation(null);
@@ -119,10 +133,12 @@ const Navbar = () => {
             <button type="button" ref={accountToggle} className="navbar-account-toggle"
               aria-label="Account options" aria-expanded={accountOpen} aria-controls="navbar-account-options"
               onClick={() => setAccountLocation(accountOpen ? null : location.key)}>
+              <span className="navbar-account-copy"><small>Welcome back</small><strong>{displayName}</strong></span>
               {avatar}
+              <svg className="navbar-account-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="m4 6 4 4 4-4" /></svg>
             </button>
             <div className="navbar-account-options" id="navbar-account-options" hidden={!accountOpen}>
-              <span>Welcome back, {displayName}</span>
+              <p className="navbar-account-greeting">Welcome back, {displayName}</p>
               <Link to="/dashboard/profile" onClick={() => setAccountLocation(null)}>Profile</Link>
               <label>Appearance
                 <select defaultValue={globalThis.document?.documentElement?.dataset.appearance ?? 'system'}

@@ -1532,6 +1532,7 @@
 .transaction-dialog-filters { display: none; }
 .transaction-result-bar {
   padding: .25rem .6rem;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--muted-bg);
 }

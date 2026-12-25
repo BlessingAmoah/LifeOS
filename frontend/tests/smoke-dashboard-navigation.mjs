@@ -45,6 +45,13 @@ try {
       await search.click();
       await page.getByRole('dialog', { name: /Global Search/ }).waitFor();
       await page.keyboard.press('Escape');
+      await search.and(page.locator(':focus')).waitFor();
+      if (!mobile) {
+        await search.getByText('Search LifeOS', { exact: true }).waitFor();
+        await page.keyboard.press('Control+k');
+        await page.getByRole('dialog', { name: 'Global Search' }).getByRole('textbox', { name: 'Search LifeOS' }).and(page.locator(':focus')).waitFor();
+        await page.keyboard.press('Escape');
+      }
       if (mobile) {
         await account.click();
         await page.getByText(`Welcome back, ${email}`, { exact: true }).filter({ visible: true }).waitFor();
@@ -164,9 +171,12 @@ try {
         assert.equal(await sections.getByRole('group', { name: 'Daily' }).getByRole('link', { name: 'Planner' }).count(), 1);
       }
       profileReady();
-      if (mobile) await account.click();
+      if (!mobile) {
+        await account.getByText('Welcome back', { exact: true }).waitFor();
+        await account.getByText(preferredName, { exact: true }).waitFor();
+      }
+      await account.click();
       await page.getByText(`Welcome back, ${preferredName}`, { exact: true }).filter({ visible: true }).waitFor();
-      if (!mobile) await account.click();
       if (mobile) {
         await page.keyboard.press('Tab');
         assert.ok(await profile.evaluate(element => element === document.activeElement));

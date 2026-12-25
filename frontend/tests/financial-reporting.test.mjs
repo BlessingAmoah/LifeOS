@@ -348,7 +348,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
     React.createElement(StaticRouter, { location: '/dashboard' }, React.createElement(Dashboard)))).replace(/<!--.*?-->/g, '');
   const renderReminders = () => renderDashboard().match(/<section[^>]*aria-labelledby="dashboard-reminders-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
   const dashboard = renderDashboard();
-  assert.match(dashboard, /Home <time dateTime="2026-11-30">/);
+  assert.match(dashboard, /Home <time[^>]*dateTime="2026-11-30">/);
   assert.match(dashboard, /<h2 id="dashboard-today-title">Today<\/h2>/);
   assert.match(dashboard, /First task.*Second task.*Show 1 more.*Completed \(1\).*Finished task/);
   assert.match(dashboard, /href="\/dashboard\/planner\?task=0"[^>]*>First task/);

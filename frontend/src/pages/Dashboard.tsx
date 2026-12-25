@@ -233,32 +233,51 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
   const finishedHabits = daily.checkIns.filter(item => item.done);
   const skippedHabits = daily.checkIns.filter(item => item.skipped);
   return <section className="dashboard-today" aria-labelledby="dashboard-today-title">
-    <div className="dashboard-today-heading">
-      <h2 id="dashboard-today-title">Today</h2>
-      <Link to={plannerPaths.today}>Open Planner</Link>
+    <div className="dashboard-agenda">
+      <div className="dashboard-today-heading">
+        <h2 id="dashboard-today-title">Today</h2>
+        <Link to={plannerPaths.today}>Open Planner</Link>
+      </div>
+      <DailyProgress daily={daily} compact />
+      <DailyUndo actions={actions} />
+      {(daily.todayTasks.length > 0 || daily.habitsDue > 0) && <div className="dashboard-day-groups" key={today}>
+        <section aria-labelledby="home-tasks-title">
+          <h3 id="home-tasks-title">Tasks{daily.tasks.isSuccess && daily.todos.isSuccess && ` · ${daily.tasksDone}/${daily.todayTasks.length}`}</h3>
+          <DailyRows rows={openTasks.map(taskRow)} />
+        </section>
+        <section aria-labelledby="home-habits-title">
+          <h3 id="home-habits-title">Habits{daily.habits.isSuccess && ` · ${daily.habitsDone}/${daily.habitsDue}`}</h3>
+          <DailyRows rows={openHabits.map(habitRow)} />
+        </section>
+      </div>}
+      <HomeMergeNotice key={userId} />
     </div>
-    <DailyProgress daily={daily} compact />
-    <DailyUndo actions={actions} />
-    {(daily.todayTasks.length > 0 || daily.habitsDue > 0) && <div className="dashboard-day-groups" key={today}>
-      <section aria-labelledby="home-tasks-title">
-        <h3 id="home-tasks-title">Tasks{daily.tasks.isSuccess && daily.todos.isSuccess && ` · ${daily.tasksDone}/${daily.todayTasks.length}`}</h3>
-        <DailyRows rows={openTasks.map(taskRow)} />
-      </section>
-      <section aria-labelledby="home-habits-title">
-        <h3 id="home-habits-title">Habits{daily.habits.isSuccess && ` · ${daily.habitsDone}/${daily.habitsDue}`}</h3>
-        <DailyRows rows={openHabits.map(habitRow)} />
-      </section>
-    </div>}
-    <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
-    <HomeMergeNotice key={userId} />
-    {(finishedTasks.length > 0 || finishedHabits.length > 0) && <details>
-      <summary>Completed ({daily.tasksDone + daily.habitsDone})</summary>
-      <ul className="dashboard-day-items" role="list">{finishedTasks.map(taskRow)}{finishedHabits.map(habitRow)}</ul>
-    </details>}
-    {skippedHabits.length > 0 && <details>
-      <summary>Skipped ({skippedHabits.length})</summary>
-      <ul className="dashboard-day-items" role="list">{skippedHabits.map(habitRow)}</ul>
-    </details>}
+    <div className="dashboard-quick-actions">
+      <nav aria-labelledby="dashboard-actions-title">
+        <h2 id="dashboard-actions-title">Quick actions</h2>
+        <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
+      </nav>
+      {(finishedTasks.length > 0 || finishedHabits.length > 0 || skippedHabits.length > 0) && <div className="dashboard-day-history">
+        {(finishedTasks.length > 0 || finishedHabits.length > 0) && <details>
+          <summary>Completed ({daily.tasksDone + daily.habitsDone})</summary>
+          <ul className="dashboard-day-items" role="list">{finishedTasks.map(taskRow)}{finishedHabits.map(habitRow)}</ul>
+        </details>}
+        {skippedHabits.length > 0 && <details>
+          <summary>Skipped ({skippedHabits.length})</summary>
+          <ul className="dashboard-day-items" role="list">{skippedHabits.map(habitRow)}</ul>
+        </details>}
+      </div>}
+      <nav className="dashboard-secondary-actions" aria-label="Additional actions">
+        <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
+        {showFinance && <details>
+          <summary>More · Finance</summary>
+          <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
+          <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
+          <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
+          <Link to="/dashboard/profile">Balance privacy settings</Link>
+        </details>}
+      </nav>
+    </div>
   </section>;
 }
 
@@ -521,55 +540,54 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     },
   ];
 
-  const dateStrip = <header className="dashboard-quarter">
-        <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
-        <details>
-          <summary className="dashboard-theme-summary">
-            <span>Year and quarter themes</span>
-            <span className="dashboard-quarter-progress">
-              <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
-              <span>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</span>
-            </span>
-          </summary>
-          {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter themes unavailable.{' '}
-            <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry themes</button>
-          </p> : periodStatements.isPending ? <p role="status">Loading year and quarter themes…</p> :
-            <div className="dashboard-period-themes">
-              {([['yearly', 'Year theme'], ['quarterly', 'Quarter theme']] as const).map(([period, label]) => {
-                const theme = periodStatements.data[period];
-                return <section key={period} aria-labelledby={`dashboard-${period}-theme`}>
-                  <Link to={`/dashboard/identity?period=${period}&date=${today}`}
-                    aria-label={theme ? `Open ${label.toLowerCase()}` : `Set ${label.toLowerCase()}`}>
-                    <h2 id={`dashboard-${period}-theme`}>{label}</h2>
-                    <p>{theme || 'Set a theme'}</p>
-                  </Link>
-                </section>;
-              })}
-            </div>}
-        </details>
-      </header>;
+  const themes = <section className="dashboard-focus" aria-label="Themes and quarter progress">
+    {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter themes unavailable.{' '}
+      <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry themes</button>
+    </p> : periodStatements.isPending ? <p role="status">Loading year and quarter themes…</p> :
+      <div className="dashboard-period-themes">
+        {([['yearly', 'Year theme'], ['quarterly', 'Quarter theme']] as const).map(([period, label]) => {
+          const theme = periodStatements.data[period];
+          return <section key={period} aria-labelledby={`dashboard-${period}-theme`}>
+            <Link to={`/dashboard/identity?period=${period}&date=${today}`}
+              aria-label={theme ? `Open ${label.toLowerCase()}` : `Set ${label.toLowerCase()}`}>
+              <h2 id={`dashboard-${period}-theme`}>{label}</h2>
+              <p>{theme || 'Set a theme'}</p>
+            </Link>
+          </section>;
+        })}
+      </div>}
+    <div className="dashboard-quarter-progress">
+      <div>
+        <span>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</span>
+        <strong>{quarter.progress}%</strong>
+      </div>
+      <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
+    </div>
+  </section>;
 
   return (
     <div className="stewardship-dashboard">
-      <div className="dashboard-reminder-stack">
-        <div className="dashboard-day-layout">
-        <div>
-          {dateStrip}
-          <div className="dashboard-agenda">
-            <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions} />
-          </div>
+      <header className="dashboard-quarter">
+        <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time className="dashboard-eyebrow" dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
+        <p>See what needs your attention today.</p>
+      </header>
+      {themes}
+      <div className="dashboard-day-layout">
+        <div className="dashboard-day-main">
+          <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions} />
         </div>
         <aside className="dashboard-day-sidebar">
         {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
           <div className="dashboard-upcoming-heading">
             <h2 id="dashboard-reminders-title">Other items today</h2>
-            <div className="dashboard-upcoming-actions">
+            {dueToday.length > 0 && <span className="dashboard-reminder-count">{dueToday.length} {dueToday.length === 1 ? 'reminder' : 'reminders'}</span>}
+          </div>
+          {!!dueToday.length && renderReminderList(dueToday)}
+          <div className="dashboard-upcoming-actions">
               {userId && snoozable.length > 0 && <ReminderSnooze reminders={snoozable}
                   save={entry => snoozes.save([...retained, entry])} />}
               <Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View Calendar</Link>
-            </div>
           </div>
-          {!!dueToday.length && renderReminderList(dueToday)}
           {snoozed.length > 0 && <details>
             <summary>Snoozed ({snoozed.length})</summary>
             <ul className="dashboard-card-list">{snoozed.map(entry => <li key={reminderKey(entry)}>
@@ -588,12 +606,13 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>Retry {label}</button>
           </p> : null)}
         </section>}
+        </aside>
+        <div className="dashboard-day-pins">
         <div className="dashboard-pinned-slot" ref={setPinnedTarget} />
         {showFinance && preferences.hideHomeBalances && <section className="dashboard-reminders dashboard-finance-privacy" aria-label="Home financial balances">
           <button type="button" className="btn-secondary" onClick={() => setRevealedOn(reveal ? undefined : locationKey)}>
             {reveal ? 'Hide balances now' : 'Reveal balances temporarily'}</button>
         </section>}
-        </aside>
         </div>
       </div>
 
@@ -618,24 +637,12 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           </Link>
       )} />
 
-      <nav className="dashboard-quick-actions" aria-labelledby="dashboard-actions-title">
-        <h2 id="dashboard-actions-title">Quick actions</h2>
-        <div>
-          <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
-          {showFinance && <details>
-            <summary>More · Finance</summary>
-            <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
-            <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
-            <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
-            <Link to="/dashboard/profile">Balance privacy settings</Link>
-          </details>}
-        </div>
-      </nav>
       {!onboarded && !completedStarter && (Boolean(state?.gettingStarted) || daily.ready) &&
         <GettingStarted userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} showFinance={showFinance} />}
 
       <div ref={graceVisibility.ref}><section className="recent-evidence" aria-labelledby="dashboard-grace-title">
-        <h2 id="dashboard-grace-title">Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>
+        <details className="dashboard-grace-panel">
+        <summary><h2 id="dashboard-grace-title">Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2></summary>
         <div className="dashboard-grace-actions">
           <Link to={{ ...gracePath, hash: '#new-entry' }}>Add a Grace Log entry</Link>
           <Link to={gracePath}>View history</Link>
@@ -656,6 +663,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             </div>
           </details>
           ) : <p>{historyYear === null ? 'No Grace Log entries yet.' : `No Grace Log entries for ${historyYear}.`}</p>}
+        </details>
       </section></div>
     </div>
   );

@@ -41,9 +41,11 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
   const navigate = useNavigate();
   const { remember } = useWorkspacePreferences();
   const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    input.current?.focus();
     return () => element?.close();
   }, []);
   const [searchQuery, setSearchQuery] = useState(restore?.query ?? '');
@@ -53,7 +55,6 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
   const [checking, setChecking] = useState(false);
   const selection = useRef(0);
   const checkingRef = useRef(false);
-  const input = useRef<HTMLInputElement>(null);
 
   const { data: searchResults, isLoading, isFetching, isError, refetch } = useQuery<{ query: string; total_results: number; results: SearchResults }>({
     queryKey: ['global-search', userId, searchQuery, onDocumentSelect ? ['documents'] : selectedModules],
@@ -180,14 +181,18 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
     navigate(path, { state: { searchOrigin: originKey } });
   };
 
+  const dismiss = () => {
+    dialog.current?.close();
+    onClose();
+  };
   const modalContent = (
     <dialog ref={dialog} className="global-search-modal" aria-labelledby="global-search-title"
-      onCancel={event => { event.preventDefault(); onClose(); }}
-      onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+      onCancel={event => { event.preventDefault(); dismiss(); }}
+      onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
       <div className="global-search-content">
         <div className="global-search-header">
           <h2 id="global-search-title">{onDocumentSelect ? 'Search all folders' : 'Global Search'}</h2>
-          <button type="button" onClick={onClose} className="close-button" aria-label="Close search">×</button>
+          <button type="button" onClick={dismiss} className="close-button" aria-label="Close search">×</button>
         </div>
 
         <div className="global-search-input-container">
@@ -199,7 +204,6 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
             placeholder={onDocumentSelect ? 'Document name or text' : 'Search tasks, documents, and more...'}
             value={searchQuery}
             onChange={e => { clearReturn(); setSearchQuery(e.target.value); }}
-            autoFocus
           />
         </div>
 

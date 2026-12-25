@@ -77,11 +77,11 @@ try {
       await planLink('2026-12-31').waitFor();
       await page.getByRole('heading', { name: /^Home Thursday/ }).waitFor();
       assert.equal(await page.getByText('Identity card notes must never appear on Home').count(), 0);
-      await page.getByText('Year and quarter themes', { exact: true }).click();
       await page.getByRole('region', { name: 'Year theme' }).getByText('Theme for 2026', { exact: true }).waitFor();
       await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2026-12-31', { exact: true }).waitFor();
       await page.getByText('Q4 2026 · Last day').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
+      await page.getByRole('region', { name: 'Themes and quarter progress' }).getByText('100%', { exact: true }).waitFor();
       const otherToday = page.getByRole('region', { name: 'Other items today', exact: true });
       const dueDate = date => otherToday.locator(`time[datetime="${date}"]`);
       await dueDate('2026-12-31').waitFor();
@@ -117,6 +117,7 @@ try {
       assert.equal(await period.inputValue(), 'quarterly');
       assert.equal(await page.getByRole('spinbutton', { name: 'Year', exact: true }).inputValue(), '2027');
       await page.goBack();
+      await page.locator('.dashboard-grace-panel > summary').click();
       await page.getByRole('link', { name: 'View history', exact: true }).click();
       await page.getByLabel('Year', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('Year', { exact: true }).locator('option[value="2028"]').count(), 1);
@@ -420,12 +421,12 @@ try {
     assert.equal(await home.getByRole('link', { name: 'Deadline 2026-12-31' }).count(), 0);
     assert.equal(await grid.getByRole('link').count(), 7);
     await banner.waitFor();
-    const quarterHeader = home.locator('.dashboard-quarter');
-    assert.equal(await quarterHeader.getByRole('link', { name: 'Open quarter theme' }).count(), 0);
-    await quarterHeader.getByText('Year and quarter themes').click();
-    assert.deepEqual(await quarterHeader.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme']);
-    assert.equal(await quarterHeader.getByText(/Make room for steady progress|Edit current/).count(), 0);
-    await quarterHeader.getByText('Year and quarter themes').click();
+    const focus = home.getByRole('region', { name: 'Themes and quarter progress' });
+    await focus.getByRole('link', { name: 'Open quarter theme' }).waitFor();
+    assert.deepEqual(await focus.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme']);
+    assert.equal(await focus.getByText(/Make room for steady progress|Edit current/).count(), 0);
+    const reminderPanel = home.getByRole('region', { name: 'Other items today' });
+    const quickActions = todayActions.getByRole('navigation', { name: 'Quick actions' });
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
       await layout.page.setViewportSize({ width, height: 844 });
       await layout.page.evaluate(() => window.scrollTo(0, 0));
@@ -435,6 +436,17 @@ try {
         assert.equal(bounds.filter(card => Math.abs(card.top - bounds[0].top) < 1).length, columns);
         assert.ok(bounds.every(card => card.x >= 0 && card.right <= width));
         assert.ok(await home.evaluate(element => element.scrollWidth <= element.clientWidth));
+        const agenda = await task.boundingBox();
+        const reminders = await reminderPanel.boundingBox();
+        const currentFocus = await focus.boundingBox();
+        const quick = await quickActions.boundingBox();
+        assert.ok(quick.y > agenda.y && currentFocus.y + currentFocus.height <= agenda.y);
+        for (const label of ['Year theme', 'Quarter theme']) {
+          const theme = await focus.getByRole('region', { name: label }).boundingBox();
+          assert.ok(theme && theme.y >= 0 && theme.y + theme.height < 568, `${label} is visible without scrolling at ${width}px`);
+        }
+        if (width === 1280) assert.ok(reminders.x > agenda.x + agenda.width && reminders.y < agenda.y);
+        else assert.ok(reminders.y >= quick.y + quick.height);
         const customize = await grid.getByText('Customize modules', { exact: true }).boundingBox();
         for (const link of [task, checkIn, expense, journal]) {
           const box = await link.boundingBox();
@@ -714,7 +726,9 @@ try {
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
     assert.equal(await page.getByRole('link', { name: 'Synthetic appointment', exact: true }).count(), 1);
     const showRecentEntries = async () => {
-      await page.getByRole('region', { name: /^Grace Log/ }).getByRole('heading').scrollIntoViewIfNeeded();
+      const grace = page.getByRole('region', { name: /^Grace Log/ });
+      await grace.getByText('View history', { exact: true }).waitFor({ state: 'hidden' });
+      await grace.locator('.dashboard-grace-panel > summary').click();
       await page.getByText(/^Show recent entries \(/).click();
     };
     const recentGraceEntry = page.getByText('Newer entry 3', { exact: true });
@@ -792,11 +806,10 @@ try {
     await tiles.first().waitFor();
     const pinnedModules = page.getByRole('region', { name: 'Pinned modules' });
     await pinnedModules.getByRole('heading', { name: 'Health' }).waitFor();
-    const reminders = await page.getByRole('region', { name: 'Other items today' }).boundingBox();
     const pinnedBounds = await pinnedModules.boundingBox();
     const todayBounds = await page.getByRole('region', { name: 'Today', exact: true }).boundingBox();
-    assert.ok(pinnedBounds.y >= reminders.y + reminders.height && pinnedBounds.x > todayBounds.x + todayBounds.width,
-      'Pinned modules use the desktop column below reminders');
+    assert.ok(pinnedBounds.y >= todayBounds.y + todayBounds.height && pinnedBounds.x === todayBounds.x,
+      'Pinned modules sit beneath Today and quick actions on desktop');
     assert.deepEqual((await tiles.allTextContents()).slice(0, 3), ['Identity', 'Immigration', 'Employment']);
     assert.equal(await tiles.getByText('Finance').count(), 0);
     await expenseAction.waitFor({ state: 'hidden' });
@@ -807,7 +820,6 @@ try {
     await page.getByText('Changes saved.').waitFor();
     await page.getByText('Make steady progress', { exact: true }).waitFor();
     await page.goBack();
-    await page.getByText('Year and quarter themes', { exact: true }).click();
     await page.getByRole('link', { name: 'Open quarter theme' }).waitFor();
     assert.equal(await page.getByText('Make steady progress', { exact: true }).count(), 0);
     await page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
