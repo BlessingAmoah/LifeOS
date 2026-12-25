@@ -6,7 +6,7 @@ import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StaticRouter } from 'react-router-dom';
 
-test('Transaction cards group exact amounts and preserve currency and transaction direction', async (t) => {
+test('The transaction ledger groups exact amounts and preserves currency and transaction direction', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
@@ -26,9 +26,13 @@ test('Transaction cards group exact amounts and preserve currency and transactio
   for (const amount of ['+$3,200.00', '-GHS 4,250.51', '$1,100.07', '+$1,200.01']) {
     assert.ok(html.includes(`>${amount}<`), `Missing amount: ${amount}`);
   }
-  assert.match(html, /income: <\/span>.*?\+\$3,200\.00<\/span><small><time dateTime="2026-12-01">Dec 1<\/time> · Sample<\/small>/);
-  assert.match(html, /expense: <\/span>.*?-GHS 4,250\.51<\/span><small><time dateTime="2026-12-01">Dec 1<\/time> · Sample · GHS<\/small>/);
-  assert.match(html, /Refund: <\/span>/);
+  assert.match(html, /<time dateTime="2026-12-01">Dec 1, 2026<\/time>/);
+  for (const [kind, amount, currency] of [
+    ['income', '\\+\\$3,200\\.00', 'USD'], ['expense', '-GHS 4,250\\.51', 'GHS'],
+    ['transfer', '\\$1,100\\.07', 'USD'], ['refund', '\\+\\$1,200\\.01', 'USD'],
+  ]) {
+    assert.match(html, new RegExp(`data-kind="${kind}">${kind}</span></td><td[^>]*><strong[^>]*>${amount}</strong><small>${currency}</small>`));
+  }
 });
 
 test('Monthly budget renders exact subtotals, refunds, and signed income and spending differences', async (t) => {
@@ -60,7 +64,7 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   assert.match(html, /All categories/);
 });
 
-test('The legacy financial planning link shows debt and savings in the same list without combining balances', async t => {
+test('The legacy financial planning link groups savings and plans without combining balances', async t => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
@@ -73,8 +77,11 @@ test('The legacy financial planning link shows debt and savings in the same list
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard/finance?view=planning' }, React.createElement(Financial))))
     .replace(/<!--.*?-->/g, '');
-  const list = html.match(/<section[^>]*aria-label="Financial goals list".*?<\/section>/s)?.[0] ?? '';
-  assert.match(list, /Car loan.*?Paid down: \$120\.00 \/ \$480\.00.*?Emergency buffer.*?Manual savings: GHS 300\.00 \/ GHS 900\.00/);
+  const section = kind => html.match(new RegExp(`<section[^>]*aria-labelledby="finance-goals-${kind}".*?</section>`, 's'))?.[0] ?? '';
+  assert.match(section('savings'), /Savings goals.*?Emergency buffer.*?Manual savings: GHS 300\.00 \/ GHS 900\.00/);
+  assert.doesNotMatch(section('savings'), /Car loan/);
+  assert.match(section('plan'), /Financial plans.*?Car loan.*?Paid down: \$120\.00 \/ \$480\.00.*?25\.0% complete/);
+  assert.doesNotMatch(section('plan'), /Emergency buffer/);
   assert.equal((html.match(/>\+ Goal<\/button>/g) ?? []).length, 1);
 });
 

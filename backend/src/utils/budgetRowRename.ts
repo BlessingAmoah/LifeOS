@@ -58,9 +58,10 @@ export async function renameSharedCategory(client: PoolClient, user: string, typ
   [user, type, original, name]);
 }
 
-export async function renameTrackerRow(client: PoolClient, user: string, tracker: string, category: string, account: string, name: string) {
+export async function renameTrackerRow(client: PoolClient, user: string, tracker: string, category: string, account: string,
+  name: string, newAccount?: string) {
   const debt = tracker === 'debt';
-  const nextAccount = debt ? name : account;
+  const nextAccount = debt ? name : newAccount ?? account;
   const args = [user, tracker, key(category), key(account), debt];
   const condition = `user_id = $1 AND tracker = $2 AND (
     ($5::boolean AND lower(coalesce(nullif(account, ''), category)) = $3)
@@ -68,13 +69,13 @@ export async function renameTrackerRow(client: PoolClient, user: string, tracker
   const existing = await client.query(`SELECT 1 FROM budget_workspace_rows WHERE ${condition}
     UNION ALL SELECT 1 FROM budget_workspace_entries WHERE ${condition} LIMIT 1`, args);
   if (!existing.rowCount) return false;
-  if (key(name) !== key(category)) {
+  if (key(name) !== key(category) || key(nextAccount) !== key(account)) {
     const target = await client.query(`SELECT 1 FROM budget_workspace_rows WHERE ${condition}
       UNION ALL SELECT 1 FROM budget_workspace_entries WHERE ${condition} LIMIT 1`, [user, tracker, key(name), key(nextAccount), debt]);
     if (target.rowCount) throw new BudgetRowConflict('That tracker row already exists. Choose a different name.');
   }
-  await client.query(`UPDATE budget_workspace_entries SET category = $6, account = CASE WHEN $5 THEN $7 ELSE account END
-    WHERE ${condition}`, [...args, name, nextAccount]);
+  await client.query(`UPDATE budget_workspace_entries SET category = $6, account = coalesce($7, account)
+    WHERE ${condition}`, [...args, name, debt ? name : newAccount ?? null]);
   if (debt) {
     await client.query(`DELETE FROM budget_workspace_rows WHERE user_id = $1 AND tracker = $2
       AND lower(coalesce(nullif(account, ''), category)) = $3`, [user, tracker, key(category)]);

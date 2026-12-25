@@ -370,7 +370,41 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     ]);
     assert.equal(renamedReserve.status(), 204, await renamedReserve.text());
     await annual.getByRole('row', { name: /Renamed reserve/ }).getByText('$100.25', { exact: true }).first().waitFor();
-    assert.ok((await request(`${savings}?from=2026-01-01&to=2026-12-31&currency=USD`)).data.every(row => row.category === 'Renamed reserve'));
+    const savingsRange = `${savings}?from=2026-01-01&to=2026-12-31&currency=USD`;
+    const previousEntries = (await request(savingsRange)).data;
+    assert.ok(previousEntries.every(row => row.category === 'Renamed reserve'));
+    const reserveRow = annual.getByRole('row', { name: /Renamed reserve/ });
+    await reserveRow.getByRole('button', { name: 'Actions for Renamed reserve (Fixture bank)', exact: true }).click();
+    const bankActions = page.getByRole('dialog', { name: 'Actions for Renamed reserve (Fixture bank)' });
+    await bankActions.getByRole('button', { name: 'Edit bank / account' }).click();
+    await bankActions.getByLabel('Bank / account (optional)').fill('Updated fixture bank');
+    await bankActions.getByRole('button', { name: 'Save bank / account' }).click();
+    await reserveRow.getByRole('cell', { name: 'Updated fixture bank', exact: true }).waitFor();
+    assert.equal(await reserveRow.count(), 1);
+    const history = rows => rows.map(({ id, date, amount, kind, account }) => ({ id, date, amount, kind, account }));
+    assert.deepEqual(history((await request(savingsRange)).data), history(previousEntries.map(row => ({ ...row, account: 'Updated fixture bank' }))));
+
+    const unassignedRow = annual.getByRole('row', { name: /Fixture no bank/ });
+    await unassignedRow.getByRole('button', { name: 'Actions for Fixture no bank', exact: true }).click();
+    const unassignedActions = page.getByRole('dialog', { name: 'Actions for Fixture no bank' });
+    await unassignedActions.getByRole('button', { name: 'Edit bank / account' }).click();
+    await unassignedActions.getByLabel('Bank / account (optional)').fill('First fixture bank');
+    await unassignedActions.getByRole('button', { name: 'Save bank / account' }).click();
+    await unassignedRow.getByRole('cell', { name: 'First fixture bank', exact: true }).waitFor();
+    const savedSavingsRows = (await request(`${workspace}/rows/savings`)).data;
+    assert.deepEqual(savedSavingsRows.filter(row => row.category === 'Fixture no bank').map(row => row.account), ['First fixture bank']);
+    await unassignedRow.getByRole('button', { name: /Add contribution for Fixture no bank/ }).click();
+    const contribution = page.getByRole('dialog', { name: 'Add contribution for Fixture no bank' });
+    const currentBank = contribution.getByLabel('Bank / account (optional)');
+    assert.equal(await currentBank.inputValue(), 'First fixture bank');
+    assert.equal(await currentBank.isEditable(), false);
+    await contribution.getByRole('button', { name: 'Close details' }).click();
+
+    await request(`${workspace}/rows/savings`, 'POST', { rows: [{ category: 'Renamed reserve', account: 'Occupied bank' }] });
+    assert.equal((await request(`${workspace}/row-name`, 'PUT', {
+      kind: 'savings', category: 'Renamed reserve', account: 'Updated fixture bank', name: 'Renamed reserve', new_account: 'Occupied bank',
+    })).status, 409);
+    assert.ok((await request(savingsRange)).data.every(row => row.account === 'Updated fixture bank'));
     assert.equal((await request(`${workspace}/row-name`, 'PUT', {
       kind: 'debt', category: 'Fixture lender', account: 'Fixture lender', name: 'New lender name',
     })).status, 204);

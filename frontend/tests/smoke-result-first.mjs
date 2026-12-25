@@ -479,7 +479,9 @@ try {
       await saveExpense.click();
       await page.waitForURL(url => url.searchParams.get('view') === 'transactions');
       await page.getByText('Expense saved and receipt linked.', { exact: true }).waitFor();
-      await page.getByRole('button', { name: /^North Market expense:/ }).waitFor();
+      const expenseRow = page.getByRole('table', { name: 'Transaction ledger' }).getByRole('row').filter({ hasText: 'North Market' });
+      await expenseRow.getByRole('button', { name: 'North Market', exact: true }).waitFor();
+      await expenseRow.getByText('expense', { exact: true }).waitFor();
       assert.equal(saveAttempts, 2);
       await page.goto(`${origin}/login`);
       assert.equal(await background(), dark);

@@ -940,17 +940,167 @@
   margin: 0;
   color: var(--text);
 }
-.transaction-list-header {
-  display: flex;
+.transaction-page-heading {
   justify-content: space-between;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .35rem .5rem;
-  margin-bottom: .45rem;
+  padding-block: .4rem;
 }
 
-.transaction-list-header :is(h2, p) { margin: 0; }
-.transaction-list-header h2 { font-size: 1.15rem; }
+.transaction-page-heading :is(h2, p),
+.finance-goals-heading :is(h2, p) { margin: 0; }
+
+.transaction-page-heading h2,
+.finance-goals-heading h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); }
+
+.transaction-list-header,
+.transaction-result-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .5rem;
+}
+
+.transaction-search {
+  display: flex;
+  flex: 1 1 13rem;
+  gap: .35rem;
+  min-width: 0;
+}
+
+.transaction-search input,
+.transaction-quick-filters select,
+.transaction-dialog-filters select {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.transaction-search input { flex: 1; min-width: 0; }
+.transaction-quick-filters { display: flex; gap: .35rem; }
+.transaction-quick-filters select { max-width: 9rem; }
+.transaction-dialog-filters { display: none; }
+.transaction-result-bar {
+  padding: .25rem .6rem;
+  border-radius: 8px;
+  background: var(--muted-bg);
+}
+.transaction-result-bar ul,
+.finance-goal-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+.transaction-result-bar ul { list-style: none; padding: 0; margin: 0; min-width: 0; }
+.transaction-result-bar p { margin: .2rem 0 .2rem auto; }
+.finance-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: .15rem .55rem;
+  border-radius: 1rem;
+  background: var(--info-bg);
+  color: var(--text);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+.finance-pill:is([data-kind], [data-status]) { text-transform: capitalize; }
+.finance-pill:is([data-kind='income'], [data-status='active'], [data-status='completed']) {
+  background: var(--positive-bg);
+  color: var(--positive);
+}
+.finance-pill[data-kind='expense'] { background: var(--negative-bg); color: var(--negative); }
+.finance-pill[data-kind='refund'] { color: var(--link); }
+.finance-pill[data-kind='transfer'] { background: var(--muted-bg); }
+
+.transaction-ledger {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block: .5rem;
+  font-size: .9rem;
+}
+.transaction-ledger :is(th, td) {
+  border-bottom: 1px solid var(--border);
+  padding: .45rem .5rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.transaction-ledger thead th { color: var(--text-light); font-size: .8rem; }
+.transaction-ledger-date { white-space: nowrap; }
+.transaction-ledger .transaction-ledger-amount,
+.transaction-ledger thead th:nth-last-child(2) { text-align: end; }
+.transaction-ledger-amount { font-variant-numeric: tabular-nums; }
+.transaction-ledger-amount small { display: block; color: var(--text-light); }
+.transaction-ledger .transaction-ledger-actions { width: 1%; text-align: end; }
+.transaction-ledger .transaction-detail-trigger {
+  display: block;
+  min-height: 44px;
+  width: 100%;
+  padding: .35rem 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  color: var(--link);
+  font: inherit;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.transaction-detail-trigger:hover { text-decoration: underline; }
+
+.finance-goal-section { margin-block: 1.25rem; }
+.finance-goal-section > h3 { margin: 0 0 .65rem; }
+.finance-goal-section > details { margin-top: .6rem; }
+.finance-goal-section summary { padding-block: .65rem; cursor: pointer; }
+.finance-goal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+.finance-goal-grid .finance-record-trigger { gap: .45rem; }
+.finance-goal-grid .finance-record-trigger > strong { font-size: 1.1rem; }
+.finance-goal-grid .savings-progress { width: 100%; }
+.finance-goal-amount { margin-top: .4rem; }
+.finance-goal-type { text-transform: capitalize; }
+.finance-plan-progress { color: var(--positive); }
+
+@media (max-width: 1050px) {
+  .transaction-quick-filters { display: none; }
+  .transaction-dialog-filters { display: flex; flex-wrap: wrap; gap: .5rem; width: 100%; }
+  .transaction-ledger, .transaction-ledger tbody { display: block; }
+  .transaction-ledger thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .transaction-ledger tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .75fr) auto;
+    grid-template-areas: 'description amount actions' 'date kind kind' 'category account account';
+    align-items: center;
+    gap: .15rem .45rem;
+    padding: .35rem .5rem .5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .transaction-ledger tbody :is(th, td) { border: 0; padding: 0; }
+  .transaction-ledger-date { grid-area: date; white-space: normal; color: var(--text-light); }
+  .transaction-ledger-description { grid-area: description; }
+  .transaction-ledger-category { grid-area: category; }
+  .transaction-ledger-account { grid-area: account; color: var(--text-light); }
+  .transaction-ledger-kind { grid-area: kind; }
+  .transaction-ledger-amount { grid-area: amount; }
+  .transaction-ledger .transaction-ledger-actions { grid-area: actions; width: auto; }
+}
+
+@media (max-width: 600px) {
+  .finance-goal-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .financial-transaction-list .grouped-views { margin-bottom: .5rem; }
 .finance-main-nav { position: relative; }
 .finance-main-nav[data-budget] { margin-bottom: .5rem; }

@@ -33,6 +33,7 @@ function EntryForm({ tracker, selection, today, entry, target, close, initialDat
   const [balance, setBalance] = useState(entry?.balance ?? '');
   const [paid, setPaid] = useState(entry?.paid ?? tracker !== 'tithe');
   const [kind, setKind] = useState<Entry['kind']>(entry?.kind ?? (target ? 'target' : tracker === 'savings' || tracker === 'investments' ? 'contribution' : 'payment'));
+  const fixedRow = tracker !== 'tithe' && Boolean(row || entry);
   const client = useQueryClient();
   const path = `${workspaceApi}/entries/${tracker}`;
   const save = useMutation({
@@ -63,11 +64,13 @@ function EntryForm({ tracker, selection, today, entry, target, close, initialDat
       <option value="contribution">Contribution</option><option value="withdrawal">Withdrawal</option>
     </select></label>}
     {tracker !== 'debt' && <label>{tracker === 'tithe' ? 'Purpose or recipient' : 'Category'}
-      <input required maxLength={100} value={category} onChange={event => setCategory(event.target.value)} />
+      <input required readOnly={fixedRow} maxLength={100} value={category} onChange={event => setCategory(event.target.value)} />
     </label>}
     {tracker !== 'tithe' && <label>{tracker === 'debt' ? 'Bank / lender' : 'Bank / account (optional)'}
-      <input maxLength={100} required={tracker === 'debt'} value={account} onChange={event => setAccount(event.target.value)} />
+      <input maxLength={100} readOnly={fixedRow} required={tracker === 'debt'} value={account} onChange={event => setAccount(event.target.value)} />
     </label>}
+    {fixedRow && <p className="finance-muted">{tracker === 'debt' ? 'To change the lender, use Rename in the row actions.'
+      : 'To change the category or bank, use the row actions.'}</p>}
     <label>Amount ({selection.currency})<input required inputMode="decimal" pattern={moneyPattern} value={amount}
       onChange={event => setAmount(event.target.value)} /></label>
     {tracker === 'debt' && <label>Remaining balance (optional)<input inputMode="decimal" pattern={moneyPattern} value={balance}

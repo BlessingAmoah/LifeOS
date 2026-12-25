@@ -128,6 +128,12 @@ try {
       if (path === '/budgets/report') return route.fulfill({ json: options.currency === 'USD' ? budgetReport
         : options.currency === 'CAD' ? [budgetReport[2]] : [] });
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
+      if (path === '/transactions/txn-2' && request.method() === 'PUT') {
+        const draft = request.postDataJSON();
+        assert.equal(draft.category, 'Household groceries');
+        transactionRows[1] = { ...transactionRows[1], category: draft.category };
+        return route.fulfill({ json: transactionRows[1] });
+      }
       if (path === '/transactions/txn-2/refunds') {
         return route.fulfill({ json: { purchase: transactionRows[1], refunds: linkedRefunds, remaining_refundable: '65.00' } });
       }
@@ -379,8 +385,9 @@ try {
     assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
     assert.deepEqual(await finance.getByRole('button').allTextContents(), ['Overview', 'Transactions', 'Budget', 'Goals']);
     const filterTransactions = page.getByRole('button', { name: /^Filter transactions/ });
+    const transactionFiltersPanel = page.getByRole('dialog', { name: 'Transaction filters' });
     await filterTransactions.click();
-    await page.getByLabel('Filter by transaction type').selectOption('expense');
+    await transactionFiltersPanel.getByLabel('Filter by transaction type').selectOption('expense');
     await page.keyboard.press('Escape');
     await filterTransactions.and(page.locator(':focus')).waitFor();
     const allFinance = finance.getByText('More', { exact: true });
@@ -435,7 +442,7 @@ try {
     await page.goBack();
     assert.equal(await historyYear.inputValue(), '2025');
     await page.getByRole('button', { name: 'Filter transactions · Active', exact: true }).click();
-    assert.equal(await page.getByLabel('Filter by transaction type').inputValue(), 'expense');
+    assert.equal(await transactionFiltersPanel.getByLabel('Filter by transaction type').inputValue(), 'expense');
 
     await open('finance?year=2025&view=dashboard');
     const scope = page.getByRole('button', { name: /Overview scope:/ });
@@ -1454,45 +1461,71 @@ try {
       await page.setViewportSize({ width, height: 844 });
       for (const [view, selector] of [
         ['dashboard', '.transactions-list .finance-record-trigger'],
-        ['transactions', '.transactions-list .finance-record-trigger'],
+        ['transactions', '.transaction-ledger tbody tr'],
         ['cashflow', '.monthly-comparison section'],
       ]) {
         await open(`finance?view=${view}`);
         const cards = page.locator(selector);
         await cards.nth(1).waitFor();
         const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
-        assert.ok(first && second && first.y === second.y && first.x + first.width <= second.x,
-          `${view} should put the first two cards side by side at ${width}px`);
+        assert.ok(first && second && (view === 'transactions'
+          ? first.x === second.x && first.y + first.height <= second.y + 1
+          : first.y === second.y && first.x + first.width <= second.x),
+        `${view} should show ${view === 'transactions' ? 'stacked ledger rows' : 'side-by-side cards'} at ${width}px`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           `${view} should not overflow at ${width}px`);
         if (view === 'transactions') {
           if (width === 390) {
-            assert.ok(first.y >= 0 && first.y <= 450, `First transaction should start by y=450; got y=${first.y}`);
+            assert.ok(first.y >= 0 && first.y <= 545, `First transaction should start by y=545; got y=${first.y}`);
             await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
             await inFirstScreen(page.getByRole('button', { name: 'Import statement', exact: true }));
             console.log(`Transactions at 390px: first record starts at y=${Math.round(first.y)}`);
           }
-          await page.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }).click();
+          const ledger = page.getByRole('table', { name: 'Transaction ledger' });
+          const actions = ledger.getByRole('button', { name: 'Actions for Example grocery payment', exact: true });
+          const actionBounds = await actions.boundingBox();
+          assert.ok(actionBounds.width >= 44 && actionBounds.height >= 44);
+          if (width === 1280) {
+            assert.deepEqual(await ledger.getByRole('columnheader').allTextContents(),
+              ['Date', 'Description', 'Category', 'Account', 'Type', 'Amount', 'Actions']);
+          }
+          await actions.click();
           await page.getByRole('dialog', { name: 'Actions for Example grocery payment' }).getByRole('button', { name: 'Edit', exact: true }).waitFor();
         }
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    await open('finance?view=transactions');
+    await page.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }).press('Enter');
+    await page.getByRole('dialog', { name: 'Actions for Example grocery payment' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Category *', { exact: true }).fill('Household groceries');
+    await page.getByRole('button', { name: 'Update Transaction', exact: true }).click();
+    const ledger = page.getByRole('table', { name: 'Transaction ledger' });
+    await ledger.getByRole('cell', { name: 'Household groceries', exact: true }).waitFor();
     transactionRows[1].has_refunds = true;
-    linkedRefunds = [{ ...transactionRows[1], id: 'refund', amount: '10.00', refund_of_id: 'txn-2' }];
+    linkedRefunds = [{ ...transactionRows[1], id: 'refund', description: 'Store refund', amount: '10.00', refund_of_id: 'txn-2', has_refunds: false }];
+    transactionRows.push(linkedRefunds[0], { ...transactionRows[0], id: 'transfer', description: 'Move to savings', category: 'Transfer',
+      type: 'transfer', financial_account_id: 'checking', destination_account_id: 'savings' });
     await open('finance?view=transactions');
     const resultsHeader = page.getByRole('region', { name: 'Transactions', exact: true });
-    await resultsHeader.getByRole('status').getByText('2 transactions', { exact: true }).waitFor();
-    await filterTransactions.click();
-    const transactionFiltersPanel = page.getByRole('dialog', { name: 'Transaction filters' });
-    await transactionFiltersPanel.getByRole('searchbox').fill('grocery');
-    await transactionFiltersPanel.getByRole('button', { name: 'Search', exact: true }).click();
-    await transactionFiltersPanel.getByRole('button', { name: 'Close details' }).click();
+    await resultsHeader.getByRole('status').getByText('4 transactions', { exact: true }).waitFor();
+    const refundRow = ledger.getByRole('row').filter({ hasText: 'Store refund' });
+    await refundRow.getByText('refund', { exact: true }).waitFor();
+    await refundRow.getByText('+$10.00', { exact: true }).waitFor();
+    const transferRow = ledger.getByRole('row').filter({ hasText: 'Move to savings' });
+    await transferRow.getByText('From Linked account to Linked account', { exact: true }).waitFor();
+    await transferRow.getByText('$200.00', { exact: true }).waitFor();
+    await resultsHeader.getByRole('searchbox').fill('grocery');
+    await resultsHeader.getByRole('button', { name: 'Search', exact: true }).click();
     await resultsHeader.getByRole('status').getByText('1 transaction', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Filter transactions · Active', exact: true }).and(page.locator(':focus')).waitFor();
-    const groceryCard = page.getByRole('button', { name: /Example grocery payment.*expense.*Nov 29/s });
-    await groceryCard.getByText('Nov 29 · Groceries', { exact: true }).waitFor();
-    await groceryCard.click();
+    await resultsHeader.getByRole('list', { name: 'Active transaction filters' }).getByText('Search: grocery').waitFor();
+    await ledger.getByRole('cell', { name: 'Nov 29, 2026', exact: true }).waitFor();
+    await ledger.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }).click();
+    const purchaseActions = page.getByRole('dialog', { name: 'Actions for Example grocery payment' });
+    await purchaseActions.getByRole('button', { name: 'View refunds', exact: true }).waitFor();
+    assert.equal(await purchaseActions.getByRole('button', { name: /^(Edit|Delete)$/ }).count(), 0);
+    await purchaseActions.press('Escape');
+    await ledger.getByRole('button', { name: 'Example grocery payment', exact: true }).click();
     const purchaseDetails = page.getByRole('dialog', { name: 'Example grocery payment' });
     await purchaseDetails.getByRole('button', { name: 'View refunds', exact: true }).click();
     const removeRefund = page.getByRole('button', { name: 'Remove refund', exact: true });

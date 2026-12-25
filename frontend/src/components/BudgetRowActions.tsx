@@ -51,17 +51,22 @@ export function BudgetHiddenRows({ scope, rows }: { scope: string; rows: HiddenR
 
 function Actions({ scope, row, reserved, close }: { scope: string; row: Row; reserved: string[]; close: () => void }) {
   const client = useQueryClient();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<'name' | 'account'>();
   const [name, setName] = useState(row.category);
+  const originalAccount = 'account' in row ? row.account : '';
+  const [account, setAccount] = useState(originalAccount);
+  const editingAccount = editing === 'account';
+  const changed = editingAccount ? account.trim() !== originalAccount : Boolean(name.trim() && name.trim() !== row.category);
   const hide = useSetHidden(scope, close);
   const shared = row.kind === 'income' || row.kind === 'expense';
   const rename = useMutation({
     mutationFn: () => {
-      if (categoryKey(name) !== categoryKey(row.category) && reserved.some(label => categoryKey(label) === categoryKey(name))) {
+      if (!editingAccount && categoryKey(name) !== categoryKey(row.category) && reserved.some(label => categoryKey(label) === categoryKey(name))) {
         throw new Error('That category already exists. Choose a different name.');
       }
-      return api.put(`${workspaceApi}/row-name`, { kind: row.kind, category: row.category, name: name.trim(),
-        ...('account' in row ? { account: row.account } : {}) });
+      return api.put(`${workspaceApi}/row-name`, { kind: row.kind, category: row.category, name: editingAccount ? row.category : name.trim(),
+        ...('account' in row ? { account: originalAccount } : {}),
+        ...(editingAccount ? { new_account: account.trim() } : {}) });
     },
     onSuccess: async () => {
       await Promise.all([
@@ -75,18 +80,23 @@ function Actions({ scope, row, reserved, close }: { scope: string; row: Row; res
   });
   return editing ? <form className="budget-tracker-form" onSubmit={event => {
     event.preventDefault();
-    if (name.trim() && name.trim() !== row.category) rename.mutate();
+    if (changed) rename.mutate();
   }}>
-    <label>New name<input autoFocus required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>
+    {editingAccount ? <label>Bank / account (optional)<input autoFocus maxLength={100}
+      value={account} onChange={event => setAccount(event.target.value)} /></label>
+      : <label>New name<input autoFocus required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>}
     <p>{shared ? 'Renames this category in existing transactions, targets, and Budget reports.'
-      : 'Renames this row and its existing entries in this tracker, across all periods.'} Amounts and dates are unchanged.</p>
+      : editingAccount ? 'Changes the bank or account on this row and its past entries across all periods.'
+        : 'Renames this row and its existing entries in this tracker, across all periods.'} Amounts and dates are unchanged.</p>
     <div className="budget-tracker-actions">
-      <button className="btn-primary" disabled={rename.isPending || !name.trim() || name.trim() === row.category}>Save name</button>
-      <button type="button" className="btn-secondary" disabled={rename.isPending} onClick={() => setEditing(false)}>Back</button>
+      <button className="btn-primary" disabled={rename.isPending || !changed}>{editingAccount ? 'Save bank / account' : 'Save name'}</button>
+      <button type="button" className="btn-secondary" disabled={rename.isPending} onClick={() => { rename.reset(); setEditing(undefined); }}>Back</button>
     </div>
     {rename.error && <ErrorMessage message={financeErrorMessage(rename.error)} />}
   </form> : <>
-    <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing(true)}>Rename</button>
+    <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('name')}>Rename</button>
+    {(row.kind === 'savings' || row.kind === 'investments') &&
+      <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('account')}>Edit bank / account</button>}
     <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => hide.mutate({ row, hidden: true })}>Hide</button>
     {hide.error && <ErrorMessage message={financeErrorMessage(hide.error)} />}
   </>;

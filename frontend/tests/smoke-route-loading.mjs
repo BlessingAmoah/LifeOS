@@ -42,7 +42,7 @@ try {
           return {
             assetBytes: assets.reduce((total, entry) => total + entry.encodedBodySize, 0),
             transferredBytes: assets.reduce((total, entry) => total + entry.transferSize, 0),
-            deferredChunkLoaded: assets.some(entry => /\/(Financial|Documents|GlobalSearch)-.*\.js$/.test(entry.name)),
+            deferredChunkLoaded: assets.some(entry => /\/(Financial|Documents|GlobalSearch|WorkspaceCaptureDialog)-.*\.js$/.test(entry.name)),
           };
         })), todayMs: usefulMs, requests: requests.length });
       }
@@ -76,7 +76,7 @@ try {
       console.log(`${phase}: median first action ${median(rows, 'todayMs')} ms; API requests ${median(rows, 'requests')}; asset bodies ${median(rows, 'assetBytes')} bytes; transferred ${median(rows, 'transferredBytes')} bytes`);
     }
     assert.ok(samples.cold.every(row => row.assetBytes < 190_000 && !row.deferredChunkLoaded),
-      'Dashboard must not download Finance, Documents or Search or exceed 190 KB of encoded initial asset bodies');
+      'Dashboard must keep Finance, Documents, Search and capture dialogs deferred and stay under 190 KB of encoded initial asset bodies');
     assert.ok(samples.cold.every(row => row.requests < 20), 'Below-the-fold summaries must not delay the initial Dashboard');
   } finally {
     await browser.close();

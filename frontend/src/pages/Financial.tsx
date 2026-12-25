@@ -833,6 +833,33 @@ const Financial = () => {
     const account = findAccount(id);
     return account ? accountLabel(account) : 'Linked account';
   };
+  const transactionAccount = (transaction: Transaction) => transaction.type === 'transfer'
+    ? `From ${linkedAccountLabel(transaction.financial_account_id)} to ${linkedAccountLabel(transaction.destination_account_id)}`
+    : transaction.financial_account_id ? linkedAccountLabel(transaction.financial_account_id) : transaction.account?.replace(/_/g, ' ');
+  const categories = transactionData?.categories ?? [];
+  const transactionQuickFilters = <>
+    <select aria-label="Filter by transaction type" value={filterType} onChange={event => {
+      setFilterType(event.target.value as 'all' | TransactionType);
+      setFilterCategory('');
+      resetTransactionPage();
+    }}>
+      <option value="all">All types</option>
+      <option value="income">Income</option>
+      <option value="expense">Expense</option>
+      <option value="transfer">Transfer</option>
+    </select>
+    <select aria-label="Filter by transaction category" value={filterCategory}
+      onChange={event => { setFilterCategory(event.target.value); resetTransactionPage(); }}>
+      <option value="">All categories</option>
+      {filterCategory && !categories.includes(filterCategory) && <option>{filterCategory}</option>}
+      {categories.map(category => <option key={category}>{category}</option>)}
+    </select>
+    <select aria-label="Filter by transaction account" value={filterAccount}
+      onChange={event => { setFilterAccount(event.target.value); resetTransactionPage(); }}>
+      <option value="">All accounts</option>
+      {accounts.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+    </select>
+  </>;
 
   // Transaction summary query
   const { data: summary, isLoading: summaryLoading, error: summaryError } = useQuery({
@@ -1473,7 +1500,6 @@ const Financial = () => {
     }
   };
 
-  const categories = transactionData?.categories ?? [];
   const standardCategories = new Set([...budgetCategoryPresets('income'), ...budgetCategoryPresets('expense')].map(category => category.toLowerCase()));
   const reviewCategories = categories.filter(category => category.trim() && !standardCategories.has(category.trim().toLowerCase()));
   const goalRows = [
@@ -1505,15 +1531,25 @@ const Financial = () => {
       }, deletePlanMutation);
     const amountLabel = kind === 'savings' ? 'Manual savings' : record.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress';
     const outstanding = current === null ? null : financeCents(String(record.target_amount)) - financeCents(current);
+    const planProgress = planPercent !== null && <progress aria-label={`${name} progress`} max={100}
+      value={Math.min(100, Math.max(0, planPercent))} />;
     return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} selected={isLinkedGoal({ record, kind })} summary={<>
-      <span>{amountLabel}: {current === null ? 'Not recorded' : goalMoney(current, currency)} / {goalMoney(record.target_amount, currency)}</span>
-      <small>{type} · {currency} · {record.status || 'Status not recorded'}{planPercent !== null && ` · ${planPercent.toFixed(1)}% complete`}</small>
+      <span className="finance-goal-badges">
+        <small className="finance-pill">{currency}</small>
+        <small className="finance-pill" data-status={record.status}>{record.status || 'Status not recorded'}</small>
+      </span>
+      <span className="finance-goal-amount">{amountLabel}: {current === null ? 'Not recorded' : goalMoney(current, currency)} / {goalMoney(record.target_amount, currency)}</span>
       {kind === 'savings' && <SavingsProgress name={name} current={current} target={record.target_amount} />}
+      {planPercent !== null && <span className="savings-progress finance-plan-progress">
+        <span className="savings-progress-label">{planPercent.toFixed(1)}% complete</span>{planProgress}
+      </span>}
       {outstanding !== null && <small>{financeMoneyFromCents(currency, outstanding > 0n ? outstanding : 0n)} remaining</small>}
-      {record.target_date && <small>Target: {record.target_date.slice(0, 10)}</small>}
+      {(kind === 'plan' || (kind === 'savings' && record.is_emergency_fund)) && <small className="finance-goal-type">{type}</small>}
+      {record.target_date && <small>Target: <time dateTime={record.target_date.slice(0, 10)}>
+        {format(parseISO(record.target_date.slice(0, 10)), 'MMM d, yyyy')}</time></small>}
     </>}>{() => <>
       {kind === 'savings' ? <SavingsProgress name={name} current={current} target={record.target_amount} />
-        : planPercent !== null && <progress aria-label={`${name} progress`} max={100} value={Math.min(100, Math.max(0, planPercent))} />}
+        : planProgress}
       {record.description && <p>{record.description}</p>}
       {kind === 'savings' ? <GoalAllocations goalId={record.id} currency={currency} reportingDate={reportingDate} />
         : <>
@@ -1526,7 +1562,6 @@ const Financial = () => {
         </>}
     </>}</FinanceRecordCard>;
   };
-  const completedGoals = visibleGoals.filter(row => row.record.status === 'completed');
   const usdEstimateToggle = <label>
     <input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates
   </label>;
@@ -1583,7 +1618,11 @@ const Financial = () => {
         }} />
       {budgetWorkspaceVisible && budgetView !== 'planner' && budgetView !== 'overview' &&
         <div className="finance-budget-display">{budgetDisplaySettings}</div>}
-      <div className="grouped-view-actions">
+      <div className={`grouped-view-actions${viewMode === 'transactions' && !transactionPanel ? ' transaction-page-heading' : ''}`}>
+          {viewMode === 'transactions' && !transactionPanel && <div>
+            <h2 id="transaction-list-title">Transactions</h2>
+            <p className="finance-muted">Review and manage your recorded activity.</p>
+          </div>}
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
@@ -1997,8 +2036,9 @@ const Financial = () => {
                 />
               </div>
               {!isTransfer && <div className="form-group">
-                <label>Category *</label>
+                <label htmlFor="finance-transaction-category">Category *</label>
                 <input
+                  id="finance-transaction-category"
                   type="text"
                   placeholder="e.g., Food, Salary, Rent"
                   list="finance-transaction-categories"
@@ -2135,60 +2175,8 @@ const Financial = () => {
           )}
 
           {!transactionPanel && <section aria-labelledby="transaction-list-title">
-          <div className="transaction-list-header">
-            <div>
-              <h2 id="transaction-list-title">Transactions</h2>
-              {!invalidDateRange && !transactionPageOutOfRange && transactionQuery.isSuccess && transactionTotal !== undefined &&
-                <p className="finance-muted" role="status">{transactionTotal === 0 ? '0 matches'
-                  : transactions.length === transactionTotal ? `${transactionTotal} ${transactionTotal === 1 ? 'transaction' : 'transactions'}`
-                  : `Showing ${transactionOffset + 1}–${transactionOffset + transactions.length} of ${transactionTotal}`}</p>}
-            </div>
-            {!statementScope && <DetailPanel title="Transaction filters" trigger={`Filter transactions${hasTransactionFilters ? ' · Active' : ''}`}>
-              {() => <>
-              <div className="finance-actions transaction-filters">
-            <select
-              aria-label="Filter by transaction type"
-              value={filterType}
-              onChange={(e) => {
-                setFilterType(e.target.value as 'all' | TransactionType);
-                setFilterCategory('');
-                resetTransactionPage();
-              }}
-              style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border)' }}
-            >
-              <option value="all">All Types</option>
-              <option value="income">Income</option>
-              <option value="expense">Expense</option>
-              <option value="transfer">Transfer</option>
-            </select>
-            <select
-              aria-label="Filter by transaction category"
-              value={filterCategory}
-              onChange={(e) => { setFilterCategory(e.target.value); resetTransactionPage(); }}
-              style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border)' }}
-            >
-              <option value="">All Categories</option>
-              {filterCategory && !categories.includes(filterCategory) && <option value={filterCategory}>{filterCategory}</option>}
-              {categories.map((cat: string) => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
-            <label>
-              Account{' '}
-              <select value={filterAccount} onChange={event => { setFilterAccount(event.target.value); resetTransactionPage(); }}>
-                <option value="">All accounts</option>
-                {accounts.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
-              </select>
-            </label>
-            <label>
-              From{' '}
-              <input type="date" min={yearStart || undefined} max={yearEnd || undefined} value={filterStartDate} onChange={event => { setFilterStartDate(event.target.value); resetTransactionPage(); }} />
-            </label>
-            <label>
-              To{' '}
-              <input type="date" min={yearStart || undefined} max={yearEnd || undefined} value={filterEndDate} onChange={event => { setFilterEndDate(event.target.value); resetTransactionPage(); }} />
-            </label>
-            <form className="finance-actions" role="search" aria-label="Transaction descriptions" onSubmit={event => {
+          {!statementScope && <div className="transaction-list-header">
+            <form className="transaction-search" role="search" aria-label="Transaction descriptions" onSubmit={event => {
               event.preventDefault();
               setFilterDescription(descriptionInput.trim());
               resetTransactionPage();
@@ -2197,15 +2185,46 @@ const Financial = () => {
                 maxLength={200} value={descriptionInput} onChange={event => setDescriptionInput(event.target.value)} />
               <button type="submit" className="btn-secondary">Search</button>
             </form>
-            {(hasTransactionFilters || descriptionInput) && (
-              <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Reset filters</button>
-            )}
-              </div>
-              {supportsUsd && usdEstimateToggle}
-              {invalidDateRange && <p role="alert">Start date must be on or before end date.</p>}
-              <p className="finance-muted">Transfers move money between accounts without counting as spending.</p>
+            <div className="transaction-quick-filters">{transactionQuickFilters}</div>
+            <DetailPanel title="Transaction filters" trigger={`Filter transactions${hasTransactionFilters ? ' · Active' : ''}`}>
+              {() => <>
+                <div className="finance-actions transaction-filters">
+                  <div className="transaction-dialog-filters">{transactionQuickFilters}</div>
+                  <label>
+                    From{' '}
+                    <input type="date" min={yearStart || undefined} max={yearEnd || undefined} value={filterStartDate}
+                      onChange={event => { setFilterStartDate(event.target.value); resetTransactionPage(); }} />
+                  </label>
+                  <label>
+                    To{' '}
+                    <input type="date" min={yearStart || undefined} max={yearEnd || undefined} value={filterEndDate}
+                      onChange={event => { setFilterEndDate(event.target.value); resetTransactionPage(); }} />
+                  </label>
+                  {(hasTransactionFilters || descriptionInput) &&
+                    <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Reset filters</button>}
+                </div>
+                {supportsUsd && usdEstimateToggle}
+                {invalidDateRange && <p role="alert">Start date must be on or before end date.</p>}
+                <p className="finance-muted">Transfers move money between accounts without counting as spending.</p>
               </>}
-            </DetailPanel>}
+            </DetailPanel>
+          </div>}
+          <div className="transaction-result-bar">
+            {!statementScope && hasTransactionFilters && <>
+              <ul aria-label="Active transaction filters">
+                {filterType !== 'all' && <li className="finance-pill">Type: {filterType}</li>}
+                {filterCategory && <li className="finance-pill">Category: {filterCategory}</li>}
+                {filterAccount && <li className="finance-pill">Account: {linkedAccountLabel(filterAccount)}</li>}
+                {filterStartDate && <li className="finance-pill">From: {filterStartDate}</li>}
+                {filterEndDate && <li className="finance-pill">To: {filterEndDate}</li>}
+                {filterDescription && <li className="finance-pill">Search: {filterDescription}</li>}
+              </ul>
+              <button type="button" onClick={clearTransactionFilters} className="btn-secondary">Clear filters</button>
+            </>}
+            {!invalidDateRange && !transactionPageOutOfRange && transactionQuery.isSuccess && transactionTotal !== undefined &&
+              <p className="finance-muted" role="status">{transactionTotal === 0 ? '0 matches'
+                : transactions.length === transactionTotal ? `${transactionTotal} ${transactionTotal === 1 ? 'transaction' : 'transactions'}`
+                : `Showing ${transactionOffset + 1}–${transactionOffset + transactions.length} of ${transactionTotal}`}</p>}
           </div>
           {statementScope && <p className="finance-muted">
             Statement activity · {findAccount(statementScope.account_id)?.name ?? 'Statement account'} ({statementScope.currency}) ·{' '}
@@ -2227,69 +2246,67 @@ const Financial = () => {
               onRetry={() => void transactionQuery.refetch()}
             />
           ) : transactions.length > 0 ? (
-            <div className="transactions-list">
-              {transactions.map((transaction) => (
-                <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
-                  actions={transaction.has_refunds ? undefined : close => <>
-                    {!transaction.refund_of_id && <button type="button" className="btn-secondary"
-                      onClick={() => { close(); handleEditTransaction(transaction); }}>Edit</button>}
-                    {deleteRecord(transaction, 'transaction', transaction.description || transaction.category,
-                      deleteTransactionMutation, !!transaction.refund_of_id)}
-                  </>}
-                  summary={<TransactionSummary transaction={transaction} accountCurrency={findAccount(transaction.financial_account_id)?.currency} />}>{close => (
-                <div
-                  className="transaction-card"
-                  style={{
-                    borderLeft: `4px solid ${transactionColor(transaction)}`,
-                  }}
-                >
-                  <div className="finance-panel-heading">
-                    <div>
-                      <h3>{transaction.category}</h3>
-                      <time className="finance-muted" dateTime={transaction.transaction_date}>
-                        {new Date(transaction.transaction_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
-                      </time>
-                    </div>
-                    <div className="finance-value">
-                      <small className="finance-badge">{transaction.refund_of_id ? 'refund' : transaction.type}</small>
-                      <strong style={{ color: transactionColor(transaction) }}>
-                        {transactionAmount(transaction)}
-                      </strong>
-                    </div>
-                  </div>
-                  {showUsd && transaction.currency && transaction.currency !== 'USD' && (
-                    <p>{datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), transaction.currency, transaction.transaction_date)}</p>
-                  )}
-                  {transaction.description && (
-                    <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{transaction.description}</p>
-                  )}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                    {transaction.payment_method && (
-                      <span>💳 {transaction.payment_method}</span>
-                    )}
-                    {transaction.financial_account_id ? (
-                      <span>
-                        {transaction.type === 'transfer'
-                          ? `From ${linkedAccountLabel(transaction.financial_account_id)} to ${linkedAccountLabel(transaction.destination_account_id)}`
-                          : linkedAccountLabel(transaction.financial_account_id)}
-                      </span>
-                    ) : transaction.account && (
-                      <span>🏦 {transaction.account.replace('_', ' ')}</span>
-                    )}
-                    {transaction.is_recurring && transaction.frequency && (
-                      <span>🔄 {transaction.frequency}</span>
-                    )}
-                    {transaction.tags && transaction.tags.length > 0 && (
-                      <span>🏷️ {transaction.tags.join(', ')}</span>
-                    )}
-                  </div>
-                  {transaction.type === 'expense' && <button type="button" className="btn-secondary"
-                      onClick={() => { close(); openRefunds(transaction.refund_of_id ?? transaction.id); }}>
-                      {transaction.refund_of_id ? 'View original purchase' : transaction.has_refunds ? 'View refunds' : 'Record refund'}
-                  </button>}
-                  </div>
-                  )}</FinanceRecordCard>
-              ))}
+            <>
+              <table className="transaction-ledger" role="table" aria-label="Transaction ledger">
+                <thead role="rowgroup"><tr role="row">
+                  {['Date', 'Description', 'Category', 'Account', 'Type', 'Amount', 'Actions'].map(column =>
+                    <th key={column} scope="col" role="columnheader">{column}</th>)}
+                </tr></thead>
+                <tbody role="rowgroup">
+              {transactions.map(transaction => {
+                const title = transaction.description || transaction.category;
+                const date = transaction.transaction_date.slice(0, 10);
+                const kind = transaction.refund_of_id ? 'refund' : transaction.type;
+                const account = transactionAccount(transaction);
+                const currency = transaction.currency || 'USD';
+                const refundAction = (close: () => void) => transaction.type === 'expense' &&
+                  <button type="button" className="btn-secondary"
+                    onClick={() => { close(); openRefunds(transaction.refund_of_id ?? transaction.id); }}>
+                    {transaction.refund_of_id ? 'View original purchase' : transaction.has_refunds ? 'View refunds' : 'Record refund'}
+                  </button>;
+                return <tr key={transaction.id} role="row">
+                  <td role="cell" className="transaction-ledger-date">
+                    <time dateTime={date}>{format(parseISO(date), 'MMM d, yyyy')}</time>
+                  </td>
+                  <th scope="row" role="rowheader" className="transaction-ledger-description">
+                    <DetailPanel title={title} trigger={title} triggerClassName="transaction-detail-trigger" centered>
+                      {close => <>
+                        <dl className="finance-metrics">
+                          <div><dt>Date</dt><dd><time dateTime={date}>{format(parseISO(date), 'MMM d, yyyy')}</time></dd></div>
+                          <div><dt>Category</dt><dd>{transaction.category}</dd></div>
+                          <div><dt>Type</dt><dd><span className="finance-pill" data-kind={kind}>{kind}</span></dd></div>
+                          <div><dt>Amount</dt><dd>{transactionAmount(transaction)} {currency}</dd></div>
+                          {account && <div><dt>Account</dt><dd>{account}</dd></div>}
+                          {transaction.payment_method && <div><dt>Payment method</dt><dd>{transaction.payment_method}</dd></div>}
+                          {transaction.is_recurring && transaction.frequency && <div><dt>Frequency</dt><dd>{transaction.frequency}</dd></div>}
+                          {!!transaction.tags?.length && <div><dt>Tags</dt><dd>{transaction.tags.join(', ')}</dd></div>}
+                        </dl>
+                        {showUsd && currency !== 'USD' && <p>
+                          {datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), currency, transaction.transaction_date)}
+                        </p>}
+                        {refundAction(close)}
+                      </>}
+                    </DetailPanel>
+                  </th>
+                  <td role="cell" className="transaction-ledger-category">{transaction.category}</td>
+                  <td role="cell" className="transaction-ledger-account">{account || 'Not recorded'}</td>
+                  <td role="cell" className="transaction-ledger-kind"><span className="finance-pill" data-kind={kind}>{kind}</span></td>
+                  <td role="cell" className="transaction-ledger-amount">
+                    <strong style={{ color: transactionColor(transaction) }}>{transactionAmount(transaction)}</strong>
+                    <small>{currency}</small>
+                  </td>
+                  <td role="cell" className="transaction-ledger-actions"><CardActions name={title}>{close => <>
+                    {!transaction.has_refunds && <>
+                      {!transaction.refund_of_id && <button type="button" className="btn-secondary"
+                        onClick={() => { close(); handleEditTransaction(transaction); }}>Edit</button>}
+                      {deleteRecord(transaction, 'transaction', title, deleteTransactionMutation, !!transaction.refund_of_id)}
+                    </>}
+                    {refundAction(close)}
+                  </>}</CardActions></td>
+                </tr>;
+              })}
+                </tbody>
+              </table>
               {lastTransactionPage > 0 && <nav className="finance-actions" aria-label="Transaction pages">
                 <button type="button" className="btn-secondary" disabled={transactionPage === 0}
                   onClick={() => setTransactionPage(page => page - 1)}>Previous</button>
@@ -2297,10 +2314,10 @@ const Financial = () => {
                 <button type="button" className="btn-secondary" disabled={transactionPage === lastTransactionPage}
                   onClick={() => setTransactionPage(page => page + 1)}>Next</button>
               </nav>}
-            </div>
+            </>
           ) : hasTransactionFilters ? (
             <EmptyState title="No matching transactions" message="Try a different search or clear the filters."
-              actionLabel="Clear Filters" onAction={clearTransactionFilters} />
+              actionLabel={statementScope ? 'Clear Filters' : undefined} onAction={statementScope ? clearTransactionFilters : undefined} />
           ) : (
             <EmptyState
               icon="💰"
@@ -2480,7 +2497,10 @@ const Financial = () => {
       {viewMode === 'goals' && (
         <>
           <div className="budget-workspace-heading">
-            <h2>Financial Goals</h2>
+            <div className="finance-goals-heading">
+              <h2>Financial Goals</h2>
+              <p className="finance-muted">Track what you are saving for and what you plan to pay down.</p>
+            </div>
             {!showGoalForm && !showPlanForm && <button type="button" className="btn-primary" aria-expanded={chooseGoalType}
               onClick={() => setChooseGoalType(value => !value)}>+ Goal</button>}
           </div>
@@ -2592,13 +2612,23 @@ const Financial = () => {
             onRetry={() => queryClient.invalidateQueries({ queryKey: ['savings-goals'] })} />}
           {plansError && <ErrorMessage message={financeErrorMessage(plansError)}
             onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-plans'] })} />}
-          {!showGoalForm && !showPlanForm && <section className="goals-list" aria-label="Financial goals list">
-            {visibleGoals.filter(row => row.record.status !== 'completed').map(renderGoal)}
-            {completedGoals.length > 0 && <details key={goalStatus}
-              open={goalStatus === 'completed' || completedGoals.some(isLinkedGoal)}>
-              <summary>Completed ({completedGoals.length})</summary>{completedGoals.map(renderGoal)}
-            </details>}
-          </section>}
+          {!showGoalForm && !showPlanForm && visibleGoals.length > 0 &&
+            ([['savings', 'Savings goals'], ['plan', 'Financial plans']] as const).map(([kind, title]) => {
+              const rows = visibleGoals.filter(row => row.kind === kind);
+              const completed = rows.filter(row => row.record.status === 'completed');
+              return <section key={kind} className="finance-goal-section" aria-labelledby={`finance-goals-${kind}`}>
+                <h3 id={`finance-goals-${kind}`}>{title}</h3>
+                {rows.length === 0 && <p className="finance-muted">No {title.toLowerCase()} to show.</p>}
+                {rows.some(row => row.record.status !== 'completed') && <div className="finance-goal-grid">
+                  {rows.filter(row => row.record.status !== 'completed').map(renderGoal)}
+                </div>}
+                {completed.length > 0 && <details key={goalStatus}
+                  open={goalStatus === 'completed' || completed.some(isLinkedGoal)}>
+                  <summary>Completed ({completed.length})</summary>
+                  <div className="finance-goal-grid">{completed.map(renderGoal)}</div>
+                </details>}
+              </section>;
+            })}
         </>
       )}
 

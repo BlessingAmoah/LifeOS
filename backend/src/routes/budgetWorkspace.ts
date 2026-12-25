@@ -93,17 +93,19 @@ router.get('/category-renames', handler(async (req, res) => {
 }));
 router.put('/row-name', body('kind').isIn(['income', 'expense', ...reusableRowScopes]),
   text('category', 1, 100), text('name', 1, 100),
-  body('account').if(body('kind').isIn(reusableRowScopes)).isString().bail().trim().isLength({ max: 100 }), validate,
+  body('account').if(body('kind').isIn(reusableRowScopes)).isString().bail().trim().isLength({ max: 100 }),
+  body('new_account').optional().isString().bail().trim().isLength({ max: 100 })
+    .custom((_, { req }) => req.body.kind === 'savings' || req.body.kind === 'investments'), validate,
   handler(async (req, res) => {
     const user = req.userId!;
-    const { kind, category, account, name } = req.body;
+    const { kind, category, account, name, new_account: newAccount } = req.body;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`budget-row-rename:${user}`]);
       let exists = true;
       if (kind === 'income' || kind === 'expense') await renameSharedCategory(client, user, kind, category, name);
-      else exists = await renameTrackerRow(client, user, kind, category, account, name);
+      else exists = await renameTrackerRow(client, user, kind, category, account, name, newAccount);
       await client.query('COMMIT');
       res.sendStatus(exists ? 204 : 404);
     } catch (error) {

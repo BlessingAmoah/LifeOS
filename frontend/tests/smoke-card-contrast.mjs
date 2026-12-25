@@ -334,12 +334,26 @@ try {
             await firstViewport(nextUp.getByRole('link', { name: 'OPT status expires', exact: true }), 'Critical status reminder', width);
           }
           if (target === 'finance?view=planning') {
-            const plan = page.getByRole('button', { name: /^Emergency savings/ });
+            const plan = page.getByRole('region', { name: 'Financial plans', exact: true })
+              .getByRole('button', { name: /^Emergency savings/ });
+            await plan.scrollIntoViewIfNeeded();
             await firstViewport(plan.getByText('Recorded progress: $1250.00 / $5000.00', { exact: true }), 'Saved financial plan amounts', width);
             await firstViewport(plan.getByText(/25\.0% complete$/), 'Saved financial plan progress', width);
+            await page.evaluate(() => window.scrollTo(0, 0));
           }
           if (target === 'finance?view=goals') {
             await firstViewport(page.getByText('Making progress · 50.0% complete', { exact: true }), 'Savings goal progress', width);
+            if (width === 390) {
+              const savings = page.getByRole('region', { name: 'Savings goals', exact: true });
+              const plans = page.getByRole('region', { name: 'Financial plans', exact: true });
+              await plans.getByRole('progressbar', { name: 'Emergency savings progress' }).waitFor();
+              const status = page.getByRole('combobox', { name: 'Status', exact: true });
+              await status.selectOption('completed');
+              await savings.getByRole('button', { name: /^Vacation/ }).waitFor();
+              assert.equal(await plans.getByRole('button', { name: /^Emergency savings/ }).count(), 0);
+              await status.selectOption('all');
+              await savings.getByRole('button', { name: /^Emergency fund/ }).waitFor();
+            }
           }
           const small = await page.locator(selectors.join(',')).filter({ visible: true }).evaluateAll(controls =>
             controls.flatMap(control => {
@@ -402,7 +416,8 @@ try {
           ['Travel fund', 'Almost there · 99.9% complete', 99.9998, 'green'],
           ['Vacation', 'Fully funded · 100.0% complete', 100, 'green'],
         ]) {
-          const card = page.getByRole('button', { name: new RegExp(`^${name} Manual savings:`) });
+          const card = page.getByRole('region', { name: 'Savings goals', exact: true })
+            .getByRole('button', { name: new RegExp(`^${name}\\b.*Manual savings:`) });
           const label = card.getByText(text, { exact: true });
           await label.waitFor();
           const color = await label.evaluate(element => getComputedStyle(element).color);
@@ -412,7 +427,7 @@ try {
           assert.ok(Math.abs(progress - percent) < 0.00001, `${name}: expected ${percent}, got ${progress}`);
         }
         assert.equal(new Set(colors.values()).size, 4, `${appearance}: savings bands should have distinct colors`);
-        await page.getByRole('button', { name: /^Home fund Manual savings:/ }).click();
+        await page.getByRole('button', { name: /^Home fund\b.*Manual savings:/ }).click();
         const detail = page.getByRole('dialog', { name: 'Home fund', exact: true });
         await detail.getByText('Almost there · 90.0% complete', { exact: true }).waitFor();
       }
