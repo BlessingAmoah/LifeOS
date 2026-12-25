@@ -626,6 +626,10 @@ try {
     await privacy.page.goto(`${origin}/dashboard`);
     const hidden = privacy.page.getByText('Financial balances hidden', { exact: true });
     const amounts = /987,654\.32|12\.3%/;
+    const assertNoNetWorth = async () => {
+      assert.doesNotMatch(await privacy.page.locator('.stewardship-dashboard').innerHTML(), /net worth|987,654\.32/i);
+      assert.ok(!privacy.calls.some(([path]) => ['/net-worth/live', '/net-worth/latest'].includes(path)));
+    };
     const assertMasked = async () => {
       await hidden.waitFor();
       assert.doesNotMatch(await privacy.page.locator('.stewardship-dashboard').innerHTML(), amounts);
@@ -637,8 +641,8 @@ try {
     const reveal = async () => {
       await privacy.page.getByRole('button', { name: 'Reveal balances temporarily' }).click();
       await privacy.page.getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
-      await privacy.page.getByText(/987,654\.32/).waitFor();
       await privacy.page.getByText(/12\.3%/).waitFor();
+      await assertNoNetWorth();
     };
     for (let cycle = 0; cycle < 3; cycle++) {
       await reveal();
@@ -675,7 +679,8 @@ try {
     await privacy.page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
     await privacy.page.reload();
     await privacy.page.getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
-    await privacy.page.getByText(/987,654\.32/).waitFor();
+    await privacy.page.getByText(/12\.3%/).waitFor();
+    await assertNoNetWorth();
     await privacy.page.close();
 
     const employment = await setup('UTC', '2026-10-19T12:00:00Z');

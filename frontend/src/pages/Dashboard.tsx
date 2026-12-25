@@ -12,7 +12,6 @@ import ReminderSnooze, { reminderKey, useReminderSnoozes } from '../components/R
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { useLiveNetWorth } from '../hooks/useLiveNetWorth';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { plannerPaths } from '../utils/planner';
@@ -20,8 +19,6 @@ import { useDailyActivity } from '../hooks/useDailyActivity';
 import { DailyProgress, DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
 import { readLocalWorkspace, useWorkspacePreferences, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { useWorkspaceCapture } from '../components/WorkspaceCapture';
-import { financeMoney } from '../utils/finance';
-import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
 import { expirationRecordKey, getImmigrationExpirations, type ImmigrationExpiration, type TimelineDates } from '../utils/immigrationStatus';
@@ -340,14 +337,6 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     enabled: !!profile && showFinance && !balancesHidden && financeVisibility.visible,
   });
 
-  const liveNetWorth = useLiveNetWorth(reportingDate, !!profile && showFinance && !balancesHidden && financeVisibility.visible, userId);
-  const liveTotals = liveNetWorth.data?.currencies;
-  const { data: manualSnapshot, isPending: manualPending, isError: manualError } = useQuery({
-    queryKey: ['latest-net-worth', userId],
-    queryFn: ({ signal }) => api.get('/net-worth/latest', { signal }).then(res => res.data),
-    enabled: !!profile && showFinance && !balancesHidden && financeVisibility.visible && !liveNetWorth.isError && liveTotals?.length === 0,
-  });
-
   const deadlines = useQuery({
     queryKey: ['deadlines-reminders', 'incomplete'],
     queryFn: ({ signal }) => api.get<DashboardDeadline[]>('/deadlines-reminders?completed=false', { signal }).then(res => res.data),
@@ -385,22 +374,6 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
 
   const quarter = getCalendarQuarter(today);
 
-  // Calculate financial metrics
-  let netWorthFocus = 'Live net worth: Loading…';
-  if (liveNetWorth.isError) {
-    netWorthFocus = 'Live net worth: Unavailable';
-  } else if (liveTotals?.length) {
-    const amounts = liveTotals.map(({ currency, net, missing, review, stale }) => {
-      const amount = financeMoney(currency, net, `${currency} awaiting values`);
-      return `${amount}${net !== null && (missing || review) ? ' (partial)' : net !== null && stale ? ' (outdated)' : ''}`;
-    });
-    netWorthFocus = `Live net worth: ${amounts.join(' · ')}`;
-  } else if (liveTotals && !manualPending) {
-    const snapshot = manualSnapshot ? getNetWorthDisplay(manualSnapshot) : null;
-    netWorthFocus = snapshot && snapshot.netWorthValue !== null
-      ? `Manual net worth: ${snapshot.netWorth}`
-      : manualError ? 'Net worth: Unavailable' : 'Live net worth: No values recorded';
-  }
   const cashFlow = financialDashboard?.overview;
   const savingsInsight = financePending ? 'Loading savings rate…'
     : financeError || !cashFlow ? 'Savings rate unavailable'
@@ -506,7 +479,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       name: 'Finance',
       icon: '💰',
       path: financePath,
-      currentFocus: balancesHidden ? 'Financial balances hidden' : netWorthFocus,
+      currentFocus: balancesHidden ? 'Financial balances hidden' : 'Spending, budgets, and accounts',
       insight: balancesHidden ? undefined : savingsInsight,
     },
     {

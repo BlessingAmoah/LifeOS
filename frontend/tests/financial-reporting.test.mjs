@@ -277,7 +277,7 @@ async function loadDashboard(server) {
   return () => React.createElement(DailyActivityProvider, null, React.createElement(Dashboard));
 }
 
-test('Main Dashboard uses live net worth by currency instead of zero or an old snapshot', async (t) => {
+test('Home keeps live and manual net worth private while showing savings insights', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const Dashboard = await loadDashboard(server);
@@ -293,13 +293,10 @@ test('Main Dashboard uses live net worth by currency instead of zero or an old s
   )).replace(/<!--.*?-->/g, '');
   const total = { currency: 'USD', net: '33513.70', missing: 0, review: 0, stale: 0, estimated: 1 };
   client.setQueryData(key, { currencies: [total, { ...total, currency: 'GHS', net: '0.00', missing: 1 }] });
-  assert.match(render(), /Live net worth: \$33,513\.70 · GHS 0\.00 \(partial\)/);
-  assert.doesNotMatch(render(), /includes estimates/);
-  client.setQueryData(key, { currencies: [{ ...total, net: null, missing: 1 }] });
-  assert.match(render(), /Live net worth: USD awaiting values/);
-  assert.doesNotMatch(render(), /\$723\.00|\$0\.00/);
+  assert.match(render(), /Spending, budgets, and accounts/);
+  assert.doesNotMatch(render(), /net worth|\$33,513\.70|GHS 0\.00/i);
   client.setQueryData(key, { currencies: [] });
-  assert.match(render(), /Manual net worth: \$723\.00/);
+  assert.doesNotMatch(render(), /net worth|\$723\.00/i);
   const financialKey = ['financial-dashboard', 'dashboard', getReportingDate().slice(0, 7), undefined];
   for (const [income, net, rate, expected] of [
     [0, 0, 0, /No USD income recorded this month/],
