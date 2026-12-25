@@ -460,7 +460,12 @@ try {
     assert.equal(await page.locator('.layout').getAttribute('data-density'), 'comfortable');
     await page.evaluate(() => localStorage.removeItem('fixture-user'));
     await go(`journal?entry=${secondEntry}`);
-    await page.getByRole('heading', { name: 'Other entry', exact: true }).waitFor();
+    const entryTitle = page.getByRole('textbox', { name: 'Title', exact: true });
+    const checkEntryTitle = async title => {
+      await entryTitle.waitFor();
+      assert.equal(await entryTitle.inputValue(), title);
+    };
+    await checkEntryTitle('Other entry');
     await body.press('End');
     await page.keyboard.insertText(' updated');
     await page.getByRole('status').filter({ hasText: /^Saved$/ }).waitFor();
@@ -610,7 +615,7 @@ try {
     await page.getByRole('heading', { name: 'Log today', exact: true }).waitFor();
     await shortcut('Writing destinations');
     await page.getByRole('button', { name: 'Prayer', exact: true }).click();
-    await page.getByRole('heading', { name: 'Prayer', exact: true }).waitFor();
+    await checkEntryTitle('Prayer');
     await body.waitFor();
     await page.close();
     console.log('Dashboard navigation verified at 320, 390, 768 and 1280 CSS px, including sidebar favorites, history arrows and draft protection.');
