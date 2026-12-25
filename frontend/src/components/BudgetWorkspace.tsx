@@ -1,9 +1,9 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
 import { useQuery } from '@tanstack/react-query';
-import { categoryGroup, expenseGroups, useBudgetCategoryGroup, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
+import { unclassifiedGroup, useBudgetCategoryGroup, useCreateSpendingGroup, useSpendingGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
@@ -172,6 +172,20 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
     queryFn: async ({ signal }) => (await api.get<Activity[]>('/budgets/report', { params: filters, signal })).data,
   });
   const classify = useBudgetCategoryGroup();
+  const createGroup = useCreateSpendingGroup();
+  const { groups, catalog } = useSpendingGroups(view === 'needs');
+  const [newGroup, setNewGroup] = useState<{ key: string; label: string } | null>(null);
+  const [groupName, setGroupName] = useState('');
+  const groupInput = useRef<HTMLInputElement>(null);
+  const groupTrigger = useRef<HTMLSelectElement | null>(null);
+  useLayoutEffect(() => {
+    if (newGroup) groupInput.current?.focus();
+    else if (!createGroup.isPending && groupTrigger.current) {
+      groupTrigger.current.focus();
+      groupTrigger.current = null;
+    }
+  }, [newGroup, createGroup.isPending]);
+  const closeNewGroup = () => setNewGroup(null);
   if (analysis.isLoading) return <LoadingSpinner message="Loading spending activity..." />;
   if (analysis.error) return <ErrorMessage message={financeErrorMessage(analysis.error)} onRetry={() => void analysis.refetch()} />;
   if (!analysis.data) return null;
@@ -182,13 +196,15 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
     const key = `${item.type}:${item.category_key}`;
     const prior = combined.get(key);
     if (prior) prior.total += financeCents(item.amount);
-    else combined.set(key, { ...item, total: financeCents(item.amount) });
+    else combined.set(key, { ...item, spending_group: item.spending_group ?? null, total: financeCents(item.amount) });
   }
   const entries = [...combined.values()].sort((a, b) => a.category.localeCompare(b.category));
   const money = (value: bigint) => financeMoneyFromCents(filters.currency, value);
   const sum = (rows: CategoryTotal[]) => rows.reduce((total, category) => total + category.total, 0n);
   const income = entries.filter(row => row.type === 'income');
   const expense = entries.filter(row => row.type === 'expense');
+  const unresolvedGroups = [...new Set(expense.map(row => row.spending_group)
+    .filter(key => key !== null && !groups.some(group => group.key === key)))];
   const detailButton = (row: CategoryChoice) => <button type="button" className="btn-secondary"
     aria-label={`View ${row.category} ${row.type} transactions`} onClick={() => setDetail(row)}>View transactions</button>;
   const breakdown = (withDetails = false) => <div className="finance-report-breakdowns">
@@ -274,25 +290,65 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
         <ShortHelp term="spending groups">Classification applies across all dates and currencies. Unclassified activity counts in total spending.</ShortHelp>
       </div>
       <dl className="finance-metrics">
-        {expenseGroups.map(group => <div key={group.label}><dt>{group.label}</dt>
+        {[...groups.filter(group => ['needs', 'wants', 'debt'].includes(group.key) || expense.some(row => row.spending_group === group.key)),
+          ...unresolvedGroups.map(key => ({ key, label: 'Custom group' })), unclassifiedGroup]
+          .map(group => <div key={group.key ?? 'unclassified'}><dt>{group.label}</dt>
           <dd>{money(sum(expense.filter(row => row.spending_group === group.key)))}</dd></div>)}
         <div><dt>Total spending</dt><dd>{money(sum(expense))}</dd></div>
       </dl>
+      {catalog.isError && <ErrorMessage message="Could not load custom spending groups." onRetry={() => void catalog.refetch()} />}
       {!expense.length ? <p>No expenses in this range and currency.</p> :
         <div className="budget-planner-scroll" role="region" aria-label="Expense categories" tabIndex={0}>
           <table>
             <thead><tr><th scope="col">Category</th><th scope="col">Net spending</th><th scope="col">Group</th><th scope="col">Details</th></tr></thead>
             <tbody>{expense.map(row => <tr key={row.category_key}><th scope="row">{row.category}</th><td>{money(row.total)}</td>
               <td>{row.category_key ? <select aria-label={`${row.category} spending group`} value={row.spending_group ?? ''}
-                disabled={classify.isPending} onChange={event => {
-                  classify.mutate({ category: row.category, spending_group: categoryGroup(event.target.value) });
+                disabled={classify.isPending || createGroup.isPending} onChange={event => {
+                  const selected = event.currentTarget.value;
+                  if (selected === 'add-new') {
+                    classify.reset();
+                    createGroup.reset();
+                    groupTrigger.current = event.currentTarget;
+                    setGroupName('');
+                    setNewGroup({ key: row.category_key, label: row.category });
+                  } else {
+                    const group = groups.find(group => group.key === selected);
+                    if (group || !selected) {
+                      createGroup.reset();
+                      groupTrigger.current = null;
+                      closeNewGroup();
+                      classify.mutate({ category: row.category, spending_group: group?.key ?? null });
+                    }
+                  }
                 }}>
-                {expenseGroups.map(group => <option key={group.label} value={group.key ?? ''}>{group.label}</option>)}
+                {[...groups, unclassifiedGroup].map(group => <option key={group.key ?? 'unclassified'} value={group.key ?? ''}>{group.label}</option>)}
+                {row.spending_group && !groups.some(group => group.key === row.spending_group) &&
+                  <option value={row.spending_group}>Custom group</option>}
+                <option value="add-new">+ Add new group</option>
               </select> : 'Unclassified'}</td><td>{detailButton(row)}</td></tr>)}</tbody>
           </table>
         </div>}
       {classify.isError && <p role="alert">{financeErrorMessage(classify.error)}</p>}
       {classify.isSuccess && <p role="status">Category group saved.</p>}
+      {createGroup.isSuccess && !newGroup && <p role="status">Spending group created and assigned.</p>}
+      {newGroup && expense.some(row => row.category_key === newGroup.key) && <form className="finance-report-new-group"
+        aria-label="Add new spending group" onSubmit={event => {
+          event.preventDefault();
+          if (!createGroup.isPending && groupName.trim()) createGroup.mutate({ category: newGroup.label, label: groupName },
+            { onSuccess: closeNewGroup });
+        }} onKeyDown={event => {
+          if (event.key === 'Escape' && !createGroup.isPending) { event.preventDefault(); closeNewGroup(); }
+        }}>
+        <p>New spending group for <strong>{newGroup.label}</strong></p>
+        <label>Group name <input ref={groupInput} required maxLength={60} value={groupName} disabled={createGroup.isPending}
+          onChange={event => setGroupName(event.target.value)} /></label>
+        <div className="finance-actions">
+          <button type="submit" className="btn-primary" disabled={!groupName.trim() || createGroup.isPending}>
+            {createGroup.isPending ? 'Saving...' : 'Create and assign'}</button>
+          <button type="button" className="btn-secondary" disabled={createGroup.isPending} onClick={closeNewGroup}>Cancel</button>
+        </div>
+        {createGroup.isError && <p role="alert">{financeErrorMessage(createGroup.error)}</p>}
+      </form>}
     </section>}
     {detail && <Transactions category={detail} filters={filters} key={`${detail.type}:${detail.category_key}`} onClose={() => setDetail(null)} />}
   </>;

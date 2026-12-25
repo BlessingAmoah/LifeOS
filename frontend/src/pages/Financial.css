@@ -563,10 +563,6 @@
   list-style: none;
 }
 
-.finance-receipt-queue {
-  margin-block: 0.75rem;
-}
-
 .finance-panel-compact {
   padding: clamp(0.65rem, 2vw, 1rem);
 }
@@ -604,13 +600,71 @@
   padding: 0.3rem 0.6rem;
 }
 
-.finance-receipt-queue .finance-tile-grid > .finance-source-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-  justify-content: space-between;
+.finance-intake-heading { align-items: start; }
+.finance-intake-heading h2 { font-size: clamp(1.18rem, 2.4vw, 1.65rem); }
+.finance-intake-kicker {
+  color: var(--link);
+  font-size: .69rem;
+  font-weight: 750;
+  letter-spacing: .07em;
+  text-transform: uppercase;
 }
+.finance-intake-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  padding: .8rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.finance-intake-card h3 { margin: 0; }
+.finance-intake-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; }
+.receipt-workspace-columns,
+.receipt-intake-tools { display: grid; gap: .75rem; align-items: start; min-width: 0; }
+.receipt-intake-tools :is(button, summary) { min-height: 44px; }
+.receipt-intake-tools .finance-muted { margin-block: .35rem .65rem; }
+.receipt-intake-tools textarea { display: block; width: 100%; }
+.receipt-intake-tools pre { white-space: pre-wrap; }
+.receipt-gmail-ready {
+  padding: .2rem .5rem;
+  border-radius: 999px;
+  background: var(--positive-bg);
+  color: var(--positive);
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+.receipt-draft-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .45rem;
+  margin-top: .65rem;
+  align-items: end;
+}
+.receipt-draft-filters label { display: grid; min-width: 0; gap: .2rem; font-size: .875rem; font-weight: 650; }
+.receipt-draft-filters :is(input, select) { min-width: 0; width: 100%; min-height: 44px; }
+.receipt-draft-filters button { min-height: 44px; justify-self: start; }
+.receipt-draft-list { list-style: none; margin: .5rem 0; padding: 0; }
+.receipt-draft-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: .4rem .65rem;
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.receipt-draft-amount { justify-self: end; text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
+.receipt-draft-summary { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.receipt-draft-summary p { color: var(--text-light); font-size: .85rem; margin: .15rem 0 0; }
+.receipt-draft-select {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.receipt-draft-select input { width: 1.15rem; height: 1.15rem; }
 
 .receipt-draft-actions {
   display: flex;
@@ -621,10 +675,10 @@
 .receipt-draft-actions button { min-height: 44px; }
 
 .finance-receipt-queue .finance-receipt-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: .65rem;
-  margin-block: .75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin-block: .65rem;
 }
 
 .finance-receipt-groups > button {
@@ -646,6 +700,20 @@
 .receipt-bulk-actions > button {
   min-height: 44px;
 }
+.receipt-bulk-actions {
+  padding: .4rem;
+  border-block: 1px solid var(--border);
+  background: var(--muted-bg);
+}
+
+@media (min-width: 1080px) {
+  .receipt-workspace-columns { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .receipt-draft-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .receipt-draft-row { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+  .receipt-draft-actions { grid-column: 1 / -1; }
+}
 
 .investment-currency-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
@@ -663,19 +731,6 @@
 
 .investment-currency-grid .finance-metrics > div {
   padding: 0.4rem 0.5rem;
-}
-
-.receipt-draft-summary {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  min-width: 0;
-}
-
-.receipt-draft-summary > input {
-  flex: none;
-  inline-size: 1.15rem;
-  block-size: 1.15rem;
 }
 
 .financial .transactions-list,
@@ -1054,6 +1109,50 @@
 .paystub-drop-zone > span { color: var(--text-light); font-size: .8rem; }
 .paystub-file-name { overflow-wrap: anywhere; }
 .paystub-file-name:empty { display: none; }
+
+.payroll-layout,
+.payroll-records { display: grid; gap: .75rem; align-items: start; min-width: 0; }
+.payroll-controls { align-items: center; }
+.payroll-workspace :is(button, select, summary) { min-height: 44px; }
+.payroll-workspace summary { padding-block: .65rem; }
+.payroll-upload .financial-form {
+  display: grid;
+  gap: .4rem;
+  justify-items: start;
+  margin: .45rem 0 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.payroll-upload .paystub-upload { width: 100%; }
+.payroll-upload .paystub-drop-zone { flex: 1; }
+.payroll-upload > section { margin-top: .65rem; padding-top: .65rem; border-top: 1px solid var(--border); }
+.payroll-periods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; margin-block: .55rem; }
+.payroll-period { min-width: 0; border: 1px solid var(--border); border-radius: .5rem; padding: .65rem; overflow-wrap: anywhere; }
+.payroll-period[data-current="true"] { background: var(--muted-bg); }
+.payroll-period-title { font-weight: 750; }
+.payroll-period dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin: .5rem 0 0; }
+.payroll-period dt { color: var(--text-light); font-size: .82rem; }
+.payroll-period dd { margin: 0; font-weight: 750; font-size: clamp(1rem, 2vw, 1.2rem); font-variant-numeric: tabular-nums; }
+.payroll-net dd { color: var(--positive); }
+.payroll-history > .dashboard-card-list { margin-bottom: 0; }
+
+@media (min-width: 1080px) {
+  .payroll-layout[data-full="true"] {
+    grid-template-areas: "records upload";
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  }
+  .payroll-layout[data-full="true"] .payroll-upload { grid-area: upload; }
+  .payroll-layout[data-full="true"] .payroll-records { grid-area: records; }
+}
+@media (max-width: 768px) {
+  .payroll-heading-copy { display: none; }
+  .financial:has(.payroll-workspace) > .page-header { margin-bottom: .35rem; }
+  .financial:has(.payroll-workspace) > .grouped-views { margin-bottom: .5rem; }
+}
+@media (max-width: 520px) {
+  .payroll-periods { grid-template-columns: minmax(0, 1fr); }
+}
 
 .finance-overview-metrics {
   display: grid;
@@ -1436,6 +1535,8 @@
   border-radius: 8px;
   background: var(--muted-bg);
 }
+.transaction-result-bar:has(.finance-layout-toggle) { padding-block: 0; margin-bottom: 0; }
+section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledger { margin-top: 0; }
 .transaction-result-bar ul,
 .finance-goal-badges {
   display: flex;
@@ -1500,6 +1601,48 @@
 }
 .transaction-detail-trigger:hover { text-decoration: underline; }
 
+.transaction-ledger[data-grid] { display: block; }
+.transaction-ledger[data-grid] thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.transaction-ledger[data-grid] tbody {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.transaction-ledger[data-grid] tbody tr {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'description actions' 'amount kind' 'date date' 'category category' 'account account';
+  align-content: start;
+  align-items: center;
+  gap: .25rem .4rem;
+  padding: .45rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--surface);
+}
+.transaction-ledger[data-grid] tbody :is(th, td) { border: 0; padding: 0; min-width: 0; }
+.transaction-ledger[data-grid] .transaction-ledger-amount { text-align: start; }
+.transaction-ledger[data-grid] .transaction-ledger-kind { justify-self: end; }
+.transaction-ledger[data-grid] .transaction-ledger-actions { width: auto; }
+.transaction-ledger-date { grid-area: date; }
+.transaction-ledger-description { grid-area: description; }
+.transaction-ledger-category { grid-area: category; }
+.transaction-ledger-account { grid-area: account; }
+.transaction-ledger-kind { grid-area: kind; }
+.transaction-ledger-amount { grid-area: amount; }
+.transaction-ledger-actions { grid-area: actions; }
+
+@media (max-width: 365px) {
+  .transaction-ledger[data-grid] tbody { grid-template-columns: minmax(0, 1fr); }
+}
+
 .finance-goal-section { margin-block: 1.25rem; }
 .finance-goal-section > h3 { margin: 0 0 .65rem; }
 .finance-goal-section > details { margin-top: .6rem; }
@@ -1519,7 +1662,7 @@
 @media (max-width: 1050px) {
   .transaction-quick-filters { display: none; }
   .transaction-dialog-filters { display: flex; flex-wrap: wrap; gap: .5rem; width: 100%; }
-  .transaction-ledger, .transaction-ledger tbody { display: block; }
+  .transaction-ledger, .transaction-ledger:not([data-grid]) tbody { display: block; }
   .transaction-ledger thead {
     position: absolute;
     width: 1px;
@@ -1527,7 +1670,7 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .transaction-ledger tbody tr {
+  .transaction-ledger:not([data-grid]) tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, .75fr) auto;
     grid-template-areas: 'description amount actions' 'date kind kind' 'category account account';
@@ -1537,13 +1680,9 @@
     border-bottom: 1px solid var(--border);
   }
   .transaction-ledger tbody :is(th, td) { border: 0; padding: 0; }
-  .transaction-ledger-date { grid-area: date; white-space: normal; color: var(--text-light); }
-  .transaction-ledger-description { grid-area: description; }
-  .transaction-ledger-category { grid-area: category; }
-  .transaction-ledger-account { grid-area: account; color: var(--text-light); }
-  .transaction-ledger-kind { grid-area: kind; }
-  .transaction-ledger-amount { grid-area: amount; }
-  .transaction-ledger .transaction-ledger-actions { grid-area: actions; width: auto; }
+  .transaction-ledger-date { white-space: normal; color: var(--text-light); }
+  .transaction-ledger-account { color: var(--text-light); }
+  .transaction-ledger .transaction-ledger-actions { width: auto; }
 }
 
 @media (max-width: 600px) {

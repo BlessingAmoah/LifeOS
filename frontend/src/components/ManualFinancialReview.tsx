@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { budgetCategories } from '../data/budgetCategories';
-import type { SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
@@ -10,7 +9,7 @@ import LoadingSpinner from './LoadingSpinner';
 import CardActions from './CardActions';
 import ConfirmButton from './ConfirmButton';
 
-type ManualEntry = { type: 'income' | 'expense'; category: string; group: SpendingGroup | 'savings' | null; amount: string };
+type ManualEntry = { type: 'income' | 'expense'; category: string; group: 'needs' | 'wants' | 'debt' | 'savings' | null; amount: string };
 type Report = { entries: ManualEntry[]; notes: string };
 type SavedReport = Report & { updated_at: string };
 type Draft = { entries: (ManualEntry & { id: string })[]; notes: string };

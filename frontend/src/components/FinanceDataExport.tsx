@@ -6,7 +6,7 @@ import ErrorMessage from './ErrorMessage';
 
 const datasetNames = ['accounts', 'balance_history', 'transactions', 'budgets',
   'savings_goals', 'goal_allocations', 'holdings'] as const;
-const optionalDatasets = ['budget_plans', 'budget_category_groups', 'manual_financial_reviews'] as const;
+const optionalDatasets = ['budget_plans', 'budget_category_groups', 'budget_spending_groups', 'manual_financial_reviews'] as const;
 
 interface FinanceExport {
   version: number;

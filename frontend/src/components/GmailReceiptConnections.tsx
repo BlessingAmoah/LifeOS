@@ -113,7 +113,10 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
   const busy = operation.isPending || connectionResult === 'finish';
   const syncSummary = operation.data;
   const needsHistoryAccess = mailboxes.some(mailbox => !mailbox.paused && !mailbox.fullHistory && !mailbox.reconnectRequired);
-  return <section aria-label="Gmail receipt connections">
+  return <section className="finance-intake-card" aria-label="Gmail receipt connections">
+    <div className="finance-intake-card-heading"><h3>Gmail</h3>
+      {ready.length > 0 && <span className="receipt-gmail-ready">Connected</span>}</div>
+    <p className="finance-muted">Matching messages arrive as drafts, not transactions.</p>
     {connectionResult === 'error' && <p role="alert">{connectionError || 'Gmail was not connected. Start a new connection to try again.'}</p>}
     {connectionResult === 'finish' && <p role="status">Connecting Gmail...</p>}
     <div className="finance-actions">

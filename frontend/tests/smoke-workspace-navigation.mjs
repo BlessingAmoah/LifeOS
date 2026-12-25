@@ -71,6 +71,10 @@ try {
       { month: '2026-02', type: 'expense', category_key: 'estimated taxes', category: 'Estimated Taxes', amount: '0.00' },
       { month: '2026-02', type: 'expense', category_key: 'rent', category: 'Rent', amount: '600.00' },
     ];
+    const customSpendingGroups = [];
+    const classifyExpense = ({ category, spending_group }) => {
+      for (const row of budgetReport.filter(item => item.category === category)) row.spending_group = spending_group;
+    };
     const taskWrites = [];
     const taskDeletes = [];
     const reads = new Set();
@@ -127,6 +131,19 @@ try {
       if (path === '/budgets' || path === '/budgets/summary') return route.fulfill({ json: recurringLimits });
       if (path === '/budgets/report') return route.fulfill({ json: options.currency === 'USD' ? budgetReport
         : options.currency === 'CAD' ? [budgetReport[2]] : [] });
+      if (path === '/budgets/report/groups') {
+        if (request.method() === 'GET') return route.fulfill({ json: customSpendingGroups });
+        const { label, category } = request.postDataJSON();
+        if (label === 'Family') return route.fulfill({ status: 409, json: { error: 'A spending group with that name already exists.' } });
+        const group = { key: 'custom:fixture', label };
+        customSpendingGroups.push(group);
+        classifyExpense({ category, spending_group: group.key });
+        return route.fulfill({ status: 201, json: group });
+      }
+      if (path === '/budgets/report/classification' && request.method() === 'PUT') {
+        classifyExpense(request.postDataJSON());
+        return route.fulfill({ status: 204 });
+      }
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
       if (path === '/transactions/txn-2' && request.method() === 'PUT') {
         const draft = request.postDataJSON();
@@ -1150,6 +1167,39 @@ try {
     const categoryTransactions = unifiedReports.getByRole('region', { name: 'Estimated Taxes transactions' });
     await categoryTransactions.getByRole('button', { name: 'Close transaction details' }).click();
     await categoryTransactions.waitFor({ state: 'hidden' });
+    await unifiedReports.getByRole('button', { name: 'Needs, Wants & Debt', exact: true }).click();
+    await unifiedReports.getByLabel('Report currency').selectOption('USD');
+    const rentGroup = unifiedReports.getByRole('combobox', { name: 'Rent spending group' });
+    await rentGroup.waitFor();
+    assert.deepEqual(await rentGroup.locator('option').allTextContents(),
+      ['Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car Maintenance', 'Unclassified', '+ Add new group']);
+    await rentGroup.selectOption('family');
+    await unifiedReports.getByText('Category group saved.', { exact: true }).waitFor();
+    assert.equal(await rentGroup.inputValue(), 'family');
+    await rentGroup.selectOption('add-new');
+    const groupForm = unifiedReports.getByRole('form', { name: 'Add new spending group' });
+    const groupName = groupForm.getByRole('textbox', { name: 'Group name' });
+    await groupName.and(page.locator(':focus')).waitFor();
+    await groupForm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await rentGroup.and(page.locator(':focus')).waitFor();
+    assert.equal(await rentGroup.inputValue(), 'family');
+    await rentGroup.selectOption('add-new');
+    await groupName.fill('Family');
+    await groupForm.getByRole('button', { name: 'Create and assign' }).click();
+    await groupForm.getByText(/that name already exists/).waitFor();
+    await groupName.fill('Home projects');
+    await groupForm.getByRole('button', { name: 'Create and assign' }).click();
+    await groupForm.waitFor({ state: 'hidden' });
+    await rentGroup.and(page.locator(':focus')).waitFor();
+    assert.equal(await rentGroup.inputValue(), 'custom:fixture');
+    assert.match(await unifiedReports.locator('dl').innerText(), /Home projects\s+\$600\.00/);
+    await page.reload();
+    await rentGroup.getByRole('option', { name: 'Home projects' }).waitFor({ state: 'attached' });
+    assert.equal(await rentGroup.inputValue(), 'custom:fixture');
+    const taxesGroup = unifiedReports.getByRole('combobox', { name: 'Tax Payments spending group', exact: true });
+    await taxesGroup.selectOption({ label: 'Home projects' });
+    await unifiedReports.getByText('Category group saved.', { exact: true }).waitFor();
+    assert.match(await unifiedReports.locator('dl').innerText(), /Home projects\s+\$575\.00/);
     await open('finance?view=summary');
     const incomeAndSpending = page.getByRole('region', { name: 'Income & Spending' });
     const summaryAmounts = incomeAndSpending.locator('dd > strong');
@@ -1524,11 +1574,12 @@ try {
           }
           const ledger = page.getByRole('table', { name: 'Transaction ledger' });
           const expensePill = ledger.locator('.finance-pill[data-kind="expense"]').first();
-          assert.equal(await expensePill.evaluate(pill => {
+          const lineCount = () => expensePill.evaluate(pill => {
             const label = document.createRange();
             label.selectNodeContents(pill);
             return label.getClientRects().length;
-          }), 1, `Expense must stay on one line at ${width}px`);
+          });
+          assert.equal(await lineCount(), 1, `Expense must stay on one line at ${width}px`);
           const actions = ledger.getByRole('button', { name: 'Actions for Example grocery payment', exact: true });
           const actionBounds = await actions.boundingBox();
           assert.ok(actionBounds.width >= 44 && actionBounds.height >= 44);
@@ -1536,8 +1587,21 @@ try {
             assert.deepEqual(await ledger.getByRole('columnheader').allTextContents(),
               ['Date', 'Description', 'Category', 'Account', 'Type', 'Amount', 'Actions']);
           }
+          const grid = page.getByRole('button', { name: 'Grid view', exact: true });
+          assert.equal(await grid.getAttribute('aria-pressed'), 'false');
+          await grid.press('Enter');
+          assert.equal(await grid.getAttribute('aria-pressed'), 'true');
+          const [firstCard, secondCard] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
+          if (width >= 390) assert.ok(firstCard.x + firstCard.width <= secondCard.x && firstCard.y === secondCard.y,
+            `Transaction cards should fit side by side at ${width}px`);
+          else assert.ok(firstCard.x === secondCard.x && firstCard.y + firstCard.height <= secondCard.y);
+          assert.equal(await lineCount(), 1, `Expense must stay on one line in grid view at ${width}px`);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
           await actions.click();
           await page.getByRole('dialog', { name: 'Actions for Example grocery payment' }).getByRole('button', { name: 'Edit', exact: true }).waitFor();
+          await page.keyboard.press('Escape');
+          await grid.click();
+          assert.equal(await grid.getAttribute('aria-pressed'), 'false');
         }
       }
     }
@@ -1566,6 +1630,9 @@ try {
     await resultsHeader.getByRole('button', { name: 'Search', exact: true }).click();
     await resultsHeader.getByRole('status').getByText('1 transaction', { exact: true }).waitFor();
     await resultsHeader.getByRole('list', { name: 'Active transaction filters' }).getByText('Search: grocery').waitFor();
+    await resultsHeader.getByRole('button', { name: 'Grid view', exact: true }).click();
+    assert.equal(await resultsHeader.getByRole('searchbox').inputValue(), 'grocery');
+    assert.equal(await ledger.locator('tbody tr').count(), 1);
     await ledger.getByRole('cell', { name: 'Nov 29, 2026', exact: true }).waitFor();
     await ledger.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }).click();
     const purchaseActions = page.getByRole('dialog', { name: 'Actions for Example grocery payment' });

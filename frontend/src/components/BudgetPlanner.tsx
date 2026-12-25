@@ -18,7 +18,7 @@ import { budgetAmountPattern as amountPattern } from '../utils/budgetPlan';
 import { budgetHouseholdGroup, budgetTrackerFor } from '../data/budgetCategories';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import type { ReportFilters } from './BudgetWorkspace';
-import { expenseGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
+import { unclassifiedGroup, useSpendingGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import ShortHelp from './ShortHelp';
 import './BudgetPlanner.css';
 
@@ -243,6 +243,10 @@ function BudgetSummary({ data, selection }: { data: BudgetLine[]; selection: Bud
 
 function ExpenseGroupSummary({ data, currency }: { data: BudgetLine[]; currency: string }) {
   const expenses = data.filter(line => line.entry_type === 'expense' && (line.planned !== null || line.actual !== null));
+  const { groups } = useSpendingGroups(expenses.some(line => line.spending_group?.startsWith('custom:')));
+  const unknownGroups = [...new Set(expenses.flatMap(line => line.spending_group &&
+    !groups.some(group => group.key === line.spending_group) ? [line.spending_group] : []))];
+  const expenseGroups = [...groups, ...unknownGroups.map(key => ({ key, label: 'Custom group' })), unclassifiedGroup];
   if (!expenses.length) return null;
   return <section className="budget-expense-groups" aria-labelledby="budget-expense-groups-title">
     <div className="section-help">
@@ -258,7 +262,7 @@ function ExpenseGroupSummary({ data, currency }: { data: BudgetLine[]; currency:
         const actual = hasActivity(lines) ? sumBudgetLines(lines, 'actual') : null;
         const partial = actual !== null && incomplete(lines);
         const remaining = planned === null || actual === null || partial ? null : planned - actual;
-        return <tr key={group.label}>
+        return <tr key={group.key ?? 'unclassified'}>
           <th scope="row">{group.label}</th>
           <td>{planned === null ? 'Not planned' : money(currency, planned)}</td>
           <td>{actual === null ? 'No activity' : money(currency, actual)}{partial && <small>Recorded so far</small>}</td>

@@ -1,7 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
-import { financeErrorMessage, financeMoney } from '../utils/finance';
+import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents } from '../utils/finance';
 import { downloadBlob } from '../utils/exportUtils';
 import ErrorMessage from './ErrorMessage';
 import FinanceRecordCard from './FinanceRecordCard';
@@ -60,18 +60,24 @@ export function payrollCsv(paystubs: SavedPaystub[]) {
 }
 
 function PayTotals({ summary }: { summary: Summary }) {
+  const periods = [
+    { label: 'Current pay period', amounts: summary, current: true },
+    { label: 'Reported year to date', amounts: summary.ytd, current: false },
+  ];
   return <>
-    <p>Paystub totals as of <time dateTime={summary.pay_date}>{summary.pay_date}</time></p>
-    <ul className="dashboard-card-list" role="list">
-      {totals.map(([field, label]) => <li key={field}>
-        <strong className="dashboard-card-title">{label}</strong>
-        <dl className="dashboard-metric-pair">
-          <div><dt>Current pay period</dt><dd>{usd(summary[field])}</dd></div>
-          <div><dt>Year to date</dt><dd>{summary.ytd ? usd(summary.ytd[field]) : 'Not available'}</dd></div>
-        </dl>
-      </li>)}
-    </ul>
-    {!summary.ytd && <p className="finance-muted">Year-to-date amounts were not saved for this paystub. Preview and save the original PDF again to add them.</p>}
+    <p className="finance-muted">Paystub totals as of <time dateTime={summary.pay_date}>{summary.pay_date}</time></p>
+    <div className="payroll-periods">
+      {periods.map(({ label, amounts, current }) => <section key={label} className="payroll-period" data-current={current} aria-label={label}>
+        <p className="payroll-period-title">{label}</p>
+        {amounts ? <dl>
+          <div><dt>Gross pay</dt><dd>{usd(amounts.gross)}</dd></div>
+          <div className="payroll-net"><dt>Net pay</dt><dd>{usd(amounts.net)}</dd></div>
+          <div><dt>Taxes withheld</dt><dd>{usd(amounts.taxes)}</dd></div>
+          {amounts.deductions.length > 0 && <div><dt>Reported deduction subtotals</dt>
+            <dd>{financeMoneyFromCents('USD', amounts.deductions.reduce((total, item) => total + financeCents(item.amount), 0n))}</dd></div>}
+        </dl> : <p className="finance-muted">Not available. Preview and save the original PDF again to add year-to-date amounts.</p>}
+      </section>)}
+    </div>
   </>;
 }
 
@@ -248,11 +254,28 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
     event.preventDefault();
     if (file && !busy) preview.mutate(file);
   };
-  return <section className="finance-panel" aria-label="Paystub import">
-    <div className="finance-panel-heading"><h2>{reportingDate ? 'Payroll' : 'Import paystub'}</h2>
+  return <section className="finance-panel payroll-workspace" aria-label="Paystub import">
+    <div className="finance-panel-heading finance-intake-heading">
+      <div>
+        {reportingDate && <p className="finance-intake-kicker">Finance / Imports &amp; Receipts</p>}
+        <h2>{reportingDate ? 'Payroll' : 'Import paystub'}</h2>
+        {reportingDate && <p className="finance-muted payroll-heading-copy">Review current pay and reported year-to-date amounts from saved paystubs.</p>}
+      </div>
+      {reportingDate && <div className="finance-actions payroll-controls">
+        <label htmlFor="payroll-year">Pay year</label>
+        <select id="payroll-year" value={year} onChange={event => setYear(event.target.value)}>
+          {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
+        </select>
+        <button className="btn-secondary" type="button" disabled={!history.isSuccess || !history.data.length} onClick={() => {
+          if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
+        }}>Download payroll CSV</button>
+      </div>}
       {onBack && <button type="button" className="btn-secondary" disabled={busy} onClick={onBack}>Back to statement import</button>}
       {onClose && <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close import</button>}
     </div>
+    <div className="payroll-layout" data-full={!!reportingDate}>
+    <section className="finance-intake-card payroll-upload" aria-label="Upload a paystub">
+    {reportingDate && <h3>Import paystub</h3>}
     <form className="financial-form" onSubmit={submit}>
       <div className="section-help paystub-upload">
         <label className="paystub-drop-zone" onDragOver={event => {
@@ -301,26 +324,21 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
       <details><summary>Pay breakdown</summary><PayTotals summary={preview.data} /><PayDetails summary={preview.data} /></details>
     </section>}
-    <h3>Saved paystubs</h3>
+    </section>
+    <div className="payroll-records">
     {reportingDate && <>
-      <div className="finance-actions">
-        <label htmlFor="payroll-year">Pay year</label>
-        <select id="payroll-year" value={year} onChange={event => setYear(event.target.value)}>
-          {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
-        </select>
-        <button className="btn-secondary" type="button" disabled={!history.isSuccess || !history.data.length} onClick={() => {
-          if (history.data?.length) downloadBlob(new Blob([payrollCsv(history.data)], { type: 'text/csv;charset=utf-8;' }), `payroll-${year}.csv`);
-        }}>Download payroll CSV</button>
-      </div>
       {years.isError && <ErrorMessage message="Could not load other payroll years." onRetry={() => void years.refetch()} />}
       {history.isFetching && <p role="status">Loading {year} paystubs…</p>}
-      {latest && history.isSuccess && <section aria-label={`Latest paystub for ${year}`}>
+      {latest && history.isSuccess && <section className="finance-intake-card payroll-latest" aria-label={`Latest paystub for ${year}`}>
+        <div className="finance-intake-card-heading"><h3>Latest saved paystub</h3><span className="finance-badge">USD</span></div>
         <PayTotals summary={latest} />
         <details><summary>About year-to-date totals</summary>
           <p>Figures are from the latest saved paystub for {year}. Year-to-date amounts are reported by payroll, not added across paystubs or employers. CSV YTD rows are cumulative snapshots; do not sum them across pay dates.</p>
         </details>
       </section>}
     </>}
+    <section className="finance-intake-card payroll-history" aria-labelledby="payroll-history-heading">
+    <h3 id="payroll-history-heading">Saved paystubs</h3>
     {!currentYear && history.isLoading && <p role="status">Loading paystubs…</p>}
     {history.error && <ErrorMessage message={history.isRefetchError
       ? 'Could not refresh payroll. Retry to see current paystubs and deposit links.'
@@ -329,5 +347,8 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
       <ul className="dashboard-card-list" role="list">
         {history.data.map(item => <li key={item.id} className="dashboard-card-action"><SavedPaystubDetails item={item} /></li>)}
       </ul>)}
+    </section>
+    </div>
+    </div>
   </section>;
 }

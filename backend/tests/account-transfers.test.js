@@ -2826,6 +2826,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('098_add_budget_workspace_tabs.sql');
   await migrate('099_add_reusable_budget_rows.sql');
   await migrate('100_add_budget_row_management.sql');
+  await migrate('101_add_custom_budget_spending_groups.sql');
   const planner = (date, period = 'monthly', currency = 'USD') => `/budgets/planner?date=${date}&period=${period}&currency=${currency}`;
   const planPath = planner('2026-11-05');
   const salaryPlan = { category: 'Salary', entry_type: 'income', planned: '600.10' };
@@ -2878,8 +2879,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const { version, datasets } = await exportResponse.json();
   assert.equal(version, 1);
   assert.deepEqual(Object.keys(datasets).sort(), [
-    'accounts', 'balance_history', 'budget_category_groups', 'budget_category_renames', 'budget_plans', 'budget_workspace_cells',
-    'budget_workspace_columns', 'budget_workspace_entries', 'budget_workspace_hidden_rows',
+    'accounts', 'balance_history', 'budget_category_groups', 'budget_category_renames', 'budget_plans', 'budget_spending_groups',
+    'budget_workspace_cells', 'budget_workspace_columns', 'budget_workspace_entries', 'budget_workspace_hidden_rows',
     'budget_workspace_rows', 'budget_workspace_views', 'budgets', 'goal_allocations', 'holdings',
     'manual_financial_reviews', 'savings_goals', 'transactions',
   ]);
@@ -3515,6 +3516,33 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     ...target, category_key: 'groceries', period_start: '2026-10-01', spending_group: 'needs',
   }]);
   assert.equal((await call(quarter, 'PUT', { ...target, planned: null }, emptyOwner)).status, 204);
+  await t.test('spending groups support Budget tabs and reusable account-private custom groups', async () => {
+    const groupsPath = '/budgets/report/groups';
+    const assign = (spending_group, user = emptyOwner) =>
+      call(classifyPath, 'PUT', { category: 'Groceries', spending_group }, user);
+    for (const key of ['savings', 'investments', 'family', 'tithe', 'car']) {
+      assert.equal((await assign(key)).status, 204);
+    }
+    const create = (label, user = emptyOwner) => call(groupsPath, 'POST', { label, category: 'Groceries' }, user);
+    assert.equal((await create(' car  maintenance ')).status, 409);
+    assert.equal((await create('   ')).status, 400);
+    const created = await create('  Home  Projects  ');
+    assert.equal(created.status, 201);
+    const custom = await created.json();
+    assert.equal(custom.label, 'Home Projects');
+    assert.equal((await create('HOME PROJECTS')).status, 409);
+    assert.deepEqual(await (await call(groupsPath, 'GET', null, emptyOwner)).json(), [custom]);
+    assert.deepEqual(await (await call(groupsPath, 'GET', null, other)).json(), []);
+    assert.equal((await assign(custom.key, other)).status, 404);
+    assert.equal((await (await call(reportPath, 'GET', null, emptyOwner)).json())[1].spending_group, custom.key);
+    assert.equal((await (await call(planner('2026-11-05'), 'GET', null, emptyOwner)).json())
+      .find(row => row.category_key === 'groceries').spending_group, custom.key);
+    assert.equal((await call(classifyPath, 'PUT', { category: 'Repairs', spending_group: custom.key }, emptyOwner)).status, 204);
+    const { datasets } = await (await call(exportPath, 'GET', null, emptyOwner)).json();
+    assert.deepEqual(datasets.budget_spending_groups, [{ group_key: custom.key, label: custom.label }]);
+    assert.deepEqual(datasets.budget_category_groups, ['groceries', 'repairs'].map(category_key => ({ category_key, spending_group: custom.key })));
+    assert.equal((await call(classifyPath, 'PUT', { category: 'Repairs', spending_group: null }, emptyOwner)).status, 204);
+  });
   assert.equal((await call(classifyPath, 'PUT', { category: 'groceries', spending_group: null }, emptyOwner)).status, 204);
   assert.equal((await (await call(reportPath, 'GET', null, emptyOwner)).json())[1].spending_group, null);
 

@@ -230,7 +230,7 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   t.after(() => client.clear());
   const stub = { id: 'stub', pay_date: '2026-04-04', gross: '100.00', taxes: '25.00', net: '75.00',
-    deductions: [{ label: 'Benefits', amount: '5.00' }],
+    deductions: [{ label: 'Benefits', amount: '5.00' }, { label: 'Other', amount: '-0.07' }],
     items: [
       { kind: 'employee_contribution', label: 'HSA EE Contribution', amount: '-5.00' },
       { kind: 'employer_contribution', label: '401(k) match', amount: '10.00' },
@@ -247,7 +247,8 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
       React.createElement(Payroll, { reportingDate: '2026-12-01' })))).replace(/<!--.*?-->/g, '');
   const html = render();
   assert.match(html, /Latest paystub for 2026.*Paystub totals as of <time[^>]*>2026-04-04<\/time>/);
-  assert.match(html, /Taxes withheld<\/strong>.*?<dt>Current pay period<\/dt><dd>\$25\.00<\/dd>.*?<dt>Year to date<\/dt><dd>\$200\.00<\/dd>/);
+  assert.match(html, /aria-label="Current pay period">.*?<dt>Taxes withheld<\/dt><dd>\$25\.00<\/dd>.*?<dt>Reported deduction subtotals<\/dt><dd>\$4\.93<\/dd>/);
+  assert.match(html, /aria-label="Reported year to date">.*?<dt>Taxes withheld<\/dt><dd>\$200\.00<\/dd>/);
   assert.doesNotMatch(html, /\$50\.00/);
   assert.match(html, /<option value="2025">2025<\/option>/);
   assert.match(html, />Bank accounts matched: 1 of 1 deposits<\/span>.*?>Transactions linked: 1 of 1<\/span>/);
@@ -262,7 +263,7 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
   assert.match(csv, /"YTD Paystub total","Taxes withheld","200\.00",""/);
   assert.match(csv, /"YTD Employer contribution","401\(k\) match","80\.00",""/);
   client.setQueryData(key, [stub]);
-  assert.match(render(), /Taxes withheld<\/strong>.*?<dt>Current pay period<\/dt><dd>\$25\.00<\/dd>.*?<dt>Year to date<\/dt><dd>Not available<\/dd>/);
+  assert.match(render(), /aria-label="Reported year to date">[^]*?Not available\. Preview and save the original PDF again/);
   client.setQueryData(['paystub-imports', { year: '2025' }], [{ ...stub, pay_date: '2025-12-31' }]);
   assert.match(render(2025), /Latest paystub for 2025.*2025-12-31/);
   assert.doesNotMatch(render(2025), /2026-04-04/);

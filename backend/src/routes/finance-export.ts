@@ -25,6 +25,7 @@ const datasets = {
     FROM budget_plans WHERE user_id = $1 ORDER BY period_start, period, currency, entry_type, category_key`,
   budget_category_groups: `SELECT category_key, spending_group
     FROM budget_category_groups WHERE user_id = $1 ORDER BY category_key`,
+  budget_spending_groups: `SELECT group_key, label FROM budget_spending_groups WHERE user_id = $1 ORDER BY group_key`,
   budget_workspace_views: `SELECT id, name, categories FROM budget_workspace_views WHERE user_id = $1 ORDER BY id`,
   budget_workspace_columns: `SELECT id, scope, name FROM budget_workspace_columns WHERE user_id = $1 ORDER BY id`,
   budget_workspace_cells: `SELECT v.column_id, v.row_key, v.value FROM budget_workspace_cells v

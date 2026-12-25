@@ -177,6 +177,14 @@ try {
       await open('finance?view=payroll');
       await page.getByText('Bank accounts matched: 1 of 1 deposits').waitFor();
       await page.getByText('Transactions linked: 0 of 1').waitFor();
+      const payUpload = page.getByRole('region', { name: 'Upload a paystub' });
+      const latestPay = page.getByRole('region', { name: 'Latest paystub for 2026' });
+      await latestPay.getByRole('region', { name: 'Current pay period' }).getByText('$80.00', { exact: true }).waitFor();
+      await latestPay.getByRole('region', { name: 'Reported year to date' }).getByText(/Not available/).waitFor();
+      const [latestBox, uploadBox] = await Promise.all([latestPay.boundingBox(), payUpload.boundingBox()]);
+      if (width === 1280) assert.ok(latestBox.x + latestBox.width <= uploadBox.x, 'Paystub upload is beside the summary on desktop');
+      else assert.ok(uploadBox.y + uploadBox.height <= latestBox.y, 'On mobile, the upload comes before saved paystubs');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Payroll does not overflow');
       await checkPanel(page.getByRole('button', { name: /Review deposit matches/ }), 'Paystub: 2026-12-10', async panel => {
         const actionHint = panel.getByText('Import or record the bank deposit, then check for new matches.');
         await actionHint.waitFor();
@@ -439,6 +447,11 @@ try {
       });
       await open('finance?view=receipts');
       const gmail = page.getByRole('region', { name: 'Gmail receipt connections' });
+      const queue = page.getByRole('region', { name: /^Needs review/ });
+      await gmail.waitFor();
+      const [queueBox, gmailBox] = await Promise.all([queue.boundingBox(), gmail.boundingBox()]);
+      if (width === 1280) assert.ok(queueBox.x + queueBox.width <= gmailBox.x, 'Gmail sits beside the receipt queue on desktop');
+      else assert.ok(queueBox.y + queueBox.height <= gmailBox.y, 'The receipt queue comes before intake tools on mobile');
       const gmailButton = name => gmail.getByRole('button', { name, exact: true });
       await gmailButton('Manage Gmail (1)').click();
       await gmailButton('Pause').click();
@@ -540,8 +553,13 @@ try {
         });
       })), `Receipt group touch targets need clearance at ${width}px`);
       assert.ok(await page.getByRole('button', { name: 'Archive selected (0)', exact: true }).isDisabled());
+      await queue.getByRole('searchbox', { name: 'Merchant' }).fill('North');
+      await addExpense.waitFor();
+      assert.equal(await queue.getByRole('button', { name: 'Review receipt: West Shop' }).count(), 0);
+      await queue.getByRole('button', { name: 'Clear filters', exact: true }).click();
       await page.getByRole('checkbox', { name: /Select receipt: North Shop/ }).check();
       await page.getByRole('checkbox', { name: /Select receipt: South Shop/ }).check();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Receipt Drafts does not overflow');
       await page.getByRole('button', { name: 'Archive selected (2)', exact: true }).click();
       await page.getByRole('status').getByText('Archived 2 receipt drafts.').waitFor();
       await groups.getByRole('button', { name: 'Archived drafts (2)' }).waitFor();

@@ -15,6 +15,7 @@ import ShortHelp from '../components/ShortHelp';
 import '../components/GroupedViews.css';
 import FinancialReview from '../components/FinancialReview';
 import FinancialAccounts from '../components/FinancialAccounts';
+import FinanceLayoutToggle from '../components/FinanceLayoutToggle';
 import FinanceRecordCard from '../components/FinanceRecordCard';
 import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
@@ -716,6 +717,7 @@ const Financial = () => {
   const [showUsd, setShowUsd] = useState(false);
   const [accountsGrid, setAccountsGrid] = useState(false);
   const [holdingsGrid, setHoldingsGrid] = useState(false);
+  const [transactionsGrid, setTransactionsGrid] = useState(false);
   const supportsUsd = viewMode === 'transactions' ? transactionPanel === null
     : ['dashboard', 'budgets', 'summary', 'cashflow', 'accounts'].includes(viewMode);
   const reportingMonth = reportingDate.slice(0, 7);
@@ -2191,6 +2193,8 @@ const Financial = () => {
               <p className="finance-muted" role="status">{transactionTotal === 0 ? '0 matches'
                 : transactions.length === transactionTotal ? `${transactionTotal} ${transactionTotal === 1 ? 'transaction' : 'transactions'}`
                 : `Showing ${transactionOffset + 1}–${transactionOffset + transactions.length} of ${transactionTotal}`}</p>}
+            {transactions.length > 0 && transactionQuery.isSuccess && !invalidDateRange && !transactionPageOutOfRange &&
+              <FinanceLayoutToggle grid={transactionsGrid} onToggle={() => setTransactionsGrid(value => !value)} />}
           </div>
           {statementScope && <p className="finance-muted">
             Statement activity · {findAccount(statementScope.account_id)?.name ?? 'Statement account'} ({statementScope.currency}) ·{' '}
@@ -2213,7 +2217,7 @@ const Financial = () => {
             />
           ) : transactions.length > 0 ? (
             <>
-              <table className="transaction-ledger" role="table" aria-label="Transaction ledger">
+              <table className="transaction-ledger" data-grid={transactionsGrid || undefined} role="table" aria-label="Transaction ledger">
                 <thead role="rowgroup"><tr role="row">
                   {['Date', 'Description', 'Category', 'Account', 'Type', 'Amount', 'Actions'].map(column =>
                     <th key={column} scope="col" role="columnheader">{column}</th>)}
