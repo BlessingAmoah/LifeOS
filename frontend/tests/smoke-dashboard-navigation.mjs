@@ -99,7 +99,7 @@ try {
         }
         const planner = sections.getByRole('link', { name: 'Planner', exact: true });
         await page.getByRole('navigation', { name: 'Planner views' }).getByRole('link', { name: 'Tasks', exact: true }).click();
-        await page.getByRole('combobox', { name: 'Show tasks' }).selectOption('unscheduled');
+        await page.getByRole('group', { name: 'Show tasks' }).getByRole('button', { name: 'Unscheduled', exact: true }).click();
         await page.waitForURL('**/dashboard/planner/tasks?view=unscheduled');
         assert.equal(await planner.getAttribute('aria-current'), 'page');
         const collapse = page.getByRole('button', { name: 'Collapse sidebar' });

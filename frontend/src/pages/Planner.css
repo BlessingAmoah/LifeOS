@@ -89,7 +89,7 @@
 @media (min-width: 960px) {
   .planner-today-layout:has(> aside) { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 }
-.planner-today-card {
+:is(.planner-today-card, .planner-task-overview-card) {
   min-width: 0;
   padding: .65rem clamp(.65rem, 1.5vw, 1rem);
   border: 1px solid var(--border-strong);
@@ -106,7 +106,7 @@
   gap: .25rem .5rem;
 }
 .planner-today-card-heading { flex-wrap: wrap; }
-.planner-today-count {
+:is(.planner-today-count, .planner-task-overview-count) {
   padding: .1rem .5rem;
   border-radius: 999px;
   background: var(--info-bg);
@@ -143,7 +143,7 @@
 }
 .planner-rows, .planner-calendar-items { display: grid; gap: .35rem; padding: 0; margin: .4rem 0; list-style: none; }
 .planner-rows { grid-template-columns: repeat(auto-fill, min(100%, 15rem)); gap: .5rem; }
-.planner-today .planner-rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
+:is(.planner-today, .planner-task-overview) .planner-rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
 @media (max-width: 600px) {
   .planner-tabs { gap: .35rem; }
   .planner-tabs > a, .planner-tabs > details > summary { padding-inline: .4rem; }
@@ -165,7 +165,7 @@
   background: var(--surface);
 }
 .planner-rows li.is-done { background: var(--positive-bg); }
-.planner-today .planner-rows > li {
+:is(.planner-today, .planner-task-overview) .planner-rows > li {
   padding-inline: 0;
   border: 0;
   border-block-end: 1px solid var(--border);
@@ -221,10 +221,28 @@
 }
 .planner-detail:hover { text-decoration: underline; }
 .planner-task-link { display: inline-flex; align-items: center; text-decoration: none; }
-.planner-task-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.planner-task-filter select { min-height: 44px; padding: .35rem; }
+.planner-task-overview { display: grid; gap: .65rem; }
+.planner-task-overview-intro { background: var(--info-bg); }
+.planner-task-overview-card[data-task-group="overdue"] { border-inline-start: 3px solid var(--caution); }
+.planner-task-overview-card[data-task-group="today"] { border-inline-start: 3px solid var(--link); }
+.planner-task-overview-heading, .planner-task-overview-feedback, .planner-task-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+.planner-task-overview-heading { justify-content: space-between; }
+.planner-task-overview-heading :is(h2, h3), .planner-task-overview-card p, .planner-task-overview-feedback p { margin: 0; }
+.planner-task-filter { margin-top: .5rem; }
+.planner-task-filter .btn-secondary, .planner-task-overview-feedback .btn-secondary { min-height: 44px; }
+.planner-task-filter button[aria-pressed="true"] {
+  color: var(--link);
+  background: var(--info-bg);
+  border-color: var(--link);
+  font-weight: 650;
+}
 .planner-task-history summary { min-height: 44px; padding-block: .55rem; cursor: pointer; }
-#planner-tasks, #planner-habits, .planner-rows li[tabindex] {
+#planner-tasks, #planner-habits, #planner-task-overview, .planner-rows li[tabindex] {
   scroll-margin-top: calc(var(--dashboard-header-height, 0px) + .5rem);
 }
 .planner-calendar-controls label { display: grid; gap: .2rem; }

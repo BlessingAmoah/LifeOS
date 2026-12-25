@@ -276,27 +276,29 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     await favorites.getByRole('link', { name: 'Tasks', exact: true }).click();
-    const taskFilter = page.getByRole('combobox', { name: 'Show tasks' });
-    await taskFilter.waitFor();
-    assert.equal(await taskFilter.inputValue(), 'all');
-    const overviewCards = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('listitem');
-    const [firstOverview, secondOverview] = await Promise.all([
-      overviewCards.first().boundingBox(), overviewCards.nth(1).boundingBox(),
-    ]);
-    assert.ok(secondOverview.x > firstOverview.x && secondOverview.y === firstOverview.y,
-      'All open tasks sit side by side on desktop');
-    await taskFilter.selectOption('overdue');
+    const overview = page.getByRole('region', { name: 'Tasks', exact: true });
+    const taskFilter = name => overview.getByRole('group', { name: 'Show tasks' }).getByRole('button', { name, exact: true });
+    const taskGroups = overview.locator('[data-task-group]');
+    const overviewCards = overview.getByRole('listitem');
+    await taskFilter('All open').and(page.locator('[aria-pressed="true"]')).waitFor();
+    await taskGroups.last().waitFor();
+    assert.deepEqual(await taskGroups.getByRole('heading').allTextContents(),
+      ['Overdue', 'Due today', 'Upcoming & active plans', 'Unscheduled']);
+    await overview.getByRole('region', { name: 'Due today' }).getByRole('link', { name: 'Renew membership' }).waitFor();
+    await overview.getByRole('region', { name: 'Upcoming & active plans' }).getByRole('link', { name: 'Saved weekly task' }).waitFor();
+    assert.equal(await overview.getByRole('checkbox', { name: 'Reopen Send the report' }).count(), 0);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const boxes = await taskGroups.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+      assert.ok(boxes.every((box, index) => box.x === boxes[0].x && box.width === boxes[0].width &&
+        (!index || box.y > boxes[index - 1].bottom)), `${width}px: task groups stay in one vertical list`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await taskFilter('Overdue').click();
     await page.getByRole('link', { name: 'File overdue forms', exact: true }).waitFor();
     assert.equal(await overviewCards.count(), 1);
-    assert.equal((await overviewCards.first().boundingBox()).width, firstOverview.width, 'A lone task card does not stretch');
-    await page.setViewportSize({ width: 320, height: 844 });
-    await taskFilter.selectOption('all');
-    const [firstNarrow, secondNarrow] = await Promise.all([
-      overviewCards.first().boundingBox(), overviewCards.nth(1).boundingBox(),
-    ]);
-    assert.ok(secondNarrow.y > firstNarrow.y && secondNarrow.x === firstNarrow.x, 'Task cards stack on narrow screens');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.setViewportSize({ width: 1280, height: 844 });
+    await taskFilter('All open').click();
 
     const views = page.getByRole('navigation', { name: 'Planner views' });
     const todayLink = views.getByRole('link', { name: 'Today', exact: true });
@@ -387,7 +389,7 @@ try {
     ]);
     assert.ok(secondHistory.x > firstHistory.x && secondHistory.y === firstHistory.y,
       'The original task plan also uses compact cards');
-    assert.equal(firstHistory.width, firstOverview.width);
+    assert.equal(firstHistory.width, secondHistory.width);
     await page.reload();
     await checkCompleted();
     await page.getByRole('checkbox', { name: 'Reopen Renew membership' }).click();
@@ -421,17 +423,22 @@ try {
     const renew = page.getByRole('checkbox', { name: 'Complete Renew membership' });
     await renew.waitFor();
     assert.equal(await renew.count(), 1);
-    await taskFilter.selectOption('scheduled');
+    await taskFilter('Scheduled').click();
     await page.getByRole('link', { name: 'Saved weekly task', exact: true }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Saved weekly task', exact: true }).getAttribute('href'),
       '/dashboard/planner/tasks?view=weekly&task=legacy&date=2026-12-21');
     assert.equal(await page.getByRole('link', { name: 'File overdue forms', exact: true }).count(), 0);
-    await taskFilter.selectOption('unscheduled');
+    await taskFilter('Unscheduled').click();
     await page.getByRole('link', { name: 'Sort receipts', exact: true }).waitFor();
     assert.equal(await renew.count(), 0);
-    await taskFilter.selectOption('all');
+    await taskFilter('All open').click();
+    await renew.press('Space');
+    await page.getByRole('button', { name: 'Undo completion' }).and(page.locator(':focus')).click();
+    await renew.waitFor();
     await renew.click();
     await page.getByText('Marked complete.', { exact: true }).waitFor();
+    await page.goto(`${origin}/dashboard/planner/tasks?task=renew`);
+    await overview.getByRole('listitem').filter({ hasText: 'Renew membership' }).and(page.locator(':focus')).waitFor();
     await todayLink.click();
     await progressIs(5, 8);
     await views.getByRole('link', { name: 'Tasks', exact: true }).click();
@@ -607,7 +614,7 @@ try {
     await page.getByRole('link', { name: 'Overdue (2)', exact: true }).waitFor();
     await page.getByRole('link', { name: 'Overdue (2)', exact: true }).click();
     await page.getByRole('link', { name: 'Renew membership', exact: true }).waitFor();
-    assert.equal(await taskFilter.inputValue(), 'overdue');
+    await taskFilter('Overdue').and(page.locator('[aria-pressed="true"]')).waitFor();
     await page.goto(`${origin}${historyAfterMidnight}`);
     await completedTask('Finished before midnight', today, `${today}T20:00:00Z`)();
     await page.goto(`${origin}/dashboard/tasks?view=weekly&date=2026-12-23&task=legacy`);

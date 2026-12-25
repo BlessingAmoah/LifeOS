@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import ErrorMessage from '../components/ErrorMessage';
@@ -17,6 +17,12 @@ const filters = [
 const planNames = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly', resolution: 'Resolution' };
 const scheduledOn = (task: OverviewTask) => task.due_on ?? task.starts_on;
 const isOverdue = (task: OverviewTask, today: string) => Boolean(!task.completed_at && task.due_on && task.due_on < today);
+const groups = [
+  { id: 'overdue', label: 'Overdue' },
+  { id: 'today', label: 'Due today' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'unscheduled', label: 'Unscheduled' },
+] as const;
 
 export function isTaskOverview(view: string | null) {
   return view === null || filters.some(filter => filter.id === view);
@@ -28,17 +34,28 @@ export default function PlannerTaskOverview() {
   const today = useLocalCalendarDate();
   const tasks = useTaskOverview();
   const completion = useTaskCompletion();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
   const selected = params.get('task');
   const focus = useCallback((element: HTMLLIElement | null) => { element?.focus(); }, []);
   const open = (tasks.data ?? []).filter(task => !task.completed_at);
   const completed = (tasks.data ?? []).filter(task => task.completed_at);
-  const visible = open.filter(task => {
-    if (filter.id === 'overdue') return isOverdue(task, today);
-    if (filter.id === 'scheduled') return scheduledOn(task) && !isOverdue(task, today);
-    if (filter.id === 'unscheduled') return !scheduledOn(task);
-    return true;
-  });
-  const hiddenSelection = selected && !visible.some(task => task.id === selected) && !completed.some(task => task.id === selected);
+  const grouped: Record<typeof groups[number]['id'], OverviewTask[]> = { overdue: [], today: [], upcoming: [], unscheduled: [] };
+  for (const task of open) {
+    const date = scheduledOn(task);
+    const group = isOverdue(task, today) ? 'overdue' : date === today ? 'today' : date ? 'upcoming' : 'unscheduled';
+    grouped[group].push(task);
+  }
+  const visible = groups.filter(({ id }) => grouped[id].length > 0 &&
+    (filter.id === 'all' || filter.id === id || (filter.id === 'scheduled' && (id === 'today' || id === 'upcoming'))));
+  const hiddenSelection = selected && !visible.some(({ id }) => grouped[id].some(task => task.id === selected)) &&
+    !completed.some(task => task.id === selected);
+  const hasActivePlans = grouped.upcoming.some(task => task.starts_on && task.starts_on < today && !task.due_on);
+
+  useEffect(() => {
+    if (completion.isSuccess && document.activeElement === heading.current) undo.current?.focus();
+  }, [completion.isSuccess]);
+
   const render = (items: OverviewTask[]) => <ul className="planner-rows" role="list">
     {items.map(task => {
       const date = scheduledOn(task);
@@ -53,7 +70,10 @@ export default function PlannerTaskOverview() {
         <label className="planner-check">
           <input type="checkbox" checked={done} disabled={completion.isPending || task.repeat_ended}
             aria-label={`${done ? 'Reopen' : 'Complete'} ${task.title}`}
-            onChange={event => completion.mutate({ id: task.id, completed: event.target.checked })} />
+            onChange={event => {
+              if (document.activeElement === event.currentTarget) heading.current?.focus();
+              completion.mutate({ id: task.id, completed: event.currentTarget.checked });
+            }} />
         </label>
         <div className="planner-row-title">
           <Link className="planner-detail planner-task-link" to={{ pathname: plannerPaths.tasks, search: source.toString() }}>
@@ -71,27 +91,41 @@ export default function PlannerTaskOverview() {
     })}
   </ul>;
 
-  return <section aria-labelledby="planner-task-overview">
-    <header className="planner-heading">
-      <h2 id="planner-task-overview">Tasks</h2>
-      <label className="planner-task-filter">Show tasks <select value={filter.id} onChange={event => {
-        const view = event.currentTarget.value;
-        setParams(view === 'all' ? {} : { view });
-      }}>
-        {filters.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select></label>
+  return <section className="planner-task-overview" aria-labelledby="planner-task-overview">
+    <header className="planner-task-overview-card planner-task-overview-intro">
+      <div className="planner-task-overview-heading">
+        <h2 id="planner-task-overview" ref={heading} tabIndex={-1}>Tasks</h2>
+        {tasks.isSuccess && <span className="planner-task-overview-count">{open.length} open</span>}
+      </div>
+      <p>Review open work across your plans and to-dos.</p>
+      <div className="planner-task-filter" role="group" aria-label="Show tasks">
+        {filters.map(({ id, label }) => <button key={id} type="button" className="btn-secondary"
+          aria-pressed={filter.id === id} onClick={() => setParams(id === 'all' ? {} : { view: id })}>{label}</button>)}
+      </div>
     </header>
     {tasks.isPending && <p role="status">Loading tasks…</p>}
     {tasks.isError && <ErrorMessage message="Could not load tasks." onRetry={() => void tasks.refetch()} />}
     {completion.isError && <ErrorMessage message="Could not update the task. Try again." />}
-    {completion.isSuccess && <div>
+    {completion.isSuccess && <div className="planner-task-overview-feedback">
       <p role="status">{completion.variables.completed ? 'Marked complete.' : 'Reopened.'}</p>
-      {completion.variables.completed && <button type="button" className="btn-secondary"
-        onClick={() => completion.mutate({ id: completion.variables.id, completed: false })}>Undo completion</button>}
+      {completion.variables.completed && <button type="button" className="btn-secondary" ref={undo}
+        onClick={() => {
+          heading.current?.focus();
+          completion.mutate({ id: completion.variables.id, completed: false });
+        }}>Undo completion</button>}
     </div>}
     {tasks.isSuccess && hiddenSelection && <p role="status">This task is not in this view.</p>}
-    {visible.length > 0 ? render(visible) : tasks.isSuccess && <p>No {filter.id === 'all' ? 'open' : filter.id} tasks.</p>}
-    {completed.length > 0 && <details className="planner-task-history" open={completed.some(task => task.id === selected) || undefined}>
+    {visible.map(({ id, label }) => <section className="planner-task-overview-card" key={id} data-task-group={id}
+      aria-labelledby={`planner-task-group-${id}`}>
+      <div className="planner-task-overview-heading">
+        <h3 id={`planner-task-group-${id}`}>{id === 'upcoming' && hasActivePlans ? 'Upcoming & active plans' : label}</h3>
+        <span className="planner-task-overview-count">{grouped[id].length}</span>
+      </div>
+      {render(grouped[id])}
+    </section>)}
+    {tasks.isSuccess && !visible.length && <p className="planner-task-overview-card">No {filter.id === 'all' ? 'open' : filter.id} tasks.</p>}
+    {completed.length > 0 && <details className="planner-task-overview-card planner-task-history"
+      open={completed.some(task => task.id === selected) || undefined}>
       <summary>Recently completed ({completed.length})</summary>
       {render(completed)}
     </details>}
