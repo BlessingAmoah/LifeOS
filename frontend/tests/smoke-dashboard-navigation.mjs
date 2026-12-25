@@ -252,7 +252,7 @@ try {
       await page.getByRole('link', { name: 'Trash', exact: true }).click();
       await page.waitForURL('**/dashboard/journal?view=trash');
       const folders = page.getByRole('link', { name: 'Back to folders', exact: true });
-      assert.equal(await folders.innerText(), '');
+      assert.equal(await folders.innerText(), 'Journal');
       await folders.click();
       await page.waitForURL('**/dashboard/journal');
       await openSection('Planner');
