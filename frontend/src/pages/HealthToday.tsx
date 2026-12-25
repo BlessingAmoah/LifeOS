@@ -2,27 +2,7 @@ import { format, parseISO } from 'date-fns';
 import type { Ref } from 'react';
 import DetailPanel from '../components/DetailPanel';
 import type { HealthLog } from './Health';
-
-export const healthMoods = [
-  ['😊', 'Happy'], ['😌', 'Calm'], ['😔', 'Sad'], ['😰', 'Anxious'],
-  ['😴', 'Tired'], ['😤', 'Frustrated'], ['😃', 'Excited'], ['😑', 'Neutral'],
-] as const;
-
-const moodLabel = (mood: HealthLog['mood']) => healthMoods.find(([value]) => value === mood)?.[1] ?? mood;
-const healthDate = (log: HealthLog) => log.logged_on.slice(0, 10);
-const metrics = (log: HealthLog) => [
-  { label: 'Sleep', value: log.sleep_hours == null ? null : `${log.sleep_hours} h` },
-  { label: 'Energy', value: log.energy_level == null ? null : `${log.energy_level}/10` },
-  { label: 'Mood', value: moodLabel(log.mood) || null },
-];
-
-function HealthMetrics({ log }: { log: HealthLog }) {
-  return <dl className="health-today-metrics">
-    {metrics(log).map(({ label, value }) => <div key={label}>
-      <dt>{label}</dt><dd>{value ?? 'Not recorded'}</dd>
-    </div>)}
-  </dl>;
-}
+import { healthDate, healthMetrics, HealthMetrics } from './HealthLogDetails';
 
 export function HealthTodaySummary({ today, log, onOpen, actionRef, saved }: {
   today: string;
@@ -63,7 +43,7 @@ export function HealthRecentCheckIns({ today, logs }: { today: string; logs: Hea
       {recent.map(log => {
         const date = healthDate(log);
         const label = format(parseISO(date), 'EEEE, MMMM d, yyyy');
-        const summary = metrics(log).filter(item => item.value).map(item => `${item.label}: ${item.value}`).join(' · ');
+        const summary = healthMetrics(log).filter(item => item.value).map(item => `${item.label}: ${item.value}`).join(' · ');
         return <li key={log.id}>
           <DetailPanel title={label} triggerLabel={`View check-in for ${label}`} centered
             triggerClassName="btn-secondary health-recent-row" trigger={<>

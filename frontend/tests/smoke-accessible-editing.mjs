@@ -316,6 +316,13 @@ try {
     assert.equal(await historyYear.count(), 0);
     assert.deepEqual(healthReads, []);
     await page.getByRole('button', { name: 'History', exact: true }).click();
+    const healthHistory = page.getByRole('region', { name: 'Health logs', exact: true });
+    const healthSearch = page.getByRole('searchbox', { name: 'Search loaded logs', exact: true });
+    await healthSearch.fill('not present');
+    await healthHistory.getByText('No logs match this search.').waitFor();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const healthExport = page.getByRole('dialog', { name: 'Export health logs' });
+    await healthExport.getByText(/Export period: 2025/).waitFor();
     const pdfModule = /\/assets\/jspdf\.es[^/]*\.js$/;
     await page.route(pdfModule, route => route.abort());
     await page.getByTitle('Export to PDF').click();
@@ -335,13 +342,31 @@ try {
     const healthReport = await readFile(await healthPdf.path(), 'latin1');
     assert.match(healthReport, /\(Health Logs\) Tj/);
     assert.match(healthReport, /\(2026-12-20\) Tj/);
+    await healthExport.getByRole('button', { name: 'Close details' }).click();
     assert.equal(await historyYear.inputValue(), '2025');
     await historyYear.selectOption('');
-    await page.getByText('Sleep: 0 h', { exact: true }).waitFor();
-    await page.getByText('Energy: Not logged', { exact: true }).waitFor();
+    await healthSearch.fill('sample meal');
+    const logLayout = healthHistory.getByRole('group', { name: 'Health log layout' });
+    const healthLog = healthHistory.getByRole('button', { name: /^View log for Sunday, December 20/ });
+    await healthLog.waitFor();
+    await healthHistory.getByRole('heading', { name: 'December 2026' }).waitFor();
+    await logLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    await logLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    assert.equal(await healthSearch.inputValue(), 'sample meal');
+    assert.equal(await historyYear.inputValue(), '');
+    await noOverflow();
+    await page.reload();
+    await logLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await healthLog.click();
+    const healthDetails = page.getByRole('dialog', { name: 'Sunday, December 20th, 2026', exact: true });
+    await healthDetails.getByText('0 h', { exact: true }).waitFor();
+    await healthDetails.getByText('Not recorded', { exact: true }).first().waitFor();
+    await healthDetails.getByText('Sample meal', { exact: true }).waitFor();
+    await healthDetails.getByText('70 bpm', { exact: true }).waitFor();
+    await healthDetails.getByText('Sample note', { exact: true }).waitFor();
     for (const colorScheme of ['dark', 'light']) {
       await page.emulateMedia({ colorScheme });
-      const ratios = await page.locator('.health-section').evaluateAll(sections => {
+      const ratios = await healthDetails.locator('.health-history-note').evaluateAll(sections => {
         const luminance = rgb => {
           const [r, g, b] = rgb.match(/\d+/g).map(Number).map(v => v / 255)
             .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
@@ -356,9 +381,12 @@ try {
       assert.equal(ratios.length, 3);
       assert.ok(ratios.every(ratio => ratio >= 4.5), `${colorScheme} health history: ${ratios}`);
     }
-    assert.equal(await page.getByRole('button', { name: 'Edit log' }).count(), 0);
-    await page.getByRole('button', { name: /^Actions for health log/ }).click();
-    await page.getByRole('dialog', { name: /^Actions for health log/ }).getByRole('button', { name: 'Edit log' }).click();
+    await healthDetails.getByRole('button', { name: 'Edit log' }).click();
+    await page.getByRole('heading', { name: 'Edit health log' }).and(page.locator(':focus')).waitFor();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await healthLog.and(page.locator(':focus')).waitFor();
+    await healthLog.click();
+    await healthDetails.getByRole('button', { name: 'Edit log' }).click();
     const sleep = page.getByLabel('Sleep (hours)', { exact: true });
     await sleep.fill('7');
     await confirm(() => page.getByRole('button', { name: 'Today', exact: true }).click(), false, /unsaved health log/);
@@ -402,7 +430,7 @@ try {
     await open('health?view=logs&year=2024');
     const historyEmpty = page.getByText('No health logs for 2024.', { exact: true });
     await historyEmpty.waitFor();
-    const addPastLog = historyEmpty.locator('..').getByRole('button', { name: 'Add past log', exact: true });
+    const addPastLog = page.getByRole('button', { name: 'Add past log', exact: true });
     await addPastLog.click();
     await page.getByRole('heading', { name: 'Add past log' }).waitFor();
     assert.equal(await historyEmpty.count(), 0);

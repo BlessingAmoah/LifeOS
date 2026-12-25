@@ -68,7 +68,7 @@ const fixtures = {
     calendarDataWithStatus: [['2026-12-18', 'completed'], ['2026-12-19', 'not_completed'], ['2026-12-20', 'partial'],
       ['2026-12-21', 'not_today']].map(([date, status]) => ({ date, status })) }],
   '/health': [{ id: 'ht', logged_on: today, sleep_hours: '7.5', energy_level: 7, mood: '😌',
-    updated_at: `${today}T12:00:00Z` }, { id: 'hp', logged_on: '2026-12-22', sleep_hours: 6, energy_level: 5 }],
+    updated_at: `${today}T12:00:00Z` }, { id: 'hp', logged_on: '2026-12-21', sleep_hours: 6, energy_level: 5 }],
   '/health-goals': [{ id: 'hg1', title: 'Sleep 7 hours', goal_type: 'sleep', target_value: 7, current_value: 6, unit: 'hours',
     status: 'active', target_date: '2027-01-31' }, { id: 'hg2', title: 'Walk daily', goal_type: 'exercise', target_value: 30,
     current_value: 30, unit: 'minutes', status: 'completed', target_date: null }],
@@ -340,6 +340,20 @@ try {
             '.financial .btn-retry',
           ];
           if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
+          if (target === 'health?view=logs') {
+            const history = page.getByRole('region', { name: 'Health logs', exact: true });
+            const views = history.getByRole('group', { name: 'Health log layout' });
+            const entries = history.getByRole('listitem');
+            await entries.nth(1).waitFor();
+            await views.getByRole('button', { name: 'List', exact: true }).click();
+            const first = await entries.first().boundingBox();
+            assert.ok((await entries.nth(1).boundingBox()).y >= first.y + first.height);
+            await views.getByRole('button', { name: 'Grid', exact: true }).click();
+            const [a, b] = await Promise.all([entries.first().boundingBox(), entries.nth(1).boundingBox()]);
+            assert.ok(width === 1280 ? b.x >= a.x + a.width && b.y === a.y : b.y >= a.y + a.height,
+              `Health History grid should adapt at ${width}px`);
+            selectors.push('.health-history button', '.health-history input', '.health-history select');
+          }
           if (target === 'habits?view=calendar' && width === 1280) {
             await page.locator('.habit-calendar-entry').first().waitFor();
             selectors.push('.habit-calendar-entry');

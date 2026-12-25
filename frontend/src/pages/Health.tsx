@@ -9,17 +9,16 @@ import CardActions from '../components/CardActions';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
-import ExportButtons from '../components/ExportButtons';
 import EmptyState from '../components/EmptyState';
-import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
 import { useUrlView } from '../hooks/useUrlView';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory } from '../utils/history';
 import HealthInsights from '../components/HealthInsights';
-import { HealthRecentCheckIns, HealthTodaySummary, healthMoods } from './HealthToday';
+import { HealthRecentCheckIns, HealthTodaySummary } from './HealthToday';
+import HealthHistory, { healthHistoryAddId, healthHistoryTriggerId } from './HealthHistory';
+import { healthMoods } from './HealthLogDetails';
 import './Health.css';
 import './DailyCheckIn.css';
 
@@ -311,9 +310,9 @@ const Health = () => {
   const [conflict, setConflict] = useState<(LogConflictResponse & { request: LogSave })>();
   const [choices, setChoices] = useState<Partial<Record<HealthField, LogResolution>>>({});
   const conflictTitle = useRef<HTMLHeadingElement>(null);
-  const todayFormTitle = useRef<HTMLHeadingElement>(null);
+  const formTitle = useRef<HTMLHeadingElement>(null);
   const todayAction = useRef<HTMLButtonElement>(null);
-  const wasEditingToday = useRef(false);
+  const previousFormView = useRef<typeof formView>(null);
   const [savedLog, setSavedLog] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [requestedView, setViewMode] = useUrlView(healthViews, 'today');
@@ -338,13 +337,18 @@ const Health = () => {
   const todayLog = healthLogs?.find(log => log.logged_on.slice(0, 10) === today);
   const showForm = formView === viewMode;
   const isToday = viewMode === 'today';
+  const isHistory = viewMode === 'logs';
   const editingToday = isToday && showForm;
   const todayReady = isToday && !isLoading && !error;
   useEffect(() => {
-    if (editingToday) todayFormTitle.current?.focus();
-    else if (isToday && wasEditingToday.current) todayAction.current?.focus();
-    wasEditingToday.current = editingToday;
-  }, [editingToday, isToday]);
+    if (showForm) formTitle.current?.focus();
+    else if (isToday && previousFormView.current === 'today') todayAction.current?.focus();
+    else if (isHistory && previousFormView.current === 'logs') {
+      const logLink = editingLog ? document.getElementById(healthHistoryTriggerId(editingLog)) : null;
+      (logLink ?? document.getElementById(healthHistoryAddId))?.focus();
+    }
+    previousFormView.current = showForm ? formView : null;
+  }, [showForm, formView, isToday, isHistory, editingLog]);
   const { register, handleSubmit, reset, control } = useForm<HealthLogForm>();
   const initialLog = useRef<HealthLogForm>();
   const editedLog = useWatch({ control });
@@ -430,40 +434,24 @@ const Health = () => {
   </div>;
 
   return (
-    <div className={isToday ? 'health health-today-page' : 'health'}>
+    <div className={`health${isToday ? ' health-today-page' : isHistory ? ' health-history-page' : ''}`}>
       <div className="page-header history-heading">
         <div><h1>Health</h1>
           {isToday && <p>Check in, review what you recorded, and keep track of your goals.</p>}
+          {isHistory && <p>Review past check-ins or fill in a day you missed.</p>}
         </div>
-        {viewMode === 'logs' && <HistoryYearPicker />}
       </div>
       <nav className="daily-views health-views" aria-label="Health views">
         {primaryHealthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           disabled={saveMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>
       <div className="daily-actions">
-          {viewMode === 'logs' && (
-            <>
-              <button onClick={() => openLog('logs')} className="btn-primary" disabled={isLoading || !!error || showForm}>
-                Add past log
-              </button>
-              {!isLoading && !error && !showForm && healthLogs?.length === 0 &&
-                <p className="health-history-empty">{logYear === null ? 'No health logs yet' : `No health logs for ${logYear}.`}</p>}
-              {healthLogs && healthLogs.length > 0 && (
-                <ExportButtons key={year} onCsv={() => exportHealthLogsToCSV(healthLogs)}
-                  onPdf={() => exportToPDF('Health Logs', healthLogs, [
-                    { key: 'logged_on', label: 'Date' },
-                    { key: 'sleep_hours', label: 'Sleep' },
-                    { key: 'energy_level', label: 'Energy' },
-                    { key: 'weight', label: 'Weight' },
-                  ], 'health-logs-export')} />
-              )}
-            </>
-          )}
           {viewMode === 'goals' && !showGoals &&
             <button type="button" onClick={() => setShowGoals(true)} className="btn-primary">Add goal</button>}
       </div>
 
+      {isHistory && <HealthHistory logs={healthLogs ?? []} year={year} ready={!isLoading && !error}
+        editing={showForm} saved={savedLog} onOpen={log => openLog('logs', log)} />}
       {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
       {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
       {viewMode === 'insights' && <HealthInsights today={today} />}
@@ -518,7 +506,7 @@ const Health = () => {
             if (!saveMutation.isPending) saveResolvedDraft();
           } else void saveDraft(event);
         }} className="health-form">
-          <h2 ref={editingToday ? todayFormTitle : undefined} tabIndex={editingToday ? -1 : undefined}>
+          <h2 ref={formTitle} tabIndex={-1}>
             {editingToday ? (editingLog ? 'Edit today’s log' : 'Log today') : (editingLog ? 'Edit health log' : 'Add past log')}
           </h2>
           {editingToday && <p className="health-log-hint">Log only what you want to track.</p>}
@@ -724,61 +712,6 @@ const Health = () => {
       {todayReady && <HealthRecentCheckIns today={today} logs={healthLogs ?? []} />}
       </div>
 
-      {viewMode === 'logs' && !showForm && !isLoading && !error && (
-        <div className="health-logs">
-          {healthLogs?.map(log => (
-              <div key={log.id} className="health-card">
-                <div className="health-header">
-                  <h3>{format(parseISO(log.logged_on.slice(0, 10)), 'P')}</h3>
-                  <span className="health-sleep">Sleep: {log.sleep_hours == null ? 'Not logged' : `${log.sleep_hours} h`}</span>
-                  <span className="health-energy">Energy: {log.energy_level == null ? 'Not logged' : `${log.energy_level}/10`}</span>
-                  <CardActions name={`health log ${format(parseISO(log.logged_on.slice(0, 10)), 'P')}`}>{close =>
-                    <button type="button" className="btn-secondary" onClick={() => { close(); openLog('logs', log); }}>Edit log</button>
-                  }</CardActions>
-                </div>
-                {log.exercise && (
-                  <div className="health-section">
-                    <strong>Exercise:</strong> {log.exercise}
-                  </div>
-                )}
-                {log.notes && (
-                  <div className="health-section">
-                    <strong>Notes:</strong> {log.notes}
-                  </div>
-                )}
-                {log.nutrition_notes && (
-                  <div className="health-section" style={{ background: 'var(--positive-bg)', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
-                    <strong>🍎 Nutrition:</strong> {log.nutrition_notes}
-                  </div>
-                )}
-                {(log.weight != null || log.blood_pressure_systolic != null || log.blood_pressure_diastolic != null || log.heart_rate != null) && (
-                  <div className="health-section" style={{ background: 'var(--info-bg)', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
-                    <strong>📊 Vitals:</strong>
-                    {log.weight != null && <span style={{ marginLeft: '0.5rem' }}>Weight: {log.weight} (unit not stored)</span>}
-                    {(log.blood_pressure_systolic != null || log.blood_pressure_diastolic != null) && (
-                      <span style={{ marginLeft: '0.5rem' }}>
-                        BP: {log.blood_pressure_systolic ?? 'not logged'}/{log.blood_pressure_diastolic ?? 'not logged'} mmHg
-                      </span>
-                    )}
-                    {log.heart_rate != null && <span style={{ marginLeft: '0.5rem' }}>HR: {log.heart_rate} bpm</span>}
-                  </div>
-                )}
-                {(log.mental_health_score || log.mood || log.stress_level || log.mental_health_notes) && (
-                  <div className="health-section" style={{ background: 'var(--background)', padding: '0.75rem', borderRadius: '4px', marginTop: '0.5rem' }}>
-                    <strong>🧠 Mental Health:</strong>
-                    {log.mental_health_score && <span style={{ marginLeft: '0.5rem' }}>Score: {log.mental_health_score}/10</span>}
-                    {log.mood && <span style={{ marginLeft: '0.5rem' }}>Mood: {log.mood}</span>}
-                    {log.stress_level && <span style={{ marginLeft: '0.5rem' }}>Stress: {log.stress_level}/10</span>}
-                    {log.mental_health_notes && (
-                      <div style={{ marginTop: '0.5rem', fontSize: '0.9rem' }}>{log.mental_health_notes}</div>
-                    )}
-                  </div>
-                )}
-              </div>
-          ))}
-          <div role="status">{logView && savedLog && 'Health log saved.'}</div>
-        </div>
-      )}
     </div>
   );
 };
