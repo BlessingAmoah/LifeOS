@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'backend/**'
+      - 'database/migrations/**'
       - '.github/workflows/deploy-backend.yml'
       - '.github/scripts/smoke-deployment.mjs'
   workflow_dispatch:

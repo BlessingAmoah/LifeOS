@@ -17,6 +17,7 @@ export function pasteJournalList(view: EditorView, event: ClipboardEvent, _slice
   const nodes: JSONContent[] = [];
   type Level = { indent: number; list: JSONContent; item?: JSONContent };
   const stack: Level[] = [];
+  const lastLevel = (): Level | undefined => stack[stack.length - 1];
   let foundList = false;
   for (const line of text.split(/\r\n?|\n/)) {
     if (!line.trim()) continue;
@@ -29,16 +30,18 @@ export function pasteJournalList(view: EditorView, event: ClipboardEvent, _slice
     }
     const type = match?.[2] ? 'orderedList' : 'bulletList';
     foundList ||= Boolean(match);
-    while (stack.length && (stack.at(-1)!.indent > whitespace
-      || (stack.length >= 5 && stack.at(-1)!.indent < whitespace))) stack.pop();
-    let level = stack.at(-1);
+    let level = lastLevel();
+    while (level && (level.indent > whitespace || (stack.length >= 5 && level.indent < whitespace))) {
+      stack.pop();
+      level = lastLevel();
+    }
     if (level?.indent === whitespace && level.list.type !== type) {
       stack.pop();
       level = undefined;
     }
     if (!level || level.indent < whitespace) {
       const list: JSONContent = { type, ...(match?.[2] && { attrs: { start: Number(match[2]) } }), content: [] };
-      const parent = stack.at(-1)?.item;
+      const parent = lastLevel()?.item;
       (parent?.content ?? nodes).push(list);
       level = { indent: whitespace, list };
       stack.push(level);
