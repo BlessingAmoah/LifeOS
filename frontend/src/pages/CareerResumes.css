@@ -1,0 +1,79 @@
+.career-resumes-page .page-header {
+  padding: clamp(.85rem, 2.5vw, 1.3rem);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--positive-bg);
+}
+.career-resumes-page .page-header :is(h1, p) { margin: 0; }
+.career-resume-panel, .career-resume-stack, .career-resume-fields, .career-resume-preview {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+}
+.career-resume-panel {
+  padding: clamp(.8rem, 2.5vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: .85rem;
+  background: var(--surface);
+}
+.career-resume-panel, .career-resume-dialog { overflow-wrap: anywhere; }
+.career-resume-panel :is(h2, h3, p), .career-resume-dialog :is(h2, h3, h4, p) { margin: 0; }
+.career-resume-panel h2 { font-size: 1.25rem; }
+.career-resume-bar, .career-resume-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .55rem;
+}
+.career-resume-bar { justify-content: space-between; }
+.career-resume-options button[aria-pressed='true'], .career-resume-badge {
+  color: var(--positive);
+  border-color: var(--positive);
+  background: var(--positive-bg);
+}
+.career-resume-badge { border-radius: 2rem; padding: .08rem .46rem; font-weight: 650; }
+.career-resume-filters, .career-resume-field-grid, .career-resume-builder { display: grid; gap: .6rem; }
+.career-resume-filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+.career-resume-field-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.career-resume-builder { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; gap: 1rem; }
+.career-resume-fields { border: 0; margin: 0; padding: 0; }
+.career :is(.career-resume-filters, .career-resume-fields) label { display: grid; gap: .25rem; min-width: 0; }
+.career :is(.career-resume-filters, .career-resume-fields) :is(input:not([type='checkbox']), textarea, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .4rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.career .career-resume-fields .career-resume-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.career-resume-check input { width: 1.1rem; height: 1.1rem; }
+.career-resume-fields [role='alert'] { color: var(--negative); }
+.career :is(.career-resume-panel, .career-resume-dialog) :is(.btn-primary, .btn-secondary, summary, a) { min-height: 44px; }
+.career-resume-options a { display: inline-flex; align-items: center; }
+.career-resume-list { display: grid; gap: .6rem; list-style: none; padding: 0; margin: 0; }
+.career-resume-list[data-layout='grid'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.career .career-resume-list .resume-card { display: grid; gap: .45rem; align-content: start; min-width: 0; padding: .75rem; }
+.career .career-resume-list .resume-card[data-current] { border-inline-start: .22rem solid var(--positive); }
+.career .career-resume-list .resume-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .5rem;
+}
+.career-resume-list summary { align-content: center; cursor: pointer; color: var(--positive); font-weight: 650; }
+.career-resume-list details p { white-space: pre-wrap; margin-block: .2rem .35rem; }
+.career .career-resume-dialog { width: min(calc(100% - 1.5rem), 46rem); }
+.career .career-resume-dialog.career-resume-wide { width: min(calc(100% - 1.5rem), 69rem); }
+.career-resume-paper { display: block; width: 100%; background: #fff; border: 1px solid #aeb9c4; }
+.career-resume-preview button { justify-self: start; }
+@media (max-width: 760px) {
+  .career-resume-builder { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .career-resume-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .career-resume-filters label:first-child { grid-column: 1 / -1; }
+}

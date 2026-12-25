@@ -20,6 +20,7 @@ import CareerGoals, { careerGoalsQuery } from './CareerGoals';
 import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './CareerSkills';
 import CareerApplications, { careerApplicationsQuery, pipelineStages } from './CareerApplications';
 import CareerMilestones, { careerMilestonesQuery } from './CareerMilestones';
+import CareerResumes from './CareerResumes';
 import './Career.css';
 
 const employmentGroups = [
@@ -48,6 +49,7 @@ const redesignedPages: Partial<Record<EmploymentView, { title: string; className
   skills: { title: 'Skills Roadmap', className: 'career-skills-page', description: 'Track what you know today and what you want to learn next.' },
   applications: { title: 'Applications', className: 'career-applications-page', description: 'See where each application stands and update its stage as things move forward.' },
   milestones: { title: 'Milestones', className: 'career-milestones-page', description: 'Remember what you achieved, how it helped, and what you learned along the way.' },
+  resumes: { title: 'Resume Versions', className: 'career-resumes-page', description: 'Keep your current resume easy to find and save tailored versions for different roles.' },
 };
 
 interface RoleForm {
@@ -93,15 +95,6 @@ interface FeedbackNoteForm {
   tags: string;
 }
 
-interface ResumeVersionForm {
-  version_name: string;
-  description: string;
-  target_role: string;
-  last_updated: string;
-  is_current: boolean;
-  notes: string;
-}
-
 interface InterviewPrepForm {
   company: string;
   role: string;
@@ -145,19 +138,6 @@ interface FeedbackNote {
   received_date: string;
   action_items: string[];
   tags: string[];
-  created_at: string;
-  updated_at: string;
-}
-
-interface ResumeVersion {
-  id: string;
-  version_name: string;
-  description: string | null;
-  file_url: string | null;
-  target_role: string | null;
-  last_updated: string;
-  is_current: boolean;
-  notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -250,6 +230,7 @@ const Career = () => {
   const [showRoleForm, setShowRoleForm] = useState(false);
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
   const [showResumeForm, setShowResumeForm] = useState(false);
+  const addResumeButton = useRef<HTMLButtonElement>(null);
   const [showInterviewForm, setShowInterviewForm] = useState(false);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const addMilestoneButton = useRef<HTMLButtonElement>(null);
@@ -263,7 +244,6 @@ const Career = () => {
   const [quickRoleStatus, setQuickRoleStatus] = useState('');
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [selectedFeedback, setSelectedFeedback] = useState<FeedbackNote | null>(null);
-  const [selectedResume, setSelectedResume] = useState<ResumeVersion | null>(null);
   const [selectedInterview, setSelectedInterview] = useState<InterviewPrep | null>(null);
   const [selectedImpact, setSelectedImpact] = useState<ImpactNote | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -285,12 +265,6 @@ const Career = () => {
     queryKey: ['feedback-notes', year],
     queryFn: ({ signal }) => fetchHistory<FeedbackNote>('/feedback-notes', year, signal),
     enabled: viewMode === 'feedback',
-  });
-
-  const { data: resumeVersions, isLoading: resumesLoading, error: resumesError } = useQuery<ResumeVersion[]>({
-    queryKey: ['resume-versions', year],
-    queryFn: ({ signal }) => fetchHistory<ResumeVersion>('/resume-versions', year, signal),
-    enabled: viewMode === 'resumes',
   });
 
   const { data: interviewHistory, isLoading: interviewHistoryLoading, error: interviewHistoryError } = useQuery<InterviewPrep[]>({
@@ -379,17 +353,6 @@ const Career = () => {
       received_date: new Date().toISOString().split('T')[0],
       action_items: '',
       tags: '',
-    },
-  });
-
-  const { register: registerResume, handleSubmit: handleResumeSubmit, reset: resetResume, setValue: setResumeValue } = useForm<ResumeVersionForm>({
-    defaultValues: {
-      version_name: '',
-      description: '',
-      target_role: '',
-      last_updated: new Date().toISOString().split('T')[0],
-      is_current: false,
-      notes: '',
     },
   });
 
@@ -598,37 +561,6 @@ const Career = () => {
     ...mutationFeedback('Failed to delete feedback note'),
   });
 
-  const createResumeMutation = useMutation({
-    mutationFn: (data: ResumeVersionForm) => api.post('/resume-versions', data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['resume-versions'] });
-      resetResume();
-      setShowResumeForm(false);
-    },
-    ...mutationFeedback('Failed to create resume version'),
-  });
-
-  const updateResumeMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<ResumeVersionForm> }) => api.put(`/resume-versions/${id}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['resume-versions'] });
-      resetResume();
-      setShowResumeForm(false);
-      setIsEditing(false);
-      setSelectedResume(null);
-    },
-    ...mutationFeedback('Failed to update resume version'),
-  });
-
-  const deleteResumeMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/resume-versions/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['resume-versions'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Resume version deleted.' });
-    },
-    ...mutationFeedback('Failed to delete resume version'),
-  });
-
   const createInterviewMutation = useMutation({
     mutationFn: (data: InterviewPrepForm) => {
       const questionsArray = data.questions_prepared ? data.questions_prepared.split('\n').map(q => q.trim()).filter(Boolean) : [];
@@ -804,25 +736,6 @@ const Career = () => {
     setFeedbackValue('tags', feedback.tags?.join(', ') || '');
   };
 
-  const handleCreateResume = () => {
-    setShowResumeForm(true);
-    setIsEditing(false);
-    setSelectedResume(null);
-    resetResume({ version_name: '', description: '', target_role: '', last_updated: new Date().toISOString().split('T')[0], is_current: false, notes: '' });
-  };
-
-  const handleEditResume = (resume: ResumeVersion) => {
-    setSelectedResume(resume);
-    setIsEditing(true);
-    setShowResumeForm(true);
-    setResumeValue('version_name', resume.version_name);
-    setResumeValue('description', resume.description || '');
-    setResumeValue('target_role', resume.target_role || '');
-    setResumeValue('last_updated', resume.last_updated);
-    setResumeValue('is_current', resume.is_current);
-    setResumeValue('notes', resume.notes || '');
-  };
-
   const handleCreateInterview = () => {
     setShowInterviewForm(true);
     setIsEditing(false);
@@ -880,14 +793,6 @@ const Career = () => {
     }
   };
 
-  const onResumeSubmit = (data: ResumeVersionForm) => {
-    if (isEditing && selectedResume) {
-      updateResumeMutation.mutate({ id: selectedResume.id, data });
-    } else {
-      createResumeMutation.mutate(data);
-    }
-  };
-
   const onInterviewSubmit = (data: InterviewPrepForm) => {
     if (isEditing && selectedInterview) {
       updateInterviewMutation.mutate({ id: selectedInterview.id, data });
@@ -935,7 +840,7 @@ const Career = () => {
     skills: null,
     roles: { key: 'roles', label: 'roles', error: rolesError, records: roles },
     feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
-    resumes: { key: 'resume-versions', label: 'resume versions', error: resumesError, records: resumeVersions },
+    resumes: null,
     interviews: { key: 'interview-prep', label: 'interview prep', error: interviewsError, records: interviews },
     milestones: null,
     impact: { key: 'impact-notes', label: 'impact notes', error: impactError, records: impactNotes },
@@ -967,12 +872,15 @@ const Career = () => {
           if (overview) setViewMode('applications');
         }}>Add application</button> : viewMode === 'milestones' ?
           <button ref={addMilestoneButton} type="button" className="btn-primary" onClick={() => setShowMilestoneForm(true)}>Add milestone</button> :
+          viewMode === 'resumes' ? <button ref={addResumeButton} type="button" className="btn-primary"
+            onClick={() => setShowResumeForm(true)}>Add resume version</button> :
           !redesignedPage && <HistoryYearPicker />}
       </div>
 
       <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={view => {
         setShowApplicationForm(false);
         setShowMilestoneForm(false);
+        setShowResumeForm(false);
         setViewMode(view);
       }}
         primary={['dashboard', 'applications', 'goals']} />
@@ -980,7 +888,6 @@ const Career = () => {
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
         {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
         {viewMode === 'feedback' && <button onClick={handleCreateFeedback} className="btn-primary">+ Add Feedback</button>}
-        {viewMode === 'resumes' && <button onClick={handleCreateResume} className="btn-primary">+ New Resume</button>}
         {viewMode === 'interviews' && <button onClick={handleCreateInterview} className="btn-primary">+ New Interview</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
       </div>}
@@ -1454,85 +1361,8 @@ const Career = () => {
         </>
       )}
 
-      {/* Resume Versions View */}
-      {viewMode === 'resumes' && (
-        <>
-          {showResumeForm && (
-            <form onSubmit={handleResumeSubmit(onResumeSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Resume Version' : 'New Resume Version'}</h3>
-              <div className="form-group">
-                <label>Version Name *</label>
-                <input autoFocus={!resumeVersions?.length} type="text" {...registerResume('version_name', { required: true })} placeholder="e.g., Software Engineer v2" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Target Role</label>
-                  <input type="text" {...registerResume('target_role')} placeholder="Role this resume is tailored for" />
-                </div>
-                <div className="form-group">
-                  <label>Last Updated</label>
-                  <input type="date" {...registerResume('last_updated')} />
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Description</label>
-                <textarea rows={2} {...registerResume('description')} />
-              </div>
-              <div className="form-group">
-                <label>
-                  <input type="checkbox" {...registerResume('is_current')} />
-                  Set as current resume
-                </label>
-              </div>
-              <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={2} {...registerResume('notes')} />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createResumeMutation.isPending || updateResumeMutation.isPending}>
-                  {isEditing ? 'Update' : 'Create'} Resume
-                </button>
-                <button type="button" onClick={() => { setShowResumeForm(false); setIsEditing(false); setSelectedResume(null); resetResume(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {resumesLoading ? (
-            <LoadingSpinner message="Loading resume versions..." size="large" />
-          ) : resumeVersions && resumeVersions.length > 0 ? (
-            <div className="resumes-list">
-              {resumeVersions.map((resume) => (
-                <div key={resume.id} className="resume-card">
-                  <div className="resume-header">
-                    <div>
-                      <h3>
-                        {resume.version_name}
-                        {resume.is_current && <span style={{ marginLeft: '0.5rem', color: 'var(--positive)' }}>✓ Current</span>}
-                      </h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                        {resume.target_role && `${resume.target_role} • `}
-                        Updated: {new Date(resume.last_updated).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-                  {resume.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{resume.description}</p>}
-                  {resume.file_url && (
-                    <a href={resume.file_url} target="_blank" rel="noopener noreferrer" style={{ marginTop: '0.5rem', display: 'inline-block', color: 'var(--link)' }}>
-                      View Resume →
-                    </a>
-                  )}
-                  {resume.notes && <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>{resume.notes}</p>}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(resume, 'resume version', resume.version_name, () => handleEditResume(resume), deleteResumeMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : resumeVersions && !resumesError && !showResumeForm && (
-            <EmptyState compact title="No resume versions yet" message="Track the resume versions you use for applications." actionLabel="Create Resume" onAction={handleCreateResume} />
-          )}
-        </>
-      )}
+      {viewMode === 'resumes' && <CareerResumes linkedId={resultId} adding={showResumeForm}
+        onCloseAdd={() => setShowResumeForm(false)} addButton={addResumeButton} />}
 
       {/* Interview Prep View */}
       {viewMode === 'interviews' && (

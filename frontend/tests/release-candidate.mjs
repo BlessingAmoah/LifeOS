@@ -313,6 +313,35 @@ try {
     assert.equal(milestone.impact, 'Saved time');
     assert.deepEqual(milestone.skills_gained, []);
 
+    const resumeContent = { name: 'Alex Morgan', headline: 'Senior Platform Engineer',
+      summary: 'Improves deployment reliability.', experience: 'Senior Engineer\n- Cut deploy time by 35%.' };
+    const savedResume = await request('/resume-versions', 'POST', { version_name: 'Platform application',
+      last_updated: '2026-01-01T00:00:00+10:00', is_current: true, notes: 'Private notes', resume_content: resumeContent });
+    assert.equal(savedResume.status, 201);
+    assert.equal(savedResume.data.last_updated, '2026-01-01');
+    assert.equal(savedResume.data.has_resume_content, true);
+    const resumePath = `/resume-versions/${savedResume.data.id}`;
+    const alternate = await request('/resume-versions', 'POST', { version_name: 'Backend application' });
+    assert.equal(alternate.status, 201);
+    assert.equal(alternate.data.has_resume_content, false);
+    const alternatePath = `/resume-versions/${alternate.data.id}`;
+    assert.equal((await peer(resumePath)).status, 404);
+    assert.equal((await peer(resumePath, 'PUT', { is_current: true })).status, 404);
+    assert.equal((await request('/resume-versions/10000000-0000-4000-8000-000000000099', 'PUT', { is_current: true })).status, 404);
+    assert.equal((await request(resumePath)).data.is_current, true, 'Failed promotion must not clear the current resume');
+    assert.equal((await request(resumePath, 'PUT', { last_updated: '2026-02-30' })).status, 400);
+    assert.equal((await request(resumePath, 'PUT', { resume_content: { summary: 'x'.repeat(601) } })).status, 400);
+    const promotions = await Promise.all([request(resumePath, 'PUT', { is_current: true }), request(alternatePath, 'PUT', { is_current: true })]);
+    assert.deepEqual(promotions.map(response => response.status), [200, 200]);
+    const currentResumes = await request('/resume-versions?is_current=true');
+    assert.equal(currentResumes.data.length, 1);
+    assert.ok(!Object.hasOwn(currentResumes.data[0], 'resume_content'));
+    const persistedResume = (await request(resumePath)).data;
+    assert.equal(persistedResume.last_updated, '2026-01-01');
+    assert.equal(persistedResume.notes, 'Private notes');
+    assert.deepEqual(persistedResume.resume_content, resumeContent);
+    assert.equal((await request(resumePath, 'PUT', { resume_content: { summary: ' ' } })).data.has_resume_content, false);
+
     const skill = {
       name: 'Release rehearsal skill', category: 'Research', proficiency_level: 'beginner',
       target_level: 'advanced', notes: 'Keep these notes', resources: ['Guide, first edition', 'https://example.com/guide'],

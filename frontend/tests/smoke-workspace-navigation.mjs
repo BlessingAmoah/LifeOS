@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
 import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
@@ -29,6 +31,7 @@ try {
     let roles = [];
     const roleWrites = [];
     let employmentRecords = {};
+    const resumeWrites = [];
     const careerGoalPatches = [];
     const milestoneWrites = [];
     const skillWrites = [];
@@ -195,6 +198,30 @@ try {
         const role = employmentRecords['/roles'][0];
         Object.assign(role, change, { start_date: `${change.start_date}T00:00:00.000Z` });
         return route.fulfill({ json: role });
+      }
+      if (path === '/resume-versions' && request.method() === 'POST') {
+        const change = request.postDataJSON();
+        resumeWrites.push(change);
+        const row = { ...change, id: 'new-resume', has_resume_content: Object.values(change.resume_content).some(Boolean) };
+        if (row.is_current) employmentRecords[path].forEach(item => { item.is_current = false; });
+        employmentRecords[path].push(row);
+        return route.fulfill({ status: 201, json: row });
+      }
+      if (path.startsWith('/resume-versions/')) {
+        const rows = employmentRecords['/resume-versions'];
+        const index = rows.findIndex(row => path === `/resume-versions/${row.id}`);
+        if (index < 0) return route.fulfill({ status: 404, json: {} });
+        if (request.method() === 'PUT') {
+          const change = request.postDataJSON();
+          resumeWrites.push(change);
+          if (change.is_current) rows.forEach(row => { row.is_current = false; });
+          Object.assign(rows[index], change);
+        }
+        if (request.method() === 'DELETE') {
+          rows.splice(index, 1);
+          return route.fulfill({ status: 204 });
+        }
+        return route.fulfill({ json: rows[index] });
       }
       if (path === '/career-milestones' && request.method() === 'POST') {
         const change = request.postDataJSON();
@@ -1706,6 +1733,64 @@ try {
         assert.equal(await startDate.inputValue(), '2026-12-28');
       }
     }
+    employmentRecords['/resume-versions'] = [
+      { ...baseRecord, id: 'old-resume', version_name: 'Backend archive', last_updated: '2025-11-06', is_current: true },
+    ];
+    await open('employment?view=resumes&year=2026&record=old-resume');
+    const resumes = page.getByRole('region', { name: 'Your resume library' });
+    await resumes.getByRole('heading', { name: 'Backend archive' }).and(page.locator(':focus')).waitFor();
+    await resumes.getByRole('button', { name: 'Grid', exact: true }).click();
+    await page.reload();
+    await resumes.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await page.getByRole('button', { name: 'Add resume version' }).click();
+    const resumeEditor = page.getByRole('dialog', { name: 'Add resume version' });
+    await resumeEditor.getByLabel('Version name').fill('Platform application');
+    await resumeEditor.getByLabel('Last updated').fill('2026-09-10');
+    await resumeEditor.getByLabel('Private notes').fill('Private library note, never exported.');
+    await resumeEditor.getByLabel('Full name').fill('Alex Morgan');
+    await resumeEditor.getByLabel('Professional summary').fill('Platform engineer who improves delivery and reliability.');
+    await resumeEditor.getByLabel('Experience (newest first)').fill('Senior Engineer | Cedarline\n- Cut deployment time by 35%.');
+    await resumeEditor.getByText('Fits on one US Letter page', { exact: false }).waitFor();
+    await resumeEditor.getByRole('button', { name: 'Save version' }).click();
+    const resumeCard = resumes.locator('.resume-card').filter({ hasText: 'Platform application' });
+    await resumeCard.getByRole('button', { name: 'Preview application PDF' }).click();
+    const resumePreview = page.getByRole('dialog', { name: 'Application PDF preview' });
+    const downloadEvent = page.waitForEvent('download');
+    await resumePreview.getByRole('button', { name: 'Download PDF' }).click();
+    const downloaded = await downloadEvent;
+    assert.equal(downloaded.suggestedFilename(), 'Alex-Morgan-Resume.pdf');
+    const pdf = (await readFile(await downloaded.path())).toString('latin1');
+    assert.equal((pdf.match(/\/Type\s+\/Page\b/g) ?? []).length, 1);
+    const stream = inflateSync(Buffer.from(pdf.match(/stream\r?\n([\s\S]*?)\r?\nendstream/)[1], 'latin1')).toString('latin1');
+    for (const text of ['Alex Morgan', 'Platform engineer who improves delivery and reliability.', 'Cut deployment time by 35%.']) {
+      assert.ok(stream.includes(`(${text}) Tj`), `${text} is selectable PDF text`);
+    }
+    assert.ok(stream.includes('(\x95) Tj'), 'A hyphen-prefixed achievement exports as a bullet');
+    assert.doesNotMatch(stream, /Private library note|Platform application/);
+    await resumePreview.getByRole('button', { name: 'Close', exact: true }).click();
+    const resumeActions = resumeCard.getByRole('button', { name: 'Actions for Platform application' });
+    await resumeActions.click();
+    await page.getByRole('button', { name: 'Set as current', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Set as current', exact: true }).click();
+    await resumeCard.getByText('Current', { exact: true }).waitFor();
+    assert.deepEqual(resumeWrites.at(-1), { is_current: true });
+    await resumes.getByLabel('Search versions').fill('Backend');
+    await resumes.getByRole('heading', { name: 'Backend archive' }).waitFor();
+    assert.equal(await resumeCard.count(), 0);
+    await resumes.getByLabel('Search versions').clear();
+    await resumeActions.click();
+    await page.getByRole('button', { name: 'Edit version', exact: true }).click();
+    const editResume = page.getByRole('dialog', { name: 'Edit resume version' });
+    assert.equal(await editResume.getByLabel('Last updated').inputValue(), '2026-09-10');
+    assert.match(await editResume.getByLabel('Professional summary').inputValue(), /improves delivery/);
+    await editResume.getByLabel('Experience (newest first)').fill('Senior Engineer | Cedarline\n' + '- Maintained critical production services.\n'.repeat(65));
+    await editResume.getByText('This exceeds one page', { exact: false }).waitFor();
+    await editResume.getByRole('button', { name: 'Cancel' }).click();
+    await resumeActions.click();
+    await page.getByRole('button', { name: 'Delete version', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete version', exact: true }).click();
+    await resumes.getByText('Resume version deleted.', { exact: true }).waitFor();
+    assert.equal(await resumeCard.count(), 0);
     employmentRecords['/career-milestones'] = [
       { ...baseRecord, id: 'report', title: 'Shipped the reporting dashboard', milestone_type: 'project_completion',
         achieved_date: '2026-02-01T00:00:00.000Z', description: 'Combined four reports', impact: 'Saved three hours a week',
