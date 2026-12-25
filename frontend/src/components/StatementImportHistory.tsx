@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
-import StatementImportReport, { type StatementBatchSummary, type StatementReport } from './StatementImportReport';
+import StatementImportReport, { statementSourceLabel, type StatementBatchSummary, type StatementReport } from './StatementImportReport';
 import StatementReconciliation from './StatementReconciliation';
 
 type Batch = StatementBatchSummary & { format: 'CSV' | 'PDF' };
 type HistoryPage = { batches: Batch[]; hasMore: boolean };
 type UndoResult = { undone_at: string; removed: number };
+const undoReasons = { edited: 'Edited', receipt: 'Linked receipt', refund: 'Linked refund', paystub: 'Linked paystub',
+  habit: 'Linked habit check-in', missing: 'Missing or removed' };
+type UndoConflict = { blockers?: { id?: string; line?: number; page?: number; description?: string | null;
+  reasons: (keyof typeof undoReasons)[] }[]; missing?: number };
 export const statementImportsKey = ['statement-imports'] as const;
 const batchesPath = '/transactions-import/batches';
 
@@ -29,6 +34,7 @@ function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void
     },
   });
   const report = detail.data;
+  const conflict = isAxiosError<UndoConflict>(undo.error) && undo.error.response?.status === 409 ? undo.error.response.data : undefined;
   return <>
     <button type="button" className="btn-secondary" disabled={undo.isPending} onClick={onBack}>Back to import history</button>
     {detail.isPending && <p role="status">Loading import report…</p>}
@@ -41,6 +47,15 @@ function BatchDetails({ id, onBack, onUndone }: { id: string; onBack: () => void
         <p>Remove {report.imported} {report.imported === 1 ? 'transaction' : 'transactions'} from this import into {report.account.name}? Other transactions and recorded balances won’t change.</p>
         <p>If any of these transactions were edited, linked, or already removed, the entire undo will be blocked.</p>
         {undo.isError && <ErrorMessage message={financeErrorMessage(undo.error)} />}
+        {!!conflict?.blockers?.length && <ul aria-label="Transactions blocking undo">
+          {conflict.blockers.map((item, index) => <li key={item.id ?? item.line ?? index}>
+            {item.line !== undefined && <>{statementSourceLabel({ line: item.line, page: item.page })} · </>}
+            {item.id && <><a href={`/dashboard/finance?view=transactions&transaction=${encodeURIComponent(item.id)}`}
+              target="_blank" rel="noopener noreferrer">{item.description || 'Open saved transaction'} (new tab)</a> · </>}
+            {item.reasons.map(reason => undoReasons[reason]).join(', ')}
+          </li>)}
+        </ul>}
+        {!!conflict?.missing && <p>{conflict.missing} {conflict.missing === 1 ? 'original transaction is' : 'original transactions are'} missing.</p>}
         <div className="finance-actions">
           <button type="button" className="btn-primary" disabled={undo.isPending} onClick={() => undo.mutate()}>
             {undo.isPending ? 'Undoing import…' : 'Confirm undo'}

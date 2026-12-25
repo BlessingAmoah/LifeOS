@@ -745,6 +745,15 @@ router.post('/batches/:id/reconciliation', authenticate, param('id').isUUID(),
     }
   });
 
+type UndoBlocker = { id?: string; line?: number; page?: number; description?: string | null;
+  reasons: ('edited' | 'receipt' | 'refund' | 'paystub' | 'habit' | 'missing')[] };
+
+class StatementUndoBlocked extends StatementPreviewError {
+  constructor(message: string, readonly blockers: UndoBlocker[], readonly missing: number) {
+    super(message, 409);
+  }
+}
+
 router.post('/batches/:id/undo', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid import report ID.' });
   const keys = [req.userId, req.params.id];
@@ -753,31 +762,52 @@ router.post('/batches/:id/undo', authenticate, param('id').isUUID(), async (req:
     let discardConnection = false;
     try {
       await client.query('BEGIN');
-      const { rows: [batch] } = await client.query<{ undone_at: string | null; imported: number }>(`
-        SELECT undone_at, (report->>'imported')::int AS imported FROM statement_import_batches
+      const { rows: [batch] } = await client.query<{ undone_at: string | null; imported: number;
+        report: { rows?: { line: number; page?: number; status: string }[] } }>(`
+        SELECT undone_at, report, (report->>'imported')::int AS imported FROM statement_import_batches
         WHERE user_id=$1 AND id=$2 FOR UPDATE`, keys);
       if (!batch) throw new StatementPreviewError('Import report not found.', 404);
       if (batch.undone_at) throw new StatementPreviewError('This import was already undone.', 409);
 
-      // The batch and its original transactions share one PostgreSQL transaction timestamp.
-      const { rows } = await client.query<{ changed: boolean }>(`
-        SELECT (t.updated_at IS DISTINCT FROM b.created_at OR t.created_at IS DISTINCT FROM b.created_at
+      await client.query(`SELECT id FROM transactions WHERE user_id=$1 AND statement_import_batch_id=$2
+        ORDER BY id FOR UPDATE`, keys);
+      // Check links after locking so a concurrent link cannot be missed while waiting on a row.
+      const { rows } = await client.query<{ id: string; line: number | null; description: string | null; changed: boolean;
+        receipt: boolean; refund: boolean; paystub: boolean; habit: boolean }>(`
+        SELECT t.id, t.statement_row_line AS line, t.description,
+          (t.updated_at IS DISTINCT FROM b.created_at OR t.created_at IS DISTINCT FROM b.created_at
           OR t.financial_account_id IS DISTINCT FROM b.account_id OR t.currency IS DISTINCT FROM b.currency
-          OR t.destination_account_id IS NOT NULL OR t.type NOT IN ('income', 'expense')) AS changed
+          OR t.destination_account_id IS NOT NULL OR t.type NOT IN ('income', 'expense')) AS changed,
+          EXISTS (SELECT 1 FROM finance_receipt_drafts d WHERE d.user_id=t.user_id AND d.transaction_id=t.id) AS receipt,
+          EXISTS (SELECT 1 FROM transactions r WHERE r.user_id=t.user_id AND r.refund_of_id=t.id) AS refund,
+          EXISTS (SELECT 1 FROM paystub_deposit_links p WHERE p.transaction_id=t.id) AS paystub,
+          EXISTS (SELECT 1 FROM habit_check_in_links h WHERE h.user_id=t.user_id AND h.transaction_id=t.id) AS habit
         FROM transactions t JOIN statement_import_batches b
           ON b.user_id=t.user_id AND b.id=t.statement_import_batch_id
-        WHERE t.user_id=$1 AND t.statement_import_batch_id=$2 ORDER BY t.id FOR UPDATE OF t`, keys);
+        WHERE t.user_id=$1 AND t.statement_import_batch_id=$2 ORDER BY t.statement_row_line NULLS LAST, t.id`, keys);
+      const sources = new Map((batch.report.rows ?? []).filter(row => row.status === 'imported').map(row => [row.line, row]));
+      const blockers: UndoBlocker[] = [];
+      const currentLines = new Set(rows.map(row => row.line));
+      for (const row of rows) {
+        const reasons: UndoBlocker['reasons'] = [];
+        if (row.changed) reasons.push('edited');
+        for (const reason of ['receipt', 'refund', 'paystub', 'habit'] as const) if (row[reason]) reasons.push(reason);
+        if (reasons.length) blockers.push({ id: row.id, line: row.line ?? undefined,
+          page: row.line === null ? undefined : sources.get(row.line)?.page, description: row.description, reasons });
+      }
+      const missing = Math.max(0, batch.imported - rows.length);
       if (!batch.imported || rows.length !== batch.imported) {
-        throw new StatementPreviewError('Some transactions from this import are missing. Nothing was removed.', 409);
+        if (!currentLines.has(null)) {
+          const missingSources = [...sources.values()].filter(row => !currentLines.has(row.line)).slice(0, missing);
+          for (const { line, page } of missingSources) blockers.push({ line, page, reasons: ['missing'] });
+        }
+        throw new StatementUndoBlocked('Some transactions from this import are missing. Nothing was removed.', blockers, missing);
       }
-      if (rows.some(row => row.changed)) {
-        throw new StatementPreviewError('Some transactions from this import were edited or linked. Nothing was removed.', 409);
+      if (blockers.length) {
+        throw new StatementUndoBlocked(blockers.every(item => item.reasons.length === 1 && item.reasons[0] === 'refund')
+          ? 'Remove linked refunds before undoing this import. Nothing was removed.'
+          : 'Some transactions from this import were edited or linked. Nothing was removed.', blockers, 0);
       }
-
-      const { rowCount: linkedRefunds } = await client.query(`
-        SELECT 1 FROM transactions p JOIN transactions r ON r.user_id=p.user_id AND r.refund_of_id=p.id
-        WHERE p.user_id=$1 AND p.statement_import_batch_id=$2 LIMIT 1`, keys);
-      if (linkedRefunds) throw new StatementPreviewError('Remove linked refunds before undoing this import. Nothing was removed.', 409);
 
       const deleted = await client.query(`DELETE FROM transactions WHERE user_id=$1 AND statement_import_batch_id=$2`, keys);
       if (deleted.rowCount !== batch.imported) throw new Error('Statement undo removal count did not match the batch.');
@@ -797,6 +827,7 @@ router.post('/batches/:id/undo', authenticate, param('id').isUUID(), async (req:
       client.release(discardConnection);
     }
   } catch (error) {
+    if (error instanceof StatementUndoBlocked) return res.status(409).json({ error: error.message, blockers: error.blockers, missing: error.missing });
     if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });
     console.error('Statement undo failed:', error instanceof Error ? error.name : 'Unknown error');
     res.status(500).json({ error: 'Could not undo the import. Check its status in Import history before retrying.' });

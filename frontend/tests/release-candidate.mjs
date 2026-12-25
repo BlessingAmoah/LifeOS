@@ -256,6 +256,20 @@ try {
     assert.equal(report.data.expense, 8.25);
     const budget = await request(`/budgets/planner?period=monthly&date=${date}&currency=USD`);
     assert.equal(Number(budget.data.find(line => line.category === expense.category).actual), 8.25);
+    const refundDate = '2023-02-03';
+    const refund = await request(`/transactions/${saved.data.id}/refunds`, 'POST', { amount: '3.25', transaction_date: refundDate });
+    assert.equal(refund.status, 201);
+    assert.equal((await request(`/finance-receipts/${receipt.id}/link`, 'POST', { transaction_id: saved.data.id })).status, 204);
+    const activity = await request(`/transactions?view=page&start_date=${date}&end_date=${refundDate}`);
+    assert.deepEqual(activity.data.rows.filter(row => row.category === expense.category)
+      .map(row => [row.id, Number(row.amount), row.refund_of_id]), [
+      [refund.data.id, -3.25, saved.data.id], [saved.data.id, 8.25, null],
+    ]);
+    const budgets = await Promise.all([date, refundDate].map(day => request(`/budgets/planner?period=monthly&date=${day}&currency=USD`)));
+    assert.deepEqual(budgets.map(({ data }) => Number(data.find(line => line.category === expense.category).actual)), [8.25, -3.25]);
+    const financeReport = await request(`/budgets/report?start_date=${date}&end_date=${refundDate}&currency=USD`);
+    assert.deepEqual(financeReport.data.filter(line => line.category === expense.category)
+      .map(line => [line.month, Number(line.amount)]), [['2023-01', 8.25], ['2023-02', -3.25]]);
 
     const interview = { company: 'Fixture Employer', role: 'Engineer', interview_date: '2027-03-14',
       interview_time: '02:30', interview_time_zone: 'America/New_York' };

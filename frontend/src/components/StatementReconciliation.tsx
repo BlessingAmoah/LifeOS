@@ -94,11 +94,18 @@ export default function StatementReconciliation({ report }: { report: StatementR
       </button>
     </form>
     {comparison.isError && <ErrorMessage message={financeErrorMessage(comparison.error)} />}
-    {result && !comparison.isFetching && !comparison.isError && <div role="status">
+    {result && !comparison.isFetching && !comparison.isError && <div>
+      <div role="status">
       <p>{result.difference === null ? 'A balance is missing. Enter the missing amount to compare closing balances.'
         : Number(result.difference) === 0 ? 'The balances match. This does not confirm that every transaction is correct.'
           : 'The balances differ. Review missing, duplicated, or incorrectly recorded activity.'}</p>
       <p>{result.transaction_count} recorded {result.transaction_count === 1 ? 'transaction' : 'transactions'} · {result.start_date} to {result.end_date}</p>
+      </div>
+      <a className="btn-secondary" target="_blank" rel="noopener noreferrer"
+        href={`/dashboard/finance?${new URLSearchParams({ view: 'transactions', statement_account: report.account.id,
+          statement_currency: result.currency, statement_from: result.start_date, statement_to: result.end_date })}`}>
+        Review recorded activity (new tab)
+      </a>
       <dl className="finance-metrics">
         <div><dt>Opening balance ({result.opening_as_of})</dt><dd>{money(result.opening_balance)}<br /><small>{sourceLabel(result.opening_source)}</small></dd></div>
         <div><dt>Money in</dt><dd>{money(result.money_in)}</dd></div>

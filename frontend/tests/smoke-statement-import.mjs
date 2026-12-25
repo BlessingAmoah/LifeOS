@@ -5,7 +5,7 @@ import { build, preview } from 'vite';
 
 const outDir = `.statement-build-${process.pid}`;
 const config = { build: { outDir }, logLevel: 'error' };
-const account = { id: 'checking', name: 'Checking', currency: 'USD', is_archived: false };
+const account = { id: 'e17b661d-7836-42aa-b93e-93f6a2500264', name: 'Checking', currency: 'USD', is_archived: false };
 const columns = ['Date', 'Description', 'Sample Debit', 'Sample Credit'];
 const transaction = { date: '2026-12-01', description: 'Lunch', amount: '10.00', type: 'expense', category: null };
 const saved = { ...transaction, id: 'saved', date: '2026-11-30', currency: 'USD', amount: '9.00', category: 'Food' };
@@ -16,7 +16,11 @@ const rows = [
   { line: 5, transaction: { ...transaction, type: 'income', description: 'Reversal' }, issues: [], reversalCredit: true },
   { line: 4, transaction: { ...transaction, description: 'Transfer' }, issues: [], similar: false,
     transferMatch: { kind: 'opposite_entry', account_name: 'Savings', date: transaction.date, amount: '10.00' } },
+  { line: 7, transaction: { ...transaction, description: 'Books' }, issues: [], similar: false },
 ];
+const report = { id: 'batch', created_at: '2026-12-02T00:00:00Z', undone_at: null, account, format: 'CSV',
+  total: 1, imported: 1, skipped: 0, rejected: 0, reconciliation_supported: true,
+  rows: [{ line: 7, status: 'imported', reasons: [] }] };
 let browser, server;
 try {
   await build(config);
@@ -32,20 +36,43 @@ try {
     })));
     const posts = [];
     const deletes = [];
+    let previewCalls = 0, importCalls = 0;
+    let scope;
+    const statement = { name: 'review.csv', mimeType: 'text/csv',
+      buffer: Buffer.from(`${columns.join(',')}\nbad,Test,1,\n2026-12-01,Lunch,10,\n2026-12-01,Transfer,10,\n2026-12-02,Reversal,,10\n2026-12-01,Correction,10,\n2026-12-01,Books,10,`) };
     const previewPath = '/api/transactions-import/account-preview';
     await context.route('**/api/**', async route => {
       const request = route.request();
-      const path = new URL(request.url()).pathname;
+      const { pathname: path, searchParams } = new URL(request.url());
       if (request.method() === 'POST') posts.push(path);
       if (request.method() === 'DELETE') deletes.push(path);
+      if (path === previewPath) previewCalls++;
+      if (path === '/api/transactions' && searchParams.has('account_id')) scope = Object.fromEntries(searchParams);
+      if (path === '/api/transactions-import/account-import') {
+        assert.match(request.postData(), /name="category_overrides"\r\n\r\n\[\[7,"Reading"\]\]/);
+        if (++importCalls === 1) return route.fulfill({ status: 503, json: { error: 'Synthetic offline import' } });
+        return route.fulfill({ status: 201, json: report });
+      }
+      if (path.endsWith('/batch/undo')) return route.fulfill({ status: 409, json: {
+        error: 'Some transactions are missing. Nothing was removed.', missing: 1, blockers: [
+          { id: 'saved', line: 7, description: 'Lunch', reasons: ['edited', 'receipt'] }, { line: 8, reasons: ['missing'] },
+        ],
+      } });
       const fixtures = {
         '/api/profiles': {},
         '/api/financial-accounts': [account],
         '/api/transactions/saved': { ...saved, transaction_date: saved.date, financial_account_id: account.id },
         '/api/transactions': { rows: [], total: 0, categories: [] },
-        [previewPath]: posts.length === 1 ? { account, columns, format: 'csv', header_signature: 'review',
+        '/api/transactions-import/batches': { batches: [report], hasMore: false },
+        '/api/transactions-import/batches/batch': report,
+        '/api/transactions-import/batches/batch/reconciliation': { currency: 'USD', start_date: '2026-12-01', end_date: '2026-12-02',
+          opening_as_of: '2026-11-30', opening_balance: '100.00', closing_balance: '91.00', money_in: '0.00',
+          money_out: '10.00', transaction_count: 1, expected_closing: '90.00', difference: '1.00' },
+        [previewPath]: previewCalls % 2 === 1 ? { account, columns, format: 'csv', header_signature: 'review',
           templates: [{ id: 'template', name: 'Monthly statement', header_signature: 'older' }] }
-          : { account, rows, total: 5, valid: 3, blocked: 1, rejected: 1, existingBatchId: null },
+          : { account, rows: previewCalls === 2 ? rows : rows.map(row => row.line === 4
+            ? { ...row, transferMatch: { ...row.transferMatch, account_name: 'Changed account' } } : row),
+          total: 6, valid: 4, blocked: 1, rejected: 1, existingBatchId: null },
       };
       await route.fulfill({ json: fixtures[path] ?? [] });
     });
@@ -54,7 +81,7 @@ try {
     const accountSelect = page.getByLabel('Destination account');
     const file = page.getByLabel('Bank statement files');
     const read = button('Read statement');
-    await accountSelect.locator('option[value="checking"]').waitFor({ state: 'attached' });
+    await accountSelect.locator(`option[value="${account.id}"]`).waitFor({ state: 'attached' });
     await page.evaluate(() => document.fonts.ready);
     const boxes = await Promise.all([accountSelect, file, read].map(locator => locator.boundingBox()));
     console.log(`${width} × 844: account, file, Read statement (top–bottom)`, boxes.map(b => `${b.y}–${b.y + b.height}`));
@@ -64,8 +91,7 @@ try {
     await file.setInputFiles({ name: 'unsupported.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('bad') });
     await page.getByText(/No files were replaced or imported/).waitFor();
     assert.deepEqual(posts, []);
-    await file.setInputFiles({ name: 'review.csv', mimeType: 'text/csv',
-      buffer: Buffer.from(`${columns.join(',')}\nbad,Test,1,\n2026-12-01,Lunch,10,\n2026-12-01,Transfer,10,\n2026-12-02,Reversal,,10`) });
+    await file.setInputFiles(statement);
     const draftDialog = page.getByRole('alertdialog', { name: 'Unsaved changes' });
     await file.setInputFiles({ name: 'replacement.csv', mimeType: 'text/csv', buffer: Buffer.from('new file') });
     await draftDialog.getByRole('button', { name: 'Keep editing' }).click();
@@ -85,7 +111,7 @@ try {
       await remove.click();
       await confirmation.getByRole('button', { name: 'Delete template' }).click();
       await page.getByRole('status').getByText('CSV template "Monthly statement" deleted.', { exact: true }).waitFor();
-      assert.deepEqual(deletes, ['/api/transactions-import/accounts/checking/csv-templates/template']);
+      assert.deepEqual(deletes, [`/api/transactions-import/accounts/${account.id}/csv-templates/template`]);
     }
     await button('Preview rows').click();
     await button('Rejected (1)').click();
@@ -93,8 +119,9 @@ try {
     await page.getByText('bad,Test,1,').waitFor();
     await page.getByText('Rejected: Invalid date').waitFor();
     await button('Bank ID matches (1)').click();
-    await page.getByText(/Saved: 2026-11-30.*9\.00/).waitFor();
-    await page.getByText(/Incoming: 2026-12-01.*10\.00/).waitFor();
+    await page.getByText('Date Differs', { exact: true }).waitFor();
+    await page.getByText('Saved: 2026-11-30', { exact: true }).waitFor();
+    await page.getByText('Incoming: $10.00', { exact: true }).waitFor();
     assert.equal(await page.getByLabel('Include line 6').count(), 0);
     const popup = page.waitForEvent('popup');
     await page.getByRole('link', { name: /Review saved transaction/ }).click();
@@ -106,13 +133,12 @@ try {
     await editor.close();
     await button('Possible duplicates (2)').click();
     assert.equal(await page.getByLabel('Include line 3').isChecked(), false);
-    await page.getByLabel('Include line 3').check();
-    await button('Possible transfers (1)').click();
-    await page.getByLabel('Include line 4').check();
-    await button('Flagged (5)').click();
-    await button('Select valid rows except reversal credits').click();
-    assert.equal(await page.getByLabel('Include line 5').isChecked(), false);
-    await page.getByLabel('Include line 5').check();
+    await button('All (6)').click();
+    await button('Select all without warnings').click();
+    for (const line of [3, 4, 5]) assert.equal(await page.getByLabel(`Include line ${line}`).isChecked(), false);
+    assert.equal(await page.getByLabel('Include line 7').isChecked(), true);
+    for (const line of [3, 4, 5]) await page.getByLabel(`Include line ${line}`).check();
+    await page.getByLabel('Category for 7').fill('Reading');
     await button('Save review for later').click();
     await page.getByText(/Review saved for this tab only/).waitFor();
     const importUrl = page.url();
@@ -137,7 +163,43 @@ try {
     await page.goBack();
     await button('Import statement').waitFor();
     await page.goto(importUrl);
-    await page.getByText('Resume saved review', { exact: true }).waitFor();
+    await page.getByText('Resume saved review', { exact: true }).click();
+    await page.getByLabel('Reselect the original statement').setInputFiles(statement);
+    await button('Resume review').click();
+    await page.getByText(/3 selections and 1 category edit restored.*1 changed row/).waitFor();
+    assert.equal(await page.getByLabel('Include line 4').isChecked(), false);
+    assert.equal(await page.getByLabel('Include line 7').isChecked(), true);
+    assert.equal(await page.getByLabel('Category for 7').inputValue(), 'Reading');
+    await page.getByText('Changed since your saved review.', { exact: true }).waitFor();
+    await button('Review import').click();
+    const confirm = page.getByLabel('Confirm statement import');
+    await confirm.getByText(/into Checking \(USD\)/).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await button('Import selected').click();
+    await page.getByText('Synthetic offline import', { exact: true }).waitFor();
+    await button('Import selected').click();
+    await page.getByLabel('Saved import report').waitFor();
+    assert.equal(importCalls, 2);
+    await page.goto(importUrl.replace('panel=import', 'panel=history'));
+    await button('View report').click();
+    await button('Undo import').click();
+    await button('Confirm undo').click();
+    const blockers = page.getByLabel('Transactions blocking undo');
+    await blockers.getByRole('link', { name: 'Lunch (new tab)' }).waitFor();
+    await blockers.getByText(/Missing or removed/).waitFor();
+    await page.getByLabel('Statement start date').fill('2026-12-01');
+    await page.getByLabel('Statement end date').fill('2026-12-02');
+    await button('Check balances').click();
+    const activityPopup = page.waitForEvent('popup');
+    await page.getByRole('link', { name: 'Review recorded activity (new tab)' }).click();
+    const activity = await activityPopup;
+    await activity.getByText(/Statement activity · Checking \(USD\) · 2026-12-01 to 2026-12-02/).waitFor();
+    await activity.getByText('0 matches').waitFor();
+    assert.deepEqual([scope.account_id, scope.currency, scope.start_date, scope.end_date],
+      [account.id, 'USD', '2026-12-01', '2026-12-02']);
+    await activity.close();
+    assert.equal(await page.getByLabel('Statement end date').inputValue(), '2026-12-02');
+    await page.goto(importUrl);
     await page.close();
     const newTab = await context.newPage();
     await newTab.goto(importUrl);

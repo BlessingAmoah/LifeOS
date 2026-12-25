@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { format, parseISO, startOfWeek } from 'date-fns';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { format, isValid, parseISO, startOfWeek } from 'date-fns';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../context/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -501,6 +501,16 @@ const Financial = () => {
   const requestedPanel = searchParams.get('panel');
   const routedPanel = activeFinanceView === 'transactions' && (requestedPanel === 'import' || requestedPanel === 'history')
     ? requestedPanel : null;
+  const statementAccount = searchParams.get('statement_account');
+  const statementFrom = searchParams.get('statement_from');
+  const statementTo = searchParams.get('statement_to');
+  const statementCurrency = financialCurrencies.find(currency => currency === searchParams.get('statement_currency'));
+  const calendarDate = (value: string | null): value is string =>
+    !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000-') && isValid(parseISO(value));
+  const statementScope = activeFinanceView === 'transactions' && !routedPanel && statementAccount &&
+    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(statementAccount) && statementCurrency &&
+    calendarDate(statementFrom) && calendarDate(statementTo) && statementFrom <= statementTo
+    ? { account_id: statementAccount, currency: statementCurrency, start_date: statementFrom, end_date: statementTo } : null;
   const selectFinanceView = (view: FinanceView, panel?: RoutedPanel) => {
     if (view === activeFinanceView && (panel ?? null) === routedPanel && !searchParams.has('reminder')) return;
     const next = new URLSearchParams(searchParams);
@@ -517,6 +527,9 @@ const Financial = () => {
     }
     if (view !== 'investments') {
       ['holdings_currency', 'investment_tab', 'activity_from', 'activity_to'].forEach(key => next.delete(key));
+    }
+    if (view !== 'transactions' || panel) {
+      ['statement_account', 'statement_currency', 'statement_from', 'statement_to'].forEach(key => next.delete(key));
     }
     if (panel) next.set('panel', panel);
     else next.delete('panel');
@@ -632,9 +645,11 @@ const Financial = () => {
   }, [quickExpense]);
   const [receiptExpense, setReceiptExpense] = useState<ExpenseDraft | null>(null);
   const [receiptMatch, setReceiptMatch] = useState('');
-  const [keepReceiptSeparate, setKeepReceiptSeparate] = useState(false);
+  const [receiptAcknowledgment, setReceiptAcknowledgment] = useState('');
   const receiptMatches = useReceiptMatches(receiptExpense);
   const receiptDecisionRequired = !!receiptMatches.data?.length;
+  const receiptMatchVersion = receiptDecisionRequired ? JSON.stringify(receiptMatches.data) : '';
+  const keepReceiptSeparate = !!receiptMatchVersion && receiptAcknowledgment === receiptMatchVersion;
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const moreTransactionActionsRef = useRef<HTMLElement>(null);
   const previousPanel = useRef(routedPanel);
@@ -696,7 +711,7 @@ const Financial = () => {
     : historyYear < Number(reportingDate.slice(0, 4)) ? yearEnd : yearStart;
   const startFilter = filterStartDate && filterStartDate > yearStart ? filterStartDate : yearStart;
   const endFilter = filterEndDate && (!yearEnd || filterEndDate < yearEnd) ? filterEndDate : yearEnd;
-  const transactionFilters = {
+  const transactionFilters = statementScope ?? {
     type: filterType === 'all' ? undefined : filterType,
     category: filterCategory || undefined,
     account_id: filterAccount || undefined,
@@ -704,9 +719,9 @@ const Financial = () => {
     end_date: endFilter || undefined,
     search: filterDescription || undefined,
   };
-  const hasTransactionFilters = Boolean(transactionFilters.type || transactionFilters.category || transactionFilters.account_id
-    || filterStartDate || filterEndDate || transactionFilters.search);
-  const invalidDateRange = Boolean(startFilter && endFilter && startFilter > endFilter);
+  const hasTransactionFilters = Boolean(statementScope || filterType !== 'all' || filterCategory || filterAccount ||
+    filterStartDate || filterEndDate || filterDescription);
+  const invalidDateRange = !statementScope && Boolean(startFilter && endFilter && startFilter > endFilter);
   const transactionOffset = transactionPage * transactionPageSize;
   const transactionQuery = useQuery({
     queryKey: ['transactions', transactionFilters, transactionPage],
@@ -1263,7 +1278,7 @@ const Financial = () => {
     handleCreateTransaction();
     setReceiptExpense(draft);
     setReceiptMatch('');
-    setKeepReceiptSeparate(false);
+    setReceiptAcknowledgment('');
     attachReceipt.reset();
     setTransactionValue('amount', draft.amount ?? '');
     setTransactionValue('description', draft.merchant ?? '');
@@ -1928,19 +1943,23 @@ const Financial = () => {
                   onRetry={() => void receiptMatches.refetch()} />}
                 {receiptDecisionRequired && <section aria-label="Possible matching expense">
                   <ReceiptMatchComparison draft={receiptExpense} matches={receiptMatches.data ?? []} selected={receiptMatch}
-                    onSelect={id => { setReceiptMatch(id); setKeepReceiptSeparate(false); attachReceipt.reset(); }}
+                    onSelect={id => { setReceiptMatch(id); setReceiptAcknowledgment(''); attachReceipt.reset(); }}
                     disabled={attachReceipt.isPending || createTransactionMutation.isPending} />
                   <button type="button" className="btn-secondary"
                     disabled={!receiptMatches.data?.some(match => match.id === receiptMatch) || attachReceipt.isPending ||
-                      createTransactionMutation.isPending || keepReceiptSeparate}
+                      createTransactionMutation.isPending || receiptMatches.isFetching || receiptMatches.isError || keepReceiptSeparate}
                     onClick={() => attachReceipt.mutate({ draftId: receiptExpense.id, matchId: receiptMatch })}>
                     {attachReceipt.isError ? 'Retry linking receipt' : 'Link to existing transaction'}
                   </button>
                   <label><input type="checkbox" checked={keepReceiptSeparate}
-                    disabled={attachReceipt.isPending || attachReceipt.isError || createTransactionMutation.isPending}
-                    onChange={event => setKeepReceiptSeparate(event.target.checked)} /> Keep separate as a new expense</label>
+                    disabled={attachReceipt.isPending || attachReceipt.isError || receiptMatches.isFetching || receiptMatches.isError || createTransactionMutation.isPending}
+                    onChange={event => setReceiptAcknowledgment(event.target.checked ? receiptMatchVersion : '')} /> Keep separate as a new expense</label>
                   {attachReceipt.isError && <ErrorMessage message={financeErrorMessage(attachReceipt.error)} />}
                 </section>}
+                <button type="button" className="btn-secondary" disabled={attachReceipt.isPending || createTransactionMutation.isPending}
+                  onClick={() => { setReceiptExpense(null); resetTransaction(); closeEditor(); selectFinanceView('receipts'); }}>
+                  Keep in review
+                </button>
               </>}
               <div className="form-group">
                 <label>Type *</label>
@@ -2108,7 +2127,7 @@ const Financial = () => {
                   : transactions.length === transactionTotal ? `${transactionTotal} ${transactionTotal === 1 ? 'transaction' : 'transactions'}`
                   : `Showing ${transactionOffset + 1}–${transactionOffset + transactions.length} of ${transactionTotal}`}</p>}
             </div>
-            <DetailPanel title="Transaction filters" trigger={`Filter transactions${hasTransactionFilters ? ' · Active' : ''}`}>
+            {!statementScope && <DetailPanel title="Transaction filters" trigger={`Filter transactions${hasTransactionFilters ? ' · Active' : ''}`}>
               {() => <>
               <div className="finance-actions transaction-filters">
             <select
@@ -2170,8 +2189,13 @@ const Financial = () => {
               {invalidDateRange && <p role="alert">Start date must be on or before end date.</p>}
               <p className="finance-muted">Transfers move money between accounts without counting as spending.</p>
               </>}
-            </DetailPanel>
+            </DetailPanel>}
           </div>
+          {statementScope && <p className="finance-muted">
+            Statement activity · {findAccount(statementScope.account_id)?.name ?? 'Statement account'} ({statementScope.currency}) ·{' '}
+            {statementScope.start_date} to {statementScope.end_date}.{' '}
+            <Link to="/dashboard/finance?view=transactions">Clear statement scope</Link>
+          </p>}
           {filterStorageFailed && <p role="status">This browser tab couldn’t remember your transaction filters.</p>}
           {accountQuery.isError && <ErrorMessage message={`Could not load accounts: ${financeErrorMessage(accountQuery.error)}`}
             onRetry={() => void accountQuery.refetch()} />}

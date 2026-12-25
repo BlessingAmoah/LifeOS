@@ -7,6 +7,7 @@ import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils
 import CardActions from './CardActions';
 import ErrorMessage from './ErrorMessage';
 import GmailReceiptConnections from './GmailReceiptConnections';
+import TransactionMatchComparison from './TransactionMatchComparison';
 
 type Fields = { merchant: string | null; amount: string | null; currency: string | null; receipt_date: string | null };
 type GmailKind = 'purchase' | 'credit' | 'transfer' | 'scheduled_transfer' | 'scheduled_payment' | 'bill' | 'payment';
@@ -101,7 +102,9 @@ export function ReceiptMatchComparison({ draft, matches, selected, onSelect, dis
         {match.description || match.category} · {match.date} · {financeMoney(match.currency, match.amount)} · {match.account}
       </option>)}
     </select></label>
-    {saved && <p>Saved: {saved.description || saved.category} · {saved.date} · {financeMoney(saved.currency, saved.amount)} · {saved.account}</p>}
+    {saved && <TransactionMatchComparison label="Receipt"
+      incoming={{ date: draft.receipt_date, amount: draft.amount, currency: draft.currency, account: null, description: draft.merchant }}
+      saved={saved} />}
   </>;
 }
 
@@ -213,7 +216,7 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
     </div>
     {!archived && !added && !draft.transaction_id && (canLinkExpense ?
       <button type="button" className="btn-primary" disabled={pending || dirty || confirmDiscard}
-        onClick={() => onReviewExpense(expenseDraft(draft))}>Add as expense</button> :
+        onClick={() => onReviewExpense(expenseDraft(draft))}>Review expense options</button> :
       <p>This notice isn’t a purchase receipt, so it can’t be added as an expense.</p>)}
     {archived || added ? <>
       <p>{draft.merchant || 'Unknown merchant'} · {draft.amount ? draft.currency ? financeMoney(draft.currency, draft.amount) : draft.amount : 'Amount not confirmed'} · {draft.receipt_date}</p>
@@ -304,13 +307,15 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
       dirty ? <p>Save your corrections before looking for matching transactions.</p> :
       !matches.isEnabled ? <p>Enter an amount, currency, and date to look for matching transactions.</p> :
       matches.isPending ? <p role="status">Looking for matching transactions...</p> :
-      matches.isError ? <ErrorMessage message={financeErrorMessage(matches.error)} onRetry={() => void matches.refetch()} /> :
+      matches.isError ? <ErrorMessage message="Could not check for matching expenses." onRetry={() => void matches.refetch()} /> :
       matches.data.length ? <div>
         <p>These expenses match the date, currency, and amount. Check the details before linking.</p>
         <ReceiptMatchComparison draft={draft} matches={matches.data} selected={selected} onSelect={setSelected} disabled={pending} />
-        <button type="button" className="btn-primary" disabled={!selected || action.isPending} onClick={() => action.mutate('link')}>
+        <button type="button" className="btn-primary" disabled={!matches.data.some(match => match.id === selected) || pending || matches.isFetching}
+          onClick={() => action.mutate('link')}>
           Link to existing transaction
         </button>
+        <button type="button" className="btn-secondary" disabled={pending} onClick={onBack}>Keep in review</button>
       </div> : <p>No matching expense found. You can add it as an expense, leave it in review, or discard it.</p>
     )}
     {action.isError && <div role="alert"><ErrorMessage message={financeErrorMessage(action.error)} /></div>}

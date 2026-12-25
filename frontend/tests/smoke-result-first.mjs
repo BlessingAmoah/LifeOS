@@ -388,23 +388,34 @@ try {
       assert.equal(await page.getByRole('button', { name: 'Add expense: West Shop' }).count(), 0);
       await page.getByRole('button', { name: 'Review receipt: West Shop' }).click();
       await page.getByText(/isn’t a purchase receipt/).waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Add as expense' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Review expense options' }).count(), 0);
       await page.getByRole('button', { name: 'Back to receipt drafts' }).click();
       await addExpense.waitFor();
       assert.ok((await addExpense.boundingBox()).height >= 44);
       const beforeShortcut = writes.length;
+      let matchesUnavailable = true;
+      await page.route(`**/api/finance-receipts/${receipts[0].id}/matches`, route => matchesUnavailable
+        ? route.fulfill({ status: 503, json: { error: 'Synthetic match check failure' } }) : route.fallback());
       await addExpense.click();
       await page.getByRole('heading', { name: 'Review new expense' }).waitFor();
+      await page.getByText('Could not check for matching expenses.', { exact: true }).waitFor();
+      assert.ok(await page.getByRole('button', { name: 'Save expense to Transactions' }).isDisabled());
+      matchesUnavailable = false;
+      await page.getByRole('button', { name: 'Retry', exact: true }).click();
       const match = page.getByRole('region', { name: 'Possible matching expense' });
       await match.getByLabel('Existing transaction').selectOption('existing-expense');
-      await match.getByText('Saved: Earlier import · 2026-11-29 · $10.00 · Checking').waitFor();
+      await match.getByText('Description Differs', { exact: true }).waitFor();
+      await match.getByText('Saved: Earlier import', { exact: true }).waitFor();
+      await match.getByText('Saved: Checking', { exact: true }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert.ok(await page.getByRole('button', { name: 'Save expense to Transactions' }).isDisabled());
       assert.equal(Number(await page.locator('input[name="amount"]').inputValue()), 10);
       assert.equal(await page.getByPlaceholder('Transaction description...').inputValue(), 'North Shop');
       assert.equal(await page.locator('input[name="transaction_date"]').inputValue(), '2026-11-29');
       assert.equal(writes.length, beforeShortcut);
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await groups.getByRole('button', { name: 'High priority (3)' }).click();
+      await page.getByRole('button', { name: 'Keep in review', exact: true }).click();
+      const highPriority = groups.getByRole('button', { name: 'High priority (3)' });
+      if (await highPriority.getAttribute('aria-pressed') !== 'true') await highPriority.click();
       await addExpense.waitFor();
       assert.ok(await groups.getByRole('button').evaluateAll(buttons => buttons.every((button, index) => {
         const box = button.getBoundingClientRect();
@@ -452,7 +463,7 @@ try {
       await page.getByRole('button', { name: 'Save draft corrections' }).click();
       await page.getByText('Draft corrections saved. No transaction was created.').waitFor();
       assert.equal(saveAttempts, 0);
-      await page.getByRole('button', { name: 'Add as expense' }).click();
+      await page.getByRole('button', { name: 'Review expense options' }).click();
       await page.getByPlaceholder('e.g., Food, Salary, Rent').fill('Food');
       const saveExpense = page.getByRole('button', { name: 'Save expense to Transactions' });
       await page.getByRole('checkbox', { name: 'Keep separate as a new expense' }).check();

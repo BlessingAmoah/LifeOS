@@ -31,10 +31,13 @@ test('concurrent statement retries and late deposits do not duplicate money', as
     CREATE TABLE transactions(id uuid PRIMARY KEY, user_id uuid, type text, amount numeric(12,2),
       category text, description text, transaction_date date, currency char(3), financial_account_id uuid,
       created_at timestamptz DEFAULT CURRENT_TIMESTAMP, updated_at timestamptz DEFAULT CURRENT_TIMESTAMP,
-      destination_account_id uuid, refund_of_id uuid);
-    CREATE TABLE paystub_imports(id uuid PRIMARY KEY, user_id uuid, pay_date date, summary jsonb);`);
-  for (const name of ['043_add_statement_import_batches', '044_add_statement_import_undo',
-    '069_link_paystub_deposits', '074_add_statement_bank_ids']) {
+      destination_account_id uuid, refund_of_id uuid, UNIQUE(user_id,id));
+    CREATE TABLE paystub_imports(id uuid PRIMARY KEY, user_id uuid, pay_date date, summary jsonb);
+    CREATE TABLE habit_logs(id uuid PRIMARY KEY);
+    CREATE TABLE health_logs(id uuid PRIMARY KEY);
+    CREATE TABLE journal_workspace_entries(user_id uuid, id uuid, PRIMARY KEY(user_id,id));`);
+  for (const name of ['043_add_statement_import_batches', '044_add_statement_import_undo', '054_add_finance_receipt_drafts',
+    '069_link_paystub_deposits', '074_add_statement_bank_ids', '084_add_habit_check_in_links']) {
     await pool.query(readFileSync(resolve(__dirname, '../../database/migrations', `${name}.sql`), 'utf8'));
   }
   await pool.query('INSERT INTO users VALUES ($1)', [user]);

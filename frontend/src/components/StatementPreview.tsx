@@ -6,6 +6,7 @@ import ErrorMessage from './ErrorMessage';
 import CardActions from './CardActions';
 import ConfirmButton from './ConfirmButton';
 import PaystubImport from './PaystubImport';
+import TransactionMatchComparison from './TransactionMatchComparison';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
   type StatementReport, type StatementSource } from './StatementImportReport';
@@ -48,7 +49,7 @@ const emptyMapping = {
 };
 const sampleCsvHeaders = ['Date', 'Description', 'Sample Debit', 'Sample Credit'];
 const sampleMapping = { ...emptyMapping, date: '0', description: '1', debit: '2', credit: '3', mode: 'split', dateFormat: 'YYYY-MM-DD' };
-const needsReview = (row: Row) => row.similar || Boolean(row.bankMatch || row.repeatedIdLine || row.reversalCredit || row.warning || row.transferMatch) || row.issues.length > 0;
+const needsReview = (row: Row) => row.similar || Boolean(row.savedMatch || row.bankMatch || row.repeatedIdLine || row.reversalCredit || row.warning || row.transferMatch) || row.issues.length > 0;
 const possibleTransfer = (row: Row) => Boolean(row.warning || row.transferMatch);
 const filters = {
   All: () => true,
@@ -95,7 +96,7 @@ function originalRow(lines: string[], line: number) {
 const discardMessage = 'Discard this statement review? Your file selection, mapping, and edits will be lost. This does not undo previously imported batches.';
 type SavedReview = {
   accountId: string; fingerprint: string; mapping: typeof emptyMapping; lines: number[];
-  combined?: boolean; savedAt?: number;
+  combined?: boolean; savedAt?: number; rows?: [number, string][]; categories?: [number, string][];
 };
 const savedReviewLimit = 10;
 const reviewId = (review: SavedReview) => `${review.accountId}:${review.combined ? 'combined' : 'single'}:${review.fingerprint}`;
@@ -110,13 +111,34 @@ function isSavedReview(value: unknown): value is SavedReview {
     && Boolean(mapping && typeof mapping === 'object' && Object.entries(emptyMapping).every(([key]) =>
       typeof Object.getOwnPropertyDescriptor(mapping, key)?.value === 'string'))
     && Array.isArray(value.lines) && value.lines.length <= 2000
-    && value.lines.every(line => Number.isSafeInteger(line) && line > 0);
+    && value.lines.every(line => Number.isSafeInteger(line) && line > 0)
+    && (!('rows' in value) || validEntries(value.rows, hash => /^[a-f0-9]{64}$/.test(hash)))
+    && (!('categories' in value) || validEntries(value.categories, category => category.length <= 100));
+}
+
+function validEntries(value: unknown, valid: (value: string) => boolean) {
+  return Array.isArray(value) && value.length <= 2000 && value.every(entry =>
+    Array.isArray(entry) && entry.length === 2 && Number.isSafeInteger(entry[0]) && entry[0] > 0 &&
+    typeof entry[1] === 'string' && valid(entry[1]));
+}
+
+async function digest(input: BufferSource) {
+  const hash = await crypto.subtle.digest('SHA-256', input);
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 async function statementFingerprint(file: File) {
   if (file.size > 1024 * 1024) throw new Error('Choose a statement of 1 MiB or less.');
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return digest(await file.arrayBuffer());
+}
+
+function fingerprintRows(result: Result): Promise<[number, string][]> {
+  const encoder = new TextEncoder();
+  const repeatedSources = new Set(result.rows.flatMap(row => row.repeatedIdLine ? [row.repeatedIdLine] : []));
+  return Promise.all(result.rows.map(async row => [row.line, await digest(encoder.encode(JSON.stringify([
+    result.account.currency, row.page, row.transaction, row.previewActivity, row.issues, row.similar, row.similarDescription,
+    row.bankMatch, row.savedMatch, row.repeatedIdLine, repeatedSources.has(row.line), row.reversalCredit, row.warning, row.transferMatch,
+  ])))]));
 }
 
 function templateMapping(template: CsvTemplate) {
@@ -168,6 +190,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const [result, setResult] = useState<Result | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [categoryEdits, setCategoryEdits] = useState<Record<number, string>>({});
+  const [changedLines, setChangedLines] = useState<Set<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [report, setReport] = useState<StatementReport | null>(null);
   const [page, setPage] = useState(0);
@@ -189,9 +212,12 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   const eligible = accounts.filter(account => !account.is_archived);
   const selected = eligible.some(account => account.id === accountId);
   const options = { headers: { 'Content-Type': 'multipart/form-data' } };
-  const visibleRows = result?.rows.filter(filters[filter]);
+  const repeatedSources = new Set(result?.rows.flatMap(row => row.repeatedIdLine ? [row.repeatedIdLine] : []));
+  const flagged = (row: Row) => needsReview(row) || changedLines.has(row.line) || repeatedSources.has(row.line);
+  const matchesFilter = (row: Row, name: keyof typeof filters) => name === 'Flagged' ? flagged(row) : filters[name](row);
+  const visibleRows = result?.rows.filter(row => matchesFilter(row, filter));
   const rowCount = visibleRows?.length ?? 0;
-  const selectedWithWarnings = result?.rows.filter(row => picked.has(row.line) && needsReview(row)).length ?? 0;
+  const selectedWithWarnings = result?.rows.filter(row => picked.has(row.line) && flagged(row)).length ?? 0;
   const start = page * pageSize;
   const isPdf = header?.format === 'pdf';
   const source = useOriginalStatement(result && !report ? file : undefined, isPdf);
@@ -211,6 +237,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     setResult(null);
     setReport(null);
     setPicked(new Set());
+    setChangedLines(new Set());
     setCategoryEdits({});
     setConfirming(false);
     setPage(0);
@@ -317,7 +344,10 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     if (!file || !result || !recoveryKey || busy) return;
     setBusy(true);
     try {
-      const saved = { fingerprint: await statementFingerprint(file), accountId, combined, mapping, lines: [...picked], savedAt: Date.now() };
+      const [fingerprint, rows] = await Promise.all([statementFingerprint(file), fingerprintRows(result)]);
+      const saved: SavedReview = { fingerprint, accountId, combined, mapping, lines: [...picked], rows, savedAt: Date.now(),
+        categories: result.rows.flatMap(row => row.transaction && !row.bankMatch && categoryEdits[row.line] !== undefined
+          ? [[row.line, categoryEdits[row.line]]] : []) };
       const id = reviewId(saved);
       const updated = [saved, ...savedReviews.filter(review => reviewId(review) !== id)];
       if (updated.length > savedReviewLimit) {
@@ -328,7 +358,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       activeReview.current = { id, file };
       setSavedReviews(updated);
       setSelectedReviewId(id);
-      setRecoveryMessage('Review saved for this tab only. Reopen with the original file before closing the tab. Custom category edits are not saved.');
+      setRecoveryMessage('Review saved for this tab only, including category edits. Reopen with the original file before closing the tab.');
     } catch (failure) {
       setRecoveryMessage(`Could not save this review: ${financeErrorMessage(failure)}`);
     } finally { setBusy(false); }
@@ -364,8 +394,22 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       const fresh = (await api.post<Result>(previewPath,
         formData(recoveryFile, recovery.accountId, useCombined, restoredHeader, recovery.mapping), options)).data;
       const savedLines = new Set(recovery.lines);
-      const restored = fresh.existingBatchId ? [] : fresh.rows
-        .filter(row => row.transaction && savedLines.has(row.line) && !needsReview(row)).map(row => row.line);
+      const before = new Map(recovery.rows ?? []);
+      const after = recovery.rows ? new Map(await fingerprintRows(fresh)) : undefined;
+      const changes = new Set(after ? [...after].filter(([line, hash]) => before.get(line) !== hash).map(([line]) => line) : []);
+      const removed = after ? [...before.keys()].filter(line => !after.has(line)).length : 0;
+      const repeatedSources = new Set(fresh.rows.flatMap(row => row.repeatedIdLine ? [row.repeatedIdLine] : []));
+      const restorable = fresh.existingBatchId ? [] : fresh.rows.filter(row => row.transaction && !row.bankMatch &&
+        (after ? !changes.has(row.line) : !needsReview(row) && !repeatedSources.has(row.line)));
+      const editable = new Set(restorable.map(row => row.line));
+      const restoredGroups = new Set<number>();
+      const restored = restorable.flatMap(row => {
+        const group = row.repeatedIdLine ?? row.line;
+        if (!savedLines.has(row.line) || restoredGroups.has(group)) return [];
+        restoredGroups.add(group);
+        return [row.line];
+      });
+      const categories = (recovery.categories ?? []).filter(([line]) => editable.has(line));
       resetResult();
       setFiles([recoveryFile]);
       activeReview.current = { id: reviewId(recovery), file: recoveryFile };
@@ -377,8 +421,13 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       setMapping(recovery.mapping);
       setResult(fresh);
       setPicked(new Set(restored));
+      setCategoryEdits(Object.fromEntries(categories));
+      setChangedLines(changes);
       setRecoveryFile(null);
-      setRecoveryMessage(`Review reopened. ${restored.length} ${restored.length === 1 ? 'selection' : 'selections'} restored. Check flagged rows and re-enter custom categories before importing.`);
+      setRecoveryMessage(`Review reopened. ${restored.length} ${restored.length === 1 ? 'selection' : 'selections'} and ${categories.length} category ${categories.length === 1 ? 'edit' : 'edits'} restored.${
+        changes.size ? ` ${changes.size} changed ${changes.size === 1 ? 'row needs' : 'rows need'} a fresh review.` : ''}${
+        removed ? ` ${removed} previously reviewed ${removed === 1 ? 'row is' : 'rows are'} no longer available.` : ''}${
+        after ? '' : ' Recheck flagged rows from the older saved review.'}`);
     } catch (failure) {
       setRecoveryMessage(`Could not reopen the saved review: ${financeErrorMessage(failure)}`);
     } finally { setBusy(false); }
@@ -727,13 +776,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       {!!result.blocked && <p role="status">Already saved: {result.blocked}. Review Bank ID matches to compare or correct them.</p>}
       {!result.existingBatchId && result.valid > 0 && <div className="finance-actions">
         <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
-          setPicked(new Set(result.rows.filter(row => row.transaction && !row.bankMatch && !row.repeatedIdLine && !row.reversalCredit && !row.savedMatch).map(row => row.line)))}>
-          {result.rows.some(row => row.savedMatch) ? 'Select valid rows without saved matches, repeated IDs or reversals'
-            : result.rows.some(row => row.repeatedIdLine) ? 'Select valid rows except repeated IDs and reversals'
-            : result.rows.some(row => row.reversalCredit) ? 'Select valid rows except reversal credits' : 'Select all valid rows'}
-        </button>
-        <button type="button" className="btn-secondary" disabled={busy || confirming} onClick={() =>
-          setPicked(new Set(result.rows.filter(row => row.transaction && !needsReview(row)).map(row => row.line)))}>
+          setPicked(new Set(result.rows.filter(row => row.transaction && !flagged(row)).map(row => row.line)))}>
           Select all without warnings
         </button>
         <button type="button" className="btn-secondary" disabled={busy || confirming || !picked.size} onClick={() => setPicked(new Set())}>Clear selection</button>
@@ -741,7 +784,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
       </div>}
       </>}
       {confirming && <div className="finance-panel" aria-label="Confirm statement import">
-        <p>Import {picked.size} selected {picked.size === 1 ? 'row' : 'rows'} into {result.account.name}? Unselected rows will be skipped. To import the same file again, first undo this batch in Import history.</p>
+        <p>Import {picked.size} selected {picked.size === 1 ? 'row' : 'rows'} into {result.account.name} ({result.account.currency})? Unselected rows will be skipped. To import the same file again, first undo this batch in Import history.</p>
         {selectedWithWarnings > 0 && <p><strong>{selectedWithWarnings} {selectedWithWarnings === 1 ? 'selected row needs' : 'selected rows need'} review.</strong></p>}
         {result.rows.some(row => row.similar && picked.has(row.line)) && <p>Your selection includes possible duplicates.</p>}
         {result.rows.some(row => possibleTransfer(row) && picked.has(row.line)) && <p>Your selection includes possible transfers.</p>}
@@ -757,7 +800,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         {(Object.keys(filters) as (keyof typeof filters)[]).map(name =>
           <button key={name} type="button" className={filter === name ? 'btn-primary' : 'btn-secondary'}
             aria-pressed={filter === name} onClick={() => { setFilter(name); setPage(0); }}>
-            {name} ({result.rows.filter(filters[name]).length})
+            {name} ({result.rows.filter(row => matchesFilter(row, name)).length})
           </button>)}
       </div>
       {!rowCount ? <p>No statement rows to show.</p> :
@@ -778,17 +821,19 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
               }} /> : '—'}</td><td role="cell" className="statement-review-type">{transaction?.type ?? (previewActivity?.code === 'CDEP' ? 'Wallet transfer' : previewActivity?.code) ?? '—'}</td>
             <td role="cell" className="statement-review-amount">{transaction ? financeMoney(result.account.currency, transaction.amount) : previewActivity ? financeMoney('USD', previewActivity.amount) : '—'}</td>
             <td role="cell" className="statement-review-result">{transaction ? <>
+              {changedLines.has(line) && <p><strong>Changed since your saved review.</strong> Confirm this row again before importing.</p>}
               {bankMatch && <div>
                 <strong>Already saved · Import blocked</strong>
-                <p>Saved: {bankMatch.date} · {bankMatch.type} · {financeMoney(bankMatch.currency, bankMatch.amount)} · {result.account.name} · {bankMatch.description}</p>
-                <p>Incoming: {transaction.date} · {transaction.type} · {financeMoney(result.account.currency, transaction.amount)} · {transaction.description}</p>
+                <p>The bank transaction ID is already recorded.</p>
+                <TransactionMatchComparison label="Incoming" incoming={{ ...transaction, currency: result.account.currency, account: result.account.name }}
+                  saved={{ ...bankMatch, account: result.account.name }} />
                 <a href={`/dashboard/finance?view=transactions&transaction=${encodeURIComponent(bankMatch.id)}`}
                   target="_blank" rel="noopener noreferrer">Review saved transaction (new tab)</a>
               </div>}
-              {repeatedIdLine && <p>Repeated bank ID from line {repeatedIdLine}. Choose only one row.</p>}
+              {(repeatedIdLine || repeatedSources.has(line)) && <p>{repeatedIdLine ? `Repeated bank ID from line ${repeatedIdLine}.` : 'Another row repeats this bank ID.'} Choose only one row.</p>}
               {!result.existingBatchId && !bankMatch && <label>
                 <input type="checkbox" checked={picked.has(line)} disabled={busy || confirming ||
-                  (!!repeatedIdLine && result.rows.some(row => row.line !== line && row.repeatedIdLine === repeatedIdLine && picked.has(row.line)))}
+                  (!picked.has(line) && result.rows.some(row => (row.repeatedIdLine ?? row.line) === (repeatedIdLine ?? line) && picked.has(row.line)))}
                   onChange={event => {
                     const checked = event.target.checked;
                     setPicked(previous => {
@@ -800,7 +845,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
               </label>}
               {similar && !bankMatch && !repeatedIdLine && <div>{similarDescription ? 'Possible duplicate — similar description. Review before selecting.' : 'Possible duplicate — review before selecting.'}</div>}
               {savedMatch && <div>
-                <p>Saved: {savedMatch.date} · {financeMoney(result.account.currency, savedMatch.amount)} · {result.account.name} · {savedMatch.description}</p>
+                <TransactionMatchComparison label="Incoming" incoming={{ ...transaction, currency: result.account.currency, account: result.account.name }}
+                  saved={{ ...savedMatch, currency: result.account.currency, account: result.account.name }} />
                 <a href={`/dashboard/finance?view=transactions&transaction=${encodeURIComponent(savedMatch.id)}`}
                   target="_blank" rel="noopener noreferrer">Review saved transaction (new tab)</a>
                 <p>Leave this row unselected to use the saved expense without importing another.</p>
@@ -819,7 +865,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
                   : 'Review both entries before importing. LifeOS will not link or change either entry.'}
               </div>}
               {!similar && !warning && !transferMatch && <div>Valid</div>}
-            </> : previewActivity ? 'Preview only' : `Rejected: ${issues.join(' ')}`}
+            </> : <>{changedLines.has(line) && <p>Changed since your saved review.</p>}{previewActivity ? 'Preview only' : `Rejected: ${issues.join(' ')}`}</>}
               {source?.url ? <a href={`${source.url}#page=${page ?? 1}`} target="_blank" rel="noopener noreferrer">Open original PDF</a>
                 : source?.lines ? <details><summary>Original row</summary>
                   <code>{originalRow(source.lines, line)}</code>

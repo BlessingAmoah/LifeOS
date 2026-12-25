@@ -148,6 +148,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('045_add_statement_csv_templates.sql');
   await migrate('046_add_retirement_account_group.sql');
   await migrate('047_add_expense_refunds.sql');
+  await migrate('067_add_paystub_imports.sql');
+  await migrate('069_link_paystub_deposits.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -1922,8 +1924,6 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await call(`/transactions-import/batches/${bankBatch.id}/undo`, 'POST')).status, 200);
     await pg.query('DELETE FROM statement_import_batches WHERE id=$1', [bankBatch.id]);
 
-    await migrate('067_add_paystub_imports.sql');
-    await migrate('069_link_paystub_deposits.sql');
     const payroll = textPdf([[
       [[350, 'Advice Date:'], [460, '04/04/2026']],
       [[40, 'Earnings'], [190, 'This Period'], [250, 'Year-to-Date']],
@@ -2123,14 +2123,24 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const blockedBatch = await blockedResponse.json();
   const [unmodified, edited] = await batchRows(blockedBatch.id);
   assert.equal((await call(`/transactions/${edited.id}`, 'PUT', { description: 'Edited purchase' })).status, 200);
+  const { rows: [linkedDraft] } = await pg.query(`INSERT INTO finance_receipt_drafts (user_id, fingerprint, transaction_id)
+    VALUES ($1, repeat('f', 64), $2) RETURNING id`, [user, unmodified.id]);
   const blockedUndo = await undo(blockedBatch.id);
   assert.equal(blockedUndo.status, 409);
-  assert.match((await blockedUndo.json()).error, /edited or linked/);
+  const blocked = await blockedUndo.json();
+  assert.match(blocked.error, /edited or linked/);
+  assert.deepEqual(blocked.blockers.map(({ id, line, reasons }) => [id, line, reasons]), [
+    [unmodified.id, 2, ['receipt']], [edited.id, 3, ['edited']],
+  ]);
   assert.deepEqual(await batchRows(blockedBatch.id), [unmodified, { ...edited, description: 'Edited purchase' }]);
+  await pg.query('DELETE FROM finance_receipt_drafts WHERE id=$1', [linkedDraft.id]);
   assert.equal((await call(`/transactions/${edited.id}`, 'DELETE')).status, 200);
   const missingUndo = await undo(blockedBatch.id);
   assert.equal(missingUndo.status, 409);
-  assert.match((await missingUndo.json()).error, /missing/);
+  const missingResult = await missingUndo.json();
+  assert.match(missingResult.error, /missing/);
+  assert.equal(missingResult.missing, 1);
+  assert.deepEqual(missingResult.blockers, [{ line: 3, reasons: ['missing'] }]);
   assert.deepEqual(await batchRows(blockedBatch.id), [unmodified]);
 
   await pg.query(`ALTER TABLE statement_import_batches ADD CONSTRAINT test_block_undo CHECK (undone_at IS NULL) NOT VALID`);
