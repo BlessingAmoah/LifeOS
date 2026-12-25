@@ -26,7 +26,9 @@ try {
     let applications = [];
     let careerProfile = {};
     let roles = [];
+    const roleWrites = [];
     let employmentRecords = {};
+    const careerGoalPatches = [];
     let skillsGate;
     let applicationDeleteAttempts = 0;
     let transactionRows = [];
@@ -163,6 +165,32 @@ try {
         if (++applicationDeleteAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Application could not be deleted.' } });
         applications = [];
         return route.fulfill({ status: 204 });
+      }
+      if (path === '/roles/role' && request.method() === 'PUT') {
+        const change = request.postDataJSON();
+        roleWrites.push(change);
+        Object.assign(roles[0], change);
+        return route.fulfill({ json: roles[0] });
+      }
+      if (path === '/career-goals' && request.method() === 'POST') {
+        const goal = { ...request.postDataJSON(), id: 'created-goal', created_at: '2026-12-29' };
+        employmentRecords[path].push(goal);
+        return route.fulfill({ status: 201, json: goal });
+      }
+      if (path.startsWith('/career-goals/')) {
+        const goals = employmentRecords['/career-goals'];
+        const index = goals?.findIndex(goal => path === `/career-goals/${goal.id}`) ?? -1;
+        if (index < 0) return route.fulfill({ status: 404, json: {} });
+        if (request.method() === 'PUT') {
+          const change = request.postDataJSON();
+          careerGoalPatches.push(change);
+          Object.assign(goals[index], change);
+          return route.fulfill({ json: goals[index] });
+        }
+        if (request.method() === 'DELETE') {
+          goals.splice(index, 1);
+          return route.fulfill({ json: {} });
+        }
       }
       if (spreadsheetBudget && path === '/budgets/planner/bulk') {
         const { changes } = request.postDataJSON();
@@ -1416,7 +1444,8 @@ try {
       { id: 'offer', company: 'Third company', role: 'Researcher', stage: 'offer', application_date: '2026-12-12' },
     ];
     careerProfile = { current_theme: 'Interview readiness', current_focus: 'Practice examples' };
-    roles = [{ id: 'role', title: 'Engineer', company: 'Current company', role_type: 'current' }];
+    roles = [{ id: 'role', title: 'Engineer', company: 'Current company', role_type: 'current', status: 'Contracting',
+      requirements: ['Keep this requirement'] }];
     let releaseSkills;
     skillsGate = new Promise(resolve => { releaseSkills = resolve; });
     scheduleUnavailable = true;
@@ -1432,6 +1461,14 @@ try {
       await focus.getByRole('button', { name: 'Edit career focus' }).click();
       assert.equal(await focus.getByLabel('Current Focus', { exact: true }).inputValue(), 'Practice examples');
       await focus.getByRole('button', { name: 'Cancel' }).click();
+      await focus.getByRole('button', { name: 'Update Current Role' }).click();
+      const currentStatus = focus.getByRole('combobox', { name: 'Status', exact: true });
+      assert.equal(await currentStatus.inputValue(), 'Contracting');
+      await currentStatus.selectOption({ label: 'Interviewing' });
+      await focus.getByRole('button', { name: 'Save', exact: true }).click();
+      await focus.getByText('Status: Interviewing', { exact: true }).waitFor();
+      assert.equal(roleWrites[0].status, 'interviewing');
+      assert.ok(!('requirements' in roleWrites[0]));
       const scheduleError = page.getByRole('region', { name: 'Up next' });
       await scheduleError.getByText('Could not load schedule.').waitFor();
       assert.equal(await page.getByRole('link', { name: 'Open application' }).count(), 0);
@@ -1485,7 +1522,8 @@ try {
       ['applications', '/applications', { role: longTitle, company: 'Example company', application_date: recordDate, stage: 'applied' }, 'application'],
       ['resumes', '/resume-versions', { version_name: longTitle, last_updated: recordDate }, 'resume'],
       ['interviews', '/interview-prep', { role: longTitle, company: 'Example company', interview_date: `${recordDate}T12:00:00Z`, outcome: 'pending' }, 'interview'],
-      ['roles', '/roles', { title: longTitle, role_type: 'current', company: 'Example company', start_date: recordDate }, 'role'],
+      ['roles', '/roles', { title: longTitle, role_type: 'current', company: 'Example company', start_date: recordDate,
+        salary_range: '$90k - $110k' }, 'role'],
       ['feedback', '/feedback-notes', { source: longTitle, received_date: recordDate, feedback_type: 'general' }, 'feedback'],
       ['impact', '/impact-notes', { title: longTitle, date_achieved: recordDate, impact_type: 'project' }, 'impact'],
     ];
@@ -1531,8 +1569,82 @@ try {
         await actions.click();
         await page.getByRole('dialog', { name: `Actions for ${longTitle}` }).getByRole('button', { name: 'Edit', exact: true }).click();
         assert.equal(await page.locator('.career-form input[name="title"]').inputValue(), longTitle);
+        assert.equal(await page.getByRole('textbox', { name: 'Salary', exact: true }).inputValue(), '$90k - $110k');
+        const status = page.getByRole('combobox', { name: 'Status', exact: true });
+        await status.selectOption({ label: 'Employed' });
+        await status.selectOption({ label: 'Not started' });
+        await page.getByLabel('Role Type *').selectOption('next');
+        assert.equal(await page.getByRole('textbox', { name: 'Status', exact: true }).inputValue(), 'not started');
       }
     }
+    employmentRecords['/career-goals'] = [
+      { ...baseRecord, id: 'portfolio', title: 'Portfolio case study', description: 'Document reporting wins',
+        category: 'Portfolio', priority: 'medium', status: 'active', target_date: '2020-12-22' },
+      { ...baseRecord, id: 'promotion', title: 'Prepare promotion packet', category: 'Career growth',
+        priority: 'high', status: 'active' },
+      { ...baseRecord, id: 'certificate', title: 'Earn certificate', priority: 'low', status: 'completed', target_date: '2020-12-18' },
+    ];
+    await open('employment?view=goals&record=portfolio');
+    const careerGoals = page.getByRole('region', { name: 'Your goals' });
+    const statusFilters = careerGoals.getByRole('group', { name: 'Goal status' });
+    const layouts = careerGoals.getByRole('group', { name: 'Goal layout' });
+    const portfolio = careerGoals.getByRole('listitem').filter({ hasText: 'Portfolio case study' });
+    await portfolio.getByRole('heading').and(page.locator(':focus')).waitFor();
+    await portfolio.getByText('Overdue', { exact: true }).waitFor();
+    assert.equal(await careerGoals.getByText('Overdue', { exact: true }).count(), 1);
+    await statusFilters.getByRole('button', { name: 'Active (2)', exact: true }).click();
+    assert.equal(await careerGoals.getByRole('listitem').count(), 2);
+    await careerGoals.getByLabel('Sort by').selectOption('priority');
+    await careerGoals.getByRole('listitem').first().getByRole('heading', { name: 'Prepare promotion packet' }).waitFor();
+    const action = portfolio.getByRole('button', { name: 'Actions for Portfolio case study' });
+    const panel = page.getByRole('dialog', { name: 'Actions for Portfolio case study' });
+    await action.press('Enter');
+    await panel.getByRole('button', { name: 'Mark complete' }).click();
+    await statusFilters.getByRole('button', { name: 'Completed (2)', exact: true }).click();
+    assert.deepEqual(careerGoalPatches[0], { status: 'completed' });
+    await action.click();
+    await panel.getByRole('button', { name: 'Reopen goal' }).click();
+    await statusFilters.getByRole('button', { name: 'Active (2)', exact: true }).click();
+    assert.deepEqual(careerGoalPatches[1], { status: 'active' });
+    await action.click();
+    await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+    const goalEditor = page.getByRole('dialog', { name: 'Edit career goal' });
+    await goalEditor.getByLabel('Title *').and(page.locator(':focus')).waitFor();
+    await goalEditor.getByLabel('Target date').fill('');
+    await goalEditor.getByRole('button', { name: 'Save goal' }).click();
+    await portfolio.getByText('No target date', { exact: true }).waitFor();
+    await action.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(careerGoalPatches[2], { target_date: null });
+    await careerGoals.getByRole('searchbox').fill('reporting');
+    assert.equal(await careerGoals.getByRole('listitem').count(), 1);
+    await action.click();
+    await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+    const removeGoal = page.getByRole('alertdialog', { name: /Delete “Portfolio case study”/ });
+    await removeGoal.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await action.and(page.locator(':focus')).waitFor();
+    await action.click();
+    await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+    await removeGoal.getByRole('button', { name: 'Delete goal' }).click();
+    await careerGoals.getByText('No goals match these filters.').waitFor();
+    await careerGoals.getByRole('button', { name: 'Add goal', exact: true }).click();
+    await page.getByRole('dialog', { name: 'New career goal' }).getByLabel('Title *').fill('Review new portfolio');
+    await page.getByRole('button', { name: 'Save goal', exact: true }).click();
+    await careerGoals.getByRole('button', { name: 'Actions for Review new portfolio' }).and(page.locator(':focus')).waitFor();
+    await statusFilters.getByRole('button', { name: 'All (3)', exact: true }).click();
+    await careerGoals.getByLabel('Sort by').selectOption('recent');
+    await careerGoals.getByRole('listitem').first().getByRole('heading', { name: 'Review new portfolio' }).waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const mode of ['List', 'Grid']) {
+        await layouts.getByRole('button', { name: mode, exact: true }).click();
+        const [first, second] = await careerGoals.getByRole('listitem').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+        assert.equal(first === second, mode === 'Grid' && width === 1280);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    await open('employment?view=goals');
+    await layouts.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     employmentRecords = {};
 
     await page.setViewportSize({ width: 320, height: 844 });

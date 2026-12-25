@@ -4,6 +4,10 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = express.Router();
+const goalColumns = 'id, user_id, title, description, target_date::text AS target_date, status, priority, category, created_at, updated_at, quarter, year';
+const calendarDate = (allowNull = false) => body('target_date').optional({ values: allowNull ? 'null' : 'undefined' })
+  .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
+  .customSanitizer((value: string) => value.slice(0, 10));
 
 // Get all career goals
 router.get(
@@ -25,7 +29,7 @@ router.get(
 
       const { status, priority, category, limit = 100, offset = 0 } = req.query;
 
-      let query = 'SELECT * FROM career_goals WHERE user_id = $1';
+      let query = `SELECT ${goalColumns} FROM career_goals WHERE user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
 
@@ -49,7 +53,7 @@ router.get(
           WHEN 'low' THEN 3 
         END,
         target_date ASC NULLS LAST,
-        created_at DESC
+        created_at DESC, id DESC
         LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
       params.push(limit, offset);
 
@@ -67,7 +71,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      'SELECT * FROM career_goals WHERE id = $1 AND user_id = $2',
+      `SELECT ${goalColumns} FROM career_goals WHERE id = $1 AND user_id = $2`,
       [id, req.userId]
     );
     if (result.rows.length === 0) {
@@ -87,7 +91,7 @@ router.post(
   [
     body('title').notEmpty().isString().trim(),
     body('description').optional().isString(),
-    body('target_date').optional().isISO8601().toDate(),
+    calendarDate(),
     body('status').optional().isIn(['active', 'completed', 'paused', 'abandoned']),
     body('priority').optional().isIn(['low', 'medium', 'high']),
     body('category').optional().isString(),
@@ -104,7 +108,7 @@ router.post(
       const result = await pool.query(
         `INSERT INTO career_goals (user_id, title, description, target_date, status, priority, category)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING *`,
+         RETURNING ${goalColumns}`,
         [
           req.userId,
           title,
@@ -131,7 +135,7 @@ router.put(
   [
     body('title').optional().isString().trim(),
     body('description').optional().isString(),
-    body('target_date').optional().isISO8601().toDate(),
+    calendarDate(true),
     body('status').optional().isIn(['active', 'completed', 'paused', 'abandoned']),
     body('priority').optional().isIn(['low', 'medium', 'high']),
     body('category').optional().isString(),
@@ -193,7 +197,7 @@ router.put(
       const result = await pool.query(
         `UPDATE career_goals SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
          WHERE id = $${paramIndex++} AND user_id = $${paramIndex++}
-         RETURNING *`,
+         RETURNING ${goalColumns}`,
         values
       );
 

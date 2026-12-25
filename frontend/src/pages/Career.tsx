@@ -16,6 +16,7 @@ import DetailPanel from '../components/DetailPanel';
 import CardActions from '../components/CardActions';
 import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
+import CareerGoals, { careerGoalsQuery } from './CareerGoals';
 import './Career.css';
 
 const employmentGroups = [
@@ -40,15 +41,6 @@ type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
 type MutationNotice = { error: boolean; message: string };
 const employmentViews = employmentGroups.flatMap<{ id: EmploymentView }>(group => group.items);
 
-interface CareerGoalForm {
-  title: string;
-  description: string;
-  target_date: string;
-  status: 'active' | 'completed' | 'paused' | 'abandoned';
-  priority: 'low' | 'medium' | 'high';
-  category: string;
-}
-
 interface SkillForm {
   name: string;
   category: string;
@@ -70,6 +62,26 @@ interface RoleForm {
   start_date: string;
   end_date: string;
   notes: string;
+}
+
+const currentRoleStatuses = {
+  employed: 'Employed',
+  'not started': 'Not started',
+  applying: 'Applying',
+  interviewing: 'Interviewing',
+  'offer received': 'Offer received',
+  'on leave': 'On leave',
+  ended: 'Ended',
+} as const;
+const roleStatusChoices = Object.entries(currentRoleStatuses);
+const roleStatusLabel = (value: string) => roleStatusChoices.find(([status]) => status === value)?.[1] ?? value;
+
+function CurrentRoleStatusOptions({ value }: { value?: string }) {
+  return <>
+    <option value="">Not set</option>
+    {roleStatusChoices.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+    {value && !roleStatusChoices.some(([status]) => status === value) && <option value={value}>{value} (saved)</option>}
+  </>;
 }
 
 interface FeedbackNoteForm {
@@ -116,18 +128,6 @@ interface MilestoneForm {
   impact: string;
   skills_gained: string;
   recognition: string;
-}
-
-interface CareerGoal {
-  id: string;
-  title: string;
-  description: string | null;
-  target_date: string | null;
-  status: 'active' | 'completed' | 'paused' | 'abandoned';
-  priority: 'low' | 'medium' | 'high';
-  category: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 interface Skill {
@@ -312,7 +312,6 @@ const Career = () => {
       setNotice(origin ?? viewMode, { error: true, message: typeof message === 'string' && message.trim() ? message : fallback });
     },
   });
-  const [showGoalForm, setShowGoalForm] = useState(false);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [showRoleForm, setShowRoleForm] = useState(false);
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
@@ -325,7 +324,7 @@ const Career = () => {
   const [showQuickRoleForm, setShowQuickRoleForm] = useState(false);
   const [quickRoleTitle, setQuickRoleTitle] = useState('');
   const [quickRoleCompany, setQuickRoleCompany] = useState('');
-  const [selectedGoal, setSelectedGoal] = useState<CareerGoal | null>(null);
+  const [quickRoleStatus, setQuickRoleStatus] = useState('');
   const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [selectedFeedback, setSelectedFeedback] = useState<FeedbackNote | null>(null);
@@ -338,10 +337,9 @@ const Career = () => {
   const queryClient = useQueryClient();
 
   // Queries
-  const { data: goals, isLoading: goalsLoading, error: goalsError } = useQuery<CareerGoal[]>({
-    queryKey: ['career-goals'],
-    queryFn: () => api.get('/career-goals').then(res => res.data),
-    enabled: viewMode === 'goals' || viewMode === 'dashboard',
+  const { data: goals, isLoading: goalsLoading, error: goalsError } = useQuery({
+    ...careerGoalsQuery,
+    enabled: viewMode === 'dashboard',
   });
 
   const { data: skills, isLoading: skillsLoading, error: skillsError } = useQuery<Skill[]>({
@@ -431,17 +429,6 @@ const Career = () => {
   });
 
   // Forms
-  const { register: registerGoal, handleSubmit: handleGoalSubmit, reset: resetGoal, setValue: setGoalValue } = useForm<CareerGoalForm>({
-    defaultValues: {
-      title: '',
-      description: '',
-      target_date: '',
-      status: 'active',
-      priority: 'medium',
-      category: '',
-    },
-  });
-
   const { register: registerSkill, handleSubmit: handleSkillSubmit, reset: resetSkill, setValue: setSkillValue } = useForm<SkillForm>({
     defaultValues: {
       name: '',
@@ -453,7 +440,7 @@ const Career = () => {
     },
   });
 
-  const { register: registerRole, handleSubmit: handleRoleSubmit, reset: resetRole, setValue: setRoleValue } = useForm<RoleForm>({
+  const { register: registerRole, handleSubmit: handleRoleSubmit, reset: resetRole, setValue: setRoleValue, watch: watchRole } = useForm<RoleForm>({
     defaultValues: {
       title: '',
       company: '',
@@ -468,6 +455,8 @@ const Career = () => {
       notes: '',
     },
   });
+  const roleFormType = watchRole('role_type');
+  const roleFormStatus = watchRole('status');
 
   const { register: registerFeedback, handleSubmit: handleFeedbackSubmit, reset: resetFeedback, setValue: setFeedbackValue } = useForm<FeedbackNoteForm>({
     defaultValues: {
@@ -556,37 +545,6 @@ const Career = () => {
   });
 
   // Mutations
-  const createGoalMutation = useMutation({
-    mutationFn: (data: CareerGoalForm) => api.post('/career-goals', data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['career-goals'] });
-      resetGoal();
-      setShowGoalForm(false);
-    },
-    ...mutationFeedback('Failed to create career goal'),
-  });
-
-  const updateGoalMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<CareerGoalForm> }) => api.put(`/career-goals/${id}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['career-goals'] });
-      resetGoal();
-      setShowGoalForm(false);
-      setIsEditing(false);
-      setSelectedGoal(null);
-    },
-    ...mutationFeedback('Failed to update career goal'),
-  });
-
-  const deleteGoalMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/career-goals/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['career-goals'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Career goal deleted.' });
-    },
-    ...mutationFeedback('Failed to delete career goal'),
-  });
-
   const createSkillMutation = useMutation({
     mutationFn: (data: SkillForm) => {
       const resourcesArray = data.resources ? data.resources.split(',').map(r => r.trim()).filter(Boolean) : [];
@@ -666,6 +624,7 @@ const Career = () => {
       setShowQuickRoleForm(false);
       setQuickRoleTitle('');
       setQuickRoleCompany('');
+      setQuickRoleStatus('');
     },
     ...mutationFeedback('Failed to create role'),
   });
@@ -677,10 +636,10 @@ const Career = () => {
     }
     // Check if there's already a current role - if so, update it; otherwise create new
     const existingCurrentRole = dashboardRoles?.find(r => r.role_type === 'current');
-    const roleData: any = {
+    const roleData: Pick<RoleForm, 'title' | 'role_type' | 'status'> & Partial<Pick<RoleForm, 'company'>> = {
       title: quickRoleTitle.trim(),
       role_type: 'current',
-      requirements: [],
+      status: quickRoleStatus,
     };
     
     // Only include company if it has a value
@@ -718,7 +677,7 @@ const Career = () => {
       if (data.description !== undefined && data.description !== '') payload.description = data.description;
       if (data.salary_range !== undefined && data.salary_range !== '') payload.salary_range = data.salary_range;
       if (data.location !== undefined && data.location !== '') payload.location = data.location;
-      if (data.status !== undefined && data.status !== '') payload.status = data.status;
+      if (data.status !== undefined && (data.status !== '' || data.role_type === 'current')) payload.status = data.status;
       if (data.start_date !== undefined && data.start_date !== '') payload.start_date = data.start_date;
       if (data.end_date !== undefined && data.end_date !== '') payload.end_date = data.end_date;
       if (data.notes !== undefined && data.notes !== '') payload.notes = data.notes;
@@ -730,6 +689,7 @@ const Career = () => {
       setShowQuickRoleForm(false);
       setQuickRoleTitle('');
       setQuickRoleCompany('');
+      setQuickRoleStatus('');
       resetRole();
       setShowRoleForm(false);
       setIsEditing(false);
@@ -1025,25 +985,6 @@ const Career = () => {
   });
 
   // Handlers
-  const handleCreateGoal = () => {
-    setShowGoalForm(true);
-    setIsEditing(false);
-    setSelectedGoal(null);
-    resetGoal({ title: '', description: '', target_date: '', status: 'active', priority: 'medium', category: '' });
-  };
-
-  const handleEditGoal = (goal: CareerGoal) => {
-    setSelectedGoal(goal);
-    setIsEditing(true);
-    setShowGoalForm(true);
-    setGoalValue('title', goal.title);
-    setGoalValue('description', goal.description || '');
-    setGoalValue('target_date', goal.target_date || '');
-    setGoalValue('status', goal.status);
-    setGoalValue('priority', goal.priority);
-    setGoalValue('category', goal.category || '');
-  };
-
   const handleCreateSkill = () => {
     setShowSkillForm(true);
     setIsEditing(false);
@@ -1200,14 +1141,6 @@ const Career = () => {
     setApplicationValue('location', application.location || '');
   };
 
-  const onGoalSubmit = (data: CareerGoalForm) => {
-    if (isEditing && selectedGoal) {
-      updateGoalMutation.mutate({ id: selectedGoal.id, data });
-    } else {
-      createGoalMutation.mutate(data);
-    }
-  };
-
   const onSkillSubmit = (data: SkillForm) => {
     if (isEditing && selectedSkill) {
       updateSkillMutation.mutate({ id: selectedSkill.id, data });
@@ -1305,7 +1238,7 @@ const Career = () => {
   const notice = notices[viewMode];
   const history = {
     dashboard: null,
-    goals: { key: 'career-goals', label: 'career goals', error: goalsError, records: goals },
+    goals: null,
     skills: { key: 'skills', label: 'skills', error: skillsError, records: skills },
     roles: { key: 'roles', label: 'roles', error: rolesError, records: roles },
     feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
@@ -1328,10 +1261,11 @@ const Career = () => {
   );
 
   return (
-    <div className={`career${overview ? ' career-overview' : ''}`}>
+    <div className={`career${overview ? ' career-overview' : viewMode === 'goals' ? ' career-goals-page' : ''}`}>
       <div className="page-header history-heading">
-        <div><h1>Employment</h1>
+        <div><h1>{viewMode === 'goals' ? 'Career Goals' : 'Employment'}</h1>
           {overview && <p>See what needs attention and where your work is heading.</p>}
+          {viewMode === 'goals' && <p>See what you’re working toward and what needs attention.</p>}
         </div>
         {overview ? <button type="button" className="btn-primary" onClick={() => {
           addApplication();
@@ -1343,7 +1277,6 @@ const Career = () => {
         primary={['dashboard', 'applications', 'goals']} />
 
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
-        {viewMode === 'goals' && <button onClick={handleCreateGoal} className="btn-primary">+ New Goal</button>}
         {viewMode === 'skills' && <button onClick={handleCreateSkill} className="btn-primary">+ Add Skill</button>}
         {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
         {viewMode === 'feedback' && <button onClick={handleCreateFeedback} className="btn-primary">+ Add Feedback</button>}
@@ -1460,7 +1393,10 @@ const Career = () => {
               </div>
               {overviewRolesLoading ? <p role="status">Loading roles…</p> :
                 overviewRolesError ? <ErrorMessage message="Roles unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['roles'] })} /> :
-                  currentRole ? <div><h3>{currentRole.title}</h3>{currentRole.company && <p className="career-overview-muted">{currentRole.company}</p>}</div> :
+                  currentRole ? <div><h3>{currentRole.title}</h3>
+                    {currentRole.company && <p className="career-overview-muted">{currentRole.company}</p>}
+                    {currentRole.status && <p className="career-overview-muted">Status: {roleStatusLabel(currentRole.status)}</p>}
+                  </div> :
                     <p className="career-overview-muted">No current role set.</p>}
               {profileLoading ? <p role="status">Loading career focus…</p> :
                 profileError ? <ErrorMessage message="Career focus unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['career-profile'] })} /> :
@@ -1493,13 +1429,9 @@ const Career = () => {
                     aria-expanded={showQuickRoleForm}
                     onClick={() => {
                       setShowQuickRoleForm(!showQuickRoleForm);
-                      if (currentRole) {
-                        setQuickRoleTitle(currentRole.title);
-                        setQuickRoleCompany(currentRole.company || '');
-                      } else {
-                        setQuickRoleTitle('');
-                        setQuickRoleCompany('');
-                      }
+                      setQuickRoleTitle(currentRole?.title ?? '');
+                      setQuickRoleCompany(currentRole?.company ?? '');
+                      setQuickRoleStatus(currentRole?.status ?? '');
                     }}
                     className="btn-secondary"
                   >
@@ -1524,6 +1456,12 @@ const Career = () => {
                           placeholder="e.g., Software Engineer"
                           style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border)' }}
                         />
+                      </div>
+                      <div className="career-role-status-field">
+                        <label htmlFor="career-quick-role-status">Status</label>
+                        <select id="career-quick-role-status" value={quickRoleStatus} onChange={event => setQuickRoleStatus(event.target.value)}>
+                          <CurrentRoleStatusOptions value={quickRoleStatus} />
+                        </select>
                       </div>
                       <div>
                         <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 500, marginBottom: '0.25rem' }}>
@@ -1553,6 +1491,7 @@ const Career = () => {
                           setShowQuickRoleForm(false);
                           setQuickRoleTitle('');
                           setQuickRoleCompany('');
+                          setQuickRoleStatus('');
                         }}
                         className="btn-secondary"
                         style={{ fontSize: '0.875rem', padding: '0.5rem 1rem' }}
@@ -1562,10 +1501,13 @@ const Career = () => {
                       <button
                         onClick={() => {
                           setViewMode('roles');
-                          handleCreateRole();
+                          if (currentRole) handleEditRole(currentRole);
+                          else handleCreateRole();
+                          setShowQuickRoleForm(false);
                           setRoleValue('role_type', 'current');
                           if (quickRoleTitle) setRoleValue('title', quickRoleTitle);
                           if (quickRoleCompany) setRoleValue('company', quickRoleCompany);
+                          setRoleValue('status', quickRoleStatus);
                         }}
                         className="btn-secondary"
                         style={{ fontSize: '0.875rem', padding: '0.5rem 1rem' }}
@@ -1618,86 +1560,7 @@ const Career = () => {
         </>
       )}
 
-      {/* Career Goals View */}
-      {viewMode === 'goals' && (
-        <>
-          {showGoalForm && (
-            <form onSubmit={handleGoalSubmit(onGoalSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Career Goal' : 'New Career Goal'}</h3>
-              <div className="form-group">
-                <label htmlFor="career-goal-title">Title *</label>
-                <input id="career-goal-title" autoFocus={!goals?.length} type="text" {...registerGoal('title', { required: true })} />
-              </div>
-              <div className="form-group">
-                <label>Description</label>
-                <textarea rows={3} {...registerGoal('description')} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Target Date</label>
-                  <input type="date" {...registerGoal('target_date')} />
-                </div>
-                <div className="form-group">
-                  <label>Status</label>
-                  <select {...registerGoal('status')}>
-                    <option value="active">Active</option>
-                    <option value="completed">Completed</option>
-                    <option value="paused">Paused</option>
-                    <option value="abandoned">Abandoned</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Priority</label>
-                  <select {...registerGoal('priority')}>
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Category</label>
-                  <input type="text" {...registerGoal('category')} placeholder="e.g., Promotion, Skill Development" />
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createGoalMutation.isPending || updateGoalMutation.isPending}>
-                  {isEditing ? 'Update' : 'Create'} Goal
-                </button>
-                <button type="button" onClick={() => { setShowGoalForm(false); setIsEditing(false); setSelectedGoal(null); resetGoal(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {goalsLoading ? (
-            <LoadingSpinner message="Loading career goals..." size="large" />
-          ) : goals && goals.length > 0 ? (
-            <div className="goals-list">
-              {resultId && !goals.some(goal => goal.id === resultId) && <p role="status">The goal isn’t available in this list.</p>}
-              {goals.map((goal) => (
-                <div key={goal.id} className="goal-card">
-                  <div className="goal-header">
-                    <div>
-                      <h3 tabIndex={resultId === goal.id ? -1 : undefined}
-                        ref={resultId === goal.id ? focusCareerRecord : undefined}>{goal.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                        {goal.category && `${goal.category} • `}
-                        Priority: {goal.priority} • Status: {goal.status}
-                        {goal.target_date && ` • Target: ${new Date(goal.target_date).toLocaleDateString()}`}
-                      </span>
-                    </div>
-                  </div>
-                  {goal.description && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{goal.description}</p>}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(goal, 'career goal', goal.title, () => handleEditGoal(goal), deleteGoalMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : goals && !goalsError && !showGoalForm && (
-            <EmptyState compact title="No career goals yet" message="Set a goal to track what you want to achieve next." actionLabel="Create Goal" onAction={handleCreateGoal} />
-          )}
-        </>
-      )}
+      {viewMode === 'goals' && <CareerGoals linkedId={resultId} />}
 
       {/* Skills View */}
       {viewMode === 'skills' && (
@@ -1863,8 +1726,8 @@ const Career = () => {
                 <input autoFocus={!roles?.length} type="text" {...registerRole('title', { required: true })} />
               </div>
               <div className="form-group">
-                <label>Role Type *</label>
-                <select {...registerRole('role_type', { required: true })}>
+                <label htmlFor="career-role-type">Role Type *</label>
+                <select id="career-role-type" {...registerRole('role_type', { required: true })}>
                   <option value="current">Current</option>
                   <option value="next">Next</option>
                   <option value="dream">Dream</option>
@@ -1880,12 +1743,14 @@ const Career = () => {
                   <input type="text" {...registerRole('location')} />
                 </div>
                 <div className="form-group">
-                  <label>Salary Range</label>
-                  <input type="text" {...registerRole('salary_range')} placeholder="e.g., $100k - $150k" />
+                  <label htmlFor="career-role-salary">Salary</label>
+                  <input id="career-role-salary" type="text" {...registerRole('salary_range')} placeholder="e.g., $100,000 per year" />
                 </div>
                 <div className="form-group">
-                  <label>Status</label>
-                  <input type="text" {...registerRole('status')} placeholder="e.g., applying, interviewing" />
+                  <label htmlFor="career-role-status">Status</label>
+                  {roleFormType === 'current' ? <select id="career-role-status" {...registerRole('status')}>
+                    <CurrentRoleStatusOptions value={roleFormStatus} />
+                  </select> : <input id="career-role-status" type="text" {...registerRole('status')} placeholder="e.g., applying, interviewing" />}
                 </div>
                 <div className="form-group">
                   <label>Start Date</label>
@@ -1930,7 +1795,7 @@ const Career = () => {
                         {role.role_type} Role
                         {role.company && ` • ${role.company}`}
                         {role.location && ` • ${role.location}`}
-                        {role.status && ` • ${role.status}`}
+                        {role.status && ` • ${role.role_type === 'current' ? roleStatusLabel(role.status) : role.status}`}
                       </span>
                     </div>
                   </div>

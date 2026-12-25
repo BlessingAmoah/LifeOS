@@ -247,6 +247,24 @@ try {
     assert.equal((await request(healthId, 'PUT', { energy_level: null })).data.energy_level, null);
     assert.equal((await peer(healthId, 'PUT', { energy_level: 4 })).status, 404);
 
+    const careerGoal = await request('/career-goals', 'POST', {
+      title: 'Release rehearsal career goal', priority: 'high', target_date: '2027-01-15',
+    });
+    assert.equal(careerGoal.status, 201);
+    assert.equal(careerGoal.data.target_date, '2027-01-15');
+    const careerGoalPath = `/career-goals/${careerGoal.data.id}`;
+    assert.equal((await request(careerGoalPath, 'PUT', { target_date: '' })).status, 400);
+    const completedGoal = await request(careerGoalPath, 'PUT', { status: 'completed' });
+    assert.equal(completedGoal.data.target_date, '2027-01-15');
+    assert.equal((await request(careerGoalPath)).data.target_date, '2027-01-15');
+    assert.equal((await request('/career-goals')).data.find(goal => goal.id === careerGoal.data.id).target_date, '2027-01-15');
+    assert.equal((await peer(careerGoalPath, 'PUT', { target_date: null })).status, 404);
+    const clearedGoal = await request(careerGoalPath, 'PUT', { target_date: null });
+    assert.equal(clearedGoal.status, 200);
+    assert.equal(clearedGoal.data.target_date, null);
+    assert.equal(clearedGoal.data.status, 'completed');
+    assert.equal(clearedGoal.data.priority, 'high');
+
     const date = '2023-01-17';
     const expense = { type: 'expense', amount: '8.25', category: 'Receipt rehearsal', description: 'Saved expense', transaction_date: date };
     const saved = await request('/transactions', 'POST', expense);

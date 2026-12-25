@@ -72,6 +72,10 @@ const fixtures = {
   '/health-goals': [{ id: 'hg1', title: 'Sleep 7 hours', goal_type: 'sleep', target_value: 7, current_value: 6, unit: 'hours',
     status: 'active', target_date: '2027-01-31' }, { id: 'hg2', title: 'Walk daily', goal_type: 'exercise', target_value: 30,
     current_value: 30, unit: 'minutes', status: 'completed', target_date: null }],
+  '/career-goals': [{ id: 'cg1', title: 'Build a portfolio case study', category: 'Portfolio', priority: 'high',
+    status: 'active', target_date: '2020-12-22', created_at: '2020-12-01' },
+  { id: 'cg2', title: 'Present at a community meetup', category: 'Networking', priority: 'low',
+    status: 'paused', target_date: null, created_at: '2026-12-01' }],
   '/skills': [{ id: 's1', name: 'System design', category: 'Engineering', proficiency_level: 'intermediate', target_level: 'expert',
     notes: null, resources: [], created_at: '2026-01-01' }],
   '/document-checklist': [{ id: 'c1', document_name: 'Passport copy', status: 'submitted' },
@@ -359,7 +363,8 @@ try {
             selectors.push('.habit-calendar-entry');
           }
           if (target === 'employment?view=goals') {
-            await page.getByRole('button', { name: 'Create Goal', exact: true }).waitFor();
+            await page.getByRole('heading', { name: 'Build a portfolio case study', exact: true }).waitFor();
+            selectors.push('.career-goals-panel .card-actions-trigger', '.career-goals-panel .career-goal-options button');
           }
           if (target === 'finance?view=accounts') {
             await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();
