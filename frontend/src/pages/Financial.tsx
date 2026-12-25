@@ -2710,10 +2710,15 @@ const Financial = () => {
           <LiveNetWorth reportingDate={reportingDate} />
           <section aria-labelledby="manual-snapshot-heading">
           <div className="budget-workspace-heading">
-            <h2 id="manual-snapshot-heading">Saved manual snapshots</h2>
+            <div className="finance-actions">
+              <h2 id="manual-snapshot-heading">Saved manual snapshots</h2>
+              <DetailPanel title="Snapshot and live net worth" trigger="ⓘ" triggerLabel="About net worth snapshots">
+                {() => <p>A snapshot keeps the assets and liabilities you entered for that date.
+                  It does not update or feed into Live Net Worth, which uses the latest recorded account and investment balances and can differ as those balances change.</p>}
+              </DetailPanel>
+            </div>
             {!showNetWorthForm && <button type="button" className="btn-primary" onClick={handleCreateNetWorth}>+ New Manual Snapshot</button>}
           </div>
-          <p>These are the totals you entered on a particular date. They do not update or feed into live net worth.</p>
           {showNetWorthForm && (
             <form onSubmit={handleNetWorthSubmit(onNetWorthSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Net Worth Snapshot' : 'New Net Worth Snapshot'}</h3>
@@ -2754,13 +2759,7 @@ const Financial = () => {
             />
           ) : latestNetWorthDisplay ? (
             <div className="stat-tile" style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-              <div className="finance-actions">
-                <h3 style={{ margin: 0 }}>Snapshot · {latestNetWorthDisplay.date}</h3>
-                <DetailPanel title="Snapshot and live net worth" trigger="ⓘ" triggerLabel="About net worth snapshots">
-                  {() => <p>A snapshot keeps the assets and liabilities you entered for that date.
-                    Live Net Worth uses the latest recorded account and investment balances and can differ as those balances change.</p>}
-                </DetailPanel>
-              </div>
+              <h3 style={{ margin: 0 }}>Snapshot · {latestNetWorthDisplay.date}</h3>
               {latestNetWorthDisplay.hasUnavailableValues && (
                 <ErrorMessage
                   message="Some snapshot amounts or the date are missing or invalid. Unavailable values are shown as N/A."

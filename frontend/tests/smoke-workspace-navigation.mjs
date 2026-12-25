@@ -48,6 +48,7 @@ try {
     const sheetReads = [];
     const comparisonWrites = [];
     let comparisonSaveGate;
+    let latestNetWorth = { snapshot_date: '2026-11-30', total_assets: '100.00', total_liabilities: '10.00', net_worth: '90.00' };
     const comparisonRows = [
       { period_start: '2025-01-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '12.00', actual: null },
       { period_start: '2025-12-01', entry_type: 'expense', category: 'Winter supplies', category_key: 'winter supplies',
@@ -263,7 +264,7 @@ try {
         return route.fulfill({ status: 204 });
       }
       const fixtures = {
-        '/net-worth/latest': { snapshot_date: '2026-11-30', total_assets: '100.00', total_liabilities: '10.00', net_worth: '90.00' },
+        '/net-worth/latest': latestNetWorth,
         '/net-worth/live': { as_of: '2026-12-21', currencies: [], lines: [] },
         '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
         '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [...new Set(transactionRows.map(row => row.category))] },
@@ -307,7 +308,7 @@ try {
         const rows = transactionRows.filter(row => row.description?.toLowerCase().includes(options.search.toLowerCase()));
         return route.fulfill({ json: { rows, total: rows.length, categories: [] } });
       }
-      await route.fulfill({ json: fixtures[path] ?? [] });
+      await route.fulfill({ json: Object.hasOwn(fixtures, path) ? fixtures[path] : [] });
     });
 
     const open = path => page.goto(`${origin}/dashboard/${path}`);
@@ -678,18 +679,20 @@ try {
     await foodMenu.getByRole('button', { name: 'Close details' }).click();
     spreadsheetBudget = Array.from({ length: 12 }, (_, i) => ({
       period_start: '2026-12-01', entry_type: 'expense', category: `Category ${String(i + 1).padStart(2, '0')}`,
-      category_key: `category ${String(i + 1).padStart(2, '0')}`, planned: '100.00', actual: '75.00',
+      category_key: `category ${String(i + 1).padStart(2, '0')}`, planned: i === 1 ? '1234.56' : '100.00',
+      actual: i === 1 ? '1234.56' : '75.00',
     }));
     await open('finance?view=budgets');
     const firstAmount = page.getByRole('button', { name: 'Category 01 planned expense: $100.00' });
     const filter = page.getByRole('searchbox', { name: 'Search budget categories' });
+    const searchToggle = page.getByRole('button', { name: 'Search budget categories' });
     for (const [width, height] of [[320, 667], [1280, 720], [390, 844]]) {
       await page.setViewportSize({ width, height });
       const box = await inFirstScreen(firstAmount);
       assert.ok(box.width >= 44 && box.height >= 44);
-      await inFirstScreen(filter);
+      await inFirstScreen(width < 769 ? searchToggle : filter);
       for (let index = 1; index <= (width === 320 ? 2 : 3); index++) {
-        const control = page.getByRole('button', { name: `Category 0${index} planned expense: $100.00` });
+        const control = page.getByRole('button', { name: `Category 0${index} planned expense: ${index === 2 ? '$1,234.56' : '$100.00'}` });
         const coveredBy = await control.evaluate(el => {
           const row = el.closest('tr, li');
           const bounds = row.getBoundingClientRect();
@@ -705,18 +708,42 @@ try {
             nodes.filter(node => node.getClientRects().length).map(node => [node.className, node.getBoundingClientRect().top, node.getBoundingClientRect().height]));
           assert.fail(`Amount ${index} is covered at ${width}×${height}: ${coveredBy}; ${JSON.stringify(bounds)}`);
         }
+        if (width < 769) {
+          const amounts = page.locator('.budget-plan-rows .budget-plan-row').locator('.budget-amount, .budget-actual');
+          for (const button of (await amounts.all()).slice(0, 4)) {
+            assert.ok(await button.evaluate(el => {
+              const node = [...el.childNodes].find(child => child.nodeType === Node.TEXT_NODE && child.textContent.includes('$'));
+              if (!node) return false;
+              const range = document.createRange();
+              range.selectNode(node);
+              const [text, wrap] = range.getClientRects();
+              const bounds = el.getBoundingClientRect();
+              return text && !wrap && text.left >= bounds.left && text.right <= bounds.right;
+            }), `${width}px budget amount should be readable on a single line`);
+          }
+          await searchToggle.click();
+          await filter.and(page.locator(':focus')).waitFor();
+          assert.ok(await filter.evaluate(el => {
+            const context = document.createElement('canvas').getContext('2d');
+            context.font = getComputedStyle(el).font;
+            return el.clientWidth >= context.measureText(el.placeholder).width + 44;
+          }), `${width}px search should have space for the complete prompt`);
+          await filter.fill('Category 12');
+          assert.equal(await page.locator('.budget-plan-compact').getByRole('listitem').count(), 1);
+          await filter.press('Escape');
+          await filter.waitFor({ state: 'hidden' });
+          await searchToggle.and(page.locator(':focus')).waitFor();
+          assert.equal(await page.locator('.budget-plan-compact').getByRole('listitem').count(), 12);
+        }
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       console.log(`Budget Planner at ${width}×${height}: first editable amount ends at y=${Math.round(box.y + box.height)} with 12 categories`);
     }
-    await filter.fill('Category 12');
-    assert.equal(await page.locator('.budget-plan-compact').getByRole('listitem').count(), 1);
-    await filter.clear();
     const layout = page.getByRole('button', { name: 'Rows / Cards', exact: true });
     assert.equal(await layout.getAttribute('aria-pressed'), 'true');
     await layout.click();
     await page.reload();
-    await filter.waitFor();
+    await searchToggle.waitFor();
     assert.equal(await layout.getAttribute('aria-pressed'), 'false');
     const monthScope = page.locator('.budget-scope-picker > summary');
     await monthScope.click();
@@ -804,7 +831,7 @@ try {
     await saveTargets.click();
     await page.getByText('Saved 2 targets.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Category 02 planned expense: $0.00' }).waitFor();
-    assert.equal(spreadsheetBudget[1].actual, '75.00');
+    assert.equal(spreadsheetBudget[1].actual, '1234.56');
     assert.deepEqual(bulkWrites.map(({ date, period, currency, changes }) => [date, period, currency, changes.length]),
       [['2026-12-01', 'monthly', 'USD', 1], ['2026-12-01', 'monthly', 'USD', 2], ['2026-12-01', 'monthly', 'USD', 2]]);
     spreadsheetBudget = undefined;
@@ -1167,12 +1194,25 @@ try {
       await open('finance?view=networth');
       await page.getByRole('heading', { name: /^Snapshot · / }).waitFor();
       const snapshotHelp = page.getByRole('button', { name: 'About net worth snapshots' });
+      assert.equal(await snapshotHelp.count(), 1);
+      assert.equal(await page.getByText(/does not update or feed into Live Net Worth/i).count(), 0);
       await snapshotHelp.press('Enter');
       await page.getByRole('dialog', { name: 'Snapshot and live net worth' }).getByText(/can differ/).waitFor();
       await page.keyboard.press('Escape');
       await snapshotHelp.and(page.locator(':focus')).waitFor();
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    const snapshotHelp = page.getByRole('button', { name: 'About net worth snapshots' });
+    latestNetWorth = null;
+    await open('finance?view=networth');
+    await page.getByText('No manual net worth snapshot recorded.').waitFor();
+    await snapshotHelp.click();
+    await page.getByRole('dialog', { name: 'Snapshot and live net worth' }).getByText(/does not update/).waitFor();
+    await page.keyboard.press('Escape');
+    await snapshotHelp.and(page.locator(':focus')).waitFor();
+    latestNetWorth = { snapshot_date: '2026-11-30', total_assets: 'invalid', total_liabilities: '10.00', net_worth: null };
+    await open('finance?view=networth');
+    await page.getByText(/Some snapshot amounts or the date are missing or invalid/).waitFor();
     await open('tasks?view=daily');
     await inFirstScreen(page.getByRole('checkbox', { name: /Complete A task/ }));
     await page.setViewportSize({ width: 320, height: 844 });

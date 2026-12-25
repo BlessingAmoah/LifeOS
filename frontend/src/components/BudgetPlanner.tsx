@@ -339,6 +339,13 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
   const [newAmount, setNewAmount] = useState(() => editor && editor !== 'new' ? editor.planned ?? '' : '');
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchExpanded = searchOpen || search.length > 0;
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
   const userId = useAuthStore(auth => auth.user?.id);
   const layoutKey = userId ? `lifeos:budget-layout:${userId}` : null;
   const [layoutChoice, setLayoutChoice] = useState<{ key: string | null; rows: boolean }>();
@@ -546,8 +553,22 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
             if (planMenu.current) open(type, 'new', planMenu.current);
           }}>Plan {type}</button>)}</div>}
       </DetailPanel></div>
-      <input type="search" aria-label="Search budget categories" placeholder="Find a category" value={search}
-        disabled={!!editor || save.isPending} onChange={event => setSearch(event.target.value)} />
+      <button type="button" className="btn-secondary budget-search-toggle" ref={searchButton}
+        aria-label="Search budget categories" aria-expanded={searchExpanded} disabled={!!editor || save.isPending}
+        onClick={() => {
+          if (searchExpanded) setSearch('');
+          setSearchOpen(!searchExpanded);
+        }}>Search</button>
+      <input type="search" className="budget-category-search" data-expanded={searchExpanded} ref={searchInput}
+        aria-label="Search budget categories" placeholder="Find a category" value={search}
+        disabled={!!editor || save.isPending} onChange={event => setSearch(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || !searchExpanded || !searchButton.current?.getClientRects().length) return;
+          event.preventDefault();
+          setSearch('');
+          setSearchOpen(false);
+          searchButton.current.focus();
+        }} />
       <button type="button" className="btn-secondary budget-row-toggle" aria-pressed={compactRows}
         disabled={!!editor || save.isPending} onClick={() => {
           const rows = !compactRows;
