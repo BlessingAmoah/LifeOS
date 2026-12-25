@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
-import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
+import { financeCents, financeErrorMessage, financeMoneyFromCents, refreshFinance } from '../utils/finance';
 import { categoryKey, groupedContributions, trackerRowKey, workspaceBounds, type Entry, type PlanLine, type Tracker, type TrackerRow, type WorkspacePeriod } from '../utils/budgetWorkspace';
 import { budgetTrackerCategories } from '../data/budgetCategories';
 import DetailPanel from './DetailPanel';
@@ -299,33 +299,56 @@ const expenseViews = {
     action: '+ Add expense', purpose: 'Reason / purpose' },
 };
 
-function ExpenseForm({ selection, today, close, tracker }: {
-  selection: WorkspaceSelection; today: string; close: () => void; tracker: keyof typeof expenseViews;
+export function BudgetTransactionForm({ selection, today, close, capture }: {
+  selection: WorkspaceSelection; today: string; close: () => void;
+  capture: { type: 'expense'; tracker: keyof typeof expenseViews } | { type: 'income'; categories: string[] };
 }) {
-  const view = expenseViews[tracker];
+  const view = capture.type === 'expense' ? expenseViews[capture.tracker] : undefined;
   const bounds = workspaceBounds(selection.date, selection.period);
   const [date, setDate] = useState(today >= bounds.from && today <= bounds.to ? today : bounds.from);
+  const [category, setCategory] = useState(view?.category ?? (capture.type === 'income' ? capture.categories[0] : ''));
   const [purpose, setPurpose] = useState('');
   const [amount, setAmount] = useState('');
+  const [accountId, setAccountId] = useState('');
   const [captureId] = useState(() => crypto.randomUUID());
   const client = useQueryClient();
+  const accounts = useQuery({
+    queryKey: ['financial-accounts', false],
+    enabled: capture.type === 'income',
+    queryFn: async ({ signal }) => (await api.get<{ id: string; name: string; currency: string }[]>('/financial-accounts', { signal })).data,
+  });
+  const matchingAccounts = accounts.data?.filter(account => account.currency === selection.currency) ?? [];
+  const needsAccount = capture.type === 'income' && selection.currency !== 'USD';
+  const validAccount = matchingAccounts.some(account => account.id === accountId);
   const save = useMutation({
     mutationFn: () => api.post('/transactions', { capture_id: captureId, transaction_date: date, description: purpose.trim(),
-      currency: selection.currency, category: view.category, type: 'expense', amount }),
+      category, type: capture.type, amount, ...(validAccount ? { financial_account_id: accountId } : {}) }),
     onSuccess: async () => {
-      await Promise.all(['budget-planner', 'budget-activity', 'transactions', 'financial-dashboard'].map(key =>
-        client.invalidateQueries({ queryKey: [key] })));
+      await refreshFinance(client, 'transactions');
       close();
     },
   });
   return <form className="budget-tracker-form" onSubmit={event => {
     event.preventDefault();
-    if (purpose.trim() && amountValue(amount) && financeCents(amount) > 0n) save.mutate();
+    if ((!needsAccount || validAccount) && category && purpose.trim() && amountValue(amount) && financeCents(amount) > 0n) save.mutate();
   }}>
     <label>Date<input type="date" required min={bounds.from} max={bounds.to} value={date} onChange={event => setDate(event.target.value)} /></label>
-    <label>{view.purpose}<input required maxLength={300} value={purpose} onChange={event => setPurpose(event.target.value)} /></label>
+    {capture.type === 'income' && <label>Category<select value={category} required onChange={event => setCategory(event.target.value)}>
+      {capture.categories.map(label => <option key={label}>{label}</option>)}
+    </select></label>}
+    {capture.type === 'income' && <label>Deposit account{!needsAccount && ' (optional)'}
+      <select value={validAccount ? accountId : ''} required={needsAccount} onChange={event => setAccountId(event.target.value)}>
+        <option value="">{needsAccount ? `Choose a ${selection.currency} account` : 'No linked account (USD)'}</option>
+        {matchingAccounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
+      </select>
+    </label>}
+    {needsAccount && accounts.isLoading && <p role="status">Loading deposit accounts...</p>}
+    {needsAccount && accounts.isSuccess && !matchingAccounts.length &&
+      <p>Add an active {selection.currency} account in Finance before recording income in this currency.</p>}
+    {capture.type === 'income' && accounts.error && <ErrorMessage message={financeErrorMessage(accounts.error)} onRetry={() => void accounts.refetch()} />}
+    <label>{view?.purpose ?? 'Description'}<input required maxLength={300} value={purpose} onChange={event => setPurpose(event.target.value)} /></label>
     <label>Amount ({selection.currency})<input required inputMode="decimal" pattern={moneyPattern} value={amount} onChange={event => setAmount(event.target.value)} /></label>
-    <button className="btn-primary" disabled={save.isPending}>Save {view.name.toLowerCase()}</button>
+    <button className="btn-primary" disabled={save.isPending || needsAccount && !validAccount}>Save {view?.name.toLowerCase() ?? 'income'}</button>
     {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
   </form>;
 }
@@ -345,7 +368,7 @@ export function BudgetExpenseTracker({ selection, today, columns, tracker }: {
   return <section className="budget-tracker" aria-label={view.plural}>
     <div className="budget-workspace-heading"><h2>{view.title}</h2>
       <DetailPanel title={`Add ${view.name.toLowerCase()}`} trigger={view.action} triggerClassName="btn-primary">
-        {close => <ExpenseForm selection={selection} today={today} tracker={tracker} close={close} />}
+        {close => <BudgetTransactionForm selection={selection} today={today} capture={{ type: 'expense', tracker }} close={close} />}
       </DetailPanel>
     </div>
     <p className="budget-tracker-note">These expenses are categorized transactions. Each appears in Budget spending only once.</p>

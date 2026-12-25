@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { budgetCategories } from '../data/budgetCategories';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import { categoryKey, needsCategories, rowKey, wantsCategories, type PlanLine, type SavedBudgetView } from '../utils/budgetWorkspace';
 import { columnCells, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
-import type { WorkspaceSelection } from './BudgetWorkspaceTracking';
+import { BudgetTransactionForm, type WorkspaceSelection } from './BudgetWorkspaceTracking';
 import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
@@ -53,7 +54,7 @@ function useCategoryLines(selection: WorkspaceSelection, withGroups = false) {
     const key = rowKey(line);
     if (!rows.has(key)) rows.set(key, line);
   }
-  return { rows, classifications, loading: actual.isLoading || targets.isLoading || withGroups && groups.isLoading,
+  return { rows, activity: actual.data, classifications, loading: actual.isLoading || targets.isLoading || withGroups && groups.isLoading,
     error: actual.error ?? targets.error ?? (withGroups && groups.error),
     retry: () => { void actual.refetch(); void targets.refetch(); if (withGroups) void groups.refetch(); } };
 }
@@ -170,17 +171,17 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
       onChange={event => setAmount(event.target.value)} /></label>
     <button className="btn-primary" disabled={update.isPending}>{group && !initial && !amount ? 'Save category' : 'Save target'}</button>
     {initial?.planned != null && <ConfirmButton className="btn-secondary" confirmationTitle={`Remove target for ${initial.category}?`}
-      consequence="Actual spending and transaction history are unchanged." confirmLabel="Remove target"
+      consequence="Actual amounts and transaction history are unchanged." confirmLabel="Remove target"
       disabled={update.isPending} onConfirm={() => update.mutate(null)}>Remove target</ConfirmButton>}
     {update.error && <ErrorMessage message={financeErrorMessage(update.error)} />}
   </form>;
 }
 
-export function BudgetCategoryView({ selection, group, saved, columns }: {
-  selection: WorkspaceSelection; group?: 'needs' | 'wants'; saved?: SavedBudgetView; columns: WorkspaceColumn[];
+export function BudgetCategoryView({ selection, group, saved, columns, incomeToday }: {
+  selection: WorkspaceSelection; group?: 'needs' | 'wants'; saved?: SavedBudgetView; columns: WorkspaceColumn[]; incomeToday?: string;
 }) {
-  const { rows, classifications, loading, error, retry } = useCategoryLines(selection, Boolean(group));
-  const title = saved?.name ?? (group === 'needs' ? 'Needs' : group === 'wants' ? 'Wants' : 'Overview category details');
+  const { rows, activity, classifications, loading, error, retry } = useCategoryLines(selection, Boolean(group));
+  const title = saved?.name ?? (incomeToday ? 'Income' : group === 'needs' ? 'Needs' : group === 'wants' ? 'Wants' : 'Overview category details');
   const groupPreset = group === 'needs' ? needsCategories : wantsCategories;
   const groupKeys = new Set(groupPreset.map(categoryKey));
   const filtered: PlanLine[] = saved ? saved.categories.map(key => rows.get(key) ?? presetRows.find(row => rowKey(row) === key) ?? fromKey(key))
@@ -192,36 +193,65 @@ export function BudgetCategoryView({ selection, group, saved, columns }: {
       return row.entry_type === 'expense' && (explicit ? explicit === group || (group === 'needs' && explicit === 'debt')
         : groupKeys.has(row.category_key));
     })
-    : [...rows.values()];
+    : incomeToday ? [...new Map([...presetRows, ...rows.values()].filter(row => row.entry_type === 'income')
+      .map(row => [rowKey(row), row])).values()] : [...rows.values()];
+  const targetChoices = saved || incomeToday ? filtered.filter(row => row.planned == null) : undefined;
+  const canEdit = group || saved || incomeToday;
+  const incomeRecords = incomeToday && Array.isArray(activity) ? activity.filter(row => row.entry_type === 'income')
+    .flatMap(row => (row.records ?? []).map(record => ({ ...record, category: row.category })))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)) : [];
   const money = (amount: bigint) => financeMoneyFromCents(selection.currency, amount);
   return <section className="budget-tracker" aria-label={`${title} categories`}>
     <div className="budget-workspace-heading"><h2>{title}</h2>
-      {(group || (saved && filtered.some(row => row.planned == null))) && <DetailPanel title={`Add ${title} row`} trigger="+ Add row" triggerClassName="btn-primary">
-        {close => <PlanForm close={close} selection={selection} group={group} knownRows={rows} classifications={classifications}
-          choices={saved ? filtered.filter(row => row.planned == null) : undefined} />}
-      </DetailPanel>}
+      <div className="budget-tracker-actions">
+        {(group || (!loading && !error && !!targetChoices?.length)) && <DetailPanel title={incomeToday ? 'Add income target' : `Add ${title} row`}
+          trigger={incomeToday ? '+ Add target' : '+ Add row'} triggerClassName="btn-primary">
+          {close => <PlanForm close={close} selection={selection} group={group} knownRows={rows} classifications={classifications}
+            choices={targetChoices} />}
+        </DetailPanel>}
+        {incomeToday && !loading && !error && <DetailPanel title="Record income" trigger="+ Record income" triggerClassName="btn-primary">
+          {close => <BudgetTransactionForm close={close} selection={selection} today={incomeToday}
+            capture={{ type: 'income', categories: filtered.map(row => row.category) }} />}
+        </DetailPanel>}
+      </div>
     </div>
     <p className="budget-tracker-note">{saved ? 'This is a saved view of the same Budget data. Targets and actuals are not duplicated.'
+      : incomeToday ? 'Targets apply only to the selected period. Monthly targets and recorded income update Overview automatically.'
       : group ? 'Targets and actuals come from your existing Budget planner.' : 'Text fields are attached to the categories in your existing Budget.'}</p>
     {loading && <LoadingSpinner message="Loading Budget categories…" />}
     {error && <ErrorMessage message={financeErrorMessage(error)} onRetry={retry} />}
     {!loading && !error && (!filtered.length ? <p>No categories in this period and currency.</p> :
       <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label={`${title} budget table`}>
         <table className="budget-tracker-table">
-          <thead><tr><th scope="col">Category</th><th scope="col">Planned</th><th scope="col">Actual</th>
-            {columnHeads(columns)}{(group || saved) && <th scope="col">Actions</th>}</tr></thead>
+          <thead><tr><th scope="col">{incomeToday ? 'Income category' : 'Category'}</th><th scope="col">Planned</th><th scope="col">Actual</th>
+            {columnHeads(columns)}{canEdit && <th scope="col">Actions</th>}</tr></thead>
           <tbody>{filtered.map(row => {
             const key = rowKey(row);
             const actual = rows.get(key)?.actualCents;
             return <tr key={key}><th scope="row">{row.category}{saved && <small> · {row.entry_type}</small>}</th>
               <td>{row.planned == null ? '—' : money(financeCents(row.planned))}</td>
               <td>{actual === undefined ? '—' : money(actual)}</td>{columnCells(columns, key, row.category)}
-              {(group || saved) && <td><DetailPanel title={`Target for ${row.category}`} trigger="Edit target" triggerLabel={`Edit target for ${row.category}`}>
+              {canEdit && <td><DetailPanel title={`Target for ${row.category}`} trigger="Edit target" triggerLabel={`Edit target for ${row.category}`}>
                 {close => <PlanForm close={close} selection={selection} group={group} initial={row} knownRows={rows} classifications={classifications} />}
               </DetailPanel></td>}
             </tr>;
           })}</tbody>
         </table>
       </div>)}
+    {incomeToday && !loading && !error && <details>
+      <summary>Recorded income ({incomeRecords.length})</summary>
+      <p className="budget-tracker-note">Open a transaction to edit it. Legacy manual actuals can appear in the totals without a matching transaction.</p>
+      {incomeRecords.length > 0 && <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label="Recorded income transactions">
+        <table className="budget-tracker-table">
+          <thead><tr><th scope="col">Date</th><th scope="col">Category</th><th scope="col">Amount</th>
+            <th scope="col">Description</th><th scope="col">Record</th></tr></thead>
+          <tbody>{incomeRecords.map(record => <tr key={record.id}>
+            <td><time dateTime={record.date}>{record.date}</time></td><th scope="row">{record.category}</th>
+            <td>{money(financeCents(record.amount))}</td><td>{record.description || '—'}</td>
+            <td><Link to={`?view=transactions&transaction=${encodeURIComponent(record.id)}`}>Open transaction</Link></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+    </details>}
   </section>;
 }

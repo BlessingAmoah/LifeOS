@@ -4,7 +4,7 @@ import type { SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 export const workspacePeriods = ['weekly', 'monthly', 'quarterly', 'yearly'] as const;
 export type WorkspacePeriod = typeof workspacePeriods[number];
 export const budgetTabs = [
-  ['planner', 'Overview'], ['needs', 'Needs'], ['wants', 'Wants'], ['savings', 'Savings'], ['investments', 'Investments'],
+  ['planner', 'Overview'], ['income', 'Income'], ['needs', 'Needs'], ['wants', 'Wants'], ['savings', 'Savings'], ['investments', 'Investments'],
   ['family', 'Family'], ['debt', 'Debt'], ['tithe', 'Tithe'], ['car', 'Car Maintenance'],
 ] as const;
 export const needsCategories = [

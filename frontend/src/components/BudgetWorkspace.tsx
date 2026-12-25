@@ -19,7 +19,7 @@ import { BudgetWorkspaceColumns, workspaceApi } from './BudgetWorkspaceColumns';
 import './BudgetWorkspaceTabs.css';
 
 export const budgetGroups = [
-  { label: 'Planning', items: [{ id: 'planner', label: 'Budget planner' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
+  { label: 'Planning', items: [{ id: 'planner', label: 'Budget planner' }, { id: 'income', label: 'Income' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
   { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'spending-groups', label: 'Needs, wants & debt' }] },
   { label: 'Investments', items: [{ id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
 ] as const;
@@ -410,7 +410,7 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
           view === 'family' || view === 'car' ? <BudgetExpenseTracker tracker={view} selection={selection} columns={columns} today={today} />
             : view === 'debt' || view === 'tithe' || view === 'savings' || view === 'investments' ?
               <BudgetTracker tracker={view} selection={selection} columns={columns} today={today} />
-              : <BudgetCategoryView selection={selection} columns={columns} saved={activeSaved}
+              : <BudgetCategoryView selection={selection} columns={columns} saved={activeSaved} incomeToday={view === 'income' ? today : undefined}
                 group={view === 'needs' || view === 'wants' ? view : undefined} />
         }</BudgetWorkspaceColumns>}
     </div>}

@@ -216,7 +216,8 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
     };
     const captureId = id ? undefined : req.body.capture_id;
     if (captureId) {
-      if (input.type !== 'expense' || req.body.receipt_draft_id) return await reject(400, 'Capture IDs apply only to standalone expenses.');
+      if ((input.type !== 'expense' && input.type !== 'income') || req.body.receipt_draft_id)
+        return await reject(400, 'Capture IDs apply only to standalone income and expenses.');
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`expense-capture:${captureId}`]);
       const { rows: [prior] } = await client.query('SELECT * FROM transactions WHERE id = $1 AND user_id = $2', [captureId, userId]);
       if (prior) {

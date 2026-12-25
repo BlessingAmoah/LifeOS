@@ -7,7 +7,7 @@ import { budgetPeriodBounds } from '../utils/budgetBalances';
 
 const router = express.Router();
 router.use(authenticate);
-const scopes = ['planner', 'needs', 'wants', 'savings', 'investments', 'family', 'debt', 'tithe', 'car'];
+const scopes = ['planner', 'income', 'needs', 'wants', 'savings', 'investments', 'family', 'debt', 'tithe', 'car'];
 const trackers = ['savings', 'investments', 'debt', 'tithe'];
 const periods = ['weekly', 'monthly', 'quarterly', 'yearly'];
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;

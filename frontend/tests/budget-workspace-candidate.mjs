@@ -44,6 +44,9 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
   const record = (type, category, amount) => request('/transactions', 'POST',
     { type, category, amount, currency: 'USD', transaction_date: '2026-05-19', description: `Fixture ${type}` });
   assert.equal((await record('income', 'Salary', '250.00')).status, 201);
+  const deposit = await request('/financial-accounts', 'POST', { name: 'Fixture GHS checking', account_type: 'checking',
+    currency: 'GHS', balance: '0.00', balance_as_of: '2026-05-01' });
+  assert.equal(deposit.status, 201, JSON.stringify(deposit.data));
 
   const login = await fetch(`${backend}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: fixture.email, password: fixture.password }) });
@@ -58,14 +61,87 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     const tabs = page.getByRole('navigation', { name: 'Budget tabs' });
     await tabs.waitFor();
     assert.deepEqual(await tabs.getByRole('button').allTextContents(),
-      ['Overview', 'Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car Maintenance', '+ New tab']);
+      ['Overview', 'Income', 'Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car Maintenance', '+ New tab']);
     const openTab = name => tabs.getByRole('button', { name, exact: true }).click();
     const year = () => page.getByLabel('Year', { exact: true }).selectOption('2026');
-    await openTab('Savings');
-    await page.waitForURL(url => url.searchParams.get('budget') === 'savings' && url.searchParams.get('budget_mode') === 'workspace');
+    await openTab('Income');
+    await page.waitForURL(url => url.searchParams.get('budget') === 'income');
     await year();
     const switches = page.getByRole('group', { name: 'Budget period' });
     assert.deepEqual(await switches.getByRole('button').allTextContents(), ['Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    const income = page.getByRole('region', { name: 'Income budget table' });
+    const bonus = income.getByRole('row', { name: /^Bonus\b/ });
+    for (const label of ['Salary', 'Bonus', 'Relocation', 'RSU', 'Others', 'ESPP', 'HSA']) {
+      await income.getByRole('rowheader', { name: label, exact: true }).waitFor();
+    }
+    await switches.getByRole('button', { name: 'Monthly' }).click();
+    await page.getByLabel('Month', { exact: true }).fill('2026-05');
+    await page.getByRole('button', { name: '+ Add target', exact: true }).click();
+    const target = page.getByRole('dialog', { name: 'Add income target' });
+    await target.getByLabel('Category').selectOption('income:bonus');
+    await target.getByLabel('Planned amount (USD)').fill('500.00');
+    await target.getByRole('button', { name: 'Save target' }).click();
+    await bonus.getByText('$500.00', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '+ Record income' }).click();
+    const receipt = page.getByRole('dialog', { name: 'Record income' });
+    await receipt.getByLabel('Date', { exact: true }).fill('2026-05-19');
+    await receipt.getByLabel('Category').selectOption('Bonus');
+    await receipt.getByLabel('Description').fill('Fixture bonus payment');
+    await receipt.getByLabel('Amount (USD)').fill('175.00');
+    const [posted] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'POST' && /^\/api\/transactions\/?$/.test(new URL(response.url()).pathname)),
+      receipt.getByRole('button', { name: 'Save income' }).click(),
+    ]);
+    assert.equal(posted.status(), 201, await posted.text());
+    const replay = await request('/transactions', 'POST', posted.request().postDataJSON());
+    assert.equal(replay.status, 200);
+    assert.equal(replay.data.id, (await posted.json()).id);
+    await bonus.getByText('$175.00', { exact: true }).waitFor();
+    await page.getByText('Recorded income (2)', { exact: true }).click();
+    await page.getByRole('row', { name: /Fixture bonus payment/ }).getByRole('link', { name: 'Open transaction' }).waitFor();
+    await page.getByText('Recorded income (2)', { exact: true }).click();
+    await page.getByRole('button', { name: 'Add or manage Budget columns' }).click();
+    const incomeColumns = page.getByRole('dialog', { name: 'Extra columns' });
+    await incomeColumns.getByLabel('Column name').fill('Income note');
+    await incomeColumns.getByRole('button', { name: 'Add column' }).click();
+    await incomeColumns.getByRole('button', { name: 'Remove Income note' }).waitFor();
+    await incomeColumns.getByRole('button', { name: 'Close details' }).click();
+    await bonus.getByRole('button', { name: 'Edit Income note for Bonus' }).click();
+    const incomeNote = page.getByRole('dialog', { name: /Income note.*Bonus/ });
+    await incomeNote.getByRole('textbox').fill('One-time payment');
+    await incomeNote.getByRole('button', { name: 'Save text' }).click();
+    await incomeNote.waitFor({ state: 'hidden' });
+    if (process.env.LIFEOS_INCOME_SCREENSHOT) await page.screenshot({ path: process.env.LIFEOS_INCOME_SCREENSHOT, fullPage: true });
+    for (const period of ['Weekly', 'Quarterly', 'Yearly']) {
+      await switches.getByRole('button', { name: period }).click();
+      if (period !== 'Yearly') await page.getByLabel('Date in period').fill('2026-05-19');
+      await bonus.getByText('One-time payment').waitFor();
+      await bonus.getByText('$175.00', { exact: true }).waitFor();
+      assert.equal(await bonus.getByRole('cell').first().innerText(), '—');
+      await bonus.getByRole('button', { name: 'Edit target for Bonus' }).click();
+      const edit = page.getByRole('dialog', { name: 'Target for Bonus' });
+      await edit.getByLabel('Planned amount (USD)').fill('30.00');
+      await edit.getByRole('button', { name: 'Save target' }).click();
+      await bonus.getByText('$30.00', { exact: true }).waitFor();
+    }
+    const annualIncome = (await request(`/budgets/planner${scope}&view=sheet`)).data.filter(row => row.category === 'Bonus');
+    assert.deepEqual(annualIncome.map(({ period_start, planned, actual }) => [period_start, planned, actual]),
+      [['2026-05-01', '500.00', '175.00']]);
+    const currency = page.getByLabel('Currency', { exact: true });
+    await currency.selectOption('GHS');
+    await page.getByRole('button', { name: '+ Record income' }).click();
+    await receipt.getByLabel('Deposit account').selectOption(deposit.data.id);
+    await receipt.getByLabel('Date', { exact: true }).fill('2026-05-19');
+    await receipt.getByLabel('Description').fill('Fixture GHS salary');
+    await receipt.getByLabel('Amount (GHS)').fill('320.00');
+    await receipt.getByRole('button', { name: 'Save income' }).click();
+    await receipt.waitFor({ state: 'hidden' });
+    assert.deepEqual((await request(`/budgets/planner${scope.replace('USD', 'GHS')}&view=sheet`)).data
+      .filter(row => row.category === 'Salary').map(row => row.actual), ['320.00']);
+    await currency.selectOption('USD');
+    await openTab('Savings');
+    await page.waitForURL(url => url.searchParams.get('budget') === 'savings' && url.searchParams.get('budget_mode') === 'workspace');
+    await year();
     const annual = page.getByRole('region', { name: 'Savings by month' });
     await annual.getByRole('columnheader', { name: 'Dec', exact: true }).waitFor();
     assert.deepEqual(await annual.getByRole('row', { name: /Fixture reserve/ }).getByRole('cell').allInnerTexts(),
@@ -180,8 +256,8 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await page.getByLabel('Sheet year', { exact: true }).selectOption('2026');
     const summary = page.getByRole('region', { name: 'Annual budget summary' });
     await summary.waitFor();
-    await summary.getByText('$250.00', { exact: true }).waitFor();
-    for (const expected of ['$50.00', '$200.00', '20%']) await summary.getByText(expected, { exact: true }).waitFor();
+    await summary.getByText('$425.00', { exact: true }).waitFor();
+    for (const expected of ['$50.00', '$375.00', '11.76%']) await summary.getByText(expected, { exact: true }).waitFor();
     await summary.getByRole('button', { name: 'Show full 12-month grid' }).click();
     const grid = page.getByRole('table', { name: '2026 monthly budget amounts in USD' });
     await grid.getByRole('columnheader', { name: 'Average' }).waitFor();
@@ -204,6 +280,9 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await page.getByRole('row', { name: /2026-05-22.*\$24\.00.*Fixture tire rotation/ }).waitFor();
     assert.deepEqual((await request(`/budgets/planner${scope}&view=sheet`)).data
       .filter(row => row.category === 'Car Maintainance').map(row => row.actual), ['24.00']);
+    await openTab('Income');
+    await bonus.getByText('$175.00', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally {
     await browser.close();
   }
