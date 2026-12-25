@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import { habitReviewVersion } from '../utils/habitSchedule';
 import type { useDailyActivity } from '../hooks/useDailyActivity';
 import type { Task } from '../hooks/usePlannerTasks';
 import { isPlannerCalendarDate } from '../utils/planner';
-import { reviewEnd, reviewPeriods, reviewStart, shiftReview, type LongerReviewPeriod } from '../utils/plannerReview';
+import { reviewEnd, reviewLink, reviewPeriods, reviewStart, shiftReview, type LongerReviewPeriod } from '../utils/plannerReview';
 import ErrorMessage from './ErrorMessage';
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import './DetailPanel.css';
@@ -17,6 +18,18 @@ type Choice = 'leave' | 'complete' | 'move' | 'skip';
 type Selection = { choice: Choice; to: string };
 type Change = Row & Selection;
 type Failure = { message: string; stale: boolean };
+type SavedReview = { count: number; moves: Map<string, number> };
+const reviewDiscardLabels = { cancel: 'Keep reviewing', confirm: 'Discard' };
+
+function ReviewMoves({ moves, period, links = false }: { moves: Map<string, number>; period?: LongerReviewPeriod; links?: boolean }) {
+  if (!moves.size) return null;
+  const scope = period ?? 'daily';
+  const unit = reviewPeriods[scope].toLowerCase();
+  return <ul>{[...moves].sort(([a], [b]) => a.localeCompare(b)).map(([date, count]) => <li key={date}>
+    {count} {count === 1 ? 'item' : 'items'} moved to the {unit} of {date}.{' '}
+    {links && <Link to={reviewLink(scope, date)}>Open {unit} review for {date}</Link>}
+  </li>)}</ul>;
+}
 
 export default function PlannerDayReview({ date, today, daily, disabled }: {
   date: string; today: string; daily: ReturnType<typeof useDailyActivity>; disabled: boolean;
@@ -45,13 +58,18 @@ function ReviewActions({ date, today, rows, disabled, period }: {
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<{ date: string; rows: Row[] }>();
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<SavedReview>();
   return <>
     {rows.length > 0 && (period || date === today) && <button ref={trigger} className="btn-secondary" type="button" aria-haspopup="dialog"
-      disabled={disabled} onClick={() => { setNotice(''); setDraft({ date, rows }); }}>
+      disabled={disabled} onClick={() => { setNotice(undefined); setDraft({ date, rows }); }}>
       Review {reviewPeriods[period ?? 'daily'].toLowerCase()}
     </button>}
-    {notice && <p tabIndex={-1} ref={element => { if (!trigger.current) element?.focus({ preventScroll: true }); }} role="status">{notice}</p>}
+    {notice && <>
+      <p tabIndex={-1} ref={element => { if (!trigger.current) element?.focus({ preventScroll: true }); }} role="status">
+        {reviewPeriods[period ?? 'daily']} review saved: {notice.count} {notice.count === 1 ? 'change' : 'changes'}.
+      </p>
+      <ReviewMoves moves={notice.moves} period={period} links />
+    </>}
     {draft && <ReviewDialog {...draft} latestRows={draft.date === date ? rows : []} today={today} period={period} onClose={notice => {
       setDraft(undefined);
       if (notice) setNotice(notice);
@@ -65,7 +83,7 @@ const label = ({ kind, choice, to }: Change) => choice === 'move' ? `Reschedule 
   : choice === 'skip' ? 'Skip check-in' : kind === 'habit' ? 'Check in' : 'Complete';
 
 function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
-  rows: Row[]; latestRows: Row[]; date: string; today: string; onClose: (notice?: string) => void;
+  rows: Row[]; latestRows: Row[]; date: string; today: string; onClose: (notice?: SavedReview) => void;
   period?: LongerReviewPeriod;
 }) {
   const client = useQueryClient();
@@ -76,6 +94,7 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
   const [selections, setSelections] = useState<Record<string, Selection>>({});
   const [pending, setPending] = useState<Change[]>();
   const [saved, setSaved] = useState(0);
+  const [moved, setMoved] = useState(new Map<string, number>());
   const [errors, setErrors] = useState<Record<string, Failure>>({});
   const [refreshError, setRefreshError] = useState('');
   const unit = reviewPeriods[period ?? 'daily'].toLowerCase();
@@ -91,8 +110,11 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
   }) ?? [];
   const hasFailures = Object.keys(errors).length > 0;
   const hasStale = Object.values(errors).some(error => error.stale);
-  const close = (notice?: string) => { dialog.current?.close(); onClose(notice); };
-  useDraftNavigationWarning(busy ? `A ${unit} review is saving.` : (pending ?? changes).length ? `Discard unsaved ${unit} review changes?` : null, () => close());
+  const close = (notice?: SavedReview) => { dialog.current?.close(); onClose(notice); };
+  const savedResult = saved ? { count: saved, moves: moved } : undefined;
+  useDraftNavigationWarning(busy ? `Wait for the ${unit} review to finish saving.` : (pending ?? changes).length
+    ? `Discard unsaved ${unit} review changes? Already saved changes will stay saved.` : null,
+  () => close(savedResult), undefined, undefined, reviewDiscardLabels, busy);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -114,7 +136,6 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
     setPending(rows => rows?.flatMap(row => rowKey(row) !== key ? [row] : latest ? [{ ...row, ...latest }] : []));
     setErrors(({ [key]: _failure, ...remaining }) => remaining);
   };
-  const savedNotice = (count: number) => `${reviewPeriods[period ?? 'daily']} review saved: ${count} ${count === 1 ? 'change' : 'changes'}.`;
   const save = async () => {
     if (!pending?.length || !ready.length || running.current) return;
     running.current = true;
@@ -123,6 +144,7 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
     setRefreshError('');
     const remaining = new Map(pending.map(change => [rowKey(change), change]));
     const messages = { ...errors };
+    const moves = new Map(moved);
     try {
       for (const change of ready) {
         const key = rowKey(change);
@@ -143,6 +165,7 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
           else await api.patch(`/planner-tasks/${change.id}/completion`, { completed: true, review_on: date, expected_review });
           remaining.delete(key);
           delete messages[key];
+          if (change.choice === 'move') moves.set(change.to, (moves.get(change.to) ?? 0) + 1);
         } catch (error) {
           messages[key] = {
             stale: isAxiosError<{ code?: string }>(error) && error.response?.status === 409 && error.response.data?.code === 'stale_review',
@@ -153,9 +176,10 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
       await refresh();
       const count = saved + pending.length - remaining.size;
       setSaved(count);
+      setMoved(moves);
       setErrors(messages);
       setPending([...remaining.values()]);
-      if (!remaining.size) close(savedNotice(count));
+      if (!remaining.size) close({ count, moves });
     } finally {
       running.current = false;
       setBusy(false);
@@ -170,7 +194,7 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
   };
   const span = (start: string) => period ? `${start} through ${reviewEnd(period, start)}` : start;
   return <dialog ref={dialog} aria-label={`Review ${unit}`} className="detail-panel planner-day-review"
-    onCancel={event => { event.preventDefault(); if (!running.current) close(); }}>
+    onCancel={event => { event.preventDefault(); if (!running.current) close(savedResult); }}>
     <header className="detail-panel-heading"><h2>{pending ? 'Review changes' : `Review ${unit}`}</h2></header>
     <div className="detail-panel-content">
       <p>Source plan: {span(date)}</p>
@@ -179,6 +203,7 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
         <p>{saved > 0 ? `${saved} saved. Already saved changes will not be repeated.`
           : period ? 'Only the changes below will be saved. Moving a plan item does not change repeating tasks.'
             : 'Only the changes below will be saved. Rescheduling a repeating task moves just this occurrence.'}</p>
+        <ReviewMoves moves={moved} period={period} links={!busy} />
         <ul>{pending.map(change => {
           const key = rowKey(change);
           const error = errors[key];
@@ -204,7 +229,7 @@ function ReviewDialog({ rows, latestRows, date, today, onClose, period }: {
           {!attempted.current && <button type="button" className="btn-secondary" disabled={busy}
             onClick={() => setPending(undefined)}>Back</button>}
           <button type="button" className="btn-secondary" disabled={busy}
-            onClick={() => close(saved ? savedNotice(saved) : undefined)}>{hasFailures || saved || !pending.length ? 'Close' : 'Cancel'}</button>
+            onClick={() => close(savedResult)}>{hasFailures || saved || !pending.length ? 'Close' : 'Cancel'}</button>
         </div>
       </> : <form onSubmit={preview}>
         {rows.map(row => {

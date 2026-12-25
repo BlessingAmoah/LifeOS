@@ -183,8 +183,13 @@ try {
     assert.equal((await request(`${checklist}/attachment`, 'DELETE')).status, 200);
     assert.equal((await request(`/documents/${shared.id}`)).status, 200);
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-    assert.equal((await request(`${checklist}/attachment`, 'PUT', { ...payload, expiry_date: tomorrow })).status, 200);
-    renewal = { checklist, itemId: item.id, fileId: file.id };
+    assert.equal((await request(checklist, 'PUT', { expiry_date: tomorrow })).status, 200);
+    assert.equal((await request(`${checklist}/attachment`, 'PUT', sharedLink)).status, 200);
+    const { data: linked } = await request(`/documents/${shared.id}`);
+    assert.equal(linked.immigration_checklist_id, item.id);
+    assert.equal(linked.immigration_expiry, tomorrow);
+    assert.equal((await peer(`/documents/${shared.id}`)).status, 404);
+    renewal = { checklist, itemId: item.id, fileId: shared.id, expiry: tomorrow };
 
     const { data: { quarter, year } } = await request('/stewardship/current-quarter');
     const audit = `/stewardship/quarterly-audit/health/${quarter}/${year}`;
@@ -276,14 +281,18 @@ try {
     env: { ...process.env, LIFEOS_STAGING_URL: frontend,
       LIFEOS_SMOKE_EMAIL: fixture.email, LIFEOS_SMOKE_PASSWORD: fixture.password, LIFEOS_SMOKE_ACCOUNT: `${fixture.account} (USD)`,
       LIFEOS_SMOKE_RESTORED_DOCUMENT: documentName, LIFEOS_SMOKE_RESTORED_CONTENT: documentContent,
-      LIFEOS_SMOKE_LINKED_CHECKLIST: renewal.itemId },
+      LIFEOS_SMOKE_LINKED_CHECKLIST: renewal.itemId, LIFEOS_SMOKE_LINKED_FILE: renewal.fileId,
+      LIFEOS_SMOKE_LINKED_EXPIRY: renewal.expiry },
   });
   assert.deepEqual(await once(smoke, 'exit'), [0, null], 'Signed-in release candidate smoke failed');
   const { data: reopened } = await request('/document-checklist');
   const newExpiry = reopened.find(item => item.id === renewal.itemId).expiry_date.slice(0, 10);
+  assert.notEqual(newExpiry, renewal.expiry);
   assert.equal((await request(`${renewal.checklist}/attachment`, 'DELETE')).status, 200);
-  const { data: originalFile } = await request(`/uploaded-documents/${renewal.fileId}`);
-  assert.equal(originalFile.expiry_date.slice(0, 10), newExpiry);
+  const { status: originalStatus, data: originalFile } = await request(`/documents/${renewal.fileId}`);
+  assert.equal(originalStatus, 200);
+  assert.equal(originalFile.immigration_checklist_id, null);
+  assert.equal(originalFile.immigration_expiry, null);
   await verifyJournalCandidate(frontend, origin, fixture, journalPeer);
   const deletionDb = new Client({ connectionString: env.DATABASE_URL });
   await deletionDb.connect();

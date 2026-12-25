@@ -11,7 +11,8 @@ import { dueHabitCheckIns, todayTodoTasks } from '../utils/planner';
 type HabitChange = { kind: 'habit'; habit: Habit; date: string; status: HabitLog['status'] };
 type TaskChange = { kind: 'task'; task: Task; completed: boolean };
 type Change = HabitChange | TaskChange;
-type Undo = { key: string; title: string; date?: string; reverse: () => Promise<unknown> };
+type Undo = { key: string; title: string; reverse: () => Promise<unknown> };
+const habitUndoKey = (id: string, date: string) => `habit:${id}:${date}`;
 
 export function useDailyActivity(today: string) {
   const tasks = usePlannerTasks('daily', today);
@@ -47,7 +48,7 @@ export function useDailyActivityController() {
     api.post<{ id: string; version?: string }>(`/habits/${id}/logs`, {
       status, completed_on: date, expected_version: version,
     });
-  const keyOf = (change: Change) => change.kind === 'task' ? `task:${change.task.id}` : `habit:${change.habit.id}`;
+  const keyOf = (change: Change) => change.kind === 'task' ? `task:${change.task.id}` : habitUndoKey(change.habit.id, change.date);
   const mutation = useMutation({
     mutationFn: async (action: { change: Change } | { undo: Undo }) => {
       if ('undo' in action) {
@@ -66,7 +67,7 @@ export function useDailyActivityController() {
         const previous = habit.calendarDataWithStatus?.find(log => log.date === date);
         const { data } = await habitPost(habit.id, date, status);
         if ((status === 'completed' || status === 'not_today') && (previous || data?.id)) {
-          entry = { key, title: habit.name, date, reverse: () => previous
+          entry = { key, title: habit.name, reverse: () => previous
             ? habitPost(habit.id, date, previous.status, data?.version)
             : api.delete(`/habits/${habit.id}/logs/${data.id}`, { params: { expected_version: data.version } }) };
         }
@@ -105,8 +106,8 @@ export function useDailyActivityController() {
     undo: (key: string) => { const entry = undoable[key]; if (entry) run({ undo: entry }); },
     changeTask: (task: Task, completed: boolean) => run({ change: { kind: 'task', task, completed } }),
     changeHabit: (habit: Habit, date: string, status: HabitLog['status']) => {
-      const entry = undoable[`habit:${habit.id}`];
-      if (status === 'not_completed' && entry?.date === date) run({ undo: entry });
+      const entry = undoable[habitUndoKey(habit.id, date)];
+      if (status === 'not_completed' && entry) run({ undo: entry });
       else run({ change: { kind: 'habit', habit, date, status } });
     },
   };

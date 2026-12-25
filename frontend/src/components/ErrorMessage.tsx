@@ -3,11 +3,12 @@ import './ErrorMessage.css';
 interface ErrorMessageProps {
   message: string;
   onRetry?: () => void;
+  retryLabel?: string;
   retrying?: boolean;
   onDismiss?: () => void;
 }
 
-const ErrorMessage = ({ message, onRetry, onDismiss, retrying }: ErrorMessageProps) => {
+const ErrorMessage = ({ message, onRetry, onDismiss, retrying, retryLabel }: ErrorMessageProps) => {
   return (
     <div className="error-message">
       <div className="error-content">
@@ -19,7 +20,7 @@ const ErrorMessage = ({ message, onRetry, onDismiss, retrying }: ErrorMessagePro
       </div>
       <div className="error-actions">
         {onRetry && (
-          <button type="button" onClick={onRetry} disabled={retrying} className="btn-retry">
+          <button type="button" onClick={onRetry} disabled={retrying} aria-label={retryLabel} className="btn-retry">
             {retrying ? 'Retrying…' : 'Retry'}
           </button>
         )}

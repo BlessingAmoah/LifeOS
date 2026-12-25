@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import api from '../services/api';
@@ -18,8 +18,49 @@ import { habitReviewProgress, reviewEnd, reviewLink, reviewPeriod, reviewPeriods
 type Progress = { total: number; completed: number };
 type PeriodReview = { items: Task[]; dated: Progress; breakdown: (Progress & { date: string })[] };
 const displayDate = (date: string) => format(parseISO(date), 'MMM d, yyyy');
+const reviewReturns = new Map<string, { href: string; scroll: number }>();
 
 export default function PlannerReview() {
+  const userId = useAuthStore(auth => auth.user?.id);
+  const location = useLocation();
+  const isReturn = useNavigationType() === 'POP';
+  const returnKey = userId && `${userId}:${location.key}`;
+  const container = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const root = container.current;
+    const snapshot = isReturn && returnKey ? reviewReturns.get(returnKey) : undefined;
+    if (!root || !snapshot) return;
+    const restore = (fallback = false) => {
+      const link = [...root.querySelectorAll('a[href]')].find(item => item.getAttribute('href') === snapshot.href) as HTMLAnchorElement | undefined;
+      if (!link && !fallback) return false;
+      (link ?? root.querySelector<HTMLElement>('h2'))?.focus({ preventScroll: true });
+      window.scrollTo({ top: snapshot.scroll, behavior: 'instant' });
+      return true;
+    };
+    const observer = new MutationObserver(() => {
+      if (restore()) { observer.disconnect(); clearTimeout(timeout); }
+    });
+    const timeout = window.setTimeout(() => {
+      observer.disconnect();
+      if (document.activeElement === document.body) restore(true);
+    }, 2000);
+    const frame = requestAnimationFrame(() => {
+      if (restore()) clearTimeout(timeout);
+      else observer.observe(root, { childList: true, subtree: true });
+    });
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(timeout); };
+  }, [isReturn, returnKey]);
+  const remember = (event: MouseEvent<HTMLElement>) => {
+    if (!returnKey || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const href = event.target instanceof Element ? event.target.closest('a')?.getAttribute('href') : null;
+    if (!href) return;
+    reviewReturns.delete(returnKey);
+    reviewReturns.set(returnKey, { href, scroll: window.scrollY });
+    if (reviewReturns.size > 20) {
+      const oldest = reviewReturns.keys().next();
+      if (!oldest.done) reviewReturns.delete(oldest.value);
+    }
+  };
   const today = useLocalCalendarDate();
   const [params, setParams] = useSearchParams();
   const [initialDate] = useState(today);
@@ -32,9 +73,9 @@ export default function PlannerReview() {
   const next = shiftReview(period, start, 1);
   const select = (value: ReviewPeriod, date?: string) => setParams(reviewLink(value, date).search);
   const unit = reviewPeriods[period];
-  return <section className="planner-review" aria-labelledby="planner-review-title">
+  return <section ref={container} onClickCapture={remember} className="planner-review" aria-labelledby="planner-review-title">
     <header>
-      <h2 id="planner-review-title">Planner review</h2>
+      <h2 id="planner-review-title" tabIndex={-1}>Planner review</h2>
       <div className="planner-review-controls">
         <label>Review period <select value={period} onChange={event => {
           const chosen = reviewPeriod(event.target.value);

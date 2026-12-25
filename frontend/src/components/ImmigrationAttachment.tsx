@@ -5,7 +5,7 @@ import api from '../services/api';
 import ErrorMessage from './ErrorMessage';
 
 type FileOption = { id: string; file_name: string; folder_name?: string | null };
-export const documentAttachmentKeys = [['document-checklist'], ['uploaded-documents'], ['linkable-immigration-files']] as const;
+export const documentAttachmentKeys = [['document-checklist'], ['uploaded-documents'], ['linkable-immigration-files'], ['documents', 'detail']] as const;
 
 export default function ImmigrationAttachment({ item, privateFiles, close }: {
   item: { id: string; document_name: string; required_for_stage: string | null };

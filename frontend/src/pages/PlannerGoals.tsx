@@ -81,6 +81,12 @@ export default function PlannerGoals() {
     });
   }
   const sources = [savings, plans, career, health, resolutions, ...commitments];
+  const namedSources = [
+    { label: 'savings goals', query: savings }, { label: 'financial plans', query: plans },
+    { label: 'employment goals', query: career }, { label: 'health goals', query: health },
+    { label: 'resolutions', query: resolutions },
+    ...commitments.map((query, index) => ({ label: `${index ? 'previous' : 'current'} quarter Audit commitments`, query })),
+  ];
   const visible = [...goals.values()].filter(goal => !area || goal.area === area);
   const active = visible.filter(goal => !goal.complete);
   const completed = visible.filter(goal => goal.complete);
@@ -96,8 +102,9 @@ export default function PlannerGoals() {
       <option value="">All areas</option>{areas.map(item => <option key={item}>{item}</option>)}
     </select></label>
     {sources.some(query => query.isPending) && <p role="status">Loading goal sources…</p>}
-    {sources.some(query => query.isError) && <ErrorMessage message="Some sources could not be loaded. Available goals are shown."
-      onRetry={() => { void Promise.all(sources.filter(query => query.isError).map(query => query.refetch())); }} />}
+    {namedSources.filter(({ query }) => query.isError).map(({ label, query }) => <ErrorMessage key={label}
+      message={`Could not load ${label}. Available goals are shown.`} retryLabel={`Retry ${label}`}
+      retrying={query.isFetching} onRetry={() => void query.refetch()} />)}
     {visible.length > 0 ? <>
       <p>{active.length} open · {active.filter(goal => goal.atRisk).length} past target</p>
       {active.length > 0 && render(active)}

@@ -244,7 +244,7 @@ test('the navbar profile destination renders the profile without ending the sess
     ['/dashboard/christian-life', 'christian_life', 'Rule of Life'],
     ['/dashboard/personal', 'personal_growth', 'Learning Themes'],
   ]) {
-    client.setQueryData(['growth-content', pillar], {
+    client.setQueryData(['growth-content', pillar, 'editor', 'test-user'], {
       content: { [pillar === 'christian_life' ? 'upward' : 'learning_themes']: 'Saved reflection',
         [pillar === 'christian_life' ? 'scripture_anchors' : 'character_notes']: 'Featured reflection' },
       latest_section: pillar === 'christian_life' ? 'scripture_anchors' : 'character_notes',
@@ -270,7 +270,7 @@ test('the navbar profile destination renders the profile without ending the sess
       ));
     } else {
       assert.doesNotMatch(page, /Isaiah 43:19/);
-      client.setQueryData(['growth-content', pillar], {
+      client.setQueryData(['growth-content', pillar, 'editor', 'test-user'], {
         content: { learning_themes: 'Recent lesson', relational_reflections: 'Older note', character_notes: 'Most recent reflection here' },
         latest_section: 'learning_themes',
         field_edit_times: {
@@ -279,8 +279,10 @@ test('the navbar profile destination renders the profile without ending the sess
           learning_themes: '2026-01-01T11:00:00Z',
         },
       });
-      const scoped = await renderApp(`${path}?section=reflections`);
+      const scoped = (await renderApp(`${path}?section=reflections`)).replace(/<!--.*?-->/g, '');
       assert.match(scoped, /Latest saved reflection.*?Most recent reflection here.*?Older note/);
+      assert.match(scoped, /Resume Character Formation Notes/);
+      assert.doesNotMatch(scoped, /Resume Relational Pattern Reflections/);
       assert.doesNotMatch(scoped, /Recent lesson|Featured reflection/);
     }
     assert.equal(useAuthStore.getState().isAuthenticated, true);

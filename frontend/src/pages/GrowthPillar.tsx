@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { useAuthStore } from '../context/AuthContext';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
@@ -66,13 +67,26 @@ const growthSections = [
 ] as const;
 
 const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
+  const userId = useAuthStore(state => state.user?.id);
+  const [params, setParams] = useSearchParams();
+  const section = pillar === 'personal_growth' ? growthSections.find(item => item.id === params.get('section'))?.id : undefined;
+  return <GrowthSection key={`${userId}:${pillar}:${section ?? ''}`} userId={userId} pillar={pillar} section={section}
+    selectSection={value => {
+      const next = new URLSearchParams(params);
+      if (value) next.set('section', value);
+      else next.delete('section');
+      setParams(next);
+    }} />;
+};
+
+function GrowthSection({ userId, pillar, section, selectSection }: {
+  userId?: string; pillar: Pillar; section?: typeof growthSections[number]['id']; selectSection: (value: string) => void;
+}) {
   const christian = pillar === 'christian_life';
   const title = christian ? 'Christian Life' : 'Personal Growth';
   const client = useQueryClient();
-  const queryKey = ['growth-content', pillar];
+  const queryKey = ['growth-content', pillar, 'editor', userId];
   const groups = sectionGroups[pillar];
-  const [params, setParams] = useSearchParams();
-  const section = growthSections.find(item => item.id === params.get('section'))?.id;
   const [editor, setEditor] = useState<({ key: string; value: string } & Baseline) | null>(null);
   const { data, isLoading, isFetching, error, refetch } = useQuery<GrowthContent>({
     queryKey,
@@ -83,6 +97,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
       (await api.patch<GrowthContent>(`/stewardship/growth/${pillar}/${key}`, { value, ...baseline })).data,
     onSuccess: (saved, { key }) => {
       client.setQueryData(queryKey, saved);
+      void client.invalidateQueries({ queryKey: ['growth-content', pillar, 'dashboard'] });
       setEditor(null);
       requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
     },
@@ -114,7 +129,13 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const warning = hasChanges ? 'Discard unsaved reflections?' : null;
   const discard = () => { setEditor(null); save.reset(); };
   const confirmDraftDiscard = useConfirmDraftDiscard();
-  useDraftNavigationWarning(warning, discard);
+  useDraftNavigationWarning(save.isPending ? 'Wait for the reflection to finish saving.' : warning, discard,
+    undefined, undefined, undefined, save.isPending);
+  const editReflection = (key: string) => confirmDraftDiscard(warning, () => {
+    save.reset();
+    setReviewedVersion(null);
+    setEditor({ key, value: savedContent[key] ?? '', ...baselineFor(key) });
+  });
   if (isLoading) return <LoadingSpinner message={`Loading ${title}...`} />;
   if (error && !hasChanges) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
   return (
@@ -123,12 +144,9 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
         <h1>{title}</h1>
       </header>
       {!christian && <nav className="growth-section-picker" aria-label="Personal Growth sections">
-        <label>Growth section <select value={section ?? ''} onChange={event => {
-          const next = new URLSearchParams(params);
-          if (event.target.value) next.set('section', event.target.value);
-          else next.delete('section');
-          setParams(next);
-        }}><option value="">All sections</option>{growthSections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+        <label>Growth section <select value={section ?? ''} disabled={save.isPending} onChange={event => selectSection(event.target.value)}>
+          <option value="">All sections</option>{growthSections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select></label>
       </nav>}
       {!christian && section === 'identity' && <Identity embedded />}
       {orderedGroups.map(group => <section className="growth-group" key={group.title}>
@@ -138,11 +156,6 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
           const written = isWritten(key);
           const featured = written && key === latest;
           const editing = editor?.key === key;
-          const editReflection = () => confirmDraftDiscard(warning, () => {
-            save.reset();
-            setReviewedVersion(null);
-            setEditor({ key, value: text, ...baselineFor(key) });
-          });
           const deleting = save.variables?.key === key && save.variables.value === null;
           return <article key={key} className={`growth-card${featured ? ' growth-card-featured' : ''}`} aria-labelledby={`title-${key}`}>
             {featured && <small>Latest saved reflection</small>}
@@ -207,9 +220,11 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
             </form> : <>
               {written && <ReadingPreview text={text} title={`${title} reflection`} action="Read full reflection" />}
               <div className="growth-actions">
+                {featured && <button type="button" className="btn-secondary" disabled={save.isPending}
+                  onClick={() => editReflection(key)}>Resume {title}</button>}
                 {written ? <CardActions name={title} triggerId={`reflection-${key}`}>{close => <>
                   <button type="button" className="btn-secondary" aria-label={`Edit ${title}`}
-                    disabled={save.isPending} onClick={() => { close(); editReflection(); }}>Edit</button>
+                    disabled={save.isPending} onClick={() => { close(); editReflection(key); }}>Edit</button>
                   <button type="button" className="btn-secondary" aria-label={`Delete ${title}`} aria-haspopup="dialog"
                     disabled={!!editor || save.isPending}
                     onClick={() => setPendingDelete({ key, ...baselineFor(key) })}>Delete</button>
@@ -221,7 +236,7 @@ const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
                       save.mutate({ ...pendingDelete, value: null });
                     }} />}
                 </>}</CardActions> : <button type="button" className="btn-secondary" id={`reflection-${key}`}
-                  aria-label={`Create ${title}`} disabled={save.isPending} onClick={editReflection}>Create</button>}
+                  aria-label={`Create ${title}`} disabled={save.isPending} onClick={() => editReflection(key)}>Create</button>}
               </div>
               {save.variables?.key === key && <span role="status">{save.isPending ? 'Deleting…' :
                 save.isSuccess && (deleting ? 'Reflection deleted.' : 'Reflection saved.')}</span>}

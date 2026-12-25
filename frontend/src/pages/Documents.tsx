@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { skipToken, useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useRecentRecord, useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
 import { useAuthStore } from '../context/AuthContext';
 import { isAxiosError } from 'axios';
@@ -32,6 +32,8 @@ interface Document {
   blob_url?: string;
   folder_id: string | null;
   created_at: string;
+  immigration_checklist_id?: string | null;
+  immigration_expiry?: string | null;
 }
 
 type DocumentHit = Pick<Document, 'id' | 'document_type' | 'folder_id'> & {
@@ -121,7 +123,7 @@ const Documents = () => {
   const localDocument = documents?.find(doc => doc.id === documentId && (doc.document_type === 'file' || doc.content !== undefined));
   const linkedDocument = useQuery({
     queryKey: ['documents', 'detail', userId, documentId],
-    queryFn: documentId && !localDocument ? ({ signal }) => api.get<Document>(`/documents/${encodeURIComponent(documentId)}`, { signal })
+    queryFn: documentId && localDocument?.document_type !== 'text' ? ({ signal }) => api.get<Document>(`/documents/${encodeURIComponent(documentId)}`, { signal })
       .then(response => response.data) : skipToken,
   });
   const selectedDocument = localDocument ?? linkedDocument.data;
@@ -396,6 +398,16 @@ const Documents = () => {
             <button type="button" className="btn-secondary" onClick={closeViewer}>Close</button>
           </div>
           {deleteDocumentError && <ErrorMessage message={deleteDocumentError} />}
+          {linkedDocument.isError && localDocument && <ErrorMessage message="Could not check Immigration attachment details."
+            onRetry={() => void linkedDocument.refetch()} />}
+          {linkedDocument.data?.immigration_checklist_id && <p className="document-meta">
+            <Link to={`/dashboard/immigration?view=documents&checklistItem=${encodeURIComponent(linkedDocument.data.immigration_checklist_id)}`}>
+              Immigration checklist
+            </Link>{' · '}
+            {linkedDocument.data.immigration_expiry
+              ? <>Expiry: <time dateTime={linkedDocument.data.immigration_expiry}>{linkedDocument.data.immigration_expiry}</time></>
+              : 'No expiry recorded'}
+          </p>}
           {fileAccess.isPending || fileAccess.isFetching ? <LoadingSpinner message="Preparing secure file link..." />
             : fileAccess.isError ? <ErrorMessage message="Could not open this file." onRetry={() => void fileAccess.refetch()} />
             : <div className="documents-toolbar">

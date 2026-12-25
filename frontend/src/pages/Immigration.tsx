@@ -416,7 +416,7 @@ const Immigration = () => {
   const updateDocumentMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<DocumentChecklistForm> }) => api.put(`/document-checklist/${id}`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['document-checklist'] });
+      void Promise.all(documentAttachmentKeys.map(queryKey => queryClient.invalidateQueries({ queryKey })));
       resetDocument();
       setShowDocumentForm(false);
       setIsEditing(false);

@@ -266,7 +266,9 @@ router.get('/:id/access', authenticate, param('id').isUUID(), async (req: AuthRe
 router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM documents WHERE id = $1 AND user_id = $2',
+      `SELECT d.*, c.id AS immigration_checklist_id, c.expiry_date::text AS immigration_expiry
+       FROM documents d LEFT JOIN document_checklist c ON c.document_id = d.id AND c.user_id = d.user_id
+       WHERE d.id = $1 AND d.user_id = $2`,
       [req.params.id, req.userId]
     );
 

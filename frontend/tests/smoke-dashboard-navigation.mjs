@@ -294,6 +294,8 @@ try {
     let taskCompleted = false;
     let plansUnavailable = true;
     let journalSearchMissing = false;
+    let growthWrites = 0;
+    const growth = { content: {}, field_edit_times: {}, latest_section: null };
     const goalsRequests = [];
     let savedAmount = '25';
     const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
@@ -317,8 +319,18 @@ try {
         });
         return route.fulfill({ status: 503, json: { error: 'Synthetic offline write' } });
       }
+      if (path === '/stewardship/growth/personal_growth/book_archive' && request.method() === 'PATCH') {
+        growthWrites++;
+        const value = request.postDataJSON().value;
+        growth.content.book_archive = value;
+        growth.field_edit_times.book_archive = '2026-12-24T12:00:00Z';
+        growth.latest_section = 'book_archive';
+        return route.fulfill({ json: growth });
+      }
       const entries = {
         '/profiles': {},
+        '/stewardship/growth/personal_growth': growth,
+        '/stewardship/growth/christian_life': { content: { upward: 'Saved Christian Life reflection' }, latest_section: 'upward' },
         '/journal/entries/search': { entries: [record], hasMore: false },
         [`/journal/entries/${created}`]: record,
         [`/journal/entries/${secondEntry}`]: { ...record, id: secondEntry, title: 'Other entry' },
@@ -398,6 +410,14 @@ try {
     assert.equal(await search.getByRole('textbox', { name: 'Search LifeOS' }).inputValue(), 'Fixture');
     assert.equal(await plannerFilter.getAttribute('aria-pressed'), 'true');
     assert.equal(await journalFilter.getAttribute('aria-pressed'), 'true');
+    const searchOrigin = page.url();
+    journalSearchMissing = true;
+    await searchEntry.click();
+    await search.getByText(/The previous result is no longer available/).waitFor();
+    await search.getByRole('link', { name: /Fixture task/ }).and(page.locator(':focus')).waitFor();
+    assert.equal(page.url(), searchOrigin);
+    journalSearchMissing = false;
+    await search.getByRole('textbox', { name: 'Search LifeOS' }).fill('Fixture again');
     await searchEntry.click();
     await page.getByRole('textbox', { name: 'Entry body' }).waitFor();
     await page.getByRole('button', { name: 'Back to folders' }).click();
@@ -454,11 +474,11 @@ try {
     await go('planner?view=goals');
     const goals = page.getByRole('region', { name: 'My Goals' });
     await goals.getByRole('link', { name: 'Review next steps' }).waitFor();
-    await goals.getByRole('alert').waitFor();
+    await goals.getByText('Could not load financial plans. Available goals are shown.', { exact: true }).waitFor();
     assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 1);
     plansUnavailable = false;
     goalsRequests.length = 0;
-    await goals.getByRole('button', { name: 'Retry', exact: true }).click();
+    await goals.getByRole('button', { name: 'Retry financial plans', exact: true }).click();
     await goals.getByText(/Paid down:/).waitFor();
     assert.deepEqual(goalsRequests, ['/financial-plans']);
     assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 2);
@@ -506,6 +526,26 @@ try {
     await page.getByRole('combobox', { name: 'Growth section' }).selectOption('books');
     await page.getByRole('button', { name: 'Create Book Archive' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Create Learning Themes' }).count(), 0);
+    await page.getByRole('button', { name: 'Create Book Archive' }).click();
+    await page.getByRole('textbox', { name: 'Book Archive' }).fill('A saved book reflection');
+    await page.getByRole('button', { name: 'Save reflection' }).click();
+    const resumeBook = page.getByRole('button', { name: 'Resume Book Archive' });
+    await resumeBook.waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('section'), 'books');
+    await resumeBook.click();
+    assert.equal(await page.getByRole('textbox', { name: 'Book Archive' }).inputValue(), 'A saved book reflection');
+    await page.getByRole('textbox', { name: 'Book Archive' }).fill('Private unsaved book draft');
+    await page.getByRole('combobox', { name: 'Growth section' }).selectOption('learning');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Book Archive' }).inputValue(), 'Private unsaved book draft');
+    await page.setViewportSize(desktop);
+    await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Christian Life', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume Upward' }).waitFor();
+    assert.equal(await page.getByText('Private unsaved book draft').count(), 0);
+    assert.equal(growthWrites, 1);
+    await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();
+    await resumeBook.waitFor();
     await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();
     await page.getByRole('heading', { name: 'Core Identity' }).waitFor();
     const shortcut = async name => {

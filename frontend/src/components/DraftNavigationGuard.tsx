@@ -9,6 +9,8 @@ type DraftWarning = {
   discard?: () => void;
   ignoreSearch?: string;
   preserveFor?: (location: Location) => boolean;
+  labels?: { cancel: string; confirm: string };
+  saving?: boolean;
 };
 const DraftGuard = createContext<((id: string, warning: Omit<DraftWarning, 'pathname'> | null) => void) | null>(null);
 type DraftAction = { message: string; run: () => void };
@@ -23,7 +25,8 @@ export function useConfirmDraftDiscard() {
   };
 }
 
-export function useDraftNavigationWarning(message: string | null, discard?: () => void, ignoreSearch?: string, preserveFor?: (location: Location) => boolean) {
+export function useDraftNavigationWarning(message: string | null, discard?: () => void, ignoreSearch?: string, preserveFor?: (location: Location) => boolean,
+  labels?: DraftWarning['labels'], saving?: boolean) {
   const setWarning = useContext(DraftGuard);
   const id = useId();
   const discardRef = useRef(discard);
@@ -32,7 +35,8 @@ export function useDraftNavigationWarning(message: string | null, discard?: () =
   useEffect(() => { preserveRef.current = preserveFor; }, [preserveFor]);
   useEffect(() => {
     if (!message) return;
-    setWarning?.(id, { message, discard: () => discardRef.current?.(), ignoreSearch, preserveFor: location => !!preserveRef.current?.(location) });
+    setWarning?.(id, { message, discard: () => discardRef.current?.(), ignoreSearch, labels, saving,
+      preserveFor: location => !!preserveRef.current?.(location) });
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!useAuthStore.getState().isAuthenticated) return;
       event.preventDefault();
@@ -43,7 +47,7 @@ export function useDraftNavigationWarning(message: string | null, discard?: () =
       setWarning?.(id, null);
       window.removeEventListener('beforeunload', warnBeforeUnload);
     };
-  }, [id, message, setWarning, ignoreSearch]);
+  }, [id, message, setWarning, ignoreSearch, labels, saving]);
 }
 
 function scopedSearch(search: string, ignore?: string) {
@@ -73,6 +77,8 @@ export default function DraftNavigationGuard({ children }: { children: ReactNode
 
   const navigation = blocker.state === 'blocked' ? blocker : null;
   const active = blocked.current;
+  const saving = navigation && active.some(item => item.saving);
+  const labels = navigation && active.length === 1 ? active[0].labels : undefined;
   const message = navigation
     ? active.length > 1 ? 'Discard all unsaved changes on this page?' : active[0]?.message
     : action?.message;
@@ -81,7 +87,8 @@ export default function DraftNavigationGuard({ children }: { children: ReactNode
     <DraftConfirmation.Provider value={request}>
       {children}
       {message && <ConfirmationDialog key={navigation ? 'navigation' : 'action'} title="Unsaved changes"
-        consequence={message} cancelLabel="Keep editing" confirmLabel="Continue"
+        consequence={message} cancelLabel={labels?.cancel ?? 'Keep editing'} confirmLabel={labels?.confirm ?? 'Continue'}
+        confirmDisabled={Boolean(saving)}
         onCancel={() => {
           if (navigation) navigation.reset();
           else setAction(null);

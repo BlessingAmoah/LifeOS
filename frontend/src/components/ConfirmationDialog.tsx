@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef } from 'react';
 import './DetailPanel.css';
 
-export default function ConfirmationDialog({ title, consequence, confirmLabel, cancelLabel = 'Cancel', onConfirm, onCancel }: {
+export default function ConfirmationDialog({ title, consequence, confirmLabel, cancelLabel = 'Cancel', confirmDisabled, onConfirm, onCancel }: {
   title: string;
   consequence: string;
   confirmLabel: string;
   cancelLabel?: string;
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -34,7 +35,7 @@ export default function ConfirmationDialog({ title, consequence, confirmLabel, c
       <p id={descriptionId}>{consequence}</p>
       <div className="confirm-dialog-actions">
         <button ref={cancel} type="button" className="btn-secondary" onClick={() => finish(onCancel)}>{cancelLabel}</button>
-        <button type="button" className="btn-danger" onClick={() => finish(onConfirm)}>{confirmLabel}</button>
+        <button type="button" className="btn-danger" disabled={confirmDisabled} onClick={() => finish(onConfirm)}>{confirmLabel}</button>
       </div>
     </div>
   </dialog>;

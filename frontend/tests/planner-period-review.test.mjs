@@ -76,10 +76,20 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await range('2026-12-21', '2026-12-27');
   await page.getByRole('button', { name: 'Next week' }).click();
   await range(source, '2027-01-03');
-  await page.getByRole('link', { name: 'Carry forward', exact: false }).click();
+  const taskLink = page.getByRole('link', { name: 'Carry forward', exact: true });
+  await taskLink.scrollIntoViewIfNeeded();
+  const scroll = await page.evaluate(() => scrollY);
+  await taskLink.click();
   await page.waitForURL(url => url.searchParams.get('task') === 'carry');
   await page.goBack();
   await range(source, '2027-01-03');
+  await taskLink.and(page.locator(':focus')).waitFor();
+  assert.equal(await page.evaluate(() => scrollY), scroll);
+  const calendarLink = page.getByRole('link', { name: /Open Calendar at/ });
+  await calendarLink.click();
+  await page.waitForURL(url => url.pathname.endsWith('/planner/calendar') && url.searchParams.get('date') === source);
+  await page.goBack();
+  await calendarLink.and(page.locator(':focus')).waitFor();
 
   const trigger = page.getByRole('button', { name: 'Review week', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Review week' });
@@ -98,6 +108,17 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   assert.deepEqual(writes, []);
   assert.ok(await trigger.evaluate(el => el === document.activeElement));
   await preview();
+  const blocked = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+  await page.evaluate(() => history.back());
+  await blocked.getByRole('button', { name: 'Keep reviewing' }).click();
+  await dialog.getByText(/Move to 2027-01-04 through 2027-01-10/).waitFor();
+  await page.evaluate(() => history.back());
+  await blocked.getByRole('button', { name: 'Discard', exact: true }).click();
+  await range('2026-12-21', '2026-12-27');
+  assert.deepEqual(writes, []);
+  await page.getByRole('button', { name: 'Next week' }).click();
+  await range(source, '2027-01-03');
+  await preview();
   const save = dialog.getByRole('button', { name: 'Save changes' });
   await save.scrollIntoViewIfNeeded();
   const box = await save.boundingBox();
@@ -105,10 +126,13 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await save.press('Enter');
   await dialog.getByText('This plan item changed.').waitFor();
   await dialog.getByText(/1 saved/).waitFor();
+  await dialog.getByRole('link', { name: 'Open week review for 2027-01-04' }).waitFor();
   assert.equal(await dialog.getByText(/Move to 2027/).count(), 0);
   await dialog.getByRole('button', { name: 'Use latest plan item for Updated outline' }).click();
   await save.click();
   await page.getByText('Week review saved: 2 changes.').waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Open week review for 2027-01-04' }).getAttribute('href'),
+    '/dashboard/planner?view=review&period=weekly&date=2027-01-04');
   assert.deepEqual(writes, [
     ['carry', { period: 'weekly', from: source, expected_review: 'r:21', action: 'move', to: '2027-01-04' }],
     ['stale', { period: 'weekly', from: source, expected_review: 'r:22', action: 'complete' }],
@@ -139,6 +163,7 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await page.getByRole('heading', { name: 'Quarterly Audit', exact: true }).waitFor();
   await page.goBack();
   await range('2027-01-01', '2027-03-31');
+  await audit.and(page.locator(':focus')).waitFor();
   await page.getByRole('button', { name: 'Previous quarter' }).click();
   await range('2026-10-01', '2026-12-31');
   await page.getByRole('button', { name: 'Next quarter' }).click();

@@ -154,8 +154,9 @@ try {
 
     const older = { id: 'older-todo', title: 'Very old to-do', due_on: '2026-01-01', notes: '', completed_at: null };
     const overlap = { id: 'overlap-todo', title: 'Overlapping to-do', due_on: '2026-12-29', notes: '', completed_at: null };
+    const previousDay = { date: '2027-01-02', status: 'completed', version: '59' };
     const journalHabit = { id: 'journal-habit', name: 'Reflect', frequency: 'daily', review_version: '60',
-      calendarDataWithStatus: [{ date: '2027-01-03', status: 'partial', version: '61' }] };
+      calendarDataWithStatus: [previousDay, { date: '2027-01-03', status: 'partial', version: '61' }] };
     const recovery = await setup('UTC', '2027-01-03T23:58:00Z', null, '', {
       '/planner-tasks/calendar': { json: [{ ...overlap, period: 'todo' }] },
       '/habits': { json: [journalHabit] },
@@ -170,14 +171,17 @@ try {
         assert.equal(expected_version, '61');
         if (failUndo) return route.fulfill({ status: 503, json: { error: 'Try again' } });
       }
-      journalHabit.calendarDataWithStatus = [{ date: completed_on, status, version: '61' }];
+      journalHabit.calendarDataWithStatus = [previousDay, { date: completed_on, status, version: '61' }];
       await route.fulfill({ status: 201, json: { id: 'existing-log', version: '61' } });
     });
     await recovery.page.goto(`${origin}/dashboard`);
     const recoveryToday = recovery.page.getByRole('region', { name: 'Today', exact: true });
     await recoveryToday.getByText('0 of 2 done').waitFor();
     assert.equal(await recovery.page.getByText(/Very old to-do|Overlapping to-do/).count(), 0);
-    await recoveryToday.getByRole('checkbox', { name: 'Complete Reflect' }).click();
+    await recoveryToday.getByRole('checkbox', { name: 'Complete Reflect' }).evaluate(control => {
+      control.click();
+      control.click();
+    });
     await recoveryToday.getByText('1 of 2 done').waitFor();
     await recoveryToday.getByRole('link', { name: 'Open Planner' }).click();
     await recovery.page.getByRole('link', { name: 'Overdue (2)' }).waitFor();
@@ -188,6 +192,11 @@ try {
     await undo.click();
     await recovery.page.getByText('0 of 2 done').waitFor();
     assert.deepEqual(statuses, ['completed', 'partial', 'partial']);
+    assert.deepEqual(journalHabit.calendarDataWithStatus, [previousDay, { date: '2027-01-03', status: 'partial', version: '61' }]);
+    await recovery.page.getByRole('button', { name: 'Reflect', exact: true }).click();
+    const reflect = recovery.page.getByRole('dialog', { name: 'Reflect', exact: true });
+    await reflect.getByText('Current streak: 1', { exact: true }).waitFor();
+    await recovery.page.keyboard.press('Escape');
     await recovery.page.goBack();
     await recoveryToday.getByText('0 of 2 done').waitFor();
     await recoveryToday.getByText('Partial', { exact: true }).waitFor();

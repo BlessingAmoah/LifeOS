@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 
 const { LIFEOS_STAGING_URL, LIFEOS_SMOKE_EMAIL, LIFEOS_SMOKE_PASSWORD, LIFEOS_SMOKE_ACCOUNT,
-  LIFEOS_SMOKE_RESTORED_DOCUMENT, LIFEOS_SMOKE_RESTORED_CONTENT, LIFEOS_SMOKE_LINKED_CHECKLIST } = process.env;
+  LIFEOS_SMOKE_RESTORED_DOCUMENT, LIFEOS_SMOKE_RESTORED_CONTENT, LIFEOS_SMOKE_LINKED_CHECKLIST,
+  LIFEOS_SMOKE_LINKED_FILE, LIFEOS_SMOKE_LINKED_EXPIRY } = process.env;
 assert.ok(LIFEOS_STAGING_URL && LIFEOS_SMOKE_EMAIL && LIFEOS_SMOKE_PASSWORD && LIFEOS_SMOKE_ACCOUNT,
   'Configure the staging URL, dedicated test credentials, and seeded statement account before running.');
 const origin = new URL(LIFEOS_STAGING_URL);
@@ -218,13 +219,20 @@ try {
     assert.equal(await goal.count(), 1);
 
     assert.ok(LIFEOS_SMOKE_LINKED_CHECKLIST, 'Disposable release candidate must supply the linked checklist ID');
-    await open(`/dashboard/immigration?view=documents&checklistItem=${LIFEOS_SMOKE_LINKED_CHECKLIST}`);
+    const linkedFile = `/dashboard/documents?document=${LIFEOS_SMOKE_LINKED_FILE}`;
+    const viewer = page.getByRole('region', { name: 'Uploaded file' });
+    await open(linkedFile);
+    await viewer.locator(`time[datetime="${LIFEOS_SMOKE_LINKED_EXPIRY}"]`).waitFor();
+    await viewer.getByRole('link', { name: 'Immigration checklist' }).click();
     await page.getByRole('button', { name: 'Edit or renew' }).click();
     await page.getByLabel('Expiry date', { exact: true }).fill(today);
     const savedExpiry = page.waitForResponse(response => response.request().method() === 'PUT' &&
       response.url().endsWith(`/api/document-checklist/${LIFEOS_SMOKE_LINKED_CHECKLIST}`) && response.ok());
     await page.getByRole('button', { name: 'Update Document', exact: true }).click();
     await savedExpiry;
+    await page.goBack();
+    await viewer.locator(`time[datetime="${today}"]`).waitFor();
+    assert.equal(await viewer.locator(`time[datetime="${LIFEOS_SMOKE_LINKED_EXPIRY}"]`).count(), 0);
     await open('/dashboard');
     await page.reload();
     const expiry = page.getByRole('region', { name: 'Other items today' })

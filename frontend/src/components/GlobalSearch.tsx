@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
@@ -38,6 +38,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
   restore?: SearchReturn; originKey?: string; onOpenResult?: (snapshot: SearchReturn) => void;
 }) => {
   const userId = useAuthStore(state => state.user?.id);
+  const navigate = useNavigate();
   const { remember } = useWorkspacePreferences();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -49,6 +50,9 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
   const [selectedModules, setSelectedModules] = useState<string[]>(restore?.modules ?? []);
   const [returnFocus, setReturnFocus] = useState(restore?.result);
   const [missingResult, setMissingResult] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const selection = useRef(0);
+  const checkingRef = useRef(false);
   const input = useRef<HTMLInputElement>(null);
 
   const { data: searchResults, isLoading, isFetching, isError, refetch } = useQuery<{ query: string; total_results: number; results: SearchResults }>({
@@ -73,7 +77,13 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
     setReturnFocus(undefined);
   }, [returnFocus, searchResults, isFetching, isError]);
 
-  const clearReturn = () => { setReturnFocus(undefined); setMissingResult(false); };
+  const clearReturn = () => {
+    selection.current++;
+    checkingRef.current = false;
+    setChecking(false);
+    setReturnFocus(undefined);
+    setMissingResult(false);
+  };
   const toggleModule = (moduleId: string) => {
     clearReturn();
     setSelectedModules(prev =>
@@ -148,6 +158,28 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
     return '';
   };
 
+  const openResult = async (source: string, id: string) => {
+    if (checkingRef.current) return;
+    const selected = ++selection.current;
+    checkingRef.current = true;
+    setChecking(true);
+    const result = await refetch();
+    if (selected !== selection.current || !dialog.current?.open) return;
+    checkingRef.current = false;
+    setChecking(false);
+    if (!result.isSuccess) return;
+    const record = result.data.results[source]?.find(item => item.id === id);
+    const path = record && resultPath(source, record);
+    if (!record || !path) {
+      setReturnFocus(`${source}:${id}`);
+      return;
+    }
+    remember({ path, label: record.title || record.name || 'Untitled' });
+    if (onOpenResult) onOpenResult({ query: searchQuery, modules: selectedModules, result: `${source}:${id}`, path });
+    else onClose();
+    navigate(path, { state: { searchOrigin: originKey } });
+  };
+
   const modalContent = (
     <dialog ref={dialog} className="global-search-modal" aria-labelledby="global-search-title"
       onCancel={event => { event.preventDefault(); onClose(); }}
@@ -192,6 +224,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
         {searchQuery.trim().length >= 2 && (
           <div className="global-search-results">
             {missingResult && <p role="status">The previous result is no longer available. Search results have been refreshed.</p>}
+            {checking && <p role="status">Checking that the result is still available…</p>}
             {isLoading ? (
               <LoadingSpinner message="Searching..." size="small" />
             ) : isError ? <ErrorMessage message="Search failed. Please try again." onRetry={() => void refetch()} />
@@ -229,9 +262,8 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
                             : <Link key={`${source}:${result.id}`} data-search-result={`${source}:${result.id}`}
                               className="search-result-item" to={path} state={{ searchOrigin: originKey }} onClick={event => {
                               if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-                              remember({ path, label: title });
-                              if (onOpenResult) onOpenResult({ query: searchQuery, modules: selectedModules, result: `${source}:${result.id}`, path });
-                              else onClose();
+                              event.preventDefault();
+                              void openResult(source, result.id);
                             }}>{content}</Link>;
                         })}
                       </div>
