@@ -121,6 +121,39 @@
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
 }
 
+.savings-progress {
+  display: grid;
+  gap: .3rem;
+  color: var(--link);
+}
+
+.savings-progress[data-stage='early'] { color: var(--negative); }
+.savings-progress[data-stage='started'] { color: var(--caution); }
+.savings-progress[data-stage='near'],
+.savings-progress[data-stage='funded'] { color: var(--positive); }
+
+.savings-progress-label { font-size: .875rem; }
+
+.savings-progress progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: .5rem;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--border);
+  color: inherit;
+}
+
+.savings-progress progress::-webkit-progress-bar { background: var(--border); }
+.savings-progress progress::-webkit-progress-value { background: currentColor; }
+.savings-progress progress::-moz-progress-bar { background: currentColor; }
+
+@media (forced-colors: active) {
+  .savings-progress progress { appearance: auto; }
+}
+
 .transaction-header,
 .budget-header,
 .goal-header,

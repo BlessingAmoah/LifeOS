@@ -39,6 +39,22 @@ import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
 
 import { createTransaction, transactionPayload, type TransactionForm, type TransactionType } from '../api/transactions';
+
+function SavingsProgress({ name, current, target }: { name: string; current: string | number | null; target: string | number }) {
+  const targetCents = Number(financeCents(String(target)));
+  if (current == null || targetCents <= 0) return null;
+  const percent = 100 * Number(financeCents(String(current))) / targetCents;
+  const [stage, label, next] = percent >= 100 ? ['funded', 'Fully funded', Infinity]
+    : percent >= 90 ? ['near', 'Almost there', 100]
+    : percent >= 50 ? ['building', 'Making progress', 90]
+    : percent >= 15 ? ['started', 'Getting started', 50] : ['early', 'Under 15%', 15];
+  const displayed = Math.min(percent, next - 0.1);
+  return <span className="savings-progress" data-stage={stage}>
+    <span className="savings-progress-label"><strong>{label}</strong> · {displayed.toFixed(1)}% complete</span>
+    <progress aria-label={`${name} progress`} max={100} value={Math.min(100, Math.max(0, percent))} />
+  </span>;
+}
+
 const transactionPageSize = 25;
 const financePrimary = [
   { id: 'dashboard', label: 'Overview' }, { id: 'transactions', label: 'Transactions' },
@@ -1469,7 +1485,8 @@ const Financial = () => {
     && (goalCurrency === 'all' || row.currency === goalCurrency)));
   const renderGoal = ({ record, kind, name, currency, type }: typeof goalRows[number]) => {
     const current = record.current_amount == null ? null : String(record.current_amount);
-    const percent = current !== null && Number(record.target_amount) > 0 ? 100 * Number(current) / Number(record.target_amount) : null;
+    const planPercent = kind === 'plan' && current !== null && Number(record.target_amount) > 0
+      ? 100 * Number(current) / Number(record.target_amount) : null;
     const actions = kind === 'savings' ? recordActions(record, 'savings goal', name, () => handleEditGoal(record), deleteGoalMutation)
       : recordActions(record, 'financial plan', name, () => {
         setShowGoalForm(false); setChooseGoalType(false); setSelectedPlan(record);
@@ -1479,11 +1496,13 @@ const Financial = () => {
     const outstanding = current === null ? null : financeCents(String(record.target_amount)) - financeCents(current);
     return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} selected={isLinkedGoal({ record, kind })} summary={<>
       <span>{amountLabel}: {current === null ? 'Not recorded' : goalMoney(current, currency)} / {goalMoney(record.target_amount, currency)}</span>
-      <small>{type} · {currency} · {record.status || 'Status not recorded'}{percent !== null && ` · ${percent.toFixed(1)}% complete`}</small>
+      <small>{type} · {currency} · {record.status || 'Status not recorded'}{planPercent !== null && ` · ${planPercent.toFixed(1)}% complete`}</small>
+      {kind === 'savings' && <SavingsProgress name={name} current={current} target={record.target_amount} />}
       {outstanding !== null && <small>{financeMoneyFromCents(currency, outstanding > 0n ? outstanding : 0n)} remaining</small>}
       {record.target_date && <small>Target: {record.target_date.slice(0, 10)}</small>}
     </>}>{() => <>
-      {percent !== null && <progress aria-label={`${name} progress`} max={100} value={Math.min(100, Math.max(0, percent))} />}
+      {kind === 'savings' ? <SavingsProgress name={name} current={current} target={record.target_amount} />
+        : planPercent !== null && <progress aria-label={`${name} progress`} max={100} value={Math.min(100, Math.max(0, planPercent))} />}
       {record.description && <p>{record.description}</p>}
       {kind === 'savings' ? <GoalAllocations goalId={record.id} currency={currency} reportingDate={reportingDate} />
         : <>
@@ -1713,40 +1732,25 @@ const Financial = () => {
                 <details className="dashboard-section finance-overview-details">
                   <summary>Savings Goals ({dashboardData.savings_goals.length})</summary>
                   <div className="goals-list">
-                    {dashboardData.savings_goals.map((goal: any) => {
-                      const progress = goal.progress || 0;
-                      return (
-                        <div key={goal.id} className="goal-card">
-                          <div className="goal-header">
-                            <div>
-                              <h3>
-                                {goal.name}
-                                {goal.is_emergency_fund && <span style={{ marginLeft: '0.5rem', color: 'var(--caution)' }}>🛡️</span>}
-                              </h3>
-                            </div>
-                          </div>
-                          <div style={{ marginTop: '1rem' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                              <span>Progress:</span>
-                              <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
-                            </div>
-                            <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
-                              <div
-                                style={{
-                                  width: `${Math.min(progress, 100)}%`,
-                                  height: '100%',
-                                  background: progress >= 100 ? 'var(--positive)' : 'var(--link)',
-                                  transition: 'width 0.3s'
-                                }}
-                              />
-                            </div>
-                            <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                              {progress.toFixed(1)}% complete
-                            </p>
+                    {dashboardData.savings_goals.map((goal: any) => (
+                      <div key={goal.id} className="goal-card">
+                        <div className="goal-header">
+                          <div>
+                            <h3>
+                              {goal.name}
+                              {goal.is_emergency_fund && <span style={{ marginLeft: '0.5rem', color: 'var(--caution)' }}>🛡️</span>}
+                            </h3>
                           </div>
                         </div>
-                      );
-                    })}
+                        <div style={{ marginTop: '1rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                            <span>Progress:</span>
+                            <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
+                          </div>
+                          <SavingsProgress name={goal.name} current={goal.current_amount} target={goal.target_amount} />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </details>
               )}

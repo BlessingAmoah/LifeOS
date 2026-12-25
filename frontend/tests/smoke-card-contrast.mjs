@@ -17,7 +17,8 @@ const goal = (id, name, current, status, emergency = false) => ({ id, name, curr
   current_amount: current, target_date: '2027-06-30', description: 'Synthetic goal', status, is_emergency_fund: emergency,
   created_at: '2026-01-01', updated_at: '2026-12-01' });
 const savingsGoals = [goal('g1', 'Emergency fund', '2500.00', 'active', true), goal('g2', 'Vacation', '5000.00', 'completed'),
-  goal('g3', 'New laptop', '400.00', 'paused')];
+  goal('g3', 'New laptop', '400.00', 'paused'), goal('g4', 'Future car', '750.00', 'active'),
+  { ...goal('g5', 'Home fund', '0.09', 'active'), target_amount: '0.10' }, goal('g6', 'Travel fund', '4999.99', 'active')];
 const budget = (id, category, amount, spent) => ({ id, category, budget_amount: amount, period: 'monthly', start_date: '2026-01-01',
   end_date: null, description: null, created_at: '2026-01-01', updated_at: '2026-01-01', spending_start_date: '2026-12-01',
   spending_end_date: '2026-12-31', spent: Number(spent), remaining: Number(amount) - Number(spent),
@@ -337,6 +338,9 @@ try {
             await firstViewport(plan.getByText('Recorded progress: $1250.00 / $5000.00', { exact: true }), 'Saved financial plan amounts', width);
             await firstViewport(plan.getByText(/25\.0% complete$/), 'Saved financial plan progress', width);
           }
+          if (target === 'finance?view=goals') {
+            await firstViewport(page.getByText('Making progress · 50.0% complete', { exact: true }), 'Savings goal progress', width);
+          }
           const small = await page.locator(selectors.join(',')).filter({ visible: true }).evaluateAll(controls =>
             controls.flatMap(control => {
               const { width, height } = control.getBoundingClientRect();
@@ -385,6 +389,31 @@ try {
         }
         const problems = await auditPage(page, appearance);
         for (const problem of problems) failures.push(`${appearance} /dashboard/${name}: ${problem}`);
+      }
+      if (target === 'finance?view=goals') {
+        await page.getByText('Completed (1)', { exact: true }).click();
+        const colors = new Map();
+        for (const [name, text, percent, tone] of [
+          ['New laptop', 'Under 15% · 8.0% complete', 8, 'red'],
+          ['Future car', 'Getting started · 15.0% complete', 15, 'amber'],
+          ['Emergency fund', 'Making progress · 50.0% complete', 50, 'blue'],
+          ['Home fund', 'Almost there · 90.0% complete', 90, 'green'],
+          ['Travel fund', 'Almost there · 99.9% complete', 99.9998, 'green'],
+          ['Vacation', 'Fully funded · 100.0% complete', 100, 'green'],
+        ]) {
+          const card = page.getByRole('button', { name: new RegExp(`^${name} Manual savings:`) });
+          const label = card.getByText(text, { exact: true });
+          await label.waitFor();
+          const color = await label.evaluate(element => getComputedStyle(element).color);
+          if (colors.has(tone)) assert.equal(color, colors.get(tone));
+          colors.set(tone, color);
+          const progress = await card.locator('progress').evaluate(element => element.value);
+          assert.ok(Math.abs(progress - percent) < 0.00001, `${name}: expected ${percent}, got ${progress}`);
+        }
+        assert.equal(new Set(colors.values()).size, 4, `${appearance}: savings bands should have distinct colors`);
+        await page.getByRole('button', { name: /^Home fund Manual savings:/ }).click();
+        const detail = page.getByRole('dialog', { name: 'Home fund', exact: true });
+        await detail.getByText('Almost there · 90.0% complete', { exact: true }).waitFor();
       }
       if (target === 'habits?view=calendar') {
         await page.setViewportSize({ width: 390, height: 844 });
@@ -436,15 +465,17 @@ try {
             assert.ok(height <= 1400, `${appearance} Finance Overview is ${height}px tall`);
             console.log(`${appearance} Finance Overview at ${width}px: ${height}px with six transactions`);
           }
-          for (const disclosure of ['Budget Overview (3)', 'Savings Goals (3)']) {
+          const disclosures = ['Budget Overview (3)', `Savings Goals (${savingsGoals.length})`];
+          for (const disclosure of disclosures) {
             await page.getByText(disclosure, { exact: true }).click();
           }
           const budgetCards = page.locator('.budgets-list');
           await budgetCards.getByText('Near limit · 84.0% used · $80.00 remaining', { exact: true }).waitFor();
           await budgetCards.getByText('130.0% used · $30.00 over budget', { exact: true }).waitFor();
+          await page.getByText('Almost there · 90.0% complete', { exact: true }).waitFor();
           const problems = await auditPage(page, appearance);
           for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (${width}px): ${problem}`);
-          for (const disclosure of ['Budget Overview (3)', 'Savings Goals (3)']) {
+          for (const disclosure of disclosures) {
             await page.getByText(disclosure, { exact: true }).click();
           }
         }
