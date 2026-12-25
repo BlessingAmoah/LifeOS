@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
 import { useQuery } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
 import BudgetPlanner from './BudgetPlanner';
+import MonthlyBudgetSheet, { type BudgetSheetField } from './MonthlyBudgetSheet';
 import ErrorMessage from './ErrorMessage';
 import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
@@ -19,7 +21,8 @@ import { BudgetWorkspaceColumns, workspaceApi } from './BudgetWorkspaceColumns';
 import './BudgetWorkspaceTabs.css';
 
 export const budgetGroups = [
-  { label: 'Planning', items: [{ id: 'planner', label: 'Budget planner' }, { id: 'income', label: 'Income' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
+  { label: 'Planning', items: [{ id: 'overview', label: 'Overview' }, { id: 'planner', label: 'Budget planner' },
+    { id: 'income', label: 'Income' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
   { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'spending-groups', label: 'Needs, wants & debt' }] },
   { label: 'Investments', items: [{ id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
 ] as const;
@@ -327,10 +330,20 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
   const setRange = (next: Filters) => setFilters({ key: scopeKey, range: next });
   const validRange = reportRangeValid(range);
   const [scope, setScope] = useState<WorkspaceSelection>({ date: today, period: 'yearly', currency: range.currency });
+  const [reviewField, setReviewField] = useState<BudgetSheetField>('actual');
   const selection = scope;
   const select = setScope;
   const selectedYear = Number(selection.date.slice(0, 4));
   const latestYear = Math.max(Number(today.slice(0, 4)) + 5, selectedYear);
+  const yearPicker = <label>Year<select aria-label="Year" value={selectedYear}
+    onChange={event => select({ ...selection, date: `${event.target.value}-01-01` })}>
+    {Array.from({ length: latestYear - 1899 }, (_, index) => latestYear - index).map(year =>
+      <option key={year} value={year}>{year}</option>)}
+  </select></label>;
+  const currencyPicker = <label>Currency<select aria-label="Currency" value={selection.currency}
+    onChange={event => select({ ...selection, currency: event.target.value })}>
+    {financialCurrencies.map(code => <option key={code}>{code}</option>)}
+  </select></label>;
   const views = useQuery({
     queryKey: ['budget-workspace', 'views'],
     queryFn: async ({ signal }) => (await api.get<SavedBudgetView[]>(`${workspaceApi}/views`, { signal })).data,
@@ -339,8 +352,9 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
   const activeSaved = view === 'custom' ? savedViews.find(item => item.id === params.get('budget_tab')) : undefined;
   const mobileTabs = useRef<HTMLDetailsElement>(null);
   const recordedTracker = sharedBudgetRoutes.some(id => id === view) && params.get('budget_mode') !== 'workspace';
-  const workspaceTab = !recordedTracker && (view === 'custom' || budgetTabs.some(([id]) => id !== 'planner' && id === view));
-  const report = !workspaceTab && view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
+  const overview = view === 'overview';
+  const workspaceTab = !recordedTracker && !overview && (view === 'custom' || budgetTabs.some(([id]) => id === view));
+  const report = !workspaceTab && !overview && view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
 
   const chooseTab = (id: BudgetView, savedId?: string) => {
     if (mobileTabs.current) mobileTabs.current.open = false;
@@ -351,36 +365,57 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
         onClick={() => chooseTab(id)}>{label}</button>)}
       {savedViews.map(item => <button key={item.id} type="button" aria-pressed={activeSaved?.id === item.id}
         onClick={() => chooseTab('custom', item.id)}>{item.name}</button>)}
-      <DetailPanel title="New Budget tab" trigger="+ New tab">
+      {!overview && <DetailPanel title="New Budget tab" trigger="+ New tab">
         {close => <SavedBudgetViewForm selection={selection} onSave={item => { close(); chooseTab('custom', item.id); }} />}
-      </DetailPanel>
+      </DetailPanel>}
     </nav>;
+  const compactTabs = <details className="budget-overview-mobile-tabs" ref={mobileTabs} onKeyDown={event => {
+    if (event.key === 'Escape' && event.currentTarget.open && !event.defaultPrevented && !(event.target as Element).closest('dialog')) {
+      event.currentTarget.open = false;
+      event.currentTarget.querySelector('summary')?.focus();
+    }
+  }} onBlur={event => {
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+  }}>
+    <summary>Budget tabs</summary>{tabNavigation}
+  </details>;
 
   return <section className="budget-workspace" aria-label="Budget workspace">
-    <div className={view === 'planner' ? 'budget-overview-desktop-tabs' : undefined}>{tabNavigation}</div>
+    <div className={overview || view === 'planner' ? 'budget-overview-desktop-tabs' : undefined}>{tabNavigation}</div>
     {views.error && <ErrorMessage message={financeErrorMessage(views.error)} onRetry={() => void views.refetch()} />}
+    {overview && <>
+      {compactTabs}
+      <section className="budget-tracker-workspace budget-overview" aria-labelledby="annual-budget-title">
+        <header className="budget-workspace-heading">
+          <div>
+            <h2 id="annual-budget-title">Annual budget</h2>
+            <p className="budget-tracker-note">Changes in Income and Transactions appear here automatically. For other targets, use the{' '}
+              <Link to="?view=budgets&budget=planner">Budget planner</Link>.</p>
+          </div>
+          <div className="budget-tracker-scope">
+            {yearPicker}
+            {currencyPicker}
+            <div className="budget-tracker-switch" role="group" aria-label="Amounts to show">
+              <button type="button" className="btn-secondary" aria-pressed={reviewField === 'planned'}
+                onClick={() => setReviewField('planned')}>Planned</button>
+              <button type="button" className="btn-secondary" aria-pressed={reviewField === 'actual'}
+                onClick={() => setReviewField('actual')}>Actual</button>
+            </div>
+          </div>
+        </header>
+        <MonthlyBudgetSheet key={`${selectedYear}:${selection.currency}`} year={String(selectedYear)}
+          currency={selection.currency} reviewField={reviewField} />
+      </section>
+    </>}
     <div hidden={view !== 'planner'}>
       <BudgetWorkspaceColumns scope="planner" inline>
         {(columns, tools) => <BudgetPlanner initialDate={today} displayOptions={<>{plannerDisplay}{tools}</>} openReport={openReport} columns={columns}
-          mobileTabs={view === 'planner' ? <details className="budget-overview-mobile-tabs" ref={mobileTabs} onKeyDown={event => {
-            if (event.key === 'Escape' && event.currentTarget.open && !event.defaultPrevented && !(event.target as Element).closest('dialog')) {
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector('summary')?.focus();
-            }
-          }} onBlur={event => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-          }}>
-            <summary>Budget tabs</summary>{tabNavigation}
-          </details> : undefined} />}
+          mobileTabs={view === 'planner' ? compactTabs : undefined} />}
       </BudgetWorkspaceColumns>
     </div>
     {workspaceTab && <div className="budget-tracker-workspace">
       <div className="budget-tracker-scope">
-        {selection.period === 'yearly' ? <label>Year<select aria-label="Year" value={selectedYear}
-          onChange={event => select({ ...selection, date: `${event.target.value}-01-01` })}>
-          {Array.from({ length: latestYear - 1899 }, (_, index) => latestYear - index).map(year =>
-            <option key={year} value={year}>{year}</option>)}
-        </select></label>
+        {selection.period === 'yearly' ? yearPicker
           : <label>{selection.period === 'monthly' ? 'Month' : 'Date in period'}
             <input key={selection.period} type={selection.period === 'monthly' ? 'month' : 'date'}
               min={selection.period === 'monthly' ? '1900-01' : '1900-01-01'} max={selection.period === 'monthly' ? '9998-12' : '9998-12-31'}
@@ -396,13 +431,11 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
             {period[0].toUpperCase() + period.slice(1)}
           </button>)}
         </div>
-        <label>Currency<select aria-label="Currency" value={selection.currency} onChange={event => select({ ...selection, currency: event.target.value })}>
-          {financialCurrencies.map(code => <option key={code}>{code}</option>)}
-        </select></label>
+        {currencyPicker}
       </div>
       {activeSaved && <DetailPanel title={`Edit ${activeSaved.name} tab`} trigger="Edit tab">
         {close => <SavedBudgetViewForm selection={selection} existing={activeSaved} onSave={close}
-          onDelete={() => { close(); setView('planner'); }} />}
+          onDelete={() => { close(); setView('overview'); }} />}
       </DetailPanel>}
       {view === 'custom' && !activeSaved ? (views.isLoading ? <LoadingSpinner message="Loading Budget tabs…" />
         : !views.error && <p role="status">This saved Budget tab is unavailable.</p>) :

@@ -99,7 +99,7 @@ try {
         assert.deepEqual(await page.evaluate(() => [scrollY, location.href]), before);
       };
 
-      await open('finance?view=budgets');
+      await open('finance?view=budgets&budget=planner');
       const breakdown = page.getByText('Spending breakdown and calculations', { exact: true });
       await page.getByRole('button', { name: 'About spending remaining' }).focus();
       const remainingHelp = page.getByRole('tooltip').filter({ hasText: 'Remaining is the group' });

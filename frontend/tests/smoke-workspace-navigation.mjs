@@ -513,6 +513,8 @@ try {
     await page.setViewportSize({ width: 320, height: 844 });
     await open('finance');
     await finance.getByRole('button', { name: 'Budget', exact: true }).click();
+    await page.getByRole('heading', { name: 'Annual budget', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Budget planner', exact: true }).click();
     await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
     const budgetNav = finance.locator('details[aria-label="Budget tools"]');
     const budgetMenu = budgetNav.locator('summary');
@@ -682,7 +684,8 @@ try {
       category_key: `category ${String(i + 1).padStart(2, '0')}`, planned: i === 1 ? '1234.56' : '100.00',
       actual: i === 1 ? '1234.56' : '75.00',
     }));
-    await open('finance?view=budgets');
+    const priorSheetReads = sheetReads.length;
+    await open('finance?view=budgets&budget=planner');
     const firstAmount = page.getByRole('button', { name: 'Category 01 planned expense: $100.00' });
     const filter = page.getByRole('searchbox', { name: 'Search budget categories' });
     const searchToggle = page.getByRole('button', { name: 'Search budget categories' });
@@ -835,7 +838,7 @@ try {
     assert.deepEqual(bulkWrites.map(({ date, period, currency, changes }) => [date, period, currency, changes.length]),
       [['2026-12-01', 'monthly', 'USD', 1], ['2026-12-01', 'monthly', 'USD', 2], ['2026-12-01', 'monthly', 'USD', 2]]);
     spreadsheetBudget = undefined;
-    assert.deepEqual(sheetReads, []);
+    assert.equal(sheetReads.length, priorSheetReads);
     await page.setViewportSize({ width: 1280, height: 900 });
     const editorViews = page.getByRole('group', { name: 'Budget editor view' });
     const openSheet = editorViews.getByRole('button', { name: '12-month sheet', exact: true });
@@ -1182,7 +1185,7 @@ try {
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         }
       }
-      await open('finance?view=budgets');
+      await open('finance?view=budgets&budget=planner');
       await inFirstScreen(page.getByRole('button', { name: '+ Plan', exact: true }));
       await open('finance?view=budgets&budget=start');
       const budgetHelp = page.getByRole('button', { name: 'How budgeting works' });

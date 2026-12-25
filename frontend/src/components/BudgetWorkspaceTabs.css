@@ -112,6 +112,30 @@
 .budget-annual-summary .budget-tracker-totals > div { padding: .2rem .45rem; }
 .budget-annual-summary :is(dt, dd) { margin: 0; line-height: 1.2; }
 .budget-annual-summary dd { font-size: 1rem; }
+.budget-overview > header { align-items: end; margin-bottom: 1rem; }
+.budget-overview > header > :first-child { flex: 1 1 23rem; }
+.budget-overview h2, .budget-overview header p { margin: 0; }
+.budget-overview header p { margin-top: .3rem; }
+.budget-overview .budget-tracker-scope { border: 0; padding: 0; margin-inline-start: auto; }
+.budget-overview .budget-tracker-totals {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .65rem;
+  margin-bottom: .75rem;
+}
+.budget-overview .budget-tracker-totals > div { padding: .8rem; }
+.budget-overview .budget-tracker-totals > div:nth-child(4) { border-inline-start: .25rem solid #8054aa; }
+.budget-overview .budget-tracker-totals dd { margin-top: .3rem; font-size: clamp(1rem, 2vw, 1.65rem); }
+.budget-overview .budget-sheet-scroll { border: 1px solid var(--border); border-radius: .55rem; }
+.budget-overview table.budget-sheet { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.budget-overview .budget-sheet td { min-width: auto; text-align: end; white-space: nowrap; }
+.budget-overview .budget-sheet :is(th:first-child, th[scope='rowgroup']) { text-align: start; }
+.budget-overview .budget-sheet :is(th, td) { border-inline-end: 1px solid var(--border); padding: .55rem .4rem; }
+.budget-overview .budget-sheet tr > :last-child { border-inline-end: 0; }
+.budget-overview .budget-sheet :is(thead th, .budget-planner-subtotal > *) { background: var(--muted-bg); }
+@media (max-width: 768px) {
+  .budget-overview .budget-tracker-scope { margin-inline-start: 0; }
+  .budget-overview .budget-tracker-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .budget-sheet-notice:empty { position: absolute; }
 .budget-planner .budget-sheet-tools { align-items: center; margin-block: .4rem; }
 .budget-sheet-tools .budget-sheet-help[open] { flex-basis: 100%; }

@@ -258,7 +258,7 @@ try {
     assert.equal(await page.getByLabel('Task name').inputValue(), 'Edited task');
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved task/);
 
-    await open('finance?view=budgets');
+    await open('finance?view=budgets&budget=planner');
     const row = page.locator('.budget-plan-compact').getByRole('listitem').filter({ hasText: category });
     const planned = page.getByRole('textbox', { name: /planned expense/ });
     const save = row.getByRole('button', { name: 'Save', exact: true });

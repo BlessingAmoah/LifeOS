@@ -32,7 +32,7 @@ try {
   if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
     await page.getByRole('main').locator('a[href="/dashboard/finance"]').click();
     await page.getByRole('navigation', { name: 'Finance views' }).getByRole('button', { name: 'Budget', exact: true }).click();
-    await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Annual budget', exact: true }).waitFor();
     await open('/dashboard/documents');
     await page.getByRole('button', { name: LIFEOS_SMOKE_RESTORED_DOCUMENT, exact: true }).click();
     await page.getByText(LIFEOS_SMOKE_RESTORED_CONTENT, { exact: true }).waitFor();

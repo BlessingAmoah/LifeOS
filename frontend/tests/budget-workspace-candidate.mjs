@@ -61,7 +61,8 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     const tabs = page.getByRole('navigation', { name: 'Budget tabs' });
     await tabs.waitFor();
     assert.deepEqual(await tabs.getByRole('button').allTextContents(),
-      ['Overview', 'Income', 'Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car Maintenance', '+ New tab']);
+      ['Overview', 'Income', 'Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car Maintenance']);
+    await page.getByRole('heading', { name: 'Annual budget', exact: true }).waitFor();
     const openTab = name => tabs.getByRole('button', { name, exact: true }).click();
     const year = () => page.getByLabel('Year', { exact: true }).selectOption('2026');
     await openTab('Income');
@@ -250,19 +251,35 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     assert.ok((await request('/finance-export')).data.datasets.budget_workspace_cells.some(cell => cell.value === 'Shared plan, private note'));
     assert.deepEqual((await peer('/finance-export')).data.datasets.budget_workspace_cells, []);
 
-    await page.setViewportSize({ width: 390, height: 844 });
     await openTab('Overview');
-    await page.getByRole('button', { name: 'Compare year', exact: true }).click();
-    await page.getByLabel('Sheet year', { exact: true }).selectOption('2026');
-    const summary = page.getByRole('region', { name: 'Annual budget summary' });
+    const overview = page.getByRole('region', { name: 'Annual budget', exact: true });
+    await overview.getByLabel('Year', { exact: true }).selectOption('2026');
+    const summary = overview.getByRole('region', { name: 'Annual budget summary' });
     await summary.waitFor();
     await summary.getByText('$425.00', { exact: true }).waitFor();
     for (const expected of ['$50.00', '$375.00', '11.76%']) await summary.getByText(expected, { exact: true }).waitFor();
-    await summary.getByRole('button', { name: 'Show full 12-month grid' }).click();
     const grid = page.getByRole('table', { name: '2026 monthly budget amounts in USD' });
     await grid.getByRole('columnheader', { name: 'Average' }).waitFor();
     assert.equal(await grid.getByRole('columnheader').count(), 15);
-    for (const name of ['Relocation', 'RSU', 'Others', 'ESPP', 'HSA']) await grid.getByRole('rowheader', { name, exact: true }).waitFor();
+    assert.equal(await grid.getByRole('button').count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Budget workspace' }).getByRole('button', { name: /add|edit|new tab/i }).count(), 0);
+    const annualBonus = grid.getByRole('row', { name: /^Bonus\b/ }).getByRole('cell');
+    assert.deepEqual((await annualBonus.allInnerTexts()).slice(4, 7), ['$175.00', '—', '—']);
+    const mode = overview.getByRole('group', { name: 'Amounts to show' });
+    await mode.getByRole('button', { name: 'Planned', exact: true }).click();
+    await summary.locator('dl > div').filter({ hasText: 'Total income' }).getByText('$500.00', { exact: true }).waitFor();
+    assert.deepEqual((await annualBonus.allInnerTexts()).slice(4, 7), ['$500.00', '—', '—']);
+    assert.deepEqual((await annualBonus.allInnerTexts()).slice(-2), ['$500.00', '$500.00']);
+    await mode.getByRole('button', { name: 'Actual', exact: true }).click();
+    if (process.env.LIFEOS_OVERVIEW_SCREENSHOT) await overview.screenshot({ path: process.env.LIFEOS_OVERVIEW_SCREENSHOT });
+    await overview.getByLabel('Currency', { exact: true }).selectOption('GHS');
+    await summary.getByText(/320\.00/).first().waitFor();
+    await overview.getByLabel('Currency', { exact: true }).selectOption('USD');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await overview.getByLabel('Category to compare').selectOption('income:bonus');
+    await overview.getByRole('table', { name: /Bonus .*monthly comparison/ }).getByRole('cell', { name: '$175.00', exact: true }).first().waitFor();
+    await summary.getByRole('button', { name: 'Show full 12-month grid' }).click();
+    await grid.getByRole('columnheader', { name: 'Dec', exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
     assert.equal((await request(`${workspace}/views/${customId}`, 'DELETE')).status, 204);

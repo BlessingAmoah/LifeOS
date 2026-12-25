@@ -494,7 +494,8 @@ const Financial = () => {
   };
   const writeFeedback = { onMutate: beginWrite, onError: reportWriteError };
   const budgetWorkspaceVisible = viewMode === 'budgets';
-  const budgetView = budgetViews.find(item => item.id === searchParams.get('budget'))?.id ?? 'planner';
+  const budgetView = budgetViews.find(item => item.id === searchParams.get('budget'))?.id
+    ?? (requestedView === 'review' ? 'planner' : 'overview');
   const recurringLimitsVisible = budgetWorkspaceVisible && budgetView === 'limits';
   const selectBudgetView = (view: BudgetView, id?: string) => {
     const sharedRoute = sharedBudgetRoutes.some(route => route === view);
@@ -1576,10 +1577,11 @@ const Financial = () => {
       <FinanceNavigation active={activeFinanceView} routedPanel={routedPanel} disabled={refundBusy}
         budget={budgetWorkspaceVisible ? { view: budgetView, onSelect: selectBudgetView } : undefined}
         onSelect={(view, panel) => {
-          if (view === 'budgets' && budgetWorkspaceVisible) selectBudgetView('planner');
+          if (view === 'budgets' && budgetWorkspaceVisible) selectBudgetView('overview');
           else selectFinanceView(view, panel);
         }} />
-      {budgetWorkspaceVisible && budgetView !== 'planner' && <div className="finance-budget-display">{budgetDisplaySettings}</div>}
+      {budgetWorkspaceVisible && budgetView !== 'planner' && budgetView !== 'overview' &&
+        <div className="finance-budget-display">{budgetDisplaySettings}</div>}
       <div className="grouped-view-actions">
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
