@@ -85,20 +85,65 @@
 .planner-check-in-link select { max-inline-size: 100%; }
 .planner-check-in-link .planner-add-actions + .planner-add-actions { margin-block-start: .5rem; }
 .planner-today { display: grid; gap: .75rem; }
-.planner-today h3, .planner-progress :is(h2, p) { margin: 0; }
-.planner-progress h2 {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: .25rem .6rem;
+.planner-today-layout, .planner-today-stack { display: grid; align-content: start; gap: .75rem; min-width: 0; }
+@media (min-width: 960px) {
+  .planner-today-layout:has(> aside) { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 }
-.planner-progress time { font-size: .9rem; font-weight: 400; color: var(--text-light); }
-.planner-progress progress { display: block; width: min(100%, 22rem); margin-block: .35rem; accent-color: var(--primary); }
-.planner-overdue { border-inline-start: .2rem solid var(--caution); padding: .15rem .65rem; background: var(--caution-bg); }
+.planner-today-card {
+  min-width: 0;
+  padding: .65rem clamp(.65rem, 1.5vw, 1rem);
+  border: 1px solid var(--border-strong);
+  border-radius: .75rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.planner-today-card :is(h3, p) { margin: 0; }
+.planner-today-card > p:not(:first-child) { margin-top: .3rem; }
+.planner-today-card-heading, .planner-progress-values > p:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem .5rem;
+}
+.planner-today-card-heading { flex-wrap: wrap; }
+.planner-today-count {
+  padding: .1rem .5rem;
+  border-radius: 999px;
+  background: var(--info-bg);
+  color: var(--link);
+  font-size: .75rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.planner-today-tasks { border-block-start: 3px solid var(--link); }
+.planner-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: .6rem;
+  background: var(--info-bg);
+}
+.planner-progress h2 {
+  display: grid;
+  gap: .1rem;
+  margin: 0;
+  font-size: clamp(1.05rem, 2vw, 1.35rem);
+}
+.planner-progress time { order: -1; font-size: .75rem; font-weight: 700; color: var(--link); }
+.planner-progress-values { font-size: .85rem; color: var(--text); }
+.planner-progress progress { display: block; width: 100%; margin-block: .25rem; accent-color: var(--primary); }
+.planner-overdue { border-inline-start: 3px solid var(--caution); background: var(--caution-bg); }
 .planner-overdue a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
-.planner-overdue span { display: block; overflow-wrap: anywhere; }
+.planner-today-disclosure summary {
+  min-height: 44px;
+  padding-block: .6rem;
+  color: var(--link);
+  font-weight: 650;
+  cursor: pointer;
+}
 .planner-rows, .planner-calendar-items { display: grid; gap: .35rem; padding: 0; margin: .4rem 0; list-style: none; }
 .planner-rows { grid-template-columns: repeat(auto-fill, min(100%, 15rem)); gap: .5rem; }
+.planner-today .planner-rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
 @media (max-width: 600px) {
   .planner-tabs { gap: .35rem; }
   .planner-tabs > a, .planner-tabs > details > summary { padding-inline: .4rem; }
@@ -120,6 +165,12 @@
   background: var(--surface);
 }
 .planner-rows li.is-done { background: var(--positive-bg); }
+.planner-today .planner-rows > li {
+  padding-inline: 0;
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  border-radius: 0;
+}
 .planner-rows.planner-overlap-pairs > li,
 .planner-rows.planner-auto-merge-list > li {
   display: grid;

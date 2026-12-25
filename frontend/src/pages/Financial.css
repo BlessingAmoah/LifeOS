@@ -1537,7 +1537,12 @@
   background: var(--muted-bg);
 }
 .transaction-result-bar:has(.finance-layout-toggle) { padding-block: 0; margin-bottom: 0; }
+.transaction-result-bar:has(> .finance-layout-toggle):not(:has(> ul)) {
+  width: fit-content;
+  max-width: 100%;
+}
 section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledger { margin-top: 0; }
+.transaction-result-bar:has(.finance-layout-toggle) + .transaction-ledger[data-grid] { margin-top: .25rem; }
 .transaction-result-bar ul,
 .finance-goal-badges {
   display: flex;

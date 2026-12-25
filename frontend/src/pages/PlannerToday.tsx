@@ -19,6 +19,7 @@ export default function PlannerToday() {
   const { hash } = useLocation();
   const habitsHeading = useRef<HTMLHeadingElement>(null);
   const tasksHeading = useRef<HTMLHeadingElement>(null);
+  const completedSummary = useRef<HTMLElement>(null);
   const daily = useDailyActivity(today);
   const { tasks, todos, habits, todayTasks, checkIns, habitsDone, habitsDue } = daily;
   const actions = useDailyActivityActions();
@@ -27,6 +28,8 @@ export default function PlannerToday() {
   const nextTodo = (todos.data ?? []).filter(task => !task.completed_at && task.due_on && task.due_on > today)
     .sort((a, b) => a.due_on!.localeCompare(b.due_on!))[0];
   const selected = todayTasks.find(({ task }) => task.id === params.get('task'));
+  const completed = todayTasks.filter(item => item.task.completed_at && item !== selected);
+  const visibleTasks = todayTasks.filter(item => !item.task.completed_at || item === selected);
   const focusTask = useCallback((element: HTMLLIElement | null) => element?.focus(), []);
 
   useEffect(() => {
@@ -35,23 +38,67 @@ export default function PlannerToday() {
   }, [hash]);
 
   return <section className="planner-today" aria-labelledby="planner-today">
-    <header className="planner-progress">
-      <h2 id="planner-today">Today <time dateTime={today}>{format(parseISO(today), 'EEE, MMM d')}</time></h2>
-      <DailyProgress daily={daily} />
+    <header className="planner-progress planner-today-card">
+      <h2 id="planner-today">Today <time dateTime={today}>{format(parseISO(today), 'EEEE, MMM d')}</time></h2>
+      <div className="planner-progress-values"><DailyProgress daily={daily} compact showPercentage /></div>
     </header>
     <DailyUndo actions={actions} />
-    {overdue.length > 0 && <aside className="planner-overdue" aria-label="Overdue, outside today’s progress">
-      <Link to={`${plannerPaths.tasks}?view=overdue`}>Overdue ({overdue.length})</Link>
-      <span>{overdue[0].title} · Due {format(parseISO(overdue[0].due_on!), 'MMM d')}</span>
-    </aside>}
-    <section aria-labelledby="planner-tasks">
-      <h3 id="planner-tasks" tabIndex={-1} ref={tasksHeading}>Tasks</h3>
-      {(tasks.isError || todos.isError) && <ErrorMessage message="Could not load all tasks."
-        onRetry={() => { if (tasks.isError) void tasks.refetch(); if (todos.isError) void todos.refetch(); }} />}
-      {tasks.isSuccess && todos.isSuccess && !todayTasks.length && <p>No tasks due today.</p>}
-      {tasks.isSuccess && todos.isSuccess && params.has('task') && !selected && <p role="status">This task is not in today’s plan.</p>}
-      {todayTasks.length > 0 && <ul className="planner-rows" role="list">
-        {todayTasks.map(item => {
+    <div className="planner-today-layout">
+      <div className="planner-today-stack">
+        <section className="planner-today-card planner-today-tasks" aria-labelledby="planner-tasks">
+          <div className="planner-today-card-heading">
+            <h3 id="planner-tasks" tabIndex={-1} ref={tasksHeading}>Tasks</h3>
+            {tasks.isSuccess && todos.isSuccess && <span className="planner-today-count">{daily.tasksDone} / {todayTasks.length} done</span>}
+          </div>
+          {(tasks.isError || todos.isError) && <ErrorMessage message="Could not load all tasks."
+            onRetry={() => { if (tasks.isError) void tasks.refetch(); if (todos.isError) void todos.refetch(); }} />}
+          {tasks.isSuccess && todos.isSuccess && !todayTasks.length && <p>No tasks due today.</p>}
+          {tasks.isSuccess && todos.isSuccess && params.has('task') && !selected && <p role="status">This task is not in today’s plan.</p>}
+          {visibleTasks.length > 0 && renderTasks(visibleTasks)}
+          {completed.length > 0 && <details className="planner-today-disclosure">
+            <summary ref={completedSummary}>Completed tasks ({completed.length})</summary>
+            {renderTasks(completed)}
+          </details>}
+        </section>
+        <section className="planner-today-card" aria-labelledby="planner-habits">
+          <div className="planner-today-card-heading">
+            <h3 id="planner-habits" tabIndex={-1} ref={habitsHeading}>Habits</h3>
+            {habits.isSuccess && <span className="planner-today-count">{habitsDone} / {habitsDue} done</span>}
+          </div>
+          {habits.isError && <ErrorMessage message="Could not load habits." onRetry={() => void habits.refetch()} />}
+          {habits.isSuccess && <p>{habitsDue > habitsDone
+            ? `${habitsDue - habitsDone} ${habitsDue - habitsDone === 1 ? 'habit' : 'habits'} still to check in`
+            : checkIns.length ? 'No outstanding check-ins.' : 'No habits due today.'}</p>}
+          {checkIns.length > 0 && renderHabits(checkIns)}
+        </section>
+      </div>
+      {(overdue.length > 0 || nextTodo?.due_on || daily.catchUp.length > 0) && <aside className="planner-today-stack"
+        aria-label="Follow-up outside today’s progress">
+        {overdue.length > 0 && <section className="planner-today-card planner-overdue" aria-labelledby="planner-overdue-title">
+          <h3 id="planner-overdue-title"><Link to={`${plannerPaths.tasks}?view=overdue`}>Overdue ({overdue.length})</Link></h3>
+          <p>{overdue[0].title} · Due {format(parseISO(overdue[0].due_on!), 'MMM d')}</p>
+        </section>}
+        {nextTodo?.due_on && <section className="planner-today-card" aria-labelledby="planner-upcoming">
+          <h3 id="planner-upcoming">Upcoming</h3>
+          <ul className="planner-calendar-items"><li>
+            <Link to={`${plannerPaths.calendar}?date=${nextTodo.due_on}`}>{nextTodo.title} · {format(parseISO(nextTodo.due_on), 'MMM d')}</Link>
+          </li></ul>
+        </section>}
+        {daily.catchUp.length > 0 && <section className="planner-today-card" aria-labelledby="planner-catch-up">
+          <h3 id="planner-catch-up">Habit catch-up</h3>
+          <p>Earlier in this period · not counted in today’s progress.</p>
+          <details className="planner-today-disclosure">
+            <summary>Earlier check-ins ({daily.catchUp.length})</summary>
+            {renderHabits(daily.catchUp)}
+          </details>
+        </section>}
+      </aside>}
+    </div>
+  </section>;
+
+  function renderTasks(rows: typeof todayTasks) {
+    return <ul className="planner-rows" role="list">
+      {rows.map(item => {
           const { task, period } = item;
           const done = Boolean(task.completed_at);
           const targeted = item === selected;
@@ -60,7 +107,15 @@ export default function PlannerToday() {
             <label className="planner-check">
               <input type="checkbox" checked={done} disabled={actions.busy || task.repeat_ended}
                 aria-label={`${done ? 'Reopen' : 'Complete'} ${task.title}`}
-                onChange={event => actions.changeTask(task, event.target.checked)} />
+                onChange={event => {
+                  if (event.currentTarget === document.activeElement) {
+                    const destination = targeted
+                      ? event.currentTarget.closest('li')
+                      : !done ? completedSummary.current ?? tasksHeading.current : tasksHeading.current;
+                    destination?.focus();
+                  }
+                  actions.changeTask(task, event.currentTarget.checked);
+                }} />
             </label>
             <div className="planner-row-title">
               <DetailPanel title={task.title} trigger={task.title} triggerClassName="planner-detail">
@@ -79,28 +134,8 @@ export default function PlannerToday() {
             </CardActions>}
           </li>;
         })}
-      </ul>}
-    </section>
-    <section aria-labelledby="planner-habits">
-      <h3 id="planner-habits" tabIndex={-1} ref={habitsHeading}>Habits</h3>
-      {habits.isError && <ErrorMessage message="Could not load habits." onRetry={() => void habits.refetch()} />}
-      {habits.isSuccess && <p>{habitsDue > habitsDone
-        ? `${habitsDue - habitsDone} ${habitsDue - habitsDone === 1 ? 'habit' : 'habits'} still to check in`
-        : checkIns.length ? 'No outstanding check-ins.' : 'No habits due today.'}</p>}
-      {checkIns.length > 0 && renderHabits(checkIns)}
-    </section>
-    {daily.catchUp.length > 0 && <section aria-labelledby="planner-catch-up">
-      <h3 id="planner-catch-up">Habit catch-up</h3>
-      <p>Earlier in this period · not counted in today’s progress.</p>
-      {renderHabits(daily.catchUp)}
-    </section>}
-    {nextTodo?.due_on && <section aria-labelledby="planner-upcoming">
-      <h3 id="planner-upcoming">Upcoming</h3>
-      <ul className="planner-calendar-items"><li>
-        <Link to={`${plannerPaths.calendar}?date=${nextTodo.due_on}`}>{nextTodo.title} · {format(parseISO(nextTodo.due_on), 'MMM d')}</Link>
-      </li></ul>
-    </section>}
-  </section>;
+    </ul>;
+  }
 
   function renderHabits(rows: typeof checkIns) {
     return <ul className="planner-rows" role="list">

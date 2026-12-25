@@ -317,6 +317,7 @@ try {
       await progress.and(page.locator(`[value="${value}"][max="${max}"]`)).waitFor();
     };
     await progressIs(3, 8);
+    await page.getByText('38%', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Renew membership', exact: true }).count(), 1);
     assert.equal(await page.getByRole('checkbox', { name: 'Complete File overdue forms' }).count(), 0);
     await page.getByRole('link', { name: 'Overdue (1)', exact: true }).waitFor();
@@ -325,24 +326,28 @@ try {
     }
     const taskCards = page.getByRole('region', { name: 'Tasks', exact: true }).getByRole('listitem');
     const habitCards = page.getByRole('region', { name: 'Habits', exact: true }).getByRole('listitem');
+    const followUp = page.getByRole('complementary', { name: 'Follow-up outside today’s progress' });
+    const completedTasks = () => page.getByText(/^Completed tasks \(\d+\)$/);
+    await completedTasks().waitFor();
+    assert.equal(await page.getByRole('checkbox', { name: 'Reopen Send the report' }).count(), 0);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      const rows = page.locator('.planner-rows .planner-check');
+      const rows = page.locator('.planner-rows .planner-check').filter({ visible: true });
       assert.ok(await rows.evaluateAll(items => items.every(item => {
         const { width, height } = item.getBoundingClientRect();
         return width >= 44 && height >= 44;
       })));
       for (const cards of [taskCards, habitCards]) {
         const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
-        if (width === 1280) {
-          assert.ok(second.x > first.x && second.y === first.y, 'Today cards sit side by side on desktop');
-        } else {
-          assert.ok(second.y > first.y && second.x === first.x, 'Today cards stack on narrow screens');
-          assert.ok(await cards.first().evaluate(row => Math.abs(row.getBoundingClientRect().width -
-            row.parentElement.getBoundingClientRect().width) <= 1), `${width}px: Today cards use the full list width`);
-        }
+        assert.ok(second.y > first.y && second.x === first.x, 'Tasks and habits use readable full-width rows');
+        assert.ok(await cards.first().evaluate(row => Math.abs(row.getBoundingClientRect().width -
+          row.parentElement.getBoundingClientRect().width) <= 1), `${width}px: Today rows use the full list width`);
       }
+      const firstTask = await taskCards.first().boundingBox();
+      const followUpBounds = await followUp.boundingBox();
+      if (width === 1280) assert.ok(followUpBounds.x > firstTask.x + firstTask.width && followUpBounds.y < firstTask.y);
+      else assert.ok(followUpBounds.y > (await habitCards.last().boundingBox()).y, 'Follow-up comes after today’s work on mobile');
     }
     const taskCardWidth = (await taskCards.first().boundingBox()).width;
     await views.getByRole('link', { name: 'Habits', exact: true }).click();
@@ -359,6 +364,8 @@ try {
     await todayLink.click();
     await page.getByRole('checkbox', { name: 'Complete Renew membership' }).click();
     await progressIs(4, 8);
+    await completedTasks().and(page.locator(':focus')).waitFor();
+    await completedTasks().press('Enter');
     const openTaskDetails = async name => {
       await page.getByRole('button', { name, exact: true }).click();
       return page.getByRole('dialog', { name, exact: true }).getByRole('link', { name: 'Open in Tasks' });
@@ -387,6 +394,7 @@ try {
     await page.getByRole('link', { name: 'Due today in Today (1)' }).click();
     await progressIs(3, 8);
     assert.equal(await page.getByRole('checkbox', { name: 'Complete Renew membership', exact: true }).count(), 1);
+    await completedTasks().click();
     const dailyLink = await openTaskDetails('Send the report');
     assert.equal(await dailyLink.getAttribute('href'), `/dashboard/planner/tasks?view=daily&date=${today}&task=sent`);
     await page.getByRole('button', { name: 'Close details' }).click();
@@ -581,18 +589,19 @@ try {
     todos.push(task('midnight-done', 'Finished before midnight', today, `${today}T20:00:00Z`));
     await page.evaluate(time => sessionStorage.setItem('fixture-activity', String(time)), beforeMidnight);
     await page.clock.setSystemTime(beforeMidnight);
-    await page.goto(`${origin}/dashboard/planner`);
+    await page.goto(`${origin}/dashboard/planner?task=midnight-done`);
     const plannerDate = page.locator('#planner-today time');
     await plannerDate.waitFor();
     assert.equal(await plannerDate.getAttribute('datetime'), today, await page.evaluate(() => new Date().toString()));
     await page.getByRole('checkbox', { name: 'Complete Renew membership' }).waitFor();
+    await taskCards.filter({ hasText: 'Finished before midnight' }).and(page.locator(':focus')).waitFor();
     const midnightLink = await openTaskDetails('Finished before midnight');
     const historyAfterMidnight = await midnightLink.getAttribute('href');
     await page.getByRole('button', { name: 'Close details' }).click();
     await page.clock.runFor(21000);
     await page.getByRole('checkbox', { name: 'Complete Call tomorrow' }).waitFor();
     assert.equal(await taskCards.count(), 1);
-    assert.equal((await taskCards.first().boundingBox()).width, taskCardWidth, 'A lone card does not stretch');
+    assert.equal((await taskCards.first().boundingBox()).width, taskCardWidth, 'A single pending task keeps the full row width');
     assert.equal(await page.getByRole('checkbox', { name: 'Complete Renew membership' }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Monthly check-in', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Overdue (2)', exact: true }).waitFor();

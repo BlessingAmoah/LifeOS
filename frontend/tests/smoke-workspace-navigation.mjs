@@ -1626,6 +1626,30 @@ try {
     const transferRow = ledger.getByRole('row').filter({ hasText: 'Move to savings' });
     await transferRow.getByText('From Linked account to Linked account', { exact: true }).waitFor();
     await transferRow.getByText('$200.00', { exact: true }).waitFor();
+    await resultsHeader.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await resultsHeader.getByRole('status').getByText('4 transactions', { exact: true }).waitFor();
+    const viewport = page.viewportSize();
+    const gridToggle = resultsHeader.getByRole('button', { name: 'Grid view', exact: true });
+    await gridToggle.click();
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const toolbar = resultsHeader.locator('.transaction-result-bar');
+      const [bar, count, toggle, card] = await Promise.all([
+        toolbar.boundingBox(), toolbar.getByRole('status').boundingBox(), gridToggle.boundingBox(),
+        ledger.locator('tbody tr').first().boundingBox(),
+      ]);
+      const spacing = await toolbar.evaluate(element => {
+        const style = getComputedStyle(element);
+        return [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth, style.columnGap]
+          .reduce((total, value) => total + parseFloat(value), 0);
+      });
+      assert.ok(bar.width <= count.width + toggle.width + spacing + 1,
+        `${width}px: results toolbar fits its controls (width ${bar.width}, controls ${count.width + toggle.width}, spacing ${spacing})`);
+      const gap = card.y - (bar.y + bar.height);
+      assert.ok(gap > 0 && gap <= 8, `${width}px: grid starts just below the toolbar`);
+    }
+    await page.setViewportSize(viewport);
+    await gridToggle.click();
     await resultsHeader.getByRole('searchbox').fill('grocery');
     await resultsHeader.getByRole('button', { name: 'Search', exact: true }).click();
     await resultsHeader.getByRole('status').getByText('1 transaction', { exact: true }).waitFor();

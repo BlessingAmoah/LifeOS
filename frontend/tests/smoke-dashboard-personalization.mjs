@@ -363,6 +363,13 @@ try {
         await shortcut.scrollIntoViewIfNeeded();
         const bounds = await shortcut.boundingBox();
         assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `Shortcut unreachable at ${width}px: ${name}`);
+        if (name === 'New journal entry') {
+          assert.equal(await shortcut.evaluate(element => {
+            const label = document.createRange();
+            label.selectNodeContents(element);
+            return label.getClientRects().length;
+          }), 1, `Journal shortcut label wraps at ${width}px`);
+        }
         const mobileNav = await exact.page.getByRole('navigation', { name: 'Mobile navigation' }).boundingBox();
         assert.ok(bounds.y + bounds.height <= mobileNav.y, `Mobile navigation covers ${name} at ${width}px`);
       }
@@ -391,6 +398,7 @@ try {
     assert.equal(await duplicateB.isChecked(), false);
     await exactToday.getByRole('link', { name: 'Open Planner' }).click();
     const catchUp = exact.page.getByRole('region', { name: 'Habit catch-up' });
+    await catchUp.getByText(/Earlier check-ins \(/).click();
     await catchUp.getByRole('button', { name: 'Earlier quarterly habit', exact: true }).waitFor();
     await catchUp.getByRole('button', { name: 'Due habit 7', exact: true }).waitFor();
     await exact.page.getByText('3 of 13 done', { exact: true }).waitFor();

@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { useWorkspaceCapture } from './WorkspaceCapture';
@@ -37,7 +37,7 @@ export default function HomeDailyShortcuts({ userId, showFinance, showHealth }: 
       close?.();
       capture(id, close ? trigger.current : event.currentTarget);
     }}>{labels[id]}</button>;
-  return <div className="dashboard-today-actions" aria-label="Daily shortcuts" style={{ '--daily-shortcut-count': pinned.length + 1 } as CSSProperties}>
+  return <div className="dashboard-today-actions" aria-label="Daily shortcuts">
     {pinned.map(id => shortcut(id))}
     <DetailPanel title="Daily actions" trigger="More" triggerLabel="More daily actions" triggerRef={trigger} centered>{close => <>
       <p>Choose which shortcuts appear on Home.</p>
