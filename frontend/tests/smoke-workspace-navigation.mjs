@@ -48,7 +48,7 @@ try {
     const sheetReads = [];
     const comparisonWrites = [];
     let comparisonSaveGate;
-    let latestNetWorth = { snapshot_date: '2026-11-30', total_assets: '100.00', total_liabilities: '10.00', net_worth: '90.00' };
+    let manualSnapshots = [{ id: 'snapshot', snapshot_date: '2026-11-30', total_assets: '100.00', total_liabilities: '10.00', net_worth: '90.00' }];
     const comparisonRows = [
       { period_start: '2025-01-01', entry_type: 'expense', category: 'Food', category_key: 'food', planned: '12.00', actual: null },
       { period_start: '2025-12-01', entry_type: 'expense', category: 'Winter supplies', category_key: 'winter supplies',
@@ -270,7 +270,7 @@ try {
         return route.fulfill({ status: 204 });
       }
       const fixtures = {
-        '/net-worth/latest': latestNetWorth,
+        '/net-worth': manualSnapshots,
         '/net-worth/live': { as_of: '2026-12-21', currencies: [], lines: [] },
         '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
         '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [...new Set(transactionRows.map(row => row.category))] },
@@ -461,20 +461,27 @@ try {
     ]);
     await page.getByRole('button', { name: 'Use current or latest active month' }).click();
     await page.waitForURL(url => !url.searchParams.has('year'));
-    await scopeDialog.getByLabel('Overview currency').selectOption('GHS');
+    await page.keyboard.press('Escape');
+    await scopeDialog.waitFor({ state: 'hidden' });
+    assert.ok(await scope.evaluate(button => button === document.activeElement));
+    const overviewCurrency = page.getByLabel('Overview currency');
+    await overviewCurrency.selectOption('GHS');
+    const overviewDisplay = page.getByRole('button', { name: 'Display', exact: true });
+    await overviewDisplay.click();
+    const displayDialog = page.getByRole('dialog', { name: 'Overview display settings' });
     await Promise.all([
       page.waitForRequest(request => {
         const { pathname, searchParams } = new URL(request.url());
         return pathname.endsWith('/exchange-rates/reports') && searchParams.get('scope') === 'month';
       }),
-      scopeDialog.getByLabel('Show USD estimates').check(),
+      displayDialog.getByLabel('Show USD estimates').check(),
     ]);
-    await scopeDialog.getByLabel('Show USD estimates').uncheck();
+    await displayDialog.getByLabel('Show USD estimates').uncheck();
     await page.keyboard.press('Escape');
-    await scopeDialog.waitFor({ state: 'hidden' });
-    assert.match(await scope.innerText(), /Nov 2026 · GHS/);
+    await displayDialog.waitFor({ state: 'hidden' });
+    assert.match(await scope.innerText(), /Nov 2026/);
     assert.match(await page.getByLabel('Overview metrics').innerText(), /GHS 300\.00/);
-    assert.ok(await scope.evaluate(button => button === document.activeElement));
+    assert.ok(await overviewDisplay.evaluate(button => button === document.activeElement));
     const periodHelp = page.getByRole('button', { name: 'About overview reporting period' });
     await periodHelp.focus();
     assert.match(await page.getByRole('tooltip').innerText(), /Based on recorded transactions/);
@@ -482,9 +489,10 @@ try {
     await page.getByRole('tooltip').waitFor({ state: 'hidden' });
 
     const metrics = page.getByLabel('Overview metrics');
-    assert.deepEqual(await metrics.getByRole('heading').allTextContents(), ['Net cash flow', 'Income', 'Expenses']);
+    assert.deepEqual(await metrics.getByRole('heading').allTextContents(), ['Income', 'Expenses', 'Net cash flow']);
     assert.deepEqual(await metrics.locator('.finance-overview-metric > strong').allTextContents(),
-      ['+GHS 200.00', 'GHS 300.00', 'GHS 100.00']);
+      ['GHS 300.00', 'GHS 100.00', '+GHS 200.00']);
+    await page.getByRole('region', { name: 'How income was used' }).getByText('Spent 33.3%').waitFor();
     const netHelp = metrics.getByRole('button', { name: 'About Net cash flow' });
     await netHelp.press('Enter');
     await metrics.getByRole('tooltip').getByText(/Cash-flow surplus is GHS 200\.00/).waitFor();
@@ -505,9 +513,7 @@ try {
       await helpText.waitFor({ state: 'hidden' });
     }
     for (const [currency, value, status] of [['CAD', '-CAD 50.00', 'Deficit'], ['EUR', 'EUR 0.00', 'Balanced']]) {
-      await scope.click();
-      await scopeDialog.getByLabel('Overview currency').selectOption(currency);
-      await page.keyboard.press('Escape');
+      await overviewCurrency.selectOption(currency);
       const netTile = metrics.locator('.finance-overview-metric')
         .filter({ has: page.getByRole('heading', { name: 'Net cash flow', exact: true }) });
       await netTile.getByText(value, { exact: true }).waitFor();
@@ -516,9 +522,21 @@ try {
       await metrics.getByRole('tooltip').getByText(new RegExp(`surplus is ${currency} 0\\.00.*zero during a deficit`)).waitFor();
       await netHelp.press('Escape');
     }
+    const canada = page.getByRole('region', { name: 'How income was used' });
+    await overviewCurrency.selectOption('CAD');
+    await canada.getByText('Over income by 50.0%').waitFor();
+    await page.getByRole('link', { name: 'Open Budget' }).click();
+    await page.waitForURL(url => url.searchParams.get('budget') === 'limits');
+    await page.goBack();
+    await page.getByRole('button', { name: 'Open Goals' }).click();
+    await page.waitForURL(url => url.searchParams.get('view') === 'goals');
+    await page.goBack();
+    await page.getByRole('button', { name: 'View transactions' }).click();
+    await page.waitForURL(url => url.searchParams.get('view') === 'transactions');
 
     await page.setViewportSize({ width: 320, height: 844 });
     await open('finance');
+    reads.clear();
     await finance.getByRole('button', { name: 'Budget', exact: true }).click();
     await page.getByRole('heading', { name: 'Annual budget', exact: true }).waitFor();
     await page.getByRole('link', { name: 'Budget planner', exact: true }).click();
@@ -1202,7 +1220,11 @@ try {
       await page.keyboard.press('Escape');
       await budgetHelp.and(page.locator(':focus')).waitFor();
       await open('finance?view=networth');
-      await page.getByRole('heading', { name: /^Snapshot · / }).waitFor();
+      const snapshots = page.getByRole('table', { name: 'Manual snapshots' });
+      await snapshots.getByRole('cell', { name: '$90.00', exact: false }).waitFor();
+      await snapshots.getByRole('button', { name: /^View Snapshot/ }).click();
+      await page.getByRole('dialog', { name: /^Snapshot · / }).waitFor();
+      await page.keyboard.press('Escape');
       const snapshotHelp = page.getByRole('button', { name: 'About net worth snapshots' });
       assert.equal(await snapshotHelp.count(), 1);
       assert.equal(await page.getByText(/does not update or feed into Live Net Worth/i).count(), 0);
@@ -1213,14 +1235,14 @@ try {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     const snapshotHelp = page.getByRole('button', { name: 'About net worth snapshots' });
-    latestNetWorth = null;
+    manualSnapshots = [];
     await open('finance?view=networth');
     await page.getByText('No manual net worth snapshot recorded.').waitFor();
     await snapshotHelp.click();
     await page.getByRole('dialog', { name: 'Snapshot and live net worth' }).getByText(/does not update/).waitFor();
     await page.keyboard.press('Escape');
     await snapshotHelp.and(page.locator(':focus')).waitFor();
-    latestNetWorth = { snapshot_date: '2026-11-30', total_assets: 'invalid', total_liabilities: '10.00', net_worth: null };
+    manualSnapshots = [{ id: 'invalid', snapshot_date: '2026-11-30', total_assets: 'invalid', total_liabilities: '10.00', net_worth: null }];
     await open('finance?view=networth');
     await page.getByText(/Some snapshot amounts or the date are missing or invalid/).waitFor();
     await open('tasks?view=daily');
@@ -1460,7 +1482,7 @@ try {
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       for (const [view, selector] of [
-        ['dashboard', '.transactions-list .finance-record-trigger'],
+        ['dashboard', '.finance-overview-ledger .finance-record-trigger'],
         ['transactions', '.transaction-ledger tbody tr'],
         ['cashflow', '.monthly-comparison section'],
       ]) {
@@ -1468,10 +1490,10 @@ try {
         const cards = page.locator(selector);
         await cards.nth(1).waitFor();
         const [first, second] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
-        assert.ok(first && second && (view === 'transactions'
+        assert.ok(first && second && (view !== 'cashflow'
           ? first.x === second.x && first.y + first.height <= second.y + 1
           : first.y === second.y && first.x + first.width <= second.x),
-        `${view} should show ${view === 'transactions' ? 'stacked ledger rows' : 'side-by-side cards'} at ${width}px`);
+        `${view} should show ${view !== 'cashflow' ? 'stacked ledger rows' : 'side-by-side cards'} at ${width}px`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           `${view} should not overflow at ${width}px`);
         if (view === 'transactions') {

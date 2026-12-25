@@ -20,6 +20,7 @@ export interface NetWorthLine {
   name: string;
   currency: string;
   kind: 'account' | 'holding' | 'insurance';
+  account_type?: 'checking' | 'savings' | 'cash' | 'investment' | 'credit_card' | 'loan' | null;
   value: string | null;
   value_date: string | null;
   status: 'included' | 'covered' | 'archived' | 'review';

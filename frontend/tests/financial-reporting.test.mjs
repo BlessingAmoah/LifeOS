@@ -199,11 +199,13 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   const render = highlightedId => renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(UpcomingPayments, { reportingDate: '2026-11-30', highlightedId }))).replace(/<!--.*?-->/g, '');
   const html = render();
-  const [first, more] = html.split('<details>');
+  const [, first, more] = html.split(/<details[^>]*>/);
   assert.equal((first.match(/<li /g) ?? []).length, 3);
   assert.match(first, /Car loan.*Card 1.*Emergency fund/);
   assert.match(more, /Show more payments.*Card 2/);
-  const [linked, remainder] = render('2026-12-07').split('<details>');
+  const highlighted = render('2026-12-07');
+  assert.match(highlighted, /<details open="">/);
+  const [, linked, remainder] = highlighted.split(/<details[^>]*>/);
   assert.match(linked, /data-highlighted="true"[^>]*>.*<strong>Card 2<\/strong>/);
   assert.match(remainder, /Emergency fund/);
   assert.match(html, /Due date passed — verify payment/);
@@ -460,12 +462,16 @@ test('Live net worth distinguishes counted investments from possible overlap and
   client.setQueryData(key, {
     as_of: date,
     currencies: [
-      { currency: 'USD', assets: '5200.00', liabilities: '300.00', net: '4900.00', missing: 0, review: 1, stale: 0 },
+      { currency: 'USD', assets: '5800.00', liabilities: '300.00', net: '5500.00', missing: 0, review: 1, stale: 0, estimated: 1 },
       { currency: 'GHS', assets: '500.00', liabilities: '0.00', net: '500.00', missing: 0, review: 0, stale: 0, estimated: 1 },
     ],
     lines: [
       { ...holding, id: 'msft', name: 'Microsoft', status: 'included' },
       { ...holding, id: 'voo', name: 'Vanguard', status: 'review' },
+      { id: 'savings', name: 'Test savings', currency: 'USD', kind: 'account', source: 'estimated_balance',
+        account_type: 'savings', status: 'included', value: '600.00', stale: false },
+      { id: 'credit', name: 'Test card', currency: 'USD', kind: 'account', source: 'amount_owed',
+        account_type: 'credit_card', status: 'included', value: '-300.00', stale: false },
       { id: 'cash', name: 'Cash', currency: 'GHS', kind: 'account', source: 'estimated_balance',
         status: 'included', value: '500.00', value_date: '2026-11-25', stale: false },
     ],
@@ -473,8 +479,11 @@ test('Live net worth distinguishes counted investments from possible overlap and
   client.setQueryData(['live-net-worth-snapshots'], []);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(LiveNetWorth, { reportingDate: date }))).replace(/<!--.*?-->/g, '');
-  assert.match(html, /Known net worth<\/dt><dd>\$4,900\.00/);
-  assert.match(html, /Net worth<\/dt><dd>GHS 500\.00/);
+  assert.match(html, /Known net worth<\/dt><dd>\$5,500\.00/);
+  assert.match(html, /<dt>Savings accounts<\/dt><dd>\$600\.00/);
+  assert.match(html, /<dt>Investments<\/dt><dd>\$5,200\.00/);
+  assert.match(html, /<dt>Credit cards<\/dt><dd>\$300\.00/);
+  assert.doesNotMatch(html, /<dt>Net worth<\/dt><dd>GHS 500\.00/);
   assert.match(html, /Microsoft[\s\S]*U\.S\. market close[\s\S]*Counted/);
   assert.match(html, /Vanguard[\s\S]*Check whether this holding is already in a brokerage balance/);
   assert.match(html, /Includes estimated cash balances/);
@@ -535,7 +544,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
   const { getReportingDate } = await server.ssrLoadModule('/src/utils/reportingPeriod.ts');
   const dashboardKey = ['financial-dashboard', getReportingDate(), ''];
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false, gcTime: Infinity } } });
   t.after(() => client.clear());
   const dashboard = {
     period: { start_date: '2024-02-01', end_date: '2024-02-29', month: 2, year: 2024 },
@@ -572,7 +581,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(empty, /Reporting period: .* \(UTC\)/);
   assert.match(empty, /Currencies are not combined. Transfers are excluded/);
   assert.match(empty, /No income or expense transactions recorded for this period/);
-  assert.match(empty, /title="No recorded income for this period"[^>]*>N\/A/);
+  assert.match(empty, /How income was used<\/h3><p[^>]*>No recorded income for this period/);
   assert.match(empty, /No active budgets/);
   client.setQueryData(['gmail-receipt-connections', undefined], { available: true, connections: [] });
   client.setQueryData(['finance-receipt-drafts', undefined], []);
@@ -619,7 +628,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   ]);
   const collapsed = render('/dashboard/finance?gmail=error');
   assert.match(collapsed, /Needs review \(100\)/);
-  assert.match(render(), />100 receipts to review<\/button>/);
+  assert.match(render(), /aria-label="100 receipts to review">Review drafts<\/button>/);
   for (const label of ['High priority (97)', 'Medium priority (1)', 'Low priority (2)', 'Linked receipts (1)', 'Archived drafts (1)', 'Already added (1)']) {
     assert.ok(collapsed.includes(`aria-expanded="false" aria-controls="receipt-draft-group">${label}</button>`));
   }
@@ -632,6 +641,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const fallback = render();
   assert.match(fallback, /Latest month with income or expenses \(UTC\)/);
   assert.match(fallback, /GHS 250\.00/);
+  assert.match(fallback, /Spent 0\.0%<\/span><span>Surplus 100\.0%/);
   assert.doesNotMatch(fallback, /No income or expense transactions recorded/);
 
   client.setQueryData(dashboardKey, {
@@ -653,13 +663,13 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const zero = render();
   assert.doesNotMatch(zero, /No income or expense transactions recorded/);
   assert.doesNotMatch(zero, /Not applicable \(no income\)/);
-  assert.match(zero, /0\.0%/);
+  assert.match(zero, /Spent 100\.0%<\/span><span>Surplus 0\.0%/);
   assert.match(zero, /\$0\.00/);
-  assert.match(zero, /<strong>Transfer<\/strong><span[^>]*>transfer: <\/span><span[^>]*>GHS 200\.25<\/span>/);
-  assert.match(zero, /<strong>Food<\/strong><span[^>]*>expense: <\/span><span[^>]*>-\$50\.00<\/span>/);
-  assert.match(zero, /weekly • 2024-02-05 through 2024-02-11/);
+  assert.match(zero, /<strong>Transfer<\/strong><time dateTime="2024-02-01">Feb 1<\/time><span[^>]*>transfer: <\/span><span[^>]*>GHS 200\.25<\/span>/);
+  assert.match(zero, /<strong>Food<\/strong><time dateTime="2024-02-02">Feb 2<\/time><span[^>]*>expense: <\/span><span[^>]*>-\$50\.00<\/span>/);
+  assert.match(zero, /weekly · 2024-02-05 through 2024-02-11/);
   assert.match(zero, /\$60\.00 remaining/);
-  assert.match(zero, /quarterly • 2024-01-01 through 2024-03-31/);
+  assert.match(zero, /quarterly · 2024-01-01 through 2024-03-31/);
 
   for (const queryKey of [['payment-reminders'], ['finance-receipt-drafts', undefined]]) {
     await assert.rejects(client.fetchQuery({
@@ -674,21 +684,23 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const originalAdapter = api.defaults.adapter;
   t.after(() => { api.defaults.adapter = originalAdapter; });
-  const latestQuery = client.getQueryCache().find({ queryKey: ['latest-net-worth'], exact: true });
-  assert.ok(latestQuery);
+  const snapshotLocation = '/dashboard/finance?view=networth';
+  assert.match(render(snapshotLocation), /Loading net worth snapshots/);
+  const snapshotQuery = client.getQueryCache().find({ queryKey: ['net-worth', null], exact: true });
+  assert.ok(snapshotQuery);
   api.defaults.adapter = async (config) => {
     throw Object.assign(new Error('Database unavailable'), {
       config, response: { status: 500, data: { error: 'Database unavailable' } },
     });
   };
-  await assert.rejects(client.fetchQuery({ ...latestQuery.options, retry: false }), /Database unavailable/);
-  assert.equal(client.getQueryState(['latest-net-worth']).status, 'error');
+  await assert.rejects(client.fetchQuery({ ...snapshotQuery.options, retry: false }), /Database unavailable/);
+  assert.match(render(snapshotLocation), /Database unavailable/);
 
   api.defaults.adapter = async (config) => ({
-    config, status: 200, statusText: 'OK', headers: {}, data: null,
+    config, status: 200, statusText: 'OK', headers: {}, data: [],
   });
-  assert.equal(await client.fetchQuery(latestQuery.options), null);
-  assert.equal(client.getQueryState(['latest-net-worth']).status, 'success');
+  assert.deepEqual(await client.fetchQuery(snapshotQuery.options), []);
+  assert.match(render(snapshotLocation), /No manual net worth snapshot recorded/);
 });
 
 test('Reporting date refreshes within the month, across a year boundary, and after sleep', async (t) => {

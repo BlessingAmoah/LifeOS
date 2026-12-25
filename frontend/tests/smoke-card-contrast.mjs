@@ -464,36 +464,35 @@ try {
           await page.setViewportSize({ width, height: 844 });
           const boxes = await measureMetrics();
           assertEqualMetrics(boxes, width);
-          const [net, income, expenses] = boxes;
-          assert.ok(net.x === income.x && net.x === expenses.x && net.bottom <= income.top
-            && income.bottom <= expenses.top && expenses.bottom <= 844,
+          const [income, expenses, net] = boxes;
+          assert.ok(net.x === income.x && net.x === expenses.x && income.bottom <= expenses.top
+            && expenses.bottom <= net.top && net.bottom <= 844,
           `Overview cards should stack with all three amounts on screen at ${width}px`);
           const netHelp = page.getByRole('button', { name: 'About Net cash flow' });
           await netHelp.press('Enter');
           await page.getByRole('tooltip').getByText(/zero during a deficit/).waitFor();
           for (const problem of await auditPage(page, appearance)) failures.push(`${appearance} net cash flow details (${width}px): ${problem}`);
           await netHelp.press('Escape');
-          assert.equal(await page.locator('.financial-dashboard .transactions-list .finance-record-trigger').count(), 6);
+          assert.equal(await page.getByRole('region', { name: 'Recent transactions' }).locator('.finance-record-trigger').count(), 6);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             `Finance Overview clips at ${width}px`);
           const height = Math.ceil((await page.locator('main').boundingBox()).height);
           if (width === 390) {
-            assert.ok(height <= 1400, `${appearance} Finance Overview is ${height}px tall`);
+            const recent = await page.getByRole('region', { name: 'Recent transactions' }).boundingBox();
+            const main = await page.locator('main').boundingBox();
+            assert.ok(recent.y + recent.height - main.y <= 1400,
+              `${appearance} Finance Overview must keep recent transactions above the secondary summaries`);
+            assert.ok(height <= 1800, `${appearance} Finance Overview is ${height}px tall with visible limits and goals`);
             console.log(`${appearance} Finance Overview at ${width}px: ${height}px with six transactions`);
           }
-          const disclosures = ['Budget Overview (3)', `Savings Goals (${savingsGoals.length})`];
-          for (const disclosure of disclosures) {
-            await page.getByText(disclosure, { exact: true }).click();
-          }
-          const budgetCards = page.locator('.budgets-list');
+          const budgetCards = page.getByRole('region', { name: 'Recurring limits' });
           await budgetCards.getByText('Near limit · 84.0% used · $80.00 remaining', { exact: true }).waitFor();
           await budgetCards.getByText('130.0% used · $30.00 over budget', { exact: true }).waitFor();
-          await page.getByText('Almost there · 90.0% complete', { exact: true }).waitFor();
+          const goals = page.getByRole('region', { name: 'Savings goals' });
+          await goals.getByText('Emergency fund', { exact: true }).waitFor();
+          await goals.getByText('Making progress · 50.0% complete', { exact: true }).waitFor();
           const problems = await auditPage(page, appearance);
           for (const problem of problems) failures.push(`${appearance} /dashboard/${target} (${width}px): ${problem}`);
-          for (const disclosure of disclosures) {
-            await page.getByText(disclosure, { exact: true }).click();
-          }
         }
         await page.setViewportSize({ width: 1280, height: 900 });
       }

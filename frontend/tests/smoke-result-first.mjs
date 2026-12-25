@@ -52,10 +52,22 @@ try {
           '/financial-accounts/card': { account: creditCard, balance_history: cardHistory },
           '/net-worth/live': { as_of: '2026-12-21', currencies: [
             { currency: 'USD', assets: '73.00', liabilities: '0.00', net: '73.00', missing: 0, review: 1, stale: 0 },
+            { currency: 'CAD', assets: '0.00', liabilities: '810.00', net: '-810.00', missing: 0, review: 0, stale: 0 },
           ], lines: [
             { id: 'holding', name: 'Sample holding', kind: 'holding', currency: 'USD', source: 'manual_price',
               value: '73.00', status: 'review', stale: false, unlinked: true, standalone: null },
+            { id: 'savings', name: 'Sample savings', kind: 'account', account_type: 'savings', currency: 'USD', source: 'balance',
+              value: '73.00', status: 'included', stale: false },
+            { id: 'card', name: 'Sample card', kind: 'account', account_type: 'credit_card', currency: 'CAD', source: 'amount_owed',
+              value: '-810.00', status: 'included', stale: false },
           ] },
+          '/insurance-policies': [
+            { id: 'auto', name: 'Example auto', insurer_name: 'Northstar Mutual', policy_type: 'auto', currency: 'USD', status: 'active',
+              premium_amount: '96.00', premium_frequency: 'monthly', coverage_amount: null, policy_suffix: '4821',
+              renewal_date: '2026-12-31', end_date: null, is_archived: false },
+            { id: 'renters', name: 'Example renters', insurer_name: 'Harbor Mutual', policy_type: 'renters', currency: 'CAD', status: 'active',
+              premium_amount: '18.00', premium_frequency: 'monthly', coverage_amount: null, renewal_date: null, is_archived: false },
+          ],
           '/budgets/planner': [{ period_start: '2026-12-01', entry_type: 'expense', category_key: 'groceries', category: 'Groceries',
             planned: currency === 'USD' ? '10.00' : currency === 'EUR' ? '0.00' : null,
             actual: currency === 'USD' ? '12.25' : null }],
@@ -255,9 +267,41 @@ try {
       await netWorthHelp.press('Escape');
       await page.getByRole('tooltip').waitFor({ state: 'hidden' });
       assert.ok(await countHolding.isVisible());
+      const balances = page.getByRole('region', { name: 'Balance breakdown' });
+      await balances.getByText('Savings accounts', { exact: true }).waitFor();
+      assert.match(await balances.innerText(), /Savings accounts\s+\$73\.00/);
+      const savingsHelp = balances.getByRole('button', { name: 'About how savings are counted' });
+      await savingsHelp.press('Enter');
+      await page.getByRole('tooltip').getByText(/not investments.*not counted separately/).waitFor();
+      await savingsHelp.press('Escape');
+      await page.getByRole('tooltip').waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'CAD', exact: true }).click();
+      await balances.getByText('Credit cards', { exact: true }).waitFor();
+      assert.equal(await balances.getByText('Savings accounts', { exact: true }).count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
       await open('finance?view=insurance');
-      await page.getByText(/Coverage not verified.*no alerts/).waitFor();
+      await page.getByText(/Coverage not verified.*no automatic alerts/).waitFor();
+      const search = page.getByRole('searchbox', { name: 'Search policies' });
+      await search.fill('Northstar');
+      const usPolicies = page.getByRole('region', { name: 'USD insurance policies' });
+      await usPolicies.getByText('$96.00 / Monthly', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('region', { name: 'CAD insurance policies' }).count(), 0);
+      const renewal = page.getByRole('button', { name: 'View policy' });
+      await renewal.click();
+      const policyDetails = page.getByRole(width === 1280 ? 'complementary' : 'dialog', { name: 'Example auto' });
+      await policyDetails.getByText('Ending in 4821', { exact: true }).waitFor();
+      await policyDetails.getByRole('button', { name: 'Close policy details' }).and(page.locator(':focus')).waitFor();
+      await page.keyboard.press('Escape');
+      await policyDetails.waitFor({ state: 'hidden' });
+      await renewal.and(page.locator(':focus')).waitFor();
+      await usPolicies.getByRole('button', { name: /^Example auto/ }).click();
+      await policyDetails.getByRole('button', { name: 'Edit policy' }).click();
+      const policyName = page.getByLabel('Policy nickname');
+      await policyName.and(page.locator(':focus')).waitFor();
+      assert.equal(await policyName.inputValue(), 'Example auto');
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const insuranceHelp = page.getByRole('button', { name: 'About what insurance counts toward net worth' });
       await insuranceHelp.click();
       await page.getByRole('tooltip').getByText(/adds \$2,000, not \$50,000/).waitFor();

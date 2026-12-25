@@ -230,14 +230,12 @@ function BudgetRefundSource({ transaction, period }: { transaction: Transaction;
   </>;
 }
 
-function TransactionSummary({ transaction, accountCurrency }: { transaction: Transaction; accountCurrency?: string }) {
+function OverviewTransactionSummary({ transaction }: { transaction: Transaction }) {
   const date = transaction.transaction_date.slice(0, 10);
-  const currency = transaction.currency || 'USD';
   return <>
+    <time dateTime={date}>{format(parseISO(date), 'MMM d')}</time>
     <span className="finance-transaction-type">{transaction.refund_of_id ? 'Refund' : transaction.type}: </span>
-    <span style={{ color: transactionColor(transaction) }}>{transactionAmount(transaction)}</span>
-    <small><time dateTime={date}>{format(parseISO(date), 'MMM d')}</time> · {transaction.category}
-      {accountCurrency && currency !== accountCurrency && ` · ${currency}`}</small>
+    <span className="finance-overview-transaction-amount" style={{ color: transactionColor(transaction) }}>{transactionAmount(transaction)}</span>
   </>;
 }
 
@@ -251,6 +249,17 @@ function FinanceOverviewMetrics({ overview, currency }: { overview: Overview; cu
   const empty = overview.income_count === 0 && overview.expense_count === 0;
   return <>
     <div className="finance-overview-metrics" role="group" aria-label="Overview metrics">
+      {([
+        ['Income', overview.income, overview.income_count, 'income', 'Total of recorded income for the selected period and currency.'],
+        ['Expenses', overview.expenses, overview.expense_count, 'expense', 'Total of recorded expenses after refunds for the selected period and currency.'],
+      ] as const).map(([label, amount, count, tone, help]) => <div key={label} className="stat-tile finance-overview-metric" data-tone={tone}>
+        <div className="finance-overview-metric-label">
+          <h3>{label}</h3>
+          <ShortHelp term={label}>{help}</ShortHelp>
+        </div>
+        <strong>{money(amount)}</strong>
+        <small>{count} recorded {count === 1 ? 'transaction' : 'transactions'}</small>
+      </div>)}
       <div className="stat-tile finance-overview-metric"
         data-tone={net < 0 ? 'negative' : net > 0 ? 'positive' : 'neutral'}>
         <div className="finance-overview-metric-label">
@@ -258,22 +267,30 @@ function FinanceOverviewMetrics({ overview, currency }: { overview: Overview; cu
           <ShortHelp term="Net cash flow">{`Income minus expenses after refunds. Cash-flow surplus is ${money(overview.savings)}: it counts only positive net cash flow and is zero during a deficit. It is not a savings account balance.`}</ShortHelp>
         </div>
         <strong>{net > 0 ? '+' : ''}{money(net)}</strong>
-        {!empty && net <= 0 && <small>{net < 0 ? 'Deficit' : 'Balanced'}</small>}
+        <small>{!empty && net <= 0 ? net < 0 ? 'Deficit' : 'Balanced' : 'Income minus expenses'}</small>
       </div>
-      {([
-        ['Income', overview.income, overview.income_count, 'positive', 'Total of recorded income for the selected period and currency.'],
-        ['Expenses', overview.expenses, overview.expense_count, 'negative', 'Total of recorded expenses after refunds for the selected period and currency.'],
-      ] as const).map(([label, amount, count, tone, help]) => <div key={label} className="stat-tile finance-overview-metric" data-tone={tone}>
-        <div className="finance-overview-metric-label">
-          <h3>{label}</h3>
-          <ShortHelp term={label}>{help}</ShortHelp>
-        </div>
-        <strong>{money(amount)}</strong>
-        <small>{count} {count === 1 ? 'transaction' : 'transactions'}</small>
-      </div>)}
     </div>
     {empty && <p className="finance-overview-empty" role="status">No income or expense transactions recorded for this period.</p>}
   </>;
+}
+
+function OverviewIncomeUsage({ overview }: { overview: Overview }) {
+  const ratio = overview.income > 0 ? 100 * overview.expenses / overview.income : null;
+  const surplus = overview.income > 0 ? 100 * overview.savings / overview.income : 0;
+  return <section className="finance-overview-panel" aria-labelledby="overview-income-usage">
+    <h3 id="overview-income-usage">How income was used</h3>
+    {ratio === null ? <p className="finance-muted">No recorded income for this period.</p> : ratio < 0
+      ? <p className="finance-muted">Refunds exceeded expenses. Net expenses were {ratio.toFixed(1)}% of income.</p>
+      : <>
+        <div className="finance-overview-usage-bar" aria-hidden="true">
+          <span style={{ width: `${Math.min(ratio, 100)}%` }} />
+        </div>
+        <div className="finance-overview-usage-key" data-over={ratio > 100}>
+          <span>Spent {ratio.toFixed(1)}%</span>
+          <span>{ratio > 100 ? `Over income by ${(ratio - 100).toFixed(1)}%` : `Surplus ${surplus.toFixed(1)}%`}</span>
+        </div>
+      </>}
+  </section>;
 }
 
 function FinancialReportScope({ year, report }: { year: number | null; report: 'cashflow' | 'summary' }) {
@@ -890,8 +907,11 @@ const Financial = () => {
   const overviewPeriod = overviewMonth ? 'Selected month' : historyYear !== null ? `${historyYear} activity`
     : effectiveMonth === reportingMonth ? 'Current month' : 'Latest month with income or expenses';
   const overviewDate = effectiveMonth === reportingMonth ? reportingDate : dashboardData?.period.end_date ?? reportingDate;
+  const overviewLimits: BudgetSpending[] = dashboardData?.budgets ?? [];
+  const overviewGoals: SavingsGoal[] = dashboardData?.savings_goals ?? [];
+  const overviewTransactions: Transaction[] = dashboardData?.recent_transactions ?? [];
   const usdTransactions: Transaction[] = viewMode === 'transactions' ? transactions ?? [] :
-    viewMode === 'dashboard' ? dashboardData?.recent_transactions ?? [] : [];
+    viewMode === 'dashboard' ? overviewTransactions : [];
   const transactionRates = useUsdRates(
     usdTransactions.filter(t => t.currency && t.currency !== 'USD').map(t => t.transaction_date),
     showUsd && supportsUsd && (viewMode === 'transactions' || viewMode === 'dashboard'), reportingDate
@@ -963,14 +983,6 @@ const Financial = () => {
     queryFn: ({ signal }) => fetchHistory<NetWorthSnapshot>('/net-worth', historyYear, signal),
     enabled: viewMode === 'networth',
   });
-
-  // Latest net worth query
-  const { data: latestNetWorth, isLoading: latestNetWorthLoading, error: latestNetWorthError } = useQuery<NetWorthSnapshot | null>({
-    queryKey: ['latest-net-worth'],
-    queryFn: () => api.get('/net-worth/latest').then(res => res.data),
-    enabled: viewMode === 'networth',
-  });
-  const latestNetWorthDisplay = latestNetWorth ? getNetWorthDisplay(latestNetWorth) : null;
 
   // Transaction form
   const { register: registerTransaction, handleSubmit: handleTransactionSubmit, reset: resetTransaction, setValue: setTransactionValue, watch: watchTransaction } = useForm<TransactionForm>({
@@ -1681,31 +1693,39 @@ const Financial = () => {
       {viewMode === 'dashboard' && (
         <div className="financial-dashboard">
           <div className="finance-overview-heading">
-            <h2>Financial Overview</h2>
-            <DetailPanel title="Overview scope" trigger={<><span className="finance-overview-scope-label">Overview scope: </span>
-              {!overviewMonth && historyYear !== null ? historyYear : overviewScope} · {currencyOverview?.currency ?? 'USD'} <span aria-hidden="true">▾</span></>}>
-              {() => <div className="finance-overview-settings">
-                <label>Overview month <input type="month" min="1900-01" max="9998-12"
-                  value={overviewMonth || effectiveMonth} onChange={event => {
-                    if (!event.target.value || event.target.validity.valid) setOverviewMonth(event.target.value);
-                  }} /></label>
-                <button type="button" className="btn-secondary" disabled={!overviewMonth && historyYear === null} onClick={() => {
-                  setOverviewMonth('');
-                  if (historyYear !== null) {
-                    const next = new URLSearchParams(searchParams);
-                    next.delete('year');
-                    next.delete('previous');
-                    setSearchParams(next);
-                  }
-                }}>Use current or latest active month</button>
-                {!!currencyOverviews.length && <label>Overview currency <select value={currencyOverview?.currency}
-                  onChange={event => setOverviewCurrency(event.target.value)}>
-                  {currencyOverviews.map(row => <option key={row.currency}>{row.currency}</option>)}
-                </select></label>}
-                <label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label>
-              </div>}
-            </DetailPanel>
-            {dashboardData && <ShortHelp term="overview reporting period">{`Reporting period: ${overviewPeriod} (UTC), ${dashboardData.period.start_date} through ${dashboardData.period.end_date}. Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.`}</ShortHelp>}
+            <div className="finance-overview-title">
+              <h2>Finance dashboard</h2>
+              <p className="finance-muted">See what came in, what went out, and what needs your attention.</p>
+            </div>
+            <div className="finance-overview-controls">
+              <DetailPanel title="Overview scope" trigger={<><span className="finance-overview-scope-label">Overview scope: </span>
+                {!overviewMonth && historyYear !== null ? historyYear : overviewScope} <span aria-hidden="true">▾</span></>}>
+                {() => <div className="finance-overview-settings">
+                  <label>Overview month <input type="month" min="1900-01" max="9998-12"
+                    value={overviewMonth || effectiveMonth} onChange={event => {
+                      if (!event.target.value || event.target.validity.valid) setOverviewMonth(event.target.value);
+                    }} /></label>
+                  <button type="button" className="btn-secondary" disabled={!overviewMonth && historyYear === null} onClick={() => {
+                    setOverviewMonth('');
+                    if (historyYear !== null) {
+                      const next = new URLSearchParams(searchParams);
+                      next.delete('year');
+                      next.delete('previous');
+                      setSearchParams(next);
+                    }
+                  }}>Use current or latest active month</button>
+                </div>}
+              </DetailPanel>
+              <select aria-label="Overview currency" value={currencyOverview?.currency ?? 'USD'}
+                onChange={event => setOverviewCurrency(event.target.value)}>
+                {currencyOverviews.length ? currencyOverviews.map(row => <option key={row.currency}>{row.currency}</option>)
+                  : <option>USD</option>}
+              </select>
+              <DetailPanel title="Overview display settings" trigger={showUsd ? 'Display · USD on' : 'Display'}>
+                {() => <label><input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates</label>}
+              </DetailPanel>
+              {dashboardData && <ShortHelp term="overview reporting period">{`Reporting period: ${overviewPeriod} (UTC), ${dashboardData.period.start_date} through ${dashboardData.period.end_date}. Based on recorded transactions, not connected bank balances. Currencies are not combined. Transfers are excluded.`}</ShortHelp>}
+            </div>
           </div>
           {dashboardLoading ? (
             <LoadingSpinner message="Loading financial dashboard..." size="large" />
@@ -1715,17 +1735,7 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-dashboard'] })}
             />
           ) : dashboardData && overview ? (
-            <>
-                <FinanceOverviewMetrics overview={overview} currency={currencyOverview?.currency ?? 'USD'} />
-                {dashboardData.health_indicators && <dl className="finance-overview-health" aria-label="Financial Health">
-                  <div><dt>Surplus rate</dt><dd title={overview.income > 0 ? undefined : 'No recorded income for this period'}>
-                    {overview.income > 0 ? `${(100 * overview.savings / overview.income).toFixed(1)}%` : 'N/A'}</dd></div>
-                  <div><dt>Expense-to-income</dt><dd title={overview.income > 0 ? undefined : 'No recorded income for this period'}>
-                    {overview.income > 0 ? `${(100 * overview.expenses / overview.income).toFixed(1)}%` : 'N/A'}</dd></div>
-                  <div><dt>Budget adherence</dt><dd title={dashboardData.budgets.length > 0 ? undefined : 'No active budgets'}>
-                    {dashboardData.budgets.length > 0 ? `${dashboardData.health_indicators.budget_adherence.toFixed(1)}%` : 'N/A'}</dd></div>
-                </dl>}
-            </>
+            <FinanceOverviewMetrics overview={overview} currency={currencyOverview?.currency ?? 'USD'} />
           ) : <EmptyState icon="💰" title="No financial data yet"
             message="Start tracking your finances to see your dashboard."
             actionLabel="Add Transaction" onAction={() => selectFinanceView('transactions')} />}
@@ -1735,127 +1745,77 @@ const Financial = () => {
             }} />
             {historyYear === null && <UsdReport scope="budgets" reportingDate={overviewDate} />}
           </>}
-          <UpcomingPayments reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
-          <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
-          {dashboardData && overview && <>
-              {/* Budget Overview */}
-              {dashboardData.budgets && dashboardData.budgets.length > 0 && (
-                <details className="dashboard-section finance-overview-details">
-                  <summary>Budget Overview ({dashboardData.budgets.length})</summary>
-                  <div className="budgets-list">
-                    {dashboardData.budgets.map((budget: BudgetSpending) => {
-                      const percentage = budget.percentage_used || 0;
-                      const isOverBudget = percentage > 100;
-                      return (
-                        <div key={budget.id} className="budget-card">
-                          <div className="budget-header">
-                            <div>
-                              <h3>{budget.category}</h3>
-                              <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                                {budget.period} • {budgetSpendingDates(budget)}
-                              </span>
-                            </div>
-                            <div style={{ textAlign: 'right' }}>
-                              <p style={{ fontSize: '1.25rem', fontWeight: 'bold' }}>
-                                ${budget.spent.toFixed(2)} / ${parseFloat(budget.budget_amount).toFixed(2)}
-                              </p>
-                              <span style={{ fontSize: '0.875rem', color: isOverBudget ? 'var(--negative)' : 'var(--text-light)' }}>
-                                {budgetUsageLabel(percentage, budget.remaining)}
-                              </span>
-                            </div>
-                          </div>
-                          <div style={{ marginTop: '0.5rem', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
-                            <div
-                              style={{
-                                height: '100%',
-                                width: `${Math.max(0, Math.min(percentage, 100))}%`,
-                                background: isOverBudget ? 'var(--negative)' : percentage > 80 ? 'var(--caution)' : 'var(--positive)',
-                                transition: 'width 0.3s'
-                              }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </details>
-              )}
-
-              {/* Savings Goals */}
-              {dashboardData.savings_goals && dashboardData.savings_goals.length > 0 && (
-                <details className="dashboard-section finance-overview-details">
-                  <summary>Savings Goals ({dashboardData.savings_goals.length})</summary>
-                  <div className="goals-list">
-                    {dashboardData.savings_goals.map((goal: any) => (
-                      <div key={goal.id} className="goal-card">
-                        <div className="goal-header">
-                          <div>
-                            <h3>
-                              {goal.name}
-                              {goal.is_emergency_fund && <span style={{ marginLeft: '0.5rem', color: 'var(--caution)' }}>🛡️</span>}
-                            </h3>
-                          </div>
-                        </div>
-                        <div style={{ marginTop: '1rem' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                            <span>Progress:</span>
-                            <span><strong>{goalMoney(goal.current_amount, goal.currency)} / {goalMoney(goal.target_amount, goal.currency)}</strong></span>
-                          </div>
-                          <SavingsProgress name={goal.name} current={goal.current_amount} target={goal.target_amount} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
-
-              {/* Recent Transactions */}
-              {dashboardData.recent_transactions && dashboardData.recent_transactions.length > 0 && (
-                <div className="dashboard-section">
-                  <h2>Recent Transactions</h2>
-                  <div className="transactions-list">
-                    {dashboardData.recent_transactions.slice(0, 10).map((transaction: Transaction) => (
-                            <FinanceRecordCard key={transaction.id} title={transaction.description || transaction.category}
-                        summary={<TransactionSummary transaction={transaction} accountCurrency={findAccount(transaction.financial_account_id)?.currency} />}>{() => (
-                      <div
-                        className="transaction-card"
-                        style={{
-                          borderLeft: `4px solid ${transactionColor(transaction)}`,
-                        }}
-                      >
-                        <div className="transaction-header">
-                          <div>
-                            <h3>{transaction.refund_of_id ? `Refund: ${transaction.category}` : transaction.category}</h3>
-                            <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                              {new Date(transaction.transaction_date).toLocaleDateString(undefined, { timeZone: 'UTC' })}
-                              {transaction.is_recurring && <span style={{ marginLeft: '0.5rem', color: 'var(--link)' }}>🔄</span>}
-                            </span>
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <p
-                              style={{
-                                fontSize: '1.25rem',
-                                fontWeight: 'bold',
-                                color: transactionColor(transaction),
-                              }}
-                            >
-                              {transactionAmount(transaction)}
-                            </p>
-                          </div>
-                        </div>
+          <div className="finance-overview-grid">
+            {overview && <OverviewIncomeUsage overview={overview} />}
+            <section className="finance-overview-panel finance-overview-attention" aria-labelledby="overview-attention">
+              <h3 id="overview-attention">Needs attention</h3>
+              <UpcomingPayments reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
+              <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
+            </section>
+            {dashboardData && <>
+              <section className="finance-overview-panel finance-overview-recent" aria-labelledby="overview-recent">
+                <div className="finance-overview-panel-heading">
+                  <h3 id="overview-recent">Recent transactions</h3>
+                  <button type="button" onClick={() => selectFinanceView('transactions')}>View transactions <span aria-hidden="true">→</span></button>
+                </div>
+                {overviewTransactions.length ? <>
+                  <div className="finance-overview-ledger-head" aria-hidden="true"><span>Transaction</span><span>Date</span><span>Amount</span></div>
+                  <ul className="finance-overview-ledger">
+                    {overviewTransactions.map(transaction => (
+                      <li key={transaction.id}><FinanceRecordCard title={transaction.description || transaction.category}
+                        summary={<OverviewTransactionSummary transaction={transaction} />}>{() => <>
+                        <p><strong>{transaction.refund_of_id ? `Refund: ${transaction.category}` : transaction.category}</strong>
+                          {transaction.is_recurring && ' · Recurring'}</p>
+                        <p><time dateTime={transaction.transaction_date.slice(0, 10)}>{format(parseISO(transaction.transaction_date), 'MMM d, yyyy')}</time>
+                          {' · '}{transactionAmount(transaction)}</p>
                         {showUsd && transaction.currency && transaction.currency !== 'USD' && (
                           <p>{datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), transaction.currency, transaction.transaction_date)}</p>
                         )}
-                        {transaction.description && (
-                          <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{transaction.description}</p>
-                        )}
-                      </div>
-                      )}</FinanceRecordCard>
+                      </>}</FinanceRecordCard></li>
                     ))}
-                  </div>
+                  </ul>
+                </> : <p className="finance-muted">No recent transactions recorded.</p>}
+                <p className="finance-muted">{historyYear !== null || overviewMonth
+                  ? `Latest activity in ${overviewMonth ? overviewMonth.slice(0, 4) : historyYear}, across all currencies.`
+                  : 'Latest activity across all currencies, not limited to the overview month.'}</p>
+              </section>
+              <section className="finance-overview-panel finance-overview-limits" aria-labelledby="overview-limits">
+                <div className="finance-overview-panel-heading">
+                  <h3 id="overview-limits">Recurring limits</h3>
+                  <Link to="?view=budgets&budget=limits">Open Budget <span aria-hidden="true">→</span></Link>
                 </div>
-              )}
-          </>}
+                {overviewLimits.length ? <>
+                  {[...overviewLimits].sort((a, b) => b.percentage_used - a.percentage_used).slice(0, 2).map(budget => (
+                    <div className="finance-overview-progress" key={budget.id}
+                      data-tone={budget.percentage_used > 100 ? 'negative' : budget.percentage_used >= 80 ? 'caution' : 'positive'}>
+                      <div><strong>{budget.category}</strong>
+                        <span>{financeMoney('USD', budget.spent.toFixed(2))} of {financeMoney('USD', budget.budget_amount)}</span></div>
+                      <progress aria-label={`${budget.category} limit used`} max={100} value={Math.max(0, Math.min(100, budget.percentage_used))} />
+                      <small>{budgetUsageLabel(budget.percentage_used, budget.remaining)}</small>
+                      <small>{budget.period} · {budgetSpendingDates(budget)}</small>
+                    </div>
+                  ))}
+                  <p className="finance-muted">Active limits are tracked in USD.
+                    {dashboardData.health_indicators && ` ${dashboardData.health_indicators.budget_adherence.toFixed(1)}% within limit.`}</p>
+                </> : <p className="finance-muted">No active budgets.</p>}
+              </section>
+              <section className="finance-overview-panel finance-overview-goals" aria-labelledby="overview-goals">
+                <div className="finance-overview-panel-heading">
+                  <h3 id="overview-goals">Savings goals</h3>
+                  <button type="button" onClick={() => selectFinanceView('goals')}>Open Goals <span aria-hidden="true">→</span></button>
+                </div>
+                {overviewGoals.length ? overviewGoals.slice(0, 1).map(goal => (
+                  <div className="finance-overview-progress" key={goal.id}>
+                    <div><strong>{goal.name}</strong>
+                      <span>{goalMoney(goal.current_amount, goal.currency)} of {goalMoney(goal.target_amount, goal.currency)}</span></div>
+                    <SavingsProgress name={goal.name} current={goal.current_amount} target={goal.target_amount} />
+                  </div>
+                )) : <p className="finance-muted">No active savings goals.</p>}
+              </section>
+            </>}
+          </div>
+          {dashboardData && <p className="finance-overview-empty">{overviewScope} totals use recorded {currencyOverview?.currency ?? 'USD'} activity and exclude transfers.
+            Upcoming payments are based on today&apos;s date.</p>}
         </div>
       )}
 
@@ -2772,36 +2732,41 @@ const Financial = () => {
       {/* Net Worth View */}
       {viewMode === 'networth' && (
         <>
+          <div className="finance-overview-title">
+            <h2>Net Worth</h2>
+            <p className="finance-muted">Review recorded balances and saved snapshots.</p>
+          </div>
           <LiveNetWorth reportingDate={reportingDate} />
-          <section aria-labelledby="manual-snapshot-heading">
+          <section className="finance-panel net-worth-manual" aria-labelledby="manual-snapshot-heading">
           <div className="budget-workspace-heading">
             <div className="finance-actions">
-              <h2 id="manual-snapshot-heading">Saved manual snapshots</h2>
+              <h3 id="manual-snapshot-heading">Saved manual snapshots</h3>
               <DetailPanel title="Snapshot and live net worth" trigger="ⓘ" triggerLabel="About net worth snapshots">
                 {() => <p>A snapshot keeps the assets and liabilities you entered for that date.
                   It does not update or feed into Live Net Worth, which uses the latest recorded account and investment balances and can differ as those balances change.</p>}
               </DetailPanel>
             </div>
+            <p className="finance-muted">Manual snapshots record the totals you entered. They do not change your live balances.</p>
             {!showNetWorthForm && <button type="button" className="btn-primary" onClick={handleCreateNetWorth}>+ New Manual Snapshot</button>}
           </div>
           {showNetWorthForm && (
             <form onSubmit={handleNetWorthSubmit(onNetWorthSubmit)} className="financial-form">
-              <h3>{isEditing ? 'Edit Net Worth Snapshot' : 'New Net Worth Snapshot'}</h3>
+              <h4>{isEditing ? 'Edit Net Worth Snapshot' : 'New Net Worth Snapshot'}</h4>
               <div className="form-group">
-                <label>Snapshot Date *</label>
-                <input type="date" {...registerNetWorth('snapshot_date', { required: true })} />
+                <label htmlFor="snapshot-date">Snapshot Date *</label>
+                <input id="snapshot-date" type="date" autoFocus {...registerNetWorth('snapshot_date', { required: true })} />
               </div>
               <div className="form-group">
-                <label>Total Assets *</label>
-                <input type="number" step="0.01" min="0" {...registerNetWorth('total_assets', { required: true, valueAsNumber: true })} placeholder="Total value of all assets" />
+                <label htmlFor="snapshot-assets">Total Assets *</label>
+                <input id="snapshot-assets" type="number" step="0.01" min="0" {...registerNetWorth('total_assets', { required: true, valueAsNumber: true })} placeholder="Total value of all assets" />
               </div>
               <div className="form-group">
-                <label>Total Liabilities *</label>
-                <input type="number" step="0.01" min="0" {...registerNetWorth('total_liabilities', { required: true, valueAsNumber: true })} placeholder="Total value of all debts/liabilities" />
+                <label htmlFor="snapshot-liabilities">Total Liabilities *</label>
+                <input id="snapshot-liabilities" type="number" step="0.01" min="0" {...registerNetWorth('total_liabilities', { required: true, valueAsNumber: true })} placeholder="Total value of all debts/liabilities" />
               </div>
               <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={3} {...registerNetWorth('notes')} placeholder="Additional notes about this snapshot..." />
+                <label htmlFor="snapshot-notes">Notes</label>
+                <textarea id="snapshot-notes" rows={3} {...registerNetWorth('notes')} placeholder="Additional notes about this snapshot..." />
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createNetWorthMutation.isPending || updateNetWorthMutation.isPending}>
@@ -2814,48 +2779,6 @@ const Financial = () => {
             </form>
           )}
 
-          {/* Latest Net Worth Display */}
-          {latestNetWorthLoading ? (
-            <LoadingSpinner message="Loading latest net worth..." size="medium" />
-          ) : latestNetWorthError ? (
-            <ErrorMessage
-              message={`Latest net worth unavailable: ${latestNetWorthError instanceof Error ? latestNetWorthError.message : 'Failed to load snapshot'}`}
-              onRetry={() => queryClient.invalidateQueries({ queryKey: ['latest-net-worth'] })}
-            />
-          ) : latestNetWorthDisplay ? (
-            <div className="stat-tile" style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-              <h3 style={{ margin: 0 }}>Snapshot · {latestNetWorthDisplay.date}</h3>
-              {latestNetWorthDisplay.hasUnavailableValues && (
-                <ErrorMessage
-                  message="Some snapshot amounts or the date are missing or invalid. Unavailable values are shown as N/A."
-                  onRetry={() => queryClient.invalidateQueries({ queryKey: ['latest-net-worth'] })}
-                />
-              )}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                <div className="stat-tile" style={{ background: 'var(--positive-bg)', padding: '1rem', borderRadius: '4px' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Assets</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--positive)' }}>
-                    {latestNetWorthDisplay.assets}
-                  </p>
-                </div>
-                <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '1rem', borderRadius: '4px' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Total Liabilities</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--negative)' }}>
-                    {latestNetWorthDisplay.liabilities}
-                  </p>
-                </div>
-                <div className="stat-tile" style={{ background: latestNetWorthDisplay.netWorthValue === null ? 'var(--muted-bg)' : latestNetWorthDisplay.netWorthValue >= 0 ? 'var(--positive-bg)' : 'var(--negative-bg)', padding: '1rem', borderRadius: '4px' }}>
-                  <h4 style={{ margin: '0 0 0.5rem 0' }}>Net Worth</h4>
-                  <p style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold', color: latestNetWorthDisplay.netWorthValue === null ? 'var(--text-light)' : latestNetWorthDisplay.netWorthValue >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                    {latestNetWorthDisplay.netWorth}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <p role="status">No manual net worth snapshot recorded.</p>
-          )}
-
           {netWorthLoading ? (
             <LoadingSpinner message="Loading net worth snapshots..." size="large" />
           ) : netWorthError ? (
@@ -2864,60 +2787,36 @@ const Financial = () => {
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['net-worth'] })}
             />
           ) : netWorthSnapshots && netWorthSnapshots.length > 0 ? (
-            <div className="networth-list">
+            <>
+            {netWorthSnapshots.some(snapshot => getNetWorthDisplay(snapshot).hasUnavailableValues) && <ErrorMessage
+              message="Some snapshot amounts or the date are missing or invalid. Unavailable values are shown as N/A."
+              onRetry={() => queryClient.invalidateQueries({ queryKey: ['net-worth'] })} />}
+            <table className="net-worth-snapshots" aria-label="Manual snapshots">
+              <thead><tr><th scope="col">Date</th><th scope="col">Assets</th><th scope="col">Liabilities</th><th scope="col">Net worth</th>
+                <th scope="col" aria-label="Actions" /></tr></thead>
+              <tbody>
               {netWorthSnapshots.map((snapshot) => {
                 const display = getNetWorthDisplay(snapshot);
-                const netWorth = display.netWorthValue;
-                return (
-                  <FinanceRecordCard key={snapshot.id} title={`Net Worth Snapshot · ${display.date}`}
-                    actions={recordActions(snapshot, 'net worth snapshot', display.date, () => handleEditNetWorth(snapshot), deleteNetWorthMutation)}
-                    summary={<span>{display.netWorth}</span>}>{() => <div className="networth-card">
-                    <div className="networth-header">
-                      <div>
-                        <h3>Net Worth Snapshot</h3>
-                        <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                          {display.date}
-                        </span>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <p style={{ fontSize: '1.5rem', fontWeight: 'bold', color: netWorth === null ? 'var(--text-light)' : netWorth >= 0 ? 'var(--positive)' : 'var(--negative)' }}>
-                          {display.netWorth}
-                        </p>
-                      </div>
-                    </div>
-                    {display.hasUnavailableValues && (
-                      <ErrorMessage
-                        message="Some snapshot amounts or the date are missing or invalid. Unavailable values are shown as N/A."
-                        onRetry={() => queryClient.invalidateQueries({ queryKey: ['net-worth'] })}
-                      />
-                    )}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', marginTop: '0.75rem' }}>
-                      <div className="stat-tile" style={{ background: 'var(--positive-bg)', padding: '0.75rem', borderRadius: '4px' }}>
-                        <strong style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Assets</strong>
-                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--positive)' }}>
-                          {display.assets}
-                        </p>
-                      </div>
-                      <div className="stat-tile" style={{ background: 'var(--negative-bg)', padding: '0.75rem', borderRadius: '4px' }}>
-                        <strong style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Liabilities</strong>
-                        <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: 'bold', color: 'var(--negative)' }}>
-                          {display.liabilities}
-                        </p>
-                      </div>
-                    </div>
-                    {snapshot.notes && (
-                      <p style={{ marginTop: '0.5rem', color: 'var(--text-light)', fontSize: '0.875rem' }}>{snapshot.notes}</p>
-                    )}
-                  </div>}</FinanceRecordCard>
-                );
+                const name = `Snapshot · ${display.date}`;
+                return <tr key={snapshot.id}>
+                  <th scope="row"><DetailPanel title={name} trigger={display.date} triggerLabel={`View ${name}`}>
+                    {() => <><dl className="finance-metrics">
+                      <div><dt>Assets</dt><dd>{display.assets}</dd></div>
+                      <div><dt>Liabilities</dt><dd>{display.liabilities}</dd></div>
+                      <div><dt>Net worth</dt><dd>{display.netWorth}</dd></div>
+                    </dl>{snapshot.notes && <p className="net-worth-snapshot-notes">{snapshot.notes}</p>}</>}
+                  </DetailPanel></th>
+                  <td><span aria-hidden="true">Assets</span>{display.assets}</td>
+                  <td><span aria-hidden="true">Liabilities</span>{display.liabilities}</td>
+                  <td><span aria-hidden="true">Net worth</span><strong>{display.netWorth}</strong></td>
+                  <td><CardActions name={name}>{recordActions(snapshot, 'net worth snapshot', display.date, () => handleEditNetWorth(snapshot), deleteNetWorthMutation)}</CardActions></td>
+                </tr>;
               })}
-            </div>
+              </tbody>
+            </table>
+            </>
           ) : (
-            <EmptyState
-              icon="💰"
-              title="No manual snapshots yet"
-              message="Create a manual snapshot only if you want to enter your own totals."
-            />
+            <p role="status">No manual net worth snapshot recorded.</p>
           )}
           </section>
         </>

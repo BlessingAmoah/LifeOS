@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
-import FinanceRecordCard from './FinanceRecordCard';
+import CardActions from './CardActions';
 import ShortHelp from './ShortHelp';
 import DetailPanel from './DetailPanel';
 import { financialCurrencies, financeErrorMessage, financeMoney, refreshFinance } from '../utils/finance';
@@ -37,6 +37,13 @@ const newForm = (): PolicyForm => ({
   end_date: '', renewal_date: '', status: 'active', notes: '',
 });
 
+const policyPremium = (policy: InsurancePolicy) => policy.premium_amount === null ? 'Not recorded'
+  : `${financeMoney(policy.currency, policy.premium_amount)} / ${premiumFrequencies.find(([value]) => value === policy.premium_frequency)?.[1] ?? 'frequency not recorded'}`;
+const policyStatus = (policy: InsurancePolicy) => policy.is_archived ? 'Archived'
+  : policyStatuses.find(([value]) => value === policy.status)?.[1];
+const policyType = (policy: InsurancePolicy) => policyTypes.find(([value]) => value === policy.policy_type)?.[1];
+const wideInsurance = '(min-width: 1100px)';
+
 export function InsurancePolicyAmounts({ policy }: { policy: InsurancePolicy }) {
   const { currency } = policy;
   return <>
@@ -53,12 +60,19 @@ export function InsurancePolicyAmounts({ policy }: { policy: InsurancePolicy }) 
 export default function InsurancePolicies() {
   const client = useQueryClient();
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<PolicyType | 'all'>('all');
   const [filterStatus, setFilterStatus] = useState<PolicyStatus | 'all'>('all');
   const [editing, setEditing] = useState<InsurancePolicy | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(newForm);
   const [notice, setNotice] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [wide, setWide] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const panelFocus = useRef<HTMLButtonElement>(null);
+  const selectionTrigger = useRef<HTMLButtonElement | null>(null);
+  const policyName = useRef<HTMLInputElement>(null);
   const policies = useQuery<InsurancePolicy[]>({
     queryKey: ['insurance-policies', includeArchived, filterType, filterStatus],
     queryFn: () => {
@@ -68,6 +82,41 @@ export default function InsurancePolicies() {
       return api.get(`/insurance-policies?${params}`).then(response => response.data);
     },
   });
+  const searchTerm = search.trim().toLocaleLowerCase();
+  const visible = (policies.data ?? []).filter(policy =>
+    `${policy.name} ${policy.insurer_name} ${policyType(policy)}`.toLocaleLowerCase().includes(searchTerm));
+  const selected = visible.find(policy => policy.id === selectedId);
+  const now = new Date();
+  const highlightedRenewal = visible.filter(policy => policy.renewal_date && !policy.is_archived
+    && Number.isFinite(Date.parse(policy.renewal_date)) && renewalNotice(policy, now))
+    .sort((a, b) => a.renewal_date!.localeCompare(b.renewal_date!))[0];
+
+  useEffect(() => {
+    const media = window.matchMedia(wideInsurance);
+    const update = () => setWide(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const visibleSelectionId = selected?.id;
+  useEffect(() => {
+    if (!visibleSelectionId) return;
+    if (wide) panelFocus.current?.focus();
+    else if (dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [visibleSelectionId, wide]);
+  useEffect(() => {
+    if (showForm) policyName.current?.focus();
+  }, [showForm, editing]);
+  const closeDetails = (restoreFocus = true) => {
+    dialog.current?.close();
+    setSelectedId(null);
+    if (restoreFocus) selectionTrigger.current?.focus();
+  };
+  const openDetails = (policy: InsurancePolicy, trigger: HTMLButtonElement) => {
+    selectionTrigger.current = trigger;
+    if (policy.id === selectedId) panelFocus.current?.focus();
+    else setSelectedId(policy.id);
+  };
   const refresh = () => { void refreshFinance(client, 'insurance'); };
   const save = useMutation({
     mutationFn: () => {
@@ -89,6 +138,7 @@ export default function InsurancePolicies() {
     onSuccess: (_, variables) => { refresh(); setNotice(variables.archived ? 'Policy archived. Its details are preserved.' : 'Policy restored.'); },
   });
   const openForm = (policy: InsurancePolicy | null) => {
+    if (selectedId) closeDetails(false);
     save.reset();
     setNotice('');
     setEditing(policy);
@@ -103,21 +153,38 @@ export default function InsurancePolicies() {
     setShowForm(true);
   };
   const submit = (event: FormEvent) => { event.preventDefault(); save.mutate(); };
+  const details = selected && <>
+    <div className="insurance-detail-heading">
+      <div><h3 id="insurance-policy-detail-heading">{selected.name}</h3><p>{selected.insurer_name}</p></div>
+      <button type="button" className="btn-secondary" ref={panelFocus} aria-label="Close policy details"
+        onClick={() => closeDetails()}>Close</button>
+    </div>
+    <p>{policyType(selected)} · Recorded status: <strong>{policyStatus(selected)}</strong></p>
+    {renewalNotice(selected, now) && <p className="insurance-renewal">{renewalNotice(selected, now)}</p>}
+    {!selected.is_archived && selected.status === 'active' && selected.end_date && selected.end_date < now.toISOString().slice(0, 10) &&
+      <p className="insurance-renewal">Coverage end date has passed. Review the recorded status.</p>}
+    <dl className="insurance-details">
+      <div><dt>Insurer</dt><dd>{selected.insurer_name}</dd></div>
+      <InsurancePolicyAmounts policy={selected} />
+      <div><dt>Policy reference</dt><dd>{selected.policy_suffix ? `Ending in ${selected.policy_suffix}` : 'Not recorded'}</dd></div>
+      <div><dt>Coverage starts</dt><dd>{selected.start_date ?? 'Not recorded'}</dd></div>
+      <div><dt>Coverage ends</dt><dd>{selected.end_date ?? 'Not recorded'}</dd></div>
+      <div><dt>Renewal date</dt><dd>{selected.renewal_date ?? 'Not recorded'}</dd></div>
+    </dl>
+    {selected.notes && <p className="insurance-notes">{selected.notes}</p>}
+    {!selected.is_archived && <button type="button" className="btn-primary" disabled={save.isPending || archive.isPending}
+      onClick={() => openForm(selected)}>Edit policy</button>}
+  </>;
 
   return (
     <section className="insurance-policies" aria-label="Manual insurance policies">
-      <div className="insurance-actions">
-        <h2>Insurance</h2>
-        <button className="btn-primary" disabled={save.isPending || archive.isPending} onClick={() => openForm(null)}>Add Policy</button>
+      <div className="budget-workspace-heading">
+        <div className="finance-overview-title"><h2>Insurance</h2><p className="finance-muted">Track recorded coverage, premiums, and renewal dates.</p></div>
+        <button type="button" className="btn-primary" disabled={save.isPending || archive.isPending} onClick={() => openForm(null)}>Add Policy</button>
       </div>
       <div className="section-help">
-        <p>Manual tracking · Coverage not verified · Renewal dates in UTC, no alerts</p>
+        <p>Manual tracking · Coverage not verified · Renewal dates in UTC, no automatic alerts</p>
         <ShortHelp term="what insurance counts toward net worth">Only the cash value of active, unarchived life policies counts. A policy with $50,000 coverage and $2,000 cash value adds $2,000, not $50,000. Premiums do not count.</ShortHelp>
-      </div>
-      <div className="insurance-filters">
-        <div className="form-group"><label htmlFor="policy-type-filter">Filter by policy type</label><select id="policy-type-filter" value={filterType} onChange={event => setFilterType(event.target.value as PolicyType | 'all')}><option value="all">All types</option>{policyTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-        <div className="form-group"><label htmlFor="policy-status-filter">Filter by status</label><select id="policy-status-filter" value={filterStatus} onChange={event => setFilterStatus(event.target.value as PolicyStatus | 'all')}><option value="all">All statuses</option>{policyStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-        <label><input type="checkbox" checked={includeArchived} onChange={event => setIncludeArchived(event.target.checked)} /> Include archived policies</label>
       </div>
       <p role="status">{notice}</p>
       {archive.error && <ErrorMessage message={financeErrorMessage(archive.error)} />}
@@ -126,7 +193,7 @@ export default function InsurancePolicies() {
           <fieldset className="insurance-fieldset" disabled={save.isPending || archive.isPending}>
             <h3>{editing ? 'Edit Policy' : 'New Policy'}</h3>
             <div className="insurance-fields">
-              <div className="form-group"><label htmlFor="policy-name">Policy nickname</label><input id="policy-name" required maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></div>
+              <div className="form-group"><label htmlFor="policy-name">Policy nickname</label><input id="policy-name" ref={policyName} required maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></div>
               <div className="form-group"><label htmlFor="policy-type">Policy type</label><select id="policy-type" value={form.policy_type} onChange={event => setForm({ ...form, policy_type: event.target.value as PolicyType })}>{policyTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
               <div className="form-group"><label htmlFor="policy-insurer">Insurer name</label><input id="policy-insurer" required maxLength={100} value={form.insurer_name} onChange={event => setForm({ ...form, insurer_name: event.target.value })} /></div>
               <div className="form-group"><label htmlFor="policy-suffix">Last four reference characters (optional)</label><input id="policy-suffix" pattern="[A-Za-z0-9]{4}" maxLength={4} value={form.policy_suffix} onChange={event => setForm({ ...form, policy_suffix: event.target.value })} /><p>Only the last four letters/digits, not a full policy number.</p></div>
@@ -159,45 +226,62 @@ export default function InsurancePolicies() {
           </fieldset>
         </form>
       )}
-      {policies.isLoading ? <LoadingSpinner message="Loading insurance policies..." /> :
-        policies.error ? <ErrorMessage message={financeErrorMessage(policies.error)} onRetry={() => { void policies.refetch(); }} /> :
-          policies.data?.length ? [...new Set(policies.data.map(policy => policy.currency))].map(currency => (
+      <div className="insurance-workspace" data-selected={!!selected && wide}>
+        <div className="insurance-directory">
+          {!policies.error && highlightedRenewal && <div className="insurance-renewal insurance-renewal-banner">
+            <div><strong>{highlightedRenewal.name} · {renewalNotice(highlightedRenewal, now)}</strong>
+              <p>Recorded renewal: <time dateTime={highlightedRenewal.renewal_date!}>{highlightedRenewal.renewal_date}</time></p></div>
+            <button type="button" className="btn-secondary" onClick={event => openDetails(highlightedRenewal, event.currentTarget)}>View policy</button>
+          </div>}
+          <div className="insurance-filters">
+            <label>Search policies<input type="search" value={search} onChange={event => { setSelectedId(null); setSearch(event.target.value); }} /></label>
+            <label>Filter by policy type<select value={filterType} onChange={event => { setSelectedId(null); setFilterType(event.target.value as PolicyType | 'all'); }}><option value="all">All types</option>{policyTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            <label>Filter by status<select value={filterStatus} onChange={event => { setSelectedId(null); setFilterStatus(event.target.value as PolicyStatus | 'all'); }}><option value="all">All statuses</option>{policyStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            <label className="insurance-archive-filter"><input type="checkbox" checked={includeArchived} onChange={event => { setSelectedId(null); setIncludeArchived(event.target.checked); }} /> Include archived policies</label>
+          </div>
+          {policies.isLoading ? <LoadingSpinner message="Loading insurance policies..." /> :
+            policies.error ? <ErrorMessage message={financeErrorMessage(policies.error)} onRetry={() => { void policies.refetch(); }} /> :
+          visible.length ? [...new Set(visible.map(policy => policy.currency))].map(currency => (
             <section key={currency} aria-label={`${currency} insurance policies`}>
               <h3>{currency} policies</h3>
-              <div className="insurance-list">{policies.data?.filter(policy => policy.currency === currency).map(policy => {
-                const renewal = renewalNotice(policy);
-                return (
-                  <FinanceRecordCard key={policy.id} title={`${policy.name}${policy.is_archived ? ' (Archived)' : ''}`}
-                    actions={close => <>
+              <table className="insurance-ledger">
+                <thead><tr><th scope="col">Policy</th><th scope="col">Status</th><th scope="col">Premium</th><th scope="col">Renewal</th>
+                  <th scope="col" aria-label="Actions" /></tr></thead>
+                <tbody>{visible.filter(policy => policy.currency === currency).map(policy => (
+                  <tr key={policy.id} data-selected={policy.id === selected?.id || undefined}>
+                    <th scope="row"><button type="button" className="insurance-policy-trigger" aria-expanded={policy.id === selected?.id}
+                      onClick={event => openDetails(policy, event.currentTarget)}><strong>{policy.name}</strong><small>{policy.insurer_name} · {policyType(policy)}</small></button></th>
+                    <td><small className="insurance-mobile-label" aria-hidden="true">Status</small><span className="finance-badge" data-active={!policy.is_archived && policy.status === 'active'}>{policyStatus(policy)}</span></td>
+                    <td><small className="insurance-mobile-label" aria-hidden="true">Premium</small><span>{policyPremium(policy)}</span></td>
+                    <td><small className="insurance-mobile-label" aria-hidden="true">Renewal</small>{policy.renewal_date ? <time dateTime={policy.renewal_date}>{policy.renewal_date}</time> : 'Not recorded'}
+                      {renewalNotice(policy, now) && <small>{renewalNotice(policy, now)}</small>}</td>
+                    <td><CardActions name={policy.name}>{close => <>
                       <button type="button" className="btn-secondary" aria-label={`Edit ${policy.name}`}
                         disabled={policy.is_archived || save.isPending || archive.isPending}
                         onClick={() => { close(); openForm(policy); }}>Edit</button>
                       <button type="button" className="btn-secondary" aria-label={`${policy.is_archived ? 'Restore' : 'Archive'} ${policy.name}`}
                         disabled={save.isPending || archive.isPending}
-                        onClick={() => { close(); archive.mutate({ id: policy.id, archived: !policy.is_archived }); }}>
+                        onClick={() => {
+                          close();
+                          if (selectedId === policy.id) setSelectedId(null);
+                          archive.mutate({ id: policy.id, archived: !policy.is_archived });
+                        }}>
                         {policy.is_archived ? 'Restore' : 'Archive'}
                       </button>
-                    </>}
-                    summary={<>
-                      <span>{policyTypes.find(([value]) => value === policy.policy_type)?.[1]} · {policyStatuses.find(([value]) => value === policy.status)?.[1]}</span>
-                      {renewal && <small>{renewal}</small>}
-                    </>}>{() => <article className="insurance-card">
-                    <p>{policyTypes.find(([value]) => value === policy.policy_type)?.[1]} - {policy.insurer_name}{policy.policy_suffix ? ` - ending ${policy.policy_suffix}` : ''}</p>
-                    <p>Recorded status: <strong>{policyStatuses.find(([value]) => value === policy.status)?.[1]}</strong></p>
-                    {renewal && <p className="insurance-renewal">{renewal}</p>}
-                    {!policy.is_archived && policy.status === 'active' && policy.end_date && policy.end_date < new Date().toISOString().slice(0, 10) && <p className="insurance-renewal">Coverage end date has passed. Review the recorded status.</p>}
-                    <dl className="insurance-details">
-                      <InsurancePolicyAmounts policy={policy} />
-                      <div><dt>Coverage starts</dt><dd><time dateTime={policy.start_date ?? undefined}>{policy.start_date ?? 'N/A'}</time></dd></div>
-                      <div><dt>Coverage ends</dt><dd><time dateTime={policy.end_date ?? undefined}>{policy.end_date ?? 'N/A'}</time></dd></div>
-                      <div><dt>Renewal date</dt><dd><time dateTime={policy.renewal_date ?? undefined}>{policy.renewal_date ?? 'N/A'}</time></dd></div>
-                    </dl>
-                    {policy.notes && <p className="insurance-notes">{policy.notes}</p>}
-                  </article>}</FinanceRecordCard>
-                );
-              })}</div>
+                    </>}</CardActions></td>
+                  </tr>
+                ))}</tbody>
+              </table>
             </section>
           )) : <EmptyState title="No insurance policies found" message="Add a manually tracked policy or adjust the filters. Existing financial records are unchanged." />}
+        </div>
+        {selected && (wide
+          ? <aside className="insurance-detail" aria-labelledby="insurance-policy-detail-heading" onKeyDown={event => {
+            if (event.key === 'Escape') { event.stopPropagation(); closeDetails(); }
+          }}>{details}</aside>
+          : <dialog ref={dialog} className="insurance-detail" aria-labelledby="insurance-policy-detail-heading"
+            onCancel={event => { event.preventDefault(); closeDetails(); }}>{details}</dialog>)}
+      </div>
     </section>
   );
 }

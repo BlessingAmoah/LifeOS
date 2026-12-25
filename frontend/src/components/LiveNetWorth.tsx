@@ -5,7 +5,7 @@ import {
   liveNetWorthPath as path, useLiveNetWorth, type CurrencyTotal, type LiveNetWorthReport,
   type NetWorthLine, type NetWorthSource,
 } from '../hooks/useLiveNetWorth';
-import { financeErrorMessage, financeMoney as money, refreshFinance } from '../utils/finance';
+import { financeCents, financeErrorMessage, financeMoney as money, financeMoneyFromCents, refreshFinance } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import FinanceRecordCard from './FinanceRecordCard';
@@ -27,13 +27,15 @@ const labels: Record<NetWorthLine['source'], string> = {
 type Change = { id: string; kind: 'account'; source: NetWorthSource | null } |
   { id: string; kind: 'holding'; standalone: boolean | null };
 
-function Totals({ totals }: { totals: CurrencyTotal[] }) {
+function Totals({ totals, live = false }: { totals: CurrencyTotal[]; live?: boolean }) {
   return <>{totals.map(total => <section key={total.currency} className="finance-currency">
-    <h3>{total.currency}</h3>
-    <dl className="finance-metrics">
-      <div><dt>{total.missing || total.review ? 'Known net worth' : 'Net worth'}</dt><dd>{money(total.currency, total.net, 'Awaiting values')}</dd></div>
-      <div><dt>Assets counted</dt><dd>{money(total.currency, total.assets, '—')}</dd></div>
-      <div><dt>Debts counted</dt><dd>{money(total.currency, total.liabilities, '—')}</dd></div>
+    {!live && <h3>{total.currency}</h3>}
+    <dl className="finance-metrics net-worth-metrics" aria-label={`${total.currency} net worth totals`}>
+      <div><dt>Total assets</dt><dd>{money(total.currency, total.assets, '—')}</dd></div>
+      <div><dt>Total liabilities</dt><dd>{money(total.currency, total.liabilities, '—')}</dd></div>
+      <div data-net-tone={total.net === null ? 'neutral' : financeCents(total.net) < 0n ? 'negative' : 'positive'}>
+        <dt>{total.missing || total.review ? 'Known net worth' : 'Net worth'}</dt><dd>{money(total.currency, total.net, 'Awaiting values')}</dd>
+      </div>
     </dl>
     {!!total.estimated && <p className="finance-muted">Includes estimated cash balances. Amounts owed and investment balances are not adjusted by transactions.</p>}
     {(total.missing > 0 || total.review > 0 || total.stale > 0) && <p className="finance-muted">
@@ -44,6 +46,37 @@ function Totals({ totals }: { totals: CurrencyTotal[] }) {
       ].filter(Boolean).join(' · ')}
     </p>}
   </section>)}</>;
+}
+
+function BalanceBreakdown({ lines, currency }: { lines: NetWorthLine[]; currency: string }) {
+  const assets = new Map<string, bigint>();
+  const liabilities = new Map<string, bigint>();
+  for (const line of lines) {
+    if (line.status !== 'included' || line.value === null) continue;
+    const value = financeCents(line.value);
+    const label = line.kind === 'insurance' ? 'Life insurance cash value'
+      : line.kind === 'holding' || line.account_mode || line.account_type === 'investment' ? 'Investments'
+        : line.account_type === 'savings' ? 'Savings accounts'
+          : line.account_type === 'credit_card' ? 'Credit cards'
+            : line.account_type === 'loan' ? 'Loans'
+              : line.source === 'amount_owed' ? 'Amounts owed' : 'Other cash accounts';
+    const groups = value < 0n ? liabilities : assets;
+    groups.set(label, (groups.get(label) ?? 0n) + (value < 0n ? -value : value));
+  }
+  return <section className="net-worth-breakdown" aria-labelledby="net-worth-breakdown-heading">
+    <div className="section-help">
+      <h3 id="net-worth-breakdown-heading">Balance breakdown</h3>
+      <ShortHelp term="how savings are counted">Savings account balances count as cash assets, not investments. Savings goals and Budget entries are not counted separately.</ShortHelp>
+    </div>
+    <div className="net-worth-breakdown-grid">
+      {([['Assets', assets], ['Liabilities', liabilities]] as const).map(([title, groups]) => <div key={title}>
+        <h4>{title}</h4>
+        {groups.size ? <dl>{[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd>{financeMoneyFromCents(currency, value)}</dd></div>
+        ))}</dl> : <p className="finance-muted">No recorded {title.toLowerCase()} counted.</p>}
+      </div>)}
+    </div>
+  </section>;
 }
 
 function NetWorthLine({ line, onChange, pending }: {
@@ -83,6 +116,7 @@ function NetWorthLine({ line, onChange, pending }: {
 
 export default function LiveNetWorth({ reportingDate }: { reportingDate: string }) {
   const client = useQueryClient();
+  const [currency, setCurrency] = useState('');
   const [breakdownOpen, setBreakdownOpen] = useState<boolean>();
   const live = useLiveNetWorth(reportingDate);
   const snapshots = useQuery<{ snapshot_date: string; report: LiveNetWorthReport }[]>({
@@ -101,14 +135,19 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
     onSuccess: () => client.invalidateQueries({ queryKey: ['live-net-worth-snapshots'] }),
   });
   const report = live.data;
+  const total = report?.currencies.find(row => row.currency === currency)
+    ?? report?.currencies.find(row => row.currency === 'USD') ?? report?.currencies[0];
   const showBreakdown = breakdownOpen ?? report?.currencies.some(total => total.review > 0) ?? false;
   const canSave = report?.currencies.some(total => total.net !== null) && report.currencies.every(total => !total.missing && !total.review);
   const savedToday = snapshots.data?.some(item => item.snapshot_date === report?.as_of);
 
-  return <section className="finance-panel">
+  return <section className="finance-panel net-worth-live" aria-label="Live net worth">
     <div className="finance-panel-heading">
-      <div className="section-help"><h2>Live net worth</h2>
-        <ShortHelp term="what live net worth counts">Live net worth uses recorded account balances, investments, and insurance cash values, minus amounts owed. No re-entry is needed.</ShortHelp>
+      <div>
+        <div className="section-help"><h3>Live net worth</h3>
+          <ShortHelp term="what live net worth counts">Live net worth uses recorded account balances, investments, and insurance cash values, minus amounts owed. No re-entry is needed.</ShortHelp>
+        </div>
+        {report && <p className="finance-muted">As of <time dateTime={report.as_of}>{report.as_of}</time> (UTC) · Currencies are shown separately.</p>}
       </div>
       {canSave && <button className="btn-primary" type="button" disabled={save.isPending || change.isPending || savedToday}
         onClick={() => save.mutate()}>{savedToday ? 'Saved for today' : save.isPending ? 'Saving…' : 'Save as snapshot'}</button>}
@@ -116,7 +155,14 @@ export default function LiveNetWorth({ reportingDate }: { reportingDate: string 
     {live.isPending ? <LoadingSpinner message="Calculating live net worth..." /> :
       live.isError ? <ErrorMessage message={financeErrorMessage(live.error)} onRetry={() => { void live.refetch(); }} /> :
       report?.lines.length ? <>
-        <Totals totals={report.currencies} />
+        <div className="net-worth-currencies" role="group" aria-label="Live net worth currency">
+          {report.currencies.map(row => <button type="button" key={row.currency} className="btn-secondary"
+            aria-pressed={row.currency === total?.currency} onClick={() => setCurrency(row.currency)}>{row.currency}</button>)}
+        </div>
+        {total && <>
+          <Totals totals={[total]} live />
+          <BalanceBreakdown currency={total.currency} lines={report.lines.filter(line => line.currency === total.currency)} />
+        </>}
         <details open={showBreakdown} onToggle={event => {
           if (event.currentTarget.open !== showBreakdown) setBreakdownOpen(event.currentTarget.open);
         }}>

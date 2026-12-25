@@ -50,7 +50,7 @@ export async function getLiveNetWorth(userId: string | undefined, now = new Date
       ${effectiveInvestmentPricing}
       WHERE i.user_id = $1
     ), lines AS (
-      SELECT a.id, a.name, a.currency, 'account' AS kind,
+      SELECT a.id, a.name, a.currency, 'account' AS kind, a.account_type::text AS account_type,
         CASE WHEN a.account_type IN ('credit_card', 'loan') THEN -a.balance ELSE a.balance END AS value,
         a.balance_as_of AS value_date, (a.is_stale OR a.balance_as_of < $3::date - 30) IS TRUE AS stale,
         CASE WHEN a.mode = 'cash_and_holdings' THEN 'brokerage_cash' WHEN a.mode = 'holdings' THEN 'holdings'
@@ -62,11 +62,11 @@ export async function getLiveNetWorth(userId: string | undefined, now = new Date
         a.mode AS account_mode, a.net_worth_source AS account_choice, FALSE AS unlinked, NULL::boolean AS standalone
       FROM accounts a
       UNION ALL
-      SELECT id, name, currency, 'holding', value, value_date, stale, source, status,
+      SELECT id, name, currency, 'holding', NULL, value, value_date, stale, source, status,
         NULL, NULL, financial_account_id IS NULL, net_worth_standalone
       FROM holdings
       UNION ALL
-      SELECT id, name, currency, 'insurance', cash_value, cash_value_as_of,
+      SELECT id, name, currency, 'insurance', NULL, cash_value, cash_value_as_of,
         cash_value_as_of < $3::date - 30, 'insurance_cash_value', 'included', NULL, NULL, FALSE, NULL
       FROM insurance_policies
       WHERE user_id = $1 AND policy_type = 'life' AND status = 'active' AND NOT is_archived

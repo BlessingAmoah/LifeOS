@@ -69,9 +69,11 @@ export function ReceiptReviewShortcut({ onOpen }: { onOpen: () => void }) {
     const group = draftGroup(draft);
     return group === 'high' || group === 'medium' || group === 'low';
   }).length;
-  return count ? <button type="button" className="btn-secondary finance-overview-receipts" onClick={onOpen}>
-    {count} {count === 1 ? 'receipt' : 'receipts'} to review
-  </button> : null;
+  if (count === undefined) return <p className="finance-overview-empty" role="status">Checking receipt drafts…</p>;
+  return count ? <div className="finance-overview-receipts">
+    <span><strong>Receipt drafts</strong><small>{count} waiting for review</small></span>
+    <button type="button" aria-label={`${count} ${count === 1 ? 'receipt' : 'receipts'} to review`} onClick={onOpen}>Review drafts</button>
+  </div> : <p className="finance-overview-empty">No receipt drafts waiting.</p>;
 }
 const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
 const purchaseReceipt = (draft: Draft) => !draft.gmail_kind || draft.gmail_kind === 'purchase';

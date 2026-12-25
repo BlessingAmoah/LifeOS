@@ -1429,6 +1429,21 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const usd = report => report.currencies.find(total => total.currency === 'USD');
   assert.equal((await readLive()).lines.find(line => line.id === tracked.id).value, '430.00');
 
+  await t.test('live net worth identifies savings balances as account assets', async t => {
+    const [owner, account] = [randomUUID(), randomUUID()];
+    await pg.query('INSERT INTO users VALUES ($1)', [owner]);
+    t.after(() => pg.query('DELETE FROM users WHERE id = $1', [owner]));
+    await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency)
+      VALUES ($1, $2, 'Rainy day savings', 'savings', 'USD')`, [account, owner]);
+    await pg.query(`INSERT INTO financial_account_balances (account_id, balance, balance_as_of)
+      VALUES ($1, 750.25, '2026-11-01')`, [account]);
+    const report = await readLive(owner);
+    assert.equal(usd(report).assets, '750.25');
+    assert.equal(usd(report).net, '750.25');
+    const line = report.lines.find(line => line.id === account);
+    assert.deepEqual([line.kind, line.account_type, line.status], ['account', 'savings', 'included']);
+  });
+
   const fxFetch = globalThis.fetch;
   const marketRequests = [];
   let fridayUnavailable = true;

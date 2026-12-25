@@ -6,7 +6,6 @@ import { financeErrorMessage, financeMoney } from '../utils/finance';
 import { daysFromReportingDate, reminderWindowDays } from '../utils/reportingPeriod';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
-import ShortHelp from './ShortHelp';
 
 export default function UpcomingPayments({ reportingDate, highlightedId }: { reportingDate: string; highlightedId?: string | null }) {
   const client = useQueryClient();
@@ -71,20 +70,24 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
   if (reminders.isSuccess && top.length === 0 && updateReminder.isIdle) {
     return <p className="finance-overview-empty" role="status">No upcoming payments to review.</p>;
   }
-  return <section className="finance-panel finance-panel-compact" aria-label="Upcoming payments">
-    <div className="finance-overview-heading">
-      <h2>Upcoming payments</h2>
-      <ShortHelp term="upcoming payments">{`Next ${reminderWindowDays} days and past dates to verify.`}</ShortHelp>
-    </div>
+  return <section className="finance-overview-payments" aria-label="Upcoming payments">
     {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
       reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
-        top.length === 0 ? <p>No upcoming payments to review.</p> : <>
+        top.length === 0 ? <p>No upcoming payments to review.</p> : <details open={highlighted ? true : undefined}>
+          <summary>
+            <span><strong>Upcoming payments</strong>
+              <small>{visibleReminders[0].reminder.name} · Due {visibleReminders[0].reminder.payment_due_date}
+                {visibleReminders.length > 1 && ` · +${visibleReminders.length - 1} more`}</small>
+            </span>
+            <span className="finance-overview-payment-open">Reminders</span>
+          </summary>
+          <p className="finance-muted">Next {reminderWindowDays} days and past dates to verify.</p>
           {renderReminders(top)}
           {remaining.length > 0 && <details>
             <summary>Show more payments</summary>
             {renderReminders(remaining)}
           </details>}
-        </>}
+        </details>}
     {updateReminder.isError && <ErrorMessage message={financeErrorMessage(updateReminder.error)} onRetry={() => {
       updateReminder.reset();
       void reminders.refetch();
