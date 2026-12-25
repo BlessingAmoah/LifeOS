@@ -36,8 +36,12 @@ const colorMark = (name: 'ink' | 'highlight', tag: 'span' | 'mark') => {
     renderHTML: ({ HTMLAttributes }) => [tag, HTMLAttributes, 0],
   });
 };
+const headingStyles = [
+  [0, 'Paragraph'], [1, 'Main heading'], [2, 'Subheading 1'], [3, 'Subheading 2'],
+  [4, 'Subheading 3'], [5, 'Subheading 4'], [6, 'Subheading 5'],
+] as const;
 const extensions = [StarterKit.configure({
-  heading: { levels: [2, 3] },
+  heading: { levels: [1, 2, 3, 4, 5, 6] },
   blockquote: false, code: false, codeBlock: false, horizontalRule: false,
   link: false, strike: false, underline: false,
 }), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark')];
@@ -258,11 +262,19 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
     {!readOnly && editor && <p className="journal-date">In a list, start a new item with Enter, then use Tab to indent or Shift+Tab to outdent.</p>}
     {!readOnly && editor && <div className="journal-toolbar" role="group" aria-label="Text formatting">
+      <select aria-label="Heading style" value={headingStyles.find(([level]) => level !== 0 && editor.isActive('heading', { level }))?.[0] ?? 0}
+        disabled={changingTrash || (!editor.can().setHeading({ level: 1 }) && !editor.isActive('heading'))} onChange={event => {
+          const style = headingStyles.find(([level]) => String(level) === event.target.value);
+          if (!style) return;
+          const chain = editor.chain().focus();
+          if (style[0] === 0) chain.setParagraph().run();
+          else chain.setHeading({ level: style[0] }).run();
+        }}>
+        {headingStyles.map(([level, label]) => <option key={level} value={level}>{label}</option>)}
+      </select>
       {[
         { label: 'Bold', active: editor.isActive('bold'), apply: () => editor.chain().focus().toggleBold().run() },
         { label: 'Italic', active: editor.isActive('italic'), apply: () => editor.chain().focus().toggleItalic().run() },
-        { label: 'Heading', active: editor.isActive('heading', { level: 2 }), apply: () => editor.chain().focus().toggleHeading({ level: 2 }).run() },
-        { label: 'Subheading', active: editor.isActive('heading', { level: 3 }), apply: () => editor.chain().focus().toggleHeading({ level: 3 }).run() },
         { label: 'Bullets', active: editor.isActive('bulletList'), apply: () => editor.chain().focus().toggleBulletList().run() },
         { label: 'Numbering', active: editor.isActive('orderedList'), apply: () => editor.chain().focus().toggleOrderedList().run() },
         { label: 'Indent list item', disabled: !editor.can().sinkListItem('listItem'), apply: () => editor.chain().focus().sinkListItem('listItem').run() },

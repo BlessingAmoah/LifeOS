@@ -275,6 +275,41 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await pasted.locator(':scope > li').count(), 2);
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
+    const pastedHeadings = ['Imported main', 'Imported subhead 1', 'Imported subhead 2',
+      'Imported subhead 3', 'Imported subhead 4', 'Imported subhead 5'];
+    await editor.evaluate((node, headings) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', `${headings.join('\n')}\n1. Main item\n\t- Nested rich detail\nSelected paragraph`);
+      data.setData('text/html', headings.map((text, index) => `<h${index + 1}>${text}</h${index + 1}>`).join('')
+        + '<ol><li>Main item<ul><li><strong>Nested rich detail</strong></li></ul></li></ol><p>Selected paragraph</p>');
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, pastedHeadings);
+    for (const [index, name] of pastedHeadings.entries()) {
+      await editor.getByRole('heading', { name, level: index + 1, exact: true }).waitFor();
+    }
+    await editor.locator('ol ul strong').getByText('Nested rich detail', { exact: true }).waitFor();
+    const sizes = await editor.locator('h1, h2, h3, h4, h5, h6').evaluateAll(nodes =>
+      nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
+    assert.ok(sizes.every((size, index) => index === 0 || size < sizes[index - 1]), 'Each heading level has a distinct size');
+    await editor.getByText('Selected paragraph', { exact: true }).evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await page.waitForFunction(() => getSelection()?.toString() === 'Selected paragraph');
+    assert.equal(await page.evaluate(() => getSelection().toString()), 'Selected paragraph');
+    const style = page.getByRole('combobox', { name: 'Heading style' });
+    await style.selectOption({ label: 'Subheading 5' });
+    await editor.getByRole('heading', { name: 'Selected paragraph', level: 6 }).waitFor();
+    await style.selectOption({ label: 'Main heading' });
+    await editor.getByRole('heading', { name: 'Selected paragraph', level: 1 }).waitFor();
+    await style.selectOption({ label: 'Paragraph' });
+    await editor.locator('p').getByText('Selected paragraph', { exact: true }).waitFor();
+    await waitForEditorFocus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
     await editWithToolbar('Insert table');
     const table = editor.locator('table');
     await table.locator('th').first().click();
@@ -343,6 +378,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     ]);
     assert.equal(saved.content.attrs.paper, 'green');
     assert.equal(saved.content.content[1].type, 'orderedList');
+    assert.deepEqual(saved.content.content.filter(node => node.type === 'heading').map(node => node.attrs.level), [1, 2, 3, 4, 5, 6]);
     assert.match(JSON.stringify(saved.content), /₵10/);
     const savedTable = saved.content.content.find(node => node.type === 'table');
     assert.equal(savedTable.content.length, 3);

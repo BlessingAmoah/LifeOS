@@ -64,7 +64,7 @@ function extractText(document: unknown) {
     if (attrs !== undefined || type === 'heading') {
       if (!isRecord(attrs)) return false;
       if (type === 'heading') {
-        if (Object.keys(attrs).length !== 1 || (attrs.level !== 2 && attrs.level !== 3)) return false;
+        if (Object.keys(attrs).length !== 1 || !boundedInteger(attrs.level, 1, 6)) return false;
       } else if (type === 'orderedList') {
         if (Object.keys(attrs).some(key => key !== 'start' && key !== 'type')
           || typeof attrs.start !== 'number' || !Number.isSafeInteger(attrs.start)

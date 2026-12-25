@@ -187,6 +187,13 @@
 .journal-body [data-journal-ink] { color: var(--journal-ink); }
 .journal-body mark[data-journal-highlight] { background-color: var(--journal-fill); color: inherit; }
 .journal-body :is(ul, ol) { padding-inline-start: 1.5rem; }
+.journal-body .tiptap :is(h1, h2, h3, h4, h5, h6) { margin-block: .85em .35em; line-height: 1.25; overflow-wrap: anywhere; }
+.journal-body .tiptap h1 { font-size: 1.65rem; font-weight: 750; }
+.journal-body .tiptap h2 { font-size: 1.4rem; font-weight: 700; }
+.journal-body .tiptap h3 { font-size: 1.25rem; font-weight: 675; }
+.journal-body .tiptap h4 { font-size: 1.125rem; font-weight: 650; }
+.journal-body .tiptap h5 { font-size: 1.025rem; font-weight: 625; }
+.journal-body .tiptap h6 { font-size: .95rem; font-weight: 600; }
 .journal-body .tableWrapper { overflow-x: auto; margin-block: .6rem; }
 .journal-body table { width: 100%; border-collapse: collapse; }
 .journal-body :is(th, td) { min-width: 5rem; border: 1px solid var(--border-strong); padding: .35rem; vertical-align: top; }
