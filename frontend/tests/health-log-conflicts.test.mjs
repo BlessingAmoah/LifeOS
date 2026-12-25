@@ -16,6 +16,7 @@ test('Health asks which values to keep and saves the choices with disjoint edits
   })));
   const day = '2026-12-20';
   const id = 'a1b5b8c0-4cab-4224-bd12-a773ff43e080';
+  const past = { id: 'past', logged_on: '2026-12-19', sleep_hours: 0, mood: '😌', notes: 'Past note' };
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   let log;
   const saves = [];
@@ -37,13 +38,29 @@ test('Health asks which values to keep and saves the choices with disjoint edits
       }
       return route.fulfill({ json: log });
     }
-    return route.fulfill({ json: pathname === '/api/health' && log ? [log] : [] });
+    return route.fulfill({ json: pathname === '/api/health' ? (log ? [log, past] : [past]) : [] });
   });
   const openForm = async () => {
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     await page.clock.setFixedTime(new Date(`${day}T12:00:00Z`));
     await page.goto(`${origin}/dashboard/health`);
+    const today = page.getByRole('region', { name: 'Today’s check-in' });
+    const recent = page.getByRole('region', { name: 'Recent check-ins' });
+    await today.getByText('Not logged yet', { exact: true }).waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const [a, b] = await Promise.all([today.boundingBox(), recent.boundingBox()]);
+      assert.ok(width === 1280 ? b.x >= a.x + a.width : b.y >= a.y + a.height);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    const pastLog = recent.getByRole('button', { name: 'View check-in for Saturday, December 19, 2026' });
+    await pastLog.getByText('Sleep: 0 h · Mood: Calm', { exact: true }).waitFor();
+    await pastLog.click();
+    const preview = page.getByRole('dialog', { name: 'Saturday, December 19, 2026' });
+    await preview.getByText('Past note').waitFor();
+    await preview.getByRole('button', { name: 'Close details' }).click();
+    await pastLog.and(page.locator(':focus')).waitFor();
     await page.getByRole('button', { name: 'Log today', exact: true }).click();
     return page;
   };
@@ -55,7 +72,7 @@ test('Health asks which values to keep and saves the choices with disjoint edits
   await second.getByLabel('Energy (1–10)').fill('7');
   await second.getByLabel('Notes', { exact: true }).fill('Stretched');
   await first.getByRole('button', { name: 'Save log' }).click();
-  await first.getByText('Sleep: 7.5 h.').waitFor();
+  await first.getByRole('region', { name: 'Today’s check-in' }).getByText('7.5 h', { exact: true }).waitFor();
   await second.getByRole('button', { name: 'Save log' }).click();
   const panel = second.getByRole('region', { name: 'Which values do you want to keep?' });
   await panel.waitFor();
@@ -66,7 +83,12 @@ test('Health asks which values to keep and saves the choices with disjoint edits
   assert.equal(await saveChoices.isDisabled(), true);
   await panel.getByRole('radio', { name: 'Keep my value: Stretched' }).check();
   await saveChoices.click();
-  await second.getByText(/Sleep: 7\.5 h\. Energy: 7\/10/).waitFor();
+  const saved = second.getByRole('region', { name: 'Today’s check-in' });
+  await saved.getByText('Logged today', { exact: true }).waitFor();
+  await saved.getByText('7.5 h', { exact: true }).waitFor();
+  await saved.getByText('7/10', { exact: true }).waitFor();
+  await saved.getByRole('button', { name: 'Update today’s log' }).and(second.locator(':focus')).waitFor();
+  assert.equal(await second.getByRole('listitem').filter({ has: second.getByRole('button', { name: /^View check-in for/ }) }).count(), 1);
   assert.deepEqual(saves, [
     { changes: { sleep_hours: { before: null, after: 7.5 }, notes: { before: null, after: 'Walked' } } },
     { changes: { sleep_hours: { before: null, after: 8 }, energy_level: { before: null, after: 7 },

@@ -67,6 +67,8 @@ const fixtures = {
   '/habits': [{ id: 'h1', name: 'Morning prayer', frequency: 'daily', status: 'active',
     calendarDataWithStatus: [['2026-12-18', 'completed'], ['2026-12-19', 'not_completed'], ['2026-12-20', 'partial'],
       ['2026-12-21', 'not_today']].map(([date, status]) => ({ date, status })) }],
+  '/health': [{ id: 'ht', logged_on: today, sleep_hours: '7.5', energy_level: 7, mood: '😌',
+    updated_at: `${today}T12:00:00Z` }, { id: 'hp', logged_on: '2026-12-22', sleep_hours: 6, energy_level: 5 }],
   '/health-goals': [{ id: 'hg1', title: 'Sleep 7 hours', goal_type: 'sleep', target_value: 7, current_value: 6, unit: 'hours',
     status: 'active', target_date: '2027-01-31' }, { id: 'hg2', title: 'Walk daily', goal_type: 'exercise', target_value: 30,
     current_value: 30, unit: 'minutes', status: 'completed', target_date: null }],

@@ -133,7 +133,7 @@ test('Health Today offers a new log or an edit based on the local calendar date'
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   client.setQueryData(['health'], [{ id: 'past', logged_on: format(yesterday, 'yyyy-MM-dd'), sleep_hours: 5 }]);
-  assert.match(render(), /No log yet.*>Log today<\/button>/);
+  assert.match(render(), /Not logged yet.*>Log today<\/button>/);
   client.setQueryData(['health'], [{ id: 'today', logged_on: `${format(new Date(), 'yyyy-MM-dd')}T00:00:00.000Z`, sleep_hours: '7.5', energy_level: 6 }]);
-  assert.match(render(), /Sleep: 7\.5 h\. Energy: 6\/10\. .*Update today’s log/);
+  assert.match(render(), /<dt>Sleep<\/dt><dd>7\.5 h<\/dd>.*<dt>Energy<\/dt><dd>6\/10<\/dd>.*Update today’s log/);
 });

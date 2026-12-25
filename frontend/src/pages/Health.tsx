@@ -19,6 +19,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory } from '../utils/history';
 import HealthInsights from '../components/HealthInsights';
+import { HealthRecentCheckIns, HealthTodaySummary, healthMoods } from './HealthToday';
 import './Health.css';
 import './DailyCheckIn.css';
 
@@ -310,6 +311,9 @@ const Health = () => {
   const [conflict, setConflict] = useState<(LogConflictResponse & { request: LogSave })>();
   const [choices, setChoices] = useState<Partial<Record<HealthField, LogResolution>>>({});
   const conflictTitle = useRef<HTMLHeadingElement>(null);
+  const todayFormTitle = useRef<HTMLHeadingElement>(null);
+  const todayAction = useRef<HTMLButtonElement>(null);
+  const wasEditingToday = useRef(false);
   const [savedLog, setSavedLog] = useState(false);
   const [showGoals, setShowGoals] = useState(false);
   const [requestedView, setViewMode] = useUrlView(healthViews, 'today');
@@ -333,6 +337,14 @@ const Health = () => {
 
   const todayLog = healthLogs?.find(log => log.logged_on.slice(0, 10) === today);
   const showForm = formView === viewMode;
+  const isToday = viewMode === 'today';
+  const editingToday = isToday && showForm;
+  const todayReady = isToday && !isLoading && !error;
+  useEffect(() => {
+    if (editingToday) todayFormTitle.current?.focus();
+    else if (isToday && wasEditingToday.current) todayAction.current?.focus();
+    wasEditingToday.current = editingToday;
+  }, [editingToday, isToday]);
   const { register, handleSubmit, reset, control } = useForm<HealthLogForm>();
   const initialLog = useRef<HealthLogForm>();
   const editedLog = useWatch({ control });
@@ -409,10 +421,20 @@ const Health = () => {
     if (!showForm) openLog('today', todayLog);
   });
 
+  const moodField = <div className="form-group">
+    <label htmlFor="health-log-mood">Mood</label>
+    <select id="health-log-mood" {...register('mood')}>
+      <option value="">Select mood</option>
+      {healthMoods.map(([value, name]) => <option key={value} value={value}>{value} {name}</option>)}
+    </select>
+  </div>;
+
   return (
-    <div className="health">
+    <div className={isToday ? 'health health-today-page' : 'health'}>
       <div className="page-header history-heading">
-        <h1>Health</h1>
+        <div><h1>Health</h1>
+          {isToday && <p>Check in, review what you recorded, and keep track of your goals.</p>}
+        </div>
         {viewMode === 'logs' && <HistoryYearPicker />}
       </div>
       <nav className="daily-views health-views" aria-label="Health views">
@@ -444,26 +466,6 @@ const Health = () => {
 
       {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
       {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
-      {viewMode === 'today' && !isLoading && !error && !showForm && (
-        <section className="daily-panel" aria-labelledby="health-today-title">
-          <h2 id="health-today-title">Today’s check-in</h2>
-          <p><time dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></p>
-          {todayLog ? (
-            <p>{todayLog.sleep_hours != null && <>Sleep: {todayLog.sleep_hours} h. </>}
-              {todayLog.energy_level != null && <>Energy: {todayLog.energy_level}/10. </>}
-              {todayLog.sleep_hours == null && todayLog.energy_level == null && 'Log recorded.'}</p>
-          ) : <p>No log yet. Start with sleep, energy, or how you’re feeling.</p>}
-          {todayLog?.updated_at && <p>Last saved <time dateTime={todayLog.updated_at}>
-            {format(parseISO(todayLog.updated_at), 'MMM d, p')}
-          </time></p>}
-          <div className="daily-actions">
-            <button type="button" className="btn-primary" onClick={() => openLog('today', todayLog)}>
-              {todayLog ? 'Update today’s log' : 'Log today'}
-            </button>
-          </div>
-        </section>
-      )}
-
       {viewMode === 'insights' && <HealthInsights today={today} />}
 
       {viewMode === 'goals' && (
@@ -506,6 +508,9 @@ const Health = () => {
         </div>
       )}
 
+      <div className={isToday ? 'health-today-workspace' : undefined}>
+      {todayReady && !showForm && <HealthTodaySummary today={today} log={todayLog} saved={savedLog}
+        actionRef={todayAction} onOpen={() => openLog('today', todayLog)} />}
       {logView && showForm && (
         <form onSubmit={event => {
           if (saveMutation.isPending || conflict) {
@@ -513,7 +518,10 @@ const Health = () => {
             if (!saveMutation.isPending) saveResolvedDraft();
           } else void saveDraft(event);
         }} className="health-form">
-          <h2>{formView === 'today' ? (editingLog ? 'Edit today’s log' : 'Log today') : (editingLog ? 'Edit health log' : 'Add past log')}</h2>
+          <h2 ref={editingToday ? todayFormTitle : undefined} tabIndex={editingToday ? -1 : undefined}>
+            {editingToday ? (editingLog ? 'Edit today’s log' : 'Log today') : (editingLog ? 'Edit health log' : 'Add past log')}
+          </h2>
+          {editingToday && <p className="health-log-hint">Log only what you want to track.</p>}
           <fieldset className="health-log-fields" disabled={saveMutation.isPending || !!conflict} hidden={!!conflict}>
           <div className="form-group">
             <label htmlFor="health-log-date">Date</label>
@@ -526,7 +534,7 @@ const Health = () => {
               {...register('logged_on', { required: true })}
             />
           </div>
-          <div className="form-group">
+          {!editingToday && <div className="form-group">
             <label htmlFor="health-log-exercise">Exercise</label>
             <textarea
               id="health-log-exercise"
@@ -534,7 +542,7 @@ const Health = () => {
               placeholder="What exercise did you do?"
               {...register('exercise')}
             />
-          </div>
+          </div>}
           <div className="form-row">
             <div className="form-group">
               <label htmlFor="health-log-sleep">Sleep (hours)</label>
@@ -558,7 +566,12 @@ const Health = () => {
                 {...register('energy_level', { valueAsNumber: true })}
               />
             </div>
+            {editingToday && moodField}
           </div>
+          {editingToday && <div className="form-group">
+            <label htmlFor="health-log-exercise">Exercise</label>
+            <textarea id="health-log-exercise" rows={2} placeholder="What exercise did you do?" {...register('exercise')} />
+          </div>}
           <div className="form-group">
             <label htmlFor="health-log-notes">Notes</label>
             <textarea
@@ -570,7 +583,7 @@ const Health = () => {
           </div>
           
           <details className="daily-health-details">
-            <summary>Nutrition, vitals, and mood</summary>
+            <summary>{editingToday ? 'Nutrition, vitals, and wellbeing' : 'Nutrition, vitals, and mood'}</summary>
           {/* Nutrition Notes */}
           <div className="form-group">
             <label htmlFor="health-log-nutrition">Nutrition notes</label>
@@ -649,20 +662,7 @@ const Health = () => {
                   {...register('mental_health_score', { valueAsNumber: true })}
                 />
               </div>
-              <div className="form-group">
-                <label htmlFor="health-log-mood">Mood</label>
-                <select id="health-log-mood" {...register('mood')}>
-                  <option value="">Select mood</option>
-                  <option value="😊">😊 Happy</option>
-                  <option value="😌">😌 Calm</option>
-                  <option value="😔">😔 Sad</option>
-                  <option value="😰">😰 Anxious</option>
-                  <option value="😴">😴 Tired</option>
-                  <option value="😤">😤 Frustrated</option>
-                  <option value="😃">😃 Excited</option>
-                  <option value="😑">😑 Neutral</option>
-                </select>
-              </div>
+              {!editingToday && moodField}
               <div className="form-group">
                 <label htmlFor="health-log-stress">Stress Level (1-10)</label>
                 <input
@@ -721,6 +721,8 @@ const Health = () => {
           </div>
         </form>
       )}
+      {todayReady && <HealthRecentCheckIns today={today} logs={healthLogs ?? []} />}
+      </div>
 
       {viewMode === 'logs' && !showForm && !isLoading && !error && (
         <div className="health-logs">

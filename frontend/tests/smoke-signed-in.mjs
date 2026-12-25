@@ -79,12 +79,15 @@ try {
     assert.equal(await page.getByLabel('Sleep (hours)').inputValue(), '7.5');
     await page.getByLabel('Energy (1–10)').fill('8');
     await page.getByRole('button', { name: 'Update log', exact: true }).click();
-    await page.getByText('Sleep: 7.5 h. Energy: 8/10.', { exact: true }).waitFor();
+    const todayHealth = page.getByRole('region', { name: 'Today’s check-in' });
+    await todayHealth.getByText('7.5 h', { exact: true }).waitFor();
+    await todayHealth.getByText('8/10', { exact: true }).waitFor();
     await page.getByText(/Last saved/).waitFor();
     await updateHealth.click();
     await page.getByLabel('Energy (1–10)').clear();
     await page.getByRole('button', { name: 'Update log', exact: true }).click();
-    await page.getByText('Sleep: 7.5 h.', { exact: true }).waitFor();
+    await todayHealth.getByText('7.5 h', { exact: true }).waitFor();
+    assert.equal(await todayHealth.getByText('8/10', { exact: true }).count(), 0);
     await open('/dashboard/habits');
     const once = page.getByRole('region', { name: 'One-time', exact: true });
     await once.getByText(/Done today$/).waitFor();
