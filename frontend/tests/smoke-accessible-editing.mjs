@@ -145,7 +145,11 @@ try {
         '/planner-tasks': [task],
         '/budgets/planner': [budget],
         '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
-          nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note' }].filter(log =>
+          nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note', notes: 'Walked after lunch.' },
+          ...(url.searchParams.get('start_date') === '2026-11-22' ? [
+            { id: 'trend1', logged_on: '2026-12-10', sleep_hours: 6, energy_level: 5 },
+            { id: 'trend2', logged_on: '2026-12-11', sleep_hours: 9, energy_level: 7 },
+          ] : [])].filter(log =>
           url.searchParams.get('start_date') !== '2024-01-01' && (!url.searchParams.has('start_date') ||
             url.searchParams.get('start_date') === '2025-01-01' ||
             (log.logged_on >= url.searchParams.get('start_date') && log.logged_on <= url.searchParams.get('end_date')))),
@@ -508,16 +512,43 @@ try {
     await insights.tap();
     await page.waitForURL(url => url.searchParams.get('view') === 'insights');
     await page.getByRole('heading', { name: 'Health Insights' }).waitFor();
+    const insightRange = page.getByRole('region', { name: 'Date range', exact: true });
+    const insightMetrics = page.getByRole('region', { name: 'At a glance' });
+    const insightTrends = page.getByRole('region', { name: 'Sleep and energy trends' });
+    await insightMetrics.getByText('0.0 h', { exact: true }).waitFor();
+    await insightMetrics.getByText('1 / 7', { exact: true }).waitFor();
+    await insightTrends.getByText('No energy measurements logged.').waitFor();
+    const breakdown = page.getByText('Daily breakdown', { exact: true });
+    await breakdown.press('Enter');
     const trend = page.getByRole('table', { name: 'Daily sleep and energy' });
-    await trend.getByRole('row', { name: 'Dec 20 0 Not logged' }).waitFor();
-    assert.equal(await trend.getByRole('row').count(), 8);
-    await page.getByText('0.0 h', { exact: true }).waitFor();
-    await page.getByText('1/7', { exact: true }).waitFor();
-    await page.getByLabel('Date range').selectOption('30');
-    await page.getByText('1/30', { exact: true }).waitFor();
+    await trend.getByRole('row', { name: 'Dec 20, 2026 0 h Not logged' }).waitFor();
+    assert.equal(await trend.getByRole('row').count(), 2);
+    await page.getByText('Notes and observations (1)', { exact: true }).click();
+    await page.getByText('Walked after lunch.', { exact: true }).waitFor();
+    await insightRange.getByRole('button', { name: 'Last 30 days' }).click();
+    await insightMetrics.getByText('3 / 30', { exact: true }).waitFor();
+    const sleepChart = insightTrends.getByRole('figure').filter({ has: page.getByRole('heading', { name: 'Sleep', exact: true }) });
+    assert.deepEqual(await sleepChart.locator('svg g').evaluateAll(groups =>
+      groups.map(group => group.querySelectorAll('line').length)), [2, 1]);
     assert.ok(healthReads.some(read => read.includes('start_date=2026-11-22') && read.includes('end_date=2026-12-21')));
-    await page.getByLabel('Date range').selectOption('custom');
-    await page.getByLabel('From', { exact: true }).fill('2026-12-21');
+    await insightRange.getByRole('button', { name: 'Custom', exact: true }).press('Enter');
+    const from = insightRange.getByLabel('From', { exact: true });
+    const to = insightRange.getByLabel('To', { exact: true });
+    await from.and(page.locator(':focus')).waitFor();
+    const beforeApply = healthReads.length;
+    await from.fill('2026-12-21');
+    await to.fill('2026-12-20');
+    await insightRange.getByRole('button', { name: 'Apply range' }).click();
+    await insightRange.getByRole('alert').getByText(/Choose a start date/).waitFor();
+    assert.equal(healthReads.length, beforeApply);
+    await to.fill('2026-12-21');
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(width => document.documentElement.scrollWidth <= width + 1, width),
+        `Health Insights should fit at ${width}px`);
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    await insightRange.getByRole('button', { name: 'Apply range' }).click();
     await page.getByText('No health logs in this date range.', { exact: true }).waitFor();
     assert.equal(await page.getByText('0.0 h', { exact: true }).count(), 0);
     await open('health?view=summary');

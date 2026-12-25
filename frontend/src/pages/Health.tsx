@@ -188,19 +188,20 @@ const Health = () => {
   </div>;
 
   return (
-    <div className={`health${isToday ? ' health-today-page' : isHistory ? ' health-history-page' : viewMode === 'goals' ? ' health-goals-page' : ''}`}>
+    <div className={`health${isToday ? ' health-today-page' : isHistory ? ' health-history-page' : ` health-${viewMode}-page`}`}>
       <div className="page-header history-heading">
-        <div><h1>Health</h1>
+        <div><h1>{viewMode === 'insights' ? 'Health Insights' : 'Health'}</h1>
           {isToday && <p>Check in, review what you recorded, and keep track of your goals.</p>}
           {isHistory && <p>Review past check-ins or fill in a day you missed.</p>}
           {viewMode === 'goals' && <p>Set goals and keep track of your progress at your own pace.</p>}
+          {viewMode === 'insights' && <p>See what you logged and how sleep and energy changed over time.</p>}
         </div>
       </div>
       <nav className="daily-views health-views" aria-label="Health views">
         {primaryHealthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           disabled={saveMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>
-      {viewMode !== 'goals' && <div className="daily-actions" />}
+      {logView && <div className="daily-actions" />}
       {isHistory && <HealthHistory logs={healthLogs ?? []} year={year} ready={!isLoading && !error}
         editing={showForm} saved={savedLog} onOpen={log => openLog('logs', log)} />}
       {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
