@@ -118,7 +118,7 @@ fixtures['/planner-activities/overlaps'] = { more: false, rows: [{
   habit: { id: 'weekly-habit', kind: 'habit', title: 'Review the weekly plan', day: today, frequency: 'weekly' },
 }] };
 
-const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents', 'journal',
+const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents', 'journal', 'journal?view=notes',
   'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner?view=goals', 'planner?view=review&period=weekly',
   'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   ...['weekly', 'monthly', 'quarterly', 'yearly', 'resolution'].map(view => `planner/tasks?view=${view}`),

@@ -87,40 +87,48 @@
   margin-inline: auto;
   padding: clamp(.8rem, 2vw, 1.25rem);
 }
-.journal:has(> .journal-home:not([hidden])) { margin-block: 0; }
-.journal-home:not([hidden]) {
+.journal:has(> :is(.journal-home, .journal-folder-view):not([hidden])) { margin-block: 0; }
+:is(.journal-home, .journal-folder-view):not([hidden]) {
   display: grid;
   gap: .75rem;
   inline-size: min(100%, 70rem);
   padding: 0;
   container-type: inline-size;
 }
-.journal-home > :is(.journal-heading, .journal-fields, .journal-row, .journal-search) { margin: 0; }
-.journal-home .journal-panel { border-color: var(--border-strong); }
-.journal-home-intro { background: var(--info-bg); }
-.journal-home-intro .journal-heading-title { display: block; }
-.journal-home-intro p { margin: .15rem 0 0; color: var(--text-light); }
+:is(.journal-home, .journal-folder-view) > :is(.journal-heading, .journal-fields, .journal-row, .journal-search) { margin: 0; }
+:is(.journal-home, .journal-folder-view) .journal-panel { border-color: var(--border-strong); }
+.journal-intro { background: var(--info-bg); }
+.journal-intro .journal-heading-title { display: block; }
+.journal-intro p, .journal-folder-view .journal-entries-heading p { margin: .15rem 0 0; color: var(--text-light); }
+.journal-folder-view .journal-intro .navigation-arrow {
+  display: inline-flex;
+  inline-size: auto;
+  gap: .35rem;
+  margin-bottom: .45rem;
+  padding-inline: .55rem;
+}
 .journal-home-draft h2, .journal-home-draft p { flex-basis: 100%; margin: 0; }
-.journal-home .journal-home-search {
+.journal :is(.journal-home, .journal-folder-view) .journal-workspace-search {
   inline-size: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: .4rem;
 }
-.journal-home-search input { flex: 1 1 12rem; width: auto; }
+.journal-workspace-search input { flex: 1 1 12rem; width: auto; }
 .journal-home-content { display: grid; gap: .75rem; align-items: start; }
 @container (min-width: 48rem) {
   .journal-home-content { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 }
-.journal-home-folders > a { display: inline-flex; align-items: center; }
-.journal-home .journal-folder-layout button[aria-pressed='true'] {
+.journal-folder-shortcuts { margin-bottom: 0; }
+.journal-folder-shortcuts > a { display: inline-flex; align-items: center; }
+.journal .journal-layout-options button[aria-pressed='true'] {
   background: var(--info-bg);
   color: var(--link);
   border-color: var(--link);
   font-weight: 650;
 }
 .journal-home-folders-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .5rem; }
-.journal .journal-home :is(.journal-entry, .journal-folder-card) {
+.journal :is(.journal-home, .journal-folder-view) :is(.journal-entry, .journal-folder-card) {
   inline-size: 100%;
   min-width: 0;
   aspect-ratio: auto;
@@ -132,15 +140,23 @@
   align-items: center;
   align-content: center;
 }
-.journal .journal-home :is(.journal-folder-card, .journal-entry) > .journal-icon-menu {
+.journal :is(.journal-home, .journal-folder-view) :is(.journal-folder-card, .journal-entry) > .journal-icon-menu {
   position: relative;
   inset: auto;
   align-self: start;
   pointer-events: auto;
 }
-.journal .journal-home :is(.journal-folder-card, .journal-entry) > .journal-icon-menu > summary { position: static; }
-.journal .journal-home :is(.journal-folder-card, .journal-entry) .journal-dropdown-content { inset-inline-end: 0; }
-.journal-home-entry-items .journal-pick svg { display: none; }
+.journal :is(.journal-home, .journal-folder-view) :is(.journal-folder-card, .journal-entry) > .journal-icon-menu > summary { position: static; }
+.journal :is(.journal-home, .journal-folder-view) :is(.journal-folder-card, .journal-entry) .journal-dropdown-content { inset-inline-end: 0; }
+.journal-entry-items .journal-pick svg { display: none; }
+.journal-entry-items-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .5rem; }
+.journal-folder-view .journal-heading-actions { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .journal-folder-view .journal-heading-actions { position: relative; }
+  .journal-folder-view .journal-heading-actions > .journal-dropdown { position: static; }
+}
+.journal-folder-view :is(.journal-entries-heading, .journal-entry-pagination) .journal-row { margin-bottom: 0; }
+.journal-folder-view .journal-entry-pagination { margin-bottom: 0; }
 .journal .journal-home .journal-home-folders-grid .journal-folder-card { grid-template-columns: minmax(0, 1fr); }
 .journal .journal-home .journal-home-folders-grid .journal-pick {
   grid-template-columns: minmax(0, 1fr);

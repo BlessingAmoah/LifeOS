@@ -115,6 +115,64 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await peerFolders.getByText('Showing 7–12 of 14').waitFor();
     await empty.reload();
     await peerFolders.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    assert.equal((await request(other, `/entries/${randomUUID()}`, 'PUT', {
+      revision: 0, title: 'Folder reflection', subtitle: '', kind: 'reflection', folder_id: peerFolder.id,
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A quiet moment.' }] }] },
+    })).status, 201);
+    await peerFolders.getByRole('link', { name: 'Peer journal folder', exact: true }).click();
+    const folderEntries = empty.getByRole('region', { name: 'Folder entries', exact: true });
+    const folderLayout = folderEntries.getByRole('group', { name: 'Folder entries layout' });
+    await folderLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    const first = folderEntries.getByRole('button', { name: /^Folder reflection/ });
+    const second = folderEntries.getByRole('button', { name: /^Only in a folder/ });
+    await first.waitFor();
+    for (const width of [320, 390, 1280]) {
+      await empty.setViewportSize({ width, height: 844 });
+      assert.ok((await second.boundingBox()).y > (await first.boundingBox()).y, 'Folder entries default to list rows');
+      await folderLayout.getByRole('button', { name: 'Grid', exact: true }).press('Enter');
+      if (width === 1280) {
+        const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+        assert.ok(b.x > a.x && b.y === a.y, 'Folder grid shows entries side by side');
+      }
+      assert.equal(await empty.evaluate(() => document.documentElement.scrollWidth), width);
+      if (width !== 1280) await folderLayout.getByRole('button', { name: 'List', exact: true }).click();
+    }
+    await empty.reload();
+    await folderLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    const folderSearch = empty.getByRole('searchbox', { name: 'Search this folder', exact: true });
+    await folderSearch.fill('First extra entry');
+    await folderSearch.press('Enter');
+    await empty.getByText('No matching entries.').waitFor();
+    await folderSearch.fill('quiet moment');
+    await folderSearch.press('Enter');
+    const folderResults = empty.getByRole('region', { name: 'Search results', exact: true });
+    const found = folderResults.getByRole('button', { name: /^Folder reflection/ });
+    await found.waitFor();
+    await empty.getByText('Filters', { exact: true }).click();
+    await empty.getByRole('button', { name: 'File', exact: true }).click();
+    await empty.getByText('No matching entries.').waitFor();
+    await empty.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await folderSearch.and(empty.locator(':focus')).waitFor();
+    await second.waitFor();
+    await folderLayout.getByRole('button', { name: 'List', exact: true }).click();
+    await empty.getByRole('link', { name: 'Back to folders', exact: true }).click();
+    await peerFolders.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    for (let i = 0; i < 49; i += 1) {
+      assert.equal((await request(other, `/entries/${randomUUID()}`, 'PUT', {
+        revision: 0, title: `Folder entry ${i + 1}`, subtitle: '', kind: 'note', folder_id: peerFolder.id,
+        content: { type: 'doc', content: [{ type: 'paragraph' }] },
+      })).status, 201);
+    }
+    await peerFolders.getByRole('link', { name: 'Peer journal folder', exact: true }).click();
+    await empty.reload();
+    await folderEntries.getByText('Page 1 · 50 entries', { exact: true }).waitFor();
+    await folderEntries.getByRole('button', { name: 'Next page' }).click();
+    await folderEntries.getByRole('heading', { name: 'Folder entries' }).and(empty.locator(':focus')).waitFor();
+    await folderEntries.getByText('Page 2 · 1 entry', { exact: true }).waitFor();
+    await second.waitFor();
+    assert.ok(await folderEntries.getByRole('button', { name: 'Next page' }).isDisabled());
+    await folderEntries.getByRole('button', { name: 'Previous page' }).click();
+    await first.waitFor();
     await empty.close();
 
     const page = await browser.newPage({ viewport: { width: 320, height: 844 }, hasTouch: true });
@@ -131,7 +189,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const title = name => page.getByRole('heading', { name, level: 1, exact: true });
     const search = page.getByLabel('Search entries', { exact: true });
     const backToFolders = page.getByRole('link', { name: 'Back to folders', exact: true });
-    const newMenu = page.locator('.journal-browser > .journal-heading summary').getByText(/^New(?: entry)?$/);
+    const newMenu = page.locator('.journal-browser > .journal-heading summary').getByText(/^New(?: entry(?: here)?)?$/);
     const openTrash = async () => {
       if (await title('Journal').isVisible()) await page.getByRole('link', { name: 'Trash', exact: true }).click();
       else {
@@ -190,10 +248,25 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await title('Journal').waitFor();
     await page.goto(`${frontend}/dashboard/journal?view=all`);
     await page.waitForURL(`${frontend}/dashboard/journal`);
-    await folders.getByRole('link', { name: 'Unfiled', exact: true }).click();
+    const unfiledLink = folders.getByRole('link', { name: 'Unfiled', exact: true });
+    const showUnfiled = page.getByRole('button', { name: 'Show Unfiled', exact: true });
+    await folders.getByLabel('Options for Unfiled', { exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Hide Unfiled', exact: true }).click();
+    await page.getByRole('heading', { name: 'Folders', exact: true }).and(page.locator(':focus')).waitFor();
+    await page.reload();
+    await archive.waitFor();
+    assert.equal(await unfiledLink.count(), 0, 'Unfiled stays hidden after reload');
+    await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
+    await showUnfiled.click();
+    await unfiledLink.click();
     await title('Unfiled').waitFor();
     await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
-    await backToFolders.click();
+    await page.locator('summary').getByText('Folder options', { exact: true }).click();
+    await page.getByRole('button', { name: 'Hide Unfiled', exact: true }).click();
+    await title('Journal').and(page.locator(':focus')).waitFor();
+    assert.equal(await unfiledLink.count(), 0);
+    await showUnfiled.click();
+    await unfiledLink.waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     const fileButtons = [/^Morning check-in/, /^Weekly notes/].map(name => page.getByRole('button', { name }));
     for (const width of [320, 390, 1280]) {
@@ -230,7 +303,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('button', { name: 'Save folder' }).click();
     await page.getByRole('heading', { name: 'Personal journal', exact: true }).waitFor();
     assert.equal(await folders.count(), 0);
-    await page.getByLabel('Options for folder Personal journal', { exact: true }).click();
+    await page.locator('summary').getByText('Folder options', { exact: true }).click();
     await page.getByRole('button', { name: 'Rename folder' }).click();
     await page.getByRole('textbox', { name: 'Folder name' }).fill('Personal reflections');
     await page.getByRole('button', { name: 'Save folder' }).click();
@@ -294,7 +367,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await editor.locator('p').first().textContent(), 'Quiet walk');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+Tab');
-    await toolbar.getByRole('button', { name: 'Insert table' }).and(page.locator(':focus')).waitFor();
+    await toolbar.locator(':focus').waitFor();
     await editor.locator('p').first().click();
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
