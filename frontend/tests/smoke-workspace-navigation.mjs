@@ -31,6 +31,7 @@ try {
     let roles = [];
     const roleWrites = [];
     let employmentRecords = {};
+    const interviewWrites = [];
     const resumeWrites = [];
     const careerGoalPatches = [];
     const milestoneWrites = [];
@@ -126,6 +127,39 @@ try {
           record.follow_up_completed_at = '2026-12-21T12:00:00.000Z';
         }
         return route.fulfill({ json: record });
+      }
+      if (path === '/interview-prep' && request.method() === 'POST') {
+        const change = request.postDataJSON();
+        interviewWrites.push(change);
+        const row = { ...change, id: 'new-interview' };
+        employmentRecords[path].push(row);
+        return route.fulfill({ status: 201, json: row });
+      }
+      if (path.startsWith('/interview-prep/') && request.method() !== 'GET') {
+        const rows = employmentRecords['/interview-prep'];
+        const index = rows.findIndex(row => row.id === path.split('/')[2]);
+        if (index < 0) return route.fulfill({ status: 404, json: {} });
+        const row = rows[index];
+        if (request.method() === 'DELETE') {
+          rows.splice(index, 1);
+          return route.fulfill({ status: 204 });
+        }
+        const change = request.postDataJSON();
+        interviewWrites.push(change);
+        if (request.method() === 'PATCH') {
+          assert.deepEqual(change, { action: 'complete', scheduled_at: row.follow_up_at, scheduled_zone: row.follow_up_time_zone });
+          row.follow_up_completed_at = '2026-12-21T12:00:00.000Z';
+        } else {
+          if (change.follow_up_local) {
+            row.follow_up_history = [...(row.follow_up_history ?? []), {
+              scheduled_at: row.follow_up_at, time_zone: row.follow_up_time_zone, completed_at: row.follow_up_completed_at,
+            }];
+            row.follow_up_at = `${change.follow_up_local}:00.000Z`;
+            row.follow_up_completed_at = null;
+          }
+          Object.assign(row, change);
+        }
+        return route.fulfill({ json: row });
       }
       if (path === '/budgets' && request.method() === 'POST') {
         const draft = request.postDataJSON();
@@ -1697,6 +1731,11 @@ try {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Mark complete' }).click();
     await page.getByText('Follow-up completed.', { exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Next interview', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Reschedule interview' }).click();
+    const overviewInterviewEdit = page.getByRole('dialog', { name: 'Edit interview' });
+    await overviewInterviewEdit.waitFor();
+    assert.equal(await overviewInterviewEdit.getByLabel('Interview date').inputValue(), recordDate);
+    await overviewInterviewEdit.getByRole('button', { name: 'Cancel' }).click();
     for (const [view, , , kind] of longRecords) {
       await open(`employment?view=${view}`);
       const card = page.locator(`.${kind}-card`).filter({ hasText: longTitle });
@@ -1733,6 +1772,81 @@ try {
         assert.equal(await startDate.inputValue(), '2026-12-28');
       }
     }
+    employmentRecords['/interview-prep'] = [
+      { ...baseRecord, id: 'screen', company: 'Northstar Labs', role: 'Backend Engineer', interview_date: '2026-12-18',
+        interview_type: 'video', outcome: 'passed', feedback: 'Explain trade-offs first.',
+        follow_up_at: '2026-12-20T13:00:00.000Z', follow_up_time_zone: 'UTC', follow_up_actions: ['Send a thank-you'] },
+      { ...baseRecord, id: 'technical', company: 'Cedarline Systems', role: 'Platform Engineer', interview_date: '2026-12-22',
+        interview_type: 'technical', outcome: 'pending', preparation_notes: 'Review rollout gates.',
+        questions_prepared: ['How do you roll back safely?'], answers_prepared: ['Use the canary error rate.'] },
+    ];
+    await open('employment?view=interviews');
+    const interviewPriorities = page.getByRole('region', { name: 'Up next' });
+    const interviewLibrary = page.getByRole('region', { name: 'Interview library' });
+    await interviewPriorities.getByText('Overdue', { exact: true }).waitFor();
+    await interviewPriorities.getByRole('button', { name: 'Open prep' }).click();
+    const practice = page.getByRole('dialog', { name: 'Cedarline Systems · Platform Engineer' });
+    await practice.getByRole('button', { name: 'Practice Q&A' }).click();
+    assert.equal(await practice.getByText('Use the canary error rate.').isVisible(), false);
+    await practice.getByText('How do you roll back safely?').click();
+    await practice.getByText('Use the canary error rate.').waitFor();
+    await practice.getByRole('button', { name: 'Close', exact: true }).click();
+    await interviewPriorities.getByRole('button', { name: 'Open prep' }).and(page.locator(':focus')).waitFor();
+    await interviewPriorities.getByRole('button', { name: 'Open follow-up' }).click();
+    const debrief = page.getByRole('dialog', { name: 'Northstar Labs · Backend Engineer' });
+    await debrief.getByText('Explain trade-offs first.').waitFor();
+    await debrief.getByRole('button', { name: 'Edit debrief or follow-up' }).click();
+    const editFollowUp = page.getByRole('dialog', { name: 'Edit interview' });
+    assert.equal(await editFollowUp.getByLabel('Follow-up date and time').inputValue(), '2026-12-20T13:00');
+    await editFollowUp.getByLabel('Follow-up date and time').fill('2026-12-23T09:00');
+    await editFollowUp.getByRole('button', { name: 'Save interview' }).click();
+    await debrief.getByText(/9:00 AM \(UTC\)/).waitFor();
+    assert.deepEqual(interviewWrites.at(-1), { follow_up_local: '2026-12-23T09:00', follow_up_time_zone: 'UTC' });
+    await debrief.getByText('Previous follow-up times').click();
+    await debrief.getByText(/1:00 PM \(UTC\).*Replaced/).waitFor();
+    await debrief.getByRole('button', { name: 'Mark follow-up complete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Mark complete' }).click();
+    await debrief.getByText('Follow-up completed.', { exact: true }).and(page.locator(':focus')).waitFor();
+    await debrief.getByRole('button', { name: 'Close', exact: true }).click();
+    await interviewPriorities.getByText('No open follow-ups.').waitFor();
+    await interviewLibrary.getByRole('button', { name: 'Grid', exact: true }).click();
+    await page.reload();
+    await interviewLibrary.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await interviewLibrary.getByRole('button', { name: /^History/ }).click();
+    await interviewLibrary.getByRole('heading', { name: /Northstar Labs/ }).waitFor();
+    assert.equal(await interviewLibrary.getByRole('heading', { name: /Cedarline Systems/ }).count(), 0);
+    await interviewLibrary.getByRole('combobox', { name: 'Interview type' }).selectOption('technical');
+    await interviewLibrary.getByText('No interviews match this view.').waitFor();
+    await page.getByRole('button', { name: 'Add interview', exact: true }).click();
+    const addInterview = page.getByRole('dialog', { name: 'Add interview' });
+    await addInterview.getByLabel('Company').fill('Waypoint Cloud');
+    await addInterview.getByLabel('Role').fill('Infrastructure Engineer');
+    await addInterview.getByLabel('Questions, one per line').fill('First question?\nSecond question?');
+    await addInterview.getByLabel('Answers, on matching lines').fill('\nAnswer for the second question.');
+    await addInterview.getByRole('button', { name: 'Save interview' }).click();
+    await interviewLibrary.getByRole('heading', { name: /Waypoint Cloud/ }).waitFor();
+    assert.deepEqual(interviewWrites.at(-1).answers_prepared, ['', 'Answer for the second question.']);
+    await interviewLibrary.getByRole('button', { name: /Open workspace for Infrastructure Engineer at Waypoint Cloud/ }).click();
+    const newWorkspace = page.getByRole('dialog', { name: 'Waypoint Cloud · Infrastructure Engineer' });
+    await newWorkspace.getByRole('button', { name: 'Practice Q&A' }).click();
+    await newWorkspace.getByText('First question?').click();
+    await newWorkspace.getByText('No answer drafted yet.').waitFor();
+    await newWorkspace.getByText('Second question?').click();
+    await newWorkspace.getByText('Answer for the second question.').waitFor();
+    await newWorkspace.getByRole('button', { name: 'Close', exact: true }).click();
+    const newActions = interviewLibrary.getByRole('button', { name: 'Actions for Infrastructure Engineer at Waypoint Cloud' });
+    await newActions.click();
+    await page.getByRole('button', { name: 'Edit interview', exact: true }).click();
+    const clearPractice = page.getByRole('dialog', { name: 'Edit interview' });
+    await clearPractice.getByLabel('Answers, on matching lines').clear();
+    await clearPractice.getByRole('button', { name: 'Save interview' }).click();
+    await clearPractice.waitFor({ state: 'detached' });
+    assert.deepEqual(interviewWrites.at(-1), { answers_prepared: [] });
+    await newActions.click();
+    await page.getByRole('button', { name: 'Delete interview', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete interview', exact: true }).click();
+    await interviewLibrary.getByText('Interview deleted.', { exact: true }).waitFor();
+    assert.equal(await interviewLibrary.getByRole('heading', { name: /Waypoint Cloud/ }).count(), 0);
     employmentRecords['/resume-versions'] = [
       { ...baseRecord, id: 'old-resume', version_name: 'Backend archive', last_updated: '2025-11-06', is_current: true },
     ];

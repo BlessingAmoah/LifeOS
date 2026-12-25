@@ -78,6 +78,9 @@ const fixtures = {
     status: 'paused', target_date: null, created_at: '2026-12-01' }],
   '/skills': [{ id: 's1', name: 'System design', category: 'Engineering', proficiency_level: 'intermediate', target_level: 'expert',
     notes: null, resources: [], created_at: '2026-01-01' }],
+  '/interview-prep': [{ id: 'ci1', company: 'Cedarline Systems', role: 'Senior Platform Engineer',
+    interview_date: '2026-12-23', interview_type: 'technical', stage: 'Infrastructure deep dive', outcome: 'pending',
+    questions_prepared: ['How would you design a safe rollout?'], follow_up_at: '2026-12-21T18:00:00Z', follow_up_time_zone: 'UTC' }],
   '/document-checklist': [{ id: 'c1', document_name: 'Passport copy', status: 'submitted' },
     { id: 'c2', document_name: 'Employment letter', status: 'missing' }],
   '/visa-milestones': [{ id: 'm1', title: 'STEM-OPT', milestone_type: 'Filed', milestone_date: '2026-12-10', status: 'pending',
@@ -365,6 +368,11 @@ try {
           if (target === 'employment?view=goals') {
             await page.getByRole('heading', { name: 'Build a portfolio case study', exact: true }).waitFor();
             selectors.push('.career-goals-panel .card-actions-trigger', '.career-goals-panel .career-goal-options button');
+          }
+          if (target === 'employment?view=interviews') {
+            await page.getByRole('region', { name: 'Up next' }).getByText('Overdue', { exact: true }).waitFor();
+            await page.getByRole('region', { name: 'Interview library' }).getByRole('heading', { name: /Cedarline Systems/ }).waitFor();
+            selectors.push('.career-interview-panel button', '.career-interview-filters input', '.career-interview-filters select');
           }
           if (target === 'finance?view=accounts') {
             await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();

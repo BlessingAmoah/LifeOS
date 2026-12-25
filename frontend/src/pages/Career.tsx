@@ -21,6 +21,8 @@ import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './Career
 import CareerApplications, { careerApplicationsQuery, pipelineStages } from './CareerApplications';
 import CareerMilestones, { careerMilestonesQuery } from './CareerMilestones';
 import CareerResumes from './CareerResumes';
+import CareerInterviews from './CareerInterviews';
+import { CareerScheduleTime, changeInterviewFollowUp, scheduleInput, type InterviewPrep } from './careerInterviewSchedule';
 import './Career.css';
 
 const employmentGroups = [
@@ -50,6 +52,7 @@ const redesignedPages: Partial<Record<EmploymentView, { title: string; className
   applications: { title: 'Applications', className: 'career-applications-page', description: 'See where each application stands and update its stage as things move forward.' },
   milestones: { title: 'Milestones', className: 'career-milestones-page', description: 'Remember what you achieved, how it helped, and what you learned along the way.' },
   resumes: { title: 'Resume Versions', className: 'career-resumes-page', description: 'Keep your current resume easy to find and save tailored versions for different roles.' },
+  interviews: { title: 'Interview Prep', className: 'career-interviews-page', description: 'Know what’s next, practice for each round, and follow up on time.' },
 };
 
 interface RoleForm {
@@ -95,24 +98,6 @@ interface FeedbackNoteForm {
   tags: string;
 }
 
-interface InterviewPrepForm {
-  company: string;
-  role: string;
-  interview_date: string;
-  interview_time: string;
-  interview_time_zone: string;
-  follow_up_local: string;
-  follow_up_time_zone: string;
-  interview_type: 'phone' | 'video' | 'onsite' | 'technical' | 'behavioral' | 'panel' | 'final' | '';
-  stage: string;
-  preparation_notes: string;
-  questions_prepared: string;
-  answers_prepared: string;
-  feedback: string;
-  outcome: 'pending' | 'passed' | 'failed' | 'withdrawn' | 'offer';
-  follow_up_actions: string;
-}
-
 interface Role {
   id: string;
   title: string;
@@ -138,29 +123,6 @@ interface FeedbackNote {
   received_date: string;
   action_items: string[];
   tags: string[];
-  created_at: string;
-  updated_at: string;
-}
-
-interface InterviewPrep {
-  id: string;
-  company: string;
-  role: string;
-  interview_date: string | null;
-  interview_at?: string | null;
-  interview_time_zone?: string | null;
-  follow_up_at?: string | null;
-  follow_up_completed_at?: string | null;
-  follow_up_history?: { scheduled_at: string; time_zone: string | null; completed_at: string | null }[];
-  follow_up_time_zone?: string | null;
-  interview_type: 'phone' | 'video' | 'onsite' | 'technical' | 'behavioral' | 'panel' | 'final' | null;
-  stage: string | null;
-  preparation_notes: string | null;
-  questions_prepared: string[];
-  answers_prepared: string[];
-  feedback: string | null;
-  outcome: 'pending' | 'passed' | 'failed' | 'withdrawn' | 'offer';
-  follow_up_actions: string[];
   created_at: string;
   updated_at: string;
 }
@@ -196,21 +158,6 @@ interface ImpactNote {
   updated_at: string;
 }
 
-const focusCareerRecord = (element: HTMLHeadingElement | null) => element?.focus();
-function scheduleInput(instant?: string | null, zone?: string | null) {
-  if (!instant || !zone) return '';
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en', {
-    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(instant)).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-}
-
-function CareerScheduleTime({ date, zone }: { date: string; zone?: string | null }) {
-  return <time dateTime={date}>{zone
-    ? `${new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric',
-      hour: 'numeric', minute: '2-digit' }).format(new Date(date))} (${zone})`
-    : format(parseISO(date.slice(0, 10)), 'MMM d')}</time>;
-}
 const Career = () => {
   const [params] = useSearchParams();
   const resultId = params.get('record');
@@ -232,6 +179,7 @@ const Career = () => {
   const [showResumeForm, setShowResumeForm] = useState(false);
   const addResumeButton = useRef<HTMLButtonElement>(null);
   const [showInterviewForm, setShowInterviewForm] = useState(false);
+  const addInterviewButton = useRef<HTMLButtonElement>(null);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const addMilestoneButton = useRef<HTMLButtonElement>(null);
   const [showImpactForm, setShowImpactForm] = useState(false);
@@ -244,7 +192,7 @@ const Career = () => {
   const [quickRoleStatus, setQuickRoleStatus] = useState('');
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [selectedFeedback, setSelectedFeedback] = useState<FeedbackNote | null>(null);
-  const [selectedInterview, setSelectedInterview] = useState<InterviewPrep | null>(null);
+  const [overviewInterviewEdit, setOverviewInterviewEdit] = useState<InterviewPrep | null>(null);
   const [selectedImpact, setSelectedImpact] = useState<ImpactNote | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
@@ -267,21 +215,6 @@ const Career = () => {
     enabled: viewMode === 'feedback',
   });
 
-  const { data: interviewHistory, isLoading: interviewHistoryLoading, error: interviewHistoryError } = useQuery<InterviewPrep[]>({
-    queryKey: ['interview-prep', year],
-    queryFn: ({ signal }) => fetchHistory<InterviewPrep>('/interview-prep', year, signal),
-    enabled: viewMode === 'interviews',
-  });
-  const linkedInterview = useQuery({
-    queryKey: ['interview-prep', 'record', resultId],
-    enabled: viewMode === 'interviews' && !!resultId && !!interviewHistory && !interviewHistory.some(item => item.id === resultId),
-    queryFn: async ({ signal }) => (await api.get<InterviewPrep>(`/interview-prep/${encodeURIComponent(resultId ?? '')}`, { signal })).data,
-    retry: false,
-  });
-  const interviews = linkedInterview.data && !interviewHistory?.some(item => item.id === linkedInterview.data.id)
-    ? [linkedInterview.data, ...(interviewHistory ?? [])] : interviewHistory;
-  const interviewsLoading = interviewHistoryLoading || linkedInterview.isFetching && !linkedInterview.data;
-  const interviewsError = interviewHistoryError;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const schedule = useQuery({
     queryKey: ['interview-prep', 'next-schedule', zone],
@@ -353,26 +286,6 @@ const Career = () => {
       received_date: new Date().toISOString().split('T')[0],
       action_items: '',
       tags: '',
-    },
-  });
-
-  const { register: registerInterview, handleSubmit: handleInterviewSubmit, reset: resetInterview, setValue: setInterviewValue } = useForm<InterviewPrepForm>({
-    defaultValues: {
-      company: '',
-      role: '',
-      interview_date: '',
-      interview_time: '',
-      interview_time_zone: '',
-      follow_up_local: '',
-      follow_up_time_zone: '',
-      interview_type: '',
-      stage: '',
-      preparation_notes: '',
-      questions_prepared: '',
-      answers_prepared: '',
-      feedback: '',
-      outcome: 'pending',
-      follow_up_actions: '',
     },
   });
 
@@ -561,68 +474,9 @@ const Career = () => {
     ...mutationFeedback('Failed to delete feedback note'),
   });
 
-  const createInterviewMutation = useMutation({
-    mutationFn: (data: InterviewPrepForm) => {
-      const questionsArray = data.questions_prepared ? data.questions_prepared.split('\n').map(q => q.trim()).filter(Boolean) : [];
-      const answersArray = data.answers_prepared ? data.answers_prepared.split('\n').map(a => a.trim()).filter(Boolean) : [];
-      const actionsArray = data.follow_up_actions ? data.follow_up_actions.split(',').map(a => a.trim()).filter(Boolean) : [];
-      return api.post('/interview-prep', {
-        ...data,
-        interview_date: data.interview_date || null,
-        interview_time: data.interview_time || null,
-        interview_time_zone: data.interview_time_zone.trim() || null,
-        follow_up_local: data.follow_up_local || null,
-        follow_up_time_zone: data.follow_up_time_zone.trim() || null,
-        questions_prepared: questionsArray,
-        answers_prepared: answersArray,
-        follow_up_actions: actionsArray,
-        interview_type: data.interview_type || null,
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['interview-prep'] });
-      resetInterview();
-      setShowInterviewForm(false);
-    },
-    ...mutationFeedback('Failed to create interview prep'),
-  });
-
-  const updateInterviewMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<InterviewPrepForm> }) => {
-      const payload: any = { ...data };
-      for (const field of ['interview_date', 'interview_time', 'interview_time_zone', 'follow_up_local', 'follow_up_time_zone'] as const) {
-        if (data[field] !== undefined) payload[field] = data[field].trim() || null;
-      }
-      if (data.questions_prepared) {
-        payload.questions_prepared = data.questions_prepared.split('\n').map(q => q.trim()).filter(Boolean);
-      }
-      if (data.answers_prepared) {
-        payload.answers_prepared = data.answers_prepared.split('\n').map(a => a.trim()).filter(Boolean);
-      }
-      if (data.follow_up_actions) {
-        payload.follow_up_actions = data.follow_up_actions.split(',').map(a => a.trim()).filter(Boolean);
-      }
-      if (data.interview_type === '') payload.interview_type = null;
-      return api.put(`/interview-prep/${id}`, payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['interview-prep'] });
-      resetInterview();
-      setShowInterviewForm(false);
-      setIsEditing(false);
-      setSelectedInterview(null);
-    },
-    ...mutationFeedback('Failed to update interview prep'),
-  });
-
   const followUpMutation = useMutation({
     mutationFn: ({ interview, schedule }: { interview: InterviewPrep; schedule?: { local: string; zone: string } }) =>
-      api.patch(`/interview-prep/${interview.id}/follow-up`, {
-        action: schedule ? 'reschedule' : 'complete',
-        scheduled_at: interview.follow_up_at,
-        scheduled_zone: interview.follow_up_time_zone ?? null,
-        ...(schedule && { follow_up_local: schedule.local, follow_up_time_zone: schedule.zone }),
-      }),
+      changeInterviewFollowUp(interview, schedule),
     onSuccess: async (_response, { schedule }) => {
       await queryClient.invalidateQueries({ queryKey: ['interview-prep'] });
       setNotice('dashboard', { error: false, message: schedule ? 'Follow-up rescheduled.' : 'Follow-up completed.' });
@@ -630,14 +484,6 @@ const Career = () => {
     ...mutationFeedback('Failed to update follow-up'),
   });
 
-  const deleteInterviewMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/interview-prep/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['interview-prep'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Interview prep deleted.' });
-    },
-    ...mutationFeedback('Failed to delete interview prep'),
-  });
 
   const createImpactMutation = useMutation({
     mutationFn: (data: ImpactNoteForm) => {
@@ -736,34 +582,6 @@ const Career = () => {
     setFeedbackValue('tags', feedback.tags?.join(', ') || '');
   };
 
-  const handleCreateInterview = () => {
-    setShowInterviewForm(true);
-    setIsEditing(false);
-    setSelectedInterview(null);
-    resetInterview();
-  };
-
-  const handleEditInterview = (interview: InterviewPrep) => {
-    setSelectedInterview(interview);
-    setIsEditing(true);
-    setShowInterviewForm(true);
-    setInterviewValue('company', interview.company);
-    setInterviewValue('role', interview.role);
-    setInterviewValue('interview_date', interview.interview_date?.slice(0, 10) ?? '');
-    setInterviewValue('interview_time', scheduleInput(interview.interview_at, interview.interview_time_zone).slice(11));
-    setInterviewValue('interview_time_zone', interview.interview_time_zone ?? '');
-    setInterviewValue('follow_up_local', scheduleInput(interview.follow_up_at, interview.follow_up_time_zone));
-    setInterviewValue('follow_up_time_zone', interview.follow_up_time_zone ?? '');
-    setInterviewValue('interview_type', interview.interview_type || '');
-    setInterviewValue('stage', interview.stage || '');
-    setInterviewValue('preparation_notes', interview.preparation_notes || '');
-    setInterviewValue('questions_prepared', interview.questions_prepared?.join('\n') || '');
-    setInterviewValue('answers_prepared', interview.answers_prepared?.join('\n') || '');
-    setInterviewValue('feedback', interview.feedback || '');
-    setInterviewValue('outcome', interview.outcome);
-    setInterviewValue('follow_up_actions', interview.follow_up_actions?.join(', ') || '');
-  };
-
   const handleEditImpact = (impact: ImpactNote) => {
     setSelectedImpact(impact);
     setIsEditing(true);
@@ -790,14 +608,6 @@ const Career = () => {
       updateFeedbackMutation.mutate({ id: selectedFeedback.id, data });
     } else {
       createFeedbackMutation.mutate(data);
-    }
-  };
-
-  const onInterviewSubmit = (data: InterviewPrepForm) => {
-    if (isEditing && selectedInterview) {
-      updateInterviewMutation.mutate({ id: selectedInterview.id, data });
-    } else {
-      createInterviewMutation.mutate(data);
     }
   };
 
@@ -841,7 +651,7 @@ const Career = () => {
     roles: { key: 'roles', label: 'roles', error: rolesError, records: roles },
     feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
     resumes: null,
-    interviews: { key: 'interview-prep', label: 'interview prep', error: interviewsError, records: interviews },
+    interviews: null,
     milestones: null,
     impact: { key: 'impact-notes', label: 'impact notes', error: impactError, records: impactNotes },
     applications: null,
@@ -874,6 +684,8 @@ const Career = () => {
           <button ref={addMilestoneButton} type="button" className="btn-primary" onClick={() => setShowMilestoneForm(true)}>Add milestone</button> :
           viewMode === 'resumes' ? <button ref={addResumeButton} type="button" className="btn-primary"
             onClick={() => setShowResumeForm(true)}>Add resume version</button> :
+          viewMode === 'interviews' ? <button ref={addInterviewButton} type="button" className="btn-primary"
+            onClick={() => setShowInterviewForm(true)}>Add interview</button> :
           !redesignedPage && <HistoryYearPicker />}
       </div>
 
@@ -881,6 +693,8 @@ const Career = () => {
         setShowApplicationForm(false);
         setShowMilestoneForm(false);
         setShowResumeForm(false);
+        setShowInterviewForm(false);
+        setOverviewInterviewEdit(null);
         setViewMode(view);
       }}
         primary={['dashboard', 'applications', 'goals']} />
@@ -888,7 +702,6 @@ const Career = () => {
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
         {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
         {viewMode === 'feedback' && <button onClick={handleCreateFeedback} className="btn-primary">+ Add Feedback</button>}
-        {viewMode === 'interviews' && <button onClick={handleCreateInterview} className="btn-primary">+ New Interview</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
       </div>}
       {history?.error && <ErrorMessage
@@ -958,7 +771,7 @@ const Career = () => {
                 </form>}</DetailPanel>
               </>}
               {nextSchedule?.kind === 'interview' && <button type="button" className="btn-secondary" onClick={() => {
-                handleEditInterview(nextSchedule.interview);
+                setOverviewInterviewEdit(nextSchedule.interview);
                 setViewMode('interviews');
               }}>Reschedule interview</button>}
             </div>}
@@ -1364,155 +1177,9 @@ const Career = () => {
       {viewMode === 'resumes' && <CareerResumes linkedId={resultId} adding={showResumeForm}
         onCloseAdd={() => setShowResumeForm(false)} addButton={addResumeButton} />}
 
-      {/* Interview Prep View */}
-      {viewMode === 'interviews' && (
-        <>
-          {showInterviewForm && (
-            <form onSubmit={handleInterviewSubmit(onInterviewSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Interview Prep' : 'New Interview Prep'}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Company *</label>
-                  <input autoFocus={!interviews?.length} type="text" {...registerInterview('company', { required: true })} />
-                </div>
-                <div className="form-group">
-                  <label>Role *</label>
-                  <input type="text" {...registerInterview('role', { required: true })} />
-                </div>
-                <div className="form-group">
-                  <label>Interview date <input type="date" {...registerInterview('interview_date')} /></label>
-                </div>
-                <div className="form-group">
-                  <label>Interview time <input type="time" {...registerInterview('interview_time')} /></label>
-                </div>
-                <div className="form-group">
-                  <label>Interview time zone <input type="text" list="career-schedule-zones" placeholder="America/New_York"
-                    {...registerInterview('interview_time_zone')} /></label>
-                </div>
-                <div className="form-group">
-                  <label>Interview Type</label>
-                  <select {...registerInterview('interview_type')}>
-                    <option value="">Select type</option>
-                    <option value="phone">Phone</option>
-                    <option value="video">Video</option>
-                    <option value="onsite">Onsite</option>
-                    <option value="technical">Technical</option>
-                    <option value="behavioral">Behavioral</option>
-                    <option value="panel">Panel</option>
-                    <option value="final">Final</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Stage</label>
-                  <input type="text" {...registerInterview('stage')} placeholder="e.g., initial, technical, final" />
-                </div>
-                <div className="form-group">
-                  <label>Outcome</label>
-                  <select {...registerInterview('outcome')}>
-                    <option value="pending">Pending</option>
-                    <option value="passed">Passed</option>
-                    <option value="failed">Failed</option>
-                    <option value="withdrawn">Withdrawn</option>
-                    <option value="offer">Offer</option>
-                  </select>
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Preparation Notes</label>
-                <textarea rows={4} {...registerInterview('preparation_notes')} />
-              </div>
-              <div className="form-group">
-                <label>Questions Prepared (one per line)</label>
-                <textarea rows={5} {...registerInterview('questions_prepared')} placeholder="Question 1&#10;Question 2&#10;..." />
-              </div>
-              <div className="form-group">
-                <label>Answers Prepared (one per line)</label>
-                <textarea rows={5} {...registerInterview('answers_prepared')} placeholder="Answer 1&#10;Answer 2&#10;..." />
-              </div>
-              <div className="form-group">
-                <label>Feedback</label>
-                <textarea rows={3} {...registerInterview('feedback')} placeholder="Post-interview feedback" />
-              </div>
-              <div className="form-group">
-                <label>Follow-up Actions (comma-separated)</label>
-                <input type="text" {...registerInterview('follow_up_actions')} />
-              </div>
-              <div className="form-group">
-                <label>Follow-up date and time <input type="datetime-local" {...registerInterview('follow_up_local')} /></label>
-                <label>Follow-up time zone <input type="text" list="career-schedule-zones" placeholder="America/New_York"
-                  {...registerInterview('follow_up_time_zone')} /></label>
-                <datalist id="career-schedule-zones">
-                  {['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London',
-                    'Europe/Paris', 'Africa/Accra', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney'].map(zone => <option key={zone} value={zone} />)}
-                </datalist>
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createInterviewMutation.isPending || updateInterviewMutation.isPending}>
-                  {isEditing ? 'Update' : 'Create'} Interview Prep
-                </button>
-                <button type="button" onClick={() => { setShowInterviewForm(false); setIsEditing(false); setSelectedInterview(null); resetInterview(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {linkedInterview.isError && <ErrorMessage message="Could not open the linked interview."
-            onRetry={() => void linkedInterview.refetch()} />}
-          {interviewsLoading ? (
-            <LoadingSpinner message="Loading interview prep..." size="large" />
-          ) : interviews && interviews.length > 0 ? (
-            <div className="interviews-list">
-              {interviews.map((interview) => (
-                <div key={interview.id} className="interview-card">
-                  <div className="interview-header">
-                    <div>
-                      <h3 tabIndex={resultId === interview.id ? -1 : undefined}
-                        ref={resultId === interview.id ? focusCareerRecord : undefined}>{interview.company} - {interview.role}</h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                        {interview.interview_type && `${interview.interview_type} • `}
-                        {interview.stage && `${interview.stage} • `}
-                        {interview.interview_date && <><CareerScheduleTime date={interview.interview_at || interview.interview_date}
-                          zone={interview.interview_time_zone} /> {' • '}</>}
-                        Outcome: {interview.outcome}
-                      </span>
-                    </div>
-                  </div>
-                  {interview.preparation_notes && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{interview.preparation_notes}</p>}
-                  {interview.feedback && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--info-bg)', borderRadius: '4px' }}>
-                      <strong>Feedback:</strong> {interview.feedback}
-                    </div>
-                  )}
-                  {interview.questions_prepared && interview.questions_prepared.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Questions:</strong> {interview.questions_prepared.length} prepared
-                    </div>
-                  )}
-                  {interview.follow_up_at && <p><strong>Scheduled follow-up:</strong>{' '}
-                    <CareerScheduleTime date={interview.follow_up_at} zone={interview.follow_up_time_zone} />
-                    {interview.follow_up_completed_at && ' · Completed'}</p>}
-                  {!!interview.follow_up_history?.length && <details>
-                    <summary>Previous follow-up times</summary>
-                    <ul>{interview.follow_up_history.map((item, index) => <li key={`${item.scheduled_at}:${index}`}>
-                      <CareerScheduleTime date={item.scheduled_at} zone={item.time_zone} />
-                      {item.completed_at ? ' · Completed' : ' · Replaced'}
-                    </li>)}</ul>
-                  </details>}
-                  {interview.follow_up_actions && interview.follow_up_actions.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Follow-up:</strong> {interview.follow_up_actions.join(', ')}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(interview, 'interview prep', `${interview.role} at ${interview.company}`, () => handleEditInterview(interview), deleteInterviewMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : interviews && !interviewsError && !showInterviewForm && (
-            <EmptyState compact title="No interview prep yet" message="Prepare for your next interview." actionLabel="Create Interview Prep" onAction={handleCreateInterview} />
-          )}
-        </>
-      )}
+      {viewMode === 'interviews' && <CareerInterviews linkedId={resultId} adding={showInterviewForm}
+        onCloseAdd={() => setShowInterviewForm(false)} addButton={addInterviewButton}
+        editFromOverview={overviewInterviewEdit} onCloseOverviewEdit={() => setOverviewInterviewEdit(null)} />}
 
       {viewMode === 'milestones' && <CareerMilestones linkedId={resultId} adding={showMilestoneForm}
         onCloseAdd={() => setShowMilestoneForm(false)} addButton={addMilestoneButton} />}
