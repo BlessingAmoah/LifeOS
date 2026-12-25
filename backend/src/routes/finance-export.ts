@@ -33,6 +33,10 @@ const datasets = {
     amount::text, balance::text, paid FROM budget_workspace_entries WHERE user_id = $1 ORDER BY tracker, entry_on, id`,
   budget_workspace_rows: `SELECT tracker, category, account FROM budget_workspace_rows
     WHERE user_id = $1 ORDER BY tracker, category, account`,
+  budget_workspace_hidden_rows: `SELECT scope, row_key, label FROM budget_workspace_hidden_rows
+    WHERE user_id = $1 ORDER BY scope, row_key`,
+  budget_category_renames: `SELECT entry_type, original_key, category FROM budget_category_renames
+    WHERE user_id = $1 ORDER BY entry_type, original_key`,
   manual_financial_reviews: `SELECT period, TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, currency, entries, notes, updated_at
     FROM manual_financial_reviews WHERE user_id = $1 ORDER BY period_start, period, currency`,
   savings_goals: `SELECT id, name, target_amount::text, current_amount::text, target_date, description,

@@ -2,9 +2,9 @@ import { createContext, lazy, Suspense, useContext, useEffect, useId, useRef, us
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTransaction } from '../api/transactions';
 import { journalApi, journalError } from '../api/journal';
-import { budgetCategories } from '../data/budgetCategories';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import api from '../services/api';
 import { financeErrorMessage, refreshFinance } from '../utils/finance';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
@@ -40,6 +40,7 @@ export function WorkspaceCaptureProvider({ children }: { children: ReactNode }) 
 type Account = { id: string; name: string; currency: string };
 function CaptureDialog({ type, onClose }: { type: 'expense' | 'journal'; onClose: (message?: string) => void }) {
   const expense = type === 'expense';
+  const { presets } = useBudgetCategoryNames(expense);
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
@@ -103,7 +104,7 @@ function CaptureDialog({ type, onClose }: { type: 'expense' | 'journal'; onClose
           <label className="form-group">Amount ({accounts.data?.find(account => account.id === accountId)?.currency ?? 'USD'})
             <input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required autoFocus /></label>
           <label className="form-group">Category<input name="category" required maxLength={100} list={`${id}-categories`} /></label>
-          <datalist id={`${id}-categories`}>{budgetCategories.expense.map(category => <option key={category} value={category} />)}</datalist>
+          <datalist id={`${id}-categories`}>{presets('expense').map(category => <option key={category} value={category} />)}</datalist>
           <label className="form-group">Date<input name="date" type="date" required defaultValue={today} /></label>
           <label className="form-group">Linked account<select value={accountId} onChange={event => setAccountId(event.target.value)}
             disabled={!accounts.isSuccess && !accountId}>

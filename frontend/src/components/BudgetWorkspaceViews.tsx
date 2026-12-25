@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
-import { budgetCategories } from '../data/budgetCategories';
+import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import { categoryKey, needsCategories, rowKey, wantsCategories, type PlanLine, type SavedBudgetView } from '../utils/budgetWorkspace';
 import { columnCells, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
@@ -11,14 +11,17 @@ import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import ConfirmButton from './ConfirmButton';
+import { BudgetHiddenRows, BudgetRowActions, useBudgetHiddenRows } from './BudgetRowActions';
 
 const centsPattern = '(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?';
-const fromKey = (key: string): PlanLine => {
+const fromKey = (key: string, names: ReturnType<typeof useBudgetCategoryNames>): PlanLine => {
   const [type, ...parts] = key.split(':');
-  const category = parts.join(':');
-  return { entry_type: type === 'income' ? 'income' : 'expense', category, category_key: category };
+  const category_key = parts.join(':');
+  const entry_type = type === 'income' ? 'income' : 'expense';
+  return { entry_type, category: names.label(entry_type, category_key), category_key };
 };
-const presetRows: PlanLine[] = (['income', 'expense'] as const).flatMap(entry_type => budgetCategories[entry_type].map(category =>
+const presetRows = (names: ReturnType<typeof useBudgetCategoryNames>): PlanLine[] =>
+  (['income', 'expense'] as const).flatMap(entry_type => names.presets(entry_type).map(category =>
   ({ entry_type, category, category_key: categoryKey(category) })));
 
 function useCategoryLines(selection: WorkspaceSelection, withGroups = false) {
@@ -63,6 +66,7 @@ export function SavedBudgetViewForm({ selection, existing, onSave, onDelete }: {
   selection: WorkspaceSelection; existing?: SavedBudgetView; onSave: (view: SavedBudgetView) => void; onDelete?: () => void;
 }) {
   const client = useQueryClient();
+  const names = useBudgetCategoryNames();
   const { rows, loading, error, retry } = useCategoryLines({ ...selection, period: 'yearly' });
   const [name, setName] = useState(existing?.name ?? '');
   const [chosen, setChosen] = useState(existing?.categories ?? []);
@@ -70,8 +74,8 @@ export function SavedBudgetViewForm({ selection, existing, onSave, onDelete }: {
   const [extra, setExtra] = useState('');
   const [extraType, setExtraType] = useState<'income' | 'expense'>('expense');
   const [added, setAdded] = useState<PlanLine[]>([]);
-  const choices = new Map<string, PlanLine>([...presetRows, ...added, ...rows.values()].map(row => [rowKey(row), row]));
-  for (const key of chosen) if (!choices.has(key)) choices.set(key, fromKey(key));
+  const choices = new Map<string, PlanLine>([...presetRows(names), ...added, ...rows.values()].map(row => [rowKey(row), row]));
+  for (const key of chosen) if (!choices.has(key)) choices.set(key, fromKey(key, names));
   const mutation = useMutation({
     mutationFn: async (action: 'save' | 'delete') => {
       const path = `${workspaceApi}/views`;
@@ -133,6 +137,7 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
   knownRows: Map<string, PlanLine>; classifications: Map<string, NonNullable<PlanLine['spending_group']>>; close: () => void;
 }) {
   const client = useQueryClient();
+  const names = useBudgetCategoryNames();
   const [key, setKey] = useState(initial ? rowKey(initial) : choices?.[0] ? rowKey(choices[0]) : '');
   const [label, setLabel] = useState(initial?.category ?? '');
   const [amount, setAmount] = useState(initial?.planned ?? '');
@@ -142,7 +147,8 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
         ?? { entry_type: 'expense', category: label.trim(), category_key: categoryKey(label) };
       const currentGroup = classifications.get(row.category_key) ?? row.spending_group;
       const spending_group = planned !== null && group && !currentGroup
-        && !(group === 'needs' ? needsCategories : wantsCategories).some(category => categoryKey(category) === row.category_key)
+        && !(group === 'needs' ? needsCategories : wantsCategories)
+          .some(category => categoryKey(names.current('expense', category)) === row.category_key)
         ? group : undefined;
       if (group && currentGroup && currentGroup !== group && !(group === 'needs' && currentGroup === 'debt'))
         throw new Error('This category already belongs to a different spending group.');
@@ -181,10 +187,14 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
   selection: WorkspaceSelection; group?: 'needs' | 'wants'; saved?: SavedBudgetView; columns: WorkspaceColumn[]; incomeToday?: string;
 }) {
   const { rows, activity, classifications, loading, error, retry } = useCategoryLines(selection, Boolean(group));
+  const names = useBudgetCategoryNames();
+  const scope = saved?.id ?? group ?? (incomeToday ? 'income' : undefined);
+  const hidden = useBudgetHiddenRows(scope);
+  const presets = presetRows(names);
   const title = saved?.name ?? (incomeToday ? 'Income' : group === 'needs' ? 'Needs' : group === 'wants' ? 'Wants' : 'Overview category details');
-  const groupPreset = group === 'needs' ? needsCategories : wantsCategories;
+  const groupPreset = (group === 'needs' ? needsCategories : wantsCategories).map(category => names.current('expense', category));
   const groupKeys = new Set(groupPreset.map(categoryKey));
-  const filtered: PlanLine[] = saved ? saved.categories.map(key => rows.get(key) ?? presetRows.find(row => rowKey(row) === key) ?? fromKey(key))
+  const available: PlanLine[] = saved ? saved.categories.map(key => rows.get(key) ?? presets.find(row => rowKey(row) === key) ?? fromKey(key, names))
     : group ? [...new Map<string, PlanLine>([
       ...groupPreset.map(category => ({ category, category_key: categoryKey(category), entry_type: 'expense' as const })),
       ...rows.values(),
@@ -193,17 +203,19 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
       return row.entry_type === 'expense' && (explicit ? explicit === group || (group === 'needs' && explicit === 'debt')
         : groupKeys.has(row.category_key));
     })
-    : incomeToday ? [...new Map([...presetRows, ...rows.values()].filter(row => row.entry_type === 'income')
+    : incomeToday ? [...new Map([...presets, ...rows.values()].filter(row => row.entry_type === 'income')
       .map(row => [rowKey(row), row])).values()] : [...rows.values()];
+  const filtered = available.filter(row => !hidden.keys.has(rowKey(row)));
   const targetChoices = saved || incomeToday ? filtered.filter(row => row.planned == null) : undefined;
   const canEdit = group || saved || incomeToday;
-  const incomeRecords = incomeToday && Array.isArray(activity) ? activity.filter(row => row.entry_type === 'income')
+  const incomeRecords = incomeToday && Array.isArray(activity) ? activity.filter(row => row.entry_type === 'income' && !hidden.keys.has(rowKey(row)))
     .flatMap(row => (row.records ?? []).map(record => ({ ...record, category: row.category })))
     .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id)) : [];
   const money = (amount: bigint) => financeMoneyFromCents(selection.currency, amount);
   return <section className="budget-tracker" aria-label={`${title} categories`}>
     <div className="budget-workspace-heading"><h2>{title}</h2>
       <div className="budget-tracker-actions">
+        {scope && <BudgetHiddenRows scope={scope} rows={hidden.rows} />}
         {(group || (!loading && !error && !!targetChoices?.length)) && <DetailPanel title={incomeToday ? 'Add income target' : `Add ${title} row`}
           trigger={incomeToday ? '+ Add target' : '+ Add row'} triggerClassName="btn-primary">
           {close => <PlanForm close={close} selection={selection} group={group} knownRows={rows} classifications={classifications}
@@ -211,7 +223,7 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
         </DetailPanel>}
         {incomeToday && !loading && !error && <DetailPanel title="Record income" trigger="+ Record income" triggerClassName="btn-primary">
           {close => <BudgetTransactionForm close={close} selection={selection} today={incomeToday}
-            capture={{ type: 'income', categories: filtered.map(row => row.category) }} />}
+            capture={{ type: 'income', categories: available.map(row => row.category) }} />}
         </DetailPanel>}
       </div>
     </div>
@@ -220,6 +232,7 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
       : group ? 'Targets and actuals come from your existing Budget planner.' : 'Text fields are attached to the categories in your existing Budget.'}</p>
     {loading && <LoadingSpinner message="Loading Budget categories…" />}
     {error && <ErrorMessage message={financeErrorMessage(error)} onRetry={retry} />}
+    {hidden.error && <ErrorMessage message={financeErrorMessage(hidden.error)} />}
     {!loading && !error && (!filtered.length ? <p>No categories in this period and currency.</p> :
       <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label={`${title} budget table`}>
         <table className="budget-tracker-table">
@@ -231,9 +244,13 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
             return <tr key={key}><th scope="row">{row.category}{saved && <small> · {row.entry_type}</small>}</th>
               <td>{row.planned == null ? '—' : money(financeCents(row.planned))}</td>
               <td>{actual === undefined ? '—' : money(actual)}</td>{columnCells(columns, key, row.category)}
-              {canEdit && <td><DetailPanel title={`Target for ${row.category}`} trigger="Edit target" triggerLabel={`Edit target for ${row.category}`}>
-                {close => <PlanForm close={close} selection={selection} group={group} initial={row} knownRows={rows} classifications={classifications} />}
-              </DetailPanel></td>}
+              {canEdit && <td><div className="budget-row-buttons">
+                <DetailPanel title={`Target for ${row.category}`} trigger="Edit target" triggerLabel={`Edit target for ${row.category}`}>
+                  {close => <PlanForm close={close} selection={selection} group={group} initial={row} knownRows={rows} classifications={classifications} />}
+                </DetailPanel>
+                {scope && <BudgetRowActions scope={scope} originalKey={names.original(row.entry_type, row.category_key)}
+                  row={{ kind: row.entry_type, category: row.category, row_key: key, label: row.category }} />}
+              </div></td>}
             </tr>;
           })}</tbody>
         </table>

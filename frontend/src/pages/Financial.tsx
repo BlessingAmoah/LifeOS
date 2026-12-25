@@ -33,7 +33,7 @@ import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { useHistoryYear } from '../hooks/useHistoryYear';
-import { budgetCategories } from '../data/budgetCategories';
+import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
@@ -480,6 +480,7 @@ const Financial = () => {
     : requestedView === 'review' && searchParams.get('review_mode') === 'worksheets' ? 'budgets'
       : financeViews.find(view => view.id === requestedView)?.id ?? 'dashboard';
   const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
+  const { presets: budgetCategoryPresets } = useBudgetCategoryNames(viewMode === 'budgets' || viewMode === 'transactions');
   const [writeNotices, setWriteNotices] = useState<Partial<Record<FinanceView, { message: string; error: boolean }>>>({});
   const notice = writeNotices[activeFinanceView];
   const setWriteNotice = (view: FinanceView, next?: { message: string; error: boolean }) => {
@@ -1473,7 +1474,7 @@ const Financial = () => {
   };
 
   const categories = transactionData?.categories ?? [];
-  const standardCategories = new Set([...budgetCategories.income, ...budgetCategories.expense].map(category => category.toLowerCase()));
+  const standardCategories = new Set([...budgetCategoryPresets('income'), ...budgetCategoryPresets('expense')].map(category => category.toLowerCase()));
   const reviewCategories = categories.filter(category => category.trim() && !standardCategories.has(category.trim().toLowerCase()));
   const goalRows = [
     ...(savingsGoals ?? []).map(record => ({ kind: 'savings' as const, record, name: record.name, currency: record.currency || 'USD', type: record.is_emergency_fund ? 'Emergency fund' : 'Savings goal' })),
@@ -2005,7 +2006,7 @@ const Financial = () => {
                   {...registerTransaction('category', { required: !isTransfer })}
                 />
                 <datalist id="finance-transaction-categories">
-                  {budgetCategories[watchTransaction('type') === 'income' ? 'income' : 'expense']
+                  {budgetCategoryPresets(watchTransaction('type') === 'income' ? 'income' : 'expense')
                     .map(category => <option key={category} value={category} />)}
                 </datalist>
               </div>}
@@ -2336,7 +2337,7 @@ const Financial = () => {
                   {...registerBudget('category', { required: true })}
                 />
                 <datalist id="finance-limit-categories">
-                  {budgetCategories.expense.map(category => <option key={category} value={category} />)}
+                  {budgetCategoryPresets('expense').map(category => <option key={category} value={category} />)}
                 </datalist>
               </div>
               <div className="form-group">

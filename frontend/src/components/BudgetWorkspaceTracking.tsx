@@ -5,11 +5,13 @@ import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoneyFromCents, refreshFinance } from '../utils/finance';
 import { categoryKey, groupedContributions, trackerRowKey, workspaceBounds, type Entry, type PlanLine, type Tracker, type TrackerRow, type WorkspacePeriod } from '../utils/budgetWorkspace';
 import { budgetTrackerCategories } from '../data/budgetCategories';
+import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import ConfirmButton from './ConfirmButton';
 import { columnCells, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
+import { BudgetHiddenRows, BudgetRowActions, useBudgetHiddenRows } from './BudgetRowActions';
 
 export type WorkspaceSelection = { date: string; currency: string; period: WorkspacePeriod };
 const moneyPattern = '(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?';
@@ -126,6 +128,8 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
   const contributions = tracker === 'savings' || tracker === 'investments';
   const target = contributions && mode === 'targets';
   const tableYear = contributions && selection.period === 'yearly' && !target;
+  const rowScope = tracker === 'tithe' ? undefined : tracker;
+  const hidden = useBudgetHiddenRows(rowScope);
   const namesQuery = useQuery({
     queryKey: ['budget-workspace', 'rows', tracker], enabled: tracker !== 'tithe',
     queryFn: async ({ signal }) => (await api.get<TrackerRow[]>(`${workspaceApi}/rows/${tracker}`, { signal })).data,
@@ -152,13 +156,19 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
   const totalLabel = tracker === 'savings' ? 'Total saved' : 'Total invested';
   const action = target ? 'Add target' : contributions ? 'Add contribution' : 'Add payment';
   const rows = contributions ? groupedContributions(entries, names) : [];
+  const rowSettingsKey = (row: TrackerRow) => `tracker:${trackerRowKey(row)}`;
+  const identity = (row: TrackerRow) => tracker === 'debt'
+    ? { category: row.account || row.category, account: row.account || row.category } : row;
+  const shown = (row: TrackerRow) => !hidden.keys.has(rowSettingsKey(identity(row)));
+  const visibleRows = rows.filter(shown);
+  const visibleEntries = entries.filter(shown);
   const titheMonths = tracker === 'tithe' && selection.period !== 'weekly' ? Array.from({
     length: selection.period === 'yearly' ? 12 : selection.period === 'quarterly' ? 3 : 1,
   }, (_, index) => `${bounds.from.slice(0, 4)}-${String(Number(bounds.from.slice(5, 7)) + index).padStart(2, '0')}`) : [];
   const tableRows = titheMonths.length ? titheMonths.flatMap<Entry | string>(month => {
     const payments = entries.filter(entry => entry.date.startsWith(month));
     return payments.length ? payments : [month];
-  }) : entries;
+  }) : visibleEntries;
   const lenders = new Map<string, { name: string; total?: bigint; latest?: Entry }>();
   if (tracker === 'debt') {
     for (const row of names) lenders.set(categoryKey(row.account || row.category), { name: row.account || row.category });
@@ -175,7 +185,12 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
     triggerLabel={`${action} for ${row.category}${row.account && contributions ? ` (${row.account})` : ''}`}>
     {close => <EntryForm tracker={tracker} selection={selection} today={today} target={target} row={row} close={close} />}
   </DetailPanel>;
-  const categoryColumns = (row: TrackerRow) => columnCells(columns, `tracker:${trackerRowKey(row)}`, row.category);
+  const categoryColumns = (row: TrackerRow) => columnCells(columns, rowSettingsKey(row), row.category);
+  const rowButtons = (row: TrackerRow, showAdd = true) => <div className="budget-row-buttons">
+    {showAdd && addForRow(row)}
+    {rowScope && <BudgetRowActions scope={rowScope} row={{ kind: rowScope, category: row.category, account: row.account,
+      row_key: rowSettingsKey(row), label: row.account && rowScope !== 'debt' ? `${row.category} (${row.account})` : row.category }} />}
+  </div>;
   const entryTable = <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label={`${titles[tracker]} ${target ? 'targets' : 'entries'}`}>
     <table className="budget-tracker-table"><thead><tr>
       {!target && <th scope="col">{tracker === 'tithe' ? 'Month' : 'Date'}</th>}
@@ -214,6 +229,7 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
     <div className="budget-workspace-heading">
       <h2>{titles[tracker]}</h2>
       <div className="budget-tracker-actions">
+      {rowScope && <BudgetHiddenRows scope={rowScope} rows={hidden.rows} />}
       {tracker !== 'tithe' && <DetailPanel title={`Manage ${titles[tracker]} rows`} trigger="+ Add rows">
         {close => <TrackerRowsForm tracker={tracker} close={close} />}
       </DetailPanel>}
@@ -232,6 +248,7 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
     {result.isLoading && <LoadingSpinner message={`Loading ${titles[tracker].toLowerCase()}…`} />}
     {result.error && <ErrorMessage message={financeErrorMessage(result.error)} onRetry={() => void result.refetch()} />}
     {namesQuery.error && <ErrorMessage message={financeErrorMessage(namesQuery.error)} onRetry={() => void namesQuery.refetch()} />}
+    {hidden.error && <ErrorMessage message={financeErrorMessage(hidden.error)} />}
     {remove.error && <ErrorMessage message={financeErrorMessage(remove.error)} />}
     {result.isSuccess && <>
       <dl className="budget-tracker-totals">
@@ -250,10 +267,11 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
         <table className="budget-tracker-table">
           <thead><tr><th scope="col">Bank / lender</th><th scope="col">Total paid</th><th scope="col">Latest reported balance in period</th>
             {columnHeads(columns)}<th scope="col">Actions</th></tr></thead>
-          <tbody>{[...lenders].sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, lender]) =>
+          <tbody>{[...lenders].filter(([, lender]) => shown({ category: lender.name, account: lender.name }))
+            .sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, lender]) =>
             <tr key={key}><th scope="row">{lender.name}</th><td>{amountOrBlank(lender.total)}</td>
               <td>{lender.latest ? `${money(financeCents(lender.latest.balance!))} (${lender.latest.date})` : '—'}</td>
-              {categoryColumns({ category: lender.name, account: lender.name })}<td>{addForRow({ category: lender.name, account: lender.name })}</td></tr>)}</tbody>
+              {categoryColumns({ category: lender.name, account: lender.name })}<td>{rowButtons({ category: lender.name, account: lender.name })}</td></tr>)}</tbody>
         </table>
       </div>}
       {tableYear ? <>
@@ -261,34 +279,34 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
           <table className="budget-tracker-table budget-annual-tracker">
             <thead><tr><th scope="col">Category</th><th scope="col">Bank / account</th>{monthNames.map(month => <th key={month} scope="col">{month}</th>)}
               <th scope="col">{totalLabel}</th>{columnHeads(columns)}<th scope="col">Actions</th></tr></thead>
-            <tbody>{rows.map(row => <tr key={row.key}><th scope="row">{row.category}</th><td>{row.account || '—'}</td>
+            <tbody>{visibleRows.map(row => <tr key={row.key}><th scope="row">{row.category}</th><td>{row.account || '—'}</td>
               {monthNames.map((month, index) => <td key={month}>{row.months[index] === undefined ? '—' : money(row.months[index])}</td>)}
               <td><strong>{amountOrBlank(row.total)}</strong></td>
-              {categoryColumns(row)}<td>{addForRow(row)}</td>
+              {categoryColumns(row)}<td>{rowButtons(row)}</td>
             </tr>)}</tbody>
             <tfoot><tr><th colSpan={2} scope="row">Total</th>{monthNames.map((month, index) => <td key={month}>
               {money(rows.reduce((sum, row) => sum + (row.months[index] ?? 0n), 0n))}</td>)}<td>{money(added)}</td>
               {columns.map(column => <td key={column.id} />)}<td /></tr></tfoot>
           </table>
         </div>
-        {!!entries.length && <details className="budget-tracker-ledger"><summary>Contribution and withdrawal records</summary>{entryTable}</details>}
+        {!!visibleEntries.length && <details className="budget-tracker-ledger"><summary>Contribution and withdrawal records</summary>{entryTable}</details>}
       </> : contributions ? <>
-        {!!rows.length && <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label={`${titles[tracker]} categories`}>
+        {!!visibleRows.length && <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label={`${titles[tracker]} categories`}>
           <table className="budget-tracker-table">
             <thead><tr><th scope="col">Category</th><th scope="col">Bank / account</th><th scope="col">{target ? 'Planned' : totalLabel}</th>
               {columnHeads(columns)}<th scope="col">Actions</th></tr></thead>
-            <tbody>{rows.map(row => {
+            <tbody>{visibleRows.map(row => {
               const plan = target ? entries.find(entry => trackerRowKey(entry) === row.key) : undefined;
               return <tr key={row.key}><th scope="row">{row.category}</th><td>{row.account || '—'}</td>
                 <td>{plan ? money(financeCents(plan.amount)) : amountOrBlank(row.total)}</td>
-                {categoryColumns(row)}<td>{!plan && addForRow(row)}</td></tr>;
+                {categoryColumns(row)}<td>{rowButtons(row, !plan)}</td></tr>;
             })}</tbody>
           </table>
         </div>}
-        {!!entries.length && entryTable}
-      </> : tracker === 'debt' && entries.length ? <details className="budget-tracker-ledger" open>
+        {!!visibleEntries.length && entryTable}
+      </> : tracker === 'debt' && visibleEntries.length ? <details className="budget-tracker-ledger" open>
         <summary>Debt payment records</summary>{entryTable}
-      </details> : (entries.length > 0 || titheMonths.length > 0) && entryTable}
+      </details> : (visibleEntries.length > 0 || titheMonths.length > 0) && entryTable}
     </>}
   </section>;
 }
@@ -304,6 +322,7 @@ export function BudgetTransactionForm({ selection, today, close, capture }: {
   capture: { type: 'expense'; tracker: keyof typeof expenseViews } | { type: 'income'; categories: string[] };
 }) {
   const view = capture.type === 'expense' ? expenseViews[capture.tracker] : undefined;
+  const categoryNames = useBudgetCategoryNames(capture.type === 'expense');
   const bounds = workspaceBounds(selection.date, selection.period);
   const [date, setDate] = useState(today >= bounds.from && today <= bounds.to ? today : bounds.from);
   const [category, setCategory] = useState(view?.category ?? (capture.type === 'income' ? capture.categories[0] : ''));
@@ -322,7 +341,8 @@ export function BudgetTransactionForm({ selection, today, close, capture }: {
   const validAccount = matchingAccounts.some(account => account.id === accountId);
   const save = useMutation({
     mutationFn: () => api.post('/transactions', { capture_id: captureId, transaction_date: date, description: purpose.trim(),
-      category, type: capture.type, amount, ...(validAccount ? { financial_account_id: accountId } : {}) }),
+      category: capture.type === 'expense' ? categoryNames.current('expense', category) : category,
+      type: capture.type, amount, ...(validAccount ? { financial_account_id: accountId } : {}) }),
     onSuccess: async () => {
       await refreshFinance(client, 'transactions');
       close();
@@ -357,12 +377,13 @@ export function BudgetExpenseTracker({ selection, today, columns, tracker }: {
   selection: WorkspaceSelection; today: string; columns: WorkspaceColumn[]; tracker: keyof typeof expenseViews;
 }) {
   const view = expenseViews[tracker];
+  const { original } = useBudgetCategoryNames();
   const data = useQuery({
     queryKey: ['budget-planner', `${tracker}-records`, selection],
     queryFn: async ({ signal }) => (await api.get<PlanLine[]>('/budgets/planner', { params: selection, signal })).data,
   });
   const records = (Array.isArray(data.data) ? data.data : []).filter(row => row.entry_type === 'expense'
-    && (budgetTrackerCategories[tracker] as readonly string[]).includes(categoryKey(row.category)))
+    && (budgetTrackerCategories[tracker] as readonly string[]).includes(original('expense', categoryKey(row.category))))
     .flatMap(row => row.records ?? []).sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
   const money = (value: bigint) => financeMoneyFromCents(selection.currency, value);
   return <section className="budget-tracker" aria-label={view.plural}>

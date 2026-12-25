@@ -15,7 +15,8 @@ import BudgetBulkTools from './BudgetBulkTools';
 import MonthlyBudgetSheet, { type ComparisonMonth } from './MonthlyBudgetSheet';
 import { columnCells, columnFields, columnHeads, type WorkspaceColumn } from './BudgetWorkspaceColumns';
 import { budgetAmountPattern as amountPattern } from '../utils/budgetPlan';
-import { budgetCategories as categories, budgetHouseholdGroup, budgetTrackerFor } from '../data/budgetCategories';
+import { budgetHouseholdGroup, budgetTrackerFor } from '../data/budgetCategories';
+import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import type { ReportFilters } from './BudgetWorkspace';
 import { expenseGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import ShortHelp from './ShortHelp';
@@ -100,12 +101,13 @@ function ActualDetails({ line, selection, close, origin = line, returned = false
   line: BudgetLine; selection: BudgetSelection; close: () => void; origin?: BudgetLine; returned?: boolean;
 }) {
   const [params] = useSearchParams();
+  const { original } = useBudgetCategoryNames();
   const { currency, period } = selection;
   const editable = period === 'weekly' || period === 'monthly';
   const manual = line.manual_actual != null;
   const recorded = !!line.records?.length;
   const value = line.actual === null ? 'No matching activity' : money(currency, cents(line.actual));
-  const tracker = budgetTrackerFor(line.category_key) ?? (line.spending_group === 'debt' ? 'debt' : undefined);
+  const tracker = budgetTrackerFor(original(line.entry_type, line.category_key)) ?? (line.spending_group === 'debt' ? 'debt' : undefined);
   const dismissForLink = returned ? undefined : close;
   const trackerLink = tracker && <Link onClick={dismissForLink} to={trackerLocation(tracker, selection, line.category_key)}>Open category tracker</Link>;
   const transactionLink = (id: string) => `?${new URLSearchParams({
@@ -329,6 +331,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
 }) {
   const { currency, date, period } = selection;
   const client = useQueryClient();
+  const { presets, original } = useBudgetCategoryNames();
   const [category, setCategory] = useState('');
   const [entryType, setEntryType] = useState<EntryType>('expense');
   const [editor, setEditor] = useState<BudgetLine | 'new' | null>(() => {
@@ -411,7 +414,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
       return [data.find(line => planLineKey(line) === planLineKey(editor)) ?? editor];
     }
     const matching = new Map(data.filter(line => line.entry_type === type).map(line => [line.category_key, line]));
-    if (showAll) for (const name of categories[type]) {
+    if (showAll) for (const name of presets(type)) {
       const key = name.toLowerCase();
       if (!matching.has(key)) matching.set(key, { period_start: date, entry_type: type, category_key: key, category: name,
         planned: null, actual: null, ...(isLongPeriod(period) && { months: [] }) });
@@ -442,7 +445,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
   const actualNet = sumBudgetLines(income, 'actual') - sumBudgetLines(expenses, 'actual');
   const groupedExpenses = new Map<string, BudgetLine[]>();
   for (const line of expenses) {
-    const key = budgetHouseholdGroup(line.category_key, line.spending_group);
+    const key = budgetHouseholdGroup(original(line.entry_type, line.category_key), line.spending_group);
     const group = groupedExpenses.get(key) ?? [];
     group.push(line);
     groupedExpenses.set(key, group);
@@ -591,13 +594,13 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
       <label>Category
         <input autoFocus required pattern=".*\S.*" maxLength={100} list="plan-options" placeholder="Choose or type a category"
           disabled={save.isPending} value={category} onChange={event => setCategory(event.target.value)} />
-        <datalist id="plan-options">{categories[entryType].map(item => <option key={item} value={item} />)}</datalist>
+        <datalist id="plan-options">{presets(entryType).map(item => <option key={item} value={item} />)}</datalist>
       </label>
       {duplicate && existing ? <button type="button" className="btn-secondary" onClick={() => {
         setSearch('');
         discard();
         setCollapsedGroups(previous => previous.filter(key => key !== (existing.entry_type === 'income'
-          ? 'Income' : budgetHouseholdGroup(existing.category_key, existing.spending_group))));
+          ? 'Income' : budgetHouseholdGroup(original(existing.entry_type, existing.category_key), existing.spending_group))));
         requestAnimationFrame(() => focusCell('compact', planLineKey(existing), true));
       }}>
         Edit {existing.category} · {format(cents(existing.planned!))}

@@ -4,6 +4,7 @@ import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
 import { useQuery } from '@tanstack/react-query';
 import { categoryGroup, expenseGroups, useBudgetCategoryGroup, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
+import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
@@ -135,6 +136,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   openInvestment?: (currency: string, activity: boolean, range?: ReportFilters) => void; trackerCategory?: string;
 }) {
   const [detail, setDetail] = useState<CategoryChoice | null>(null);
+  const { original } = useBudgetCategoryNames(Boolean(trackers[view as TrackerView]));
   const [customCategory, setCustomCategory] = useState(() => {
     const config = trackers[view as TrackerView];
     return config && trackerCategory && !(config.keys as readonly string[]).includes(trackerCategory) ? trackerCategory : '';
@@ -182,8 +184,9 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   </section>;
   const tracker = view === 'needs' || view === 'categories' ? null : trackers[view];
   const aliases = new Set<string>(tracker?.keys);
+  const matchesAlias = (row: CategoryTotal) => aliases.has(original(row.type, row.category_key));
   const tracked = entries.filter(row => (view === 'loans' || row.type === 'expense') &&
-    (aliases.has(row.category_key) || row.category_key === customCategory));
+    (matchesAlias(row) || row.category_key === customCategory));
   return <>
     {tracker ? <section aria-label={tracker.title}>
       <div className="section-help">
@@ -210,9 +213,9 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
           setDetail(null);
         }}>
           <option value="">None</option>
-          {customCategory && !entries.some(row => row.category_key === customCategory && !aliases.has(row.category_key)) &&
+          {customCategory && !entries.some(row => row.category_key === customCategory && !matchesAlias(row)) &&
             <option value={customCategory}>{customCategory} (no matching activity)</option>}
-          {[...new Map(entries.filter(row => (view === 'loans' || row.type === 'expense') && !aliases.has(row.category_key))
+          {[...new Map(entries.filter(row => (view === 'loans' || row.type === 'expense') && !matchesAlias(row))
             .map(row => [row.category_key, row.category])).entries()].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
         <DetailPanel title={`${tracker.title} categories`} trigger="Matching categories">

@@ -85,6 +85,14 @@
 .budget-tracker h2 { margin: 0; overflow-wrap: anywhere; }
 .budget-tracker .budget-workspace-heading { margin-block: .6rem; }
 .budget-tracker-note { color: var(--text-light); font-size: .9rem; }
+.budget-row-buttons, .budget-hidden-rows li {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.budget-row-buttons .card-actions-trigger { min-width: 44px; min-height: 44px; }
+.budget-hidden-rows { list-style: none; margin: 0; padding: 0; }
+.budget-hidden-rows li { justify-content: space-between; padding-block: .3rem; overflow-wrap: anywhere; }
 .budget-tracker-totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));

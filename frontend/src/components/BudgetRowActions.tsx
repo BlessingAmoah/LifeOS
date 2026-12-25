@@ -1,0 +1,106 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '../services/api';
+import { categoryKey, needsCategories, wantsCategories } from '../utils/budgetWorkspace';
+import { budgetCategories, budgetTrackerCategories } from '../data/budgetCategories';
+import { financeErrorMessage, refreshFinance } from '../utils/finance';
+import CardActions from './CardActions';
+import DetailPanel from './DetailPanel';
+import ErrorMessage from './ErrorMessage';
+import { workspaceApi } from './BudgetWorkspaceColumns';
+
+type HiddenRow = { row_key: string; label: string };
+type Row = HiddenRow & ({ kind: 'income' | 'expense'; category: string }
+  | { kind: 'savings' | 'investments' | 'debt'; category: string; account: string });
+
+export function useBudgetHiddenRows(scope?: string) {
+  const query = useQuery({
+    queryKey: ['budget-workspace', 'hidden-rows', scope], enabled: Boolean(scope),
+    queryFn: async ({ signal }) => (await api.get<HiddenRow[]>(`${workspaceApi}/hidden-rows/${scope}`, { signal })).data,
+  });
+  const rows = Array.isArray(query.data) ? query.data : [];
+  return { rows, keys: new Set(rows.map(row => row.row_key)), error: query.error };
+}
+
+function useSetHidden(scope: string, close?: () => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ row, hidden }: { row: HiddenRow; hidden: boolean }) =>
+      api.put(`${workspaceApi}/hidden-rows/${scope}`, { row_key: row.row_key, label: row.label, hidden }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['budget-workspace', 'hidden-rows', scope] });
+      close?.();
+    },
+  });
+}
+
+export function BudgetHiddenRows({ scope, rows }: { scope: string; rows: HiddenRow[] }) {
+  const show = useSetHidden(scope);
+  return rows.length > 0 && <DetailPanel title="Hidden Budget rows" trigger={`Hidden rows (${rows.length})`}>
+    {() => <>
+      <p>Hidden rows still count in totals. Restore a row to show it in this tab again.</p>
+      <ul className="budget-hidden-rows">{rows.map(row => <li key={row.row_key}>
+        <span>{row.label}</span>
+        <button type="button" className="btn-secondary" disabled={show.isPending}
+          aria-label={`Restore ${row.label}`} onClick={() => show.mutate({ row, hidden: false })}>Restore</button>
+      </li>)}</ul>
+      {show.error && <ErrorMessage message={financeErrorMessage(show.error)} />}
+    </>}
+  </DetailPanel>;
+}
+
+function Actions({ scope, row, reserved, close }: { scope: string; row: Row; reserved: string[]; close: () => void }) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(row.category);
+  const hide = useSetHidden(scope, close);
+  const shared = row.kind === 'income' || row.kind === 'expense';
+  const rename = useMutation({
+    mutationFn: () => {
+      if (categoryKey(name) !== categoryKey(row.category) && reserved.some(label => categoryKey(label) === categoryKey(name))) {
+        throw new Error('That category already exists. Choose a different name.');
+      }
+      return api.put(`${workspaceApi}/row-name`, { kind: row.kind, category: row.category, name: name.trim(),
+        ...('account' in row ? { account: row.account } : {}) });
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['budget-workspace'] }),
+        ...(shared ? [refreshFinance(client, 'transactions'),
+          client.invalidateQueries({ queryKey: ['budget-category-groups'] }),
+          client.invalidateQueries({ queryKey: ['budgets'] })] : []),
+      ]);
+      close();
+    },
+  });
+  return editing ? <form className="budget-tracker-form" onSubmit={event => {
+    event.preventDefault();
+    if (name.trim() && name.trim() !== row.category) rename.mutate();
+  }}>
+    <label>New name<input autoFocus required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>
+    <p>{shared ? 'Renames this category in existing transactions, targets, and Budget reports.'
+      : 'Renames this row and its existing entries in this tracker, across all periods.'} Amounts and dates are unchanged.</p>
+    <div className="budget-tracker-actions">
+      <button className="btn-primary" disabled={rename.isPending || !name.trim() || name.trim() === row.category}>Save name</button>
+      <button type="button" className="btn-secondary" disabled={rename.isPending} onClick={() => setEditing(false)}>Back</button>
+    </div>
+    {rename.error && <ErrorMessage message={financeErrorMessage(rename.error)} />}
+  </form> : <>
+    <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing(true)}>Rename</button>
+    <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => hide.mutate({ row, hidden: true })}>Hide</button>
+    {hide.error && <ErrorMessage message={financeErrorMessage(hide.error)} />}
+  </>;
+}
+
+const reservedNames = {
+  income: budgetCategories.income,
+  expense: [...budgetCategories.expense, ...needsCategories, ...wantsCategories, ...Object.values(budgetTrackerCategories).flat()],
+};
+
+export function BudgetRowActions({ scope, row, originalKey }: { scope: string; row: Row; originalKey?: string }) {
+  return <CardActions name={row.label}>
+    {close => <Actions scope={scope} row={row} reserved={row.kind === 'income' || row.kind === 'expense'
+      ? reservedNames[row.kind].filter(label => categoryKey(label) !== originalKey)
+      : []} close={close} />}
+  </CardActions>;
+}

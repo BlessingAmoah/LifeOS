@@ -4,6 +4,7 @@ import pool from '../config/db';
 import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { budgetPeriodBounds } from '../utils/budgetBalances';
+import { BudgetRowConflict, renameSharedCategory, renameTrackerRow, reusableRowScopes } from '../utils/budgetRowRename';
 
 const router = express.Router();
 router.use(authenticate);
@@ -22,7 +23,9 @@ const handler = (work: (req: AuthRequest, res: Response) => Promise<unknown>) =>
   async (req: AuthRequest, res: Response) => {
     try { await work(req, res); }
     catch (error) {
-      if ((error as { code?: string }).code === '23505') {
+      if (error instanceof BudgetRowConflict) {
+        res.status(409).json({ error: error.message });
+      } else if ((error as { code?: string }).code === '23505') {
         res.status(409).json({ error: 'That name or target already exists.' });
       } else {
         console.error('Budget workspace request failed', (error as { code?: string }).code);
@@ -53,12 +56,64 @@ router.put('/views/:id', param('id').isUUID(), viewFields, validate, handler(asy
 }));
 router.delete('/views/:id', param('id').isUUID(), validate, handler(async (req, res) => {
   const result = await pool.query(`WITH removed AS (DELETE FROM budget_workspace_views WHERE user_id = $1 AND id = $2 RETURNING id),
-    cleared AS (DELETE FROM budget_workspace_columns WHERE user_id = $1 AND scope IN (SELECT id::text FROM removed))
+    cleared AS (DELETE FROM budget_workspace_columns WHERE user_id = $1 AND scope IN (SELECT id::text FROM removed)),
+    unhidden AS (DELETE FROM budget_workspace_hidden_rows WHERE user_id = $1 AND scope IN (SELECT id::text FROM removed))
     SELECT id FROM removed`, [req.userId, req.params.id]);
   res.sendStatus(result.rowCount ? 204 : 404);
 }));
 
 const validScope = param('scope').custom(value => scopes.includes(value) || uuid.test(value));
+const categoryScopes = ['income', 'needs', 'wants'];
+const visibleRowScope = param('scope').custom(value => categoryScopes.includes(value) || reusableRowScopes.includes(value) || uuid.test(value));
+router.get('/hidden-rows/:scope', visibleRowScope, validate, handler(async (req, res) => {
+  const { rows } = await pool.query(`SELECT row_key, label FROM budget_workspace_hidden_rows
+    WHERE user_id = $1 AND scope = $2 ORDER BY lower(label), row_key`, [req.userId, req.params.scope]);
+  res.json(rows);
+}));
+router.put('/hidden-rows/:scope', visibleRowScope, text('row_key', 1, 240), text('label', 1, 210),
+  body('hidden').isBoolean({ strict: true }), validate, handler(async (req, res) => {
+    const scope = String(req.params.scope);
+    const { row_key, label, hidden } = req.body;
+    if (hidden) {
+      const result = await pool.query(`INSERT INTO budget_workspace_hidden_rows (user_id, scope, row_key, label)
+        SELECT $1, $2, $3, $4 WHERE $5 OR EXISTS (SELECT 1 FROM budget_workspace_views WHERE user_id = $1 AND id::text = $2)
+        ON CONFLICT (user_id, scope, row_key) DO UPDATE SET label = EXCLUDED.label`,
+      [req.userId, scope, row_key, label, !uuid.test(scope)]);
+      if (!result.rowCount) return res.sendStatus(404);
+    } else {
+      await pool.query('DELETE FROM budget_workspace_hidden_rows WHERE user_id = $1 AND scope = $2 AND row_key = $3',
+        [req.userId, scope, row_key]);
+    }
+    res.sendStatus(204);
+  }));
+router.get('/category-renames', handler(async (req, res) => {
+  const { rows } = await pool.query(`SELECT entry_type, original_key, category, category_key FROM budget_category_renames
+    WHERE user_id = $1 ORDER BY entry_type, original_key`, [req.userId]);
+  res.json(rows);
+}));
+router.put('/row-name', body('kind').isIn(['income', 'expense', ...reusableRowScopes]),
+  text('category', 1, 100), text('name', 1, 100),
+  body('account').if(body('kind').isIn(reusableRowScopes)).isString().bail().trim().isLength({ max: 100 }), validate,
+  handler(async (req, res) => {
+    const user = req.userId!;
+    const { kind, category, account, name } = req.body;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`budget-row-rename:${user}`]);
+      let exists = true;
+      if (kind === 'income' || kind === 'expense') await renameSharedCategory(client, user, kind, category, name);
+      else exists = await renameTrackerRow(client, user, kind, category, account, name);
+      await client.query('COMMIT');
+      res.sendStatus(exists ? 204 : 404);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
 router.get('/columns/:scope', validScope, validate, handler(async (req, res) => {
   const { rows } = await pool.query(`SELECT c.id, c.name,
     COALESCE(jsonb_object_agg(v.row_key, v.value) FILTER (WHERE v.row_key IS NOT NULL), '{}'::jsonb) AS values

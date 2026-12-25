@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { budgetCategories } from '../data/budgetCategories';
+import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import api from '../services/api';
 import { budgetAmountPattern } from '../utils/budgetPlan';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
@@ -10,7 +10,7 @@ import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 
-type EntryType = keyof typeof budgetCategories;
+type EntryType = 'income' | 'expense';
 type SheetAmount = { planned: string | null; actual: string | null };
 export type BudgetSheetField = keyof SheetAmount;
 type SheetLine = SheetAmount & { period_start: string; entry_type: EntryType; category_key: string; category: string };
@@ -31,6 +31,7 @@ export default function MonthlyBudgetSheet(props: { year: string; currency: stri
     onOpenMonth: (month: ComparisonMonth, trigger: HTMLButtonElement) => void }
 )) {
   const { year, currency, onDirty, onBusy, onOpenMonth, reviewField, columns = [] } = props;
+  const { presets } = useBudgetCategoryNames(!reviewField);
   const client = useQueryClient();
   const [search, setSearch] = useState('');
   const [showGrid, setShowGrid] = useState(false);
@@ -70,7 +71,7 @@ export default function MonthlyBudgetSheet(props: { year: string; currency: stri
     rowFor(line.entry_type, line.category_key, line.category).months.set(line.period_start, line);
   }
   for (const type of ['income', 'expense'] as const) {
-    if (!reviewField) for (const name of budgetCategories[type]) rowFor(type, name.toLowerCase(), name);
+    if (!reviewField) for (const name of presets(type)) rowFor(type, name.toLowerCase(), name);
   }
   const visible = [...rows.values()].filter(row => reviewField
     ? [...row.months.values()].some(line => line[reviewField] !== null)

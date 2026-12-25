@@ -145,8 +145,8 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await year();
     const annual = page.getByRole('region', { name: 'Savings by month' });
     await annual.getByRole('columnheader', { name: 'Dec', exact: true }).waitFor();
-    assert.deepEqual(await annual.getByRole('row', { name: /Fixture reserve/ }).getByRole('cell').allInnerTexts(),
-      ['Fixture bank', '—', '—', '—', '—', '$100.25', '$0.00', '—', '—', '—', '—', '—', '—', '$100.25', 'Add']);
+    assert.deepEqual((await annual.getByRole('row', { name: /Fixture reserve/ }).getByRole('cell').allInnerTexts()).slice(0, -1),
+      ['Fixture bank', '—', '—', '—', '—', '$100.25', '$0.00', '—', '—', '—', '—', '—', '—', '$100.25']);
     await page.getByText('$80.25', { exact: true }).waitFor();
     await switches.getByRole('button', { name: 'Weekly' }).click();
     await page.getByRole('button', { name: '+ Add rows', exact: true }).click();
@@ -300,6 +300,96 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await openTab('Income');
     await bonus.getByText('$175.00', { exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    await bonus.getByRole('button', { name: 'Actions for Bonus', exact: true }).press('Enter');
+    const bonusActions = page.getByRole('dialog', { name: 'Actions for Bonus' });
+    await bonusActions.getByRole('button', { name: 'Hide', exact: true }).click();
+    await bonus.waitFor({ state: 'hidden' });
+    await switches.getByRole('button', { name: 'Monthly' }).click();
+    await page.getByLabel('Month', { exact: true }).fill('2026-05');
+    await income.getByRole('rowheader', { name: 'Salary', exact: true }).waitFor();
+    assert.equal(await bonus.count(), 0);
+    await page.reload();
+    await income.getByRole('rowheader', { name: 'Salary', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Hidden rows (1)' }).waitFor();
+    assert.equal(await bonus.count(), 0);
+    assert.deepEqual((await peer(`${workspace}/hidden-rows/income`)).data, []);
+    assert.equal((await request(`/budgets/planner${scope}&view=sheet`)).data.find(row => row.category === 'Bonus').actual, '175.00');
+    await page.getByRole('button', { name: 'Hidden rows (1)' }).click();
+    const hidden = page.getByRole('dialog', { name: 'Hidden Budget rows' });
+    await hidden.getByRole('button', { name: 'Restore Bonus' }).click();
+    await hidden.waitFor({ state: 'hidden' });
+    await bonus.waitFor();
+
+    const anotherView = await request(`${workspace}/views`, 'POST', { name: 'Fixture income view', categories: ['income:bonus'] });
+    assert.equal(anotherView.status, 201);
+    await bonus.getByRole('button', { name: 'Actions for Bonus', exact: true }).click();
+    await bonusActions.getByRole('button', { name: 'Rename', exact: true }).click();
+    await bonusActions.getByLabel('New name').fill('Salary');
+    await bonusActions.getByRole('button', { name: 'Save name' }).click();
+    await bonusActions.getByRole('alert').getByText(/category already exists/).waitFor();
+    await bonusActions.getByLabel('New name').fill('Performance bonus');
+    const [renamed] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/row-name')),
+      bonusActions.getByRole('button', { name: 'Save name' }).click(),
+    ]);
+    assert.equal(renamed.status(), 204, await renamed.text());
+    const newBonus = income.getByRole('row', { name: /^Performance bonus\b/ });
+    await newBonus.getByText('One-time payment').waitFor();
+    assert.equal(await bonus.count(), 0);
+    const renamedSheet = (await request(`/budgets/planner${scope}&view=sheet`)).data;
+    assert.ok(!renamedSheet.some(row => row.category === 'Bonus'));
+    assert.deepEqual(renamedSheet.filter(row => row.category === 'Performance bonus').map(row => [row.planned, row.actual]),
+      [['500.00', '175.00']]);
+    assert.deepEqual((await request(`${workspace}/views`)).data.find(row => row.id === anotherView.data.id).categories, ['income:performance bonus']);
+    assert.deepEqual((await peer(`${workspace}/category-renames`)).data, []);
+    assert.equal((await request(`${workspace}/row-name`, 'PUT', {
+      kind: 'income', category: 'Performance bonus', name: 'Salary',
+    })).status, 409);
+    assert.equal((await request(`${workspace}/row-name`, 'PUT', {
+      kind: 'income', category: 'Bonus', name: 'Stale rename',
+    })).status, 409);
+
+    await openTab('Savings');
+    await year();
+    const reserve = annual.getByRole('row', { name: /Fixture reserve/ });
+    await reserve.getByRole('button', { name: 'Actions for Fixture reserve (Fixture bank)', exact: true }).click();
+    const reserveActions = page.getByRole('dialog', { name: 'Actions for Fixture reserve (Fixture bank)' });
+    await reserveActions.getByRole('button', { name: 'Hide', exact: true }).click();
+    await reserve.waitFor({ state: 'hidden' });
+    await annual.getByRole('row', { name: /^Total\b/ }).getByText('$100.25', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Hidden rows (1)' }).click();
+    await hidden.getByRole('button', { name: 'Restore Fixture reserve (Fixture bank)' }).click();
+    await hidden.waitFor({ state: 'hidden' });
+    await reserve.getByRole('button', { name: 'Actions for Fixture reserve (Fixture bank)', exact: true }).click();
+    await reserveActions.getByRole('button', { name: 'Rename', exact: true }).click();
+    await reserveActions.getByLabel('New name').fill('Renamed reserve');
+    const [renamedReserve] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/row-name')),
+      reserveActions.getByRole('button', { name: 'Save name' }).click(),
+    ]);
+    assert.equal(renamedReserve.status(), 204, await renamedReserve.text());
+    await annual.getByRole('row', { name: /Renamed reserve/ }).getByText('$100.25', { exact: true }).first().waitFor();
+    assert.ok((await request(`${savings}?from=2026-01-01&to=2026-12-31&currency=USD`)).data.every(row => row.category === 'Renamed reserve'));
+    assert.equal((await request(`${workspace}/row-name`, 'PUT', {
+      kind: 'debt', category: 'Fixture lender', account: 'Fixture lender', name: 'New lender name',
+    })).status, 204);
+    assert.deepEqual((await request(`${workspace}/entries/debt?from=2026-01-01&to=2026-12-31&currency=USD`)).data
+      .map(({ category, account, amount }) => [category, account, amount]),
+    [['New lender name', 'New lender name', '12.00'], ['New lender name', 'New lender name', '15.00']]);
+    assert.equal((await request(`${workspace}/row-name`, 'PUT', {
+      kind: 'expense', category: 'Fixture reusable groceries', name: 'Renamed groceries',
+    })).status, 204);
+    assert.ok((await request('/budgets/report/classification')).data.some(row => row.category === 'Renamed groceries' && row.spending_group === 'needs'));
+    assert.equal((await request(`${workspace}/row-name`, 'PUT', {
+      kind: 'expense', category: 'Car Maintainance', name: 'Vehicle upkeep',
+    })).status, 204);
+    await page.reload();
+    await openTab('Car Maintenance');
+    await year();
+    await page.getByRole('row', { name: /2026-05-22.*\$24\.00.*Fixture tire rotation/ }).waitFor();
+    assert.deepEqual((await request(`/budgets/planner${scope}&view=sheet`)).data
+      .filter(row => row.category === 'Vehicle upkeep').map(row => row.actual), ['24.00']);
   } finally {
     await browser.close();
   }
