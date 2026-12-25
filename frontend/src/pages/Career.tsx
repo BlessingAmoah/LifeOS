@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { format, parseISO } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -18,6 +18,7 @@ import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
 import CareerGoals, { careerGoalsQuery } from './CareerGoals';
 import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './CareerSkills';
+import CareerApplications, { careerApplicationsQuery, pipelineStages } from './CareerApplications';
 import './Career.css';
 
 const employmentGroups = [
@@ -231,36 +232,6 @@ interface ImpactNote {
   updated_at: string;
 }
 
-interface ApplicationForm {
-  company: string;
-  role: string;
-  stage: 'applied' | 'screening' | 'interview' | 'final' | 'offer' | 'rejected' | 'withdrawn';
-  application_date: string;
-  job_url: string;
-  notes: string;
-  salary_range: string;
-  location: string;
-}
-
-interface Application {
-  id: string;
-  company: string;
-  role: string;
-  stage: 'applied' | 'screening' | 'interview' | 'final' | 'offer' | 'rejected' | 'withdrawn';
-  application_date: string;
-  job_url: string | null;
-  notes: string | null;
-  salary_range: string | null;
-  location: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-const pipelineStages: Record<Application['stage'], string> = {
-  applied: 'Applied', screening: 'Screening', interview: 'Interview', final: 'Final interview',
-  offer: 'Offer', rejected: 'Rejected', withdrawn: 'Withdrawn',
-};
-
 const focusCareerRecord = (element: HTMLHeadingElement | null) => element?.focus();
 function scheduleInput(instant?: string | null, zone?: string | null) {
   if (!instant || !zone) return '';
@@ -299,6 +270,7 @@ const Career = () => {
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [showImpactForm, setShowImpactForm] = useState(false);
   const [showApplicationForm, setShowApplicationForm] = useState(false);
+  const addApplicationButton = useRef<HTMLButtonElement>(null);
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [showQuickRoleForm, setShowQuickRoleForm] = useState(false);
   const [quickRoleTitle, setQuickRoleTitle] = useState('');
@@ -310,7 +282,6 @@ const Career = () => {
   const [selectedInterview, setSelectedInterview] = useState<InterviewPrep | null>(null);
   const [selectedMilestone, setSelectedMilestone] = useState<CareerMilestone | null>(null);
   const [selectedImpact, setSelectedImpact] = useState<ImpactNote | null>(null);
-  const [selectedApplication, setSelectedApplication] = useState<Application | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
 
@@ -381,10 +352,9 @@ const Career = () => {
     enabled: viewMode === 'impact' || viewMode === 'dashboard',
   });
 
-  const { data: applications, isLoading: applicationsLoading, error: applicationsError } = useQuery<Application[]>({
-    queryKey: year === null ? ['applications'] : ['applications', year],
-    queryFn: ({ signal }) => fetchHistory<Application>('/applications', year, signal, { paginateAll: true }),
-    enabled: viewMode === 'applications' || viewMode === 'dashboard',
+  const { data: applications, isLoading: applicationsLoading, error: applicationsError } = useQuery({
+    ...careerApplicationsQuery(year),
+    enabled: viewMode === 'dashboard',
   });
 
   // Dashboard queries - need all data
@@ -481,19 +451,6 @@ const Career = () => {
       date_achieved: new Date().toISOString().split('T')[0],
       skills_demonstrated: '',
       tags: '',
-    },
-  });
-
-  const { register: registerApplication, handleSubmit: handleApplicationSubmit, reset: resetApplication, setValue: setApplicationValue } = useForm<ApplicationForm>({
-    defaultValues: {
-      company: '',
-      role: '',
-      stage: 'applied',
-      application_date: new Date().toISOString().split('T')[0],
-      job_url: '',
-      notes: '',
-      salary_range: '',
-      location: '',
     },
   });
 
@@ -863,37 +820,6 @@ const Career = () => {
     ...mutationFeedback('Failed to delete impact note'),
   });
 
-  const createApplicationMutation = useMutation({
-    mutationFn: (data: ApplicationForm) => api.post('/applications', data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      resetApplication();
-      setShowApplicationForm(false);
-    },
-    ...mutationFeedback('Failed to create application'),
-  });
-
-  const updateApplicationMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<ApplicationForm> }) => api.put(`/applications/${id}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      resetApplication();
-      setShowApplicationForm(false);
-      setIsEditing(false);
-      setSelectedApplication(null);
-    },
-    ...mutationFeedback('Failed to update application'),
-  });
-
-  const deleteApplicationMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/applications/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Application deleted.' });
-    },
-    ...mutationFeedback('Failed to delete application'),
-  });
-
   const updateCareerProfile = useMutation({
     mutationFn: (data: { current_theme: string; current_focus: string }) => api.put('/career-profile', data),
     onSuccess: () => {
@@ -923,8 +849,8 @@ const Career = () => {
     setRoleValue('salary_range', role.salary_range || '');
     setRoleValue('location', role.location || '');
     setRoleValue('status', role.status || '');
-    setRoleValue('start_date', role.start_date || '');
-    setRoleValue('end_date', role.end_date || '');
+    setRoleValue('start_date', role.start_date?.slice(0, 10) ?? '');
+    setRoleValue('end_date', role.end_date?.slice(0, 10) ?? '');
     setRoleValue('notes', role.notes || '');
   };
 
@@ -1027,20 +953,6 @@ const Career = () => {
     setImpactValue('tags', impact.tags?.join(', ') || '');
   };
 
-  const handleEditApplication = (application: Application) => {
-    setSelectedApplication(application);
-    setIsEditing(true);
-    setShowApplicationForm(true);
-    setApplicationValue('company', application.company);
-    setApplicationValue('role', application.role);
-    setApplicationValue('stage', application.stage);
-    setApplicationValue('application_date', application.application_date);
-    setApplicationValue('job_url', application.job_url || '');
-    setApplicationValue('notes', application.notes || '');
-    setApplicationValue('salary_range', application.salary_range || '');
-    setApplicationValue('location', application.location || '');
-  };
-
   const onRoleSubmit = (data: RoleForm) => {
     if (isEditing && selectedRole) {
       updateRoleMutation.mutate({ id: selectedRole.id, data });
@@ -1089,14 +1001,6 @@ const Career = () => {
     }
   };
 
-  const onApplicationSubmit = (data: ApplicationForm) => {
-    if (isEditing && selectedApplication) {
-      updateApplicationMutation.mutate({ id: selectedApplication.id, data });
-    } else {
-      createApplicationMutation.mutate(data);
-    }
-  };
-
   const overview = viewMode === 'dashboard';
   const openApplications = overview ? (applications ?? [])
     .filter(application => application.stage !== 'rejected' && application.stage !== 'withdrawn')
@@ -1109,12 +1013,6 @@ const Career = () => {
   const overviewSkill = dashboardSkills?.find(needsSkillDevelopment) ?? dashboardSkills?.[0];
   const overviewGoal = goals?.find(goal => goal.status === 'active');
   const hasFocus = Boolean(profile?.current_theme || profile?.current_focus);
-  const addApplication = () => {
-    setShowApplicationForm(true);
-    setIsEditing(false);
-    setSelectedApplication(null);
-    resetApplication();
-  };
   const editFocus = () => {
     setProfileValue('current_theme', profile?.current_theme || '');
     setProfileValue('current_focus', profile?.current_focus || '');
@@ -1138,7 +1036,7 @@ const Career = () => {
     interviews: { key: 'interview-prep', label: 'interview prep', error: interviewsError, records: interviews },
     milestones: { key: 'career-milestones', label: 'milestones', error: milestonesError, records: milestones },
     impact: { key: 'impact-notes', label: 'impact notes', error: impactError, records: impactNotes },
-    applications: { key: 'applications', label: 'applications', error: applicationsError, records: applications },
+    applications: null,
   }[viewMode];
   const recordActions = (record: { id: string }, kind: string, name: string,
     edit: () => void, mutation: { isPending: boolean; mutate: (id: string) => void }) => (
@@ -1153,20 +1051,25 @@ const Career = () => {
   );
 
   return (
-    <div className={`career${overview ? ' career-overview' : viewMode === 'goals' ? ' career-goals-page' : viewMode === 'skills' ? ' career-skills-page' : ''}`}>
+    <div className={`career${overview ? ' career-overview' : viewMode === 'goals' ? ' career-goals-page' : viewMode === 'skills' ?
+      ' career-skills-page' : viewMode === 'applications' ? ' career-applications-page' : ''}`}>
       <div className="page-header history-heading">
-        <div><h1>{viewMode === 'goals' ? 'Career Goals' : viewMode === 'skills' ? 'Skills Roadmap' : 'Employment'}</h1>
+        <div><h1>{viewMode === 'goals' ? 'Career Goals' : viewMode === 'skills' ? 'Skills Roadmap' : viewMode === 'applications' ? 'Applications' : 'Employment'}</h1>
           {overview && <p>See what needs attention and where your work is heading.</p>}
           {viewMode === 'goals' && <p>See what you’re working toward and what needs attention.</p>}
           {viewMode === 'skills' && <p>Track what you know today and what you want to learn next.</p>}
+          {viewMode === 'applications' && <p>See where each application stands and update its stage as things move forward.</p>}
         </div>
-        {overview ? <button type="button" className="btn-primary" onClick={() => {
-          addApplication();
-          setViewMode('applications');
+        {overview || viewMode === 'applications' ? <button ref={addApplicationButton} type="button" className="btn-primary" onClick={() => {
+          setShowApplicationForm(true);
+          if (overview) setViewMode('applications');
         }}>Add application</button> : viewMode !== 'skills' && viewMode !== 'goals' && <HistoryYearPicker />}
       </div>
 
-      <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={setViewMode}
+      <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={view => {
+        setShowApplicationForm(false);
+        setViewMode(view);
+      }}
         primary={['dashboard', 'applications', 'goals']} />
 
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
@@ -1176,7 +1079,6 @@ const Career = () => {
         {viewMode === 'interviews' && <button onClick={handleCreateInterview} className="btn-primary">+ New Interview</button>}
         {viewMode === 'milestones' && <button onClick={handleCreateMilestone} className="btn-primary">+ Add Milestone</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
-        {viewMode === 'applications' && <button onClick={addApplication} className="btn-primary">+ Add Application</button>}
       </div>}
       {history?.error && <ErrorMessage
         message={`Could not ${history.records?.length ? 'refresh' : 'load'} ${history.label}.${history.records?.length ? ' Showing previously loaded records.' : ''}`}
@@ -1494,12 +1396,12 @@ const Career = () => {
                   </select> : <input id="career-role-status" type="text" {...registerRole('status')} placeholder="e.g., applying, interviewing" />}
                 </div>
                 <div className="form-group">
-                  <label>Start Date</label>
-                  <input type="date" {...registerRole('start_date')} />
+                  <label htmlFor="career-role-start-date">Start Date</label>
+                  <input id="career-role-start-date" type="date" {...registerRole('start_date')} />
                 </div>
                 <div className="form-group">
-                  <label>End Date</label>
-                  <input type="date" {...registerRole('end_date')} />
+                  <label htmlFor="career-role-end-date">End Date</label>
+                  <input id="career-role-end-date" type="date" {...registerRole('end_date')} />
                 </div>
               </div>
               <div className="form-group">
@@ -2067,103 +1969,8 @@ const Career = () => {
         </>
       )}
 
-      {/* Applications View */}
-      {viewMode === 'applications' && (
-        <>
-          {showApplicationForm && (
-            <form onSubmit={handleApplicationSubmit(onApplicationSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Application' : 'Add Application'}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label htmlFor="career-application-company">Company *</label>
-                  <input id="career-application-company" autoFocus type="text" {...registerApplication('company', { required: true })} />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="career-application-role">Role *</label>
-                  <input id="career-application-role" type="text" {...registerApplication('role', { required: true })} />
-                </div>
-                <div className="form-group">
-                  <label>Stage</label>
-                  <select {...registerApplication('stage')}>
-                    <option value="applied">Applied</option>
-                    <option value="screening">Screening</option>
-                    <option value="interview">Interview</option>
-                    <option value="final">Final</option>
-                    <option value="offer">Offer</option>
-                    <option value="rejected">Rejected</option>
-                    <option value="withdrawn">Withdrawn</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Application Date</label>
-                  <input type="date" {...registerApplication('application_date')} />
-                </div>
-                <div className="form-group">
-                  <label>Location</label>
-                  <input type="text" {...registerApplication('location')} />
-                </div>
-                <div className="form-group">
-                  <label>Salary Range</label>
-                  <input type="text" {...registerApplication('salary_range')} placeholder="e.g., $100k - $150k" />
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Job URL</label>
-                <input type="url" {...registerApplication('job_url')} />
-              </div>
-              <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={3} {...registerApplication('notes')} />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createApplicationMutation.isPending || updateApplicationMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Application
-                </button>
-                <button type="button" onClick={() => { setShowApplicationForm(false); setIsEditing(false); setSelectedApplication(null); resetApplication(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {applicationsLoading ? (
-            <LoadingSpinner message="Loading applications..." size="large" />
-          ) : applications && applications.length > 0 ? (
-            <div className="applications-list">
-              {resultId && !applications.some(application => application.id === resultId) &&
-                <p role="status">The application isn’t available in this list.</p>}
-              {applications.map((application) => (
-                <div key={application.id} className="application-card">
-                  <div className="application-header">
-                    <div>
-                      <h3 tabIndex={resultId === application.id ? -1 : undefined}
-                        ref={resultId === application.id ? focusCareerRecord : undefined}>{application.company} - {application.role}</h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
-                        {application.stage} • {new Date(application.application_date).toLocaleDateString()}
-                        {application.location && ` • ${application.location}`}
-                      </span>
-                    </div>
-                  </div>
-                  {application.salary_range && (
-                    <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Salary:</strong> {application.salary_range}
-                    </p>
-                  )}
-                  {application.notes && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{application.notes}</p>}
-                  {application.job_url && (
-                    <a href={application.job_url} target="_blank" rel="noopener noreferrer" style={{ marginTop: '0.5rem', display: 'inline-block', color: 'var(--link)' }}>
-                      View Job Posting →
-                    </a>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(application, 'application', `${application.role} at ${application.company}`, () => handleEditApplication(application), deleteApplicationMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : applications && !applicationsError && !showApplicationForm && (
-            <EmptyState compact title="No applications yet" message="Track your job applications and their progress." actionLabel="Add Application" onAction={addApplication} />
-          )}
-        </>
-      )}
+      {viewMode === 'applications' && <CareerApplications linkedId={resultId} adding={showApplicationForm}
+        onCloseAdd={() => setShowApplicationForm(false)} addButton={addApplicationButton} />}
     </div>
   );
 };

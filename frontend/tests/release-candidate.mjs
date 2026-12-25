@@ -265,6 +265,37 @@ try {
     assert.equal(clearedGoal.data.status, 'completed');
     assert.equal(clearedGoal.data.priority, 'high');
 
+    const savedRole = await request('/roles', 'POST', {
+      title: 'Release rehearsal role', role_type: 'current', start_date: '2026-02-01', end_date: '2026-06-30',
+    });
+    assert.equal(savedRole.status, 201);
+    assert.equal(savedRole.data.start_date, '2026-02-01');
+    const rolePath = `/roles/${savedRole.data.id}`;
+    assert.equal((await request(rolePath, 'PUT', { start_date: '2026-02-30' })).status, 400);
+    const updatedRole = await request(rolePath, 'PUT', { start_date: '2026-04-04T00:00:00+10:00' });
+    assert.equal(updatedRole.status, 200);
+    assert.equal(updatedRole.data.start_date, '2026-04-04');
+    const reopenedRole = (await request('/roles')).data.find(role => role.id === savedRole.data.id);
+    assert.equal(reopenedRole.start_date, '2026-04-04');
+    assert.equal(reopenedRole.end_date, '2026-06-30');
+
+    const application = {
+      company: 'Release rehearsal company', role: 'Analyst', stage: 'applied', application_date: '2025-12-31',
+      job_url: 'https://example.com/posting', location: 'Remote', salary_range: '$90k', notes: 'Keep the interview notes',
+    };
+    const savedApplication = await request('/applications', 'POST', application);
+    assert.equal(savedApplication.status, 201);
+    assert.equal(savedApplication.data.application_date, application.application_date);
+    const applicationPath = `/applications/${savedApplication.data.id}`;
+    assert.equal((await peer(applicationPath, 'PUT', { stage: 'offer' })).status, 404);
+    const changedStage = await request(applicationPath, 'PUT', { stage: 'interview' });
+    assert.equal(changedStage.status, 200);
+    const scopedApplications = await request('/applications?start_date=2025-01-01&end_date=2025-12-31');
+    const persistedApp = scopedApplications.data.find(app => app.id === savedApplication.data.id);
+    for (const [field, value] of Object.entries({ ...application, stage: 'interview' })) {
+      assert.deepEqual(persistedApp[field], value);
+    }
+
     const skill = {
       name: 'Release rehearsal skill', category: 'Research', proficiency_level: 'beginner',
       target_level: 'advanced', notes: 'Keep these notes', resources: ['Guide, first edition', 'https://example.com/guide'],

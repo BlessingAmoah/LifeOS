@@ -4,6 +4,11 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = express.Router();
+const roleColumns = `id, user_id, title, company, role_type, description, requirements, salary_range, location,
+  status, start_date::text AS start_date, end_date::text AS end_date, notes, created_at, updated_at`;
+const calendarDate = (field: 'start_date' | 'end_date') => body(field).optional().isString().bail()
+  .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
+  .customSanitizer((value: string) => value.slice(0, 10));
 
 // Get all roles
 router.get(
@@ -24,7 +29,7 @@ router.get(
 
       const { role_type, status, limit = 100, offset = 0 } = req.query;
 
-      let query = 'SELECT * FROM roles WHERE user_id = $1';
+      let query = `SELECT ${roleColumns} FROM roles WHERE user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
 
@@ -61,7 +66,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      'SELECT * FROM roles WHERE id = $1 AND user_id = $2',
+      `SELECT ${roleColumns} FROM roles WHERE id = $1 AND user_id = $2`,
       [id, req.userId]
     );
     if (result.rows.length === 0) {
@@ -87,8 +92,8 @@ router.post(
     body('salary_range').optional().isString(),
     body('location').optional().isString(),
     body('status').optional().isString(),
-    body('start_date').optional().isISO8601().toDate(),
-    body('end_date').optional().isISO8601().toDate(),
+    calendarDate('start_date'),
+    calendarDate('end_date'),
     body('notes').optional().isString(),
   ],
   async (req: AuthRequest, res) => {
@@ -103,7 +108,7 @@ router.post(
       const result = await pool.query(
         `INSERT INTO roles (user_id, title, company, role_type, description, requirements, salary_range, location, status, start_date, end_date, notes)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-         RETURNING *`,
+         RETURNING ${roleColumns}`,
         [
           req.userId,
           title,
@@ -141,8 +146,8 @@ router.put(
     body('salary_range').optional().isString(),
     body('location').optional().isString(),
     body('status').optional().isString(),
-    body('start_date').optional().isISO8601().toDate(),
-    body('end_date').optional().isISO8601().toDate(),
+    calendarDate('start_date'),
+    calendarDate('end_date'),
     body('notes').optional().isString(),
   ],
   async (req: AuthRequest, res) => {
@@ -222,7 +227,7 @@ router.put(
       const result = await pool.query(
         `UPDATE roles SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
          WHERE id = $${paramIndex++} AND user_id = $${paramIndex++}
-         RETURNING *`,
+         RETURNING ${roleColumns}`,
         values
       );
 

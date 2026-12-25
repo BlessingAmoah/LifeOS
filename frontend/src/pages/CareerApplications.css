@@ -1,0 +1,108 @@
+.career-applications-page .page-header {
+  padding: clamp(.85rem, 2.5vw, 1.3rem);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--positive-bg);
+}
+.career-applications-page .page-header :is(h1, p) { margin: 0; }
+.career-applications-page .page-header p, .career-application-muted { color: var(--text-light); }
+.career-applications-panel {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  padding: clamp(.8rem, 2.5vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: .85rem;
+  background: var(--surface);
+}
+.career-applications-panel, .career-application-dialog { overflow-wrap: anywhere; }
+.career-applications-panel :is(h2, p), .career-application-dialog h2 { margin: 0; }
+.career-applications-panel h2 { font-size: 1.25rem; }
+.career-application-bar, .career-application-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .55rem;
+}
+.career-application-bar { justify-content: space-between; }
+.career-application-buckets, .career-application-filters, .career-application-field-grid {
+  display: grid;
+  gap: .5rem;
+}
+.career-application-buckets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.career-application-buckets button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .15rem .4rem;
+  text-align: start;
+  min-width: 0;
+}
+.career-application-buckets strong { font-variant-numeric: tabular-nums; }
+.career-application-options button[aria-pressed='true'], .career-application-buckets button[aria-pressed='true'] {
+  color: var(--positive);
+  border-color: var(--positive);
+  background: var(--positive-bg);
+}
+.career-application-filters { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+.career-application-field-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.career-application-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.career-application-fields, .career-application-dialog form { display: grid; gap: .65rem; }
+.career-application-filters label, .career-application-fields label { display: grid; gap: .25rem; min-width: 0; }
+.career :is(.career-application-filters, .career-application-fields) :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .4rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.career-application-fields [role='alert'] { color: var(--negative); }
+.career :is(.career-applications-page .page-header, .career-applications-panel, .career-application-dialog)
+  :is(.btn-primary, .btn-secondary, .btn-danger, summary) { min-height: 44px; }
+.applications-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; list-style: none; margin: 0; padding: 0; }
+.applications-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.application-card {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: .35rem;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--surface);
+}
+.application-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.application-header h3 { margin: 0; font-size: 1.1rem; color: var(--text); }
+.career-application-badge {
+  padding: .08rem .46rem;
+  border-radius: 2rem;
+  background: var(--background);
+  color: var(--text);
+  font-size: .85rem;
+  font-weight: 650;
+}
+.career-application-badge[data-stage='offer'] { background: var(--positive-bg); color: var(--positive); }
+.career-application-badge:is([data-stage='interview'], [data-stage='final']) { background: var(--caution-bg); color: var(--caution); }
+.application-card summary { align-content: center; cursor: pointer; color: var(--positive); font-weight: 650; }
+.application-card details > :not(summary) { margin-block: .2rem .35rem; }
+.application-card a { color: var(--link); }
+.career-application-notes { white-space: pre-wrap; }
+.career-applications-empty {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--background);
+}
+
+@media (max-width: 640px) {
+  .career-application-buckets, .career-application-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .career-application-buckets button { padding: .3rem .45rem; font-size: .85rem; }
+}

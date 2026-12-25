@@ -392,14 +392,12 @@
   font-size: 1.25rem;
 }
 
-.impact-list,
-.applications-list {
+.impact-list {
   display: grid;
   gap: 1rem;
 }
 
-.impact-card,
-.application-card {
+.impact-card {
   background: var(--surface);
   padding: 1.5rem;
   border-radius: 8px;
@@ -407,21 +405,18 @@
   transition: box-shadow 0.2s;
 }
 
-.impact-card:hover,
-.application-card:hover {
+.impact-card:hover {
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
 }
 
-.impact-header,
-.application-header {
+.impact-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 0.5rem;
 }
 
-.impact-header h3,
-.application-header h3 {
+.impact-header h3 {
   margin: 0 0 0.25rem 0;
   font-size: 1.1rem;
   color: var(--text);

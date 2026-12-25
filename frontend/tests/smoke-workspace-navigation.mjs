@@ -24,6 +24,7 @@ try {
     const task = { id: 'task', title: 'A task with a longer name to check wrapping', notes: 'Bring the form', completed_at: null };
     let overdue = true;
     let applications = [];
+    const applicationWrites = [];
     let careerProfile = {};
     let roles = [];
     const roleWrites = [];
@@ -167,11 +168,32 @@ try {
         applications = [];
         return route.fulfill({ status: 204 });
       }
+      if (path === '/applications/app' && request.method() === 'PUT') {
+        const change = request.postDataJSON();
+        applicationWrites.push(change);
+        const app = applications.find(row => row.id === 'app');
+        Object.assign(app, change);
+        return route.fulfill({ json: app });
+      }
+      if (path === '/applications' && request.method() === 'POST') {
+        const change = request.postDataJSON();
+        applicationWrites.push(change);
+        const app = { ...change, id: 'new-application' };
+        applications.push(app);
+        return route.fulfill({ status: 201, json: app });
+      }
       if (path === '/roles/role' && request.method() === 'PUT') {
         const change = request.postDataJSON();
         roleWrites.push(change);
         Object.assign(roles[0], change);
         return route.fulfill({ json: roles[0] });
+      }
+      if (path === '/roles/long-record' && request.method() === 'PUT') {
+        const change = request.postDataJSON();
+        roleWrites.push(change);
+        const role = employmentRecords['/roles'][0];
+        Object.assign(role, change, { start_date: `${change.start_date}T00:00:00.000Z` });
+        return route.fulfill({ json: role });
       }
       if (path === '/skills' && request.method() === 'POST') {
         const change = request.postDataJSON();
@@ -1461,7 +1483,8 @@ try {
     await page.getByRole('heading', { name: /Add Application/i }).waitFor();
     await page.getByLabel('Company *').and(page.locator(':focus')).waitFor();
     applications = [
-      { id: 'app', company: 'Example company', role: 'Example engineer', stage: 'applied', application_date: '2026-12-01' },
+      { id: 'app', company: 'Example company', role: 'Example engineer', stage: 'applied', application_date: '2026-12-01T00:00:00.000Z',
+        notes: 'Review the handoff examples', salary_range: '$90k–$110k', job_url: 'https://example.com/posting', location: 'Remote' },
       { id: 'final', company: 'Another company', role: 'Analyst', stage: 'final', application_date: '2026-12-10' },
       ...Array.from({ length: 98 }, (_, index) =>
         ({ id: `closed-${index}`, company: 'Earlier company', role: 'Writer', stage: 'rejected', application_date: '2026-11-01' })),
@@ -1508,14 +1531,53 @@ try {
       skillsGate = undefined;
     }
     await page.getByRole('link', { name: 'Open application' }).click();
-    const application = page.getByRole('heading', { name: 'Example company - Example engineer' });
+    const application = page.getByRole('heading', { name: 'Example engineer', exact: true });
     await application.waitFor();
     assert.ok(await application.evaluate(element => element === document.activeElement));
     await page.goBack();
     await page.getByRole('link', { name: 'Open application' }).waitFor();
     await page.getByRole('link', { name: 'Example engineer at Example company' }).click();
     await application.and(page.locator(':focus')).waitFor();
+    const applicationPanel = page.getByRole('region', { name: 'Your applications' });
+    const applicationRecord = applicationPanel.locator('.application-card').filter({ has: application });
+    const pipelineFilters = applicationPanel.getByRole('group', { name: 'Pipeline filters' });
     const applicationActions = page.getByRole('button', { name: 'Actions for Example engineer at Example company', exact: true });
+    const applicationMenu = page.getByRole('dialog', { name: 'Actions for Example engineer at Example company' });
+    const searchApplications = applicationPanel.getByRole('searchbox', { name: 'Search applications' });
+    await pipelineFilters.getByRole('button', { name: 'All applications 101', exact: true }).waitFor();
+    await open('employment?view=applications&year=2025');
+    await applicationPanel.getByText('No applications match these filters.').waitFor();
+    await applicationPanel.getByRole('button', { name: 'Clear filters' }).click();
+    await searchApplications.fill('handoff');
+    await pipelineFilters.getByRole('button', { name: 'In progress 1', exact: true }).click();
+    await applicationRecord.getByText('Application details', { exact: true }).click();
+    await applicationRecord.getByText('Review the handoff examples').waitFor();
+    assert.equal(await applicationRecord.getByRole('link').getAttribute('href'), 'https://example.com/posting');
+    await applicationActions.click();
+    await applicationMenu.getByRole('button', { name: 'Change stage', exact: true }).click();
+    const stageEditor = page.getByRole('dialog', { name: 'Change stage' });
+    await stageEditor.getByLabel('New stage').selectOption('offer');
+    await stageEditor.getByRole('button', { name: 'Save stage', exact: true }).click();
+    await applicationPanel.getByText('Stage changed to Offer. The application is outside the current filters.').waitFor();
+    assert.deepEqual(applicationWrites[0], { stage: 'offer' });
+    await pipelineFilters.getByRole('button', { name: 'Offers 1', exact: true }).click();
+    await applicationActions.click();
+    await applicationMenu.getByRole('button', { name: 'Edit application', exact: true }).click();
+    const editApplication = page.getByRole('dialog', { name: 'Edit application' });
+    assert.equal(await editApplication.getByLabel('Date applied *').inputValue(), '2026-12-01');
+    assert.equal(await editApplication.getByLabel('Salary Range').inputValue(), '$90k–$110k');
+    await editApplication.getByLabel('Location').fill('Hybrid');
+    await editApplication.getByRole('button', { name: 'Save application' }).click();
+    await applicationRecord.getByText('Hybrid', { exact: true }).waitFor();
+    assert.deepEqual(applicationWrites[1], { location: 'Hybrid' });
+    await applicationPanel.getByRole('button', { name: 'Grid', exact: true }).click();
+    await open('employment?view=applications&year=2025&record=app');
+    await application.and(page.locator(':focus')).waitFor();
+    assert.equal(await historyYear.inputValue(), '');
+    await applicationPanel.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    await applicationPanel.getByRole('combobox', { name: 'Stage', exact: true }).selectOption('offer');
+    await applicationPanel.getByRole('combobox', { name: 'Sort by', exact: true }).selectOption('oldest');
+    assert.equal(await applicationPanel.locator('.application-card h3').first().textContent(), 'Example engineer');
     const deleteApplication = page.getByRole('button', { name: 'Delete application: Example engineer at Example company', exact: true });
     const deletePrompt = page.getByRole('alertdialog', { name: 'Delete application "Example engineer at Example company"?' });
     assert.equal(await deleteApplication.count(), 0);
@@ -1523,8 +1585,9 @@ try {
     await deleteApplication.click();
     await deletePrompt.getByRole('button', { name: 'Cancel' }).and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
-    await deleteApplication.and(page.locator(':focus')).waitFor();
+    await applicationActions.and(page.locator(':focus')).waitFor();
     assert.equal(applicationDeleteAttempts, 0);
+    await applicationActions.click();
     await deleteApplication.click();
     await deletePrompt.getByRole('button', { name: 'Delete application', exact: true }).click();
     await page.getByRole('alert').getByText('Application could not be deleted.', { exact: true }).waitFor();
@@ -1535,6 +1598,13 @@ try {
     await page.getByRole('status').getByText('Application deleted.', { exact: true }).waitFor();
     await application.waitFor({ state: 'detached' });
     assert.equal(applicationDeleteAttempts, 2);
+    await page.getByRole('button', { name: 'Add application', exact: true }).click();
+    const newApplication = page.getByRole('dialog', { name: 'Add application' });
+    await newApplication.getByLabel('Company *').fill('New example company');
+    await newApplication.getByLabel('Role *').fill('New example analyst');
+    await newApplication.getByRole('button', { name: 'Save application' }).click();
+    await applicationPanel.getByRole('heading', { name: 'New example analyst', exact: true }).waitFor();
+    assert.equal(applicationWrites[2].application_date, '2026-12-21');
 
     const longTitle = 'LongEmploymentRecord'.repeat(7);
     const recordDate = '2026-12-27';
@@ -1546,7 +1616,8 @@ try {
       ['applications', '/applications', { role: longTitle, company: 'Example company', application_date: recordDate, stage: 'applied' }, 'application'],
       ['resumes', '/resume-versions', { version_name: longTitle, last_updated: recordDate }, 'resume'],
       ['interviews', '/interview-prep', { role: longTitle, company: 'Example company', interview_date: `${recordDate}T12:00:00Z`, outcome: 'pending' }, 'interview'],
-      ['roles', '/roles', { title: longTitle, role_type: 'current', company: 'Example company', start_date: recordDate,
+      ['roles', '/roles', { title: longTitle, role_type: 'current', company: 'Example company', start_date: `${recordDate}T00:00:00.000Z`,
+        end_date: '2027-01-03T00:00:00.000Z',
         salary_range: '$90k - $110k' }, 'role'],
       ['feedback', '/feedback-notes', { source: longTitle, received_date: recordDate, feedback_type: 'general' }, 'feedback'],
       ['impact', '/impact-notes', { title: longTitle, date_achieved: recordDate, impact_type: 'project' }, 'impact'],
@@ -1594,11 +1665,21 @@ try {
         await page.getByRole('dialog', { name: `Actions for ${longTitle}` }).getByRole('button', { name: 'Edit', exact: true }).click();
         assert.equal(await page.locator('.career-form input[name="title"]').inputValue(), longTitle);
         assert.equal(await page.getByRole('textbox', { name: 'Salary', exact: true }).inputValue(), '$90k - $110k');
+        const startDate = page.getByLabel('Start Date', { exact: true });
+        assert.equal(await startDate.inputValue(), recordDate);
+        assert.equal(await page.getByLabel('End Date', { exact: true }).inputValue(), '2027-01-03');
         const status = page.getByRole('combobox', { name: 'Status', exact: true });
         await status.selectOption({ label: 'Employed' });
         await status.selectOption({ label: 'Not started' });
         await page.getByLabel('Role Type *').selectOption('next');
         assert.equal(await page.getByRole('textbox', { name: 'Status', exact: true }).inputValue(), 'not started');
+        await startDate.fill('2026-12-28');
+        await page.getByRole('button', { name: 'Update Role', exact: true }).click();
+        await startDate.waitFor({ state: 'detached' });
+        assert.equal(roleWrites[1].start_date, '2026-12-28');
+        await actions.click();
+        await page.getByRole('dialog', { name: `Actions for ${longTitle}` }).getByRole('button', { name: 'Edit', exact: true }).click();
+        assert.equal(await startDate.inputValue(), '2026-12-28');
       }
     }
     employmentRecords['/skills'] = [
