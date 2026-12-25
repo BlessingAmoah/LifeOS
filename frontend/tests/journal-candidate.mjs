@@ -74,7 +74,47 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       response.request().postDataJSON()?.view === 'all');
     await empty.reload();
     assert.equal((await (await all).json()).entries[0].title, 'Only in a folder');
+    const peerEntries = empty.getByRole('region', { name: 'Recent entries', exact: true });
+    await peerEntries.getByRole('button', { name: /^Only in a folder/ }).waitFor();
     assert.equal(await writeFirst.count(), 0);
+    for (let index = 1; index <= 12; index += 1) {
+      assert.equal((await request(other, '/folders', 'POST', { name: `Sample ${String(index).padStart(2, '0')}` })).status, 201);
+    }
+    for (const name of ['First extra entry', 'Second extra entry', 'Third extra entry']) {
+      assert.equal((await request(other, `/entries/${randomUUID()}`, 'PUT', {
+        revision: 0, title: name, subtitle: '', kind: 'note', folder_id: null,
+        content: { type: 'doc', content: [{ type: 'paragraph' }] },
+      })).status, 201);
+    }
+    await empty.reload();
+    await peerEntries.getByText('3 entries', { exact: true }).waitFor();
+    assert.equal(await peerEntries.getByRole('button', { name: /^Only in a folder/ }).count(), 0);
+    await peerEntries.getByRole('button', { name: 'Show all entries' }).click();
+    const peerAllEntries = empty.getByRole('region', { name: 'All entries', exact: true });
+    await peerAllEntries.getByRole('button', { name: /^Only in a folder/ }).waitFor();
+    const peerFolders = empty.getByRole('region', { name: 'Folders', exact: true });
+    const peerGrid = peerFolders.getByRole('button', { name: 'Grid', exact: true });
+    const peerNext = peerFolders.getByRole('button', { name: 'Next folders' });
+    const peerPrevious = peerFolders.getByRole('button', { name: 'Previous folders' });
+    await peerFolders.getByText('Showing 1–6 of 14', { exact: true }).waitFor();
+    assert.equal(await peerFolders.getByRole('listitem').count(), 6);
+    assert.ok(await peerPrevious.isDisabled());
+    await peerNext.click();
+    await peerFolders.getByText('Showing 7–12 of 14').waitFor();
+    await peerGrid.press('Enter');
+    await peerFolders.getByText('Showing 7–12 of 14').waitFor();
+    await peerNext.click();
+    await peerFolders.getByText('Showing 13–14 of 14').waitFor();
+    assert.ok(await peerNext.isDisabled());
+    const laterFolder = peerFolders.getByRole('link', { name: 'Sample 12', exact: true });
+    await laterFolder.click();
+    await empty.getByRole('link', { name: 'Back to folders', exact: true }).click();
+    await laterFolder.and(empty.locator(':focus')).waitFor();
+    await peerAllEntries.getByRole('button', { name: /^Only in a folder/ }).waitFor();
+    await peerPrevious.click();
+    await peerFolders.getByText('Showing 7–12 of 14').waitFor();
+    await empty.reload();
+    await peerFolders.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await empty.close();
 
     const page = await browser.newPage({ viewport: { width: 320, height: 844 }, hasTouch: true });
@@ -91,63 +131,40 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const title = name => page.getByRole('heading', { name, level: 1, exact: true });
     const search = page.getByLabel('Search entries', { exact: true });
     const backToFolders = page.getByRole('link', { name: 'Back to folders', exact: true });
-    const newMenu = page.locator('.journal-heading summary').getByText('New', { exact: true });
+    const newMenu = page.locator('.journal-browser > .journal-heading summary').getByText(/^New(?: entry)?$/);
     const openTrash = async () => {
-      await newMenu.click();
-      await page.getByRole('button', { name: 'Trash', exact: true }).click();
+      if (await title('Journal').isVisible()) await page.getByRole('link', { name: 'Trash', exact: true }).click();
+      else {
+        await newMenu.click();
+        await page.getByRole('button', { name: 'Trash', exact: true }).click();
+      }
       await title('Trash').waitFor();
       await search.waitFor();
       assert.equal(await folders.count(), 0, 'Trash must not show the folder grid');
     };
     await archive.waitFor();
-    for (const name of ['All entries', 'Unfiled', 'Trash']) {
-      assert.equal(await page.getByRole('link', { name, exact: true }).count(), 0);
-    }
-    assert.equal(await page.getByRole('button', { name: 'Trash', exact: true }).isVisible(), false);
+    await page.getByRole('link', { name: 'Unfiled', exact: true }).waitFor();
     await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
-    assert.equal(await page.locator('.journal-panel').count(), 1, 'Folders and loose files share one panel');
-    assert.equal(await folders.locator('.journal-folder-tile').count(), 5);
+    assert.equal(await folders.locator('.journal-folder-tile').count(), 6);
     const lastFolder = folders.getByRole('link', { name: 'Work and personal plans for the next year', exact: true });
     await lastFolder.waitFor();
-    assert.equal(await page.getByRole('button', { name: /Show (all|more|fewer).*folders/i }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Next folders' }).count(), 0);
+    const listLayout = page.getByRole('button', { name: 'List', exact: true, pressed: true });
+    await listLayout.waitFor();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const [a, b] = await Promise.all([archive.locator('..').boundingBox(), daily.locator('..').boundingBox()]);
-      assert.equal(a.y, b.y, 'Folders should sit side by side');
-      assert.ok(a.width >= (width === 1280 ? 140 : width === 320 ? 112 : 104) && a.width <= 146
-        && Math.abs(a.width - b.width) < 1 && Math.abs(a.width - a.height) < 2
-        && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12,
-        `${width}px: folder tiles should be square and uniform (${JSON.stringify([a, b])})`);
-      const [panel, journal, menu, heading, last] = await Promise.all([
-        page.locator('.journal-browser').boundingBox(), page.locator('.journal').boundingBox(),
-        newMenu.boundingBox(), title('Journal').boundingBox(), lastFolder.boundingBox(),
+      const [a, b, entryPanel, folderPanel] = await Promise.all([
+        archive.locator('..').boundingBox(), daily.locator('..').boundingBox(),
+        page.getByRole('region', { name: 'Recent entries', exact: true }).boundingBox(),
+        page.getByRole('region', { name: 'Folders', exact: true }).boundingBox(),
       ]);
-      assert.ok(Math.abs((panel.x - journal.x) - (journal.width - panel.width) / 2) < 1,
-        `${width}px: the Journal panel should be centered within the workspace`);
-      const workspace = await page.locator('.main-content').boundingBox();
-      if (width === 1280) {
-        assert.ok(Math.abs((panel.y - workspace.y) - (workspace.height - panel.height) / 2) < 1,
-          'The desktop Journal panel should sit midway down the workspace when it fits');
-      } else {
-        assert.ok(panel.y - workspace.y < 50, `${width}px: the Journal panel should start near the top`);
-      }
-      assert.ok(menu.x >= panel.x && menu.x + menu.width <= panel.x + panel.width && menu.y + menu.height < a.y,
-        'New should sit inside the browsing panel above the folder cards');
-      assert.ok(width === 1280 ? menu.y < heading.y + heading.height : menu.y >= heading.y + heading.height,
-        'New should align with the title on desktop and sit below it on narrow screens');
-      assert.ok(last.y > a.y, 'Extra folders should wrap onto another row');
-      if (width === 1280) {
-        assert.ok(panel.width >= 640 && panel.width <= 690, 'The Journal panel should give the larger tiles room');
-        const fourth = await folders.getByRole('listitem').nth(3).boundingBox();
-        assert.equal(fourth.y, a.y, 'Four larger folders fit in the first desktop row');
-      } else {
-        assert.ok(Math.abs(panel.width - journal.width) < 1, 'The Journal panel fills the narrow workspace');
-        if (width === 390) {
-          const third = await folders.getByRole('listitem').nth(2).boundingBox();
-          assert.equal(third.y, a.y, 'Three folders fit without pushing files down a row');
-        }
-      }
+      assert.ok(b.y > a.y && b.x === a.x, 'List view has full-width folder rows');
+      assert.ok(width === 1280 ? folderPanel.x >= entryPanel.x + entryPanel.width : folderPanel.y >= entryPanel.y + entryPanel.height,
+        `${width}px: folders belong beside entries on desktop and below entries on mobile`);
+      await page.getByRole('button', { name: 'Grid', exact: true }).click();
+      assert.equal((await archive.boundingBox()).y, (await daily.boundingBox()).y, 'Grid view puts folders side by side');
+      await page.getByRole('button', { name: 'List', exact: true }).click();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
     await lastFolder.click();
@@ -171,11 +188,12 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByText('Trash is empty.', { exact: true }).waitFor();
     await backToFolders.click();
     await title('Journal').waitFor();
-    for (const oldView of ['all', 'unfiled']) {
-      await page.goto(`${frontend}/dashboard/journal?view=${oldView}`);
-      await page.waitForURL(`${frontend}/dashboard/journal`);
-      await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
-    }
+    await page.goto(`${frontend}/dashboard/journal?view=all`);
+    await page.waitForURL(`${frontend}/dashboard/journal`);
+    await folders.getByRole('link', { name: 'Unfiled', exact: true }).click();
+    await title('Unfiled').waitFor();
+    await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
+    await backToFolders.click();
     await page.setViewportSize({ width: 390, height: 844 });
     const fileButtons = [/^Morning check-in/, /^Weekly notes/].map(name => page.getByRole('button', { name }));
     for (const width of [320, 390, 1280]) {
@@ -183,24 +201,21 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       for (const item of fileButtons) await item.getByText(/^File · /).waitFor();
       const boxes = await Promise.all(fileButtons.map(item => item.locator('..').boundingBox()));
-      const [a, b] = boxes.sort((left, right) => left.x - right.x);
-      assert.ok(a.y === b.y && a.width >= (width === 1280 ? 148 : 112) && a.width <= 154
-        && b.x - a.x - a.width >= 4 && b.x - a.x - a.width <= 12
-        && Math.abs(a.width - a.height) < 2
-        && Math.abs(b.width - b.height) < 2
-        && a.y >= 0 && a.y + a.height <= 844, `${width}px: two square files must fit on the first screen (${JSON.stringify([a, b])})`);
+      const [a, b] = boxes.sort((left, right) => left.y - right.y);
+      assert.ok(b.y >= a.y + a.height && b.x === a.x && b.width === a.width && b.y + b.height <= 844,
+        `${width}px: recent entries should use uniform vertical rows on the first screen`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
     await page.setViewportSize({ width: 320, height: 844 });
     await newMenu.press('Enter');
-    const newFolder = page.getByRole('button', { name: 'Folder', exact: true });
-    await newFolder.focus();
+    const newFile = page.getByRole('button', { name: 'File', exact: true });
+    await newFile.focus();
     await page.keyboard.press('Escape');
-    await newFolder.waitFor({ state: 'hidden' });
+    await newFile.waitFor({ state: 'hidden' });
     await newMenu.and(page.locator(':focus')).waitFor();
     await newMenu.click();
     await title('Journal').tap();
-    await newFolder.waitFor({ state: 'hidden' });
+    await newFile.waitFor({ state: 'hidden' });
     await newMenu.click();
     await page.getByRole('button', { name: 'File', exact: true }).click();
     const editorDetails = page.locator('.journal-editor-details summary');
@@ -210,8 +225,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await fileType.inputValue(), 'note');
     await page.getByRole('button', { name: 'Back to folders', exact: true }).click();
     await newMenu.and(page.locator(':focus')).waitFor();
-    await newMenu.click();
-    await newFolder.click();
+    await page.getByRole('button', { name: 'New folder', exact: true }).click();
     await page.getByRole('textbox', { name: 'Folder name' }).fill('Personal journal');
     await page.getByRole('button', { name: 'Save folder' }).click();
     await page.getByRole('heading', { name: 'Personal journal', exact: true }).waitFor();
@@ -548,7 +562,13 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const moved = await (await request(auth, endpoint)).json();
     assert.equal(moved.folder_id, summary.folder_id);
     assert.deepEqual(moved.content, unfiled.content);
+    await cardOptions.waitFor();
+    await page.getByRole('button', { name: 'Next folders', exact: true }).click();
+    await folders.getByRole('link', { name: 'Unfiled', exact: true }).click();
+    await title('Unfiled').waitFor();
     await cardOptions.waitFor({ state: 'hidden' });
+    await backToFolders.click();
+    await page.getByRole('button', { name: 'Previous folders', exact: true }).click();
     await folders.getByRole('link', { name: 'Personal reflections', exact: true }).click();
     await cardOptions.click();
     await page.getByRole('button', { name: 'Edit entry', exact: true }).click();

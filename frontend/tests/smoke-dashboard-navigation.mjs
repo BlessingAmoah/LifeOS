@@ -248,9 +248,8 @@ try {
         } else await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name, exact: true }).click();
       };
       await openSection('Journal');
-      const newJournal = page.locator('.journal-heading summary').getByText('New', { exact: true });
-      await newJournal.click();
-      await page.getByRole('button', { name: 'Trash', exact: true }).click();
+      const newJournal = page.locator('.journal-heading summary').getByText('New entry', { exact: true });
+      await page.getByRole('link', { name: 'Trash', exact: true }).click();
       await page.waitForURL('**/dashboard/journal?view=trash');
       const folders = page.getByRole('link', { name: 'Back to folders', exact: true });
       assert.equal(await folders.innerText(), '');

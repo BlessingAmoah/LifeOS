@@ -18,7 +18,9 @@ type ConfirmAction = { title: string; consequence: string; label: string; run: (
 const journalHome = '/dashboard/journal';
 const collectionPath = (id: string) => `${journalHome}?${new URLSearchParams({ view: id })}`;
 const collectionLinkId = (id: string) => `journal-collection-${id}`;
-const emptyFilters = { kind: '' as JournalKind | '', search: '', query: '', page: 0 };
+const emptyFilters = { kind: '' as JournalKind | '', search: '', query: '', page: 0, expanded: false };
+const foldersPerPage = 6;
+const recentEntryLimit = 3;
 
 function JournalWorkspace({ userId }: { userId: string }) {
   const cache = useQueryClient();
@@ -27,10 +29,11 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const [params] = useSearchParams();
   const linkedId = params.get('entry');
   const view = params.get('view');
-  const fileView = view ?? 'unfiled';
+  const isHome = view === null;
+  const fileView = view ?? 'all';
   const inTrash = view === 'trash';
   const [collectionFilters, setCollectionFilters] = useState(() => new Map<string, typeof emptyFilters>());
-  const { kind, search, query, page } = collectionFilters.get(fileView) ?? emptyFilters;
+  const { kind, search, query, page, expanded } = collectionFilters.get(fileView) ?? emptyFilters;
   const updateFilters = (changes: Partial<typeof emptyFilters>) => {
     setCollectionFilters(previous => new Map(previous).set(fileView, { ...emptyFilters, ...previous.get(fileView), ...changes }));
   };
@@ -44,7 +47,13 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const [trashed, setTrashed] = useState<JournalSummary | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [moving, setMoving] = useState<JournalSummary | null>(null);
+  const [folderPage, setFolderPage] = useState(0);
+  const folderLayoutKey = `lifeos-journal-folder-layout:${userId}`;
+  const [folderLayout, setFolderLayout] = useState<'list' | 'grid'>(() =>
+    readLocalWorkspace<string>(folderLayoutKey, '') === 'grid' ? 'grid' : 'list');
   const pageHeading = useRef<HTMLHeadingElement>(null);
+  const foldersHeading = useRef<HTMLHeadingElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const editorPane = useRef<HTMLElement>(null);
   const opened = useRef<{ trigger: HTMLElement | null; scrollTop: number } | null>(null);
   const folderFormTrigger = useRef<HTMLElement | null>(null);
@@ -57,23 +66,23 @@ function JournalWorkspace({ userId }: { userId: string }) {
     queryFn: ({ signal }) => journalApi.folders(signal),
   });
   const allFolders = folders.data ?? [];
+  const folderLinks = folders.isSuccess ? [...allFolders, { id: 'unfiled', name: 'Unfiled' }] : [];
+  const activeFolderPage = Math.min(folderPage, Math.max(0, Math.ceil(folderLinks.length / foldersPerPage) - 1));
+  const folderOffset = activeFolderPage * foldersPerPage;
+  const visibleFolders = folderLinks.slice(folderOffset, folderOffset + foldersPerPage);
+  const previousFolderIndex = folderLinks.findIndex(item => item.id === previousView.current);
   const folder = allFolders.find(item => item.id === view);
-  const collectionAvailable = view === null || inTrash || Boolean(folder);
+  const collectionAvailable = isHome || inTrash || view === 'unfiled' || Boolean(folder);
   const entries = useQuery({
     queryKey: ['journal', userId, 'entries', fileView, kind, query, page], gcTime: 0,
     enabled: collectionAvailable,
     queryFn: ({ signal }) => journalApi.entries({ view: fileView, kind: kind || undefined, q: query, page }, signal),
   });
-  const emptyRoot = view === null && !kind && !search && !query && page === 0 &&
-    folders.isSuccess && entries.isSuccess && !entries.data.entries.length && !entries.data.hasMore;
-  const allEntries = useQuery({
-    queryKey: ['journal', userId, 'entries', 'all', '', '', 0], gcTime: 0,
-    enabled: emptyRoot && allFolders.length > 0,
-    queryFn: ({ signal }) => journalApi.entries({ view: 'all', q: '', page: 0 }, signal),
-  });
-  const firstEntry = emptyRoot && !folders.isFetching && !entries.isFetching &&
-    (allFolders.length === 0 || (allEntries.isSuccess && !allEntries.isFetching &&
-      !allEntries.data.entries.length && !allEntries.data.hasMore));
+  const filtered = Boolean(kind || query);
+  const recent = isHome && !expanded && !filtered;
+  const visibleEntries = recent ? entries.data?.entries.slice(0, recentEntryLimit) : entries.data?.entries;
+  const firstEntry = isHome && !filtered && !search && page === 0 && folders.isSuccess && !folders.isFetching &&
+    entries.isSuccess && !entries.isFetching && !entries.data.entries.length && !entries.data.hasMore;
   const selected = useQuery({
     queryKey: ['journal', userId, 'entry', selection?.id], gcTime: 0,
     enabled: Boolean(selection && !selection.initial),
@@ -102,8 +111,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
     const next = value ? [value, ...rest].slice(0, 10) : rest;
     if (writeLocalWorkspace(recoveryKey, next.length ? next : null)) setRecoveries(next);
   }, [recoveryKey, loadRecoveries]);
-  const listName = inTrash ? 'Trash' : folder?.name ?? 'Folder';
-  const showFileList = view !== null || entries.isError || Boolean(entries.data?.entries.length || kind || search || query || page);
+  const listName = inTrash ? 'Trash' : view === 'unfiled' ? 'Unfiled' : folder?.name ?? 'Folder';
   const editing = Boolean(selection);
   const invalidateEntries = useCallback(() => {
     void cache.invalidateQueries({ queryKey: ['journal', userId, 'entries'] });
@@ -118,12 +126,16 @@ function JournalWorkspace({ userId }: { userId: string }) {
     if (from === view) return;
     opened.current = null;
     if (localSelection) { setSelection(null); return; }
+    if (view === null && previousFolderIndex >= 0) {
+      const returnPage = Math.floor(previousFolderIndex / foldersPerPage);
+      if (returnPage !== activeFolderPage) { setFolderPage(returnPage); return; }
+    }
     previousView.current = view;
     setFolderForm(null);
     const trigger = view === null && from ? document.getElementById(collectionLinkId(from)) : null;
     (trigger ?? pageHeading.current)?.focus({ preventScroll: true });
     window.scrollTo({ top: view === null ? folderScroll.current : 0, behavior: 'instant' });
-  }, [view, localSelection]);
+  }, [view, localSelection, previousFolderIndex, activeFolderPage]);
 
   useEffect(() => {
     if (editing) editorPane.current?.focus();
@@ -226,6 +238,49 @@ function JournalWorkspace({ userId }: { userId: string }) {
       <button type="button" disabled={busy} onClick={() => { close(); removeFolder(item); }}>Delete folder</button>
     </>}</JournalDropdown>;
 
+  const changeFolderLayout = (layout: 'list' | 'grid') => {
+    setFolderLayout(layout);
+    writeLocalWorkspace(folderLayoutKey, layout);
+  };
+  const changeFolderPage = (page: number) => {
+    setFolderPage(page);
+    foldersHeading.current?.focus({ preventScroll: true });
+  };
+  const folderPanel = <section className="journal-panel journal-home-folders" aria-labelledby="journal-folders-heading">
+    <div className="journal-heading">
+      <h2 id="journal-folders-heading" ref={foldersHeading} tabIndex={-1}>Folders</h2>
+      <button type="button" className="btn-secondary" disabled={busy || !folders.isSuccess}
+        onClick={event => openFolderForm(event.currentTarget)}>New folder</button>
+    </div>
+    <div className="journal-row journal-folder-layout" role="group" aria-label="Folder layout">
+      <button type="button" className="btn-secondary" aria-pressed={folderLayout === 'list'} onClick={() => changeFolderLayout('list')}>List</button>
+      <button type="button" className="btn-secondary" aria-pressed={folderLayout === 'grid'} onClick={() => changeFolderLayout('grid')}>Grid</button>
+    </div>
+    {folders.isPending && <p role="status">Loading folders…</p>}
+    {folders.isError && <ErrorMessage message="Could not load folders." onRetry={() => { void folders.refetch(); }} retrying={folders.isFetching} />}
+    {visibleFolders.length > 0 && <ul className={`journal-items journal-home-folder-items journal-home-folders-${folderLayout}`} aria-label="Personal folders">
+      {visibleFolders.map(item => <li key={item.id} className="journal-folder-card">
+        <Link id={collectionLinkId(item.id)} className="btn-secondary journal-pick journal-folder-tile"
+          to={collectionPath(item.id)} aria-disabled={busy || undefined} onClick={followCollection}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
+            <path d="M3 5h6l2 2h10v12H3z" />
+          </svg>
+          <span>{item.name}</span>
+        </Link>
+        {item.id !== 'unfiled' && folderActions(item)}
+      </li>)}
+    </ul>}
+    {folderLinks.length > foldersPerPage && <div className="journal-row">
+      <span role="status">Showing {folderOffset + 1}–{folderOffset + visibleFolders.length} of {folderLinks.length}</span>
+      <button type="button" className="btn-secondary" disabled={activeFolderPage === 0}
+        aria-label="Previous folders" onClick={() => changeFolderPage(activeFolderPage - 1)}>Previous</button>
+      <button type="button" className="btn-secondary" disabled={folderOffset + visibleFolders.length >= folderLinks.length}
+        aria-label="Next folders" onClick={() => changeFolderPage(activeFolderPage + 1)}>Next</button>
+    </div>}
+    <Link className="btn-secondary" to={collectionPath('trash')} id={collectionLinkId('trash')}
+      aria-disabled={busy || undefined} onClick={followCollection}>Trash</Link>
+  </section>;
+
   return <div className="journal">
     {error && <ErrorMessage message={error} onDismiss={() => setError('')} />}
     {status && <p role="status">{status}</p>}
@@ -235,24 +290,25 @@ function JournalWorkspace({ userId }: { userId: string }) {
         invalidateEntries(); setTrashed(null); setStatus('Entry restored.');
       }, 'Could not undo moving this entry to Trash.');
     }}>Undo move to Trash</button>}
-    <section className="journal-panel journal-browser" aria-labelledby="journal-page-title" hidden={editing}>
-        <header className="journal-heading">
+    <section className={isHome ? 'journal-browser journal-home' : 'journal-panel journal-browser'} aria-labelledby="journal-page-title" hidden={editing}>
+        <header className={`journal-heading${isHome ? ' journal-panel journal-home-intro' : ''}`}>
           <div className="journal-heading-title">
             {view !== null && <Link className="navigation-arrow" to={journalHome} aria-label="Back to folders"
               title="Back to folders" aria-disabled={busy || undefined} onClick={followCollection}><NavigationArrow /></Link>}
             <h1 id="journal-page-title" ref={pageHeading} tabIndex={-1}>{view === null ? 'Journal' : listName}</h1>
+            {isHome && <p>Write something new, pick up a draft, or find a past entry.</p>}
           </div>
           <div className="journal-heading-actions">
             {folder && folderActions(folder)}
-            <JournalDropdown label="New" primary>{close => <>
+            <JournalDropdown label={isHome ? 'New entry' : 'New'} primary>{close => <>
               {!inTrash && collectionAvailable && Object.entries(journalKinds).map(([type, label]) =>
                 <button key={type} type="button" disabled={busy || !folders.isSuccess || (view !== null && entries.isError)}
                   onClick={() => openNew(type as JournalKind, close())}>{label}</button>)}
               {!inTrash && <Link to={{ pathname: journalHome, search: locationSearch, hash: '#choose-writing' }}
                 onClick={() => close()}>More writing destinations</Link>}
-              <button type="button" disabled={busy || !folders.isSuccess}
-                onClick={() => openFolderForm(close())}>Folder</button>
-              {!inTrash && <button type="button" disabled={busy} onClick={() => {
+              {!isHome && <button type="button" disabled={busy || !folders.isSuccess}
+                onClick={() => openFolderForm(close())}>Folder</button>}
+              {!isHome && !inTrash && <button type="button" disabled={busy} onClick={() => {
                 close();
                 beforeCollectionChange();
                 navigate(collectionPath('trash'));
@@ -262,7 +318,9 @@ function JournalWorkspace({ userId }: { userId: string }) {
         </header>
         {!inTrash && hash === '#choose-writing' && <WorkspaceWriting startJournal={(title, reflection) =>
           openNew(reflection ? 'reflection' : 'note', document.activeElement as HTMLElement, title === 'Journal note' ? '' : title)} />}
-        {preferences.recoverDrafts && recovery && <div className="journal-row">
+        {preferences.recoverDrafts && recovery && <div className={`journal-row${isHome ? ' journal-panel journal-home-draft' : ''}`}>
+          {isHome && <h2>Resume a draft</h2>}
+          {isHome && <p><strong>{journalTitle(recovery.draft)}</strong></p>}
           <p>{recoveries.length === 1 ? 'An unsaved Journal draft is available on this browser.'
             : `${recoveries.length} unsaved Journal drafts are available on this browser. Most recent first.`}</p>
           <button type="button" className="btn-secondary" onClick={() => {
@@ -274,7 +332,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
             updateRecovery(recovery.record.id, null);
           }}>Discard recovered draft</button>
         </div>}
-        {folderForm && <form className="journal-fields" onSubmit={saveFolder}>
+        {folderForm && <form className={`journal-fields${isHome ? ' journal-panel' : ''}`} onSubmit={saveFolder}>
           <label>Folder name<input key={folderForm.id ?? 'new'} required maxLength={100} value={folderForm.name} autoFocus
             onChange={event => setFolderForm({ ...folderForm, name: event.target.value })} /></label>
           <div className="journal-row">
@@ -284,8 +342,9 @@ function JournalWorkspace({ userId }: { userId: string }) {
             }}>Cancel</button>
           </div>
         </form>}
-        {collectionAvailable && <form className="journal-search" onSubmit={event => { event.preventDefault(); updateFilters({ query: search.trim(), page: 0 }); }}>
-          <input type="search" aria-label="Search entries" placeholder="Search entries" maxLength={160} value={search}
+        {collectionAvailable && <form className={`journal-search${isHome ? ' journal-panel journal-home-search' : ''}`}
+          onSubmit={event => { event.preventDefault(); updateFilters({ query: search.trim(), page: 0 }); }}>
+          <input ref={searchInput} type="search" aria-label="Search entries" placeholder="Search entries" maxLength={160} value={search}
             onChange={event => { const search = event.target.value; updateFilters(search ? { search } : { search, query: '', page: 0 }); }} />
           <button type="submit" className="btn-secondary">Search</button>
           <JournalDropdown label={kind ? 'Filters (1)' : 'Filters'}>{close => <>
@@ -293,25 +352,18 @@ function JournalWorkspace({ userId }: { userId: string }) {
             {Object.entries(journalKinds).map(([key, name]) => <button key={key} type="button" aria-pressed={kind === key}
               onClick={() => { updateFilters({ kind: key as JournalKind, page: 0 }); close(); }}>{name}</button>)}
           </>}</JournalDropdown>
+          {isHome && (filtered || search) && <button type="button" className="btn-secondary"
+            onClick={() => {
+              updateFilters({ kind: '', query: '', search: '', page: 0 });
+              searchInput.current?.focus();
+            }}>Clear search</button>}
         </form>}
-        {view === null && <>
-        <h2>Folders</h2>
-        {folders.isPending && <p role="status">Loading folders…</p>}
-        {folders.isError && <ErrorMessage message="Could not load folders." onRetry={() => { void folders.refetch(); }} retrying={folders.isFetching} />}
-        {allFolders.length > 0 && <ul className="journal-items journal-folder-grid" aria-label="Personal folders">
-          {allFolders.map(item => <li key={item.id} className="journal-folder-card">
-            <Link id={collectionLinkId(item.id)} className="btn-secondary journal-pick journal-folder-tile"
-              to={collectionPath(item.id)} aria-disabled={busy || undefined} onClick={followCollection}>
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
-                <path d="M3 5h6l2 2h10v12H3z" />
-              </svg>
-              <span>{item.name}</span>
-            </Link>
-            {folderActions(item)}
-          </li>)}
-        </ul>}
-        </>}
-        {view === null && showFileList && <h2 className="journal-files-heading">Files</h2>}
+        <div className={isHome ? 'journal-home-content' : undefined}>
+        <section className={isHome ? 'journal-panel journal-home-entries' : undefined} aria-labelledby={isHome ? 'journal-entries-heading' : undefined}>
+        {isHome && <div className="journal-heading">
+          <h2 id="journal-entries-heading">{filtered ? 'Search results' : recent ? 'Recent entries' : 'All entries'}</h2>
+          {visibleEntries && <span role="status">{visibleEntries.length} {visibleEntries.length === 1 ? 'entry' : 'entries'}</span>}
+        </div>}
         {!collectionAvailable ? folders.isPending ? <p role="status">Loading folder…</p>
           : folders.isError ? <ErrorMessage message="Could not load folders." onRetry={() => { void folders.refetch(); }} retrying={folders.isFetching} />
           : <p>This folder is no longer available.</p>
@@ -320,11 +372,10 @@ function JournalWorkspace({ userId }: { userId: string }) {
           Write your first entry
         </button>}
         {entries.isError ? <ErrorMessage message="Could not load journal entries." onRetry={() => { void entries.refetch(); }} retrying={entries.isFetching} />
-          : entries.isPending ? <p role="status">Loading entries…</p>
-          : showFileList && <>
-            {!entries.data.entries.length && <p>{query || kind ? 'No matching entries.' : view === 'trash' ? 'Trash is empty.' : 'No entries here yet.'}</p>}
-            <ul className="journal-items journal-file-grid">
-              {entries.data.entries.map(item => <li className="journal-entry" key={item.id}>
+          : entries.isPending ? <p role="status">Loading entries…</p> : <>
+            {!visibleEntries?.length && !firstEntry && <p>{filtered ? 'No matching entries.' : inTrash ? 'Trash is empty.' : 'No entries here yet.'}</p>}
+            {!!visibleEntries?.length && <ul className={`journal-items ${isHome ? 'journal-home-entry-items' : 'journal-file-grid'}`}>
+              {visibleEntries.map(item => <li className="journal-entry" key={item.id}>
                 <button type="button" className="btn-secondary journal-pick" disabled={busy || !!selection || folders.isError || folders.isPending}
                   onClick={event => openEntry(item, event.currentTarget)}>
                   <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round">
@@ -332,7 +383,8 @@ function JournalWorkspace({ userId }: { userId: string }) {
                   </svg>
                   <strong>{journalTitle(item)}</strong>
                   {item.subtitle && <span className="journal-file-subtitle">{item.subtitle}</span>}
-                  <span>{journalKinds[item.kind]} · {new Date(item.updated_at).toLocaleDateString()}</span>
+                  <span>{journalKinds[item.kind]} · {new Date(item.updated_at).toLocaleDateString()}
+                    {isHome && ` · ${allFolders.find(folder => folder.id === item.folder_id)?.name ?? (item.folder_id ? 'Folder' : 'Unfiled')}`}</span>
                 </button>
                 <JournalDropdown icon label={`Options for entry ${journalTitle(item)}`}>{close => <>
                   <button type="button" disabled={busy || !folders.isSuccess} onClick={() => openEntry(item, close())}>
@@ -357,13 +409,20 @@ function JournalWorkspace({ userId }: { userId: string }) {
                   </>}
                 </>}</JournalDropdown>
               </li>)}
-            </ul>
-            {(page > 0 || entries.data.hasMore) && <div className="journal-row">
+            </ul>}
+            {isHome && !filtered && (expanded || entries.data.entries.length > recentEntryLimit || entries.data.hasMore) &&
+              <button type="button" className="btn-secondary" onClick={() => updateFilters({ expanded: !expanded, page: 0 })}>
+                {expanded ? 'Show recent entries' : 'Show all entries'}
+              </button>}
+            {!recent && (page > 0 || entries.data.hasMore) && <div className="journal-row">
               <button type="button" className="btn-secondary" disabled={!!selection || page === 0} onClick={() => updateFilters({ page: page - 1 })}>Previous page</button>
               <button type="button" className="btn-secondary" disabled={!!selection || !entries.data.hasMore} onClick={() => updateFilters({ page: page + 1 })}>Next page</button>
             </div>}
           </>}
         </>}
+        </section>
+        {isHome && folderPanel}
+        </div>
       </section>
     {editing && <section className="journal-panel journal-editor" aria-label="Entry editor" ref={editorPane} tabIndex={-1}>
         {entry ? <JournalEditor key={`${entry.id}:${editorVersion}`} initial={entry} folders={allFolders}
@@ -397,6 +456,6 @@ export default function Journal() {
   const userId = useAuthStore(state => state.user?.id);
   const [params] = useSearchParams();
   const view = params.get('view');
-  if (view === 'all' || view === 'unfiled') return <Navigate to={journalHome} replace />;
+  if (view === 'all') return <Navigate to={journalHome} replace />;
   return userId ? <JournalWorkspace key={userId} userId={userId} /> : <ErrorMessage message="Could not load the signed-in account." />;
 }

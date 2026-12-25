@@ -81,15 +81,75 @@
 .journal .journal-color-options select { width: 100%; }
 .journal-search { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .3rem; margin-block: .4rem; inline-size: min(100%, 22rem); }
 .journal .journal-search > button { padding: .35rem .55rem; min-height: 44px; }
-.journal h2.journal-files-heading { margin-top: .85rem; }
 .journal-items { list-style: none; padding: 0; margin: .55rem 0; display: grid; gap: .35rem; }
 .journal-browser {
   inline-size: min(100%, 42rem);
   margin-inline: auto;
   padding: clamp(.8rem, 2vw, 1.25rem);
 }
-.journal :is(.journal-folder-grid, .journal-file-grid) { display: flex; flex-wrap: wrap; gap: .5rem; }
-.journal-folder-grid { --journal-tile-width: 9rem; max-inline-size: calc(4 * var(--journal-tile-width) + 1.5rem); }
+.journal:has(> .journal-home:not([hidden])) { margin-block: 0; }
+.journal-home:not([hidden]) {
+  display: grid;
+  gap: .75rem;
+  inline-size: min(100%, 70rem);
+  padding: 0;
+  container-type: inline-size;
+}
+.journal-home > :is(.journal-heading, .journal-fields, .journal-row, .journal-search) { margin: 0; }
+.journal-home .journal-panel { border-color: var(--border-strong); }
+.journal-home-intro { background: var(--info-bg); }
+.journal-home-intro .journal-heading-title { display: block; }
+.journal-home-intro p { margin: .15rem 0 0; color: var(--text-light); }
+.journal-home-draft h2, .journal-home-draft p { flex-basis: 100%; margin: 0; }
+.journal-home .journal-home-search {
+  inline-size: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.journal-home-search input { flex: 1 1 12rem; width: auto; }
+.journal-home-content { display: grid; gap: .75rem; align-items: start; }
+@container (min-width: 48rem) {
+  .journal-home-content { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+}
+.journal-home-folders > a { display: inline-flex; align-items: center; }
+.journal-home .journal-folder-layout button[aria-pressed='true'] {
+  background: var(--info-bg);
+  color: var(--link);
+  border-color: var(--link);
+  font-weight: 650;
+}
+.journal-home-folders-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .5rem; }
+.journal .journal-home :is(.journal-entry, .journal-folder-card) {
+  inline-size: 100%;
+  min-width: 0;
+  aspect-ratio: auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-color: var(--border-strong);
+}
+.journal .journal-home .journal-folder-card > .journal-pick {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+}
+.journal .journal-home :is(.journal-folder-card, .journal-entry) > .journal-icon-menu {
+  position: relative;
+  inset: auto;
+  align-self: start;
+  pointer-events: auto;
+}
+.journal .journal-home :is(.journal-folder-card, .journal-entry) > .journal-icon-menu > summary { position: static; }
+.journal .journal-home :is(.journal-folder-card, .journal-entry) .journal-dropdown-content { inset-inline-end: 0; }
+.journal-home-entry-items .journal-pick svg { display: none; }
+.journal .journal-home .journal-home-folders-grid .journal-folder-card { grid-template-columns: minmax(0, 1fr); }
+.journal .journal-home .journal-home-folders-grid .journal-pick {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-height: 5rem;
+}
+.journal .journal-home .journal-home-folders-grid .journal-icon-menu { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+.journal-home .journal-home-folders-grid .journal-folder-tile span { margin-top: .2rem; }
+.journal-file-grid { display: flex; flex-wrap: wrap; gap: .5rem; }
 .journal-file-grid { --journal-tile-width: 9.5rem; }
 .journal-pick { width: 100%; max-width: 100%; display: grid; text-align: start; justify-content: stretch; white-space: normal; }
 .journal-folder-card, .journal-entry {
@@ -101,12 +161,6 @@
   border: 1px solid var(--border);
   border-radius: .75rem;
   background: var(--surface);
-}
-@media (max-width: 360px) {
-  .journal-folder-grid { --journal-tile-width: 7.25rem; }
-}
-@media (360px < width <= 600px) {
-  .journal-folder-card { inline-size: min(calc((100% - 1rem) / 3), var(--journal-tile-width)); }
 }
 .journal :is(.journal-folder-card, .journal-entry) > .journal-pick {
   width: 100%;
