@@ -120,8 +120,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A quiet moment.' }] }] },
     })).status, 201);
     await peerFolders.getByRole('link', { name: 'Peer journal folder', exact: true }).click();
-    const folderEntries = empty.getByRole('region', { name: 'Folder entries', exact: true });
-    const folderLayout = folderEntries.getByRole('group', { name: 'Folder entries layout' });
+    const folderEntries = empty.getByRole('region', { name: 'Contents', exact: true });
+    const folderLayout = folderEntries.getByRole('group', { name: 'Contents layout' });
     await folderLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
     const first = folderEntries.getByRole('button', { name: /^Folder reflection/ });
     const second = folderEntries.getByRole('button', { name: /^Only in a folder/ });
@@ -142,7 +142,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const folderSearch = empty.getByRole('searchbox', { name: 'Search this folder', exact: true });
     await folderSearch.fill('First extra entry');
     await folderSearch.press('Enter');
-    await empty.getByText('No matching entries.').waitFor();
+    await empty.getByText('No matching items.', { exact: true }).waitFor();
     await folderSearch.fill('quiet moment');
     await folderSearch.press('Enter');
     const folderResults = empty.getByRole('region', { name: 'Search results', exact: true });
@@ -150,7 +150,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await found.waitFor();
     await empty.getByText('Filters', { exact: true }).click();
     await empty.getByRole('button', { name: 'File', exact: true }).click();
-    await empty.getByText('No matching entries.').waitFor();
+    await empty.getByText('No matching items.', { exact: true }).waitFor();
     await empty.getByRole('button', { name: 'Clear search', exact: true }).click();
     await folderSearch.and(empty.locator(':focus')).waitFor();
     await second.waitFor();
@@ -165,10 +165,10 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     }
     await peerFolders.getByRole('link', { name: 'Peer journal folder', exact: true }).click();
     await empty.reload();
-    await folderEntries.getByText('Page 1 · 50 entries', { exact: true }).waitFor();
+    await folderEntries.getByText('Page 1 · 50 items', { exact: true }).waitFor();
     await folderEntries.getByRole('button', { name: 'Next page' }).click();
-    await folderEntries.getByRole('heading', { name: 'Folder entries' }).and(empty.locator(':focus')).waitFor();
-    await folderEntries.getByText('Page 2 · 1 entry', { exact: true }).waitFor();
+    await folderEntries.getByRole('heading', { name: 'Contents' }).and(empty.locator(':focus')).waitFor();
+    await folderEntries.getByText('Page 2 · 1 item', { exact: true }).waitFor();
     await second.waitFor();
     assert.ok(await folderEntries.getByRole('button', { name: 'Next page' }).isDisabled());
     await folderEntries.getByRole('button', { name: 'Previous page' }).click();
@@ -235,7 +235,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await title('Archive').and(page.locator(':focus')).waitFor();
     const archiveUrl = page.url();
     assert.match(archiveUrl, /\/dashboard\/journal\?view=.+$/);
-    await page.getByText('No entries here yet.', { exact: true }).waitFor();
+    await page.getByText('This folder is empty.', { exact: true }).waitFor();
     await page.goBack();
     await archive.and(page.locator(':focus')).waitFor();
     await page.goForward();
@@ -253,8 +253,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const childName = 'Nested reflections';
     await newSubfolder.getByRole('textbox', { name: 'Folder name' }).fill(childName);
     await newSubfolder.getByRole('button', { name: 'Create folder', exact: true }).click();
-    const subfolders = page.getByRole('region', { name: 'Subfolders', exact: true });
-    const childLink = subfolders.getByRole('link', { name: childName, exact: true });
+    const contents = page.getByRole('region', { name: 'Contents', exact: true });
+    const contentsList = contents.getByRole('list', { name: 'Folder contents', exact: true });
+    const childLink = contentsList.getByRole('link', { name: childName, exact: true });
     await childLink.and(page.locator(':focus')).waitFor();
     const childId = new URL(await childLink.getAttribute('href'), frontend).searchParams.get('view');
     assert.equal((await request(auth, archiveChildren, 'POST', { name: childName.toUpperCase() })).status, 409);
@@ -270,15 +271,35 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.reload();
     await title(childName).waitFor();
     const crumbs = page.getByRole('navigation', { name: 'Folder path', exact: true });
-    await page.getByRole('button', { name: /^Child-only journal entry/ }).waitFor();
-    await subfolders.getByRole('link', { name: childName, exact: true }).waitFor();
+    const childEntry = contentsList.getByRole('button', { name: /^Child-only journal entry/ });
+    await childEntry.waitFor();
+    await childLink.waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Subfolders', exact: true }).count(), 0);
+    assert.equal(await crumbs.getByText(childName, { exact: true }).count(), 0, 'The current folder name appears only in the page heading');
+    await contents.getByText('2 items', { exact: true }).waitFor();
+    const contentsLayout = contents.getByRole('group', { name: 'Contents layout' });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok((await childEntry.boundingBox()).y > (await childLink.boundingBox()).y, 'Folders appear first in the contents list');
+      await contentsLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+      if (width === 1280) {
+        const [nested, entry] = await Promise.all([childLink.boundingBox(), childEntry.boundingBox()]);
+        assert.ok(entry.x >= nested.x + nested.width && entry.y === nested.y, 'Folders and entries share one grid');
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await contentsLayout.getByRole('button', { name: 'List', exact: true }).click();
+    }
+    const mixedSearch = page.getByRole('searchbox', { name: 'Search this folder' });
+    await mixedSearch.fill('nested reflections');
+    await mixedSearch.press('Enter');
+    const mixedResults = page.getByRole('region', { name: 'Search results', exact: true });
+    await mixedResults.getByRole('link', { name: childName, exact: true }).waitFor();
+    await mixedResults.getByText('1 item', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await childEntry.waitFor();
     await crumbs.getByRole('link', { name: 'Archive', exact: true }).click();
     await childLink.and(page.locator(':focus')).waitFor();
-    await page.getByText('No entries here yet.', { exact: true }).waitFor();
-    const subfolderLayout = subfolders.getByRole('group', { name: 'Subfolder layout' });
-    await subfolderLayout.getByRole('button', { name: 'Grid', exact: true }).click();
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1280);
-    await subfolderLayout.getByRole('button', { name: 'List', exact: true }).click();
+    await contents.getByText('1 item', { exact: true }).waitFor();
     await backToFolders.click();
     assert.equal(await folders.getByRole('link', { name: childName, exact: true }).count(), 0, 'Only top-level folders appear at the root');
     await openTrash();
