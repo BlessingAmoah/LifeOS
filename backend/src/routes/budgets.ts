@@ -6,9 +6,11 @@ import { getBudgetSpending } from '../utils/budgetSpending';
 import { budgetPeriodBounds, getBudgetBalances } from '../utils/budgetBalances';
 import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import budgetReports from './budgetReports';
+import budgetWorkspace from './budgetWorkspace';
 
 const router = express.Router();
 router.use('/report', budgetReports);
+router.use('/workspace', budgetWorkspace);
 const budgetPeriods = ['weekly', 'monthly', 'quarterly', 'yearly'];
 const budgetDate = (field: 'start_date' | 'end_date') => body(field)
   .isString().isISO8601({ strict: true }).bail()
@@ -368,11 +370,14 @@ router.put('/planner', authenticate, [
   body('entry_type').isString().isIn(['income', 'expense']),
   body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('planned').custom(value => value === null || nonnegativePlanAmount(value)),
+  body('spending_group').optional().isIn(['needs', 'wants']).custom((_, { req }) =>
+    req.body.entry_type === 'expense' && req.body.planned !== null),
+  body('create_only').optional().custom(value => typeof value === 'boolean'),
 ], async (req: AuthRequest, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
-  const { entry_type, category, planned } = req.body;
+  const { entry_type, category, planned, spending_group = null, create_only = false } = req.body;
   const key = [req.userId, req.query.date, req.query.currency, req.query.period, entry_type, category];
   try {
     if (planned === null) {
@@ -382,13 +387,20 @@ router.put('/planner', authenticate, [
          AND period = $4 AND entry_type = $5 AND category_key = LOWER(BTRIM($6))`, key,
       );
     } else {
-      await pool.query(
-        `WITH bounds AS (${budgetPeriodBounds})
-         INSERT INTO budget_plans (user_id, period_start, currency, period, entry_type, category, planned)
-         SELECT $1, start_date, $3, $4, $5, $6, $7 FROM bounds
-         ON CONFLICT (user_id, period, currency, period_start, entry_type, category_key)
-         DO UPDATE SET planned = EXCLUDED.planned`, [...key, planned],
+      const result = await pool.query(
+        `WITH bounds AS (${budgetPeriodBounds}), saved AS (
+           INSERT INTO budget_plans (user_id, period_start, currency, period, entry_type, category, planned)
+           SELECT $1, start_date, $3, $4, $5, $6, $7 FROM bounds
+           ON CONFLICT (user_id, period, currency, period_start, entry_type, category_key)
+           DO UPDATE SET planned = EXCLUDED.planned WHERE NOT $8::boolean
+           RETURNING user_id, category_key
+         ), classified AS (
+           INSERT INTO budget_category_groups (user_id, category_key, spending_group)
+           SELECT user_id, category_key, $9::text FROM saved WHERE $9 IS NOT NULL
+           ON CONFLICT (user_id, category_key) DO NOTHING
+         ) SELECT category_key FROM saved`, [...key, planned, create_only, spending_group],
       );
+      if (!result.rowCount) return res.status(409).json({ error: 'This category already has a target for this period. Use Edit target instead.' });
     }
     return res.sendStatus(204);
   } catch (error) {

@@ -25,6 +25,12 @@ const datasets = {
     FROM budget_plans WHERE user_id = $1 ORDER BY period_start, period, currency, entry_type, category_key`,
   budget_category_groups: `SELECT category_key, spending_group
     FROM budget_category_groups WHERE user_id = $1 ORDER BY category_key`,
+  budget_workspace_views: `SELECT id, name, categories FROM budget_workspace_views WHERE user_id = $1 ORDER BY id`,
+  budget_workspace_columns: `SELECT id, scope, name FROM budget_workspace_columns WHERE user_id = $1 ORDER BY id`,
+  budget_workspace_cells: `SELECT v.column_id, v.row_key, v.value FROM budget_workspace_cells v
+    JOIN budget_workspace_columns c ON c.id = v.column_id WHERE c.user_id = $1 ORDER BY v.column_id, v.row_key`,
+  budget_workspace_entries: `SELECT id, tracker, kind, period, entry_on::text AS date, currency, category, account,
+    amount::text, balance::text, paid FROM budget_workspace_entries WHERE user_id = $1 ORDER BY tracker, entry_on, id`,
   manual_financial_reviews: `SELECT period, TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, currency, entries, notes, updated_at
     FROM manual_financial_reviews WHERE user_id = $1 ORDER BY period_start, period, currency`,
   savings_goals: `SELECT id, name, target_amount::text, current_amount::text, target_date, description,

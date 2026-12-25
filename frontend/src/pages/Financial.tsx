@@ -20,7 +20,7 @@ import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
 import UsdReport from '../components/UsdReport';
-import BudgetWorkspace, { FinanceReports, budgetGroups, budgetViews, type BudgetView, type ReportFilters } from '../components/BudgetWorkspace';
+import BudgetWorkspace, { FinanceReports, budgetGroups, budgetViews, sharedBudgetRoutes, type BudgetView, type ReportFilters } from '../components/BudgetWorkspace';
 import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
@@ -496,12 +496,14 @@ const Financial = () => {
   const budgetWorkspaceVisible = viewMode === 'budgets';
   const budgetView = budgetViews.find(item => item.id === searchParams.get('budget'))?.id ?? 'planner';
   const recurringLimitsVisible = budgetWorkspaceVisible && budgetView === 'limits';
-  const selectBudgetView = (view: BudgetView) => {
-    if (view === budgetView) return;
+  const selectBudgetView = (view: BudgetView, id?: string) => {
+    const sharedRoute = sharedBudgetRoutes.some(route => route === view);
+    if (view === budgetView && (!sharedRoute || searchParams.get('budget_mode') === 'workspace')
+      && (view !== 'custom' || id === searchParams.get('budget_tab'))) return;
     const next = new URLSearchParams(searchParams);
     if (view === 'ghana' || view === 'portfolio') {
       next.set('view', 'investments');
-      next.delete('budget');
+      ['budget', 'budget_mode', 'budget_tab'].forEach(key => next.delete(key));
       next.delete('investment_tab');
       next.delete('activity_from');
       next.delete('activity_to');
@@ -511,7 +513,14 @@ const Financial = () => {
       return;
     }
     next.set('budget', view);
+    if (sharedRoute) next.set('budget_mode', 'workspace');
+    else next.delete('budget_mode');
+    if (view === 'custom' && id) next.set('budget_tab', id);
+    else next.delete('budget_tab');
     next.delete('tracker_category');
+    if (sharedRoute || view === 'custom' || view === 'wants' || view === 'tithe') {
+      ['report_from', 'report_to', 'report_currency'].forEach(key => next.delete(key));
+    }
     setSearchParams(next);
   };
   const requestedPanel = searchParams.get('panel');
@@ -537,7 +546,7 @@ const Financial = () => {
       next.delete('year');
       next.delete('previous');
     }
-    if (view !== 'budgets') next.delete('budget');
+    if (view !== 'budgets') ['budget', 'budget_mode', 'budget_tab'].forEach(key => next.delete(key));
     if (view !== 'reports' && view !== 'budgets') {
       ['report', 'report_from', 'report_to', 'report_currency', 'tracker_category'].forEach(key => next.delete(key));
     }

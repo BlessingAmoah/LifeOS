@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 import { verifyJournalCandidate } from './journal-candidate.mjs';
+import { verifyBudgetWorkspace } from './budget-workspace-candidate.mjs';
 
 const [socket, pgbin] = process.argv.slice(2);
 assert.ok(socket && resolve(socket) === socket && /\/lifeos-pg\.[a-zA-Z0-9]+$/.test(socket),
@@ -19,6 +20,7 @@ const { Client } = requireBackend('pg');
 const { hashPassword } = requireBackend('./dist/utils/password');
 const fixture = { email: 'release-fixture@example.test', password: 'Local-fixture-password-42', account: 'Release fixture checking' };
 const journalPeer = 'journal-peer@example.test';
+const budgetFixture = { ...fixture, email: 'budget-fixture@example.test' };
 const sourceDatabase = 'lifeos_candidate';
 const restoredDatabase = 'lifeos_candidate_restored';
 const documentName = 'Release rehearsal note';
@@ -37,6 +39,8 @@ try {
   );
   await db.query('INSERT INTO users (email, password_hash, is_verified) VALUES ($1, $2, true)',
     [journalPeer, await hashPassword(fixture.password)]);
+  await db.query('INSERT INTO users (email, password_hash, is_verified) VALUES ($1, $2, true)',
+    [budgetFixture.email, await hashPassword(budgetFixture.password)]);
   await db.query("INSERT INTO financial_accounts (user_id, name, account_type, currency) VALUES ($1, $2, 'checking', 'USD')",
     [user.id, fixture.account]);
   await db.query(`INSERT INTO habits (user_id, name, frequency, recurring, scheduled_on)
@@ -298,6 +302,8 @@ try {
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': { target: origin } } },
   });
   const frontend = `http://127.0.0.1:${browserServer.httpServer.address().port}`;
+  releaseStep = 'Budget workspace and combined annual sheet';
+  await verifyBudgetWorkspace(frontend, origin, budgetFixture, await signIn(budgetFixture.email), peer);
   releaseStep = 'signed-in browser smoke';
   const smoke = spawn(process.execPath, [fileURLToPath(new URL('./smoke-signed-in.mjs', import.meta.url))], {
     stdio: 'inherit',

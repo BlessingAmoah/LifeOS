@@ -13,6 +13,7 @@ import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePr
 import ConfirmButton from './ConfirmButton';
 import BudgetBulkTools from './BudgetBulkTools';
 import MonthlyBudgetSheet, { type ComparisonMonth } from './MonthlyBudgetSheet';
+import { columnCells, columnFields, columnHeads, type WorkspaceColumn } from './BudgetWorkspaceColumns';
 import { budgetAmountPattern as amountPattern } from '../utils/budgetPlan';
 import { budgetCategories as categories, budgetHouseholdGroup, budgetTrackerFor } from '../data/budgetCategories';
 import type { ReportFilters } from './BudgetWorkspace';
@@ -320,9 +321,10 @@ const budgetDiscardMessage = 'Discard unsaved budget amounts?';
 const planLineKey = (line: BudgetLine) => `${line.entry_type}:${line.category_key}`;
 type ComparisonEdit = { month: ComparisonMonth; finish: (notice?: string) => void };
 
-function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, comparisonEdit }: {
+function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, comparisonEdit, columns }: {
   selection: BudgetSelection; data: BudgetLine[]; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
   displayOptions: ReactNode;
+  columns: WorkspaceColumn[];
   comparisonEdit?: ComparisonEdit;
 }) {
   const { currency, date, period } = selection;
@@ -646,6 +648,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
               </div>
               {line.actual !== null && line.planned !== null && <small>{variance}</small>}
               {line.category_key === 'rsu sale proceeds' && <small>Budget spendable sale proceeds, not vesting.</small>}
+              {columnFields(columns, `${line.entry_type}:${line.category_key}`, `${line.category} (${line.entry_type})`)}
               {!compactRows && progress !== null && <span className="budget-spending-track" aria-hidden="true">
                 <span style={{ width: `${progress}%` }} />
               </span>}
@@ -663,32 +666,34 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
     <div className="budget-planner-scroll budget-plan-wide" tabIndex={0} role="region" aria-label={`${periods[period]} budget table`}
       ref={node => { layouts.current.wide = node; }}>
       <table className="budget-planner-editable" role="table">
-        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Category</th><th scope="col" role="columnheader">Planned</th><th scope="col" role="columnheader">Actual</th><th scope="col" role="columnheader">Difference</th></tr></thead>
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Category</th><th scope="col" role="columnheader">Planned</th><th scope="col" role="columnheader">Actual</th><th scope="col" role="columnheader">Difference</th>{columnHeads(columns)}</tr></thead>
         {sections.filter(({ lines }) => lines.length).map(({ label, lines, direction, planned, actual }) => {
           return <tbody key={label} role="rowgroup">
-            <tr className="budget-planner-subtotal" role="row"><th colSpan={4} scope="rowgroup" role="rowheader">{comparisonEdit ? label : groupToggle(label)}</th></tr>
+            <tr className="budget-planner-subtotal" role="row"><th colSpan={4 + columns.length} scope="rowgroup" role="rowheader">{comparisonEdit ? label : groupToggle(label)}</th></tr>
             {isExpanded(label) && visible(lines).map(line => <tr key={line.category_key} role="row">
               <th scope="row" role="rowheader">{line.category}{line.category_key === 'rsu sale proceeds' &&
                 <small className="budget-planner-entry-note">Budget spendable sale proceeds, not vesting.</small>}</th>
               <td role="cell"><div className="budget-wide-amount">{planAmount(line, 'wide')}{rowActions(line)}</div></td>
               <td role="cell"><Actual line={line} selection={selection} /></td>
               <td role="cell">{difference([line], (cents(line.actual ?? '0') - cents(line.planned ?? '0')) * direction, direction < 0n)}</td>
+              {columnCells(columns, `${line.entry_type}:${line.category_key}`, `${line.category} (${line.entry_type})`)}
             </tr>)}
             <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Total {label.toLowerCase()}</th>
               <td role="cell">{hasPlan(lines) ? format(planned) : 'Not planned'}</td>
               <td role="cell">{hasActivity(lines) ? format(actual) : 'No activity'}</td>
-              <td role="cell">{difference(lines, (actual - planned) * direction, direction < 0n)}</td></tr>
+              <td role="cell">{difference(lines, (actual - planned) * direction, direction < 0n)}</td>
+              {columns.map(column => <td key={column.id} />)}</tr>
           </tbody>;
         })}
         {!comparisonEdit && <tfoot role="rowgroup">
           <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Total allocated</th>
-            <td role="cell">{hasPlan(expenses) ? format(sumBudgetLines(expenses, 'planned')) : 'Not planned'}</td><td colSpan={2} role="cell">Planned expenses</td></tr>
+            <td role="cell">{hasPlan(expenses) ? format(sumBudgetLines(expenses, 'planned')) : 'Not planned'}</td><td colSpan={2 + columns.length} role="cell">Planned expenses</td></tr>
           <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Net cash flow</th>
             <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td>
             <td role="cell">{hasActivity(data) ? format(actualNet) : 'No activity'}</td>
-            <td role="cell">{difference(data, actualNet - plannedNet)}</td></tr>
+            <td colSpan={columns.length ? 1 + columns.length : undefined} role="cell">{difference(data, actualNet - plannedNet)}</td></tr>
           <tr className="budget-planner-subtotal" role="row"><th scope="row" role="rowheader">Unallocated plan</th>
-            <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td><td colSpan={2} role="cell">Planned income minus planned allocations</td></tr>
+            <td role="cell">{hasPlan(data) ? format(plannedNet) : 'Not planned'}</td><td colSpan={2 + columns.length} role="cell">Planned income minus planned allocations</td></tr>
         </tfoot>}
       </table>
     </div>
@@ -785,9 +790,10 @@ export function RollupPlan({ selection, data }: { selection: BudgetSelection; da
   </>;
 }
 
-function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, comparisonEdit }: {
+function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, comparisonEdit, columns }: {
   selection: BudgetSelection; today: string; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
   displayOptions: ReactNode;
+  columns: WorkspaceColumn[];
   comparisonEdit?: ComparisonEdit;
 }) {
   const { data, isLoading, error, refetch } = useBudgetPlan(selection);
@@ -827,7 +833,7 @@ function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, compari
     {isLoading || (longPeriod && targets.isLoading) ? <LoadingSpinner message="Loading budget plan..." />
       : error && !data ? <ErrorMessage message={financeErrorMessage(error)} onRetry={() => void refetch()} />
       : plan && <EditablePlan key={`${period}:${date}:${currency}`} selection={selection} data={plan}
-        onDirty={onDirty} onBusy={onBusy} displayOptions={displayOptions} comparisonEdit={comparisonEdit} />}
+        onDirty={onDirty} onBusy={onBusy} displayOptions={displayOptions} comparisonEdit={comparisonEdit} columns={columns} />}
     {longPeriod && data && <details className="budget-planner-reconcile">
       <summary>Monthly breakdown</summary>
       <RollupPlan selection={selection} data={data} />
@@ -839,8 +845,9 @@ function BudgetPlan({ selection, today, onDirty, onBusy, displayOptions, compari
   </>;
 }
 
-export default function BudgetPlanner({ initialDate, displayOptions, openReport }: {
+export default function BudgetPlanner({ initialDate, displayOptions, openReport, columns = [], mobileTabs }: {
   initialDate: string; displayOptions?: ReactNode; openReport?: (tab: string, range: ReportFilters) => void;
+  columns?: WorkspaceColumn[]; mobileTabs?: ReactNode;
 }) {
   const [params] = useSearchParams();
   const restoredPeriod = (Object.keys(periods) as BudgetPeriod[]).find(key => key === params.get('actual_period'));
@@ -889,7 +896,8 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport 
   return <section className="budget-planner" aria-labelledby="budget-planner-title">
     <p className="budget-actual-context" role="status">{comparisonNotice}</p>
     <header className="budget-planner-heading">
-      <h3 id="budget-planner-title">Budget planner</h3>
+      <h3 id="budget-planner-title" className={mobileTabs ? 'budget-overview-heading' : undefined}>Budget planner</h3>
+      {mobileTabs}
       {comparisonMonth ? <button type="button" className="btn-secondary" disabled={busy}
         onClick={() => changePlan(comparisonMonth, null, () => finishComparisonEdit())}>
         Back to comparison
@@ -911,7 +919,7 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport 
       </details>}
     {!comparisonMonth && <div className="budget-scope-toolbar">
     <div className="budget-planner-controls budget-period-controls" data-monthly={!sheetOpen && period === 'monthly' || undefined}>
-      {sheetOpen && sheetYear !== undefined && <label>Sheet year <select value={sheetYear} disabled={busy}
+      {sheetOpen && sheetYear !== undefined && <label>Sheet year <select aria-label="Sheet year" value={sheetYear} disabled={busy}
         onChange={event => changePlan(sheetYear, event.target.value, setSheetYear)}>
         {!yearOptions.some(option => String(option) === sheetYear) && <option value={sheetYear}>{sheetYear}</option>}
         {yearOptions.map(option => <option key={option} value={option}>{option}</option>)}
@@ -954,7 +962,7 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport 
     </header>
     {sheetOpen && sheetYear !== undefined
       ? <div hidden={!!comparisonMonth}>
-        <MonthlyBudgetSheet key={`${sheetYear}:${currency}`} year={sheetYear} currency={currency} onDirty={setDirty} onBusy={setBusy}
+        <MonthlyBudgetSheet key={`${sheetYear}:${currency}`} year={sheetYear} currency={currency} onDirty={setDirty} onBusy={setBusy} columns={columns}
           onOpenMonth={(month, trigger) => {
             comparisonReturn.current = { trigger, scrollTop: window.scrollY };
             setComparisonNotice('');
@@ -976,13 +984,13 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport 
       </select></label>
     </>}
     {validDate
-      ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions} />
+      ? <BudgetPlan selection={selection} today={initialDate} onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions} columns={columns} />
       : <p role="status">Choose a valid budget date to view your plan.</p>}
     </>}
     {comparisonMonth && <>
       <p>Monthly plan · {comparisonMonth.date.slice(0, 7)} · {currency}</p>
       <BudgetPlan selection={{ period: 'monthly', date: comparisonMonth.date, currency }} today={initialDate}
-        onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions}
+        onDirty={setDirty} onBusy={setBusy} displayOptions={displayOptions} columns={columns}
         comparisonEdit={{ month: comparisonMonth, finish: finishComparisonEdit }} />
     </>}
     {!comparisonMonth && !sheetOpen && validDate && openReport && <button className="btn-secondary" type="button" disabled={busy}

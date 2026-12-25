@@ -1,0 +1,142 @@
+import express, { type NextFunction, type Response } from 'express';
+import { body, param, query, validationResult } from 'express-validator';
+import pool from '../config/db';
+import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
+import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
+import { budgetPeriodBounds } from '../utils/budgetBalances';
+
+const router = express.Router();
+router.use(authenticate);
+const scopes = ['planner', 'needs', 'wants', 'savings', 'investments', 'family', 'debt', 'tithe'];
+const trackers = ['savings', 'investments', 'debt', 'tithe'];
+const periods = ['weekly', 'monthly', 'quarterly', 'yearly'];
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const validate = (req: AuthRequest, res: Response, next: NextFunction) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  next();
+};
+const text = (field: string, min: number, max: number) => body(field).isString().bail().trim().isLength({ min, max });
+const amount = (value: unknown) => isDecimalAmount(value) && !value.startsWith('-') && value.split('.')[0].length <= 10;
+const handler = (work: (req: AuthRequest, res: Response) => Promise<unknown>) =>
+  async (req: AuthRequest, res: Response) => {
+    try { await work(req, res); }
+    catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        res.status(409).json({ error: 'That name or target already exists.' });
+      } else {
+        console.error('Budget workspace request failed', (error as { code?: string }).code);
+        res.status(500).json({ error: 'Could not update or load the Budget workspace.' });
+      }
+    }
+  };
+
+router.get('/views', handler(async (req, res) => {
+  const { rows } = await pool.query('SELECT id, name, categories FROM budget_workspace_views WHERE user_id = $1 ORDER BY lower(name), id', [req.userId]);
+  res.json(rows);
+}));
+const viewFields = [
+  text('name', 1, 60), body('categories').isArray({ min: 1, max: 50 }),
+  body('categories.*').isString().bail().trim().isLength({ min: 1, max: 110 }).matches(/^(income|expense):\S/),
+];
+const categories = (req: AuthRequest) => [...new Set<string>(req.body.categories.map((value: string) => value.toLowerCase()))];
+router.post('/views', viewFields, validate, handler(async (req, res) => {
+  const { rows: [row] } = await pool.query(`INSERT INTO budget_workspace_views (user_id, name, categories)
+    VALUES ($1, $2, $3) RETURNING id, name, categories`, [req.userId, req.body.name, categories(req)]);
+  res.status(201).json(row);
+}));
+router.put('/views/:id', param('id').isUUID(), viewFields, validate, handler(async (req, res) => {
+  const { rows: [row] } = await pool.query(`UPDATE budget_workspace_views SET name = $3, categories = $4
+    WHERE user_id = $1 AND id = $2 RETURNING id, name, categories`, [req.userId, req.params.id, req.body.name, categories(req)]);
+  if (!row) return res.sendStatus(404);
+  res.json(row);
+}));
+router.delete('/views/:id', param('id').isUUID(), validate, handler(async (req, res) => {
+  const result = await pool.query(`WITH removed AS (DELETE FROM budget_workspace_views WHERE user_id = $1 AND id = $2 RETURNING id),
+    cleared AS (DELETE FROM budget_workspace_columns WHERE user_id = $1 AND scope IN (SELECT id::text FROM removed))
+    SELECT id FROM removed`, [req.userId, req.params.id]);
+  res.sendStatus(result.rowCount ? 204 : 404);
+}));
+
+const validScope = param('scope').custom(value => scopes.includes(value) || uuid.test(value));
+router.get('/columns/:scope', validScope, validate, handler(async (req, res) => {
+  const { rows } = await pool.query(`SELECT c.id, c.name,
+    COALESCE(jsonb_object_agg(v.row_key, v.value) FILTER (WHERE v.row_key IS NOT NULL), '{}'::jsonb) AS values
+    FROM budget_workspace_columns c LEFT JOIN budget_workspace_cells v ON v.column_id = c.id
+    WHERE c.user_id = $1 AND c.scope = $2 GROUP BY c.id, c.name ORDER BY lower(c.name), c.id`, [req.userId, req.params.scope]);
+  res.json(rows);
+}));
+router.post('/columns/:scope', validScope, text('name', 1, 40), validate, handler(async (req, res) => {
+  const { rows: [row] } = await pool.query(`INSERT INTO budget_workspace_columns (user_id, scope, name)
+    SELECT $1, $2, $3 WHERE $4 OR EXISTS (SELECT 1 FROM budget_workspace_views WHERE user_id = $1 AND id::text = $2)
+    RETURNING id, name`, [req.userId, req.params.scope, req.body.name, scopes.includes(String(req.params.scope))]);
+  if (!row) return res.sendStatus(404);
+  res.status(201).json({ ...row, values: {} });
+}));
+router.put('/cells/:id', param('id').isUUID(), text('row_key', 1, 240), text('value', 0, 300), validate, handler(async (req, res) => {
+  const { row_key, value } = req.body;
+  const result = await pool.query(`WITH owned AS (SELECT id FROM budget_workspace_columns WHERE id = $2 AND user_id = $1),
+    cleared AS (DELETE FROM budget_workspace_cells WHERE column_id IN (SELECT id FROM owned) AND row_key = $3 AND $4 = ''),
+    saved AS (INSERT INTO budget_workspace_cells (column_id, row_key, value)
+      SELECT id, $3, $4 FROM owned WHERE $4 <> '' ON CONFLICT (column_id, row_key) DO UPDATE SET value = EXCLUDED.value)
+    SELECT id FROM owned`, [req.userId, req.params.id, row_key, value]);
+  res.sendStatus(result.rowCount ? 204 : 404);
+}));
+router.delete('/columns/:id', param('id').isUUID(), validate, handler(async (req, res) => {
+  const result = await pool.query('DELETE FROM budget_workspace_columns WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
+  res.sendStatus(result.rowCount ? 204 : 404);
+}));
+
+const trackerParam = param('tracker').isIn(trackers);
+const fields = `id, tracker, kind, period, entry_on::text AS date, currency, category, account, amount::text, balance::text, paid`;
+router.get('/entries/:tracker', trackerParam, query('currency').isIn(financialCurrencies),
+  query('from').custom(isCalendarDate), query('to').custom(isCalendarDate).custom((to, { req }) =>
+    typeof req.query?.from === 'string' && to >= req.query.from
+      && Date.parse(to) - Date.parse(req.query.from) <= 366 * 86400000), validate, handler(async (req, res) => {
+    const { rows } = await pool.query(`SELECT ${fields} FROM budget_workspace_entries
+      WHERE user_id = $1 AND tracker = $2 AND currency = $3 AND entry_on BETWEEN $4 AND $5
+      ORDER BY entry_on, category, id`, [req.userId, req.params.tracker, req.query.currency, req.query.from, req.query.to]);
+    res.json(rows);
+  }));
+const entryFields = [
+  body('date').custom(isCalendarDate), body('currency').isIn(financialCurrencies),
+  text('category', 1, 100), text('account', 0, 100), body('amount').custom(amount),
+  body('kind').isIn(['target', 'contribution', 'withdrawal', 'payment']).bail().custom((kind, { req }) =>
+    (req.params?.tracker === 'savings' || req.params?.tracker === 'investments') ? kind !== 'payment' : kind === 'payment'),
+  body('period').custom((period, { req }) => req.body.kind === 'target' ? periods.includes(period) : period === null),
+  body('balance').custom((balance, { req }) => balance === null || (req.params?.tracker === 'debt' && amount(balance))),
+  body('paid').custom((paid, { req }) => paid === true || (paid === false && req.params?.tracker === 'tithe')),
+  body('account').custom((account, { req }) => req.params?.tracker !== 'debt' || Boolean(account)),
+];
+const saveEntry = handler(async (req, res) => {
+  const { date, currency, period, kind, category, account, amount: value, balance, paid, capture_id } = req.body;
+  const args = [req.userId, date, currency, period, req.params.tracker, kind, category, account, value, balance, paid];
+  const entryDate = 'CASE WHEN $4::text IS NULL THEN $2::date ELSE (SELECT start_date FROM bounds) END';
+  const { rows: [saved] } = req.params.id
+    ? await pool.query(`WITH bounds AS (${budgetPeriodBounds}) UPDATE budget_workspace_entries SET
+      entry_on = ${entryDate}, currency = $3, period = $4, kind = $6, category = $7, account = $8, amount = $9, balance = $10, paid = $11
+      WHERE user_id = $1 AND tracker = $5 AND id = $12 RETURNING ${fields}`, [...args, req.params.id])
+    : await pool.query(`WITH bounds AS (${budgetPeriodBounds}) INSERT INTO budget_workspace_entries
+      (user_id, entry_on, currency, period, tracker, kind, category, account, amount, balance, paid, id)
+      VALUES ($1, ${entryDate}, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::uuid, gen_random_uuid()))
+      ON CONFLICT (id) DO NOTHING RETURNING ${fields}`, [...args, capture_id ?? null]);
+  const row = saved ?? (capture_id && !req.params.id ? (await pool.query(
+    `SELECT ${fields} FROM budget_workspace_entries WHERE user_id = $1 AND tracker = $2 AND id = $3`,
+    [req.userId, req.params.tracker, capture_id],
+  )).rows[0] : undefined);
+  if (!row) return res.sendStatus(404);
+  res.status(req.params.id || !saved ? 200 : 201).json(row);
+});
+router.post('/entries/:tracker', trackerParam, body('capture_id').optional().isUUID(), entryFields, validate, saveEntry);
+router.put('/entries/:tracker/:id', trackerParam, param('id').isUUID(), entryFields, validate, saveEntry);
+router.delete('/entries/:tracker/:id', trackerParam, param('id').isUUID(), validate, handler(async (req, res) => {
+  const result = await pool.query(`WITH removed AS (
+    DELETE FROM budget_workspace_entries WHERE user_id = $1 AND tracker = $2 AND id = $3 RETURNING id
+  ), cleared AS (
+    DELETE FROM budget_workspace_cells v USING budget_workspace_columns c, removed
+    WHERE c.id = v.column_id AND c.user_id = $1 AND c.scope = $2 AND v.row_key = removed.id::text
+  ) SELECT id FROM removed`, [req.userId, req.params.tracker, req.params.id]);
+  res.sendStatus(result.rowCount ? 204 : 404);
+}));
+
+export default router;

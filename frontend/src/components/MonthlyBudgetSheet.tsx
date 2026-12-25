@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { budgetCategories } from '../data/budgetCategories';
 import api from '../services/api';
 import { budgetAmountPattern } from '../utils/budgetPlan';
-import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
+import { financeAverageCents, financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
+import { columnCells, columnHeads, type WorkspaceColumn } from './BudgetWorkspaceColumns';
 import ConfirmButton from './ConfirmButton';
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import ErrorMessage from './ErrorMessage';
@@ -23,12 +24,13 @@ function focusSheetControl(control: HTMLElement) {
   control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, onOpenMonth }: {
-  year: string; currency: string; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void;
+export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, onOpenMonth, columns }: {
+  year: string; currency: string; onDirty: (dirty: boolean) => void; onBusy: (busy: boolean) => void; columns: WorkspaceColumn[];
   onOpenMonth: (month: ComparisonMonth, trigger: HTMLButtonElement) => void;
 }) {
   const client = useQueryClient();
   const [search, setSearch] = useState('');
+  const [showGrid, setShowGrid] = useState(false);
   const [comparisonKey, setComparisonKey] = useState('');
   const [editor, setEditor] = useState<Cell | null>(null);
   const [lastFocused, setLastFocused] = useState<SheetPosition | null>(null);
@@ -78,14 +80,29 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
   const amount = (target: string) => financeMoneyFromCents(currency, financeCents(target));
   const comparisonAmount = (value: string | null | undefined, field: keyof SheetAmount) =>
     value == null ? (field === 'planned' ? 'Not planned' : 'No activity') : amount(value);
-  const comparisonTotal = (row: SheetRow, field: keyof SheetAmount) => {
-    const values = months.flatMap(({ date }) => {
-      const value = row.months.get(date)?.[field];
-      return value == null ? [] : [financeCents(value)];
-    });
-    return values.length ? financeMoneyFromCents(currency, values.reduce((total, value) => total + value, 0n))
-      : comparisonAmount(null, field);
+  const format = (value: bigint | undefined) => value === undefined ? '—' : financeMoneyFromCents(currency, value);
+  const summarize = (values: (bigint | undefined)[]) => {
+    const recorded = values.filter((value): value is bigint => value !== undefined);
+    const total = recorded.reduce((sum, value) => sum + value, 0n);
+    return { total: recorded.length ? total : undefined, average: financeAverageCents(total, recorded.length) };
   };
+  const cellAmount = (row: SheetRow, date: string, field: keyof SheetAmount) => {
+    const value = row.months.get(date)?.[field];
+    return value == null ? undefined : financeCents(value);
+  };
+  const yearSummary = (row: SheetRow, field: keyof SheetAmount) => summarize(months.map(({ date }) => cellAmount(row, date, field)));
+  const groupMonths = (type: EntryType, field: keyof SheetAmount) => months.map(({ date }) =>
+    summarize([...rows.values()].filter(row => row.type === type).map(row => cellAmount(row, date, field))).total);
+  const totals = {
+    income: { actual: groupMonths('income', 'actual'), planned: groupMonths('income', 'planned') },
+    expense: { actual: groupMonths('expense', 'actual'), planned: groupMonths('expense', 'planned') },
+  };
+  const income = summarize(totals.income.actual).total;
+  const expenses = summarize(totals.expense.actual).total;
+  const percentage = income !== undefined && income > 0n ? `${Number((expenses ?? 0n) * 10000n / income) / 100}%` : '—';
+  const amountPair = (planned: bigint | undefined, actual: bigint | undefined) => <>
+    {format(planned)}<small className="budget-sheet-actual">{actual === undefined ? 'No activity' : `Actual: ${format(actual)}`}</small>
+  </>;
   const discard = () => { setEditor(null); setAdding(false); setError(''); };
   const focusCell = (key: string) => requestAnimationFrame(() => {
     const button = triggers.current.get(key);
@@ -202,9 +219,20 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
   };
 
   return <section aria-label={`Monthly Sheet · ${year} · ${currency}`} className={editor ? 'budget-sheet-editing' : undefined}>
-    <p role="status">{notice}</p>
+    <p className="budget-sheet-notice" role="status">{notice}</p>
     {sheet.isLoading && <LoadingSpinner message="Loading monthly sheet..." />}
     {sheet.error && <ErrorMessage message={financeErrorMessage(sheet.error)} onRetry={() => void sheet.refetch()} />}
+    {sheet.data && <section className="budget-annual-summary" aria-label="Annual budget summary">
+      <h3 className="visually-hidden">Annual budget · {year}</h3>
+      <dl className="budget-tracker-totals">
+        <div><dt>Total income</dt><dd>{format(income)}</dd></div>
+        <div><dt>Total expenses</dt><dd>{format(expenses)}</dd></div>
+        <div><dt>Balance</dt><dd>{format(income === undefined && expenses === undefined ? undefined : (income ?? 0n) - (expenses ?? 0n))}</dd></div>
+        <div><dt>Percentage of income spent</dt><dd>{percentage}</dd></div>
+      </dl>
+      <button type="button" className="btn-secondary budget-sheet-grid-toggle" aria-expanded={showGrid}
+        onClick={() => setShowGrid(!showGrid)}>{showGrid ? 'Hide full 12-month grid' : 'Show full 12-month grid'}</button>
+    </section>}
     {sheet.data && <div className="budget-sheet-comparison">
       {comparison ? <>
         <label>Category to compare <select ref={comparisonFilter} value={comparison.key} onChange={event => setComparisonKey(event.target.value)}>
@@ -224,20 +252,15 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
             <td>{comparisonAmount(comparison.months.get(date)?.actual, 'actual')}</td>
           </tr>)}</tbody>
           <tfoot><tr className="budget-planner-subtotal">
-            <th scope="row">Year total</th><td>{comparisonTotal(comparison, 'planned')}</td><td>{comparisonTotal(comparison, 'actual')}</td>
-          </tr></tfoot>
+            <th scope="row">Year total</th><td>{format(yearSummary(comparison, 'planned').total)}</td><td>{format(yearSummary(comparison, 'actual').total)}</td>
+          </tr><tr><th scope="row">Monthly average</th><td>{format(yearSummary(comparison, 'planned').average)}</td>
+            <td>{format(yearSummary(comparison, 'actual').average)}</td></tr></tfoot>
         </table>
       </> : <p>No monthly targets or activity to compare for {year} in {currency}.</p>}
     </div>}
-    <div className="budget-sheet-desktop">
-      <details className="budget-sheet-help">
-        <summary>Targets only · Actuals read-only <span aria-hidden="true">ⓘ</span></summary>
-        <p id="budget-sheet-keys">Arrow keys select cells. Type or press F2 to edit. Enter saves and moves down;
-          Tab moves right, and Shift reverses direction. At the first or last month, Tab can leave the sheet.
-          Escape cancels an edit. A dash means no plan; a saved zero is a target.</p>
-      </details>
+    <div className={`budget-sheet-desktop${showGrid ? ' budget-sheet-show-grid' : ''}`}>
       {sheet.data && <>
-        <div className="budget-planner-controls">
+        <div className="budget-planner-controls budget-sheet-tools">
           <input ref={filter} type="search" aria-label="Search monthly sheet categories"
             placeholder="Find a category" value={search} disabled={Boolean(editor) || adding} onChange={event => setSearch(event.target.value)} />
           <button ref={addButton} type="button" className="btn-secondary" disabled={Boolean(editor) || adding || sheet.isError}
@@ -245,6 +268,12 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
               setCategory(''); setValue(''); setError(''); setNotice('');
               setCategoryMonth(lastFocused?.date.slice(5, 7) ?? '01'); setAdding(true);
             }}>Add category</button>
+          <details className="budget-sheet-help">
+            <summary>Targets only · Actuals read-only <span aria-hidden="true">ⓘ</span></summary>
+            <p id="budget-sheet-keys">Arrow keys select cells. Type or press F2 to edit. Enter saves and moves down;
+              Tab moves right, and Shift reverses direction. At the first or last month, Tab can leave the sheet.
+              Escape cancels an edit. A dash means no plan; a saved zero is a target.</p>
+          </details>
         </div>
         {adding && <form className="budget-planner-controls" onSubmit={event => {
           event.preventDefault();
@@ -285,30 +314,26 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
         <div className="budget-planner-scroll budget-sheet-scroll" tabIndex={0} role="region" aria-label="Scroll monthly budget columns">
           <table className="budget-sheet" aria-label={`${year} monthly budget amounts in ${currency}`}>
             <thead><tr><th scope="col">Category</th>{months.map(month =>
-              <th key={month.date} scope="col" data-active={focused?.date === month.date || undefined}>{month.label}</th>)}</tr></thead>
+              <th key={month.date} scope="col" data-active={focused?.date === month.date || undefined}>{month.label}</th>)}
+              <th scope="col">Total</th><th scope="col">Average</th>{columnHeads(columns)}</tr></thead>
             {(['income', 'expense'] as const).map(type => {
               const group = visible.filter(row => row.type === type);
+              const planned = summarize(totals[type].planned);
+              const actual = summarize(totals[type].actual);
               return <tbody key={type}>
-                <tr className="budget-planner-subtotal"><th scope="rowgroup" colSpan={13}>{type === 'income' ? 'Income' : 'Expenses'}</th></tr>
+                <tr className="budget-planner-subtotal"><th scope="rowgroup" colSpan={15 + columns.length}>{type === 'income' ? 'Income' : 'Expenses'}</th></tr>
                 {group.map(row => <tr key={row.key} data-active={focused?.rowKey === row.key || undefined}>
                   <th scope="row">{row.category}</th>
                   {months.map((_, index) => renderCell(row, index))}
+                  <td>{amountPair(yearSummary(row, 'planned').total, yearSummary(row, 'actual').total)}</td>
+                  <td>{amountPair(yearSummary(row, 'planned').average, yearSummary(row, 'actual').average)}</td>
+                  {columnCells(columns, row.key, `${row.category} (${row.type})`)}
                 </tr>)}
                 <tr className="budget-planner-subtotal">
                   <th scope="row">{type === 'income' ? 'Monthly income targets' : 'Monthly expense targets'}</th>
-                  {months.map(({ date }) => {
-                    const total = (field: keyof SheetAmount) => {
-                      const values = [...rows.values()].flatMap(row => {
-                        const value = row.months.get(date)?.[field];
-                        return row.type === type && value != null ? [financeCents(value)] : [];
-                      });
-                      return values.length ? financeMoneyFromCents(currency, values.reduce((sum, value) => sum + value, 0n)) : null;
-                    };
-                    const actual = total('actual');
-                    return <td key={date}>{total('planned') ?? '—'}
-                      <small className="budget-sheet-actual">{actual === null ? 'No activity' : `Actual: ${actual}`}</small>
-                    </td>;
-                  })}
+                  {months.map(({ date }, index) => <td key={date}>{amountPair(totals[type].planned[index], totals[type].actual[index])}</td>)}
+                  <td>{amountPair(planned.total, actual.total)}</td><td>{amountPair(planned.average, actual.average)}</td>
+                  {columns.map(column => <td key={column.id} />)}
                 </tr>
               </tbody>;
             })}
@@ -316,5 +341,6 @@ export default function MonthlyBudgetSheet({ year, currency, onDirty, onBusy, on
         </div>
       </>}
     </div>
+    {sheet.data && <p className="budget-tracker-note">Annual summary uses budget actuals. Averages use months with values, including a recorded zero.</p>}
   </section>;
 }

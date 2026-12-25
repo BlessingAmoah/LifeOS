@@ -1,0 +1,143 @@
+.budget-workspace-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: .2rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: .5rem;
+  scrollbar-width: thin;
+}
+
+.budget-workspace-tabs > button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: .45rem .65rem;
+  border: 0;
+  border-bottom: .2rem solid transparent;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.budget-workspace-tabs > button[aria-pressed='true'] {
+  font-weight: 700;
+  border-bottom-color: var(--primary);
+}
+.budget-workspace-tabs > button:hover { background: var(--muted-bg); }
+.budget-workspace-tabs > button:focus-visible { outline-offset: -3px; }
+.budget-workspace-tabs > .btn-secondary { padding-inline: .65rem; }
+
+.budget-tracker-workspace {
+  min-width: 0;
+  margin-top: .6rem;
+  padding: clamp(.55rem, 2vw, 1.2rem);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--surface);
+}
+.budget-tracker-workspace > .btn-secondary { margin-block: .4rem; }
+.budget-tracker-scope, .budget-tracker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem;
+}
+.budget-tracker-scope { padding-bottom: .65rem; border-bottom: 1px solid var(--border); }
+.budget-tracker-scope input, .budget-tracker-scope select { min-height: 44px; }
+.budget-tracker-scope label { display: grid; gap: .15rem; min-width: 0; }
+.budget-tracker-switch { display: flex; flex-wrap: wrap; gap: .2rem; }
+.budget-tracker-switch button[aria-pressed='true'] { background: var(--primary); color: white; }
+.budget-tracker-switch button { min-height: 44px; }
+.budget-tracker-workspace .budget-field-tools { margin-block: .55rem; }
+.budget-workspace { min-width: 0; }
+.budget-sheet-grid-toggle { display: none; }
+.budget-overview-mobile-tabs { display: none; }
+@media (max-width: 768px) {
+  .budget-overview-desktop-tabs { display: none; }
+  .budget-planner-heading > .budget-overview-heading { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .budget-overview-mobile-tabs { display: block; position: relative; }
+  .budget-overview-mobile-tabs > summary {
+    display: list-item;
+    padding: .65rem .25rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .budget-overview-mobile-tabs > .budget-workspace-tabs {
+    position: absolute;
+    z-index: 5;
+    inset: 100% auto auto 0;
+    width: min(16rem, calc(100vw - 2rem));
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid var(--border);
+    border-radius: .5rem;
+    padding: .25rem;
+    background: var(--surface);
+    box-shadow: 0 8px 24px #0003;
+  }
+  .budget-overview-mobile-tabs .budget-workspace-tabs > button { white-space: normal; overflow-wrap: anywhere; }
+  .budget-workspace .budget-sheet-grid-toggle { display: inline-block; }
+  .budget-workspace .budget-sheet-show-grid { display: block; }
+}
+.budget-tracker h2 { margin: 0; overflow-wrap: anywhere; }
+.budget-tracker .budget-workspace-heading { margin-block: .6rem; }
+.budget-tracker-note { color: var(--text-light); font-size: .9rem; }
+.budget-tracker-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .55rem;
+  margin-block: .6rem 1rem;
+}
+.budget-tracker-totals > div {
+  min-width: 0;
+  padding: .65rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--surface);
+}
+.budget-tracker-totals > div:nth-child(1) { border-inline-start: .25rem solid #16818a; }
+.budget-tracker-totals > div:nth-child(2) { border-inline-start: .25rem solid #3b82cb; }
+.budget-tracker-totals > div:nth-child(3) { border-inline-start: .25rem solid #4b8b62; }
+.budget-tracker-totals dd {
+  margin: .15rem 0 0;
+  font-size: clamp(1rem, 2vw, 1.5rem);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.budget-annual-summary .budget-tracker-totals { gap: .3rem; margin-block: .25rem; }
+.budget-annual-summary .budget-tracker-totals > div { padding: .2rem .45rem; }
+.budget-annual-summary :is(dt, dd) { margin: 0; line-height: 1.2; }
+.budget-annual-summary dd { font-size: 1rem; }
+.budget-sheet-notice:empty { position: absolute; }
+.budget-planner .budget-sheet-tools { align-items: center; margin-block: .4rem; }
+.budget-sheet-tools .budget-sheet-help[open] { flex-basis: 100%; }
+.budget-sheet-help summary { cursor: pointer; }
+.budget-tracker-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+}
+.budget-tracker-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.budget-tracker-table :is(th, td) { padding: .55rem; border-bottom: 1px solid var(--border); text-align: start; }
+.budget-tracker-table th { overflow-wrap: anywhere; }
+.budget-tracker-table :is(thead, tfoot) { background: var(--muted-bg); }
+.budget-tracker-table td:not(.budget-custom-cell), .budget-tracker-table thead th { white-space: nowrap; }
+.budget-tracker-table th[scope='row'] { min-width: 9rem; }
+.budget-annual-tracker td:nth-child(2) { white-space: normal; min-width: 7.5rem; overflow-wrap: anywhere; }
+.budget-tracker-table .budget-custom-cell { min-width: 7rem; max-width: 14rem; overflow-wrap: anywhere; }
+.budget-custom-cell button { width: 100%; overflow-wrap: anywhere; }
+.budget-tracker-ledger { margin-top: .6rem; }
+.budget-tracker-ledger summary { cursor: pointer; padding-block: .65rem; min-height: 44px; }
+.budget-tracker-form { display: grid; gap: .65rem; }
+.budget-tracker-form label:not(.budget-tracker-check) { display: grid; gap: .2rem; min-width: 0; }
+.budget-tracker-form :is(input:not([type='checkbox']), select, textarea) { width: 100%; min-width: 0; min-height: 44px; }
+.budget-tracker-form button, .budget-field-tools button { min-height: 44px; }
+.budget-tracker-form .budget-tracker-check { display: flex; gap: .45rem; align-items: center; min-height: 44px; }
+.budget-category-options { max-height: 16rem; overflow: auto; }
+.budget-paid { font-weight: 700; padding: .2rem .45rem; border-radius: .4rem; background: var(--caution-bg); }
+.budget-paid[data-paid='true'] { background: var(--positive-bg); }

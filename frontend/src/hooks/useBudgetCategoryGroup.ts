@@ -19,6 +19,7 @@ export function useBudgetCategoryGroup() {
     onSuccess: () => Promise.all([
       client.invalidateQueries({ queryKey: ['budget-activity'] }),
       client.invalidateQueries({ queryKey: ['budget-planner'] }),
+      client.invalidateQueries({ queryKey: ['budget-category-groups'] }),
     ]),
   });
 }

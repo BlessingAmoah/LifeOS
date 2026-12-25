@@ -853,7 +853,7 @@ try {
     await inFirstScreen(sheetTable.getByRole('button', { name: /, Jan 2026, planned:/ }).first());
     await page.setViewportSize({ width: 1280, height: 900 });
     assert.deepEqual(await sheetTable.getByRole('columnheader').allTextContents(),
-      ['Category', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+      ['Category', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Total', 'Average']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const visibleMonths = await sheetTable.locator('thead th:not(:first-child)').evaluateAll(headers => {
       const viewport = headers[0].closest('.budget-sheet-scroll').getBoundingClientRect();
@@ -976,7 +976,7 @@ try {
       assert.equal(await sheetTable.isVisible(), false);
       assert.deepEqual(await food.getByRole('row').nth(1).getByRole('cell').allTextContents(), ['$42.50', '$0.00']);
       assert.deepEqual(await food.getByRole('row').nth(2).getByRole('cell').allTextContents(), ['Not planned', 'No activity']);
-      assert.deepEqual(await food.getByRole('row').last().getByRole('cell').allTextContents(), ['$42.50', '$0.00']);
+      assert.deepEqual(await food.getByRole('row', { name: /Year total/ }).getByRole('cell').allTextContents(), ['$42.50', '$0.00']);
       await page.getByLabel('Category to compare').selectOption('expense:rent');
       const rent = page.getByRole('table', { name: 'Rent (expense) monthly comparison for 2026 in USD' });
       assert.deepEqual(await rent.getByRole('row').filter({ hasText: 'Dec' }).getByRole('cell').allTextContents(), ['$650.00', '$600.00']);

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
 import { useQuery } from '@tanstack/react-query';
@@ -12,15 +12,21 @@ import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
 import UsdReport from './UsdReport';
+import { budgetTabs, workspacePeriods, type SavedBudgetView } from '../utils/budgetWorkspace';
+import { BudgetFamily, BudgetTracker, type WorkspaceSelection } from './BudgetWorkspaceTracking';
+import { BudgetCategoryView, SavedBudgetViewForm } from './BudgetWorkspaceViews';
+import { BudgetWorkspaceColumns, workspaceApi } from './BudgetWorkspaceColumns';
+import './BudgetWorkspaceTabs.css';
 
 export const budgetGroups = [
   { label: 'Planning', items: [{ id: 'planner', label: 'Budget planner' }, { id: 'limits', label: 'Recurring limits' }, { id: 'start', label: 'Start here' }] },
-  { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'needs', label: 'Needs, wants & debt' }] },
+  { label: 'Reports', items: [{ id: 'cashflow', label: 'Spending & cash flow' }, { id: 'spending-groups', label: 'Needs, wants & debt' }] },
   { label: 'Investments', items: [{ id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
 ] as const;
-export type BudgetView = typeof budgetGroups[number]['items'][number]['id'] | TrackerView;
+export type BudgetView = typeof budgetGroups[number]['items'][number]['id'] | TrackerView | 'needs' | 'wants' | 'tithe' | 'custom';
+export const sharedBudgetRoutes = ['needs', 'debt', 'family', 'savings', 'investments'] as const;
 export const budgetViews = [...budgetGroups.flatMap<{ id: BudgetView }>(group => group.items),
-  ...(['debt', 'rent', 'car', 'tax', 'giving', 'family', 'loans', 'savings', 'investments'] as const).map(id => ({ id }))];
+  ...(['needs', 'wants', 'tithe', 'custom', 'debt', 'rent', 'car', 'tax', 'giving', 'family', 'loans', 'savings', 'investments'] as const).map(id => ({ id }))];
 type Destination = 'accounts' | 'transactions' | 'goals' | 'investments';
 export type ReportFilters = { start_date: string; end_date: string; currency: string };
 type Filters = ReportFilters;
@@ -301,7 +307,7 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
 }
 
 export default function BudgetWorkspace({ today, openFinance, view, setView, children, plannerDisplay, openReport, openInvestment, params }: {
-  today: string; openFinance: (view: Destination) => void; view: BudgetView; setView: (view: BudgetView) => void;
+  today: string; openFinance: (view: Destination) => void; view: BudgetView; setView: (view: BudgetView, id?: string) => void;
   children: ReactNode; plannerDisplay?: ReactNode;
   openReport: (tab: string, range: Filters) => void; openInvestment: (currency: string, activity: boolean, range?: ReportFilters) => void;
   params: URLSearchParams;
@@ -320,10 +326,94 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
   };
   const setRange = (next: Filters) => setFilters({ key: scopeKey, range: next });
   const validRange = reportRangeValid(range);
-  const report = view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
+  const [scope, setScope] = useState<WorkspaceSelection>({ date: today, period: 'yearly', currency: range.currency });
+  const selection = scope;
+  const select = setScope;
+  const selectedYear = Number(selection.date.slice(0, 4));
+  const latestYear = Math.max(Number(today.slice(0, 4)) + 5, selectedYear);
+  const views = useQuery({
+    queryKey: ['budget-workspace', 'views'],
+    queryFn: async ({ signal }) => (await api.get<SavedBudgetView[]>(`${workspaceApi}/views`, { signal })).data,
+  });
+  const savedViews = Array.isArray(views.data) ? views.data : [];
+  const activeSaved = view === 'custom' ? savedViews.find(item => item.id === params.get('budget_tab')) : undefined;
+  const mobileTabs = useRef<HTMLDetailsElement>(null);
+  const recordedTracker = sharedBudgetRoutes.some(id => id === view) && params.get('budget_mode') !== 'workspace';
+  const workspaceTab = !recordedTracker && (view === 'custom' || budgetTabs.some(([id]) => id !== 'planner' && id === view));
+  const report = !workspaceTab && view !== 'planner' && view !== 'limits' && view !== 'start' && view !== 'ghana' && view !== 'portfolio';
+
+  const chooseTab = (id: BudgetView, savedId?: string) => {
+    if (mobileTabs.current) mobileTabs.current.open = false;
+    setView(id, savedId);
+  };
+  const tabNavigation = <nav className="budget-workspace-tabs" aria-label="Budget tabs">
+      {budgetTabs.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id && !recordedTracker}
+        onClick={() => chooseTab(id)}>{label}</button>)}
+      {savedViews.map(item => <button key={item.id} type="button" aria-pressed={activeSaved?.id === item.id}
+        onClick={() => chooseTab('custom', item.id)}>{item.name}</button>)}
+      <DetailPanel title="New Budget tab" trigger="+ New tab">
+        {close => <SavedBudgetViewForm selection={selection} onSave={item => { close(); chooseTab('custom', item.id); }} />}
+      </DetailPanel>
+    </nav>;
 
   return <section className="budget-workspace" aria-label="Budget workspace">
-    <div hidden={view !== 'planner'}><BudgetPlanner initialDate={today} displayOptions={plannerDisplay} openReport={openReport} /></div>
+    <div className={view === 'planner' ? 'budget-overview-desktop-tabs' : undefined}>{tabNavigation}</div>
+    {views.error && <ErrorMessage message={financeErrorMessage(views.error)} onRetry={() => void views.refetch()} />}
+    <div hidden={view !== 'planner'}>
+      <BudgetWorkspaceColumns scope="planner" inline>
+        {(columns, tools) => <BudgetPlanner initialDate={today} displayOptions={<>{plannerDisplay}{tools}</>} openReport={openReport} columns={columns}
+          mobileTabs={view === 'planner' ? <details className="budget-overview-mobile-tabs" ref={mobileTabs} onKeyDown={event => {
+            if (event.key === 'Escape' && event.currentTarget.open && !event.defaultPrevented && !(event.target as Element).closest('dialog')) {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }} onBlur={event => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }}>
+            <summary>Budget tabs</summary>{tabNavigation}
+          </details> : undefined} />}
+      </BudgetWorkspaceColumns>
+    </div>
+    {workspaceTab && <div className="budget-tracker-workspace">
+      <div className="budget-tracker-scope">
+        {selection.period === 'yearly' ? <label>Year<select aria-label="Year" value={selectedYear}
+          onChange={event => select({ ...selection, date: `${event.target.value}-01-01` })}>
+          {Array.from({ length: latestYear - 1899 }, (_, index) => latestYear - index).map(year =>
+            <option key={year} value={year}>{year}</option>)}
+        </select></label>
+          : <label>{selection.period === 'monthly' ? 'Month' : 'Date in period'}
+            <input key={selection.period} type={selection.period === 'monthly' ? 'month' : 'date'}
+              min={selection.period === 'monthly' ? '1900-01' : '1900-01-01'} max={selection.period === 'monthly' ? '9998-12' : '9998-12-31'}
+              value={selection.period === 'monthly' ? selection.date.slice(0, 7) : selection.date}
+              onChange={event => {
+                if (event.target.value && event.target.validity.valid) select({ ...selection,
+                  date: selection.period === 'monthly' ? `${event.target.value}-01` : event.target.value });
+              }} />
+          </label>}
+        <div className="budget-tracker-switch" role="group" aria-label="Budget period">
+          {workspacePeriods.map(period => <button key={period} type="button" className="btn-secondary"
+            aria-pressed={selection.period === period} onClick={() => select({ ...selection, period })}>
+            {period[0].toUpperCase() + period.slice(1)}
+          </button>)}
+        </div>
+        <label>Currency<select aria-label="Currency" value={selection.currency} onChange={event => select({ ...selection, currency: event.target.value })}>
+          {financialCurrencies.map(code => <option key={code}>{code}</option>)}
+        </select></label>
+      </div>
+      {activeSaved && <DetailPanel title={`Edit ${activeSaved.name} tab`} trigger="Edit tab">
+        {close => <SavedBudgetViewForm selection={selection} existing={activeSaved} onSave={close}
+          onDelete={() => { close(); setView('planner'); }} />}
+      </DetailPanel>}
+      {view === 'custom' && !activeSaved ? (views.isLoading ? <LoadingSpinner message="Loading Budget tabs…" />
+        : !views.error && <p role="status">This saved Budget tab is unavailable.</p>) :
+        <BudgetWorkspaceColumns key={activeSaved?.id ?? view} scope={activeSaved?.id ?? view}>{columns =>
+          view === 'family' ? <BudgetFamily selection={selection} columns={columns} today={today} />
+            : view === 'debt' || view === 'tithe' || view === 'savings' || view === 'investments' ?
+              <BudgetTracker tracker={view} selection={selection} columns={columns} today={today} />
+              : <BudgetCategoryView selection={selection} columns={columns} saved={activeSaved}
+                group={view === 'needs' || view === 'wants' ? view : undefined} />
+        }</BudgetWorkspaceColumns>}
+    </div>}
     {view === 'limits' && children}
     {view === 'start' && <section aria-label="Getting started with budgets">
       <h3>Start with your current month</h3>
@@ -342,10 +432,11 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
         : `Set report dates · ${range.currency}`}>
         {() => <ReportScope range={range} setRange={setRange} />}
       </DetailPanel>
-      {validRange && (view === 'cashflow' || view === 'needs') && <button type="button" className="btn-secondary"
-        onClick={() => openReport(view, range)}>Open in Finance Reports</button>}
+      {validRange && (view === 'cashflow' || view === 'spending-groups') && <button type="button" className="btn-secondary"
+        onClick={() => openReport(view === 'spending-groups' ? 'needs' : view, range)}>Open in Finance Reports</button>}
       {validRange
-        ? <BudgetActivity key={`${view}:${params.get('tracker_category') ?? ''}`} view={view} filters={range} openFinance={openFinance}
+        ? <BudgetActivity key={`${view}:${params.get('tracker_category') ?? ''}`}
+          view={view === 'spending-groups' ? 'needs' : view as ActivityView} filters={range} openFinance={openFinance}
           openInvestment={openInvestment} trackerCategory={params.get('tracker_category') ?? undefined} />
         : <p role="status">Choose a valid date range to view this report.</p>}
     </div>}

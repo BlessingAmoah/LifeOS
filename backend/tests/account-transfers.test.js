@@ -2808,6 +2808,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('073_add_budget_manual_actuals.sql');
   await migrate('074_add_statement_bank_ids.sql');
   await migrate('077_add_quarterly_yearly_budget_plans.sql');
+  await migrate('098_add_budget_workspace_tabs.sql');
   const planner = (date, period = 'monthly', currency = 'USD') => `/budgets/planner?date=${date}&period=${period}&currency=${currency}`;
   const planPath = planner('2026-11-05');
   const salaryPlan = { category: 'Salary', entry_type: 'income', planned: '600.10' };
@@ -2860,7 +2861,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const { version, datasets } = await exportResponse.json();
   assert.equal(version, 1);
   assert.deepEqual(Object.keys(datasets).sort(), [
-    'accounts', 'balance_history', 'budget_category_groups', 'budget_plans', 'budgets', 'goal_allocations', 'holdings',
+    'accounts', 'balance_history', 'budget_category_groups', 'budget_plans', 'budget_workspace_cells',
+    'budget_workspace_columns', 'budget_workspace_entries', 'budget_workspace_views', 'budgets', 'goal_allocations', 'holdings',
     'manual_financial_reviews', 'savings_goals', 'transactions',
   ]);
   for (const [name, table] of Object.entries({

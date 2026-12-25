@@ -40,6 +40,15 @@ router.get('/', [
   }
 });
 
+router.get('/classification', async (req: AuthRequest, res) => {
+  try {
+    const { rows } = await pool.query('SELECT category_key, spending_group FROM budget_category_groups WHERE user_id = $1', [req.userId]);
+    return res.json(rows);
+  } catch {
+    return res.status(500).json({ error: 'Could not load spending groups.' });
+  }
+});
+
 router.put('/classification', [
   body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('spending_group').custom(value => value === null || value === 'needs' || value === 'wants' || value === 'debt'),
