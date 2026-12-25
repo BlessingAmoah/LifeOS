@@ -50,7 +50,13 @@ const periodEnds = { monthly: endOfMonth, quarterly: endOfQuarter, yearly: endOf
 const isLongPeriod = (frequency: string): frequency is keyof typeof periodEnds =>
   frequency === 'monthly' || frequency === 'quarterly' || frequency === 'yearly';
 
-const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
+export function PlannerHabits() {
+  const plannerActions = useDailyActivityActions();
+  return <Habits plannerActions={plannerActions} />;
+}
+
+const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDailyActivityActions> }) => {
+  const inPlanner = Boolean(plannerActions);
   const [params, setParams] = useSearchParams();
   const { hash, key } = useLocation();
   const resultId = params.get('record');
@@ -71,7 +77,6 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
     : 'all';
   const [filterIdentity, setFilterIdentity] = useState('');
   const queryClient = useQueryClient();
-  const dailyActions = useDailyActivityActions();
 
   const activeFilter = viewMode === 'list' ? filterIdentity : '';
   const { data: habits, isLoading, error } = useHabits(activeFilter);
@@ -228,9 +233,9 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
       currentStatus={description}
       calendarSearch={calendarSearch(habit.id)}
       onLog={(status, date = today) => {
-        if (inPlanner) {
+        if (plannerActions) {
           if (status !== 'partial') plannerHeading.current?.focus({ preventScroll: true });
-          dailyActions.changeHabit(habit, date, status);
+          plannerActions.changeHabit(habit, date, status);
         } else logMutation.mutate({ habitId: habit.id, status, completedOn: date });
       }}
       onEdit={trigger => openForm(habit, trigger)}
@@ -238,7 +243,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
         ? trigger => openForm(habit, trigger, 'daily', 'scheduled_on') : undefined}
       onDelete={() => deleteMutation.mutate(habit)}
       isDeleting={deleteMutation.isPending}
-      isLogging={inPlanner ? dailyActions.busy : logMutation.isPending}
+      isLogging={plannerActions?.busy ?? logMutation.isPending}
     />;
   };
   const plannerHabits = inPlanner ? (visibleHabits ?? []).map(habit => ({ habit, status: periodStatus(habit) })) : [];
@@ -317,7 +322,7 @@ const Habits = ({ inPlanner = false }: { inPlanner?: boolean }) => {
           <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} today={today} inPlanner={inPlanner} />}
       </div>
       </div>
-      {inPlanner && <DailyUndo actions={dailyActions} />}
+      {plannerActions && <DailyUndo actions={plannerActions} />}
 
       {showForm && (
         <form ref={habitForm} onSubmit={handleSubmit((data) => saveMutation.mutate(data))} className="habit-form"

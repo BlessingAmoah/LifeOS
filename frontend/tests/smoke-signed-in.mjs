@@ -23,6 +23,8 @@ try {
   const title = `Staging smoke task ${randomUUID()}`;
   const task = page.getByRole('checkbox', { name: `Complete ${title}`, exact: true });
   const open = path => page.goto(new URL(path, origin).href);
+  const showCompletedTodayTasks = () => page.getByRole('region', { name: 'Tasks', exact: true })
+    .locator('summary').filter({ hasText: /^Completed tasks \(/ }).click();
   await open('/login');
   await page.getByLabel('Email', { exact: true }).fill(LIFEOS_SMOKE_EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(LIFEOS_SMOKE_PASSWORD);
@@ -219,6 +221,7 @@ try {
     await add.getByLabel('Task name').fill(recurring);
     await add.getByRole('button', { name: 'Add recurring task' }).click();
     await page.getByRole('checkbox', { name: `Complete ${recurring}` }).click();
+    await showCompletedTodayTasks();
     await page.getByRole('checkbox', { name: `Reopen ${recurring}` }).waitFor();
     await open(`/dashboard/planner/calendar?date=${tomorrow}`);
     await page.getByRole('link', { name: recurring, exact: true }).click();
@@ -234,6 +237,7 @@ try {
     await open(`/dashboard/planner/calendar?date=${following}`);
     await page.getByRole('link', { name: revised, exact: true }).waitFor();
     await open('/dashboard/planner');
+    await showCompletedTodayTasks();
     await page.getByRole('checkbox', { name: `Reopen ${recurring}` }).waitFor();
     console.log('Recurring task saved, completed independently, and updated from a future occurrence.');
 
@@ -363,6 +367,7 @@ try {
       await task.waitFor();
       await open('/dashboard/planner');
       await task.click();
+      await showCompletedTodayTasks();
       await page.getByRole('checkbox', { name: `Reopen ${title}`, exact: true }).waitFor();
       await open('/dashboard/planner/tasks');
       await page.getByText(/^Recently completed \(/).click();
