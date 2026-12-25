@@ -27,7 +27,7 @@ function Trend({ title, field, min, max, unit = '', records, start, end }: Dates
     const value = reading(log, field);
     if (value === null) continue;
     if (!previous || daysBetween(previous, day) !== 1) segments.push([]);
-    segments.at(-1)?.push({ day, x: span === 0 ? 300 : 5 + 590 * daysBetween(start, day) / span,
+    segments[segments.length - 1].push({ day, x: span === 0 ? 300 : 5 + 590 * daysBetween(start, day) / span,
       y: 5 + 90 * (max - value) / (max - min) });
     measurements++;
     previous = day;
