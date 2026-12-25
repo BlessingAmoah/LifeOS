@@ -265,6 +265,27 @@ try {
     assert.equal(clearedGoal.data.status, 'completed');
     assert.equal(clearedGoal.data.priority, 'high');
 
+    const skill = {
+      name: 'Release rehearsal skill', category: 'Research', proficiency_level: 'beginner',
+      target_level: 'advanced', notes: 'Keep these notes', resources: ['Guide, first edition', 'https://example.com/guide'],
+    };
+    const savedSkill = await request('/skills', 'POST', skill);
+    assert.equal(savedSkill.status, 201);
+    const skillPath = `/skills/${savedSkill.data.id}`;
+    assert.equal((await request(skillPath, 'PUT', { target_level: '' })).status, 400);
+    assert.equal((await peer(skillPath, 'PUT', { target_level: null })).status, 404);
+    const proficiency = await request(skillPath, 'PUT', { proficiency_level: 'intermediate' });
+    assert.equal(proficiency.status, 200);
+    for (const [field, value] of Object.entries({ ...skill, proficiency_level: 'intermediate' })) {
+      assert.deepEqual(proficiency.data[field], value);
+    }
+    const clearedSkill = await request(skillPath, 'PUT', { target_level: null });
+    assert.equal(clearedSkill.status, 200);
+    const storedSkill = await request(skillPath);
+    for (const [field, value] of Object.entries({ ...skill, proficiency_level: 'intermediate', target_level: null })) {
+      assert.deepEqual(storedSkill.data[field], value);
+    }
+
     const date = '2023-01-17';
     const expense = { type: 'expense', amount: '8.25', category: 'Receipt rehearsal', description: 'Saved expense', transaction_date: date };
     const saved = await request('/transactions', 'POST', expense);

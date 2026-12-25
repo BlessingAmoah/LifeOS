@@ -17,6 +17,7 @@ import CardActions from '../components/CardActions';
 import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
 import CareerGoals, { careerGoalsQuery } from './CareerGoals';
+import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './CareerSkills';
 import './Career.css';
 
 const employmentGroups = [
@@ -40,15 +41,6 @@ const employmentGroups = [
 type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
 type MutationNotice = { error: boolean; message: string };
 const employmentViews = employmentGroups.flatMap<{ id: EmploymentView }>(group => group.items);
-
-interface SkillForm {
-  name: string;
-  category: string;
-  proficiency_level: 'beginner' | 'intermediate' | 'advanced' | 'expert';
-  target_level: 'beginner' | 'intermediate' | 'advanced' | 'expert' | '';
-  notes: string;
-  resources: string;
-}
 
 interface RoleForm {
   title: string;
@@ -128,18 +120,6 @@ interface MilestoneForm {
   impact: string;
   skills_gained: string;
   recognition: string;
-}
-
-interface Skill {
-  id: string;
-  name: string;
-  category: string | null;
-  proficiency_level: 'beginner' | 'intermediate' | 'advanced' | 'expert';
-  target_level: 'beginner' | 'intermediate' | 'advanced' | 'expert' | null;
-  notes: string | null;
-  resources: string[];
-  created_at: string;
-  updated_at: string;
 }
 
 interface Role {
@@ -312,7 +292,6 @@ const Career = () => {
       setNotice(origin ?? viewMode, { error: true, message: typeof message === 'string' && message.trim() ? message : fallback });
     },
   });
-  const [showSkillForm, setShowSkillForm] = useState(false);
   const [showRoleForm, setShowRoleForm] = useState(false);
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
   const [showResumeForm, setShowResumeForm] = useState(false);
@@ -325,7 +304,6 @@ const Career = () => {
   const [quickRoleTitle, setQuickRoleTitle] = useState('');
   const [quickRoleCompany, setQuickRoleCompany] = useState('');
   const [quickRoleStatus, setQuickRoleStatus] = useState('');
-  const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [selectedFeedback, setSelectedFeedback] = useState<FeedbackNote | null>(null);
   const [selectedResume, setSelectedResume] = useState<ResumeVersion | null>(null);
@@ -340,12 +318,6 @@ const Career = () => {
   const { data: goals, isLoading: goalsLoading, error: goalsError } = useQuery({
     ...careerGoalsQuery,
     enabled: viewMode === 'dashboard',
-  });
-
-  const { data: skills, isLoading: skillsLoading, error: skillsError } = useQuery<Skill[]>({
-    queryKey: ['skills'],
-    queryFn: () => api.get('/skills').then(res => res.data),
-    enabled: viewMode === 'skills',
   });
 
   const { data: roles, isLoading: rolesLoading, error: rolesError } = useQuery<Role[]>({
@@ -422,24 +394,12 @@ const Career = () => {
     enabled: viewMode === 'dashboard',
   });
 
-  const { data: dashboardSkills, isLoading: overviewSkillsLoading, error: overviewSkillsError } = useQuery<Skill[]>({
-    queryKey: ['skills'],
-    queryFn: () => api.get('/skills').then(res => res.data),
+  const { data: dashboardSkills, isLoading: overviewSkillsLoading, error: overviewSkillsError } = useQuery({
+    ...careerSkillsQuery,
     enabled: viewMode === 'dashboard',
   });
 
   // Forms
-  const { register: registerSkill, handleSubmit: handleSkillSubmit, reset: resetSkill, setValue: setSkillValue } = useForm<SkillForm>({
-    defaultValues: {
-      name: '',
-      category: '',
-      proficiency_level: 'beginner',
-      target_level: '',
-      notes: '',
-      resources: '',
-    },
-  });
-
   const { register: registerRole, handleSubmit: handleRoleSubmit, reset: resetRole, setValue: setRoleValue, watch: watchRole } = useForm<RoleForm>({
     defaultValues: {
       title: '',
@@ -545,47 +505,6 @@ const Career = () => {
   });
 
   // Mutations
-  const createSkillMutation = useMutation({
-    mutationFn: (data: SkillForm) => {
-      const resourcesArray = data.resources ? data.resources.split(',').map(r => r.trim()).filter(Boolean) : [];
-      return api.post('/skills', { ...data, resources: resourcesArray, target_level: data.target_level || null });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['skills'] });
-      resetSkill();
-      setShowSkillForm(false);
-    },
-    ...mutationFeedback('Failed to create skill'),
-  });
-
-  const updateSkillMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<SkillForm> }) => {
-      const payload: any = { ...data };
-      if (data.resources) {
-        payload.resources = data.resources.split(',').map(r => r.trim()).filter(Boolean);
-      }
-      if (data.target_level === '') payload.target_level = null;
-      return api.put(`/skills/${id}`, payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['skills'] });
-      resetSkill();
-      setShowSkillForm(false);
-      setIsEditing(false);
-      setSelectedSkill(null);
-    },
-    ...mutationFeedback('Failed to update skill'),
-  });
-
-  const deleteSkillMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/skills/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['skills'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Skill deleted.' });
-    },
-    ...mutationFeedback('Failed to delete skill'),
-  });
-
   const createRoleMutation = useMutation({
     mutationFn: (data: RoleForm | any) => {
       // Handle requirements - if it's a string, convert to array; if array, use as is; if empty/undefined, use empty array
@@ -985,25 +904,6 @@ const Career = () => {
   });
 
   // Handlers
-  const handleCreateSkill = () => {
-    setShowSkillForm(true);
-    setIsEditing(false);
-    setSelectedSkill(null);
-    resetSkill({ name: '', category: '', proficiency_level: 'beginner', target_level: '', notes: '', resources: '' });
-  };
-
-  const handleEditSkill = (skill: Skill) => {
-    setSelectedSkill(skill);
-    setIsEditing(true);
-    setShowSkillForm(true);
-    setSkillValue('name', skill.name);
-    setSkillValue('category', skill.category || '');
-    setSkillValue('proficiency_level', skill.proficiency_level);
-    setSkillValue('target_level', skill.target_level || '');
-    setSkillValue('notes', skill.notes || '');
-    setSkillValue('resources', skill.resources?.join(', ') || '');
-  };
-
   const handleCreateRole = () => {
     setShowRoleForm(true);
     setIsEditing(false);
@@ -1141,14 +1041,6 @@ const Career = () => {
     setApplicationValue('location', application.location || '');
   };
 
-  const onSkillSubmit = (data: SkillForm) => {
-    if (isEditing && selectedSkill) {
-      updateSkillMutation.mutate({ id: selectedSkill.id, data });
-    } else {
-      createSkillMutation.mutate(data);
-    }
-  };
-
   const onRoleSubmit = (data: RoleForm) => {
     if (isEditing && selectedRole) {
       updateRoleMutation.mutate({ id: selectedRole.id, data });
@@ -1214,7 +1106,7 @@ const Career = () => {
   const nextSchedule = schedule.data;
   const overdueFollowUp = nextSchedule?.kind === 'follow-up' && Date.parse(nextSchedule.date) < Date.now();
   const currentRole = dashboardRoles?.find(role => role.role_type === 'current');
-  const overviewSkill = dashboardSkills?.find(skill => skill.target_level && skill.target_level !== skill.proficiency_level) ?? dashboardSkills?.[0];
+  const overviewSkill = dashboardSkills?.find(needsSkillDevelopment) ?? dashboardSkills?.[0];
   const overviewGoal = goals?.find(goal => goal.status === 'active');
   const hasFocus = Boolean(profile?.current_theme || profile?.current_focus);
   const addApplication = () => {
@@ -1239,7 +1131,7 @@ const Career = () => {
   const history = {
     dashboard: null,
     goals: null,
-    skills: { key: 'skills', label: 'skills', error: skillsError, records: skills },
+    skills: null,
     roles: { key: 'roles', label: 'roles', error: rolesError, records: roles },
     feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
     resumes: { key: 'resume-versions', label: 'resume versions', error: resumesError, records: resumeVersions },
@@ -1261,11 +1153,12 @@ const Career = () => {
   );
 
   return (
-    <div className={`career${overview ? ' career-overview' : viewMode === 'goals' ? ' career-goals-page' : ''}`}>
+    <div className={`career${overview ? ' career-overview' : viewMode === 'goals' ? ' career-goals-page' : viewMode === 'skills' ? ' career-skills-page' : ''}`}>
       <div className="page-header history-heading">
-        <div><h1>{viewMode === 'goals' ? 'Career Goals' : 'Employment'}</h1>
+        <div><h1>{viewMode === 'goals' ? 'Career Goals' : viewMode === 'skills' ? 'Skills Roadmap' : 'Employment'}</h1>
           {overview && <p>See what needs attention and where your work is heading.</p>}
           {viewMode === 'goals' && <p>See what you’re working toward and what needs attention.</p>}
+          {viewMode === 'skills' && <p>Track what you know today and what you want to learn next.</p>}
         </div>
         {overview ? <button type="button" className="btn-primary" onClick={() => {
           addApplication();
@@ -1277,7 +1170,6 @@ const Career = () => {
         primary={['dashboard', 'applications', 'goals']} />
 
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
-        {viewMode === 'skills' && <button onClick={handleCreateSkill} className="btn-primary">+ Add Skill</button>}
         {viewMode === 'roles' && <button onClick={handleCreateRole} className="btn-primary">+ Add Role</button>}
         {viewMode === 'feedback' && <button onClick={handleCreateFeedback} className="btn-primary">+ Add Feedback</button>}
         {viewMode === 'resumes' && <button onClick={handleCreateResume} className="btn-primary">+ New Resume</button>}
@@ -1562,158 +1454,7 @@ const Career = () => {
 
       {viewMode === 'goals' && <CareerGoals linkedId={resultId} />}
 
-      {/* Skills View */}
-      {viewMode === 'skills' && (
-        <>
-          {showSkillForm && (
-            <form onSubmit={handleSkillSubmit(onSkillSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Skill' : 'Add Skill'}</h3>
-              <div className="form-group">
-                <label>Skill Name *</label>
-                <input autoFocus={!skills?.length} type="text" {...registerSkill('name', { required: true })} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Category</label>
-                  <input type="text" {...registerSkill('category')} placeholder="e.g., Technical, Soft Skills" />
-                </div>
-                <div className="form-group">
-                  <label>Current Proficiency</label>
-                  <select {...registerSkill('proficiency_level')}>
-                    <option value="beginner">Beginner</option>
-                    <option value="intermediate">Intermediate</option>
-                    <option value="advanced">Advanced</option>
-                    <option value="expert">Expert</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Target Level</label>
-                  <select {...registerSkill('target_level')}>
-                    <option value="">None</option>
-                    <option value="beginner">Beginner</option>
-                    <option value="intermediate">Intermediate</option>
-                    <option value="advanced">Advanced</option>
-                    <option value="expert">Expert</option>
-                  </select>
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={3} {...registerSkill('notes')} />
-              </div>
-              <div className="form-group">
-                <label>Resources (comma-separated)</label>
-                <input type="text" {...registerSkill('resources')} placeholder="Links to courses, books, etc." />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createSkillMutation.isPending || updateSkillMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Skill
-                </button>
-                <button type="button" onClick={() => { setShowSkillForm(false); setIsEditing(false); setSelectedSkill(null); resetSkill(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {/* Skill Gap Analysis & Progress Charts */}
-          {skills && skills.length > 0 && (
-            <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid var(--border)' }}>
-              <h3>Competency Tracking</h3>
-              <div className="career-competency-grid">
-                {skills.map((skill) => {
-                  const levels = ['beginner', 'intermediate', 'advanced', 'expert'];
-                  const currentIndex = levels.indexOf(skill.proficiency_level);
-                  const targetIndex = skill.target_level ? levels.indexOf(skill.target_level) : currentIndex;
-                  const gap = targetIndex > currentIndex ? targetIndex - currentIndex : 0;
-                  const progress = skill.target_level ? ((currentIndex + 1) / (targetIndex + 1)) * 100 : 100;
-                  
-                  return (
-                    <div key={skill.id} style={{ background: 'var(--background)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
-                      <h4 style={{ margin: '0 0 0.5rem 0' }}>{skill.name}</h4>
-                      <div style={{ marginBottom: '0.75rem' }}>
-                        <div className="career-competency-levels">
-                          <span>Current: <strong>{skill.proficiency_level}</strong></span>
-                          {skill.target_level && <span>Target: <strong>{skill.target_level}</strong></span>}
-                        </div>
-                        <div style={{ background: 'var(--border)', borderRadius: '4px', height: '8px', marginBottom: '0.5rem' }}>
-                          <div style={{ background: gap > 0 ? 'var(--caution)' : 'var(--positive)', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
-                        </div>
-                        {gap > 0 && (
-                          <p style={{ fontSize: '0.75rem', color: 'var(--caution)', margin: 0 }}>
-                            Gap: {gap} level{gap > 1 ? 's' : ''} to target
-                          </p>
-                        )}
-                        {gap === 0 && skill.target_level && (
-                          <p style={{ fontSize: '0.75rem', color: 'var(--positive)', margin: 0 }}>
-                            ✓ Target achieved
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {skillsLoading ? (
-            <LoadingSpinner message="Loading skills..." size="large" />
-          ) : skills && skills.length > 0 ? (
-            <div className="skills-list">
-              {resultId && !skills.some(skill => skill.id === resultId) && <p role="status">The skill isn’t available in this list.</p>}
-              {skills.map((skill) => {
-                const levels = ['beginner', 'intermediate', 'advanced', 'expert'];
-                const currentIndex = levels.indexOf(skill.proficiency_level);
-                const targetIndex = skill.target_level ? levels.indexOf(skill.target_level) : currentIndex;
-                const gap = targetIndex > currentIndex ? targetIndex - currentIndex : 0;
-                const progress = skill.target_level ? ((currentIndex + 1) / (targetIndex + 1)) * 100 : 100;
-                
-                return (
-                  <div key={skill.id} className="skill-card">
-                    <div className="skill-header">
-                      <div>
-                        <h3 tabIndex={resultId === skill.id ? -1 : undefined}
-                          ref={resultId === skill.id ? focusCareerRecord : undefined}>{skill.name}</h3>
-                        <span style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                          {skill.category && `${skill.category} • `}
-                          Current: {skill.proficiency_level}
-                          {skill.target_level && ` → Target: ${skill.target_level}`}
-                        </span>
-                      </div>
-                    </div>
-                    {skill.target_level && (
-                      <div style={{ marginTop: '0.5rem', marginBottom: '0.5rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '0.25rem' }}>
-                          <span>Progress to target</span>
-                          <span>{progress.toFixed(0)}%</span>
-                        </div>
-                        <div style={{ background: 'var(--border)', borderRadius: '4px', height: '6px' }}>
-                          <div style={{ background: gap > 0 ? 'var(--caution)' : 'var(--positive)', height: '100%', borderRadius: '4px', width: `${Math.min(progress, 100)}%` }} />
-                        </div>
-                        {gap > 0 && (
-                          <p style={{ fontSize: '0.75rem', color: 'var(--caution)', margin: '0.25rem 0 0 0' }}>
-                            {gap} level{gap > 1 ? 's' : ''} to reach target
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    {skill.notes && <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{skill.notes}</p>}
-                    {skill.resources && skill.resources.length > 0 && (
-                      <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                        <strong>Resources:</strong> {skill.resources.join(', ')}
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                      {recordActions(skill, 'skill', skill.name, () => handleEditSkill(skill), deleteSkillMutation)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : skills && !skillsError && !showSkillForm && (
-            <EmptyState compact title="No skills yet" message="Add a skill you want to develop or track." actionLabel="Add Skill" onAction={handleCreateSkill} />
-          )}
-        </>
-      )}
+      {viewMode === 'skills' && <CareerSkills linkedId={resultId} />}
 
       {/* Roles View */}
       {viewMode === 'roles' && (

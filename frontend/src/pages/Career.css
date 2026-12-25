@@ -77,7 +77,6 @@
   color: white;
 }
 
-.skills-list,
 .roles-list,
 .feedback-list,
 .resumes-list,
@@ -86,25 +85,6 @@
   display: grid;
   gap: 1rem;
 }
-
-.career-competency-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 1rem;
-  margin-top: 1rem;
-}
-
-.career-competency-levels {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: .25rem .5rem;
-  font-size: .875rem;
-  margin-bottom: .25rem;
-}
-
-.career :is(.career-competency-grid, .skills-list) { overflow-wrap: anywhere; }
-.career .skills-list { grid-template-columns: minmax(0, 1fr); }
 
 .goal-card,
 .skill-card,
@@ -161,14 +141,14 @@
   align-items: start;
   gap: .75rem;
 }
-:is(.career-overview, .career-goals-page) .page-header {
+:is(.career-overview, .career-goals-page, .career-skills-page) .page-header {
   padding: clamp(.85rem, 2.5vw, 1.3rem);
   border: 1px solid var(--border);
   border-radius: .75rem;
   background: var(--positive-bg);
 }
-:is(.career-overview, .career-goals-page) :is(.page-header h1, .page-header p, .dashboard-section h3, .dashboard-section p) { margin: 0; }
-:is(.career-overview, .career-goals-page) .page-header p, .career-overview-muted { color: var(--text-light); }
+:is(.career-overview, .career-goals-page, .career-skills-page) :is(.page-header h1, .page-header p, .dashboard-section h3, .dashboard-section p) { margin: 0; }
+:is(.career-overview, .career-goals-page, .career-skills-page) .page-header p, .career-overview-muted { color: var(--text-light); }
 .career-dashboard > .dashboard-section, .career .career-follow-up {
   display: grid;
   align-content: start;
@@ -311,6 +291,92 @@
 .career-goal-badge:is([data-tone='paused'], [data-tone='high']) { background: var(--caution-bg); color: var(--caution); }
 .career-goal-badge[data-tone='overdue'], #career-goal-title-error { background: var(--negative-bg); color: var(--negative); }
 .career-goals-empty { display: grid; justify-items: start; gap: .5rem; border: 1px solid var(--border); border-radius: .55rem; padding: .75rem; background: var(--background); }
+
+.career-skills-panel {
+  display: grid;
+  gap: .7rem;
+  min-width: 0;
+  padding: clamp(.8rem, 2.5vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: .85rem;
+  background: var(--surface);
+}
+.career-skills-panel, .career-skill-dialog { overflow-wrap: anywhere; }
+.career-skills-panel :is(h2, p), .career-skill-dialog h2 { margin: 0; }
+.career-skills-panel h2 { font-size: 1.25rem; }
+.career-skill-muted { color: var(--text-light); }
+.career-skill-bar, .career-skill-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem .55rem;
+}
+.career-skill-bar { justify-content: space-between; }
+.career-skill-bar > .btn-primary { margin-inline-start: auto; }
+.career-skill-layout { margin-inline-start: auto; }
+.career-skill-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .55rem; }
+.career-skill-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.career-skill-fields, .career-skill-dialog form { display: grid; gap: .65rem; }
+.career-skill-controls label, .career-skill-fields label { display: grid; gap: .25rem; min-width: 0; }
+.career :is(.career-skill-controls, .career-skill-fields) :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .4rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.career :is(.career-skills-panel, .career-skill-dialog) :is(.btn-primary, .btn-secondary, .btn-danger, summary) { min-height: 44px; }
+.career-skill-options button[aria-pressed='true'] { color: var(--positive); border-color: var(--positive); background: var(--positive-bg); }
+.career-skills-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; list-style: none; margin: 0; padding: 0; }
+.career-skills-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.career-skills-list .skill-card {
+  display: grid;
+  align-content: start;
+  gap: .45rem;
+  min-width: 0;
+  padding: .75rem;
+  border: 1px solid var(--border);
+}
+.career-skills-list .skill-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; margin: 0; }
+.career-skill-badge {
+  padding: .08rem .46rem;
+  border-radius: 2rem;
+  background: var(--background);
+  color: var(--text);
+  font-size: .85rem;
+  font-weight: 650;
+}
+.career-skill-badge[data-tone='gap'] { background: var(--caution-bg); color: var(--caution); }
+.career-skill-badge[data-tone='met'] { background: var(--positive-bg); color: var(--positive); }
+.career-skill-ladder {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .22rem;
+  list-style: none;
+  margin: .25rem 0;
+  padding: 0;
+}
+.career-skill-ladder li { padding-top: .2rem; border-top: 4px solid var(--border); color: var(--text-light); font-size: .75rem; }
+.career-skill-ladder li[data-current] { border-color: var(--positive); color: var(--positive); font-weight: 700; }
+.career-skill-ladder li[data-target] { border-top-style: dashed; font-weight: 700; }
+.career-skills-list summary { align-content: center; cursor: pointer; color: var(--positive); font-weight: 650; }
+.career-skill-notes { white-space: pre-wrap; }
+.career-skill-resources { margin: .2rem 0 .45rem; padding-inline-start: 1.3rem; }
+.career-skill-resources a { color: var(--link); }
+.career-skills-empty { display: grid; justify-items: start; gap: .5rem; border: 1px solid var(--border); border-radius: .55rem; padding: .75rem; background: var(--background); }
+
+@media (max-width: 480px) {
+  .career-skills-panel { gap: .45rem; }
+  .career-skills-panel .career-skill-controls { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .career-skills-panel .career-skill-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .career-skills-panel :is(.career-skill-layout, .career-skill-filters) button { padding: .3rem .4rem; font-size: .82rem; }
+  .career-skill-bar h2 { flex-basis: 100%; }
+  .career-skill-layout { margin-inline-start: 0; }
+}
 
 .dashboard-section {
   background: var(--surface);

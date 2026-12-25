@@ -37,7 +37,7 @@ router.get(
         params.push(proficiency_level);
       }
 
-      query += ` ORDER BY category, name ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      query += ` ORDER BY category, name, id LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
       params.push(limit, offset);
 
       const result = await pool.query(query, params);
@@ -119,7 +119,7 @@ router.put(
     body('name').optional().isString().trim(),
     body('category').optional().isString(),
     body('proficiency_level').optional().isIn(['beginner', 'intermediate', 'advanced', 'expert']),
-    body('target_level').optional().isIn(['beginner', 'intermediate', 'advanced', 'expert']),
+    body('target_level').optional({ values: 'null' }).isIn(['beginner', 'intermediate', 'advanced', 'expert']),
     body('notes').optional().isString(),
     body('resources').optional().isArray(),
   ],

@@ -382,8 +382,10 @@ try {
             }
           }
           if (target === 'employment?view=skills') {
-            const competency = page.locator('.career-competency-grid');
-            await firstViewport(competency.getByText('Gap: 2 levels to target', { exact: true }), 'Saved skill proficiency gap', width);
+            const skill = page.locator('.skill-card');
+            await firstViewport(skill.getByText('2 levels to target', { exact: true }), 'Saved skill proficiency gap', width);
+            assert.equal(await page.getByRole('heading', { name: 'System design', exact: true }).count(), 1);
+            assert.equal(await skill.locator('.career-skill-ladder li').count(), 4);
           }
           if (target === 'immigration?view=dashboard') {
             const nextUp = page.getByRole('region', { name: 'Next up' });

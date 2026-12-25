@@ -29,6 +29,7 @@ try {
     const roleWrites = [];
     let employmentRecords = {};
     const careerGoalPatches = [];
+    const skillWrites = [];
     let skillsGate;
     let applicationDeleteAttempts = 0;
     let transactionRows = [];
@@ -171,6 +172,29 @@ try {
         roleWrites.push(change);
         Object.assign(roles[0], change);
         return route.fulfill({ json: roles[0] });
+      }
+      if (path === '/skills' && request.method() === 'POST') {
+        const change = request.postDataJSON();
+        skillWrites.push(change);
+        const skill = { ...change, id: 'created-skill', target_level: change.target_level ?? null };
+        (employmentRecords['/skills'] ??= []).push(skill);
+        return route.fulfill({ status: 201, json: skill });
+      }
+      if (path.startsWith('/skills/')) {
+        const skills = employmentRecords['/skills'];
+        const index = skills?.findIndex(skill => path === `/skills/${skill.id}`) ?? -1;
+        if (index < 0) return route.fulfill({ status: 404, json: {} });
+        if (request.method() === 'PUT') {
+          const change = request.postDataJSON();
+          skillWrites.push(change);
+          Object.assign(skills[index], change);
+          return route.fulfill({ json: skills[index] });
+        }
+        if (request.method() === 'DELETE') {
+          skillWrites.push('delete');
+          skills.splice(index, 1);
+          return route.fulfill({ json: {} });
+        }
       }
       if (path === '/career-goals' && request.method() === 'POST') {
         const goal = { ...request.postDataJSON(), id: 'created-goal', created_at: '2026-12-29' };
@@ -1577,6 +1601,68 @@ try {
         assert.equal(await page.getByRole('textbox', { name: 'Status', exact: true }).inputValue(), 'not started');
       }
     }
+    employmentRecords['/skills'] = [
+      { ...baseRecord, id: 'design', name: 'System design', category: 'Engineering', proficiency_level: 'intermediate',
+        target_level: 'expert', notes: 'Practice trade-offs', resources: ['Guide, first edition', 'https://example.com/guide', 'javascript:void(0)'] },
+      { ...baseRecord, id: 'writing', name: 'Writing', category: 'Communication', proficiency_level: 'advanced', target_level: 'intermediate' },
+    ];
+    await open('employment?view=skills&record=design');
+    const roadmap = page.getByRole('region', { name: 'Your skills' });
+    const designSkill = roadmap.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'System design', exact: true }) });
+    const designTitle = designSkill.getByRole('heading', { name: 'System design' });
+    await designTitle.and(page.locator(':focus')).waitFor();
+    assert.equal(await designTitle.count(), 1);
+    await designSkill.getByText('2 levels to target', { exact: true }).waitFor();
+    const searchSkills = roadmap.getByLabel('Search skills');
+    const category = roadmap.getByLabel('Category', { exact: true });
+    await category.selectOption({ label: 'Engineering' });
+    await roadmap.getByRole('button', { name: 'Target met (0)', exact: true }).waitFor();
+    await searchSkills.fill('first edition');
+    await roadmap.getByRole('button', { name: 'Needs development (1)', exact: true }).click();
+    await designSkill.getByText('Notes and resources (3)', { exact: true }).click();
+    await designSkill.getByText('Practice trade-offs', { exact: true }).waitFor();
+    assert.equal(await designSkill.getByRole('link').count(), 1);
+    assert.equal(await designSkill.getByRole('link').getAttribute('href'), 'https://example.com/guide');
+    await roadmap.getByRole('button', { name: 'Grid', exact: true }).click();
+    await open('employment?view=skills');
+    await roadmap.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    const skillActions = designSkill.getByRole('button', { name: 'Actions for System design', exact: true });
+    const skillMenu = page.getByRole('dialog', { name: 'Actions for System design' });
+    await skillActions.click();
+    await skillMenu.getByRole('button', { name: 'Update proficiency' }).click();
+    const quickSkill = page.getByRole('dialog', { name: 'Update proficiency: System design' });
+    await quickSkill.getByLabel('Current proficiency').selectOption('expert');
+    await quickSkill.getByRole('button', { name: 'Save proficiency' }).click();
+    await designSkill.getByText('Target met', { exact: true }).waitFor();
+    assert.deepEqual(skillWrites[0], { proficiency_level: 'expert' });
+    await skillActions.and(page.locator(':focus')).waitFor();
+    await skillActions.click();
+    await skillMenu.getByRole('button', { name: 'Edit skill' }).click();
+    const editSkill = page.getByRole('dialog', { name: 'Edit Skill' });
+    await editSkill.getByLabel('Target level').selectOption('');
+    await editSkill.getByRole('button', { name: 'Save skill' }).click();
+    await designSkill.getByText('No target', { exact: true }).waitFor();
+    assert.deepEqual(skillWrites[1], { target_level: null });
+    await skillActions.click();
+    await skillMenu.getByRole('button', { name: 'Delete skill' }).click();
+    const deleteSkill = page.getByRole('alertdialog');
+    await deleteSkill.getByRole('button', { name: 'Cancel' }).click();
+    await skillActions.and(page.locator(':focus')).waitFor();
+    assert.equal(skillWrites.length, 2);
+    await roadmap.getByRole('button', { name: 'Add Skill', exact: true }).click();
+    const addSkill = page.getByRole('dialog', { name: 'Add Skill' });
+    await addSkill.getByLabel('Skill name *').fill('Learning maps');
+    await addSkill.getByLabel('Resources').fill('Guide, revised\nhttps://example.com/map');
+    await addSkill.getByRole('button', { name: 'Save skill' }).click();
+    await roadmap.getByRole('heading', { name: 'Learning maps', exact: true }).waitFor();
+    assert.ok(!Object.hasOwn(skillWrites[2], 'target_level'));
+    assert.deepEqual(skillWrites[2].resources, ['Guide, revised', 'https://example.com/map']);
+    await skillActions.click();
+    await skillMenu.getByRole('button', { name: 'Delete skill' }).click();
+    await deleteSkill.getByRole('button', { name: 'Delete skill' }).click();
+    await designTitle.waitFor({ state: 'detached' });
+    assert.equal(skillWrites[3], 'delete');
+
     employmentRecords['/career-goals'] = [
       { ...baseRecord, id: 'portfolio', title: 'Portfolio case study', description: 'Document reporting wins',
         category: 'Portfolio', priority: 'medium', status: 'active', target_date: '2020-12-22' },
