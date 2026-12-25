@@ -25,11 +25,26 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   const yearly = item('annual', 'Annual plan', 31);
   const quarters = ['01', '04', '07', '10'].map(month => ({ date: `2027-${month}-01`, total: 3, completed: 1 }));
   const requests = [];
+  const calendarRequests = [];
   const writes = [];
   let monthUnavailable = true;
   await page.route(url => url.origin === origin && url.pathname.startsWith('/api/'), async route => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
+    if (pathname === '/api/planner-tasks/calendar') {
+      const from = searchParams.get('from');
+      const to = searchParams.get('to');
+      calendarRequests.push([from, to]);
+      return route.fulfill({ json: [
+        { ...item('dated', 'Dated check-in', 1, true), period: 'daily', starts_on: '2026-12-30' },
+        { ...item('stray', 'Not due in this range', 2), period: 'todo', starts_on: from, due_on: '2028-01-01' },
+        { ...item('repeat.2027-02-03', 'Recurring reminder', 3), period: 'todo', due_on: '2027-02-03' },
+        { ...item('plan', 'Not a dated task', 4), period: 'weekly', starts_on: from },
+      ] });
+    }
+    if (pathname === '/api/planner-tasks' && searchParams.get('period') === 'daily' && searchParams.get('date') === '2026-12-30') {
+      return route.fulfill({ json: [item('dated', 'Dated check-in', 1, true), item('open', 'Open check-in', 2)] });
+    }
     if (pathname === '/api/planner-tasks/period-review') {
       const period = searchParams.get('period');
       const date = searchParams.get('date');
@@ -63,19 +78,40 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await page.goto(`${origin}/dashboard/planner/tasks?view=weekly&date=2026-12-31`);
   await page.getByRole('link', { name: 'Review', exact: true }).press('Enter');
   const selector = page.getByLabel('Review period');
+  const activity = page.getByRole('button', { name: 'Tasks and habits', exact: true });
+  const details = page.getByRole('dialog', { name: 'Tasks and habits' });
+  const openActivity = async () => {
+    assert.equal(await page.getByText(/Dated tasks:|Habit occurrences:/).count(), 0);
+    await activity.press('Enter');
+    await details.waitFor();
+  };
+  const closeActivity = async () => {
+    await page.keyboard.press('Escape');
+    await details.waitFor({ state: 'hidden' });
+    await activity.and(page.locator(':focus')).waitFor();
+  };
   const range = (...dates) => page.waitForFunction(expected => {
     const header = document.querySelector('.planner-review > header');
     return JSON.stringify([...header?.querySelectorAll('time') ?? []].map(time => time.dateTime)) === JSON.stringify(expected);
   }, dates);
   await range(source, '2027-01-03');
   assert.equal(await selector.inputValue(), 'weekly');
-  await page.getByText('1 of 4 plan items completed.').waitFor();
-  await page.getByText('Dated tasks: 2 of 3 completed.').waitFor();
-  await page.getByText('Habit occurrences: 1 of 7 completed; 1 skipped.').waitFor();
+  assert.deepEqual(calendarRequests, []);
+  await openActivity();
+  await details.getByText('1 of 4 plan items completed.').waitFor();
+  await details.getByText('Dated tasks: 2 of 3 completed.').waitFor();
+  await details.getByText('Habit occurrences: 1 of 7 completed; 1 skipped.').waitFor();
+  await details.getByRole('list', { name: 'Habits' }).getByText(/Read.*1 of 7 completed; 1 skipped/).waitFor();
+  const dated = details.getByRole('list', { name: 'Dated tasks' });
+  await dated.getByText(/Dated check-in.*Completed/).waitFor();
+  assert.equal(await dated.getByRole('listitem').count(), 1);
+  assert.deepEqual(calendarRequests[0], [source, '2027-01-03']);
+  await closeActivity();
   await page.getByRole('button', { name: 'Previous week' }).click();
   await range('2026-12-21', '2026-12-27');
   await page.getByRole('button', { name: 'Next week' }).click();
   await range(source, '2027-01-03');
+  await openActivity();
   const taskLink = page.getByRole('link', { name: 'Carry forward', exact: true });
   await taskLink.scrollIntoViewIfNeeded();
   const scroll = await page.evaluate(() => scrollY);
@@ -90,6 +126,7 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await page.waitForURL(url => url.pathname.endsWith('/planner/calendar') && url.searchParams.get('date') === source);
   await page.goBack();
   await calendarLink.and(page.locator(':focus')).waitFor();
+  await closeActivity();
 
   const trigger = page.getByRole('button', { name: 'Review week', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Review week' });
@@ -138,22 +175,29 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
     ['stale', { period: 'weekly', from: source, expected_review: 'r:22', action: 'complete' }],
     ['stale', { period: 'weekly', from: source, expected_review: 'r:25', action: 'complete' }],
   ]);
-  await page.getByText('Leave as is', { exact: true }).waitFor();
+  await openActivity();
+  await details.getByText('Leave as is', { exact: true }).waitFor();
+  await closeActivity();
 
   await selector.selectOption('monthly');
   await page.getByLabel('Go to review date').fill('2027-01-20');
   await page.getByRole('button', { name: 'Go', exact: true }).click();
   await range('2027-01-01', '2027-01-31');
+  await openActivity();
   await page.getByText('Could not load plan items or dated task progress.').waitFor();
   assert.equal(await page.getByText('0 of 0 plan items completed.').count(), 0);
   monthUnavailable = false;
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   const weeklyProgress = page.getByRole('region', { name: 'Weekly plan progress' });
   await weeklyProgress.getByText('1 of 2 plan items completed').waitFor();
-  await weeklyProgress.getByRole('link', { name: /Week of Jan 4/ }).click();
+  await details.getByText('No dated tasks in this range.').waitFor();
+  const weekLink = weeklyProgress.getByRole('link', { name: /Week of Jan 4/ });
+  await weekLink.click();
   await range('2027-01-04', '2027-01-10');
   await page.goBack();
   await range('2027-01-01', '2027-01-31');
+  await weekLink.and(page.locator(':focus')).waitFor();
+  await closeActivity();
 
   await selector.selectOption('quarterly');
   await range('2027-01-01', '2027-03-31');
@@ -167,11 +211,26 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await page.getByRole('button', { name: 'Previous quarter' }).click();
   await range('2026-10-01', '2026-12-31');
   await page.getByRole('button', { name: 'Next quarter' }).click();
+  await openActivity();
+  await details.getByRole('button', { name: 'Next activity month' }).click();
+  await dated.getByText(/Recurring reminder.*Open/).waitFor();
+  assert.ok(calendarRequests.some(([from, to]) => from === '2027-02-01' && to === '2027-02-28'));
+  const laterCalendar = details.getByRole('link', { name: /Open Calendar at Feb 1/ });
+  await laterCalendar.click();
+  await page.waitForURL(url => url.pathname.endsWith('/planner/calendar') && url.searchParams.get('date') === '2027-02-01');
+  await page.goBack();
+  await laterCalendar.and(page.locator(':focus')).waitFor();
+  await closeActivity();
   await selector.selectOption('yearly');
   await range('2027-01-01', '2027-12-31');
   await page.getByRole('link', { name: 'Open Resolutions' }).waitFor();
+  await openActivity();
   await page.getByRole('link', { name: 'Q4 2027' }).waitFor();
   assert.equal(await page.getByRole('region', { name: 'Quarterly plan progress' }).getByRole('link').count(), 4);
+  await details.getByRole('button', { name: 'Next activity month' }).click();
+  await dated.getByText(/Recurring reminder.*Open/).waitFor();
+  assert.ok(await details.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await closeActivity();
   await page.getByRole('button', { name: 'Review year' }).click();
   const yearDialog = page.getByRole('dialog', { name: 'Review year' });
   await yearDialog.getByLabel('Action').selectOption('move');
@@ -184,6 +243,13 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await selector.selectOption('daily');
   await page.getByRole('button', { name: 'Current day' }).click();
   await range('2026-12-31');
+  await page.getByRole('button', { name: 'Previous day' }).click();
+  await range('2026-12-30');
+  await openActivity();
+  await dated.getByText(/Dated check-in.*Completed/).waitFor();
+  await dated.getByText(/Open check-in.*Open/).waitFor();
+  await details.getByRole('list', { name: 'Habits' }).getByText(/Read.*Skipped/).waitFor();
+  await closeActivity();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.ok(requests.some(([period, date]) => period === 'monthly' && date === '2027-01-01'));
 });

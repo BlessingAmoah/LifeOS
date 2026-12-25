@@ -40,8 +40,8 @@ export function habitReviewProgress(habits: Habit[], start: string, end: string,
   const through = today < end ? today : end;
   const days: [string, Date][] = [];
   for (let day = parseISO(start); reviewDateKey(day) <= end; day = addDays(day, 1)) days.push([reviewDateKey(day), day]);
-  let total = 0, completed = 0, skipped = 0;
-  for (const habit of new Map(habits.map(item => [item.id, item])).values()) {
+  const rows = [...new Map(habits.map(item => [item.id, item])).values()].flatMap(habit => {
+    let total = 0, completed = 0, skipped = 0;
     const logsByDate = new Map<string, HabitLog[]>();
     for (const log of habit.calendarDataWithStatus ?? []) {
       if (log.date < start || log.date > through) continue;
@@ -59,6 +59,11 @@ export function habitReviewProgress(habits: Habit[], start: string, end: string,
       if (status === 'completed') completed++;
       else if (status === 'not_today') skipped++;
     }
-  }
-  return { total, completed, skipped };
+    return total ? [{ habit, total, completed, skipped }] : [];
+  });
+  return { rows, ...rows.reduce((counts, row) => ({
+    total: counts.total + row.total,
+    completed: counts.completed + row.completed,
+    skipped: counts.skipped + row.skipped,
+  }), { total: 0, completed: 0, skipped: 0 }) };
 }

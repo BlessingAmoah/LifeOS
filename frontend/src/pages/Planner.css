@@ -8,6 +8,7 @@
 .planner-heading h1 { margin: 0; }
 .planner-review, .planner-review-controls { display: grid; gap: .85rem; }
 .planner-review-writing { min-width: 0; }
+.planner-review-activity { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; }
 .planner-review-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), max-content)); align-items: end; }
 .planner-review-controls label { display: grid; gap: .25rem; }
 .planner-review-controls :is(select, input, button), .planner-heading .btn-secondary,

@@ -534,6 +534,11 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const reviewUrl = (period, date) => `${frontend}/dashboard/planner?view=review&period=${period}&date=${date}`;
     const reviewBody = page.getByRole('textbox', { name: 'Entry body' });
     const savedReviews = [];
+    const reviewFolderName = 'Reflection & Review';
+    const foldersFor = async session => (await (await request(session, '/folders')).json())
+      .filter(folder => folder.name === reviewFolderName);
+    assert.deepEqual(await foldersFor(auth), []);
+    let reviewFolderId;
     for (const [period, date, heading] of [
       ['daily', '2026-01-15', 'Daily reflection'],
       ['weekly', '2026-01-15', 'Core reflection'],
@@ -554,6 +559,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       await guideButton.and(page.locator(':focus')).waitFor();
       await page.getByRole('button', { name: 'Open review write-up' }).click();
       await reviewBody.getByRole('heading', { name: heading, exact: true }).waitFor();
+      await page.getByText(`Folder: ${reviewFolderName}`, { exact: true }).waitFor();
+      if (!reviewFolderId) assert.deepEqual(await foldersFor(auth), []);
       assert.equal(await reviewBody.getByText(/A 3 is a solid baseline|Record evidence from work|In 1–3 lines/).count(), 0);
       if (period !== 'yearly') await reviewBody.getByRole('cell', { name: 'Environment & Order' }).waitFor();
       const done = reviewBody.getByText('Done on date:', { exact: true });
@@ -571,11 +578,17 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       }
       const id = new URL(await link.getAttribute('href'), frontend).searchParams.get('entry');
       const stored = await (await request(auth, `/entries/${id}`)).json();
+      reviewFolderId ??= stored.folder_id;
+      assert.ok(reviewFolderId);
+      assert.equal(stored.folder_id, reviewFolderId);
       assert.match(JSON.stringify(stored.content), new RegExp(`Done on date: ${date}`));
       assert.equal(stored.revision, period === 'monthly' ? 2 : 1);
       savedReviews.push({ period, date, id, title: stored.title });
     }
     assert.equal(new Set(savedReviews.map(row => row.id)).size, 6);
+    assert.deepEqual(await foldersFor(auth), [{ id: reviewFolderId, name: reviewFolderName }]);
+    const filed = await request(auth, '/entries/search', 'POST', { view: reviewFolderId });
+    assert.deepEqual(new Set((await filed.json()).entries.map(row => row.id)), new Set(savedReviews.map(row => row.id)));
     for (const period of new Set(savedReviews.map(row => row.period))) {
       const history = await request(auth, `/review-history?period=${period}`);
       assert.equal(history.status, 200);
@@ -583,6 +596,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
         savedReviews.filter(row => row.period === period).reverse().map(row => row.id));
     }
     assert.deepEqual((await (await request(other, '/review-history?period=monthly')).json()).rows, []);
+    assert.deepEqual(await foldersFor(other), []);
     assert.equal((await request(auth, '/review-history?period=unsupported')).status, 400);
     const january = savedReviews.find(row => row.period === 'monthly');
     await page.reload();
@@ -603,6 +617,23 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.goBack();
     await page.getByRole('textbox', { name: 'Title', exact: true }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'January review updated in Journal');
+    const reviewEndpoint = `/entries/${january.id}`;
+    const beforeMove = await (await request(auth, reviewEndpoint)).json();
+    const movedReview = await request(auth, `${reviewEndpoint}/folder`, 'PATCH', { revision: beforeMove.revision, folder_id: null });
+    assert.equal(movedReview.status, 200);
+    const { revision } = await movedReview.json();
+    const edited = await request(auth, reviewEndpoint, 'PUT', { ...beforeMove, revision, folder_id: null, title: 'Moved review' });
+    assert.equal(edited.status, 200);
+    assert.equal((await edited.json()).folder_id, null);
+    const dailyEndpoint = `/entries/${savedReviews[0].id}`;
+    const original = await (await request(auth, dailyEndpoint)).json();
+    const peerReviewFolder = await (await request(other, '/folders', 'POST', { name: reviewFolderName })).json();
+    const creation = { ...original, revision: 0, folder_id: null };
+    const saves = await Promise.all([1, 2].map(() => request(other, dailyEndpoint, 'PUT', creation)));
+    assert.deepEqual(saves.map(saved => saved.status).sort(), [200, 201]);
+    for (const saved of saves) assert.equal((await saved.json()).folder_id, peerReviewFolder.id);
+    assert.notEqual(peerReviewFolder.id, reviewFolderId);
+    assert.deepEqual(await foldersFor(other), [peerReviewFolder]);
     console.log('Planner write-ups verified: separate persisted records for all five cadences, history, scores, and edits shared with Journal.');
     console.log('Journal verified: responsive editor, formatting, autosave retry, account isolation, conflicts, search, moves, Trash, and deletion.');
   } finally { await browser.close(); }

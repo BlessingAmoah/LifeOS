@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
+import { isCalendarDate } from '../utils/financeValidation';
 
 const router = Router();
 router.use(authenticate, (_req, res, next) => {
@@ -194,13 +195,43 @@ router.post('/entries/search', [
 });
 
 const reviewCodes = { daily: 1, weekly: 2, monthly: 3, quarterly: 4, yearly: 5 } as const;
+const reviewIdPrefix = 'd1c925bd-e338-431f-8467-0';
+const reviewFolderName = 'Reflection & Review';
+function isReviewWriteupId(id: string) {
+  const match = /^[1-5]00(\d{4})(\d{2})(\d{2})$/.exec(id.slice(reviewIdPrefix.length));
+  if (!id.toLowerCase().startsWith(reviewIdPrefix) || !match) return false;
+  const date = `${match[1]}-${match[2]}-${match[3]}`;
+  return date >= '1900-01-01' && date <= '9998-12-31' && isCalendarDate(date);
+}
+
+const insertEntry = `INSERT INTO journal_workspace_entries (user_id, id, folder_id, kind, title, subtitle, content, body_text)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (user_id, id) DO NOTHING RETURNING ${summary}`;
+
+type EntryValues = [userId: AuthRequest['userId'], id: string, folderId: string | null, kind: string,
+  title: string, subtitle: string, content: string, plainText: string];
+
+async function insertReviewInFolder([userId, id, , ...fields]: EntryValues) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [folder] } = await client.query(`INSERT INTO journal_folders (user_id, name) VALUES ($1, $2)
+      ON CONFLICT (user_id, lower(name)) DO UPDATE SET name = journal_folders.name RETURNING id`, [userId, reviewFolderName]);
+    const result = await client.query(insertEntry, [userId, id, folder.id, ...fields]);
+    await client.query(result.rowCount ? 'COMMIT' : 'ROLLBACK');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => console.error('Could not roll back journal review creation.'));
+    throw error;
+  } finally { client.release(); }
+}
+
 router.get('/review-history', [
   query('period').isString().bail().isIn(Object.keys(reviewCodes)),
   query('page').optional().isString().bail().isInt({ min: 1, max: 10000 }).toInt(),
 ], async (req: AuthRequest, res) => {
   if (!valid(req, res)) return;
   const period = req.query.period as keyof typeof reviewCodes;
-  const prefix = `d1c925bd-e338-431f-8467-0${reviewCodes[period]}00`;
+  const prefix = `${reviewIdPrefix}${reviewCodes[period]}00`;
   const limit = 20;
   const offset = (Number(req.query.page ?? 1) - 1) * limit;
   try {
@@ -231,19 +262,19 @@ router.put('/entries/:id', [
   const { kind, title, subtitle, content, folder_id, revision: previous } = req.body;
   const plainText = extractText(content);
   if (plainText === null || folder_id === undefined) return res.status(400).json({ error: 'Unsupported journal content or missing folder.' });
-  const values = [req.userId, req.params.id, folder_id, kind, title, subtitle, JSON.stringify(content), plainText];
+  const values: EntryValues = [req.userId, req.params.id, folder_id, kind, title, subtitle, JSON.stringify(content), plainText];
+  const autoFileReview = previous === 0 && isReviewWriteupId(req.params.id);
   try {
     const result = previous === 0
-      ? await pool.query(`INSERT INTO journal_workspace_entries (user_id, id, folder_id, kind, title, subtitle, content, body_text)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (user_id, id) DO NOTHING RETURNING ${summary}`, values)
+      ? await (autoFileReview ? insertReviewInFolder(values) : pool.query(insertEntry, values))
       : await pool.query(`UPDATE journal_workspace_entries SET folder_id = $3, kind = $4, title = $5, subtitle = $6,
           content = $7, body_text = $8, updated_at = CURRENT_TIMESTAMP, revision = revision + 1
           WHERE user_id = $1 AND id = $2 AND revision = $9 AND trashed_at IS NULL RETURNING ${summary}`, [...values, previous]);
     if (result.rowCount) return res.status(previous === 0 ? 201 : 200).json(result.rows[0]);
     // A response can be lost after a successful save. Only acknowledge the exact same write.
     const same = await pool.query(`SELECT ${summary} FROM journal_workspace_entries
-      WHERE user_id = $1 AND id = $2 AND folder_id IS NOT DISTINCT FROM $3 AND kind = $4 AND title = $5
-        AND subtitle = $6 AND content = $7 AND body_text = $8 AND revision = $9 AND trashed_at IS NULL`, [...values, previous + 1]);
+      WHERE user_id = $1 AND id = $2 AND ($10::boolean OR folder_id IS NOT DISTINCT FROM $3) AND kind = $4 AND title = $5
+        AND subtitle = $6 AND content = $7 AND body_text = $8 AND revision = $9 AND trashed_at IS NULL`, [...values, previous + 1, autoFileReview]);
     if (!same.rowCount) return changed(res);
     res.json(same.rows[0]);
   } catch (error) { rejected(res, error); }

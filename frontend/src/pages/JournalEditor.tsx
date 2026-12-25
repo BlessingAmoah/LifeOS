@@ -165,6 +165,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     try {
       const saved = await journalApi.save(record.id, record.revision, draft);
       setRecord({ ...saved, content: draft.content });
+      if (saved.folder_id !== draft.folder_id) setDraft(current => ({ ...current, folder_id: saved.folder_id }));
       onRecovery?.(record.id, null);
       setFailure(null);
       onSaved(saved);
@@ -207,7 +208,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const field = <K extends keyof JournalDraft>(key: K, value: JournalDraft[K]) =>
     setDraft(current => ({ ...current, [key]: value }));
   const related = relatedModule(draft.content.attrs?.related);
-  const reviewPeriod = !closeNavigates && reviewWriteupPeriod(record.id);
+  const reviewPeriod = reviewWriteupPeriod(record.id);
 
   return <WritingFocus>
     <div className="journal-row">
@@ -218,7 +219,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         })}><NavigationArrow /></button>
       <p role="status">{readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
         : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry'}</p>
-      {reviewPeriod && <ReviewGuideButton period={reviewPeriod} />}
+      {!closeNavigates && reviewPeriod && <ReviewGuideButton period={reviewPeriod} />}
       {!readOnly && onTrash && <JournalDropdown icon label="Entry options">{close => <>
         <button type="button" disabled={changingTrash} onClick={() => { close(); setMoving(true); }}>Move to folder</button>
         {record.revision > 0 && <button type="button" disabled={dirty || saving || changingTrash}
@@ -247,7 +248,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         {Object.entries(journalKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
       </select></label>
     </div>
-    <p className="journal-date">Folder: {folders.find(folder => folder.id === draft.folder_id)?.name ?? 'Unfiled'}</p>
+    <p className="journal-date">Folder: {folders.find(folder => folder.id === draft.folder_id)?.name ??
+      (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled')}</p>
     <small>Destination: Journal · Title is optional.</small>
     <div className="journal-row">
       {!readOnly && <label>Related module (optional) <select value={related ?? ''} disabled={changingTrash}

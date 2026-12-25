@@ -39,6 +39,7 @@ export default function PlannerReviewWriteup({ period, start, end, onClose }: Re
   });
   const onSaved = useCallback((summary: JournalSummary) => {
     setSaved(true);
+    if (summary.revision === 1) void client.invalidateQueries({ queryKey: ['journal', userId, 'folders'] });
     void client.invalidateQueries({ queryKey: ['journal', userId, 'entries'] });
     void client.invalidateQueries({ queryKey: ['journal', userId, 'entry', summary.id] });
     void client.invalidateQueries({ queryKey: ['journal', userId, 'review-history', period] });
