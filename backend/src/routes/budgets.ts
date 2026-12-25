@@ -395,8 +395,8 @@ router.put('/planner', authenticate, [
            DO UPDATE SET planned = EXCLUDED.planned WHERE NOT $8::boolean
            RETURNING user_id, category_key
          ), classified AS (
-           INSERT INTO budget_category_groups (user_id, category_key, spending_group)
-           SELECT user_id, category_key, $9::text FROM saved WHERE $9 IS NOT NULL
+           INSERT INTO budget_category_groups (user_id, category_key, spending_group, category_label)
+           SELECT user_id, category_key, $9::text, $6 FROM saved WHERE $9 IS NOT NULL
            ON CONFLICT (user_id, category_key) DO NOTHING
          ) SELECT category_key FROM saved`, [...key, planned, create_only, spending_group],
       );

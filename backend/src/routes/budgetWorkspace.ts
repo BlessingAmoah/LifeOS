@@ -7,7 +7,7 @@ import { budgetPeriodBounds } from '../utils/budgetBalances';
 
 const router = express.Router();
 router.use(authenticate);
-const scopes = ['planner', 'needs', 'wants', 'savings', 'investments', 'family', 'debt', 'tithe'];
+const scopes = ['planner', 'needs', 'wants', 'savings', 'investments', 'family', 'debt', 'tithe', 'car'];
 const trackers = ['savings', 'investments', 'debt', 'tithe'];
 const periods = ['weekly', 'monthly', 'quarterly', 'yearly'];
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -88,6 +88,22 @@ router.delete('/columns/:id', param('id').isUUID(), validate, handler(async (req
 }));
 
 const trackerParam = param('tracker').isIn(trackers);
+const reusableTracker = param('tracker').isIn(['savings', 'investments', 'debt']);
+router.get('/rows/:tracker', reusableTracker, validate, handler(async (req, res) => {
+  const { rows } = await pool.query(`SELECT DISTINCT ON (lower(category), lower(account)) category, account
+    FROM budget_workspace_rows WHERE user_id = $1 AND tracker = $2
+    ORDER BY lower(category), lower(account)`, [req.userId, req.params.tracker]);
+  res.json(rows);
+}));
+router.post('/rows/:tracker', reusableTracker, body('rows').isArray({ min: 1, max: 100 }),
+  text('rows.*.category', 1, 100), text('rows.*.account', 0, 100), validate, handler(async (req, res) => {
+    const names = req.body.rows.map(({ category, account }: { category: string; account: string }) =>
+      req.params.tracker === 'debt' ? { category, account: category } : { category, account });
+    await pool.query(`INSERT INTO budget_workspace_rows (user_id, tracker, category, account)
+      SELECT $1, $2, category, account FROM jsonb_to_recordset($3::jsonb) AS row(category text, account text)
+      ON CONFLICT DO NOTHING`, [req.userId, req.params.tracker, JSON.stringify(names)]);
+    res.sendStatus(204);
+  }));
 const fields = `id, tracker, kind, period, entry_on::text AS date, currency, category, account, amount::text, balance::text, paid`;
 router.get('/entries/:tracker', trackerParam, query('currency').isIn(financialCurrencies),
   query('from').custom(isCalendarDate), query('to').custom(isCalendarDate).custom((to, { req }) =>
@@ -112,14 +128,17 @@ const saveEntry = handler(async (req, res) => {
   const { date, currency, period, kind, category, account, amount: value, balance, paid, capture_id } = req.body;
   const args = [req.userId, date, currency, period, req.params.tracker, kind, category, account, value, balance, paid];
   const entryDate = 'CASE WHEN $4::text IS NULL THEN $2::date ELSE (SELECT start_date FROM bounds) END';
-  const { rows: [saved] } = req.params.id
-    ? await pool.query(`WITH bounds AS (${budgetPeriodBounds}) UPDATE budget_workspace_entries SET
+  const save = req.params.id ? `UPDATE budget_workspace_entries SET
       entry_on = ${entryDate}, currency = $3, period = $4, kind = $6, category = $7, account = $8, amount = $9, balance = $10, paid = $11
-      WHERE user_id = $1 AND tracker = $5 AND id = $12 RETURNING ${fields}`, [...args, req.params.id])
-    : await pool.query(`WITH bounds AS (${budgetPeriodBounds}) INSERT INTO budget_workspace_entries
+      WHERE user_id = $1 AND tracker = $5 AND id = $12 RETURNING *` : `INSERT INTO budget_workspace_entries
       (user_id, entry_on, currency, period, tracker, kind, category, account, amount, balance, paid, id)
       VALUES ($1, ${entryDate}, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::uuid, gen_random_uuid()))
-      ON CONFLICT (id) DO NOTHING RETURNING ${fields}`, [...args, capture_id ?? null]);
+      ON CONFLICT (id) DO NOTHING RETURNING *`;
+  const { rows: [saved] } = await pool.query(`WITH bounds AS (${budgetPeriodBounds}), saved AS (${save}), named AS (
+      INSERT INTO budget_workspace_rows (user_id, tracker, category, account)
+      SELECT user_id, tracker, category, account FROM saved WHERE tracker IN ('savings', 'investments', 'debt')
+      ON CONFLICT DO NOTHING
+    ) SELECT ${fields} FROM saved`, [...args, req.params.id ?? capture_id ?? null]);
   const row = saved ?? (capture_id && !req.params.id ? (await pool.query(
     `SELECT ${fields} FROM budget_workspace_entries WHERE user_id = $1 AND tracker = $2 AND id = $3`,
     [req.userId, req.params.tracker, capture_id],

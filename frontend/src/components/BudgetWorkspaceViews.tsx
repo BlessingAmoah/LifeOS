@@ -32,7 +32,7 @@ function useCategoryLines(selection: WorkspaceSelection, withGroups = false) {
   const groups = useQuery({
     queryKey: ['budget-category-groups'],
     enabled: withGroups,
-    queryFn: async ({ signal }) => (await api.get<{ category_key: string; spending_group: NonNullable<PlanLine['spending_group']> }[]>(
+    queryFn: async ({ signal }) => (await api.get<{ category_key: string; category: string; spending_group: NonNullable<PlanLine['spending_group']> }[]>(
       '/budgets/report/classification', { signal })).data,
   });
   const classifications = new Map((Array.isArray(groups.data) ? groups.data : []).map(row => [row.category_key, row.spending_group]));
@@ -47,6 +47,11 @@ function useCategoryLines(selection: WorkspaceSelection, withGroups = false) {
     const key = rowKey(row);
     const previous = rows.get(key);
     rows.set(key, { ...previous, ...row, spending_group: row.spending_group ?? previous?.spending_group });
+  }
+  for (const row of withGroups && Array.isArray(groups.data) ? groups.data : []) {
+    const line = { ...row, entry_type: 'expense' as const };
+    const key = rowKey(line);
+    if (!rows.has(key)) rows.set(key, line);
   }
   return { rows, classifications, loading: actual.isLoading || targets.isLoading || withGroups && groups.isLoading,
     error: actual.error ?? targets.error ?? (withGroups && groups.error),
@@ -131,7 +136,7 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
   const [label, setLabel] = useState(initial?.category ?? '');
   const [amount, setAmount] = useState(initial?.planned ?? '');
   const update = useMutation({
-    mutationFn: async (planned: string | null) => {
+    mutationFn: async (planned: string | null | undefined) => {
       const row = initial ?? choices?.find(choice => rowKey(choice) === key) ?? knownRows.get(`expense:${categoryKey(label)}`)
         ?? { entry_type: 'expense', category: label.trim(), category_key: categoryKey(label) };
       const currentGroup = classifications.get(row.category_key) ?? row.spending_group;
@@ -140,6 +145,10 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
         ? group : undefined;
       if (group && currentGroup && currentGroup !== group && !(group === 'needs' && currentGroup === 'debt'))
         throw new Error('This category already belongs to a different spending group.');
+      if (planned === undefined) {
+        if (spending_group) await api.put('/budgets/report/classification', { category: row.category, spending_group });
+        return;
+      }
       await api.put('/budgets/planner', { category: row.category, entry_type: row.entry_type, planned,
         spending_group, create_only: !initial }, { params: selection });
     },
@@ -150,14 +159,16 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
   });
   return <form className="budget-tracker-form" onSubmit={event => {
     event.preventDefault();
-    if (new RegExp(`^${centsPattern}$`).test(amount) && (initial || choices ? key : label.trim())) update.mutate(amount);
+    if (!(initial || choices ? key : label.trim())) return;
+    if (!amount && group && !initial) update.mutate(undefined);
+    else if (new RegExp(`^${centsPattern}$`).test(amount)) update.mutate(amount);
   }}>
     {initial ? <p>{initial.category}</p> : choices ? <label>Category<select value={key} onChange={event => setKey(event.target.value)}>
       {choices.map(row => <option key={rowKey(row)} value={rowKey(row)}>{row.category} ({row.entry_type})</option>)}
     </select></label> : <label>Category<input required maxLength={100} value={label} onChange={event => setLabel(event.target.value)} /></label>}
-    <label>Planned amount ({selection.currency})<input value={amount} required inputMode="decimal" pattern={centsPattern}
+    <label>Planned amount ({selection.currency}){group && !initial ? ' (optional)' : ''}<input value={amount} required={!group || !!initial} inputMode="decimal" pattern={centsPattern}
       onChange={event => setAmount(event.target.value)} /></label>
-    <button className="btn-primary" disabled={update.isPending}>Save target</button>
+    <button className="btn-primary" disabled={update.isPending}>{group && !initial && !amount ? 'Save category' : 'Save target'}</button>
     {initial?.planned != null && <ConfirmButton className="btn-secondary" confirmationTitle={`Remove target for ${initial.category}?`}
       consequence="Actual spending and transaction history are unchanged." confirmLabel="Remove target"
       disabled={update.isPending} onConfirm={() => update.mutate(null)}>Remove target</ConfirmButton>}

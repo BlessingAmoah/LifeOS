@@ -33,7 +33,8 @@ test('planner actuals preserve record precedence and longer targets stay separat
       currency varchar(3), type varchar(20), category varchar(100), amount numeric(12,2),
       description text, statement_import_batch_id uuid, refund_of_id uuid)`);
   await db.query('INSERT INTO users VALUES ($1)', [user]);
-  for (const migration of ['064_add_budget_plans', '065_add_budget_category_groups', '073_add_budget_manual_actuals']) {
+  for (const migration of ['064_add_budget_plans', '065_add_budget_category_groups', '073_add_budget_manual_actuals',
+    '098_add_budget_workspace_tabs', '099_add_reusable_budget_rows']) {
     await db.query(readFileSync(resolve(__dirname, '../../database/migrations', `${migration}.sql`), 'utf8'));
   }
   for (const [path, exports] of [

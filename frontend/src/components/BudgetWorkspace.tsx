@@ -13,7 +13,7 @@ import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
 import UsdReport from './UsdReport';
 import { budgetTabs, workspacePeriods, type SavedBudgetView } from '../utils/budgetWorkspace';
-import { BudgetFamily, BudgetTracker, type WorkspaceSelection } from './BudgetWorkspaceTracking';
+import { BudgetExpenseTracker, BudgetTracker, type WorkspaceSelection } from './BudgetWorkspaceTracking';
 import { BudgetCategoryView, SavedBudgetViewForm } from './BudgetWorkspaceViews';
 import { BudgetWorkspaceColumns, workspaceApi } from './BudgetWorkspaceColumns';
 import './BudgetWorkspaceTabs.css';
@@ -24,7 +24,7 @@ export const budgetGroups = [
   { label: 'Investments', items: [{ id: 'ghana', label: 'Ghana investments' }, { id: 'portfolio', label: 'Personal portfolio' }] },
 ] as const;
 export type BudgetView = typeof budgetGroups[number]['items'][number]['id'] | TrackerView | 'needs' | 'wants' | 'tithe' | 'custom';
-export const sharedBudgetRoutes = ['needs', 'debt', 'family', 'savings', 'investments'] as const;
+export const sharedBudgetRoutes = ['needs', 'debt', 'family', 'savings', 'investments', 'car'] as const;
 export const budgetViews = [...budgetGroups.flatMap<{ id: BudgetView }>(group => group.items),
   ...(['needs', 'wants', 'tithe', 'custom', 'debt', 'rent', 'car', 'tax', 'giving', 'family', 'loans', 'savings', 'investments'] as const).map(id => ({ id }))];
 type Destination = 'accounts' | 'transactions' | 'goals' | 'investments';
@@ -407,7 +407,7 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
       {view === 'custom' && !activeSaved ? (views.isLoading ? <LoadingSpinner message="Loading Budget tabs…" />
         : !views.error && <p role="status">This saved Budget tab is unavailable.</p>) :
         <BudgetWorkspaceColumns key={activeSaved?.id ?? view} scope={activeSaved?.id ?? view}>{columns =>
-          view === 'family' ? <BudgetFamily selection={selection} columns={columns} today={today} />
+          view === 'family' || view === 'car' ? <BudgetExpenseTracker tracker={view} selection={selection} columns={columns} today={today} />
             : view === 'debt' || view === 'tithe' || view === 'savings' || view === 'investments' ?
               <BudgetTracker tracker={view} selection={selection} columns={columns} today={today} />
               : <BudgetCategoryView selection={selection} columns={columns} saved={activeSaved}

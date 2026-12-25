@@ -42,7 +42,14 @@ router.get('/', [
 
 router.get('/classification', async (req: AuthRequest, res) => {
   try {
-    const { rows } = await pool.query('SELECT category_key, spending_group FROM budget_category_groups WHERE user_id = $1', [req.userId]);
+    const { rows } = await pool.query(`SELECT g.category_key, g.spending_group,
+      COALESCE(g.category_label, p.category, t.category, g.category_key) AS category
+      FROM budget_category_groups g
+      LEFT JOIN LATERAL (SELECT category FROM budget_plans p WHERE p.user_id = g.user_id
+        AND p.entry_type = 'expense' AND p.category_key = g.category_key ORDER BY p.period_start DESC LIMIT 1) p ON true
+      LEFT JOIN LATERAL (SELECT category FROM transactions t WHERE t.user_id = g.user_id
+        AND t.type = 'expense' AND lower(btrim(t.category)) = g.category_key ORDER BY t.transaction_date DESC LIMIT 1) t ON true
+      WHERE g.user_id = $1`, [req.userId]);
     return res.json(rows);
   } catch {
     return res.status(500).json({ error: 'Could not load spending groups.' });
@@ -61,9 +68,10 @@ router.put('/classification', [
       await pool.query('DELETE FROM budget_category_groups WHERE user_id = $1 AND category_key = LOWER(BTRIM($2))',
         [req.userId, category]);
     } else {
-      await pool.query(`INSERT INTO budget_category_groups (user_id, category_key, spending_group)
-        VALUES ($1, LOWER(BTRIM($2)), $3)
-        ON CONFLICT (user_id, category_key) DO UPDATE SET spending_group = EXCLUDED.spending_group`,
+      await pool.query(`INSERT INTO budget_category_groups (user_id, category_key, spending_group, category_label)
+        VALUES ($1, LOWER(BTRIM($2)), $3, $2)
+        ON CONFLICT (user_id, category_key) DO UPDATE SET spending_group = EXCLUDED.spending_group,
+          category_label = EXCLUDED.category_label`,
       [req.userId, category, spending_group]);
     }
     return res.sendStatus(204);

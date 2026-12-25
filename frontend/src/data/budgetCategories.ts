@@ -6,7 +6,8 @@ export const householdExpenseCategories = [
 ];
 
 export const budgetCategories = {
-  income: ['Salary', 'Bonus', 'RSU sale proceeds', 'Relocation stipend', 'Relocation reimbursement', 'Other income'],
+  income: ['Salary', 'Bonus', 'Relocation', 'RSU', 'Others', 'ESPP', 'HSA',
+    'RSU sale proceeds', 'Relocation stipend', 'Relocation reimbursement', 'Other income'],
   expense: householdExpenseCategories,
 };
 

@@ -31,6 +31,8 @@ const datasets = {
     JOIN budget_workspace_columns c ON c.id = v.column_id WHERE c.user_id = $1 ORDER BY v.column_id, v.row_key`,
   budget_workspace_entries: `SELECT id, tracker, kind, period, entry_on::text AS date, currency, category, account,
     amount::text, balance::text, paid FROM budget_workspace_entries WHERE user_id = $1 ORDER BY tracker, entry_on, id`,
+  budget_workspace_rows: `SELECT tracker, category, account FROM budget_workspace_rows
+    WHERE user_id = $1 ORDER BY tracker, category, account`,
   manual_financial_reviews: `SELECT period, TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, currency, entries, notes, updated_at
     FROM manual_financial_reviews WHERE user_id = $1 ORDER BY period_start, period, currency`,
   savings_goals: `SELECT id, name, target_amount::text, current_amount::text, target_date, description,
