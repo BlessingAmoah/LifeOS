@@ -246,20 +246,74 @@
 }
 .journal-version { overflow-wrap: anywhere; }
 .journal-version .journal-body .tiptap { min-height: 0; }
-.journal-editor-metadata { align-items: center; }
-.journal-editor-metadata > label { display: grid; flex: 1 1 12rem; min-width: 0; }
-.journal-editor-actions > [role='status'] { margin: 0; }
-.journal-editor-details { margin-inline-start: auto; }
-.journal-editor-details .journal-dropdown-content { width: min(14rem, calc(100vw - 5rem)); padding: .65rem; }
-.journal-editor-details .journal-fields { margin: 0; }
+.journal-editor { max-width: 70rem; margin-inline: auto; }
+.journal-editor-header, .journal-editor-actions, .journal-editor-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .6rem;
+}
+.journal-editor-header {
+  justify-content: space-between;
+  margin-block-end: .65rem;
+  padding: .55rem .7rem;
+  background: var(--info-bg);
+}
+.journal-editor-header > div { min-width: 0; }
+.journal-editor-header h2 { font-size: clamp(1.15rem, 3vw, 1.65rem); line-height: 1.25; }
+.journal-editor-context { margin: 0; color: var(--text-light); font-size: .82rem; font-weight: 650; }
+.journal-editor-actions .navigation-arrow {
+  display: inline-flex;
+  flex: 0 0 auto;
+  inline-size: auto;
+  gap: .25rem;
+  padding-inline: .5rem;
+}
+.journal-editor-actions .writing-focus-toggle { min-height: 44px; }
+.journal-editor-workspace { container-type: inline-size; }
+.journal-editor-canvas { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .65rem; }
+@container (min-width: 53rem) {
+  .journal-editor-canvas { grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem); }
+}
+.writing-focus-active .journal-editor { max-width: 53rem; }
+.writing-focus-active .journal-editor-canvas { grid-template-columns: minmax(0, 1fr); }
+.writing-focus-active .journal-editor-details { display: none; }
+.journal-editor-writing { padding: 0; }
+.journal-editor-metadata {
+  display: flex;
+  align-items: end;
+  gap: .4rem;
+  padding: .55rem clamp(.5rem, 2vw, 1.15rem);
+}
+.journal-editor-metadata > label { display: grid; flex: 1; min-width: 0; gap: .15rem; font-weight: 650; }
+.journal-editor-metadata input { font-size: clamp(1.05rem, 2.5vw, 1.5rem); font-weight: 650; }
+.journal-editor-metadata > button { min-width: 44px; min-height: 44px; }
+.journal-editor-writing .journal-toolbar {
+  margin: 0;
+  padding: .35rem clamp(.35rem, 1.5vw, .75rem);
+  border-block: 1px solid var(--border-strong);
+  background: var(--muted-bg);
+}
+.journal-editor-writing .journal-body { margin: 0; }
+.journal-editor-writing .journal-body .tiptap {
+  min-height: 18rem;
+  padding: .65rem clamp(.65rem, 3vw, 1.65rem);
+  border: 0;
+  border-radius: 0;
+  background: var(--journal-paper, var(--surface));
+}
+.journal-editor-writing .tiptap:focus-visible { outline-offset: -2px; }
+.journal-editor-footer {
+  justify-content: space-between;
+  padding: .4rem .65rem;
+  border-block-start: 1px solid var(--border-strong);
+  color: var(--text-light);
+  font-size: .82rem;
+}
+.journal-editor-details .journal-fields { margin-block: .4rem 0; }
+.journal-editor-details .journal-date { margin: 0; }
 @media (max-width: 600px) {
   .journal-version-grid { grid-template-columns: minmax(0, 1fr); }
-  .journal-editor-metadata > label { flex-basis: 100%; }
-  .journal-editor-metadata > .journal-date { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-  .journal-editor-actions > [role='status'] { flex: 1; min-width: 0; }
-  .journal .journal-editor-actions .writing-focus-toggle { min-width: 44px; padding-inline: .3rem; font-size: 0; }
-  .journal-editor-actions .writing-focus-toggle::before { content: '⛶' / ''; font-size: 1.2rem; }
-  .journal-editor-actions .writing-focus-toggle[aria-pressed='true']::before { content: '×' / ''; }
 }
 .journal-body .tiptap { min-height: 14rem; padding: .65rem; border: 1px solid var(--border-strong); border-radius: .4rem; background: var(--journal-paper, var(--background)); tab-size: 4; }
 .journal-body :is([data-journal-ink='blue'], [data-journal-highlight='blue'], [data-journal-paper='blue']),
@@ -327,4 +381,3 @@
 .journal-body th, .journal-body .selectedCell { background: var(--muted-bg); }
 .journal-body :is(th, td) > :last-child { margin-bottom: 0; }
 .journal button { white-space: normal; max-width: 100%; }
-.journal-editor { max-width: 58rem; margin-inline: auto; }

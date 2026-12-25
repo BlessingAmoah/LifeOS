@@ -147,6 +147,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const [reloading, setReloading] = useState(false);
   const [copiedDraft, setCopiedDraft] = useState<JournalDraft>();
   const tabHelpId = useId();
+  const detailsId = useId();
   const allowTabNavigation = useRef(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(asDraft(record));
   const readOnly = Boolean(record.trashed_at);
@@ -237,15 +238,23 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     setDraft(current => ({ ...current, [key]: value }));
   const related = relatedModule(draft.content.attrs?.related);
   const reviewPeriod = reviewWriteupPeriod(record.id);
+  const folderName = folders.find(folder => folder.id === draft.folder_id)?.name ??
+    (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled');
+  const status = readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
+    : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry';
+  const words = editor?.getText({ blockSeparator: '\n' }).match(/\S+/g)?.length ?? 0;
 
-  return <WritingFocus actions={focusButton => <div className="journal-row journal-editor-actions">
+  return <WritingFocus actions={focusButton => <header className="journal-panel journal-editor-header">
+    <div>
+      <p className="journal-editor-context">Journal / {folderName}</p>
+      <h2>{readOnly ? 'View entry' : record.revision ? 'Edit entry' : 'Write in Journal'}</h2>
+    </div>
+    <div className="journal-editor-actions">
       <button type="button" className="navigation-arrow" aria-label={backLabel} title={backLabel}
         disabled={saving || changingTrash} onClick={() => closeNavigates ? onClose() : confirmDiscard(warning, () => {
           if (dirty) onRecovery?.(record.id, null);
           onClose();
-        })}><NavigationArrow /></button>
-      <p role="status">{readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
-        : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry'}</p>
+        })}><NavigationArrow /><span>{closeNavigates ? 'Review' : backLabel === 'Back to entries' ? 'Folder' : 'Journal'}</span></button>
       {focusButton}
       {!closeNavigates && reviewPeriod && <ReviewGuideButton period={reviewPeriod} />}
       {!readOnly && onTrash && <JournalDropdown icon label="Entry options">{close => <>
@@ -253,7 +262,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         {record.revision > 0 && <button type="button" disabled={dirty || saving || changingTrash}
           onClick={() => { close(); setConfirmTrash(true); }}>Send to Trash</button>}
       </>}</JournalDropdown>}
-    </div>}>
+    </div>
+  </header>}>
     {failure && <ErrorMessage message={failure.message}
       onRetry={failure.conflict ? undefined : () => setFailure(null)} />}
     {failure?.conflict && <div className="journal-row">
@@ -265,28 +275,11 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       {copiedDraft === draft && <span role="status">Draft text copied.</span>}
     </div>}
     {actionError && <ErrorMessage message={actionError} />}
-    <div className="journal-row journal-editor-metadata">
+    <div className="journal-editor-workspace">
+    <div className="journal-editor-canvas">
+    <section className="journal-panel journal-editor-writing" aria-label="Writing canvas">
+    <div className="journal-editor-metadata">
       <label>Title<input maxLength={160} value={draft.title} readOnly={readOnly || changingTrash} onChange={event => field('title', event.target.value)} /></label>
-      <p className="journal-date">Folder: {folders.find(folder => folder.id === draft.folder_id)?.name ??
-        (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled')}</p>
-      <div className="journal-editor-details"><JournalDropdown label="Details">{() => <div className="journal-fields">
-        <label>Subtitle<input maxLength={240} value={draft.subtitle} readOnly={readOnly || changingTrash} onChange={event => field('subtitle', event.target.value)} /></label>
-        <label>Entry type<select disabled={readOnly || changingTrash} value={draft.kind}
-          onChange={event => field('kind', event.target.value as JournalDraft['kind'])}>
-          {Object.entries(journalKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-        </select></label>
-        {!readOnly && <label>Related module (optional) <select value={related ?? ''} disabled={changingTrash}
-          onChange={event => {
-            const value = event.target.value;
-            setDraft(current => ({ ...current, content: withMetadata(current.content, { ...current.content.attrs, related: value }) }));
-          }}>
-          <option value="">None</option>{Object.entries(relatedModules).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select></label>}
-        {related && <Link to={`/dashboard/${related}`}>Open {relatedModules[related]}</Link>}
-        {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
-        {record.revision > 0 && <p className="journal-date">Created <time dateTime={record.created_at}>
-          {new Date(record.created_at).toLocaleDateString()}</time></p>}
-      </div>}</JournalDropdown></div>
       {!readOnly && editor && <DetailPanel title="Journal keyboard shortcuts" trigger="ⓘ" triggerLabel="Journal keyboard shortcuts">
         {() => <p>Use Tab to indent or Shift+Tab to outdent. In a table, Tab moves between cells.
           Press Escape, then Tab or Shift+Tab, to leave the editor.</p>}
@@ -360,6 +353,35 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
           disabled={!can || changingTrash} onClick={apply}>{label}</button>)}</div>}
     </div>}
     <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
+    <div className="journal-editor-footer">
+      <span role="status">{status}</span>
+      <span>{words} {words === 1 ? 'word' : 'words'}</span>
+    </div>
+    </section>
+    <aside className="journal-panel journal-editor-details" aria-labelledby={detailsId}>
+      <h2 id={detailsId}>Entry details</h2>
+      <div className="journal-fields">
+        <label>Entry type<select disabled={readOnly || changingTrash} value={draft.kind}
+          onChange={event => field('kind', event.target.value as JournalDraft['kind'])}>
+          {Object.entries(journalKinds).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select></label>
+        <label>Subtitle<input maxLength={240} value={draft.subtitle} readOnly={readOnly || changingTrash} onChange={event => field('subtitle', event.target.value)} /></label>
+        {!readOnly && <label>Related module (optional) <select value={related ?? ''} disabled={changingTrash}
+          onChange={event => {
+            const value = event.target.value;
+            setDraft(current => ({ ...current, content: withMetadata(current.content, { ...current.content.attrs, related: value }) }));
+          }}>
+          <option value="">None</option>{Object.entries(relatedModules).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>}
+        {related && <Link to={`/dashboard/${related}`}>Open {relatedModules[related]}</Link>}
+        <p className="journal-date">Folder: {folderName}</p>
+        {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
+        {record.revision > 0 && <p className="journal-date">Created <time dateTime={record.created_at}>
+          {new Date(record.created_at).toLocaleDateString()}</time></p>}
+      </div>
+    </aside>
+    </div>
+    </div>
     {moving && <JournalMoveDialog currentFolder={draft.folder_id} folders={folders} onClose={() => setMoving(false)}
       onMove={target => field('folder_id', target)} />}
     {confirmTrash && <ConfirmationDialog title="Send entry to Trash?"

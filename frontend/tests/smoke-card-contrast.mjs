@@ -105,6 +105,9 @@ const fixtures = {
   '/journal/folders': [{ id: 'notes', name: 'Personal notes' }],
   '/journal/entries/search': { entries: [{ id: 'entry', title: 'Morning check-in', subtitle: 'A few notes',
     kind: 'note', folder_id: 'notes', updated_at: `${today}T12:00:00Z` }], hasMore: false },
+  '/journal/entries/entry': { id: 'entry', title: 'Morning check-in', subtitle: 'A few notes', kind: 'note',
+    folder_id: 'notes', revision: 1, created_at: `${today}T12:00:00Z`, updated_at: `${today}T12:00:00Z`, trashed_at: null,
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Make room to write.' }] }] } },
   '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
 };
 const responsiveAudit = process.argv.includes('--responsive-audit');
@@ -118,7 +121,8 @@ fixtures['/planner-activities/overlaps'] = { more: false, rows: [{
   habit: { id: 'weekly-habit', kind: 'habit', title: 'Review the weekly plan', day: today, frequency: 'weekly' },
 }] };
 
-const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents', 'journal', 'journal?view=notes',
+const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
+  'journal', 'journal?view=notes', 'journal?entry=entry',
   'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner?view=goals', 'planner?view=review&period=weekly',
   'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   ...['weekly', 'monthly', 'quarterly', 'yearly', 'resolution'].map(view => `planner/tasks?view=${view}`),

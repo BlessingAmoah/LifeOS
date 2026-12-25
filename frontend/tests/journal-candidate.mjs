@@ -291,8 +291,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await newFile.waitFor({ state: 'hidden' });
     await newMenu.click();
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    const editorDetails = page.locator('.journal-editor-details summary');
-    await editorDetails.click();
+    const editorDetails = page.getByRole('complementary', { name: 'Entry details', exact: true });
     const fileType = page.getByRole('combobox', { name: 'Entry type' });
     await fileType.getByRole('option', { name: 'File', exact: true }).waitFor({ state: 'attached' });
     assert.equal(await fileType.inputValue(), 'note');
@@ -321,10 +320,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       return route.continue();
     });
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Evening reset');
-    await editorDetails.click();
-    await page.getByRole('textbox', { name: 'Subtitle', exact: true }).fill('What helped me slow down');
-    assert.equal(await page.getByRole('combobox', { name: 'Entry type' }).inputValue(), 'reflection');
-    await editorDetails.click();
+    await editorDetails.getByRole('textbox', { name: 'Subtitle', exact: true }).fill('What helped me slow down');
+    assert.equal(await fileType.inputValue(), 'reflection');
     const shortcutHelp = page.getByRole('button', { name: 'Journal keyboard shortcuts' });
     await shortcutHelp.press('Enter');
     await page.getByRole('dialog', { name: 'Journal keyboard shortcuts' }).getByText(/Press Escape/).waitFor();
@@ -333,19 +330,31 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByText('Folder: Personal reflections', { exact: true }).waitFor();
     const editor = page.getByRole('textbox', { name: 'Entry body' });
     const toolbar = page.getByRole('group', { name: 'Text formatting' });
-    await toolbar.getByRole('button', { name: 'Strikethrough' }).waitFor();
-    await toolbar.getByRole('button', { name: 'Insert table' }).waitFor();
+    const writing = page.getByRole('region', { name: 'Writing canvas', exact: true });
+    const formatButtons = ['Bold', 'Italic', 'Strikethrough', 'Bullets', 'Numbering', 'Indent list item',
+      'Outdent list item', 'Undo', 'Redo', 'Insert table'];
     for (const [width, height] of [[320, 667], [390, 844], [1280, 720]]) {
       await page.setViewportSize({ width, height });
       await page.evaluate(() => window.scrollTo(0, 0));
+      for (const name of formatButtons) await toolbar.getByRole('button', { name, exact: true }).waitFor();
+      for (const name of ['Heading style', 'Insert symbol']) await toolbar.getByRole('combobox', { name }).waitFor();
+      await toolbar.getByText('Colors', { exact: true }).waitFor();
       const firstLine = await editor.locator('p').first().boundingBox();
       const formatting = await toolbar.boundingBox();
       const details = await editorDetails.boundingBox();
+      const canvas = await writing.boundingBox();
       assert.ok(firstLine && firstLine.y + firstLine.height < height - (width < 769 ? 64 : 0),
         `A writing line must be visible at ${width}×${height}: ${JSON.stringify(firstLine)}`);
-      assert.ok(formatting && details && details.y < formatting.y && formatting.y + formatting.height < firstLine.y,
-        'Details and the expanded formatting controls belong above the writing area');
+      assert.ok(formatting.y + formatting.height < firstLine.y, 'All formatting controls belong above the writing area');
+      assert.ok(width === 1280 ? details.x >= canvas.x + canvas.width && details.y === canvas.y
+        : details.y >= canvas.y + canvas.height, 'Details sit alongside the canvas on desktop and below it on mobile');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     }
+    await page.getByRole('button', { name: 'Focus mode' }).click();
+    await editorDetails.waitFor({ state: 'hidden' });
+    await toolbar.getByRole('button', { name: 'Insert table' }).waitFor();
+    await page.keyboard.press('Escape');
+    await editorDetails.waitFor();
     await page.setViewportSize({ width: 320, height: 844 });
     const waitForTitle = title => page.waitForFunction(expected =>
       document.querySelector('.journal-editor-metadata input')?.value === expected, title);
@@ -358,6 +367,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await editWithToolbar('Bold');
     await page.keyboard.type('Quiet walk');
     await editor.locator('strong').getByText('Quiet walk', { exact: true }).waitFor();
+    await writing.getByText('2 words', { exact: true }).waitFor();
     await editWithToolbar('Bold');
     await page.keyboard.press('Tab');
     await waitForEditorFocus();

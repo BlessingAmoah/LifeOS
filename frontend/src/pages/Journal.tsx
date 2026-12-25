@@ -479,7 +479,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
         {isHome && folderPanel}
         </div>
       </section>
-    {editing && <section className="journal-panel journal-editor" aria-label="Entry editor" ref={editorPane} tabIndex={-1}>
+    {editing && <section className="journal-editor" aria-label="Entry editor" ref={editorPane} tabIndex={-1}>
         {entry ? <JournalEditor key={`${entry.id}:${editorVersion}`} initial={entry} folders={allFolders}
             backLabel={view === null ? 'Back to folders' : 'Back to entries'}
             onClose={closeEditor} onSaved={invalidateEntries}
