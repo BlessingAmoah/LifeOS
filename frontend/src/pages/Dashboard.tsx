@@ -23,7 +23,7 @@ import { financeMoney } from '../utils/finance';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
-import { expirationRecordKey, getImmigrationExpirations, statusExpirationWindow, type ImmigrationExpiration, type TimelineDates } from '../utils/immigrationStatus';
+import { expirationRecordKey, getImmigrationExpirations, type ImmigrationExpiration, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
 
 type DashboardDeadline = {
@@ -369,7 +369,6 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
 
   const upcomingExpirations = getImmigrationExpirations(immigrationStatuses.data ?? [],
     immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today);
-  const nextCaseExpiration = upcomingExpirations.find(item => item.source === 'status');
   const expirations = upcomingExpirations.filter(item => item.date === today).map(expiration => ({
     id: expiration.id, title: expiration.title, date: expiration.date, urgent: false,
     path: immigrationExpirationPath(expiration),
@@ -472,13 +471,9 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       id: 'immigration',
       name: 'Immigration',
       icon: '🛂',
-      path: nextCaseExpiration ? immigrationExpirationPath(nextCaseExpiration) : '/dashboard/immigration',
-      currentFocus: nextCaseExpiration ? <>{nextCaseExpiration.title} · <time dateTime={nextCaseExpiration.date}>
-        {nextCaseExpiration.date === today ? 'Today' : format(parseISO(nextCaseExpiration.date), 'MMM d, yyyy')}
-      </time></> : immigrationStatuses.isError ? 'Current case status unavailable'
-        : immigrationStatuses.isPending ? 'Checking current case status…'
-        : `No active case expiring in the next ${statusExpirationWindow} days`,
-      status: immigrationStatuses.isError ? 'unavailable' : immigrationStatuses.isPending ? 'loading' : 'active',
+      path: '/dashboard/immigration',
+      currentFocus: 'Case status, documents and deadlines',
+      status: 'active',
     },
     {
       id: 'health',

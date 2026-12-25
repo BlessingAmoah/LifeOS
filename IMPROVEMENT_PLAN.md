@@ -1,15 +1,26 @@
 # LifeOS — remaining improvements and fixes
 
-## Usability review — December 23, 2026
+## Implementation review — December 24, 2026
 
-**Goal: enter information once, find it quickly and act from the right
-screen.** Phases 1–4 address the biggest overlaps, 5–7 connect related
-workflows, and 8 covers navigation and everyday usability. Checkboxes
-track outstanding work only. Diagrams show proposed layouts with example data.
+**Status:** The local-only PNGs in `docs/local-mockups/` are excluded from Git.
+They show proposed layouts with sample records,
+not screenshots or evidence of completion. Read each group left to right.
+Checked items describe existing behavior; unchecked items are engineering
+work or repeatable release checks.
+Human sign-off is tracked in the [release runbook](README.md#manual-release-sign-off).
 
-Local Chromium review with synthetic data, not a production user study:
-**7.6/10 overall** (navigation and daily use 8; compactness, Finance and
-mobile 7.5; organization 7). Validate improvements with the tasks at the end.
+**Implemented after deployment `94b63ef` and verified locally:**
+
+| Priority | Improvement |
+|---|---|
+| Medium | [Show the case name before attaching a file](#attachment-confirmation) |
+| Low | [Apply today's date filter to the Immigration tile](#today-only-dashboard) |
+| Low | [Suggest similar activity names for review](#similar-activity-names) |
+
+Staging is tracked separately under [automated release checks](#automated-release-checks).
+
+The previous usability estimate and 17-area audit are not current acceptance
+scores. Passing local tests does not establish 98% coverage or hosted readiness.
 
 **Preserve existing behavior:** the grouped, collapsible sidebar and saved
 favorites, Dashboard themes and reminder status, Planner deep links and
@@ -18,14 +29,134 @@ and Budget editing are already in place. Combine views without silently
 merging records. Keep old links working and restore filters, focus and
 scroll position on return.
 
-**Completed layout fixes:** Planner Today and Tasks use compact, wrapping
+**Current layout:** Planner Today and Tasks use compact, wrapping
 cards. The Journal browsing panel is centered horizontally and vertically
 when it fits, with larger folder and file tiles that resize on narrow
 screens. Tall content scrolls normally. Dashboard
 history arrows stay off the home page and appear only for available
 destinations elsewhere.
 
-## 1. 📅 Planner — finish consolidating Tasks and Habits
+## Connections and duplicates
+
+The local review used browser fixtures and source code, not a live account
+inventory. A record shown on two pages is not necessarily two stored records.
+
+| Connection | Current behavior |
+|---|---|
+| Home ↔ Planner | Share today's occurrences and completion state. Keep the backlog in Planner, not Home. |
+| Tasks ↔ Habits | Planner → More → Review overlaps shows exact and fuzzy matches across all Planner tabs. High-confidence Task–Habit pairs can merge automatically and are flagged for confirmation or Undo. Other pairs require an explicit choice. Streaks and logs are not combined. |
+| My Goals ↔ Finance, Employment, Health | Links point to source records. A linked audit commitment annotates a matching goal rather than adding another copy. |
+| Documents ↔ Immigration | A case can reference an existing file. Attachment and submission are different statuses. |
+| Receipts and imports ↔ Transactions | Possible matches require review. An equal amount and date alone do not identify a purchase. |
+| Journal, Grace Log and Growth | Shared writing tools do not make these interchangeable records. Keep separate unless explicitly linked. |
+
+- [x] **Remember “Keep both”.** [Overlap review](frontend/src/pages/PlannerOverlaps.tsx)
+  saves a reversible decision per account and pair of IDs. A changed schedule
+  or title can bring the pair back for review; neither record is removed.
+- [x] **Cover same-type duplicates.** The [overlap query](backend/src/routes/planner-activities.ts)
+  supports a separate same-type review. Compare dates, schedules and history;
+  never auto-merge by name or treat occurrences of one series as duplicates.
+- [x] **Verify linked Finance and Immigration edits.** The signed-in rehearsal
+  checks goal progress and linked expiry across views after reload and confirms
+  that unlinking preserves the original document.
+- [x] **Verify duplicate decisions across views.** The disposable signed-in
+  rehearsal confirmed one active record across Home, Planner, Calendar and
+  Search after a same-type archive, with the archived check-in still accessible
+  and intact in the database.
+
+### Similar activity names
+
+- [x] **Scan all Planner activity types for similar names.** The
+  [review queue](frontend/src/pages/PlannerOverlaps.tsx) distinguishes exact and
+  fuzzy matches such as “Devotion”, “Morning Devotion” and “Daily Devotion”.
+  Keep both or explicitly choose which record to archive; histories stay separate.
+- [x] **Automatically merge high-confidence Task–Habit pairs.** A unique pair
+  with equivalent names and compatible schedules keeps the Habit for recurring
+  activity and the Task for one-time activity. If archiving would hide history
+  or linked information, leave the pair for manual review. Flag automatic merges
+  across Planner for confirmation or Undo; restored pairs are not merged again.
+
+## Daily-use refinements
+
+**Delivery order:** Confirm cross-page updates and reliable balance masking,
+then build the daily reviews, pinning, snooze and
+completion states on those controls. Do not add another navigation tab.
+
+### Morning, evening and completion
+
+![Today-only morning checklist, evening review in Planner, and a finished day without older alerts](docs/local-mockups/today-routine.png)
+
+- [x] **☀️ Morning overview — start with priorities.** Use Home itself,
+  not a welcome dialog. Show remaining tasks, habits and reminders due
+  today. Show the next appointment only if it is today.
+  Recompute at local midnight and on return from sleep without clearing
+  unsaved work. Keep the overview available after the first visit.
+- [x] **🌙 Evening review — finish or defer deliberately.** Add Review day
+  to Planner Today. Offer Complete, Reschedule or Leave open for each task;
+  offer Check in or Skip for eligible habits. Preview dates and ask before
+  saving. Moving one occurrence must not change its series. Cancel writes
+  nothing; retry only failed changes after a partial save.
+- [x] **🎉 All-done state — distinguish finished from empty.** Show “All
+  done for today” only after successful loads and confirmed saves, with at
+  least one completed activity and nothing outstanding today. Show “Nothing
+  scheduled” for an empty day and report skips separately. Do not fill
+  either state with backlog or future items. Undo restores the active list.
+
+### Capture, personalization and reminders
+
+![Expense capture, ordered Home shortcuts and a reminder managed outside Home in Planner](docs/local-mockups/today-controls.png)
+
+- [x] **⚡ Universal quick capture — stay on the current page.** Task, Expense
+  and Thought now open [in place](frontend/src/components/WorkspaceCapture.tsx).
+  The updated [navigation smoke](frontend/tests/smoke-dashboard-navigation.mjs)
+  passed capture retries and focus restoration from Documents. Preserve
+  search, scroll position and open drafts when capturing from other pages.
+- [x] **↩️ Undo completion — restore the previous state.** Home and Planner Today
+  share [Undo](frontend/src/components/DailyActivityFeedback.tsx). Local smoke
+  covers restoring partial progress and streak after a failed reversal and retry.
+- [x] **Verify rapid Undo across views.** The disposable signed-in rehearsal
+  completed a habit on Home and sent three rapid taps to Undo in Planner.
+  One reversal restored the original partial check-in and matching counts in
+  both views after reload; the database showed no duplicate logs.
+- [x] **📌 Pin daily actions — make common entries faster.** Let people
+  choose and reorder the Home action row independently of sidebar favorites.
+  Support keyboard move controls, unpin and Restore defaults. Keep unpinned
+  actions under More. Respect disabled modules and persist order per account.
+- [x] **🔒 Hide financial balances — verify re-masking.** The
+  [Home smoke](frontend/tests/smoke-dashboard-personalization.mjs) repeats
+  the hide/reveal cycle and checks that values disappear. Mask balances,
+  amounts, percentages and chart labels across Home, including previews,
+  tooltips and accessible text. Apply the account preference before first
+  paint. A temporary reveal ends on navigation, sign-out or tab hiding.
+  Keep urgent labels and due dates visible without revealing amounts.
+- [x] **💤 Snooze reminders — defer the alert, not the obligation.** Offer
+  Later today, Tomorrow and a future date/time for non-urgent reminders.
+  Show the wake time and allow early restoration. Key snoozes by account,
+  source and occurrence. Keep overdue and critical warnings visible in
+  their source modules. Waking a reminder never changes its due date or
+  bypasses the Home date filter. Completion cancels the reminder.
+
+**Automated acceptance:** Use a fixed local clock and two accounts. Exercise
+midnight, daylight-saving changes, offline saves, retry, reload and account
+switching. Assert one saved record per action, matching Home/Planner counts,
+no cross-account preferences or drafts, and no unmasked values in the hidden
+Dashboard DOM or accessibility tree. At 320 and 390 px, open the keyboard
+and confirm the active field, Cancel and Save remain reachable above navigation.
+
+## 1. 📅 Planner — Tasks and Habits
+
+![Planner Today, full-width Tasks grouped by due date, and Habits with partial check-in and history](docs/local-mockups/planner.png)
+
+- [x] **Use the available phone width.** Planner Today, Tasks and Habits use
+  full-width cards on narrow screens, with wrapping controls and touch targets
+  that do not shrink at 320 px.
+
+![Calendar agenda, My Goals with both Finance sources, and a comparison of a possible task and habit overlap](docs/local-mockups/planner-tools.png)
+
+- [x] **Return to the same day.** From a selected calendar date, open a
+  source record and return to the same date, filters and scroll offset.
+  Keep late-night appointment time zones visible. For possible overlaps,
+  show both histories before conversion; don't merge solely by title.
 
 ### Desktop — Today
 
@@ -97,21 +228,21 @@ More   → Plans (week/month/quarter/year, resolutions) · Goals
   quarterly, yearly and existing one-time habits under Other. CSV/PDF export
   the filtered list from `⋯`. Titles open details; cards keep one-tap
   completion and streaks, with partial logs, skip/undo, edit and eligible
-  date moves in card actions. Conversion remains open below.
-- **Calendar (implemented):** Planner opens to the Month grid, with compact
+  date moves in card actions.
+- **Calendar (implemented):** Planner → Calendar opens to the Month grid, with compact
   activity cards for the selected date below it. Day and filtered Habit
   history remain available. Scheduled dates and actual check-ins are labeled separately.
   Tasks and habits link to their Planner records; payment reminders,
   appointments and deadlines link to their original records without creating
   tasks. Existing Planner habit-calendar links still resolve.
-- **One Add button (implemented):** Planner has one Add button for Task
-  and Habit. Task accepts an optional date, and type, date and habit
+- **One Add button (implemented):** Planner has one Add button for Task,
+  Recurring task and Habit. Task accepts an optional date, and type, date and habit
   frequency default from the current view where applicable. Competing
   creation buttons were removed from Planner. Opening or cancelling
   creates nothing.
 - **Add and repeat (implemented):** New one-time activities go to Tasks.
   Choosing a planning period does not make a task repeat. Recurring tasks
-  have an explicit daily, weekly, monthly or yearly rule with a first due
+  have an explicit daily, weekly, monthly, quarterly or yearly rule with a first due
   date. Completion affects only the selected occurrence. Edit “This
   occurrence” to change its name, notes or date, or “This and future
   occurrences” to update the name and notes without changing repeat dates
@@ -139,6 +270,14 @@ Change suggestions only, not saved records. Keep custom names and schedules.
 | 🔁 Recurring tasks | Plan tomorrow, review calendar, clean room, laundry, review finances or budget, update investments, review goals, weekly/monthly/quarterly reviews |
 | 💰 Finance | Record expenses, tithe and offering there; optionally link a reminder instead of entering the transaction twice |
 
+#### Quarterly scheduling
+
+- [x] **Quarterly review:** The preset, picker, server rule and
+  [migration 088](database/migrations/088_add_quarterly_planner_repeats.sql)
+  passed the local signed-in rehearsal on a migrated database: Jan 31 →
+  Apr 30 → Jul 31, year rollover, one-occurrence completion and a quarterly
+  plan without a repeat.
+
 - [x] Merge Daily and Morning Devotion into **Devotion**. Use Spiritual Life
   as a category, drop generic Work, and replace the named contact preset
   with a customizable reminder. Remove duplicate Career and move frequency
@@ -150,6 +289,25 @@ Change suggestions only, not saved records. Keep custom names and schedules.
   Dashboard, Today and Calendar agree after reload.
 
 ## 2. 💰 Finance — one destination for each job
+
+![Finance overview, dated transaction list and compact December budget with totals above editable categories](docs/local-mockups/finance.png)
+
+- [x] **Move Budget totals above the categories.** In the capture the
+  totals followed the entire list and “Unclassified” broke mid-word.
+  Distinguish cash flow ($3,200 − $2,500 = $700) from budget remaining
+  ($2,720 − $2,500 = $220). Offer compact rows when values fit, otherwise
+  stack labeled fields in cards. Keep the first amount visible at 320 px.
+  Editing Dining must update its variance and the totals exactly once.
+
+![Savings and debt plans, transaction-based reports and investment holdings with price freshness](docs/local-mockups/finance-details.png)
+
+![Account balances and net worth, import exceptions, and a receipt draft matched to an existing transaction](docs/local-mockups/finance-records.png)
+
+- [x] **Resolve matching receipts before posting.** Receipt Review and statement
+  preview show side-by-side match details. A receipt can be linked, posted
+  separately after review, or kept in review. The local signed-in rehearsal
+  verified one expense across Transactions, Budget and Reports after link
+  retries, with a later partial refund posted in the correct month.
 
 ```text
 💰 Finance                                      ＋ Record
@@ -262,30 +420,92 @@ Phone → Compare year → Tap month → Edit target → Return to comparison
   (up to 200 rows). Keep cards on phones. The first amount must remain
   fully visible at 320×667, 390×844 and 1280×720.
 
-## 3. 🏠 Dashboard — one timeline, not repeated reminders
+## 3. 🏠 Dashboard — only what is due today
 
-```text
-Wed, Dec 23      Today  ██████░░░░ 3/5     Open Planner →
-☐ Review budget                  ☐ Read for 30 minutes
-⚠ Needs attention (1)     Submit tax documents · 2 days late
-📅 Upcoming (4)
-  💳 Card payment         Tomorrow                  Finance →
-  🛂 Appointment          Dec 28 · 10:00 PST    Immigration →
-  🏠 Rent                 Jan 1                     Finance →
-  ▸ Show 1 more                               View Calendar →
-＋ Task    ＋ Expense    ＋ Journal    ＋ Health
-```
+### Proposed positioning
 
-- [x] Combine Next commitment, Due soon, appointments and expirations in
-  date order. Show the nearest 3–4 with source links, time zones and a
-  total. Keep urgent/overdue items first and outside progress. Preserve
-  expiration lead times. Deduplicate by linked record and occurrence, not
-  title. Don't repeat a Today item in Upcoming.
+### Today-only Dashboard
+
+![Desktop and mobile Home with today's tasks and habits grouped, completed rows collapsed and a link to Planner](docs/local-mockups/dashboard-today.png)
+
+**December 24 finding:** `3 of 15 done · Tasks 3/6 · Habits 0/9` is
+arithmetically consistent: three open tasks, nine open habits and three
+completed tasks. It does **not** prove all 15 were due that day. The list
+alone does not identify the schedules or whether matching titles share an ID.
+The mockup uses illustrative schedules, not a corrected account total.
+
+- [x] **Remove backlog and previews from the Today checklist.** In [Dashboard](frontend/src/pages/Dashboard.tsx)
+  remove the separate overdue/Needs attention list, overdue counts, future
+  Upcoming rows and future appointment fallback from the Today checklist.
+  Keep Open Planner, Tasks →
+  Overdue, Calendar and the source modules available. Do not delete,
+  complete, snooze or reschedule anything just to hide it on Home.
+- [x] **Apply the same date rule to the Immigration tile.** The tile links to
+  Immigration without previewing expiries. Today's expiries appear once in
+  Home reminders; the 60-day view stays in Immigration. The
+  [Immigration smoke](frontend/tests/smoke-immigration-reminders.mjs) covers the
+  date window and the transition at local midnight.
+- [x] **Match the local calendar day exactly.** Include only today's dated
+  tasks, daily plan entries and scheduled repeat occurrences. For habits,
+  [habitCheckIn](frontend/src/utils/habitSchedule.ts) accepts earlier due
+  dates in the current period. Filter its result by `dueOn === today` for
+  the daily checklist; keep period catch-up in Planner outside Today totals.
+  A late check-in today does not make an earlier occurrence due today.
+  Preserve check-in history, streaks, exports and the actual recurrence rule.
+- [x] **Show today's other items once.** Include payments, deadlines,
+  expirations and appointments only on their effective date, including
+  urgent items due today. Keep times and time zones visible. Do not count
+  them as tasks or habits. Preserve advance warnings in the source modules.
+- [x] **Compact the card.** One header (`Today · Dec 24` and `Open Planner`),
+  one progress line, then **Tasks** and **Habits** with completed/total
+  counts in their headings. Remove repeated Task/Habit labels and the
+  redundant “9 check-ins left” link. Show three open rows per group, then
+  “Show 6 more” if nine are open. Expand in place. Keep Completed collapsed,
+  skips separate, and Expense, Journal and Health directly below the list.
+- [x] **Count the filtered set, not the preview.** Derive progress, remaining
+  rows, Completed and all-done from the same unique occurrences before
+  collapsing rows. Count a source type + record ID + occurrence date once;
+  exclude skipped habits from the denominator. Never merge solely by title.
+
+### December 24 overlap review
+
+| Reported rows | Action in Planner, not another Home card |
+|---|---|
+| Review Budget ×2 | If one occurrence arrived twice, render and count it once. For distinct IDs compare schedules and histories; suggest one recurring budget review only after confirmation. |
+| Devotion, Morning Devotion, Daily Devotion | Suggest a single Devotion habit if these are the same routine. Compare the task and both habits; allow Keep both for distinct practices. |
+| Quarterly Review | Show only on its scheduled quarterly date. Offer conversion to the quarterly task preset, never an automatic move. |
+| Plan tomorrow's tasks | Offer the daily Plan tomorrow task preset instead of a second habit. Planning tomorrow can itself be due today. |
+| Alpha hour, Prayer on Relationship, Prayer Life | Keep separate unless the user identifies the same activity. Related wording is not a duplicate. |
+| Read 1 hour, Drink 2L Water | Keep as habits on their scheduled days. |
+
+**Automated acceptance:** Preserve the [Home smoke](frontend/tests/smoke-dashboard-personalization.mjs)
+checks for date filtering and unique activity counts. Freeze local
+time on Dec 24. Start with six due tasks (three done) and nine distinct due
+habits: expect 3/15 regardless of expansion. Return one habit twice using
+the same ID: still 3/15. Move one habit's due date to Dec 23 and another
+to Dec 25: expect 3/13. Check a quarterly occurrence due earlier in Q4,
+an overdue task completed today, an unscheduled task and a future appointment
+are absent. A Dec 24 deadline appears once without changing 3/13. Verify
+midnight rollover, Undo, empty and completed days, and that Planner and
+Calendar retain the excluded records. At 320 and 390 px check long names,
+touch targets and access to shortcuts without expanding either list.
+
+### Preserve source recovery
+
 - [x] Show loading or a failed source with Retry alongside available items.
   Test two distinct reminders with the same name, one linked expiry and
   an unavailable source. Keep Quick Add consistent with module preferences.
 
 ## 4. 📁 Documents and Immigration — attach, don't re-upload
+
+![Document library, Immigration deadlines and submission status, and an existing-file attachment confirmation](docs/local-mockups/documents.png)
+
+### Attachment confirmation
+
+- [x] **Name the case before confirming.** The [confirmation panel](frontend/src/components/ImmigrationAttachment.tsx)
+  lists every linked case or says “No linked case”. It rechecks the links
+  before attaching; a changed case scope clears the file selection and consent.
+  Cancel leaves the file and checklist unchanged.
 
 ```text
 📁 Documents      Personal / Employment / Immigration
@@ -314,6 +534,13 @@ Attach → [Choose from Documents] or [Upload new]
 
 ## 5. 💪 Health — combine Trends and Weekly Summary
 
+![Health daily entry, seven-day insights with a missing measurement, and weekly goal activity](docs/local-mockups/health.png)
+
+- [x] **Resume today's log.** Reopen a partial check-in with saved fields
+  populated and label the action Update. Show the last saved time. Adding
+  energy later must preserve sleep, count one logged day and leave missing
+  measurements blank in Insights.
+
 ```text
 Today | History | Goals | [Insights]                 ＋ Log
 Last 7 days ▾                    7 days · 30 days · Custom
@@ -327,6 +554,13 @@ Sleep trend      ▅  ▆  —  ▇  ▅  ▆  ▇
   values. Keep one Add goal action. Test partial logs and no logs.
 
 ## 6. 📋 Quarterly Audit — turn commitments into actions
+
+![Employment overview with next interview, Quarterly Audit with progress and Save, and financial goal selection](docs/local-mockups/review.png)
+
+- [x] **Connect review and follow-up.** Show the next dated interview or
+  follow-up in Employment with its time zone. After opening a linked goal
+  from the audit, return to the same pillar and commitment, preserving
+  unsaved text. If linking fails, retain the selection and offer Retry.
 
 ```text
 Q4 2026 · Career · 5/7 pillars     Current prompt ⓘ    Save
@@ -342,11 +576,19 @@ Next audit               ← Previous commitments and progress
   once. Store a stable link per commitment, not its list position.
   Reopening a linked action should not recreate it. Show progress in the
   next audit without rewriting the original reflection. Keep the prompt,
-  progress and Save together; test all seven pillars with a phone keyboard.
+  progress and Save together. Exercise all seven pillars with a reduced
+  viewport in the [audit smoke](frontend/tests/smoke-audit-profile-documents.mjs).
 
 ## 7. 📝 Shared writing and cross-module views
 
 ### One editor, distinct records
+
+![Top-aligned Journal folders and recent entries, a focused editor with destination, and Grace Log filters](docs/local-mockups/writing.png)
+
+- [x] **Remove the mobile Journal gap.** The captured empty panel started
+  roughly 300 px below the header. Top-align New, search and Folders.
+  Offer “Write your first entry” only when truly empty, not while loading
+  or when filters hide results. Reopen the last folder after saving.
 
 ```text
 ＋ Entry   [Journal ▾]                       Focus mode ⛶
@@ -366,6 +608,12 @@ Link to    [Optional module ▾]          Cancel | Save
 
 ### 🌱 Growth — optional grouping, not a migration
 
+![Identity statement and collapsed groups, Christian Life reflections, and Personal Growth book notes](docs/local-mockups/growth.png)
+
+- [x] **Resume writing in context.** Show the last edited item for the
+  chosen section, not a repeated description. Restore that section after
+  editing. A Christian Life draft must never appear under Personal Growth.
+
 ```text
 Personal Growth → [Identity] Learning | Books | Reflections
 👤 Statement preview … Read more                 ⋯
@@ -373,12 +621,12 @@ Personal Growth → [Identity] Learning | Books | Reflections
 ▸ Strengths (6)        ▸ Growth areas (3)
 ```
 
-- [x] Keep Identity directly accessible by default. Test the grouped
-  alternative above before removing a sidebar shortcut. On phones use
+- [x] Keep Identity directly accessible by default. The grouped alternative
+  above is illustrative, not a change to navigation. On phones use
   a labeled section picker instead of three rows of tabs. Keep Christian
   Life separate. Show short previews, Create and `⋯` for editing.
 
-### 🎯 My Goals — optional overview under Planner → More
+### 🎯 My Goals — Planner → More
 
 ```text
 My Goals      [All areas ▾]     3 active · 1 at risk
@@ -388,11 +636,41 @@ My Goals      [All areas ▾]     3 active · 1 at risk
 ▸ Completed (2)
 ```
 
-- [x] Read linked goals, resolutions and audit commitments from their
-  owning modules. Show each goal once, edit at the source and use milestones
-  instead of invented percentages for nonnumeric goals. No extra sidebar tab.
+#### My Goals sources
+
+- [x] **Include both Finance record types.** [My Goals](frontend/src/pages/PlannerGoals.tsx)
+  loads savings goals and financial plans. The navigation fixture confirmed
+  distinct links even for equal names and IDs across types, separate debt
+  and savings progress, completed plans and exclusion of cancelled plans.
+- [x] **Recover a failed source.** Fail only the plans request, preserve
+  visible savings goals and retry. Assert two open Finance records after
+  recovery and reload, not three when a commitment links to one of them.
 
 ## 8. 🧭 Navigation and everyday usability
+
+![Grouped mobile More menu, Profile preferences and module-specific search results](docs/local-mockups/settings.png)
+
+- [x] **Keep the current location visible.** Show the selected destination
+  when More is reopened. When a result is closed, restore the search query
+  and focused row. If the record no longer exists, offer the remaining
+  results instead of sending the user back to Home.
+
+### Public pages and account access
+
+![Landing page with a sample day, sign-in with recovery, and registration with password confirmation](docs/local-mockups/access.png)
+
+![FAQ topic navigation, support choices and Privacy Policy section links](docs/local-mockups/support.png)
+
+![Terms of Service contents, data export with exclusions, and email verification with resend and correction](docs/local-mockups/legal.png)
+
+These are layout references, not changes to legal text or account requirements.
+
+- [x] **Keep recovery beside the problem.** After an expired verification
+  code, keep Resend and Change email next to the error. On resend, announce
+  the result and focus the code field. Verify that correcting an address
+  clears the old code and that no password is included in the return URL.
+
+### Signed-in navigation
 
 ```text
 LifeOS    ← →    🔍 Search anything        ＋ Add   🌙   👤
@@ -438,7 +716,7 @@ Phone:  🔍 Search                  ＋ Add   👤
 - [x] **Mobile:** Replace Sections with the persistent bar above. Home opens Dashboard;
   More opens the remaining grouped links in a sheet. Show the active
   section, return focus on dismissal and keep the last row, editor and
-  save controls clear of the bar, device safe area and on-screen keyboard.
+  save controls clear of the bar at reduced viewport heights.
 - [x] **Acceptance:** At 320, 390, 768 and 1280 CSS px and simulated 200% zoom, verify
   all destinations are reachable without horizontal page scrolling.
   Check keyboard and touch navigation, 44×44 px targets, account switching
@@ -512,49 +790,39 @@ Verification for this batch:
   phase; sample database list queries took 0.5–7.1 ms. See the rehearsal output
   for end-to-end timings. Finance export remains a complete download.
 
-## After deployment — verification and owner decisions
+## Automated release checks
 
-- [ ] Confirm the deployed frontend serves the intended bundle and verify
-  backend readiness and signed-in workflows against the intended release.
-- [ ] Test iPhone Safari and Android Chrome with the keyboard open, real
-  200% browser zoom and screen readers. Check announcements, contrast,
-  calendar reachability, overlays and touch-only editing.
-- [ ] Observe users checking off a habit, adding an expense, finding a
-  category's remaining budget, locating a file outside the current folder
-  and finding the next deadline. Record time, wrong turns and completion.
-  Aim for at least 4 of 5 first-time users completing each task unaided
-  within 30 seconds. Repeat after a week before revising the daily-use score.
-- [ ] Measure mobile performance on representative networks. Target p75
-  LCP ≤2.5 s, INP ≤200 ms and CLS ≤0.1.
-- [ ] Verify Gmail approvals, costs, reconnection, reported sync failures
-  and data removal with a consenting test mailbox.
-- [ ] Reconcile public privacy claims with storage, backups, recovery,
-  processors, analytics, Gmail discovery and retention. Assign support
-  ownership and define verification, response times, export and deletion
-  scope, including files, drafts and backup expiry. Test with a synthetic account.
-- [ ] Decide whether cross-device review storage is needed only after
-  consent, retention and deletion rules are agreed.
+Local review, December 24, 2026, updated through `94b63ef`. See
+[Release checks](.github/workflows/release-checks.yml) for the build order
+and Node 24 runtime. These results are not a hosted run.
 
-December 24, 2026 verification:
-
-| Check | Evidence and what remains |
+| Scope | Evidence |
 | --- | --- |
-| Database and jobs | Production database: 50 connections, 15 reserved. Candidate default: 5 per Node process, allowing six overlapping workers with five ordinary connections left for other clients. Disposable tests killed Gmail and price workers during provider requests and verified recovery without duplicate results. Leave the unused legacy inbox generator off; retain its API and data. No live pool setting was changed. |
-| Production release | Both workflows passed for `7c03014`; CI verified the served frontend bundle (`index-CQikZ2l9.js`) and the live backend reported ready. Unauthenticated export and report reads returned 401. A disposable production account is still needed for signed-in verification; local release-candidate sign-in is not a substitute. |
-| Real devices | No iPhone or Android device was available. Chromium checks do not cover real Safari, on-screen keyboards, native zoom or assistive technology. |
-| Usability | Recruit five consenting first-time participants with synthetic accounts. Start from Dashboard for each task; record elapsed time, wrong turns and unaided completion without recording personal content. Repeat after a week. |
-| Mobile performance | Five cold signed-out production samples per network on `7c03014`: p75 LCP 1.92 s on LTE and 3.91 s on constrained 4G; the recovery tap was 32 ms and CLS was 0 on both. Production JavaScript was served uncompressed. The candidate enables gzip and splits Profile from the public entry without deferring Dashboard. Remeasure after deployment; these lab taps are not field INP. |
-| Gmail pilot | Disposable provider fixtures cover discovery, conflicts, reconnect, retries and removal. Google approval status, actual provider costs and consented live-mailbox behavior are unverified. |
-| Privacy and support | Azure reports seven-day PostgreSQL backup retention, no public Blob access, and three-day backend filesystem HTTP logs. The support runbook distinguishes live database rows, Blob files, OAuth grants and backups. An isolated account test verified Finance export exclusions, database cascade and login denial after deletion. A supported deletion run with real Blob files and backup expiry, and named support ownership, are still required. |
-| Cross-device review | No sync added. Leave off until the product owner agrees to scope, consent, retention and deletion rules. |
+| Frontend | Production build, 41 frontend tests and the browser release suite passed locally. Public legal navigation also passed three targeted runs at 320, 390 and 1280 CSS px. |
+| Responsive layouts | [Responsive audit](frontend/tests/smoke-card-contrast.mjs): 85 screens at each of 320, 390 and 1280 CSS px. No reported overflow, undersized targets, late primary actions or render errors in those fixtures. |
+| Backend and signed-in flows | [Disposable candidate](.github/scripts/test-release-candidate.sh) passed on Node 24: 48 backend tests, all 94 migrations, migration rollback, restore, signed-in workflows, linked documents, receipt retries and later-month refunds, and synthetic account deletion. The concurrent load rehearsal above was a separate run. |
+| Mobile lab | Five cold Chromium samples per profile on compressed local `/login`: p75 LCP 652 ms LTE / 1,432 ms constrained 4G, CLS 0, recovery tap 40 / 32 ms. The tap is not field INP. |
 
-## Completion audit — findings and required fixes
+**Hosted checks for `94b63ef`** (repeat for each intended release):
 
-**December 23, 2026 · 15 of 17 reviewed areas passed (88.2%).** The 98%
-acceptance target was not met. This measures the reviewed completion claims,
-not overall app completion. With 17 equally weighted areas, all 17 must pass.
-The layout fixes passed. This was the initial audit result; the four findings
-below have since passed their targeted local regression checks.
+- [x] The [frontend](https://github.com/BlessingAmoah/LifeOS/actions/runs/51698664005)
+  and [backend](https://github.com/BlessingAmoah/LifeOS/actions/runs/51698663994)
+  deployments succeeded for the same commit, including expected bundle, gzip,
+  liveness and readiness checks.
+- **Hosted staging canceled.** Azure rejected both private PostgreSQL SKUs;
+  the owner opted not to continue. The signed-in staging smoke was not run.
+  Delete the partial Azure staging group to stop its charges. Do not dispatch
+  the GitHub staging workflow against the old production URL. Keep production
+  probes read-only.
+- [x] Ran `node tests/measure-mobile.mjs <deployed-origin>` against `/login`,
+  bundle `/assets/index-CBR6Wb8-.js`, with five cold Chromium samples per
+  profile. p75 LCP was 1,712 ms on LTE and 2,364 ms on constrained 4G
+  (target ≤2,500 ms); CLS was 0 on both (target ≤0.1). Recovery taps
+  measured 40 ms and 32 ms; these lab timings are not field INP.
+
+## Closed regression findings — December 23
+
+The four cases below are retained as regression examples, not open fixes.
 
 ### A. Completed task navigation
 

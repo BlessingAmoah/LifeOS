@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from 'pg';
 import pool from '../config/db';
 import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import { overlapKeys, overlapMatch, overlapName } from '../utils/plannerOverlapNames';
 import { taskRepeatRules } from '../utils/recurringPlannerTasks';
 import checkInLinks from './planner-check-in-links';
 
@@ -71,7 +72,7 @@ const overlapRecords = `WITH records AS (
 const pairOrder = `(CASE WHEN a.kind = 'habit' THEN 1 ELSE 0 END, a.kind, a.id)
   < (CASE WHEN b.kind = 'habit' THEN 1 ELSE 0 END, b.kind, b.id)`;
 const pairFilters = [
-  query('group').optional().isIn(['cross', 'same']),
+  query('group').optional().isIn(['all', 'cross', 'same']),
   query('dismissed').optional().isIn(['true', 'false']),
 ];
 router.get('/compare-candidates', [
@@ -90,15 +91,50 @@ router.get('/compare-candidates', [
 router.get('/overlaps', [historyPage(), ...pairFilters], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid overlaps page.' });
   try {
-    const { rows } = await pool.query(`
-      ${overlapRecords}
-      SELECT to_jsonb(a) AS task, to_jsonb(b) AS habit
-      FROM records a JOIN records b ON ${pairOrder} AND ${normalized('a.title')} = ${normalized('b.title')}
-      LEFT JOIN planner_overlap_decisions d ON d.user_id = $1 AND d.first_kind = a.kind AND d.first_id = a.id
-        AND d.second_kind = b.kind AND d.second_id = b.id AND d.first_schedule = a.schedule AND d.second_schedule = b.schedule
-      WHERE ((a.kind = 'habit') = (b.kind = 'habit')) = $3 AND (d.user_id IS NOT NULL) = $4
-      ORDER BY ${normalized('a.title')}, a.kind, a.id, b.kind, b.id LIMIT 21 OFFSET $2`,
-    [req.userId, pageOffset(req.query.page), req.query.group === 'same', req.query.dismissed === 'true']);
+    const { rows: [{ records, decisions }] } = await pool.query(`${overlapRecords}
+      SELECT COALESCE((SELECT json_agg(records ORDER BY kind = 'habit', kind, id) FROM records), '[]') AS records,
+        COALESCE((SELECT json_agg(d) FROM planner_overlap_decisions d WHERE user_id = $1), '[]') AS decisions`, [req.userId]);
+    type Record = { kind: string; id: string; title: string; schedule: unknown };
+    const activities = (records as Record[]).map(({ schedule, ...record }) => {
+      const name = overlapName(record.title);
+      return { record, snapshot: JSON.stringify(schedule), name, keys: [...overlapKeys(name)] };
+    });
+    const saved = new Map<string, [string, string]>(decisions.map(d => [
+      `${d.first_kind}:${d.first_id}:${d.second_kind}:${d.second_id}`,
+      [JSON.stringify(d.first_schedule), JSON.stringify(d.second_schedule)],
+    ]));
+    const buckets = new Map<string, number[]>();
+    activities.forEach(({ keys }, index) => {
+      for (const key of keys) {
+        const entries = buckets.get(key);
+        if (entries) entries.push(index); else buckets.set(key, [index]);
+      }
+    });
+    const rows = [];
+    let skip = pageOffset(req.query.page);
+    const group = req.query.group ?? 'cross';
+    const dismissed = req.query.dismissed === 'true';
+    for (const match of ['exact', 'similar'] as const) {
+      for (const [index, a] of activities.entries()) {
+        const [exactKey, ...similarKeys] = a.keys;
+        const candidates = match === 'exact' ? buckets.get(exactKey) ?? []
+          : [...new Set(similarKeys.flatMap(key => (buckets.get(key) ?? []).filter(candidate => candidate > index)))]
+            .sort((a, b) => a - b);
+        for (const candidate of candidates) {
+          if (candidate <= index) continue;
+          const b = activities[candidate];
+          const same = (a.record.kind === 'habit') === (b.record.kind === 'habit');
+          if (group !== 'all' && same !== (group === 'same')) continue;
+          if (overlapMatch(a.name, b.name) !== match) continue;
+          const decision = saved.get(`${a.record.kind}:${a.record.id}:${b.record.kind}:${b.record.id}`);
+          const kept = decision?.[0] === a.snapshot && decision?.[1] === b.snapshot;
+          if (kept !== dismissed) continue;
+          if (skip > 0) { skip--; continue; }
+          rows.push({ task: a.record, habit: b.record, match });
+          if (rows.length === 21) return res.json(paged(rows));
+        }
+      }
+    }
     res.json(paged(rows));
   } catch (error) { next(error); }
 });
@@ -112,14 +148,24 @@ router.put('/overlap-decision', [
   const { first, second, dismissed } = req.body;
   const args = [req.userId, first.kind, first.id, second.kind, second.id];
   try {
+    let snapshots: string[] = [];
+    if (dismissed) {
+      const { rows: [pair] } = await pool.query(`${overlapRecords}
+        SELECT a.title AS first_title, b.title AS second_title, a.schedule AS first_schedule, b.schedule AS second_schedule
+        FROM records a JOIN records b ON ${pairOrder}
+        WHERE a.kind = $2 AND a.id = $3 AND b.kind = $4 AND b.id = $5`, args);
+      if (!pair || !overlapMatch(overlapName(pair.first_title), overlapName(pair.second_title))) return res.sendStatus(409);
+      snapshots = [JSON.stringify(pair.first_schedule), JSON.stringify(pair.second_schedule)];
+    }
     const result = dismissed
       ? await pool.query(`${overlapRecords}
           INSERT INTO planner_overlap_decisions (user_id, first_kind, first_id, second_kind, second_id, first_schedule, second_schedule)
           SELECT $1, a.kind, a.id, b.kind, b.id, a.schedule, b.schedule
-          FROM records a JOIN records b ON ${pairOrder} AND ${normalized('a.title')} = ${normalized('b.title')}
+          FROM records a JOIN records b ON ${pairOrder}
           WHERE a.kind = $2 AND a.id = $3 AND b.kind = $4 AND b.id = $5
+            AND a.schedule = $6::jsonb AND b.schedule = $7::jsonb
           ON CONFLICT (user_id, first_kind, first_id, second_kind, second_id)
-          DO UPDATE SET first_schedule = EXCLUDED.first_schedule, second_schedule = EXCLUDED.second_schedule`, args)
+          DO UPDATE SET first_schedule = EXCLUDED.first_schedule, second_schedule = EXCLUDED.second_schedule`, [...args, ...snapshots])
       : await pool.query(`DELETE FROM planner_overlap_decisions WHERE user_id = $1 AND first_kind = $2
           AND first_id = $3 AND second_kind = $4 AND second_id = $5`, args);
     return res.sendStatus(result.rowCount || !dismissed ? 204 : 409);
@@ -128,11 +174,12 @@ router.put('/overlap-decision', [
 
 async function loadSource(db: Pool | PoolClient, userId: string | undefined, id: string, kind: string, lock = false) {
   const { rows: [source] } = await db.query(kind === 'task' ? `
-    SELECT id, title, notes, COALESCE(due_on, starts_on)::text AS day, completed_at, xmin::text AS revision
+    SELECT id, title, notes, period, COALESCE(due_on, starts_on)::text AS day, completed_at, xmin::text AS revision
     FROM planner_tasks WHERE user_id = $1 AND id = $2 AND converted_at IS NULL ${lock ? 'FOR UPDATE' : ''}
   ` : kind === 'series' ? `
     SELECT s.id, ${seriesTitle} AS title, COALESCE(e.notes, s.notes) AS notes, s.first_on::text AS day,
       s.repeat_rule AS frequency, s.xmin::text AS revision, s.ends_before,
+      EXISTS (SELECT 1 FROM planner_task_series_edits WHERE series_id = s.id) AS has_edits,
       COALESCE((SELECT json_agg(json_build_object('day', o.due_on::text, 'scheduled', o.scheduled_on::text,
         'completed_at', o.completed_at, 'deleted', o.deleted) ORDER BY o.scheduled_on)
         FROM planner_task_occurrences o WHERE o.series_id = s.id), '[]'::json) AS occurrences
@@ -169,8 +216,120 @@ async function archiveSource(db: PoolClient, kind: string, id: string, destinati
   const column = (kind === 'habit') === (destinationKind === 'habit') ? `combined_${destinationKind}_id`
     : destinationKind === 'habit' ? 'converted_to_habit_id'
     : destinationKind === 'series' ? 'converted_to_series_id' : 'converted_to_task_id';
-  await db.query(`UPDATE ${table} SET converted_at = CURRENT_TIMESTAMP, ${column} = $2 WHERE id = $1`, [id, destination]);
+  const { rows: [row] } = await db.query(`UPDATE ${table} SET converted_at = CURRENT_TIMESTAMP, ${column} = $2
+    WHERE id = $1 RETURNING converted_at::text`, [id, destination]);
+  return row.converted_at as string;
 }
+
+router.get('/auto-overlaps', [historyPage()], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid overlaps page.' });
+  try {
+    const { rows } = await pool.query(`SELECT id, task_kind, task_title, habit_title, kept_kind
+      FROM planner_auto_overlaps WHERE user_id = $1 AND status = 'pending'
+      ORDER BY archived_at DESC, id LIMIT 21 OFFSET $2`, [req.userId, pageOffset(req.query.page)]);
+    res.json(paged(rows));
+  } catch (error) { next(error); }
+});
+
+router.post('/auto-overlaps', async (req: AuthRequest, res, next) => {
+  let db: PoolClient | undefined;
+  try {
+    db = await pool.connect();
+    await db.query('BEGIN');
+    // Serialize sweeps for the account; compare live records again under the same row locks as manual conversion.
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended('planner-auto-overlaps:' || $1::text, 0))", [req.userId]);
+    const { rows: pairs } = await db.query(`${overlapRecords}, named AS (
+      SELECT *, btrim(regexp_replace(lower(title), '[^[:alnum:]]+', ' ', 'g')) AS words
+      FROM records
+    ), unique_names AS (
+      SELECT words FROM named WHERE char_length(words) >= 6 GROUP BY words HAVING count(*) = 2
+    )
+    SELECT a.id AS task_id, a.kind AS task_kind, b.id AS habit_id
+    FROM unique_names n JOIN named a USING (words) JOIN named b USING (words)
+    WHERE a.kind IN ('task', 'series') AND b.kind = 'habit' AND a.day = b.day
+      AND ((a.kind = 'task' AND b.frequency IS NULL) OR (a.kind = 'series' AND a.frequency = b.frequency))
+      AND NOT EXISTS (SELECT 1 FROM planner_auto_overlaps m WHERE m.user_id = $1 AND m.task_kind = a.kind
+        AND m.task_id = a.id AND m.habit_id = b.id)
+      AND NOT EXISTS (SELECT 1 FROM planner_overlap_decisions d WHERE d.user_id = $1 AND d.first_kind = a.kind
+        AND d.first_id = a.id AND d.second_kind = 'habit' AND d.second_id = b.id)
+    ORDER BY a.kind, a.id`, [req.userId]);
+    let merged = 0;
+    for (const pair of pairs) {
+      // Use the manual-combine lock order (habit sorts before both task kinds).
+      const habit = await loadSource(db, req.userId, pair.habit_id, 'habit', true);
+      const task = await loadSource(db, req.userId, pair.task_id, pair.task_kind, true);
+      if (!task || !habit || task.ends_before || !task.day || task.day !== habit.day
+        || overlapName(task.title).words !== overlapName(habit.title).words) continue;
+      const keepHabit = pair.task_kind === 'series' && habit.recurring && task.frequency === habit.frequency
+        && !task.notes.trim() && !task.has_edits && !task.occurrences.length;
+      const keepTask = pair.task_kind === 'task' && ['daily', 'todo'].includes(task.period)
+        && !habit.recurring && !habit.logs.length && !habit.category && !habit.identity_link;
+      if (!keepHabit && !keepTask) continue;
+      if (keepTask && (await db.query(`SELECT 1
+        FROM quarterly_commitment_actions a JOIN quarterly_audits q ON q.id = a.audit_id
+        WHERE q.user_id = $1 AND a.destination = 'habit' AND a.record_id = $2 LIMIT 1`,
+      [req.userId, pair.habit_id])).rowCount) continue;
+      const keptKind = keepHabit ? 'habit' : 'task';
+      const stamp = keepHabit
+        ? await archiveSource(db, pair.task_kind, pair.task_id, 'habit', pair.habit_id)
+        : await archiveSource(db, 'habit', pair.habit_id, 'task', pair.task_id);
+      await db.query(`INSERT INTO planner_auto_overlaps
+        (user_id, task_kind, task_id, habit_id, task_title, habit_title, kept_kind, archived_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [req.userId, pair.task_kind, pair.task_id, pair.habit_id, task.title, habit.title, keptKind, stamp]);
+      if (++merged === 20) break;
+    }
+    await db.query('COMMIT');
+    res.json({ merged });
+  } catch (error) {
+    if (db) await db.query('ROLLBACK').catch(() => undefined);
+    next(error);
+  } finally { db?.release(); }
+});
+
+router.put('/auto-overlaps/:id', [
+  param('id').isUUID(),
+  body('decision').isIn(['confirm', 'undo']),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid overlap decision.' });
+  let db: PoolClient | undefined;
+  try {
+    db = await pool.connect();
+    await db.query('BEGIN');
+    const { rows: [merge] } = await db.query(`SELECT *, archived_at::text AS stamp FROM planner_auto_overlaps
+      WHERE user_id = $1 AND id = $2 FOR UPDATE`, [req.userId, req.params.id]);
+    if (!merge) {
+      await db.query('ROLLBACK');
+      return res.sendStatus(404);
+    }
+    const undo = req.body.decision === 'undo';
+    const state = undo ? 'undone' : 'confirmed';
+    if (merge.status !== state) {
+      if (merge.status !== 'pending' && !(undo && merge.status === 'confirmed')) {
+        await db.query('ROLLBACK');
+        return res.sendStatus(409);
+      }
+      if (undo) {
+        const keptHabit = merge.kept_kind === 'habit';
+        const table = keptHabit ? 'planner_task_series' : 'habits';
+        const link = keptHabit ? 'converted_to_habit_id' : 'converted_to_task_id';
+        const restored = await db.query(`UPDATE ${table} SET converted_at = NULL, ${link} = NULL
+          WHERE user_id = $1 AND id = $2 AND converted_at = $3 AND (${link} = $4 OR ${link} IS NULL)`,
+        [req.userId, keptHabit ? merge.task_id : merge.habit_id, merge.stamp, keptHabit ? merge.habit_id : merge.task_id]);
+        if (!restored.rowCount) {
+          await db.query('ROLLBACK');
+          return res.status(409).json({ error: 'The archived record changed and could not be restored.' });
+        }
+      }
+      await db.query('UPDATE planner_auto_overlaps SET status = $2 WHERE id = $1', [merge.id, state]);
+    }
+    await db.query('COMMIT');
+    res.sendStatus(204);
+  } catch (error) {
+    if (db) await db.query('ROLLBACK').catch(() => undefined);
+    next(error);
+  } finally { db?.release(); }
+});
 
 router.post('/conversion/:kind/:id', [
   ...sourceParams,
@@ -242,9 +401,7 @@ router.post('/combine/:kind/:id', [
       titles.push(current.title);
     }
     if (req.body.manual !== true) {
-      const { rows: [{ matches }] } = await db.query(
-        `SELECT ${normalized('$1::text')} = ${normalized('$2::text')} AS matches`, titles);
-      if (!matches) {
+      if (!overlapMatch(overlapName(titles[0]), overlapName(titles[1]))) {
         await db.query('ROLLBACK');
         return res.status(409).json({ error: 'The activity names no longer match.' });
       }

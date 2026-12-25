@@ -98,6 +98,71 @@ try {
     await quarterly.getByText(/Done this quarter/).waitFor();
     console.log('Scheduled habit and its existing check-in persisted through a schedule change.');
 
+    const duplicateTitle = 'Review duplicate morning routine';
+    const duplicate = page.getByRole('checkbox', { name: `Complete ${duplicateTitle}`, exact: true });
+    const previousDay = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    await open('/dashboard/planner?view=overlaps&group=same');
+    const pair = page.getByRole('listitem').filter({ hasText: duplicateTitle });
+    await pair.getByRole('button', { name: 'Compare suggested overlap' }).click();
+    const comparison = page.getByRole('dialog', { name: 'Compare suggested overlap' });
+    const history = comparison.getByText('1 saved check-ins', { exact: true });
+    await history.first().click();
+    await history.last().click();
+    await comparison.getByText(`${previousDay} · Completed`, { exact: true }).waitFor();
+    await comparison.getByText(`${today} · Partial`, { exact: true }).waitFor();
+    await comparison.getByRole('radio', { name: `Keep first: ${duplicateTitle}` }).check();
+    await comparison.getByRole('button', { name: 'Confirm archive' }).click();
+    await page.getByRole('heading', { name: 'Conversion history' }).waitFor();
+    const original = page.getByRole('list', { name: 'Original check-ins' });
+    await original.getByText(/Completed/).waitFor();
+    assert.equal(await original.locator('time').first().getAttribute('datetime'), previousDay);
+
+    await open(`/dashboard/planner/calendar?mode=month&date=${today}`);
+    const occurrence = page.getByRole('link', { name: duplicateTitle, exact: true });
+    await occurrence.waitFor();
+    assert.equal(await occurrence.count(), 1);
+    await page.getByRole('button', { name: 'Global Search' }).click();
+    const search = page.getByRole('dialog', { name: 'Global Search' });
+    await search.getByRole('textbox', { name: 'Search LifeOS' }).fill(duplicateTitle);
+    const result = search.getByRole('link', { name: new RegExp(duplicateTitle) });
+    await result.waitFor();
+    assert.equal(await result.count(), 1);
+    await open('/dashboard/planner');
+    await duplicate.waitFor();
+    assert.equal(await duplicate.count(), 1);
+    await open('/dashboard');
+    await duplicate.waitFor();
+    assert.equal(await duplicate.count(), 1);
+    await progress.waitFor();
+    const before = await progress.evaluate(el => [el.value, el.max]);
+    await duplicate.click();
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await undo.waitFor();
+    assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), [before[0] + 1, before[1]]);
+    await page.getByRole('link', { name: 'Open Planner', exact: true }).click();
+    await page.waitForURL(url => url.pathname === '/dashboard/planner');
+    await undo.waitFor();
+    const reversals = [];
+    const watchUndo = request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/habits/10000000-0000-4000-8000-000000000001/logs')) {
+        reversals.push(request.postDataJSON());
+      }
+    };
+    page.on('request', watchUndo);
+    await undo.evaluate(button => { button.click(); button.click(); button.click(); });
+    await undo.waitFor({ state: 'detached' });
+    await duplicate.waitFor();
+    assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), before);
+    await page.reload();
+    await duplicate.waitFor();
+    assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), before);
+    await open('/dashboard');
+    await duplicate.waitFor();
+    assert.deepEqual(await progress.evaluate(el => [el.value, el.max]), before);
+    page.off('request', watchUndo);
+    assert.deepEqual(reversals.map(({ status, completed_on }) => [status, completed_on]), [['partial', today]]);
+    console.log('Same-type archive preserved history across Home, Planner, Calendar and Search; rapid cross-view Undo wrote one reversal.');
+
     const source = 'Convert this legacy habit';
     const targetTask = 'Converted release task';
     const targetHabit = 'Converted release routine';

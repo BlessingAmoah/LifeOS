@@ -7,9 +7,9 @@ import ErrorMessage from './ErrorMessage';
 type FileOption = { id: string; file_name: string; folder_name?: string | null };
 export const documentAttachmentKeys = [['document-checklist'], ['uploaded-documents'], ['linkable-immigration-files'], ['documents', 'detail']] as const;
 
-export default function ImmigrationAttachment({ item, privateFiles, close }: {
+export default function ImmigrationAttachment({ item, caseNames, verifyCases, privateFiles, close }: {
   item: { id: string; document_name: string; required_for_stage: string | null };
-  privateFiles: FileOption[]; close: () => void;
+  caseNames: string[]; verifyCases: () => Promise<boolean>; privateFiles: FileOption[]; close: () => void;
 }) {
   const client = useQueryClient();
   const fieldId = useId();
@@ -27,6 +27,7 @@ export default function ImmigrationAttachment({ item, privateFiles, close }: {
   });
   const attach = useMutation({
     mutationFn: async (resolvedDate?: string) => {
+      if (!await verifyCases()) throw new Error('Linked cases changed. Choose the file and confirm again.');
       let id = source === 'upload' ? uploaded : selected;
       if (source === 'upload' && !id && file) {
         const data = new FormData();
@@ -97,6 +98,9 @@ export default function ImmigrationAttachment({ item, privateFiles, close }: {
       {fileName && <section aria-label="Attachment confirmation">
         <dl>
           <div><dt>Destination</dt><dd>{item.document_name}{item.required_for_stage && ` · ${item.required_for_stage}`}</dd></div>
+          <div><dt>{caseNames.length > 1 ? 'Linked cases' : 'Linked case'}</dt><dd>{caseNames.length > 1
+            ? <ul>{caseNames.map((name, index) => <li key={index}>{name}</li>)}</ul>
+            : caseNames[0] || 'No linked case'}</dd></div>
           <div><dt>File</dt><dd>{fileName}</dd></div>
           <div><dt>Access</dt><dd>{source === 'documents'
             ? 'Link from Documents. The original stays in its folder.'
@@ -106,7 +110,7 @@ export default function ImmigrationAttachment({ item, privateFiles, close }: {
           I confirm this file can be used for this checklist item.</label>
       </section>}
     </fieldset>
-    {attach.isError && <p role="alert">{failure?.error ?? 'Could not attach the file. Try again.'}</p>}
+    {attach.isError && <p role="alert">{failure?.error ?? 'Could not verify the linked cases or attach the file. Review and try again.'}</p>}
     <div className="daily-actions">
       <button className="btn-primary" disabled={attach.isPending || !fileName || !permission}>{attach.isPending ? 'Attaching…' : 'Confirm attachment'}</button>
       <button type="button" className="btn-secondary" disabled={attach.isPending} onClick={close}>Cancel</button>

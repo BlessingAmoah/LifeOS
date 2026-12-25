@@ -1276,6 +1276,35 @@ the password-recovery tap where Chromium reports it. The tap does not submit
 an email address. These lab measurements do not establish field INP, signed-in
 performance, or real-device accessibility.
 
+#### Manual release sign-off
+
+These checks require people, consent or physical devices. Record the release,
+owner, date and outcome separately from automated results. A local browser
+pass does not close them.
+
+- [ ] **Devices and accessibility:** On iPhone Safari and Android Chrome,
+  check touch-only editing, screen reader announcements, contrast, actual
+  200% zoom and the on-screen keyboard. Reach every Calendar control and
+  all seven Quarterly Audit pillars. Confirm sheets, focus and the bottom
+  bar do not hide the last field or Save.
+- [ ] **Usability:** Start five consenting first-time users on Dashboard with
+  synthetic accounts. Ask each to check off a habit, add an expense, find
+  a category's remaining budget, find a file outside the current folder
+  and locate the next deadline. Record time, wrong turns and unaided
+  completion, not personal content. Target at least four of five users
+  per task within 30 seconds. Repeat after a week before changing the score.
+- [ ] **Gmail pilot:** Confirm Google approvals and actual provider costs.
+  With a consenting test mailbox, verify discovery, reconnection, sync
+  failure reporting, revocation and removal. Provider fixtures are not approval.
+- [ ] **Privacy and support:** Reconcile public claims with actual storage,
+  processors, analytics, Gmail discovery, logs, drafts, retention and recovery.
+  Confirm named owners and rehearse the procedure below using a synthetic
+  account with real test uploads. Verify file removal and backup expiry;
+  database cascade alone is insufficient. Recheck the December 24 baseline
+  (seven-day database backups, private Blob access, three-day backend HTTP logs).
+- [ ] **Review sync:** Record the product owner's decision under the consent
+  and retention rules below. Leave cross-device review sync off by default.
+
 #### Support requests for export and deletion
 
 The support mailbox listed on Contact is the intake route. Assign a named

@@ -163,6 +163,7 @@ try {
     const confirm = attach.getByRole('button', { name: 'Confirm attachment' });
     assert.ok(await confirm.isDisabled());
     await attach.getByRole('region', { name: 'Attachment confirmation' }).getByText('shared-passport.pdf').waitFor();
+    await attach.getByText('No linked case', { exact: true }).waitFor();
     await attach.getByText(/original stays in its folder/).waitFor();
     await attach.getByRole('checkbox').check();
     assert.ok(await confirm.isEnabled());
@@ -172,9 +173,16 @@ try {
     await attach.waitFor({ state: 'hidden' });
     assert.equal(attachmentWrites, 0);
     await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+    await attach.getByLabel('File', { exact: true }).selectOption('shared');
+    await attach.getByRole('checkbox').check();
     await selectMoreView('Status Timeline');
     await selectMoreView('Documents');
     assert.equal(await attach.count(), 0);
+    await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+    assert.equal(await attach.getByLabel('File', { exact: true }).inputValue(), '');
+    assert.ok(await confirm.isDisabled());
+    await attach.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(attachmentWrites, 0);
     failures.add('/status-timeline');
     await selectMoreView('Status Timeline');
     const staleStatus = page.getByText(/Could not load status history\..*Showing previously loaded records\./);
@@ -196,17 +204,14 @@ try {
     await page.goto(`${origin}/dashboard`);
     await page.getByText('No other items due today.').waitFor();
     assert.equal(await page.getByText(/Send paperwork|Renew paperwork/).count(), 0);
-    await pillar.getByText(/Example status expires/).waitFor();
-    await pillar.locator('time[datetime="2026-12-24"]').getByText('Dec 24, 2026').waitFor();
-    assert.doesNotMatch(await pillar.innerText(), /Later active case|Expired case|Example renewal/);
-    assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration?view=status&status=status');
-    await pillar.click();
-    await page.locator('.status-card[data-highlighted="true"]:focus').getByRole('heading', { name: 'Example', exact: true }).waitFor();
-    statuses = [activeCase, { ...statuses[3], end_date: null }];
-    activeCase.end_date = '2027-02-20';
-    await page.goto(`${origin}/dashboard`);
-    await pillar.getByText('No active case expiring in the next 60 days').waitFor();
+    await pillar.getByText('Case status, documents and deadlines').waitFor();
+    assert.equal(await pillar.locator('time').count(), 0);
+    assert.doesNotMatch(await page.innerText('main'), /Example status expires|Later active case|Expired case|Example renewal/);
     assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration');
+    await pillar.click();
+    await page.waitForURL('**/dashboard/immigration');
+    await page.getByText('Example status expires', { exact: true }).waitFor();
+    statuses = [activeCase, { ...statuses[3], end_date: null }];
     activeCase.end_date = '2026-12-24';
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     const caseStepCard = page.getByRole('region', { name: 'Current Status' });
@@ -261,6 +266,21 @@ try {
     const documentWarning = page.getByRole('alertdialog', { name: `Continue with ${checklist[0].document_name}?` });
     await documentWarning.getByText('This is one shared step. Changes affect these cases: Example; Example renewal.').waitFor();
     await documentWarning.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Attach file', exact: true }).click();
+    await attach.getByLabel('File', { exact: true }).selectOption('shared');
+    const affectedCases = attach.getByRole('region', { name: 'Attachment confirmation' }).getByRole('listitem');
+    assert.deepEqual(await affectedCases.allTextContents(), ['Example renewal', 'Example']);
+    await attach.getByRole('checkbox').check();
+    caseSteps.pop();
+    await confirm.click();
+    await attach.getByRole('region', { name: 'Attachment confirmation' }).waitFor({ state: 'hidden' });
+    assert.equal(await attach.getByLabel('File', { exact: true }).inputValue(), '');
+    assert.ok(await confirm.isDisabled());
+    await attach.getByLabel('File', { exact: true }).selectOption('shared');
+    await attach.getByRole('region', { name: 'Attachment confirmation' }).getByText('Example', { exact: true }).waitFor();
+    assert.equal(await attach.getByText('Example renewal', { exact: true }).count(), 0);
+    await attach.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(attachmentWrites, 0);
     caseSteps.length = fixtureStepCount;
     await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const selected = page.getByRole('region', { name: /^Overdue/ }).locator('.deadline-card').filter({ hasText: overdue.title });
@@ -301,7 +321,8 @@ try {
     const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
     await statusExpiration.waitFor();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor();
-    await pillar.locator('time[datetime="2026-12-21"]').getByText('Today', { exact: true }).waitFor();
+    assert.equal(await pillar.locator('time').count(), 0);
+    assert.equal(await page.getByText('Example status expires', { exact: true }).count(), 1);
     failures.clear();
     await page.getByRole('button', { name: 'Retry deadlines' }).click();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor({ state: 'hidden' });
@@ -330,6 +351,40 @@ try {
     const upcomingDeadlines = page.getByRole('region', { name: 'Upcoming deadlines' });
     await upcomingDeadlines.getByRole('heading', { name: 'Residence card expires' }).waitFor();
     assert.equal(await upcomingDeadlines.getByText('Outside window card expires', { exact: true }).count(), 0);
+
+    const midnight = await browser.newPage({ timezoneId: 'America/Los_Angeles' });
+    await midnight.clock.install({ time: new Date('2026-12-22T07:59:50Z') });
+    await midnight.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
+      state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true }, lastActivityAt: Date.now() },
+      version: 0,
+    })));
+    const boundaryCases = [
+      { ...activeCase, id: 'yesterday', case_type: 'Yesterday fixture', end_date: '2026-12-20' },
+      { ...activeCase, id: 'today', case_type: 'Today fixture', end_date: '2026-12-21' },
+      { ...activeCase, id: 'tomorrow', case_type: 'Tomorrow fixture', end_date: '2026-12-22' },
+      { ...activeCase, id: 'day60', case_type: 'Day sixty fixture', end_date: '2027-02-19' },
+    ];
+    await midnight.route('**/api/**', route => {
+      const path = new URL(route.request().url()).pathname;
+      return route.fulfill({ json: path === '/api/status-timeline' ? boundaryCases : path === '/api/profiles' ? {} : [] });
+    });
+    await midnight.goto(`${origin}/dashboard`);
+    const todayExpiry = midnight.getByRole('link', { name: 'Today fixture status expires', exact: true });
+    const tomorrowExpiry = midnight.getByRole('link', { name: 'Tomorrow fixture status expires', exact: true });
+    await todayExpiry.waitFor();
+    assert.equal(await todayExpiry.count(), 1);
+    assert.equal(await tomorrowExpiry.count(), 0);
+    assert.equal(await midnight.getByText(/Yesterday fixture status expires|Day sixty fixture status expires/).count(), 0);
+    await midnight.clock.fastForward(15_000);
+    await tomorrowExpiry.waitFor();
+    assert.equal(await tomorrowExpiry.count(), 1);
+    assert.equal(await todayExpiry.count(), 0);
+    await midnight.goto(`${origin}/dashboard/immigration?view=deadlines`);
+    const window = midnight.getByRole('region', { name: 'Upcoming deadlines' });
+    await window.getByText('Tomorrow fixture status expires', { exact: true }).waitFor();
+    await window.getByText('Day sixty fixture status expires', { exact: true }).waitFor();
+    assert.equal(await window.getByText(/Yesterday fixture status expires|Today fixture status expires/).count(), 0);
+    await midnight.close();
 
     payments = ['rent', 'rent-two'].map(id => ({ id, name: 'Rent', payment_due_date: '2026-12-21',
       account_type: 'checking', currency: 'USD', minimum_payment: null }));

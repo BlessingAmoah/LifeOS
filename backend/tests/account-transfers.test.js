@@ -108,6 +108,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       logged_on date NOT NULL
     );
+    CREATE TABLE quarterly_audits (id serial PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE);
     CREATE FUNCTION update_updated_at_column() RETURNS trigger LANGUAGE plpgsql
       AS $$ BEGIN NEW.updated_at = CURRENT_TIMESTAMP; RETURN NEW; END; $$;
   `);
@@ -124,8 +125,10 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('087_review_planner_overlaps.sql');
   await migrate('088_add_quarterly_planner_repeats.sql');
   await migrate('089_add_planner_overlap_decisions.sql');
+  await migrate('095_track_automatic_planner_overlaps.sql');
   await migrate('081_add_journal.sql');
   await migrate('084_add_habit_check_in_links.sql');
+  await migrate('086_add_quarterly_commitment_actions.sql');
   await migrate('078_add_core_identity_records.sql');
   await migrate('024_add_immigration_module.sql');
   await migrate('032_add_financial_accounts.sql');
@@ -667,6 +670,106 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       { title: 'Review bills as a habit', revision: newPreview.revision, frequency: 'monthly', start: day });
     assert.equal(moveSeries.status, 201);
     assert.deepEqual((await preview('habit', (await moveSeries.json()).id)).logs, []);
+  });
+  await t.test('fuzzy overlap review flags candidates across Planner without changing their history', async () => {
+    const day = '2041-04-05';
+    const api = '/planner-activities';
+    const { rows: [task, typo, unrelated] } = await pg.query(`
+      INSERT INTO planner_tasks (user_id, title, period, due_on) VALUES
+      ($1, 'Devotion', 'todo', $2), ($1, 'Devotoin', 'todo', $2), ($1, 'Morning workout', 'todo', $2) RETURNING id`,
+    [user, day]);
+    const { rows: [habit, peer] } = await pg.query(`
+      INSERT INTO habits (user_id, name, frequency, recurring, scheduled_on) VALUES
+      ($1, 'Morning Devotion', 'daily', true, $3), ($2, 'Daily Devotion', 'daily', true, $3) RETURNING id`,
+    [user, other, day]);
+    const { rows: [series] } = await pg.query(`
+      INSERT INTO planner_task_series (user_id, first_on, repeat_rule, title, notes)
+      VALUES ($1, $2, 'daily', 'Daily Devotion', '') RETURNING id`, [user, day]);
+    const { rows: [exact] } = await pg.query(`
+      INSERT INTO habits (user_id, name, frequency, recurring, scheduled_on)
+      VALUES ($1, 'DEVOTION', 'daily', true, $2) RETURNING id`, [user, day]);
+    assert.ok((await call(`/habits/${habit.id}/logs`, 'POST', { completed_on: day, status: 'partial' })).ok);
+    const suggestions = async (group = 'all', dismissed = false) =>
+      (await (await call(`${api}/overlaps?group=${group}&dismissed=${dismissed}`)).json()).rows;
+    const forPair = (rows, left, right) => rows.filter(({ task: a, habit: b }) =>
+      [a.id, b.id].includes(left.id) && [a.id, b.id].includes(right.id));
+    const rows = await suggestions();
+    for (const candidate of [habit, typo, series]) assert.deepEqual(forPair(rows, task, candidate).map(row => row.match), ['similar']);
+    assert.deepEqual(forPair(rows, task, exact).map(row => row.match), ['exact']);
+    assert.deepEqual(forPair(rows, task, unrelated), []);
+    assert.ok(rows.every(({ task: a, habit: b }) => a.id !== peer.id && b.id !== peer.id));
+    assert.deepEqual(forPair(await suggestions('same'), task, habit), []);
+    assert.equal(forPair(await suggestions('same'), task, series).length, 1);
+    assert.deepEqual(forPair(await suggestions('cross'), task, typo), []);
+    assert.equal(forPair(await suggestions('cross'), task, habit).length, 1);
+    const preview = async (kind, id) => (await (await call(`${api}/conversion/${kind}/${id}`)).json());
+    assert.deepEqual((await preview('habit', habit.id)).logs, [{ day, status: 'partial' }]);
+    const decision = { first: { kind: 'task', id: task.id }, second: { kind: 'habit', id: habit.id }, dismissed: true };
+    assert.equal((await call(`${api}/overlap-decision`, 'PUT', decision)).status, 204);
+    assert.deepEqual(forPair(await suggestions(), task, habit), []);
+    assert.equal(forPair(await suggestions('all', true), task, habit).length, 1);
+    assert.equal((await call(`${api}/overlap-decision`, 'PUT', { ...decision, dismissed: false })).status, 204);
+    assert.equal(forPair(await suggestions(), task, habit).length, 1);
+    const archived = await call(`${api}/combine/habit/${habit.id}`, 'POST', {
+      revision: (await preview('habit', habit.id)).revision,
+      keep: { kind: 'task', id: task.id, revision: (await preview('task', task.id)).revision },
+    });
+    assert.equal(archived.status, 200);
+    const history = (await (await call(`${api}/conversions?source=${habit.id}`)).json()).rows[0];
+    assert.deepEqual(history.logs, [{ day, status: 'partial' }]);
+    assert.ok((await preview('task', task.id)).revision);
+    assert.deepEqual(forPair(await suggestions(), task, habit), []);
+    await pg.query('DELETE FROM habits WHERE id = ANY($1::uuid[])', [[habit.id, exact.id, peer.id]]);
+    await pg.query('DELETE FROM planner_task_series WHERE id = $1', [series.id]);
+    await pg.query('DELETE FROM planner_tasks WHERE id = ANY($1::uuid[])', [[task.id, typo.id, unrelated.id]]);
+  });
+  await t.test('high-confidence task–habit duplicates are combined once, flagged, and reversible', async () => {
+    const day = '2042-05-06';
+    const api = '/planner-activities';
+    const { rows: [task, ambiguousTask, linkedTask] } = await pg.query(`
+      INSERT INTO planner_tasks (user_id, title, period, due_on) VALUES
+      ($1,'Pay invoice','todo',$2), ($1,'Morning devotion','todo',$2), ($1,'Send renewal','todo',$2) RETURNING id`, [user, day]);
+    const { rows: [habit, recurring, ambiguousHabit, linkedHabit] } = await pg.query(`
+      INSERT INTO habits (user_id, name, frequency, recurring, scheduled_on) VALUES
+      ($1,'Pay invoice!','daily',false,$2), ($1,'Run outdoors','weekly',true,$2),
+      ($1,'Morning devotion','daily',true,$2), ($1,'Send renewal','daily',false,$2) RETURNING id`, [user, day]);
+    const { rows: [audit] } = await pg.query('INSERT INTO quarterly_audits (user_id) VALUES ($1) RETURNING id', [user]);
+    await pg.query(`INSERT INTO quarterly_commitment_actions (audit_id, commitment, destination, record_id)
+      VALUES ($1,'Submit the renewal','habit',$2)`, [audit.id, linkedHabit.id]);
+    const { rows: [series] } = await pg.query(`
+      INSERT INTO planner_task_series (user_id, first_on, repeat_rule, title, notes)
+      VALUES ($1,$2,'weekly','Run outdoors','') RETURNING id`, [user, day]);
+    await pg.query("INSERT INTO habit_logs (habit_id, completed_on, status) VALUES ($1,$2,'partial')", [recurring.id, day]);
+    const sweep = async () => (await call(`${api}/auto-overlaps`, 'POST')).json();
+    const decisions = async (owner = user) => (await (await call(`${api}/auto-overlaps`, 'GET', null, owner)).json()).rows;
+    const decide = (id, decision, owner = user) => call(`${api}/auto-overlaps/${id}`, 'PUT', { decision }, owner);
+    assert.deepEqual((await Promise.all([sweep(), sweep()])).map(result => result.merged).sort(), [0, 2]);
+    const flags = await decisions();
+    const keepTask = flags.find(row => row.task_title === 'Pay invoice');
+    const keepHabit = flags.find(row => row.habit_title === 'Run outdoors');
+    assert.equal(keepTask.kept_kind, 'task');
+    assert.equal(keepHabit.kept_kind, 'habit');
+    assert.equal(flags.length, 2);
+    assert.deepEqual(await decisions(other), []);
+    assert.equal((await decide(keepTask.id, 'undo', other)).status, 404);
+    const conversion = (kind, id) => call(`${api}/conversion/${kind}/${id}`);
+    assert.equal((await conversion('habit', habit.id)).status, 404);
+    assert.equal((await conversion('task', task.id)).status, 200);
+    assert.equal((await conversion('series', series.id)).status, 404);
+    assert.deepEqual((await (await conversion('habit', recurring.id)).json()).logs, [{ day, status: 'partial' }]);
+    for (const [kind, entry] of [['task', ambiguousTask], ['habit', ambiguousHabit], ['task', linkedTask], ['habit', linkedHabit]]) {
+      assert.equal((await conversion(kind, entry.id)).status, 200, 'Ambiguous and linked records stay active');
+    }
+    assert.equal((await decide(keepTask.id, 'undo')).status, 204);
+    assert.equal((await decide(keepTask.id, 'undo')).status, 204);
+    assert.equal((await conversion('habit', habit.id)).status, 200);
+    assert.equal((await decide(keepHabit.id, 'confirm')).status, 204);
+    assert.deepEqual(await decisions(), []);
+    assert.deepEqual(await sweep(), { merged: 0 }, 'Undo is not re-applied by another sweep');
+    await pg.query('DELETE FROM quarterly_audits WHERE id = $1', [audit.id]);
+    await pg.query('DELETE FROM habits WHERE id = ANY($1::uuid[])', [[habit.id, recurring.id, ambiguousHabit.id, linkedHabit.id]]);
+    await pg.query('DELETE FROM planner_task_series WHERE id = $1', [series.id]);
+    await pg.query('DELETE FROM planner_tasks WHERE id = ANY($1::uuid[])', [[task.id, ambiguousTask.id, linkedTask.id]]);
   });
   await t.test('same-type duplicate review archives only the explicitly selected record', async () => {
     const title = 'Same type fixture';

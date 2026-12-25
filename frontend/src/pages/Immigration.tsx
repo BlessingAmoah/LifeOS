@@ -219,7 +219,8 @@ const Immigration = () => {
   const statusQuery = useQuery<StatusTimeline[]>({
     queryKey: ['status-timeline'],
     queryFn: () => api.get('/status-timeline').then(res => res.data),
-    enabled: viewMode === 'status' || viewMode === 'dashboard' || viewMode === 'deadlines',
+    enabled: viewMode === 'status' || viewMode === 'dashboard' || viewMode === 'deadlines' || !!attachItem,
+    refetchOnWindowFocus: !!attachItem,
   });
   const { data: statusTimeline, isPending: statusLoading, error: statusError } = statusQuery;
 
@@ -239,7 +240,8 @@ const Immigration = () => {
   const caseSteps = useQuery<CaseStep[]>({
     queryKey: ['immigration-case-steps'],
     queryFn: async () => (await api.get<CaseStep[]>('/status-timeline/case-steps')).data,
-    enabled: showNextUp,
+    enabled: showNextUp || !!attachItem,
+    refetchOnWindowFocus: !!attachItem,
   });
   const [sharedEdit, setSharedEdit] = useState<{ location: string; cases: string[]; title: string; apply: () => void }>();
   useEffect(() => { setSharedEdit(undefined); }, [attachmentLocation]);
@@ -1188,6 +1190,14 @@ const Immigration = () => {
               {documents.map((doc) => {
                 const attached = !!(doc.document_id || doc.uploaded_document_id);
                 const privateFile = uploadedDocs?.find(upload => upload.id === doc.uploaded_document_id);
+                const attaching = attachItem === doc.id && !attached;
+                const describeCases = (links?: CaseStep[], statuses?: StatusTimeline[]) =>
+                  [...new Set(links?.filter(link => link.kind === 'document' && link.record_id === doc.id)
+                    .map(link => link.case_id))].sort().map(id => ({ id, name: statuses?.find(item => item.id === id)?.case_type }));
+                const linkedCases = attaching ? describeCases(caseSteps.data, statusTimeline) : [];
+                const caseScope = JSON.stringify(linkedCases);
+                const casesLoading = caseSteps.isPending || statusQuery.isPending;
+                const casesUnavailable = caseSteps.isError || statusQuery.isError || linkedCases.some(entry => !entry.name);
                 return <div key={doc.id} className="document-card" tabIndex={doc.id === highlightedItem ? -1 : undefined}
                   ref={doc.id === highlightedItem ? focusHighlighted : undefined}
                   data-highlighted={doc.id === highlightedItem || undefined}>
@@ -1224,9 +1234,24 @@ const Immigration = () => {
                         () => confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc)))}
                     </>}
                   </div>
-                  {attachItem === doc.id && !attached && <ImmigrationAttachment key={doc.id} item={doc}
+                  {attaching && (casesLoading || casesUnavailable ? <>
+                    {casesLoading ? <p role="status">Checking linked cases…</p>
+                      : <ErrorMessage message="Could not verify which cases use this checklist item." onRetry={() => {
+                        void caseSteps.refetch();
+                        void statusQuery.refetch();
+                      }} />}
+                    <button type="button" className="btn-secondary" onClick={() => setAttachItem(null)}>Cancel</button>
+                  </> : <ImmigrationAttachment key={JSON.stringify([attachmentLocation, doc.id, caseScope])}
+                    item={doc} caseNames={linkedCases.flatMap(entry => entry.name ? [entry.name] : [])}
+                    verifyCases={async () => {
+                      const [{ data: links }, { data: statuses }] = await Promise.all([
+                        caseSteps.refetch({ throwOnError: true }), statusQuery.refetch({ throwOnError: true }),
+                      ]);
+                      return locationRef.current === attachmentLocation && !!links && !!statuses
+                        && JSON.stringify(describeCases(links, statuses)) === caseScope;
+                    }}
                     privateFiles={(uploadedDocs ?? []).filter(file => !file.linked_checklist_id && !linkedUploads.has(file.id))}
-                    close={() => setAttachItem(previous => previous === doc.id ? null : previous)} />}
+                    close={() => setAttachItem(previous => previous === doc.id ? null : previous)} />)}
                 </div>;
               })}
             </div>

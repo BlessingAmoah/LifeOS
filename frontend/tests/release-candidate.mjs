@@ -42,6 +42,13 @@ try {
   await db.query(`INSERT INTO habits (user_id, name, frequency, recurring, scheduled_on)
     VALUES ($1, 'Legacy one-time habit', 'daily', false, $2),
       ($1, 'Convert this legacy habit', 'daily', false, $2)`, [user.id, new Date().toISOString().slice(0, 10)]);
+  await db.query(`INSERT INTO habits (id, user_id, name, frequency, recurring, scheduled_on)
+    VALUES ('10000000-0000-4000-8000-000000000001', $1, 'Review duplicate morning routine', 'daily', true, $2::date - 1),
+      ('10000000-0000-4000-8000-000000000002', $1, 'Review duplicate morning routine', 'daily', true, $2::date - 1)`,
+  [user.id, new Date().toISOString().slice(0, 10)]);
+  await db.query(`INSERT INTO habit_logs (habit_id, completed_on, status)
+    VALUES ('10000000-0000-4000-8000-000000000001', $1, 'partial'),
+      ('10000000-0000-4000-8000-000000000002', $1::date - 1, 'completed')`, [new Date().toISOString().slice(0, 10)]);
   await db.query('INSERT INTO health_logs (user_id, logged_on) VALUES ($1, $2)', [user.id, new Date().toISOString().slice(0, 10)]);
   const { rows: [document] } = await db.query(
     `INSERT INTO documents (user_id, file_name, blob_url, document_type, content, content_format)
@@ -299,6 +306,19 @@ try {
       LIFEOS_SMOKE_LINKED_EXPIRY: renewal.expiry },
   });
   assert.deepEqual(await once(smoke, 'exit'), [0, null], 'Signed-in release candidate smoke failed');
+  const plannerDb = new Client({ connectionString: env.DATABASE_URL });
+  await plannerDb.connect();
+  try {
+    const { rows } = await plannerDb.query(`SELECT h.converted_at IS NOT NULL AS archived, l.completed_on::text AS day, l.status
+      FROM habits h LEFT JOIN habit_logs l ON l.habit_id = h.id
+      WHERE h.name = 'Review duplicate morning routine' ORDER BY h.id, l.completed_on`);
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    assert.deepEqual(rows, [
+      { archived: false, day: today, status: 'partial' },
+      { archived: true, day: yesterday, status: 'completed' },
+    ], 'Archive and rapid Undo preserve only the exact original check-ins');
+  } finally { await plannerDb.end(); }
   const { data: reopened } = await request('/document-checklist');
   const newExpiry = reopened.find(item => item.id === renewal.itemId).expiry_date.slice(0, 10);
   assert.notEqual(newExpiry, renewal.expiry);

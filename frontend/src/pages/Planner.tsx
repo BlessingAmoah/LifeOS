@@ -4,6 +4,7 @@ import { isPlannerCalendarDate, plannerConversionHistoryLink, plannerHabitHistor
 import { reviewLink, reviewPeriod } from '../utils/plannerReview';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import PlannerAutoOverlaps from '../components/PlannerAutoOverlaps';
 import Habits from './Habits';
 import PlannerAdd from './PlannerAdd';
 import PlannerCalendar, { LegacyPlannerHabitHistory } from './PlannerCalendar';
@@ -90,6 +91,7 @@ export default function Planner() {
         </div>
       </details>
     </nav>
+    <PlannerAutoOverlaps review={overlaps} />
     {path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks inPlanner />)
       : path === plannerPaths.habits ? (currentView === 'calendar' ? <LegacyPlannerHabitHistory /> : <Habits inPlanner />)
       : path === plannerPaths.calendar ? <PlannerCalendar /> : conversions ? <PlannerConversions /> : overlaps ? <PlannerOverlaps />
