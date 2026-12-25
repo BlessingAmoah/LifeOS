@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { journalError, type JournalFolder } from '../api/journal';
 import ErrorMessage from '../components/ErrorMessage';
+import { journalFolderTrail } from '../utils/journalFolders';
 import '../components/DetailPanel.css';
 
 export default function JournalMoveDialog({ folders, currentFolder, onClose, onMove }: {
@@ -14,6 +15,7 @@ export default function JournalMoveDialog({ folders, currentFolder, onClose, onM
   const [target, setTarget] = useState(currentFolder ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const byId = new Map(folders.map(folder => [folder.id, folder]));
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -33,7 +35,9 @@ export default function JournalMoveDialog({ folders, currentFolder, onClose, onM
       }}>
         <label>Move to<select value={target} disabled={saving} onChange={event => setTarget(event.target.value)}>
           <option value="">Unfiled</option>
-          {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+          {folders.map(folder => <option key={folder.id} value={folder.id}>
+            {journalFolderTrail(folder.id, byId).map(item => item.name).join(' / ')}
+          </option>)}
         </select></label>
         <div className="journal-row">
           <button type="submit" className="btn-primary" disabled={saving || target === (currentFolder ?? '')}>Move entry</button>

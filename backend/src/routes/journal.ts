@@ -117,6 +117,7 @@ function rejected(res: Response, error: unknown) {
 
 const id = param('id').isUUID();
 const folderName = body('name').isString().bail().trim().isLength({ min: 1, max: 100 }).not().contains('\0');
+const folderFields = 'id, name, parent_id';
 const revision = (min: number) => body('revision').custom(value =>
   Number.isSafeInteger(value) && value >= min && value <= 2147483646);
 const notFound = (res: Response) => res.status(404).json({ error: 'Journal item not found.' });
@@ -127,7 +128,7 @@ const changed = (res: Response) => res.status(409).json({
 
 router.get('/folders', async (req: AuthRequest, res) => {
   try {
-    const folders = await pool.query('SELECT id, name FROM journal_folders WHERE user_id = $1 ORDER BY lower(name), id', [req.userId]);
+    const folders = await pool.query(`SELECT ${folderFields} FROM journal_folders WHERE user_id = $1 ORDER BY lower(name), id`, [req.userId]);
     res.json(folders.rows);
   } catch (error) { rejected(res, error); }
 });
@@ -135,7 +136,19 @@ router.get('/folders', async (req: AuthRequest, res) => {
 router.post('/folders', folderName, async (req: AuthRequest, res) => {
   if (!valid(req, res)) return;
   try {
-    const result = await pool.query('INSERT INTO journal_folders (user_id, name) VALUES ($1, $2) RETURNING id, name', [req.userId, req.body.name]);
+    const result = await pool.query(`INSERT INTO journal_folders (user_id, name) VALUES ($1, $2) RETURNING ${folderFields}`, [req.userId, req.body.name]);
+    res.status(201).json(result.rows[0]);
+  } catch (error) { rejected(res, error); }
+});
+
+router.post('/folders/:id/subfolders', [id, folderName], async (req: AuthRequest, res) => {
+  if (!valid(req, res)) return;
+  try {
+    const result = await pool.query(`INSERT INTO journal_folders (user_id, name, parent_id)
+      SELECT $1, $2, $3::uuid WHERE EXISTS (
+        SELECT 1 FROM journal_folders WHERE user_id = $1 AND id = $3::uuid
+      ) RETURNING ${folderFields}`, [req.userId, req.body.name, req.params.id]);
+    if (!result.rowCount) return notFound(res);
     res.status(201).json(result.rows[0]);
   } catch (error) { rejected(res, error); }
 });
@@ -143,7 +156,7 @@ router.post('/folders', folderName, async (req: AuthRequest, res) => {
 router.put('/folders/:id', id, folderName, async (req: AuthRequest, res) => {
   if (!valid(req, res)) return;
   try {
-    const result = await pool.query('UPDATE journal_folders SET name = $3 WHERE user_id = $1 AND id = $2 RETURNING id, name', [req.userId, req.params.id, req.body.name]);
+    const result = await pool.query(`UPDATE journal_folders SET name = $3 WHERE user_id = $1 AND id = $2 RETURNING ${folderFields}`, [req.userId, req.params.id, req.body.name]);
     if (!result.rowCount) return notFound(res);
     res.json(result.rows[0]);
   } catch (error) { rejected(res, error); }
@@ -159,6 +172,11 @@ router.delete('/folders/:id', id, async (req: AuthRequest, res) => {
     if (!folder.rowCount) {
       await client.query('ROLLBACK');
       return notFound(res);
+    }
+    const children = await client.query('SELECT 1 FROM journal_folders WHERE user_id = $1 AND parent_id = $2 LIMIT 1', [req.userId, req.params.id]);
+    if (children.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Delete this folder’s subfolders first.' });
     }
     const active = await client.query('SELECT 1 FROM journal_workspace_entries WHERE user_id = $1 AND folder_id = $2 AND trashed_at IS NULL LIMIT 1', [req.userId, req.params.id]);
     if (active.rowCount) {
@@ -219,7 +237,7 @@ async function insertReviewInFolder([userId, id, , ...fields]: EntryValues) {
   try {
     await client.query('BEGIN');
     const { rows: [folder] } = await client.query(`INSERT INTO journal_folders (user_id, name) VALUES ($1, $2)
-      ON CONFLICT (user_id, lower(name)) DO UPDATE SET name = journal_folders.name RETURNING id`, [userId, reviewFolderName]);
+      ON CONFLICT (user_id, lower(name)) WHERE parent_id IS NULL DO UPDATE SET name = journal_folders.name RETURNING id`, [userId, reviewFolderName]);
     const result = await client.query(insertEntry, [userId, id, folder.id, ...fields]);
     await client.query(result.rowCount ? 'COMMIT' : 'ROLLBACK');
     return result;

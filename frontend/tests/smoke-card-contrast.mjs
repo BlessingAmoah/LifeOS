@@ -102,7 +102,8 @@ const fixtures = {
     dated: { completed: 0, total: 1 },
     breakdown: [],
   },
-  '/journal/folders': [{ id: 'notes', name: 'Personal notes' }],
+  '/journal/folders': [{ id: 'notes', name: 'Personal notes', parent_id: null },
+    { id: 'weekly-notes', name: 'Weekly notes', parent_id: 'notes' }],
   '/journal/entries/search': { entries: [{ id: 'entry', title: 'Morning check-in', subtitle: 'A few notes',
     kind: 'note', folder_id: 'notes', updated_at: `${today}T12:00:00Z` }], hasMore: false },
   '/journal/entries/entry': { id: 'entry', title: 'Morning check-in', subtitle: 'A few notes', kind: 'note',
@@ -122,7 +123,7 @@ fixtures['/planner-activities/overlaps'] = { more: false, rows: [{
 }] };
 
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
-  'journal', 'journal?view=notes', 'journal?entry=entry',
+  'journal', 'journal?view=notes', 'journal?view=weekly-notes', 'journal?entry=entry',
   'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner?view=goals', 'planner?view=review&period=weekly',
   'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   ...['weekly', 'monthly', 'quarterly', 'yearly', 'resolution'].map(view => `planner/tasks?view=${view}`),

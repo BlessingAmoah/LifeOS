@@ -115,10 +115,22 @@
   gap: .4rem;
 }
 .journal-workspace-search input { flex: 1 1 12rem; width: auto; }
-.journal-home-content { display: grid; gap: .75rem; align-items: start; }
+.journal-home-content, .journal-folder-content { display: grid; gap: .75rem; align-items: start; }
 @container (min-width: 48rem) {
-  .journal-home-content { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  .journal-home-content, .journal-folder-content { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 }
+@container (max-width: 47.99rem) {
+  .journal-folder-content .journal-home-folders { grid-row: 1; }
+}
+.journal-folder-crumbs, .journal-folder-crumbs > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .15rem .4rem;
+  min-width: 0;
+}
+.journal-folder-crumbs a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.journal-folder-form .journal-folder-location { margin: 0; padding: .35rem .5rem; border-radius: .35rem; background: var(--info-bg); }
 .journal-folder-shortcuts { margin-bottom: 0; }
 .journal-folder-shortcuts > a { display: inline-flex; align-items: center; }
 .journal .journal-layout-options button[aria-pressed='true'] {
@@ -135,7 +147,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   border-color: var(--border-strong);
 }
-.journal .journal-home .journal-folder-card > .journal-pick {
+.journal :is(.journal-home, .journal-folder-view) .journal-folder-card > .journal-pick {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   align-content: center;
@@ -157,14 +169,14 @@
 }
 .journal-folder-view :is(.journal-entries-heading, .journal-entry-pagination) .journal-row { margin-bottom: 0; }
 .journal-folder-view .journal-entry-pagination { margin-bottom: 0; }
-.journal .journal-home .journal-home-folders-grid .journal-folder-card { grid-template-columns: minmax(0, 1fr); }
-.journal .journal-home .journal-home-folders-grid .journal-pick {
+.journal :is(.journal-home, .journal-folder-view) .journal-home-folders-grid .journal-folder-card { grid-template-columns: minmax(0, 1fr); }
+.journal :is(.journal-home, .journal-folder-view) .journal-home-folders-grid .journal-pick {
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   min-height: 5rem;
 }
-.journal .journal-home .journal-home-folders-grid .journal-icon-menu { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
-.journal-home .journal-home-folders-grid .journal-folder-tile span { margin-top: .2rem; }
+.journal :is(.journal-home, .journal-folder-view) .journal-home-folders-grid .journal-icon-menu { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+.journal-home-folders-grid .journal-folder-tile span { margin-top: .2rem; }
 .journal-file-grid { display: flex; flex-wrap: wrap; gap: .5rem; }
 .journal-file-grid { --journal-tile-width: 9.5rem; }
 .journal-pick { width: 100%; max-width: 100%; display: grid; text-align: start; justify-content: stretch; white-space: normal; }

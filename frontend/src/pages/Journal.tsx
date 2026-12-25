@@ -11,6 +11,7 @@ import JournalDropdown from './JournalDropdown';
 import JournalMoveDialog from './JournalMoveDialog';
 import WorkspaceWriting from '../components/WorkspaceWriting';
 import { useWorkspacePreferences, readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import { journalFolderTrail } from '../utils/journalFolders';
 import './Journal.css';
 
 type Selection = { id: string; initial?: JournalEntry };
@@ -49,14 +50,18 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const [localSelection, setSelection] = useState<Selection | null>(null);
   const selection = localSelection ?? (linkedId ? { id: linkedId } : null);
   const [editorVersion, setEditorVersion] = useState(0);
-  const [folderForm, setFolderForm] = useState<{ id?: string; name: string } | null>(null);
+  const [folderForm, setFolderForm] = useState<{ id?: string; name: string; parentId: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [trashed, setTrashed] = useState<JournalSummary | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [moving, setMoving] = useState<JournalSummary | null>(null);
-  const [folderPage, setFolderPage] = useState(0);
+  const [folderPages, setFolderPages] = useState(() => new Map<string, number>());
+  const folderPage = folderPages.get(fileView) ?? 0;
+  const setFolderPage = useCallback((page: number) => {
+    setFolderPages(previous => new Map(previous).set(fileView, page));
+  }, [fileView]);
   const folderLayoutKey = `lifeos-journal-folder-layout:${userId}`;
   const entryLayoutKey = `lifeos-journal-folder-entry-layout:${userId}`;
   const unfiledHiddenKey = `lifeos-journal-unfiled-hidden:${userId}`;
@@ -72,8 +77,10 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const editorPane = useRef<HTMLElement>(null);
   const opened = useRef<{ trigger: HTMLElement | null; scrollTop: number } | null>(null);
   const folderFormTrigger = useRef<HTMLElement | null>(null);
+  const folderFormDialog = useRef<HTMLDialogElement>(null);
+  const createdSubfolder = useRef<string | null>(null);
   const previousView = useRef(view);
-  const folderScroll = useRef(0);
+  const folderScroll = useRef(new Map<string | null, number>());
   const openedShortcut = useRef<string | null>(null);
 
   const folders = useQuery({
@@ -81,13 +88,22 @@ function JournalWorkspace({ userId }: { userId: string }) {
     queryFn: ({ signal }) => journalApi.folders(signal),
   });
   const allFolders = folders.data ?? [];
-  const folderLinks = !folders.isSuccess ? [] :
-    unfiledHidden ? allFolders : [...allFolders, { id: 'unfiled', name: 'Unfiled' }];
+  const foldersById = new Map(allFolders.map(item => [item.id, item]));
+  const folder = view ? foldersById.get(view) : undefined;
+  const trail = journalFolderTrail(folder?.id ?? null, foldersById);
+  const childFolders = new Map<string | null, JournalFolder[]>();
+  for (const item of allFolders) {
+    const siblings = childFolders.get(item.parent_id ?? null) ?? [];
+    siblings.push(item);
+    childFolders.set(item.parent_id ?? null, siblings);
+  }
+  const directFolders = childFolders.get(view) ?? [];
+  const folderLinks = !folders.isSuccess ? [] : isHome && !unfiledHidden
+    ? [...directFolders, { id: 'unfiled', name: 'Unfiled', parent_id: null }] : directFolders;
   const activeFolderPage = Math.min(folderPage, Math.max(0, Math.ceil(folderLinks.length / foldersPerPage) - 1));
   const folderOffset = activeFolderPage * foldersPerPage;
   const visibleFolders = folderLinks.slice(folderOffset, folderOffset + foldersPerPage);
   const previousFolderIndex = folderLinks.findIndex(item => item.id === previousView.current);
-  const folder = allFolders.find(item => item.id === view);
   const collectionAvailable = isHome || inTrash || view === 'unfiled' || Boolean(folder);
   const entries = useQuery({
     queryKey: ['journal', userId, 'entries', fileView, kind, query, page], gcTime: 0,
@@ -142,16 +158,32 @@ function JournalWorkspace({ userId }: { userId: string }) {
     if (from === view) return;
     opened.current = null;
     if (localSelection) { setSelection(null); return; }
-    if (view === null && previousFolderIndex >= 0) {
+    if (previousFolderIndex >= 0) {
       const returnPage = Math.floor(previousFolderIndex / foldersPerPage);
       if (returnPage !== activeFolderPage) { setFolderPage(returnPage); return; }
     }
     previousView.current = view;
     setFolderForm(null);
-    const trigger = view === null && from ? document.getElementById(collectionLinkId(from)) : null;
+    const trigger = from && (previousFolderIndex >= 0 || view === null && from === 'trash')
+      ? document.getElementById(collectionLinkId(from)) : null;
     (trigger ?? pageHeading.current)?.focus({ preventScroll: true });
-    window.scrollTo({ top: view === null ? folderScroll.current : 0, behavior: 'instant' });
-  }, [view, localSelection, previousFolderIndex, activeFolderPage]);
+    window.scrollTo({ top: trigger || view === null ? folderScroll.current.get(view) ?? 0 : 0, behavior: 'instant' });
+  }, [view, localSelection, previousFolderIndex, activeFolderPage, setFolderPage]);
+
+  const folderFormOpen = Boolean(folderForm);
+  useEffect(() => {
+    if (!folderFormOpen) return;
+    const dialog = folderFormDialog.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [folderFormOpen]);
+
+  useEffect(() => {
+    if (busy || folderFormOpen || !createdSubfolder.current) return;
+    const link = document.getElementById(collectionLinkId(createdSubfolder.current));
+    (link ?? foldersHeading.current)?.focus();
+    createdSubfolder.current = null;
+  }, [busy, folderFormOpen]);
 
   useEffect(() => {
     if (editing) editorPane.current?.focus();
@@ -174,7 +206,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
     }
   };
   const beforeCollectionChange = () => {
-    if (view === null) folderScroll.current = window.scrollY;
+    folderScroll.current.set(view, window.scrollY);
     setFolderForm(null);
     setError('');
     setStatus('');
@@ -195,8 +227,18 @@ function JournalWorkspace({ userId }: { userId: string }) {
     const name = folderForm.name.trim();
     if (!name) { setError('Enter a folder name.'); return; }
     void perform(async () => {
-      const saved = await journalApi.saveFolder(name, folderForm.id);
+      const saved = await journalApi.saveFolder(name, folderForm.id, folderForm.parentId);
       await cache.invalidateQueries({ queryKey: ['journal', userId, 'folders'] });
+      folderFormDialog.current?.close();
+      if (!folderForm.id && saved.parent_id) {
+        const siblings = cache.getQueryData<JournalFolder[]>(['journal', userId, 'folders'])
+          ?.filter(item => item.parent_id === saved.parent_id) ?? [];
+        setFolderPage(Math.max(0, Math.floor(siblings.findIndex(item => item.id === saved.id) / foldersPerPage)));
+        createdSubfolder.current = saved.id;
+        setFolderForm(null);
+        setStatus('Subfolder created.');
+        return;
+      }
       beforeCollectionChange();
       if (view !== saved.id) navigate(collectionPath(saved.id));
       else pageHeading.current?.focus();
@@ -205,13 +247,13 @@ function JournalWorkspace({ userId }: { userId: string }) {
   };
   const removeFolder = (item: JournalFolder) => setConfirm({
     title: 'Delete this folder?',
-    consequence: 'Move its entries elsewhere or send them to Trash first. Entries already in Trash will restore to Unfiled.',
+    consequence: 'Remove any subfolders and move entries elsewhere or send them to Trash first. Entries already in Trash will restore to Unfiled.',
     label: 'Delete folder',
     run: async () => {
       await journalApi.deleteFolder(item.id);
       await cache.invalidateQueries({ queryKey: ['journal', userId, 'folders'] });
       invalidateEntries();
-      if (view === item.id) navigate(journalHome, { replace: true });
+      if (view === item.id) navigate(item.parent_id ? collectionPath(item.parent_id) : journalHome, { replace: true });
       setStatus('Folder deleted.');
     },
   });
@@ -230,9 +272,17 @@ function JournalWorkspace({ userId }: { userId: string }) {
     navigate({ pathname: journalHome, search: locationSearch, hash }, { replace: true });
     openNew('note', null);
   }, [shortcutRequested, folders.isSuccess, editing, locationKey, navigate, locationSearch, hash, openNew]);
-  const openFolderForm = (trigger: HTMLElement | null, item?: JournalFolder) => {
+  const openFolderForm = (trigger: HTMLElement | null, item?: JournalFolder, parentId: string | null = null) => {
     folderFormTrigger.current = trigger;
-    setError(''); setStatus(''); setFolderForm(item ?? { name: '' });
+    setError(''); setStatus(''); setFolderForm(item
+      ? { id: item.id, name: item.name, parentId: item.parent_id }
+      : { name: '', parentId });
+  };
+  const cancelFolderForm = () => {
+    folderFormDialog.current?.close();
+    setFolderForm(null);
+    setError('');
+    folderFormTrigger.current?.focus();
   };
   const openEntry = (item: JournalSummary, trigger: HTMLElement | null) => {
     opened.current = { trigger, scrollTop: window.scrollY };
@@ -280,17 +330,18 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const redesignedBrowser = isHome || isFolderView;
   const folderPanel = <section className="journal-panel journal-home-folders" aria-labelledby="journal-folders-heading">
     <div className="journal-heading">
-      <h2 id="journal-folders-heading" ref={foldersHeading} tabIndex={-1}>Folders</h2>
-      <button type="button" className="btn-secondary" disabled={busy || !folders.isSuccess}
-        onClick={event => openFolderForm(event.currentTarget)}>New folder</button>
+      <h2 id="journal-folders-heading" ref={foldersHeading} tabIndex={-1}>{isHome ? 'Folders' : 'Subfolders'}</h2>
+      {isHome && <button type="button" className="btn-secondary" disabled={busy || !folders.isSuccess}
+        onClick={event => openFolderForm(event.currentTarget)}>New folder</button>}
     </div>
-    <JournalLayoutOptions label="Folder layout" layout={folderLayout} onChange={layout => {
+    {(isHome || folderLinks.length > 0) && <JournalLayoutOptions label={isHome ? 'Folder layout' : 'Subfolder layout'} layout={folderLayout} onChange={layout => {
       setFolderLayout(layout);
       writeLocalWorkspace(folderLayoutKey, layout);
-    }} />
+    }} />}
     {folders.isPending && <p role="status">Loading folders…</p>}
     {folders.isError && <ErrorMessage message="Could not load folders." onRetry={() => { void folders.refetch(); }} retrying={folders.isFetching} />}
-    {visibleFolders.length > 0 && <ul className={`journal-items journal-home-folder-items journal-home-folders-${folderLayout}`} aria-label="Personal folders">
+    {visibleFolders.length > 0 && <ul className={`journal-items journal-home-folder-items journal-home-folders-${folderLayout}`}
+      aria-label={isHome ? 'Personal folders' : 'Folders in this folder'}>
       {visibleFolders.map(item => <li key={item.id} className="journal-folder-card">
         <Link id={collectionLinkId(item.id)} className="btn-secondary journal-pick journal-folder-tile"
           to={collectionPath(item.id)} aria-disabled={busy || undefined} onClick={followCollection}>
@@ -302,7 +353,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
         {item.id === 'unfiled' ? unfiledActions(false) : folderActions(item)}
       </li>)}
     </ul>}
-    {folders.isSuccess && !folderLinks.length && <p>No folders yet.</p>}
+    {folders.isSuccess && !folderLinks.length && <p>{isHome ? 'No folders yet.' : 'No subfolders yet. Use New subfolder to add one here.'}</p>}
     {folderLinks.length > foldersPerPage && <div className="journal-row">
       <span role="status">Showing {folderOffset + 1}–{folderOffset + visibleFolders.length} of {folderLinks.length}</span>
       <button type="button" className="btn-secondary" disabled={activeFolderPage === 0}
@@ -310,16 +361,16 @@ function JournalWorkspace({ userId }: { userId: string }) {
       <button type="button" className="btn-secondary" disabled={folderOffset + visibleFolders.length >= folderLinks.length}
         aria-label="Next folders" onClick={() => changeFolderPage(activeFolderPage + 1)}>Next</button>
     </div>}
-    <div className="journal-row journal-folder-shortcuts">
+    {isHome && <div className="journal-row journal-folder-shortcuts">
       <Link className="btn-secondary" to={collectionPath('trash')} id={collectionLinkId('trash')}
         aria-disabled={busy || undefined} onClick={followCollection}>Trash</Link>
       {unfiledHidden && <button type="button" className="btn-secondary" disabled={busy}
         onClick={() => setUnfiledVisibility(false)}>Show Unfiled</button>}
-    </div>
+    </div>}
   </section>;
 
   return <div className="journal">
-    {error && <ErrorMessage message={error} onDismiss={() => setError('')} />}
+    {error && !folderForm && <ErrorMessage message={error} onDismiss={() => setError('')} />}
     {status && <p role="status">{status}</p>}
     {trashed && <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
       void perform(async () => {
@@ -331,7 +382,14 @@ function JournalWorkspace({ userId }: { userId: string }) {
       aria-labelledby="journal-page-title" hidden={editing}>
         <header className={`journal-heading${redesignedBrowser ? ' journal-panel journal-intro' : ''}`}>
           <div className="journal-heading-title">
-            {view !== null && <Link className="navigation-arrow" to={journalHome} aria-label="Back to folders"
+            {folder ? <nav className="journal-folder-crumbs" aria-label="Folder path">
+              <Link to={journalHome} aria-label="Back to folders" aria-disabled={busy || undefined} onClick={followCollection}>Journal</Link>
+              {trail.map(item => <span key={item.id}>
+                <span aria-hidden="true">/</span>
+                {item.id === view ? <strong aria-current="location">{item.name}</strong>
+                  : <Link to={collectionPath(item.id)} aria-disabled={busy || undefined} onClick={followCollection}>{item.name}</Link>}
+              </span>)}
+            </nav> : view !== null && <Link className="navigation-arrow" to={journalHome} aria-label="Back to folders"
               title="Back to folders" aria-disabled={busy || undefined} onClick={followCollection}>
               <NavigationArrow />{isFolderView && <span>Journal</span>}
             </Link>}
@@ -346,7 +404,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
                   onClick={() => openNew(type as JournalKind, close())}>{label}</button>)}
               {!inTrash && <Link to={{ pathname: journalHome, search: locationSearch, hash: '#choose-writing' }}
                 onClick={() => close()}>More writing destinations</Link>}
-              {!isHome && <button type="button" disabled={busy || !folders.isSuccess}
+              {!isHome && !folder && <button type="button" disabled={busy || !folders.isSuccess}
                 onClick={() => openFolderForm(close())}>Folder</button>}
               {!isHome && !inTrash && <button type="button" disabled={busy} onClick={() => {
                 close();
@@ -354,6 +412,8 @@ function JournalWorkspace({ userId }: { userId: string }) {
                 navigate(collectionPath('trash'));
               }}>Trash</button>}
             </>}</JournalDropdown>
+            {folder && <button type="button" className="btn-secondary" disabled={busy || !folders.isSuccess}
+              onClick={event => openFolderForm(event.currentTarget, undefined, folder.id)}>New subfolder</button>}
             {view === 'unfiled' ? unfiledActions(true) : folder && folderActions(folder, isFolderView)}
           </div>
         </header>
@@ -373,16 +433,28 @@ function JournalWorkspace({ userId }: { userId: string }) {
             updateRecovery(recovery.record.id, null);
           }}>Discard recovered draft</button>
         </div>}
-        {folderForm && <form className={`journal-fields${redesignedBrowser ? ' journal-panel' : ''}`} onSubmit={saveFolder}>
-          <label>Folder name<input key={folderForm.id ?? 'new'} required maxLength={100} value={folderForm.name} autoFocus
-            onChange={event => setFolderForm({ ...folderForm, name: event.target.value })} /></label>
-          <div className="journal-row">
-            <button type="submit" className="btn-primary" disabled={busy || !!selection}>Save folder</button>
-            <button type="button" className="btn-secondary" disabled={busy || !!selection} onClick={() => {
-              setFolderForm(null); folderFormTrigger.current?.focus();
-            }}>Cancel</button>
+        {folderForm && <dialog ref={folderFormDialog} className="detail-panel detail-panel-centered journal-folder-form"
+          aria-labelledby="journal-folder-form-title" onCancel={event => { event.preventDefault(); if (!busy) cancelFolderForm(); }}>
+          <header className="detail-panel-heading">
+            <h2 id="journal-folder-form-title">{folderForm.id ? 'Rename folder' : folderForm.parentId ? 'New subfolder' : 'New folder'}</h2>
+          </header>
+          <div className="detail-panel-content">
+            {error && <ErrorMessage message={error} />}
+            <form className="journal-fields" onSubmit={saveFolder}>
+              {!folderForm.id && <p className="journal-folder-location">Create in: <strong>
+                {['Journal', ...journalFolderTrail(folderForm.parentId, foldersById).map(item => item.name)].join(' / ')}
+              </strong></p>}
+              <label>Folder name<input required maxLength={100} value={folderForm.name} autoFocus
+                onChange={event => setFolderForm({ ...folderForm, name: event.target.value })} /></label>
+              <div className="journal-row">
+                <button type="submit" className="btn-primary" disabled={busy || !!selection}>
+                  {folderForm.parentId && !folderForm.id ? 'Create folder' : 'Save folder'}
+                </button>
+                <button type="button" className="btn-secondary" disabled={busy} onClick={cancelFolderForm}>Cancel</button>
+              </div>
+            </form>
           </div>
-        </form>}
+        </dialog>}
         {collectionAvailable && <form className={`journal-search${redesignedBrowser ? ' journal-panel journal-workspace-search' : ''}`}
           onSubmit={event => { event.preventDefault(); updateFilters({ query: search.trim(), page: 0 }); }}>
           <input ref={searchInput} type="search" aria-label={isFolderView ? 'Search this folder' : 'Search entries'}
@@ -400,7 +472,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
               searchInput.current?.focus();
             }}>Clear search</button>}
         </form>}
-        <div className={isHome ? 'journal-home-content' : undefined}>
+        <div className={isHome ? 'journal-home-content' : folder ? 'journal-folder-content' : undefined}>
         <section className={redesignedBrowser ? 'journal-panel' : undefined} aria-labelledby={redesignedBrowser ? 'journal-entries-heading' : undefined}>
         {redesignedBrowser && <div className="journal-heading journal-entries-heading">
           <div>
@@ -476,7 +548,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
           </>}
         </>}
         </section>
-        {isHome && folderPanel}
+        {(isHome || folder) && folderPanel}
         </div>
       </section>
     {editing && <section className="journal-editor" aria-label="Entry editor" ref={editorPane} tabIndex={-1}>

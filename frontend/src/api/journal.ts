@@ -4,7 +4,7 @@ import api from '../services/api';
 
 export const journalKinds = { diary: 'Diary', note: 'File', reflection: 'Reflection', meditation: 'Meditation' } as const;
 export type JournalKind = keyof typeof journalKinds;
-export type JournalFolder = { id: string; name: string };
+export type JournalFolder = { id: string; name: string; parent_id: string | null };
 export type JournalDraft = {
   folder_id: string | null;
   kind: JournalKind;
@@ -40,9 +40,9 @@ export const journalApi = {
     (await api.put<JournalSummary>(`/journal/entries/${id}`, { ...draft, revision })).data,
   move: (entry: JournalSummary, folder: string | null) =>
     api.patch(`/journal/entries/${entry.id}/folder`, { revision: entry.revision, folder_id: folder }),
-  saveFolder: async (name: string, id?: string) => id
+  saveFolder: async (name: string, id?: string, parentId: string | null = null) => id
     ? (await api.put<JournalFolder>(`/journal/folders/${id}`, { name })).data
-    : (await api.post<JournalFolder>('/journal/folders', { name })).data,
+    : (await api.post<JournalFolder>(parentId ? `/journal/folders/${parentId}/subfolders` : '/journal/folders', { name })).data,
   deleteFolder: (id: string) => api.delete(`/journal/folders/${id}`),
   trash: (entry: JournalSummary, trashed: boolean) =>
     api.patch<JournalSummary>(`/journal/entries/${entry.id}/trash`, { revision: entry.revision, trashed }),

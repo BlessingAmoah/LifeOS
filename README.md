@@ -1207,6 +1207,12 @@ and signed-out Finance export rejection. Point traffic health checks at
 Production smoke does not sign in, modify data, or run migrations. A failed
 post-deployment check flags the deployment; it does not roll it back.
 
+For the Journal subfolder rollout, apply migration `102` before deploying the
+new backend. Leave the legacy folder name index in place until the backend
+deployment and smoke check pass, then apply `103` to allow the same folder
+name in different branches. The older backend requires that legacy index
+when creating Planner review write-ups.
+
 ### Release and recovery checklist
 
 1. Assign an incident owner and backup. Record the current frontend and backend

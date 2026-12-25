@@ -241,7 +241,44 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.reload();
     await title('Archive').waitFor();
     assert.equal(page.url(), archiveUrl);
+    const archiveId = new URL(archiveUrl).searchParams.get('view');
+    const archiveChildren = `/folders/${archiveId}/subfolders`;
+    assert.equal((await request(other, archiveChildren, 'POST', { name: 'Not my subfolder' })).status, 404);
+    assert.equal((await request(auth, '/folders/unfiled/subfolders', 'POST', { name: 'Invalid parent' })).status, 400);
+    await page.getByRole('button', { name: 'New subfolder', exact: true }).click();
+    const newSubfolder = page.getByRole('dialog', { name: 'New subfolder', exact: true });
+    await newSubfolder.getByText('Journal / Archive', { exact: true }).waitFor();
+    const childName = 'Nested reflections';
+    await newSubfolder.getByRole('textbox', { name: 'Folder name' }).fill(childName);
+    await newSubfolder.getByRole('button', { name: 'Create folder', exact: true }).click();
+    const subfolders = page.getByRole('region', { name: 'Subfolders', exact: true });
+    const childLink = subfolders.getByRole('link', { name: childName, exact: true });
+    await childLink.and(page.locator(':focus')).waitFor();
+    const childId = new URL(await childLink.getAttribute('href'), frontend).searchParams.get('view');
+    assert.equal((await request(auth, archiveChildren, 'POST', { name: childName.toUpperCase() })).status, 409);
+    assert.equal((await request(auth, `/folders/${archiveId}`, 'DELETE')).status, 409);
+    const grandchild = await request(auth, `/folders/${childId}/subfolders`, 'POST', { name: childName });
+    assert.equal(grandchild.status, 201, 'The same name may be reused at another level');
+    assert.equal((await grandchild.json()).parent_id, childId);
+    assert.equal((await request(auth, `/entries/${randomUUID()}`, 'PUT', {
+      revision: 0, title: 'Child-only journal entry', subtitle: '', kind: 'note', folder_id: childId,
+      content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    })).status, 201);
+    await childLink.click();
+    await page.reload();
+    await title(childName).waitFor();
+    const crumbs = page.getByRole('navigation', { name: 'Folder path', exact: true });
+    await page.getByRole('button', { name: /^Child-only journal entry/ }).waitFor();
+    await subfolders.getByRole('link', { name: childName, exact: true }).waitFor();
+    await crumbs.getByRole('link', { name: 'Archive', exact: true }).click();
+    await childLink.and(page.locator(':focus')).waitFor();
+    await page.getByText('No entries here yet.', { exact: true }).waitFor();
+    const subfolderLayout = subfolders.getByRole('group', { name: 'Subfolder layout' });
+    await subfolderLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1280);
+    await subfolderLayout.getByRole('button', { name: 'List', exact: true }).click();
     await backToFolders.click();
+    assert.equal(await folders.getByRole('link', { name: childName, exact: true }).count(), 0, 'Only top-level folders appear at the root');
     await openTrash();
     await page.getByText('Trash is empty.', { exact: true }).waitFor();
     await backToFolders.click();
@@ -309,7 +346,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('heading', { name: 'Personal reflections', exact: true }).waitFor();
     await newMenu.click();
     const createChoices = page.locator('.journal-heading .journal-dropdown-content').getByRole('button');
-    assert.deepEqual(await createChoices.allTextContents(), ['Diary', 'File', 'Reflection', 'Meditation', 'Folder', 'Trash']);
+    assert.deepEqual(await createChoices.allTextContents(), ['Diary', 'File', 'Reflection', 'Meditation', 'Trash']);
     await createChoices.getByText('Reflection', { exact: true }).click();
     let interrupted = false;
     await page.route('**/api/journal/entries/*', async route => {
@@ -765,7 +802,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       savedReviews.push({ period, date, id, title: stored.title });
     }
     assert.equal(new Set(savedReviews.map(row => row.id)).size, 6);
-    assert.deepEqual(await foldersFor(auth), [{ id: reviewFolderId, name: reviewFolderName }]);
+    assert.deepEqual(await foldersFor(auth), [{ id: reviewFolderId, name: reviewFolderName, parent_id: null }]);
     const filed = await request(auth, '/entries/search', 'POST', { view: reviewFolderId });
     assert.deepEqual(new Set((await filed.json()).entries.map(row => row.id)), new Set(savedReviews.map(row => row.id)));
     for (const period of new Set(savedReviews.map(row => row.period))) {
