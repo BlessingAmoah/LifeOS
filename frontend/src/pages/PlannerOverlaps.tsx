@@ -4,6 +4,7 @@ import ShortHelp from '../components/ShortHelp';
 import { Link, useSearchParams } from 'react-router-dom';
 import PlannerConversionButton, { type ActivityRef } from '../components/PlannerConversionButton';
 import ErrorMessage from '../components/ErrorMessage';
+import PlannerAutoOverlaps, { type useAutoOverlapScan } from '../components/PlannerAutoOverlaps';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
 import { plannerOverlapsLink } from '../utils/planner';
@@ -24,7 +25,7 @@ function ManualComparison({ userId }: { userId: string | undefined }) {
       { signal, params: search })).data,
   });
   const [first, second] = selected;
-  return <details>
+  return <details className="planner-panel planner-disclosure">
     <summary ref={heading}>Compare two activities by name</summary>
     <form className="planner-add-actions" onSubmit={event => {
       event.preventDefault();
@@ -56,7 +57,7 @@ function ManualComparison({ userId }: { userId: string | undefined }) {
   </details>;
 }
 
-export default function PlannerOverlaps() {
+export default function PlannerOverlaps({ scan }: { scan: ReturnType<typeof useAutoOverlapScan> }) {
   const userId = useAuthStore(auth => auth.user?.id);
   const [params, setParams] = useSearchParams();
   const client = useQueryClient();
@@ -78,18 +79,23 @@ export default function PlannerOverlaps() {
     const next = new URLSearchParams(plannerOverlapsLink(targetPage).search);
     if (group !== 'all') next.set('group', group);
     if (saved) next.set('dismissed', 'true');
+    if (params.get('automatic') === '1') next.set('automatic', '1');
     return next;
   };
   const pageLink = (targetPage: number) => ({ ...plannerOverlapsLink(targetPage), search: filters(group, dismissed, targetPage).toString() });
   const detail = (entry: Activity) => <small>{entry.kind === 'habit' ? 'Habit' : entry.kind === 'series' ? 'Recurring task' : 'Task'}
     {entry.frequency && ` · ${entry.frequency}`}{entry.done && ' · Completed'}
     {' · '}{entry.day ? <time dateTime={entry.day}>{entry.day}</time> : 'No scheduled date'}</small>;
-  return <section aria-labelledby="planner-overlaps">
+  return <section className="planner-view-stack" aria-labelledby="planner-overlaps">
+    <header className="planner-panel">
     <div className="planner-review-heading">
       <h2 id="planner-overlaps">Review overlaps</h2>
       <ShortHelp term="overlap suggestions">Suggestions have similar names and share a date or repeat schedule. Safe Task–Habit duplicates appear under Automatic merges. Compare any remaining pair before choosing which record to keep.</ShortHelp>
     </div>
-    <ManualComparison key={userId} userId={userId} />
+    <p>Compare two records before deciding what to keep. Opening a comparison does not change either record.</p>
+    </header>
+    <section className="planner-panel planner-panel-accent" aria-labelledby="planner-overlap-pairs">
+    <h3 id="planner-overlap-pairs">{dismissed ? 'Kept pairs' : 'Needs review'}{overlaps.data && ` (${overlaps.data.rows.length})`}</h3>
     <div className="planner-add-actions">
       <label>Match type <select value={group} onChange={event => setParams(filters(event.target.value as MatchGroup, dismissed))}>
         <option value="all">All activities</option><option value="cross">Tasks and habits</option><option value="same">Same type</option>
@@ -131,5 +137,8 @@ export default function PlannerOverlaps() {
       {page > 1 && <Link to={pageLink(page - 1)}>Previous page</Link>}
       {overlaps.data?.more && page < 10000 && <Link to={pageLink(page + 1)}>Next page</Link>}
     </nav>}
+    </section>
+    <PlannerAutoOverlaps {...scan} />
+    <ManualComparison key={userId} userId={userId} />
   </section>;
 }

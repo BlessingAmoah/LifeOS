@@ -1,20 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
-import { plannerOverlapsLink } from '../utils/planner';
+import { plannerAutomaticMergesLink } from '../utils/planner';
 import ErrorMessage from './ErrorMessage';
 import ShortHelp from './ShortHelp';
 import { mergeKeys, MergePages, refreshActivities, taskLabel, useMergeDecision, usePendingMerges } from './PlannerMergeState';
 
-export default function PlannerAutoOverlaps({ review }: { review: boolean }) {
+export function useAutoOverlapScan() {
   const client = useQueryClient();
   const userId = useAuthStore(auth => auth.user?.id);
   const [scanError, setScanError] = useState(false);
   const [scanRequest, setScanRequest] = useState(0);
-  const [page, setPage] = useState(1);
-  const pending = usePendingMerges(review ? page : 1);
   useEffect(() => {
     if (!userId) return;
     let stopped = false;
@@ -46,29 +44,45 @@ export default function PlannerAutoOverlaps({ review }: { review: boolean }) {
     });
     return () => { stopped = true; clearTimeout(timer); unsubscribe(); };
   }, [client, userId, scanRequest]);
+  return { scanError, rescan: () => setScanRequest(value => value + 1) };
+}
 
+export function PlannerAutoOverlapNotice() {
+  const pending = usePendingMerges(1);
+  return pending.data?.rows?.length ? <p role="status">
+    Planner combined high-confidence overlaps. <Link to={plannerAutomaticMergesLink()}>Review automatic merges</Link>
+  </p> : null;
+}
+
+export default function PlannerAutoOverlaps({ scanError, rescan }: ReturnType<typeof useAutoOverlapScan>) {
+  const [params] = useSearchParams();
+  const automatic = params.get('automatic') === '1';
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const [page, setPage] = useState(1);
+  const pending = usePendingMerges(page);
   const decide = useMergeDecision();
   const rows = pending.data?.rows ?? [];
-  if (!review) return rows.length > 0 ? <p role="status">
-    Planner combined high-confidence overlaps. <Link to={plannerOverlapsLink()}>Review automatic merges</Link>
-  </p> : null;
+  useEffect(() => {
+    if (!automatic) return;
+    const frame = requestAnimationFrame(() => disclosure.current?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
+  }, [automatic]);
 
   const tools = <>
     <ShortHelp term="automatic merges">Planner keeps a matching recurring Habit, or keeps the Task when both records are one-time. It leaves records with conflicting history or links for review. Undo restores the archived record.</ShortHelp>
-    <button type="button" className="btn-secondary" onClick={() => setScanRequest(value => value + 1)}>Check for automatic merges</button>
+    <button type="button" className="btn-secondary" onClick={rescan}>Check for automatic merges</button>
     {scanError && <p role="alert">Could not check for automatic merges. Try again.</p>}
   </>;
-  const empty = pending.isSuccess && !rows.length;
-  return <section aria-labelledby="planner-auto-overlap-title">
-    <h2 id="planner-auto-overlap-title">Automatic merges to review</h2>
+  return <details ref={disclosure} className="planner-panel planner-disclosure planner-automatic-merges" open={automatic || undefined}>
+    <summary>Automatic merges{pending.isSuccess && ` (${rows.length})`}</summary>
+    <section aria-label="Automatic merges to review">
+    {pending.isPending && <p role="status">Loading automatic merges…</p>}
     {pending.isError && <ErrorMessage message="Could not load automatic merges." onRetry={() => void pending.refetch()} />}
     {decide.isError && <p role="alert">Could not save this merge decision. Refresh before trying again.</p>}
     {decide.isSuccess && <p role="status">{decide.variables.decision === 'undo'
       ? 'Undo complete. Both records are active again.' : 'Merge confirmed.'}</p>}
-    {empty ? <details className="planner-empty-merges">
-      <summary>No automatic merges to review on this page.</summary>
-      {tools}
-    </details> : <div className="planner-add-actions">{tools}</div>}
+    {pending.isSuccess && !rows.length && <p>No automatic merges to review on this page.</p>}
+    <div className="planner-add-actions">{tools}</div>
     {rows.length > 0 && <ul className="planner-rows planner-auto-merge-list" role="list">{rows.map(row => {
       const kind = row.kept_kind === 'habit' ? 'Habit' : 'Task';
       return <li key={row.id}>
@@ -83,5 +97,6 @@ export default function PlannerAutoOverlaps({ review }: { review: boolean }) {
       </li>;
     })}</ul>}
     <MergePages page={page} more={pending.data?.more} setPage={setPage} />
-  </section>;
+    </section>
+  </details>;
 }

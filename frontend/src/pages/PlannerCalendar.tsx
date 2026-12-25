@@ -163,22 +163,17 @@ export default function PlannerCalendar() {
   const historyParams = new URLSearchParams({ view: 'calendar', date, ...(record ? { record } : {}) });
   const missingHabit = Boolean(record && habits.isSuccess && !habits.data.some(habit => habit.id === record));
 
-  return <section className="planner-calendar" aria-labelledby="planner-calendar">
-    <h2 id="planner-calendar">Calendar</h2>
+  return <section className="planner-calendar planner-view-stack" aria-labelledby="planner-calendar">
+    <header className="planner-panel">
+    <h2 id="planner-calendar">{history ? 'Habit history' : 'Calendar'}</h2>
+    <p>{history ? 'Find saved check-ins by month and habit.' : 'Pick a date to see its activity without leaving Calendar.'}</p>
     <div className="planner-calendar-controls">
-      <button type="button" className="btn-secondary" aria-label={`Previous ${mode === 'day' ? 'day' : 'month'}`}
-        disabled={!isPlannerCalendarDate(step(-1))} onClick={() => selectDate(step(-1))}>‹</button>
-      <label>{mode === 'day' ? 'Go to date' : 'Go to month'}
-        {mode === 'day' ? <input type="date" min="1900-01-01" max="9998-12-31" value={date}
-          onChange={event => selectDate(event.currentTarget.value)} />
-          : <input type="month" min="1900-01" max="9998-12" value={date.slice(0, 7)}
-            onChange={event => selectDate(`${event.currentTarget.value}-01`)} />}
-      </label>
-      <button type="button" className="btn-secondary" aria-label={`Next ${mode === 'day' ? 'day' : 'month'}`}
-        disabled={!isPlannerCalendarDate(step(1))} onClick={() => selectDate(step(1))}>›</button>
-      <label>Calendar view <select value={mode} onChange={event => update('mode', event.currentTarget.value === 'month' ? '' : event.currentTarget.value)}>
-        <option value="month">Month</option><option value="day">Day</option><option value="history">Habit history</option>
-      </select></label>
+      <div className="planner-add-actions planner-calendar-modes" role="group" aria-label="Calendar view">
+        {(['month', 'day', 'history'] as const).map(item => <button key={item} type="button" className="btn-secondary"
+          aria-pressed={mode === item} onClick={() => update('mode', item === 'month' ? '' : item)}>
+          {item === 'history' ? 'Habit history' : item === 'day' ? 'Day' : 'Month'}
+        </button>)}
+      </div>
       {history ? <label>Habit <select value={record} onChange={event => update('record', event.currentTarget.value)}>
         <option value="">All habits</option>
         {record && !habits.data?.some(habit => habit.id === record) && <option value={record}>Selected habit</option>}
@@ -189,7 +184,22 @@ export default function PlannerCalendar() {
         {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select></label>}
     </div>
-    {mode === 'month' && <section className="planner-month" aria-labelledby="planner-month-title">
+    </header>
+    <div className="planner-panel planner-calendar-controls">
+      <button type="button" className="btn-secondary" aria-label={`Previous ${mode === 'day' ? 'day' : 'month'}`}
+        disabled={!isPlannerCalendarDate(step(-1))} onClick={() => selectDate(step(-1))}>‹</button>
+      <label>{mode === 'day' ? 'Go to date' : 'Go to month'}
+        {mode === 'day' ? <input type="date" min="1900-01-01" max="9998-12-31" value={date}
+          onChange={event => selectDate(event.currentTarget.value)} />
+          : <input type="month" min="1900-01" max="9998-12" value={date.slice(0, 7)}
+            onChange={event => selectDate(`${event.currentTarget.value}-01`)} />}
+      </label>
+      <button type="button" className="btn-secondary" aria-label={`Next ${mode === 'day' ? 'day' : 'month'}`}
+        disabled={!isPlannerCalendarDate(step(1))} onClick={() => selectDate(step(1))}>›</button>
+      <button type="button" className="btn-secondary" onClick={() => selectDate(today)}>Today</button>
+    </div>
+    <div className={mode === 'month' ? 'planner-calendar-layout' : undefined}>
+    {mode === 'month' && <section className="planner-month planner-panel" aria-labelledby="planner-month-title">
       <h3 id="planner-month-title">{month}</h3>
       <div className="planner-month-grid">
         {weekdays.map(name => <span key={name} title={name} aria-hidden="true">{name.slice(0, 2)}</span>)}
@@ -205,11 +215,20 @@ export default function PlannerCalendar() {
         })}
       </div>
     </section>}
-    {failed.map(({ id, label }) => <ErrorMessage key={id} message={`Could not load ${label.toLowerCase()}.`}
-      retrying={queries[id].isFetching} onRetry={() => void queries[id].refetch()} />)}
-    {pending && <p role="status">Loading calendar activities…</p>}
-    {history ? <section aria-labelledby="planner-habit-history">
-      <h3 id="planner-habit-history">Habit history · {month}</h3>
+    <section className={`planner-panel${history ? '' : ' planner-panel-accent'}`}
+      aria-labelledby={history ? 'planner-habit-history' : 'planner-calendar-date'}>
+      {history
+        ? <h3 id="planner-habit-history">Habit history · {month}</h3>
+        : <div className="planner-panel-heading">
+          <h3 id="planner-calendar-date"><time dateTime={date}>{format(day, 'EEEE, MMMM d, yyyy')}</time></h3>
+          {!pending && !failed.length && <span className="planner-count" role="status">
+            {dayItems.length} {dayItems.length === 1 ? 'activity' : 'activities'}
+          </span>}
+        </div>}
+      {failed.map(({ id, label }) => <ErrorMessage key={id} message={`Could not load ${label.toLowerCase()}.`}
+        retrying={queries[id].isFetching} onRetry={() => void queries[id].refetch()} />)}
+      {pending && <p role="status">Loading calendar activities…</p>}
+    {history ? <>
       {missingHabit ? <p>This habit is no longer available.</p>
         : !pending && !failed.length && !historyItems.length ? <p>No check-ins recorded this month.</p> : null}
       {historyItems.length > 0 && <ul className="planner-calendar-items" role="list">
@@ -227,9 +246,8 @@ export default function PlannerCalendar() {
       </ul>}
       {habits.data && habits.data.length > 0 && <Link className="habit-list-link"
         id="planner-calendar-manage-habits" onClick={remember} to={`/dashboard/habits?${historyParams}`}>Manage habit check-ins</Link>}
-    </section> :
-      <section aria-labelledby="planner-calendar-date">
-        <h3 id="planner-calendar-date"><time dateTime={date}>{format(day, 'EEEE, MMMM d, yyyy')}</time></h3>
+    </> :
+      <>
         {!pending && !failed.length && !dayItems.length && <p>Nothing scheduled for this date.</p>}
         {dayItems.length > 0 && <ul className="planner-calendar-items" role="list">
           {dayItems.map(item => <li key={`${item.categoryId}:${item.id}`}>
@@ -241,6 +259,8 @@ export default function PlannerCalendar() {
             </div>
           </li>)}
         </ul>}
-      </section>}
+      </>}
+    </section>
+    </div>
   </section>;
 }

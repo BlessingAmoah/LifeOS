@@ -88,27 +88,36 @@ export default function PlannerGoals() {
     ...commitments.map((query, index) => ({ label: `${index ? 'previous' : 'current'} quarter Audit commitments`, query })),
   ];
   const visible = [...goals.values()].filter(goal => !area || goal.area === area);
-  const active = visible.filter(goal => !goal.complete);
+  const pastTarget = visible.filter(goal => !goal.complete && goal.atRisk);
+  const active = visible.filter(goal => !goal.complete && !goal.atRisk);
   const completed = visible.filter(goal => goal.complete);
   const render = (rows: Goal[]) => <ul className="dashboard-card-list">{rows.map(goal => <li key={goal.path}>
     <Link to={goal.path}>{goal.title}</Link>
     <p>{goal.area} · {goal.detail}{goal.atRisk ? ' · Past target' : ''}</p>
     {goal.commitment && <p>Audit commitment: {goal.commitment}</p>}
   </li>)}</ul>;
-  return <section className="planner-goals" aria-labelledby="planner-goals-title">
+  return <section className="planner-goals planner-view-stack" aria-labelledby="planner-goals-title">
+    <header className="planner-panel">
     <h2 id="planner-goals-title">My Goals</h2>
     <p>View goals and recent audit commitments together. Open a record to edit it in its own module.</p>
     <label>Area <select value={area} onChange={event => setArea(event.target.value as Area | '')}>
       <option value="">All areas</option>{areas.map(item => <option key={item}>{item}</option>)}
     </select></label>
+    </header>
     {sources.some(query => query.isPending) && <p role="status">Loading goal sources…</p>}
     {namedSources.filter(({ query }) => query.isError).map(({ label, query }) => <ErrorMessage key={label}
       message={`Could not load ${label}. Available goals are shown.`} retryLabel={`Retry ${label}`}
       retrying={query.isFetching} onRetry={() => void query.refetch()} />)}
     {visible.length > 0 ? <>
-      <p>{active.length} open · {active.filter(goal => goal.atRisk).length} past target</p>
-      {active.length > 0 && render(active)}
-      {completed.length > 0 && <details><summary>Completed ({completed.length})</summary>{render(completed)}</details>}
+      {pastTarget.length > 0 && <section className="planner-panel" aria-labelledby="planner-goals-past">
+        <h3 id="planner-goals-past">Past target ({pastTarget.length})</h3>{render(pastTarget)}
+      </section>}
+      {active.length > 0 && <section className="planner-panel planner-panel-accent" aria-labelledby="planner-goals-active">
+        <h3 id="planner-goals-active">Active goals ({active.length})</h3>{render(active)}
+      </section>}
+      {completed.length > 0 && <details className="planner-panel planner-disclosure">
+        <summary>Completed ({completed.length})</summary>{render(completed)}
+      </details>}
     </> : sources.every(query => query.isSuccess) && <p>No goals or linked commitments in this area.</p>}
   </section>;
 }

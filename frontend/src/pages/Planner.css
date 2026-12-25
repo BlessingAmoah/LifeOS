@@ -7,7 +7,62 @@
 .planner-heading { justify-content: space-between; margin-bottom: .65rem; }
 .planner-heading h1 { margin: 0; }
 .planner-review, .planner-review-controls { display: grid; gap: .85rem; }
-.planner-review-writing { min-width: 0; }
+.planner-view-stack { display: grid; gap: .75rem; min-width: 0; }
+.planner-panel {
+  min-width: 0;
+  padding: .65rem clamp(.65rem, 1.5vw, 1rem);
+  border: 1px solid var(--border-strong);
+  border-radius: .75rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.planner-panel-accent { border-block-start: 3px solid var(--link); }
+.planner-panel > :is(h2, h3, p) { margin-block: 0 .45rem; }
+.planner-panel > :last-child { margin-block-end: 0; }
+.planner-panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .35rem .5rem;
+}
+.planner-panel-heading > h3 { margin: 0; }
+.planner-count {
+  padding: .1rem .5rem;
+  border-radius: 999px;
+  background: var(--info-bg);
+  color: var(--link);
+  font-size: .8rem;
+  font-weight: 650;
+}
+.planner-disclosure > summary {
+  min-height: 44px;
+  padding-block: .6rem;
+  color: var(--link);
+  font-weight: 650;
+  cursor: pointer;
+}
+.planner-automatic-merges { scroll-margin-block-start: calc(var(--dashboard-header-height, 0px) + .5rem); }
+.planner-period-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem .75rem;
+}
+.planner-period-plan .task-list, .planner-goals .dashboard-card-list { grid-template-columns: minmax(0, 1fr); }
+.planner-period-plan > [role="status"]:empty { display: none; }
+.planner-goals .dashboard-card-list a { display: inline-flex; align-items: center; min-height: 44px; }
+.planner-goals select, .planner-panel .planner-add-actions :is(input, select, button) { min-height: 44px; max-width: 100%; }
+.planner-review-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem; }
+.planner-review-metric {
+  padding: .5rem .65rem;
+  background: var(--info-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: .45rem;
+}
+.planner-review-metric :is(h4, p) { margin: 0; }
+.planner-review-metric progress { display: block; width: 100%; margin-top: .3rem; accent-color: var(--primary); }
 .planner-review-activity { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; }
 .planner-review-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), max-content)); align-items: end; }
 .planner-review-controls label { display: grid; gap: .25rem; }
@@ -37,9 +92,23 @@
   font-weight: 600;
 }
 .planner-tabs summary { gap: .25rem; }
-.planner-more { display: flex; flex-wrap: wrap; gap: .4rem; padding: .35rem 0; }
+.planner-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .5rem;
+  padding-block: .4rem 0;
+}
 .planner-tabs details[open] { flex-basis: 100%; }
-.planner-more-plans { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.planner-more-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: .35rem;
+  padding: .5rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+}
+.planner-more-group strong { flex-basis: 100%; }
 .planner-add-status { flex-basis: 100%; margin: 0; }
 .planner-add-status:empty { display: none; }
 .planner-add-dialog .detail-panel-heading h2 { margin: 0; }
@@ -200,7 +269,6 @@
 .planner-overlap-position { color: var(--text-light); }
 .planner-review-heading { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .planner-review-heading h2 { margin: 0; }
-.planner-empty-merges > summary { min-height: 44px; padding-block: .55rem; cursor: pointer; }
 @media (min-width: 769px) {
   .planner-overlap-records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -248,16 +316,22 @@
 .planner-calendar-controls label { display: grid; gap: .2rem; }
 .planner-calendar-controls button { min-width: 44px; min-height: 44px; align-self: end; }
 .planner-calendar-controls :is(input, select) { min-height: 44px; max-width: 100%; }
-.planner-calendar .planner-calendar-items {
-  grid-template-columns: repeat(auto-fill, min(calc((100% - .5rem) / 2), 14rem));
-  gap: .5rem;
+.planner-calendar { container-type: inline-size; }
+.planner-calendar-layout { display: grid; align-items: start; gap: .75rem; min-width: 0; }
+@container (min-width: 48rem) {
+  .planner-calendar-layout { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 }
+.planner-calendar-modes button[aria-pressed="true"] {
+  background: var(--info-bg);
+  color: var(--link);
+  border-color: var(--link);
+  font-weight: 650;
+}
+.planner-calendar .planner-calendar-items { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .planner-calendar .planner-calendar-items > li {
   min-width: 0;
-  padding: .25rem .55rem;
-  border: 1px solid var(--border);
-  border-radius: .55rem;
-  background: var(--surface);
+  padding: .25rem 0 .5rem;
+  border-block-start: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .planner-calendar-items a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
@@ -265,7 +339,6 @@
 .planner-calendar-meta { display: flex; flex-wrap: wrap; gap: .15rem .65rem; color: var(--text-light); font-size: .875rem; }
 .planner-calendar-controls label { min-width: 0; }
 .planner-calendar-controls select { max-inline-size: 15rem; }
-.planner-month { max-inline-size: 36rem; margin-block: .8rem; }
 .planner-month-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(44px, 1fr));
@@ -273,10 +346,14 @@
   overflow-x: auto;
   text-align: center;
 }
+@media (max-width: 360px) {
+  .planner-month-grid { column-gap: 0; }
+}
 .main-content .planner-month-grid > button.btn-secondary {
   display: grid;
   place-content: center;
   inline-size: 100%;
+  min-inline-size: 0;
   min-block-size: 44px;
   padding: .1rem;
 }
@@ -284,6 +361,3 @@
 .planner-month-grid > button[aria-current="date"] { border-color: var(--link); }
 .planner-month-grid > button[aria-pressed="true"] { background: var(--info-bg); box-shadow: inset 0 0 0 2px var(--link); }
 .planner-month-grid > button small { font-size: .75rem; }
-@media (max-width: 360px) {
-  .planner-month-grid { margin-inline: -.75rem; column-gap: 0; }
-}

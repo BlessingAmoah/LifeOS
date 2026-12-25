@@ -338,8 +338,9 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const todayRows = isToday ? inPlanner ? dueToday.filter(task => task.id === taskId) : dueToday : [];
   const todayEditing = !todo && originalTodo && !todayRows.some(task => task.id === originalTodo.id) ? originalTodo : null;
   const selectedDueToday = dueToday.find(task => task.id === taskId);
+  const plannerPlan = inPlanner && !overdueView && !todo && period !== 'daily';
 
-  return <div className="tasks-page">
+  return <div className={`tasks-page${plannerPlan ? ' planner-period-plan planner-view-stack' : ''}`}>
     {!inPlanner && <header><h1>Tasks</h1></header>}
     {!inPlanner && <nav className="daily-views task-periods" aria-label="Task views">
       <button type="button" disabled={busy} aria-pressed={isToday}
@@ -364,11 +365,15 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
       </details>
     </nav>}
     {!todo && todoList.isError && <ErrorMessage message="Could not load upcoming to-dos." onRetry={() => void todoList.refetch()} />}
-    {!isToday && upcomingSection}
+    {!isToday && !plannerPlan && upcomingSection}
     {overdueView || todo ? null
-      : resolution ? <p>Long-term commitments without a daily due date.</p> : <section aria-label="Plan date">
-      <h2>{periodLabel(period, start)}</h2>
-      <div className="task-date-toolbar">
+      : resolution ? plannerPlan ? <header className="planner-panel">
+        <h2>Resolutions</h2><p>Long-term commitments without a daily due date.</p>
+      </header> : <p>Long-term commitments without a daily due date.</p>
+      : <section aria-label="Plan date" className={plannerPlan ? 'planner-panel' : undefined}>
+      {plannerPlan ? <h2>{plans.find(plan => plan.id === period)?.label} plan</h2> : <h2>{periodLabel(period, start)}</h2>}
+      <div className={`task-date-toolbar${plannerPlan ? ' planner-period-banner' : ''}`}>
+        {plannerPlan && <strong>{periodLabel(period, start)}</strong>}
         <div className="daily-views task-date-actions">
           <button type="button" disabled={busy} aria-label={`Previous ${unit}`} title={`Previous ${unit}`}
             onClick={() => moveTo(calendarDate(shiftPeriod(period, start, -1)))}>‹</button>
@@ -426,15 +431,18 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
               {dueSoon.length ? renderTasks(dueSoon) : <p>No other to-dos due in the next 48 hours.</p>}
             </section>
           </>}
-          {(!todo || open.length > 0) && <section aria-labelledby="open-tasks"><h2 id="open-tasks">{todo ? 'Other open to-dos' : 'Open'} ({open.length})</h2>
+          {(!todo || open.length > 0) && <section aria-labelledby="open-tasks"
+            className={plannerPlan ? 'planner-panel planner-panel-accent' : undefined}><h2 id="open-tasks">{todo ? 'Other open to-dos' : 'Open'} ({open.length})</h2>
             {open.length ? renderTasks(open) : <p>{resolution ? 'No open resolutions.' : 'No open tasks in this period.'}</p>}
           </section>}
         </>}
     {isToday && upcomingSection}
-        {!overdueView && completed.length > 0 && <details className="task-completed" open={completed.some(task => task.id === taskId) || undefined}>
+        {!overdueView && completed.length > 0 && <details className={`task-completed${plannerPlan ? ' planner-panel planner-disclosure' : ''}`}
+          open={completed.some(task => task.id === taskId) || undefined}>
           <summary>Completed ({completed.length})</summary>
           {renderTasks(completed)}
         </details>}
       </>}
+    {plannerPlan && upcomingSection}
   </div>;
 }

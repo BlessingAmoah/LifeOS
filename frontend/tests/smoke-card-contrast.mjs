@@ -97,6 +97,11 @@ const fixtures = {
   '/planner-tasks/calendar': [
     { id: 'p1', title: 'Renew license', period: 'todo', starts_on: null, due_on: '2026-12-23', completed_at: null },
   ],
+  '/planner-tasks/period-review': {
+    items: [{ id: 'p2', title: 'Review the weekly plan', completed_at: '2026-12-18T18:00:00Z' }],
+    dated: { completed: 0, total: 1 },
+    breakdown: [],
+  },
   '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
 };
 const responsiveAudit = process.argv.includes('--responsive-audit');
@@ -111,7 +116,9 @@ fixtures['/planner-activities/overlaps'] = { more: false, rows: [{
 }] };
 
 const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace', 'quarterly-audit', 'documents',
-  'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
+  'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner?view=goals', 'planner?view=review&period=weekly',
+  'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
+  ...['weekly', 'monthly', 'quarterly', 'yearly', 'resolution'].map(view => `planner/tasks?view=${view}`),
   'planner/calendar?mode=day&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),

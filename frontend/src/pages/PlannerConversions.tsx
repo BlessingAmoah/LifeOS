@@ -42,8 +42,11 @@ export default function PlannerConversions() {
     queryFn: async ({ signal }) => (await api.get<{ rows: Entry[]; more: boolean }>('/planner-activities/conversions',
       { signal, params: { source, page } })).data,
   });
-  return <section aria-labelledby="planner-conversion-history">
-    <h2 id="planner-conversion-history">Conversion history</h2>
+  return <section className="planner-view-stack" aria-labelledby="planner-conversion-history">
+    <header className="planner-panel">
+      <h2 id="planner-conversion-history">Conversion history</h2>
+      <p>See what moved, where it went, and which original records were kept.</p>
+    </header>
     {state?.converted && <p role="status">Moved. The original and its history were kept.</p>}
     {state?.combined && <p role="status">Combined. The record you chose stays active; the other is saved here.</p>}
     {source && <div className="planner-add-actions">
@@ -55,11 +58,18 @@ export default function PlannerConversions() {
     {history.isSuccess && (!history.data.rows.length ? <p>{source ? 'This conversion is not available.' : 'No conversions on this page.'}</p> :
       <ul className="planner-conversion-list" role="list">
         {history.data.rows.map(entry => <li key={`${entry.kind}:${entry.id}`}>
-          <h3>{entry.title}</h3>
+          <div className="planner-panel-heading">
+            <h3>{entry.title}</h3>
+            <span className="planner-count">Converted <time dateTime={entry.converted_at}>
+              {new Date(entry.converted_at).toLocaleDateString()}</time></span>
+          </div>
           <p>{entry.kind === 'habit' ? 'Habit' : entry.kind === 'series' ? 'Recurring task' : 'Task'}
-            {' → '}{entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Habit' : 'Task'}
-            {' · '}Converted on <time dateTime={entry.converted_at}>
-            {new Date(entry.converted_at).toLocaleDateString()}</time></p>
+            {' → '}{entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Habit' : 'Task'}</p>
+          {entry.destination ? <Link className="planner-detail planner-task-link" to={destinationLink(entry, entry.destination)}>
+            {entry.destination_archived ? 'View next conversion'
+              : entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Open habit'
+              : entry.destination_kind === 'series' && !entry.destination_day ? 'Open scheduled tasks' : 'Open task'}
+          </Link> : <p>The destination was deleted.</p>}
           {entry.day && <p>Original date: <time dateTime={entry.day}>{entry.day}</time></p>}
           {entry.frequency && <p>Original repeat: {entry.frequency}</p>}
           {entry.completed_at && <p>Task completed on <time dateTime={entry.completed_at}>
@@ -67,15 +77,18 @@ export default function PlannerConversions() {
           {entry.notes && <p>{entry.notes}</p>}
           {entry.category && <p>Category: {entry.category}</p>}
           {entry.identity_link && <p>{entry.identity_link}</p>}
-          {entry.kind === 'habit' && (entry.logs.length ? <ul className="planner-conversion-logs" aria-label="Original check-ins" role="list">
+          {entry.kind === 'habit' && (entry.logs.length ? <details className="planner-disclosure">
+            <summary>Original check-ins ({entry.logs.length})</summary>
+            <ul className="planner-conversion-logs" aria-label="Original check-ins" role="list">
             {entry.logs.map(log => <li key={log.day}><span><time dateTime={log.day}>{log.day}</time> · {conversionLogStatus[log.status]}</span>
               <DetailPanel title={`${entry.title} · ${log.day}`} trigger="Linked record"
                 triggerLabel={`Linked record for ${entry.title} on ${log.day}`} centered>
                 {() => <PlannerCheckInLink habitId={entry.id} day={log.day} readOnly />}
               </DetailPanel>
             </li>)}
-          </ul> : <p>No original check-ins.</p>)}
-          {entry.kind === 'series' && (entry.occurrences?.length ? <details>
+            </ul>
+          </details> : <p>No original check-ins.</p>)}
+          {entry.kind === 'series' && (entry.occurrences?.length ? <details className="planner-disclosure">
             <summary>Saved task occurrences ({entry.occurrences.length})</summary>
             <ul>{entry.occurrences.map(occurrence => <li key={occurrence.scheduled}>
               {occurrence.title} · <time dateTime={occurrence.day}>{occurrence.day}</time>
@@ -85,11 +98,6 @@ export default function PlannerConversions() {
               {occurrence.notes && <p>{occurrence.notes}</p>}
             </li>)}</ul>
           </details> : <p>No saved task occurrences.</p>)}
-          {entry.destination ? <Link className="planner-detail planner-task-link" to={destinationLink(entry, entry.destination)}>
-            {entry.destination_archived ? 'View next conversion'
-              : entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Open habit'
-              : entry.destination_kind === 'series' && !entry.destination_day ? 'Open scheduled tasks' : 'Open task'}
-          </Link> : <p>The destination was deleted.</p>}
         </li>)}
       </ul>)}
     {!source && (page > 1 || history.data?.more) && <nav aria-label="Conversion history pages" className="planner-tabs">

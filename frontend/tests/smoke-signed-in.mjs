@@ -25,6 +25,8 @@ try {
   const open = path => page.goto(new URL(path, origin).href);
   const showCompletedTodayTasks = () => page.getByRole('region', { name: 'Tasks', exact: true })
     .locator('summary').filter({ hasText: /^Completed tasks \(/ }).click();
+  const showOriginalCheckIns = () => page.getByRole('region', { name: 'Conversion history', exact: true })
+    .locator('summary').filter({ hasText: /^Original check-ins \(/ }).click();
   await open('/login');
   await page.getByLabel('Email', { exact: true }).fill(LIFEOS_SMOKE_EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(LIFEOS_SMOKE_PASSWORD);
@@ -115,6 +117,7 @@ try {
     await comparison.getByRole('radio', { name: `Keep first: ${duplicateTitle}` }).check();
     await comparison.getByRole('button', { name: 'Confirm archive' }).click();
     await page.getByRole('heading', { name: 'Conversion history' }).waitFor();
+    await showOriginalCheckIns();
     const original = page.getByRole('list', { name: 'Original check-ins' });
     await original.getByText(/Completed/).waitFor();
     assert.equal(await original.locator('time').first().getAttribute('datetime'), previousDay);
@@ -192,6 +195,7 @@ try {
     await confirmMove.click();
     await page.getByRole('heading', { name: 'Conversion history' }).waitFor();
     await page.reload();
+    await showOriginalCheckIns();
     await page.getByRole('list', { name: 'Original check-ins' }).getByText(/Completed/).waitFor();
     await page.getByRole('link', { name: 'Open task', exact: true }).click();
     await page.getByRole('checkbox', { name: `Reopen ${targetTask}`, exact: true }).waitFor();

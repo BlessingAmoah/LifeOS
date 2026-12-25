@@ -91,12 +91,19 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
     await activity.and(page.locator(':focus')).waitFor();
   };
   const range = (...dates) => page.waitForFunction(expected => {
-    const header = document.querySelector('.planner-review > header');
+    const header = document.querySelector('.planner-review [aria-labelledby="planner-review-progress"]');
     return JSON.stringify([...header?.querySelectorAll('time') ?? []].map(time => time.dateTime)) === JSON.stringify(expected);
   }, dates);
   await range(source, '2027-01-03');
   assert.equal(await selector.inputValue(), 'weekly');
   assert.deepEqual(calendarRequests, []);
+  const progress = page.getByRole('region', { name: 'Activity progress', exact: true });
+  for (const [label, completed, total] of [['Plan items', 1, 4], ['Dated tasks', 2, 3], ['Habit occurrences', 1, 7]]) {
+    const metric = progress.getByRole('progressbar', { name: `${label} completed`, exact: true });
+    await metric.waitFor();
+    assert.deepEqual(await metric.evaluate(bar => [bar.value, bar.max]), [completed, total]);
+  }
+  await progress.getByText('1 of 7 completed · 1 skipped', { exact: true }).waitFor();
   await openActivity();
   await details.getByText('1 of 4 plan items completed.').waitFor();
   await details.getByText('Dated tasks: 2 of 3 completed.').waitFor();

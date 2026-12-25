@@ -89,8 +89,9 @@ export default function PlannerReview() {
   const unit = reviewPeriods[period];
   const writeupOpen = params.get('writeup') === '1';
   return <section ref={container} onClickCapture={remember} className="planner-review" aria-labelledby="planner-review-title">
-    <header>
+    <header className="planner-panel">
       <h2 id="planner-review-title" tabIndex={-1}>Planner review</h2>
+      <p>See what happened in the selected period, then write your reflection.</p>
       <div className="planner-review-controls">
         <label>Review period <select value={period} onChange={event => {
           const chosen = reviewPeriod(event.target.value);
@@ -108,14 +109,12 @@ export default function PlannerReview() {
         </div>
         <GoToReviewDate key={`${period}:${anchor}`} anchor={anchor} onDate={date => select(period, date)} />
       </div>
-      <p role="status">{unit}: <time dateTime={start}>{displayDate(start)}</time>
-        {start !== end && <> through <time dateTime={end}>{displayDate(end)}</time></>}</p>
     </header>
-    <ReviewWriting key={`${userId}:${period}:${start}`} period={period} start={start} end={end}
-      open={writeupOpen} onOpen={open => setParams(reviewLink(period, anchor, open).search, { preventScrollReset: true })} />
     {period === 'daily' ? <DayReview date={start} today={today} />
       : <LongerReview key={`${period}:${start}`} period={period} start={start} end={end} today={today}
         returnMonth={isReturn && returnKey ? reviewReturns.get(returnKey)?.month : undefined} />}
+    <ReviewWriting key={`${userId}:${period}:${start}`} period={period} start={start} end={end}
+      open={writeupOpen} onOpen={open => setParams(reviewLink(period, anchor, open).search, { preventScrollReset: true })} />
   </section>;
 }
 
@@ -124,16 +123,16 @@ function ReviewWriting({ period, start, end, open, onOpen }: {
 }) {
   const [history, setHistory] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  return <section className="planner-review-writing" aria-labelledby="planner-review-writing">
+  return <>
+  <section className="planner-review-writing planner-panel" aria-labelledby="planner-review-writing">
     <div className="planner-review-heading">
       <h3 id="planner-review-writing">Review write-up</h3>
       <ReviewGuideButton period={period} />
     </div>
     <p>Fill in the prompts and the date you actually did the review. Edits save to Journal.</p>
-    <details onToggle={event => setHistory(event.currentTarget.open)}>
-      <summary>Review records for this cadence</summary>
-      {history && <ReviewRecords period={period} />}
-    </details>
+    <p>{period === 'yearly' ? 'The annual review uses reflection prompts, without a numeric scorecard.'
+      : period === 'daily' || period === 'weekly' ? 'Mark each life area in the write-up scorecard.'
+      : 'Use the 1–5 scorecard in the write-up to rate each life area with evidence.'}</p>
     {!open ? <button type="button" className="btn-secondary" ref={trigger} onClick={() => onOpen(true)}>Open review write-up</button>
       : <Suspense fallback={<p role="status">Loading review write-up...</p>}>
         <PlannerReviewWriteup period={period} start={start} end={end} onClose={() => {
@@ -141,7 +140,12 @@ function ReviewWriting({ period, start, end, open, onOpen }: {
           requestAnimationFrame(() => trigger.current?.focus());
         }} />
       </Suspense>}
-  </section>;
+  </section>
+  <details className="planner-panel planner-disclosure" onToggle={event => setHistory(event.currentTarget.open)}>
+    <summary>Review records for this cadence</summary>
+    {history && <ReviewRecords period={period} />}
+  </details>
+  </>;
 }
 
 function ReviewRecords({ period }: { period: ReviewPeriod }) {
@@ -187,6 +191,13 @@ function DayReview({ date, today }: { date: string; today: string }) {
   const actions = useDailyActivityActions();
   const { tasks, todos, habits } = daily;
   return <>
+    <ReviewProgress period="daily" start={date} end={date}>
+      <ReviewMetric label="Dated tasks" progress={tasks.isSuccess && todos.isSuccess
+        ? { completed: daily.tasksDone, total: daily.todayTasks.length } : undefined} failed={tasks.isError || todos.isError} />
+      <ReviewMetric label="Habit occurrences" progress={habits.isSuccess
+        ? { completed: daily.habitsDone, total: daily.checkIns.length } : undefined} failed={habits.isError}
+        skipped={daily.checkIns.length - daily.habitsDue} />
+    </ReviewProgress>
     <ActivityDetails start={date} end={date}>
       {date !== today && <p>Guided actions are only available for the current day.</p>}
       <h4>Dated tasks</h4>
@@ -219,6 +230,30 @@ function DayReview({ date, today }: { date: string; today: string }) {
   </>;
 }
 
+function ReviewProgress({ period, start, end, children }: {
+  period: ReviewPeriod; start: string; end: string; children: React.ReactNode;
+}) {
+  return <section className="planner-panel planner-panel-accent" aria-labelledby="planner-review-progress">
+    <h3 id="planner-review-progress">Activity progress</h3>
+    <p role="status">{reviewPeriods[period]}: <time dateTime={start}>{displayDate(start)}</time>
+      {start !== end && <> through <time dateTime={end}>{displayDate(end)}</time></>}</p>
+    <div className="planner-review-metrics">{children}</div>
+  </section>;
+}
+
+function ReviewMetric({ label, progress, failed, skipped }: {
+  label: string; progress?: Progress; failed: boolean; skipped?: number;
+}) {
+  return <div className="planner-review-metric">
+    <h4>{label}</h4>
+    {progress ? <>
+      <p>{progress.total ? `${progress.completed} of ${progress.total} completed` : 'None in this period'}
+        {Boolean(skipped) && ` · ${skipped} skipped`}</p>
+      {progress.total > 0 && <progress value={progress.completed} max={progress.total} aria-label={`${label} completed`} />}
+    </> : <p>{failed ? 'Unavailable. See Tasks and habits for details.' : 'Loading…'}</p>}
+  </div>;
+}
+
 function ActivityDetails({ start, end, children }: { start: string; end: string; children: React.ReactNode }) {
   return <div className="planner-review-activity-panel">
     <DetailPanel title="Tasks and habits" triggerId={activityTriggerId} triggerClassName="btn-secondary planner-review-activity"
@@ -241,9 +276,18 @@ function LongerReview({ period, start, end, today, returnMonth }: PeriodBounds &
     })).data,
   });
   const items = query.isSuccess ? query.data.items : undefined;
+  const habits = useHabits();
+  const habitProgress = useMemo(() => habits.data && habitReviewProgress(habits.data, start, end, today),
+    [habits.data, start, end, today]);
   const unit = reviewPeriods[period].toLowerCase();
   const audit = new URLSearchParams({ year: start.slice(0, 4), auditQuarter: format(parseISO(start), "'Q'Q") });
   return <>
+    <ReviewProgress period={period} start={start} end={end}>
+      <ReviewMetric label="Plan items" progress={items && { completed: items.filter(item => item.completed_at).length, total: items.length }}
+        failed={query.isError} />
+      <ReviewMetric label="Dated tasks" progress={query.isSuccess ? query.data.dated : undefined} failed={query.isError} />
+      <ReviewMetric label="Habit occurrences" progress={habitProgress} failed={habits.isError} skipped={habitProgress?.skipped} />
+    </ReviewProgress>
     {period === 'quarterly' && <p>For reflection and commitments, <Link to={`/dashboard/quarterly-audit?${audit}`}>open the matching Quarterly Audit</Link>.</p>}
     {period === 'yearly' && <p>Resolutions are separate. <Link to={`${plannerPaths.tasks}?view=resolution`}>Open Resolutions</Link>.</p>}
     <PlannerPeriodReviewActions period={period} date={start} tasks={items ?? []} ready={query.isSuccess} />
@@ -266,7 +310,7 @@ function LongerReview({ period, start, end, today, returnMonth }: PeriodBounds &
         {query.isSuccess && <p>Dated tasks: {query.data.dated.completed} of {query.data.dated.total} completed.</p>}
         <DatedTasks period={period} start={start} end={end} returnMonth={returnMonth} />
       </section>
-      <ReviewHabits start={start} end={end} today={today} />
+      <ReviewHabits start={start} habits={habits} progress={habitProgress} />
       {(period === 'monthly' || period === 'yearly') && <section aria-label={period === 'monthly' ? 'Weekly plan progress' : 'Quarterly plan progress'}>
         <h4>{period === 'monthly' ? 'Weekly plan progress' : 'Quarterly plan progress'}</h4>
         {period === 'monthly' && <p>Weeks are grouped by the Monday on which they start.</p>}
@@ -312,9 +356,9 @@ function DatedTasks({ period, start, end, returnMonth }: Omit<PeriodBounds, 'tod
   </div>;
 }
 
-function ReviewHabits({ start, end, today }: Omit<PeriodBounds, 'returnMonth'>) {
-  const habits = useHabits();
-  const progress = useMemo(() => habits.data && habitReviewProgress(habits.data, start, end, today), [habits.data, start, end, today]);
+function ReviewHabits({ start, habits, progress }: {
+  start: string; habits: ReturnType<typeof useHabits>; progress?: ReturnType<typeof habitReviewProgress>;
+}) {
   return <section aria-label="Habit progress">
     <h4>Habits</h4>
     {habits.isPending && <p role="status">Loading habit progress…</p>}

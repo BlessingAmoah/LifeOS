@@ -484,10 +484,11 @@ try {
     await page.getByRole('link', { name: 'Due today in Today (1)' }).click();
     await page.getByRole('checkbox', { name: 'Complete Renew membership' }).waitFor();
     await views.getByRole('link', { name: 'Calendar', exact: true }).click();
-    const calendarView = page.getByRole('combobox', { name: 'Calendar view' });
+    const calendarView = page.getByRole('group', { name: 'Calendar view' });
+    const calendarMode = (name, pressed) => calendarView.getByRole('button', { name, exact: true, pressed });
     const monthGrid = page.getByRole('region', { name: 'December 2026', exact: true });
     await monthGrid.getByRole('button', { name: /Wednesday, December 23, 2026/ }).and(page.locator('[aria-pressed="true"]')).waitFor();
-    assert.equal(await calendarView.inputValue(), 'month');
+    await calendarMode('Month', true).waitFor();
     const calendarTask = page.getByRole('link', { name: 'Renew membership', exact: true });
     await calendarTask.click();
     await page.waitForURL(url => url.pathname.endsWith('/planner/tasks'));
@@ -497,14 +498,14 @@ try {
     await page.getByRole('combobox', { name: 'Activity type' }).selectOption('habits');
     assert.equal(await page.getByRole('link', { name: 'Renew membership', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Monthly check-in', exact: true }).waitFor();
-    await calendarView.selectOption('day');
+    await calendarMode('Day').click();
     await page.waitForURL(url => url.searchParams.get('mode') === 'day');
     assert.equal(await monthGrid.count(), 0);
     await page.getByRole('button', { name: 'Next day' }).click();
     assert.equal(await page.getByRole('link', { name: 'Monthly check-in', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Starts tomorrow', exact: true }).waitFor();
     const activityType = page.getByRole('combobox', { name: 'Activity type' });
-    await calendarView.selectOption('month');
+    await calendarMode('Month').click();
     await activityType.selectOption('all');
     const thursday = monthGrid.getByRole('button', { name: /Thursday, December 24, 2026/ });
     await thursday.and(page.locator('[aria-pressed="true"]')).waitFor();
@@ -533,7 +534,7 @@ try {
       await page.goBack();
       await record.and(page.locator(':focus')).waitFor();
       assert.equal(await page.evaluate(() => window.scrollY), offset);
-      assert.equal(await calendarView.inputValue(), 'month');
+      await calendarMode('Month', true).waitFor();
       await thursday.and(page.locator('[aria-pressed="true"]')).waitFor();
     }
     for (const width of [320, 390, 1280]) {
@@ -542,11 +543,12 @@ try {
         const calendar = document.querySelector('.planner-month').getBoundingClientRect();
         const list = document.querySelector('.planner-calendar-items');
         const [first, second] = [...list.children].map(item => item.getBoundingClientRect().toJSON());
-        return { calendarBottom: calendar.bottom, listWidth: list.clientWidth, first, second };
+        return { calendar: calendar.toJSON(), listWidth: list.clientWidth, first, second };
       });
-      assert.ok(bounds.first.y >= bounds.calendarBottom, 'Activity cards belong below the month grid');
-      assert.equal(bounds.first.y, bounds.second.y, `${width}px: two activity cards should fit in the first row`);
-      assert.ok(bounds.first.width <= Math.min(224, bounds.listWidth / 2));
+      if (width < 1280) assert.ok(bounds.first.y >= bounds.calendar.bottom, 'Mobile agenda belongs below the month grid');
+      else assert.ok(bounds.first.x >= bounds.calendar.right && bounds.first.y < bounds.calendar.bottom, 'Desktop agenda belongs beside the month grid');
+      assert.ok(bounds.second.y > bounds.first.y && bounds.second.x === bounds.first.x, 'Agenda records use vertical rows');
+      assert.ok(Math.abs(bounds.first.width - bounds.listWidth) <= 1, 'Agenda rows fill the list width');
     }
     await activityType.selectOption('payments');
     assert.equal(await thursday.getAttribute('aria-label'), 'Thursday, December 24, 2026, 1 activity');
@@ -554,16 +556,19 @@ try {
     await monthGrid.getByRole('button', { name: /Wednesday, December 23, 2026/ }).click();
     await page.getByText('Nothing scheduled for this date.').waitFor();
     await page.reload();
-    assert.equal(await calendarView.inputValue(), 'month');
+    await calendarMode('Month', true).waitFor();
     assert.equal(await activityType.inputValue(), 'payments');
     await page.getByRole('button', { name: 'Next month' }).click();
     await page.getByRole('region', { name: 'January 2027', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Previous month' }).click();
     await monthGrid.waitFor();
+    await page.getByRole('region', { name: 'Calendar', exact: true }).getByRole('button', { name: 'Today', exact: true }).click();
+    await monthGrid.getByRole('button', { name: /Wednesday, December 23, 2026/, pressed: true }).waitFor();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      assert.ok((await thursday.boundingBox()).height >= 44);
+      const box = await thursday.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44);
     }
     paymentsAvailable = false;
     await page.goto(`${origin}/dashboard/planner/calendar?date=${tomorrow}`);
@@ -576,8 +581,7 @@ try {
     await page.goto(`${origin}/dashboard/planner/habits?view=calendar&record=weekly&year=2026&previous=1`);
     await page.getByRole('heading', { name: 'Habit history · January 2025', exact: true }).waitFor();
     await page.goto(`${origin}/dashboard/planner/habits?view=calendar&record=weekly&year=2026`);
-    await calendarView.waitFor();
-    assert.equal(await calendarView.inputValue(), 'history');
+    await calendarMode('Habit history', true).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'weekly');
     const historyRow = page.getByRole('listitem').filter({ hasText: 'Weekly practice' });
     await historyRow.getByText('Weekly practice · Completed').waitFor();
@@ -593,6 +597,9 @@ try {
     await page.goto(`${origin}/dashboard/planner/calendar?view=habits&date=2026-12-24`);
     await calendarView.waitFor();
     await views.locator('summary').press('Enter');
+    for (const [group, link] of [['Goals', 'My Goals'], ['History', 'Conversion history'], ['Cleanup', 'Review overlaps']]) {
+      await views.getByRole('group', { name: group, exact: true }).getByRole('link', { name: link, exact: true }).waitFor();
+    }
     await views.getByRole('link', { name: 'Weekly plan' }).click();
     await views.getByText('More: Weekly plan', { exact: false }).waitFor();
     await page.getByRole('button', { name: 'Go back', exact: true }).click();
@@ -926,6 +933,8 @@ try {
     await overlap.getByRole('radio', { name: 'Keep first: Review bills' }).check();
     await overlap.getByRole('button', { name: 'Confirm archive' }).click();
     await page.getByText('Combined. The record you chose stays active; the other is saved here.').waitFor();
+    assert.equal(await page.getByRole('list', { name: 'Original check-ins' }).count(), 0);
+    await page.locator('summary').filter({ hasText: /^Original check-ins \(/ }).click();
     await page.getByRole('list', { name: 'Original check-ins' }).getByText(/Partial/).waitFor();
     assert.deepEqual(combined, { revision: overlapHabit.revision,
       keep: { kind: 'task', id: overlapTask.id, revision: overlapTask.revision } });
@@ -964,6 +973,7 @@ try {
     const conversion = page.getByRole('region', { name: 'Conversion history' });
     const historyCard = conversion.locator('.planner-conversion-list > li').first();
     await historyCard.getByRole('heading', { level: 3 }).waitFor();
+    await historyCard.locator('summary').filter({ hasText: /^Original check-ins \(/ }).click();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       const [section, card, link] = await Promise.all([

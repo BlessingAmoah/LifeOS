@@ -508,7 +508,7 @@ try {
     await goals.getByRole('link', { name: 'Completed plan' }).waitFor();
     await page.reload();
     await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
-    await goals.getByText('2 open · 0 past target').waitFor();
+    await goals.getByRole('heading', { name: 'Active goals (2)', exact: true }).waitFor();
     assert.equal(await goals.getByText('Audit commitment: Set aside the first $25', { exact: true }).count(), 1);
     await goals.getByRole('link', { name: 'Emergency reserve' }).and(goals.locator('a[href$="goalType=plan"]')).click();
     const highlighted = page.locator('.finance-record[data-highlighted="true"]');

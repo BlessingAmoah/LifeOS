@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { plannerOverlapsLink } from '../utils/planner';
+import { plannerAutomaticMergesLink } from '../utils/planner';
 import ErrorMessage from './ErrorMessage';
 import { MergePages, taskLabel, useMergeDecision, usePendingMerges, type Merge } from './PlannerMergeState';
 
@@ -19,7 +19,7 @@ export default function HomeMergeNotice() {
   return <section className="dashboard-merge-notice" aria-label="Automatic Planner merges">
     {(rows.length > 0 || page > 1) && <div>
       <strong>{multiple ? 'Automatic merges to review' : '2 activities combined'}</strong>
-      <Link to={plannerOverlapsLink()} aria-label="Review automatic merges in Planner">Review</Link>
+      <Link to={plannerAutomaticMergesLink()} aria-label="Review automatic merges in Planner">Review</Link>
       {multiple ? <details>
         <summary>Choose a merge to undo</summary>
         {pending.isPending && <p role="status">Loading merges...</p>}
