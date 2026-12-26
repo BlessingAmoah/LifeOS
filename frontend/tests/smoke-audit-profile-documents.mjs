@@ -2,8 +2,16 @@ import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { build, preview } from 'vite';
+import { jsPDF } from 'jspdf';
 
 const outDir = `.vite-usability-${process.pid}`;
+const pdf = new jsPDF();
+pdf.setFillColor(250, 20, 20);
+pdf.rect(0, 0, 70, 70, 'F');
+pdf.addPage();
+pdf.setFillColor(20, 20, 250);
+pdf.rect(0, 0, 70, 70, 'F');
+const pdfBytes = Buffer.from(pdf.output('arraybuffer'));
 let server, browser;
 try {
   await build({ build: { outDir }, logLevel: 'error' });
@@ -32,6 +40,18 @@ try {
       document_type: 'file', folder_id: 'archive', folder_name: 'Archive' };
     const newer = { id: 'newer', name: 'Outside newer.pdf', document_type: 'file', folder_name: null };
     const rootFile = { ...newer, file_name: newer.name, folder_id: null, created_at: file.created_at };
+    const image = { ...file, id: 'image', file_name: 'ID photo.png', folder_id: 'records' };
+    const png = Buffer.from(await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 8;
+      const context = canvas.getContext('2d');
+      context.fillStyle = 'green';
+      context.fillRect(0, 0, 8, 8);
+      return canvas.toDataURL('image/png').split(',')[1];
+    }), 'base64');
+    let imageAttempts = 0;
+    await page.route('**/fixture-photo.png', route => ++imageAttempts === 1
+      ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: 'image/png', body: png }));
     let searchAttempts = 0;
     const searchSorts = [];
     let folderPageAttempts = 0;
@@ -52,7 +72,7 @@ try {
           return route.fulfill({ json: { rows: [{ ...note, id: 'older', file_name: 'Older note' }], next_cursor: null } });
         }
         const inFolder = url.searchParams.get('folder_id') === 'records';
-        return route.fulfill({ json: { rows: inFolder ? [note, { ...file, id: 'lease', file_name: 'Lease.pdf' }]
+        return route.fulfill({ json: { rows: inFolder ? [note, image, { ...file, id: 'lease', file_name: 'Lease.pdf' }]
           : url.searchParams.get('folder_id') === 'null' ? [note, rootFile] : [],
           next_cursor: inFolder ? 'fixture-next-page' : null } });
       }
@@ -75,6 +95,9 @@ try {
           : route.fulfill({ status: 204 });
       }
       if (path === '/documents/folders/missing/path') return route.fulfill({ status: 404, json: {} });
+      if (['/documents/remote/preview', '/documents/newer/preview'].includes(path)) {
+        return route.fulfill({ contentType: 'application/pdf', body: pdfBytes });
+      }
       if (path === '/profiles' && req.method() === 'PUT' && !attempts++) return route.fulfill({ status: 503, json: {} });
       if (path === '/stewardship/current-quarter' && quarterUnavailable) return route.fulfill({ status: 503, json: {} });
       if (path.startsWith('/stewardship/quarterly-audit/')) {
@@ -116,6 +139,8 @@ try {
         '/documents/note': { ...note, content: 'Saved text' },
         '/documents/remote': file,
         '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
+        '/documents/image': image,
+        '/documents/image/access': { previewable: true, access_url: '/fixture-photo.png' },
         '/documents/newer': rootFile,
         '/documents/newer/access': { previewable: true, access_url: '/fixture.pdf' },
       };
@@ -320,6 +345,16 @@ try {
     await page.getByText('Saved text').waitFor();
     await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
     await page.locator('.document-card:focus').waitFor();
+    const imageButton = button(image.file_name);
+    await imageButton.click();
+    const imagePreview = page.getByRole('region', { name: 'Image preview' });
+    await imagePreview.getByText('Could not preview this image.').waitFor();
+    await imagePreview.getByRole('button', { name: 'Retry' }).click();
+    const inlineImage = imagePreview.getByRole('img', { name: image.file_name });
+    await inlineImage.waitFor();
+    assert.equal(await inlineImage.evaluate(element => element.naturalWidth), 8);
+    await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
+    await imageButton.and(page.locator(':focus')).waitFor();
     const folderMore = button('Load more documents');
     await folderMore.click();
     await page.getByText('Could not load more documents.').waitFor();
@@ -357,6 +392,21 @@ try {
     assert.equal(await tile.locator('.document-filename > span').first().evaluate(element => getComputedStyle(element).whiteSpace), 'normal');
     await tile.press('Enter');
     await page.getByRole('link', { name: /Open preview/ }).waitFor();
+    const pdfPreview = page.getByRole('region', { name: 'PDF preview' });
+    const verifyPage = async (num, color) => {
+      await pdfPreview.getByText(`Page ${num} of 2`).waitFor();
+      const canvas = pdfPreview.getByRole('img', { name: `${file.file_name}, page ${num}` });
+      await canvas.waitFor();
+      const pixel = await canvas.evaluate(element => [...element.getContext('2d').getImageData(25, 25, 1, 1).data]);
+      assert.deepEqual(pixel, color);
+      assert.ok(await canvas.evaluate(element => element.getBoundingClientRect().width <= innerWidth));
+    };
+    await verifyPage(1, [250, 20, 20, 255]);
+    await pdfPreview.getByRole('button', { name: 'Next page' }).click();
+    await verifyPage(2, [20, 20, 250, 255]);
+    assert.equal(page.context().pages().length, 1);
+    await pdfPreview.getByRole('button', { name: 'Previous page' }).click();
+    await verifyPage(1, [250, 20, 20, 255]);
     await page.keyboard.press('Escape');
     await page.locator('.document-card:focus[aria-current=true]').waitFor();
     assert.equal(await search.inputValue(), 'Outside');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -88,11 +89,27 @@ try {
 const recoveryStarted = performance.now();
 runPostgres('createdb', [restoredDatabase]);
 runPostgres('pg_restore', ['--single-transaction', '--no-owner', '--no-acl', '--dbname', restoredDatabase, dumpFile]);
+const previewBytes = '%PDF-1.7\nPrivate preview fixture\n';
+const blobReads = [];
+const blobFixture = createServer((req, res) => {
+  const name = new URL(req.url, 'http://localhost').pathname.split('/').pop();
+  blobReads.push([req.method, name]);
+  if (!['preview.pdf', 'oversized.pdf'].includes(name)) return res.writeHead(404).end();
+  const etag = '"fixture"';
+  if (req.method === 'GET' && req.headers['if-match'] !== etag) return res.writeHead(412).end();
+  res.writeHead(200, {
+    'Content-Length': name === 'oversized.pdf' ? 21 * 1024 * 1024 : Buffer.byteLength(previewBytes),
+    'Content-Type': 'application/pdf', ETag: etag,
+  });
+  res.end(req.method === 'GET' ? previewBytes : undefined);
+});
+blobFixture.listen(0, '127.0.0.1');
+await once(blobFixture, 'listening');
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'production',
   HOST: '127.0.0.1', PORT: '0',
   DATABASE_URL: `postgresql://${encodeURIComponent(userInfo().username)}@localhost/${restoredDatabase}?host=${encodeURIComponent(socket)}&port=55434&sslmode=disable`,
   JWT_SECRET: 'disposable-release-candidate-secret',
-  AZURE_STORAGE_CONNECTION_STRING: 'DefaultEndpointsProtocol=http;AccountName=teststorage;AccountKey=dGVzdA==;BlobEndpoint=http://127.0.0.1:1/teststorage' };
+  AZURE_STORAGE_CONNECTION_STRING: `DefaultEndpointsProtocol=http;AccountName=teststorage;AccountKey=dGVzdA==;BlobEndpoint=http://127.0.0.1:${blobFixture.address().port}/teststorage` };
 execFileSync(process.execPath, ['scripts/migrate.js', '--check'], {
   cwd: fileURLToPath(new URL('../../database/', import.meta.url)), env, stdio: 'inherit',
 });
@@ -163,7 +180,7 @@ try {
         method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      return { status: response.status, data: response.headers.get('content-type')?.includes('application/json')
+      return { status: response.status, headers: response.headers, data: response.headers.get('content-type')?.includes('application/json')
         ? await response.json() : await response.text() };
     };
   };
@@ -186,6 +203,24 @@ try {
   const trackerDb = new Client({ connectionString: env.DATABASE_URL });
   await trackerDb.connect();
   try {
+    const { rows: previewFiles } = await trackerDb.query(`INSERT INTO documents (user_id, file_name, blob_url, document_type)
+      SELECT id, filename, 'https://storage.example.test/lifeos-documents/' ||
+        CASE WHEN filename = 'wrong-path.pdf' THEN 'other-account' ELSE id::text END || '/' || filename, 'file'
+      FROM users CROSS JOIN (VALUES ('preview.pdf'), ('oversized.pdf'), ('picture.png'), ('wrong-path.pdf')) AS names(filename)
+      WHERE email = $1 RETURNING id, file_name`, [fixture.email]);
+    const previewPath = filename => `/documents/${previewFiles.find(file => file.file_name === filename).id}/preview`;
+    assert.equal((await peer(previewPath('preview.pdf'))).status, 404);
+    assert.equal((await request(previewPath('picture.png'))).status, 415);
+    assert.equal((await request(previewPath('wrong-path.pdf'))).status, 500);
+    assert.deepEqual(blobReads, []);
+    const privatePreview = await request(previewPath('preview.pdf'));
+    assert.equal(privatePreview.status, 200);
+    assert.equal(privatePreview.data, previewBytes);
+    assert.equal(privatePreview.headers.get('cache-control'), 'private, no-store');
+    assert.equal(privatePreview.headers.get('content-type'), 'application/pdf');
+    assert.equal((await request(previewPath('oversized.pdf'))).status, 413);
+    assert.deepEqual(blobReads, [['HEAD', 'preview.pdf'], ['GET', 'preview.pdf'], ['HEAD', 'oversized.pdf']]);
+    console.log('Verified private PDF streaming, preview limits, and ownership checks');
     const { rows: [file] } = await trackerDb.query(`INSERT INTO uploaded_documents (user_id, document_type, file_name, blob_url, expiry_date)
       SELECT id, 'Passport', 'private-passport.pdf', 'http://127.0.0.1:1/teststorage/immigration/fixture/passport', '2027-01-15'
       FROM users WHERE email = $1 RETURNING id`, [fixture.email]);
@@ -561,6 +596,7 @@ try {
       browserServer.httpServer.close(error => error ? reject(error) : resolve()));
   } finally {
     api.kill('SIGTERM');
+    blobFixture.close();
     assert.deepEqual(await exit, [0, null], 'Candidate must exit cleanly on SIGTERM');
   }
 }

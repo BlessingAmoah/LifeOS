@@ -2,9 +2,10 @@ import express from 'express';
 import multer from 'multer';
 import { body, param, query, validationResult } from 'express-validator';
 import { extname } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
-import { containerName, generateBlobSASUrl, getContainerClient } from '../config/azure';
+import blobServiceClient, { containerName, generateBlobSASUrl, getContainerClient } from '../config/azure';
 import { randomUUID } from 'node:crypto';
 
 const router = express.Router();
@@ -13,6 +14,14 @@ const previewTypes: ReadonlyMap<string, string> = new Map([
   ['.pdf', 'application/pdf'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'],
   ['.jpeg', 'image/jpeg'], ['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.txt', 'text/plain; charset=utf-8'],
 ]);
+const maxPdfPreviewBytes = 20 * 1024 * 1024;
+const findUploadedFile = async (id: string, userId: string | undefined) => {
+  const { rows } = await pool.query<{ blob_url: string; file_name: string }>(
+    `SELECT blob_url, file_name FROM documents WHERE id = $1 AND user_id = $2 AND document_type = 'file'`,
+    [id, userId],
+  );
+  return rows[0];
+};
 
 // Get all folders
 router.get('/folders', authenticate, async (req: AuthRequest, res) => {
@@ -247,11 +256,7 @@ router.get('/linkable-files', authenticate, async (req: AuthRequest, res) => {
 router.get('/:id/access', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
   try {
     if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid document ID' });
-    const result = await pool.query<{ blob_url: string; file_name: string }>(
-      `SELECT blob_url, file_name FROM documents WHERE id = $1 AND user_id = $2 AND document_type = 'file'`,
-      [req.params.id, req.userId]
-    );
-    const file = result.rows[0];
+    const file = await findUploadedFile(req.params.id, req.userId);
     if (!file) return res.status(404).json({ error: 'File not found' });
 
     const url = new URL(file.blob_url);
@@ -271,6 +276,45 @@ router.get('/:id/access', authenticate, param('id').isUUID(), async (req: AuthRe
   } catch (error) {
     console.error('Get document access error:', error);
     res.status(500).json({ error: 'Could not open this file' });
+  }
+});
+
+router.get('/:id/preview', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid document ID' });
+  const abort = new AbortController();
+  const cancel = () => abort.abort();
+  res.once('close', cancel);
+  try {
+    const file = await findUploadedFile(req.params.id, req.userId);
+    if (!file) return res.status(404).json({ error: 'File not found' });
+    if (extname(file.file_name).toLowerCase() !== '.pdf') {
+      return res.status(415).json({ error: 'Only PDFs use this preview endpoint' });
+    }
+
+    const path = new URL(file.blob_url).pathname;
+    const prefix = `/${containerName}/${req.userId}/`;
+    if (!path.startsWith(prefix)) return res.status(500).json({ error: 'Could not preview this file' });
+    const blobName = decodeURIComponent(path.slice(containerName.length + 2));
+    const blob = blobServiceClient.getContainerClient(containerName).getBlobClient(blobName);
+    const options = { abortSignal: abort.signal };
+    const { contentLength, etag } = await blob.getProperties(options);
+    if (contentLength === undefined || !etag) return res.status(502).json({ error: 'Could not preview this file' });
+    if (contentLength > maxPdfPreviewBytes) return res.status(413).json({ error: 'PDF exceeds the preview size limit' });
+
+    const download = await blob.download(0, undefined, { ...options, conditions: { ifMatch: etag } });
+    if (!download.readableStreamBody) return res.status(502).json({ error: 'Could not preview this file' });
+    res.set({
+      'Cache-Control': 'private, no-store',
+      'Content-Type': 'application/pdf',
+      'Content-Length': String(contentLength),
+      'Content-Disposition': 'attachment',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    await pipeline(download.readableStreamBody, res, { signal: abort.signal });
+  } catch {
+    if (!abort.signal.aborted && !res.headersSent) res.status(502).json({ error: 'Could not preview this file' });
+  } finally {
+    res.off('close', cancel);
   }
 });
 
