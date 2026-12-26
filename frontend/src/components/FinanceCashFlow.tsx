@@ -15,14 +15,14 @@ type Amounts = Partial<Record<Activity['type'], bigint>>;
 const columns = ['income', 'expense', 'net'] as const;
 const pageSize = 12;
 const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const monthLabel = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
+export const monthLabel = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
 const absolute = (value: bigint) => value < 0n ? -value : value;
 const tone = (value: bigint) => value > 0n ? 'positive' : value < 0n ? 'negative' : undefined;
 const netStatus = (value: bigint | undefined) => value === undefined ? 'No recorded activity'
   : value > 0n ? 'Surplus' : value < 0n ? 'Deficit' : 'Balanced';
 
-const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
-const monthKey = (index: number) => `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`;
+export const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+export const monthKey = (index: number) => `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`;
 const monthStart = (index: number) => `${monthKey(index)}-01`;
 const monthEnd = (index: number) => {
   const year = Math.floor(index / 12), month = index % 12;
@@ -42,11 +42,22 @@ export function cashFlowDatePresets(today: string) {
   ];
 }
 
-function MonthTransactions({ filters, type }: { filters: ReportFilters; type: Activity['type'] }) {
+export function reportMonthFilters(filters: ReportFilters, month: string): ReportFilters {
+  const start = `${month}-01`, end = monthEnd(monthIndex(month));
+  return {
+    currency: filters.currency,
+    start_date: filters.start_date > start ? filters.start_date : start,
+    end_date: filters.end_date < end ? filters.end_date : end,
+  };
+}
+
+export function MonthTransactions({ filters, type, categoryKey }: {
+  filters: ReportFilters; type: Activity['type']; categoryKey?: string;
+}) {
   const size = 25;
   const [offset, setOffset] = useState(0);
   const heading = useId();
-  const params = { ...filters, type, limit: size, offset, view: 'page' };
+  const params = { ...filters, type, category_key: categoryKey, limit: size, offset, view: 'page' };
   const transactions = useQuery({
     queryKey: ['transactions', 'cash-flow-detail', params],
     queryFn: async ({ signal }) => (await api.get<{
@@ -122,11 +133,7 @@ export default function FinanceCashFlow({ activity, filters }: { activity: Activ
   };
   const shown = Array.from({ length: end - start + 1 }, (_, index) => monthKey(start + index));
   const net = rows.size ? totals[2].sum : undefined;
-  const detailFilters = detail ? {
-    currency,
-    start_date: start_date > `${detail}-01` ? start_date : `${detail}-01`,
-    end_date: end_date < monthEnd(monthIndex(detail)) ? end_date : monthEnd(monthIndex(detail)),
-  } : null;
+  const detailFilters = detail ? reportMonthFilters(filters, detail) : null;
 
   return <section className="finance-cash-flow" aria-labelledby={`${id}-heading`}>
     <div className="section-help">

@@ -9,6 +9,7 @@ import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
 import FinanceCashFlow, { cashFlowDatePresets } from './FinanceCashFlow';
+import FinanceTrends from './FinanceTrends';
 import FinanceCategories, { type CategoryActivity, type CategoryChoice } from './FinanceCategories';
 import BudgetPlanner from './BudgetPlanner';
 import MonthlyBudgetSheet, { type BudgetSheetField } from './MonthlyBudgetSheet';
@@ -118,6 +119,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   openInvestment?: (currency: string, activity: boolean, range?: ReportFilters) => void; trackerCategory?: string;
 }) {
   const [detail, setDetail] = useState<CategoryChoice | null>(null);
+  const [trendCategory, setTrendCategory] = useState<string | null>(null);
   const { original } = useBudgetCategoryNames(Boolean(trackers[view as TrackerView]));
   const [customCategory, setCustomCategory] = useState(() => {
     const config = trackers[view as TrackerView];
@@ -150,6 +152,8 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   if (!analysis.data) return null;
   if (view === 'cashflow') return <FinanceCashFlow key={`${filters.start_date}:${filters.end_date}:${filters.currency}`}
     activity={analysis.data} filters={filters} />;
+  if (view === 'trends') return <FinanceTrends key={`${filters.start_date}:${filters.end_date}:${filters.currency}`}
+    activity={analysis.data} filters={filters} categoryKey={trendCategory} onCategoryChange={setTrendCategory} />;
 
   const combined = new Map<string, CategoryTotal>();
   for (const item of analysis.data) {
@@ -182,15 +186,6 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
       </dl>
       {breakdown}
       </>}
-  </section>;
-  if (view === 'trends') return <section aria-label="Spending trends">
-    <h3>Spending trends</h3>
-    {!expense.length ? <p>No expenses in this range and currency.</p> : <ul className="dashboard-card-list" role="list">
-      {expense.sort((a, b) => a.total === b.total ? a.category.localeCompare(b.category) : a.total > b.total ? -1 : 1)
-        .map(row => <li key={row.category_key}><strong>{row.category || 'Uncategorized'}</strong>
-          <div>{analysis.data.filter(item => item.type === 'expense' && item.category_key === row.category_key)
-            .map(item => <div key={item.month}>{item.month}: {financeMoney(filters.currency, item.amount)}</div>)}</div></li>)}
-    </ul>}
   </section>;
   const tracker = view === 'needs' ? null : trackers[view];
   const aliases = new Set<string>(tracker?.keys);
@@ -342,7 +337,7 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
     end_date: params.get('report_to') ?? yearRange?.end_date ?? today,
     currency: financialCurrencies.find(code => code === params.get('report_currency')) ?? 'USD',
   };
-  const hasPresets = tab === 'cashflow' || tab === 'categories';
+  const hasPresets = tab === 'cashflow' || tab === 'categories' || tab === 'trends';
   const presets = hasPresets ? cashFlowDatePresets(today) : [];
   const preset = presets.find(item => item.start_date === range.start_date && item.end_date === range.end_date);
   return <section className="budget-planner finance-reports" aria-label="Finance reports">

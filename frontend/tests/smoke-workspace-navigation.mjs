@@ -195,10 +195,10 @@ try {
         return route.fulfill({ status: 204 });
       }
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
-      if (path === '/transactions' && options.view === 'page' && options.category_key === 'tax payments') {
+      if (path === '/transactions' && options.view === 'page' && options.category_key === 'tax payments'
+        && options.start_date === '2026-01-01') {
         assert.equal(options.currency, 'USD');
         assert.equal(options.type, 'expense');
-        assert.equal(options.start_date, '2026-01-01');
         assert.equal(options.end_date, '2026-12-21');
         return route.fulfill({ json: { rows: [
           { id: 'tax-refund', transaction_date: '2026-02-15', amount: '-125.00', description: 'Tax refund', refund_of_id: 'prior-payment' },
@@ -208,9 +208,9 @@ try {
       if (path === '/transactions' && options.view === 'page' && options.start_date === '2026-02-05'
         && options.end_date === '2026-02-21' && options.currency === 'USD') {
         const rows = options.type === 'expense' ? [
-          { id: 'report-refund', transaction_date: '2026-02-15', amount: '-125.00', description: 'Tax refund', refund_of_id: 'prior-payment' },
-          { id: 'report-rent', transaction_date: '2026-02-08', amount: '600.00', description: 'February rent', refund_of_id: null },
-        ] : [];
+          { id: 'report-refund', category_key: 'tax payments', transaction_date: '2026-02-15', amount: '-125.00', description: 'Tax refund', refund_of_id: 'prior-payment' },
+          { id: 'report-rent', category_key: 'rent', transaction_date: '2026-02-08', amount: '600.00', description: 'February rent', refund_of_id: null },
+        ].filter(row => !options.category_key || options.category_key === row.category_key) : [];
         return route.fulfill({ json: { rows, total: rows.length } });
       }
       if (path === '/transactions/txn-2' && request.method() === 'PUT') {
@@ -1472,6 +1472,46 @@ try {
       assert.equal(positions.filter(top => top === positions[0]).length, columns, `Category grid at ${width}px`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
+    await page.setViewportSize(reportViewport);
+    await unifiedReports.getByRole('button', { name: 'Trends', exact: true }).click();
+    const trends = unifiedReports.getByRole('region', { name: 'Spending trends' });
+    const trendCategory = trends.getByRole('combobox', { name: 'Category', exact: true });
+    const trendMonth = name => trends.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
+    await trendMonth('March 2026').getByText('No activity', { exact: true }).waitFor();
+    assert.equal(await trendMonth('March 2026').getByRole('button').count(), 0);
+    await trendCategory.selectOption({ label: 'Estimated Taxes' });
+    await trendMonth('February 2026').getByText('Balanced at zero', { exact: true }).waitFor();
+    await trendCategory.selectOption({ label: 'Tax Payments' });
+    await unifiedReports.getByLabel('Through').fill('2026-02-21');
+    await trends.getByText('-$225.00', { exact: true }).waitFor();
+    await unifiedReports.getByLabel('From').fill('2026-02-05');
+    await trendMonth('February 2026').getByText('Net credit', { exact: true }).waitFor();
+    await trends.getByText('Not comparable', { exact: true }).waitFor();
+    const reviewTrend = trends.getByRole('button', { name: 'Review February 2026 transactions' });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.ok((await reviewTrend.boundingBox()).height >= 44);
+    }
+    await Promise.all([
+      page.waitForRequest(request => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith('/transactions') && url.searchParams.get('category_key') === 'tax payments'
+          && url.searchParams.get('type') === 'expense' && url.searchParams.get('currency') === 'USD'
+          && url.searchParams.get('start_date') === '2026-02-05' && url.searchParams.get('end_date') === '2026-02-21';
+      }),
+      reviewTrend.press('Enter'),
+    ]);
+    const trendDetail = page.getByRole('dialog', { name: 'February 2026', exact: true });
+    await trendDetail.getByRole('row', { name: /Tax refund/ }).waitFor();
+    assert.equal(await trendDetail.getByRole('row', { name: /February rent/ }).count(), 0);
+    await page.keyboard.press('Escape');
+    await reviewTrend.and(page.locator(':focus')).waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('CAD');
+    await trendMonth('February 2026').getByText('CAD 0.00', { exact: true }).waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('USD');
+    await trendCategory.selectOption({ label: 'All spending' });
+    await period.selectOption('This year to date');
     await page.setViewportSize(reportViewport);
     await unifiedReports.getByRole('button', { name: 'Needs, Wants & Debt', exact: true }).click();
     await unifiedReports.getByLabel('Report currency').selectOption('USD');

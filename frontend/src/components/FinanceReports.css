@@ -108,6 +108,33 @@
 .finance-cash-month-transactions :is(th, td):last-child { text-align: end; }
 .finance-cash-month-transactions small { display: block; color: var(--text-light); }
 
+.finance-trends { display: grid; gap: .55rem; overflow-wrap: anywhere; }
+.finance-trends :is(h4, p, dl) { margin: 0; }
+.finance-trends .btn-secondary, .finance-trends-filter select { min-height: 44px; }
+.finance-trends-filter { display: grid; gap: .2rem; width: min(100%, 14rem); }
+.finance-trends-filter select { min-width: 0; width: 100%; }
+.finance-trends-legend { display: flex; justify-content: space-between; color: var(--text-light); font-size: .85rem; }
+.finance-trends-months { list-style: none; margin: 0; padding: 0; }
+.finance-trends-months > li {
+  display: grid;
+  justify-items: start;
+  align-items: center;
+  gap: .3rem .65rem;
+  padding-block: .55rem;
+  border-top: 1px solid var(--border);
+}
+.finance-trends [data-tone="credit"] { color: var(--negative); }
+.finance-trends-track { position: relative; width: 100%; height: .65rem; background: var(--muted-bg); border-radius: .25rem; }
+.finance-trends-track::before { content: ''; position: absolute; left: 50%; height: 100%; border-left: 1px solid var(--border-strong); }
+.finance-trends-track > span { position: absolute; height: 100%; border-radius: .15rem; }
+.finance-trends-track [data-tone="credit"] { right: 50%; background: var(--negative); }
+.finance-trends-track [data-tone="spending"] { left: 50%; background: var(--positive); }
+.finance-trends-track [data-tone="zero"] { left: 50%; width: 3px; background: var(--text); }
+@media (min-width: 58rem) {
+  .finance-trends-months > li { grid-template-columns: 9rem minmax(0, 1fr) 11rem; }
+  .finance-trends-legend { margin-inline: 9.65rem 11.65rem; }
+}
+
 .finance-categories {
   container: finance-categories / inline-size;
   display: grid;

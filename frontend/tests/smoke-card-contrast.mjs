@@ -161,6 +161,7 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
   ...['dashboard', 'accounts', 'networth', 'transactions', 'payroll', 'receipts', 'cashflow', 'summary', 'review', 'goals',
     'investments', 'insurance', 'planning'].map(view => `finance?view=${view}`),
   'finance?view=reports&report=categories',
+  'finance?view=reports&report=trends',
   ...['planner', 'limits', 'start', 'cashflow', 'needs', 'debt', 'giving', 'savings', 'portfolio',
     'rent', 'car', 'tax', 'family', 'loans', 'investments', 'ghana']
     .map(view => `finance?view=budgets&budget=${view}`),
@@ -377,6 +378,9 @@ try {
           ];
           if (target === 'finance?view=reports&report=categories') {
             selectors.push('.finance-categories :is(button, input, select, summary):not(dialog *)');
+          }
+          if (target === 'finance?view=reports&report=trends') {
+            selectors.push('.finance-trends :is(button, select):not(dialog *)');
           }
           if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
           if (target === 'health?view=logs' || target === 'health?view=goals') {
