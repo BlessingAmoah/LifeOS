@@ -149,11 +149,12 @@ test('the navbar profile destination renders the profile without ending the sess
     )).replace(/<!--.*?-->/g, '');
     const html = render('/dashboard/quarterly-audit');
     assert.match(html, /1 of 7 pillars completed/);
-    assert.match(html, /aria-current="step"><strong>Finance<\/strong><small>In progress/);
-    assert.match(html, /Saved next steps \(1\).*Review the budget each Friday/);
-    assert.match(html, /<textarea[^>]*>Build a buffer<\/textarea>/);
+    assert.match(html, /Resume review.*<h3>Finance<\/h3>.*data-status="In progress">In progress/);
+    assert.doesNotMatch(html, /<textarea[^>]*>Build a buffer<\/textarea>/);
+    const commitments = render('/dashboard/quarterly-audit?auditView=commitments');
+    assert.match(commitments, /From this audit.*Review the budget each Friday/);
     const linked = render('/dashboard/quarterly-audit?pillar=christian_life');
-    assert.match(linked, /aria-current="step"><strong>Christian Life<\/strong><small>Not started/);
+    assert.match(linked, /<h2[^>]*>Christian Life<\/h2>.*data-status="Not started">Not started/);
     assert.match(linked, /href="\/dashboard\/christian-life"[^>]*>Back to Christian Life/);
     assert.doesNotMatch(linked, /<textarea[^>]*>Build a buffer<\/textarea>/);
   });

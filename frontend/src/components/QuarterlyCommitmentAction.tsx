@@ -6,6 +6,7 @@ import api from '../services/api';
 import { financialCurrencies, financeMoney } from '../utils/finance';
 import { plannerPaths } from '../utils/planner';
 import ErrorMessage from './ErrorMessage';
+import RecordDialog from './RecordDialog';
 
 const destinations = {
   task: 'Planner task', habit: 'Planner habit', career_goal: 'Career goal', savings_goal: 'Savings goal',
@@ -73,7 +74,11 @@ export default function QuarterlyCommitmentAction({ commitment, pillar, period, 
     },
   });
   const error = isAxiosError<{ error?: string }>(save.error) && save.error.response?.data?.error;
-  return <form className="audit-action-form" onSubmit={event => {
+  return <RecordDialog title="Set up action" className="audit-action-dialog" close={() => {
+    if (!save.isPending) done(false);
+  }}>
+  <p>{commitment}</p>
+  <form className="audit-action-form" onSubmit={event => {
     event.preventDefault();
     if (!save.isPending && (mode === 'create' ? title.trim() : record)) save.mutate();
   }}>
@@ -119,5 +124,6 @@ export default function QuarterlyCommitmentAction({ commitment, pillar, period, 
       </button>
       <button className="btn-secondary" type="button" disabled={save.isPending} onClick={() => done(false)}>Cancel</button>
     </div>
-  </form>;
+  </form>
+  </RecordDialog>;
 }

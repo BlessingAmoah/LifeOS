@@ -210,7 +210,7 @@ const auditPage = (page, theme, includeFooter = false) => page.evaluate(({ theme
             const ratio = edge ? contrast(edge, backgroundOf(backdrop)) : 1;
             if (ratio < 3) found.push(`control boundary ${ratio.toFixed(2)}:1 ${label(element)}`);
           }
-          if (element.matches('.grouped-views [aria-pressed="true"], .budget-planner-controls [aria-pressed="true"], .audit-pillars [aria-current="step"]')) {
+          if (element.matches('.grouped-views [aria-pressed="true"], .budget-planner-controls [aria-pressed="true"], .audit-views [aria-current="page"], .audit-section [aria-pressed="true"]')) {
             const ratio = border ? contrast(border, backgroundOf(element)) : 1;
             if (ratio < 3 || !style.boxShadow.includes('inset')) found.push(`selected state ${ratio.toFixed(2)}:1 ${label(element)}`);
           }

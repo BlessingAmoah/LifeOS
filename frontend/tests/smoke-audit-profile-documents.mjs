@@ -102,7 +102,16 @@ try {
       if (path === '/stewardship/current-quarter' && quarterUnavailable) return route.fulfill({ status: 503, json: {} });
       if (path.startsWith('/stewardship/quarterly-audit/')) {
         auditRequests++;
+        if (path === '/stewardship/quarterly-audit/identity/Q3/2026') {
+          assert.equal(req.method(), 'GET');
+          return route.fulfill({ json: { vision: 'A prior plan', completed_at: '2026-09-20T12:00:00Z' } });
+        }
         if (req.method() === 'POST') {
+          if (path.endsWith('/complete')) {
+            const key = path.slice(0, -'/complete'.length);
+            auditRows.set(key, { ...auditRows.get(key), completed_at: '2026-12-10T12:00:00Z' });
+            return route.fulfill({ json: {} });
+          }
           const draft = req.postDataJSON();
           posts.push(draft);
           const saved = { vision: draft.vision, start_items: draft.startItems, next_commitments: draft.nextCommitments };
@@ -185,15 +194,15 @@ try {
     quarterUnavailable = false;
     await button('Retry').click();
     await button('Reflect').waitFor();
-    assert.equal(await page.getByText(/^Saved next steps/).count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Commitments', exact: true }).count(), 0);
     await page.locator('.audit-summary').getByText('0 of 7 pillars completed').waitFor();
     await fits(button('Save progress'));
     const vision = page.getByLabel('Vision', { exact: true });
     if (width < 768) {
       const field = await vision.boundingBox();
       const bar = await page.locator('.audit-save').boundingBox();
-      assert.ok(field && bar && field.y <= 470 && field.y + field.height < bar.y,
-        `${width}px: the first field should be above y=470 and clear of Save; got ${JSON.stringify(field)}`);
+      assert.ok(field && bar && field.y <= 520 && field.y + field.height < bar.y,
+        `${width}px: the first editable field should fit above Save; got ${JSON.stringify(field)}`);
       console.log(`Quarterly Audit at ${width}px: first editable field starts at y=${Math.round(field.y)}`);
     }
     await vision.fill('Hope');
@@ -214,11 +223,6 @@ try {
     assert.equal(posts.length, 1);
     assert.equal(posts[0].vision, 'Hope');
     assert.deepEqual(posts[0].startItems, ['Walk']);
-    const savedSteps = page.getByText('Saved next steps (1)', { exact: true });
-    await savedSteps.waitFor();
-    assert.ok(await savedSteps.evaluate(summary =>
-      !!(document.querySelector('.audit-editor')?.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING)),
-    'Saved steps should not push the active editor down');
     if (width < 768) {
       const bar = page.locator('.audit-save');
       const lastField = commitment;
@@ -256,7 +260,16 @@ try {
       await picker.selectOption('identity');
       await button('Plan').click();
     }
-    await button('Set up action').click();
+    await button('Commitments').click();
+    const linkedAction = page.getByRole('region', { name: 'Commitments', exact: true });
+    await linkedAction.getByRole('heading', { name: 'Walk each Friday' }).waitFor();
+    const setUpAction = button('Set up action: Walk each Friday');
+    await setUpAction.click();
+    const actionDialog = page.getByRole('dialog', { name: 'Set up action' });
+    await actionDialog.waitFor();
+    await page.keyboard.press('Escape');
+    await setUpAction.and(page.locator(':focus')).waitFor();
+    await setUpAction.click();
     await page.getByLabel('Destination', { exact: true }).selectOption('habit');
     await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('link');
     const existingHabit = page.getByRole('combobox', { name: 'Existing record' });
@@ -267,24 +280,55 @@ try {
     await button('Retry linking').press('Enter');
     await page.getByRole('link', { name: 'Walk each Friday', exact: true }).waitFor();
     await page.reload();
-    const linkedAction = page.getByRole('region', { name: 'Commitment actions' });
     await linkedAction.getByRole('link', { name: 'Walk each Friday', exact: true }).waitFor();
-    assert.equal(await linkedAction.getByRole('button', { name: 'Set up action' }).count(), 0);
+    assert.equal(await setUpAction.count(), 0);
     assert.equal(actionWrites, 2);
+    await button('Pillar review').click();
     await commitment.fill('Unsaved commitment text');
+    await button('Commitments').click();
     await linkedAction.getByRole('link', { name: 'Walk each Friday', exact: true }).click();
     await page.waitForURL(url => url.pathname.endsWith('/planner/habits'));
     await page.getByText('Walk each Friday', { exact: true }).first().waitFor();
     await page.goBack();
     await page.waitForURL(url => url.pathname.endsWith('/quarterly-audit'));
     await linkedAction.waitFor();
-    assert.equal(await commitment.inputValue(), 'Unsaved commitment text');
     await linkedAction.getByRole('link', { name: 'Walk each Friday', exact: true }).and(page.locator(':focus')).waitFor();
+    await button('Pillar review').click();
+    assert.equal(await commitment.inputValue(), 'Unsaved commitment text');
     await page.getByRole('heading', { name: 'Identity', level: 2, exact: true }).waitFor();
     await commitment.fill('Walk each Friday');
-    const previous = page.getByText('Previous quarter’s commitments and progress', { exact: true });
-    await previous.click();
-    await previous.locator('..').getByText(/Complete/).waitFor();
+    await button('Mark pillar complete').click();
+    await page.getByText('Pillar marked complete.').waitFor();
+    await page.getByText('1 of 7 pillars completed').first().waitFor();
+    await button('Commitments').click();
+    await button('Previous-quarter progress').click();
+    await linkedAction.getByText(/Linked.*Complete/).waitFor();
+
+    await open('quarterly-audit');
+    const overview = page.getByRole('region', { name: 'Pillar progress' });
+    await overview.getByRole('heading', { name: 'Identity' }).waitFor();
+    assert.equal(await overview.getByRole('heading', { level: 3 }).count(), 7);
+    await button('Resume review').click();
+    assert.notEqual(await page.locator('.audit-editor h2').innerText(), 'Identity');
+    await vision.fill('Unsaved draft before changing periods');
+    const auditYear = page.getByLabel('Audit year', { exact: true });
+    await auditYear.selectOption('2025');
+    const draftWarning = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+    await draftWarning.getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await vision.inputValue(), 'Unsaved draft before changing periods');
+    await auditYear.selectOption('2025');
+    await draftWarning.getByRole('button', { name: 'Continue' }).click();
+    await page.waitForURL(/year=2025/);
+    await auditYear.selectOption('2026');
+    await page.getByLabel('Audit quarter', { exact: true }).selectOption('Q3');
+    await page.getByText(/Q3 2026.*read-only/).waitFor();
+    await button('Overview').click();
+    await button('View Identity').click();
+    await button('Reflect').click();
+    const historicalVision = page.getByRole('textbox', { name: 'Vision', exact: true });
+    assert.equal(await historicalVision.inputValue(), 'A prior plan');
+    assert.equal(await historicalVision.isEditable(), false);
+    assert.equal(await button('Save progress').count(), 0);
 
     await open('documents');
     assert.equal(await page.locator('html').getAttribute('data-appearance'), appearance);
