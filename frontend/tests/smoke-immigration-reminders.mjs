@@ -212,7 +212,11 @@ try {
         '/financial-accounts/payment-reminders': payments,
         '/finance-receipts/schedules': schedules,
         '/finance-receipts': receiptDrafts,
-        '/financial-dashboard': { period: { start_date: '2026-12-01', end_date: '2026-12-31', month: 12, year: 2026 } },
+        '/financial-dashboard': {
+          period: { start_date: '2026-12-01', end_date: '2026-12-31', month: 12, year: 2026 },
+          ...(schedules.length && { overview: { income: 100, expenses: 157.60, savings: 0, net_cash_flow: -57.60,
+            income_count: 1, expense_count: 1 } }),
+        },
         '/immigration-appointments': appointments,
         '/uploaded-documents': uploadedDocuments,
         '/status-timeline': statuses,
@@ -736,6 +740,25 @@ try {
     await reminders.getByRole('button', { name: 'Grid', exact: true }).click();
     await page.reload();
     await reminders.getByRole('button', { name: 'Grid', exact: true }).and(page.locator('[aria-pressed=true]')).waitFor();
+    const viewport = page.viewportSize();
+    const income = page.getByRole('region', { name: 'How income was used' });
+    await income.getByText('Over income by 57.6%').waitFor();
+    const cards = soon.getByRole('listitem');
+    await cards.nth(2).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const [incomeBox, recentBox, reminderBox, firstCard, secondCard] = await Promise.all([
+      income.boundingBox(), page.getByRole('region', { name: 'Recent transactions' }).boundingBox(),
+      reminders.boundingBox(), cards.first().boundingBox(), cards.nth(1).boundingBox(),
+    ]);
+    assert.ok(reminderBox.y >= recentBox.y + recentBox.height && reminderBox.width > recentBox.width);
+    assert.ok(Math.abs(reminderBox.width - incomeBox.width) < 32, 'Reminders and income should each use the full overview width');
+    assert.ok(secondCard.x >= firstCard.x + firstCard.width && secondCard.y === firstCard.y,
+      'Reminder Grid should show cards side by side on desktop');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [mobileFirst, mobileSecond] = await Promise.all([cards.first().boundingBox(), cards.nth(1).boundingBox()]);
+    assert.ok(mobileSecond.y >= mobileFirst.y + mobileFirst.height);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize(viewport);
     await soon.getByRole('link', { name: /Open Transfer in fourteen days/ }).click();
     await page.waitForURL('**/dashboard/finance?view=scheduled-payments&schedule=transfer');
     await page.getByRole('region', { name: 'Confirmed scheduled payments and transfers' })

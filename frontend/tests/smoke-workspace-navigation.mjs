@@ -615,7 +615,7 @@ try {
           openForm: 'New Career Goal', field: 'Title *' },
         { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add Note$/,
           openForm: 'Add Case Note', field: 'Title' },
-        { path: 'finance?view=planning', title: 'No financial goals yet', action: /^\+ Goal$/,
+        { path: 'finance?view=planning', title: 'No financial goals yet', action: /^\+ Add goal$/,
           openForm: 'Create Financial Plan', field: 'Plan Type *', choice: 'Financial plan' },
       ]) {
         await open(path);

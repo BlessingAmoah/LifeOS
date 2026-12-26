@@ -712,7 +712,6 @@
   cursor: pointer;
 }
 
-.finance-upcoming:only-child { grid-column: 1 / -1; }
 .finance-upcoming-review { margin-top: .55rem; padding-top: .55rem; border-top: 1px solid var(--border); }
 .finance-upcoming .finance-receipt-groups { display: flex; gap: .4rem; }
 .finance-upcoming .finance-actions { align-items: end; }
@@ -1255,11 +1254,11 @@
 .finance-overview-grid {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
-  grid-template-rows: auto auto 1fr;
   align-items: start;
   gap: .75rem;
 }
 
+.finance-overview-grid > :is(.finance-overview-income, .finance-upcoming) { grid-column: 1 / -1; }
 .finance-overview-recent { grid-row: span 2; }
 
 .finance-overview-panel {
@@ -1447,7 +1446,7 @@
 }
 
 @media (max-width: 850px) {
-  .finance-overview-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .finance-overview-grid { grid-template-columns: minmax(0, 1fr); }
   .finance-overview-recent { grid-row: auto; }
 }
 
@@ -1693,19 +1692,47 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
   .transaction-ledger[data-grid] tbody { grid-template-columns: minmax(0, 1fr); }
 }
 
-.finance-goal-section { margin-block: 1.25rem; }
-.finance-goal-section > h3 { margin: 0 0 .65rem; }
-.finance-goal-section > details { margin-top: .6rem; }
-.finance-goal-section summary { padding-block: .65rem; cursor: pointer; }
-.finance-goal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .75rem;
+.finance-goals-workspace-heading .finance-goals-heading { flex: 1 1 9rem; min-width: 0; }
+.finance-goal-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .55rem;
 }
-.finance-goal-grid .finance-record-trigger { gap: .45rem; }
+.finance-goal-filters { flex: 0 0 auto; }
+.finance-goal-filters[open] { flex-basis: 100%; }
+.finance-goal-filters .finance-actions { align-items: end; margin-block: .35rem; }
+.finance-goal-filters label { display: grid; gap: .2rem; }
+.finance-goal-controls select { min-height: 44px; }
+.finance-goal-controls .finance-receipt-groups { display: flex; gap: .35rem; }
+.finance-goal-count { margin: .45rem 0; }
+.finance-goal-section { margin-block: .65rem; }
+.finance-goal-section > h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
+.finance-goal-history { margin-top: .4rem; border-top: 1px solid var(--border); }
+:is(.finance-goal-filters, .finance-goal-history) > summary {
+  min-height: 44px;
+  padding: .45rem;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 650;
+}
+.finance-goal-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: .5rem;
+}
+.finance-goal-grid[data-grid] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.finance-goal-grid .finance-record-trigger { gap: .2rem; padding: .5rem .6rem; line-height: 1.35; }
 .finance-goal-grid .finance-record-trigger > strong { font-size: 1.1rem; }
-.finance-goal-grid .savings-progress { width: 100%; }
-.finance-goal-amount { margin-top: .4rem; }
+.finance-goal-grid .savings-progress { width: min(100%, 22rem); }
+.finance-goal-grid .savings-progress:where([data-stage]) { margin: 0; }
+.finance-goal-grid .finance-goal-badges { gap: .2rem .35rem; }
+.finance-goal-amount { font-size: .9rem; font-variant-numeric: tabular-nums; }
+.finance-goal-amount > span { white-space: nowrap; }
+.finance-goal-meta { display: flex; flex-wrap: wrap; gap: .1rem .6rem; }
+.finance-goal-attention { color: var(--caution); background: var(--caution-bg); }
 .finance-goal-type { text-transform: capitalize; }
 .finance-plan-progress { color: var(--positive); }
 
@@ -1733,10 +1760,6 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
   .transaction-ledger-date { white-space: normal; color: var(--text-light); }
   .transaction-ledger-account { color: var(--text-light); }
   .transaction-ledger .transaction-ledger-actions { width: auto; }
-}
-
-@media (max-width: 600px) {
-  .finance-goal-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .financial-transaction-list .grouped-views { margin-bottom: .5rem; }

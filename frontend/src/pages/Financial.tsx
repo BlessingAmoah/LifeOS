@@ -33,12 +33,13 @@ import UpcomingFinance from '../components/UpcomingFinance';
 import { upcomingFinancePath } from '../utils/financeReminders';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
-import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
+import { daysFromReportingDate, getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useFinanceCategories } from '../hooks/useFinanceCategories';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
@@ -289,7 +290,7 @@ function FinanceOverviewMetrics({ overview, currency }: { overview: Overview; cu
 function OverviewIncomeUsage({ overview }: { overview: Overview }) {
   const ratio = overview.income > 0 ? 100 * overview.expenses / overview.income : null;
   const surplus = overview.income > 0 ? 100 * overview.savings / overview.income : 0;
-  return <section className="finance-overview-panel" aria-labelledby="overview-income-usage">
+  return <section className="finance-overview-panel finance-overview-income" aria-labelledby="overview-income-usage">
     <h3 id="overview-income-usage">How income was used</h3>
     {ratio === null ? <p className="finance-muted">No recorded income for this period.</p> : ratio < 0
       ? <p className="finance-muted">Refunds exceeded expenses. Net expenses were {ratio.toFixed(1)}% of income.</p>
@@ -599,8 +600,16 @@ const Financial = () => {
   const [showNetWorthForm, setShowNetWorthForm] = useState(false);
   const [showPlanForm, setShowPlanForm] = useState(false);
   const [chooseGoalType, setChooseGoalType] = useState(false);
+  const [goalKind, setGoalKind] = useState('all');
   const [goalStatus, setGoalStatus] = useState('all');
   const [goalCurrency, setGoalCurrency] = useState('all');
+  const goalLayoutKey = ownerId ? `lifeos-finance-goals-layout:${ownerId}` : null;
+  const [goalLayout, setGoalLayout] = useState<{ key: string | null; grid: boolean }>();
+  const goalsGrid = goalLayout?.key === goalLayoutKey ? goalLayout.grid : readLocalWorkspace<string>(goalLayoutKey, 'list') === 'grid';
+  const changeGoalLayout = (grid: boolean) => {
+    setGoalLayout({ key: goalLayoutKey, grid });
+    writeLocalWorkspace(goalLayoutKey, grid ? 'grid' : 'list');
+  };
   const [planName, setPlanName] = useState('');
   const [planType, setPlanType] = useState('');
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
@@ -1556,9 +1565,17 @@ const Financial = () => {
   };
   const isLinkedGoal = (row: { record: { id: string }; kind: 'savings' | 'plan' }) => row.record.id === linkedGoalId
     && (!linkedGoalKind || row.kind === linkedGoalKind);
+  const goalTarget = (row: typeof goalRows[number]) => row.record.target_date?.slice(0, 10) ?? '';
+  const goalDays = (row: typeof goalRows[number]) => calendarDate(goalTarget(row))
+    ? daysFromReportingDate(goalTarget(row), reportingDate) : Infinity;
+  const attentionWindow = 30;
+  const needsGoalAttention = (row: typeof goalRows[number]) => row.record.status === 'active' && goalDays(row) <= attentionWindow;
   const visibleGoals = goalRows.filter(row => isLinkedGoal(row) || ((goalStatus === 'all' || row.record.status === goalStatus)
-    && (goalCurrency === 'all' || row.currency === goalCurrency)));
-  const renderGoal = ({ record, kind, name, currency, type }: typeof goalRows[number]) => {
+    && (goalCurrency === 'all' || row.currency === goalCurrency) && (goalKind === 'all' || row.kind === goalKind)));
+  const activeGoals = visibleGoals.filter(row => row.record.status === 'active')
+    .sort((a, b) => goalDays(a) - goalDays(b) || a.name.localeCompare(b.name));
+  const renderGoal = (row: typeof goalRows[number]) => {
+    const { record, kind, name, currency, type } = row;
     const current = record.current_amount == null ? null : String(record.current_amount);
     const planPercent = kind === 'plan' && current !== null && Number(record.target_amount) > 0
       ? 100 * Number(current) / Number(record.target_amount) : null;
@@ -1571,20 +1588,25 @@ const Financial = () => {
     const outstanding = current === null ? null : financeCents(String(record.target_amount)) - financeCents(current);
     const planProgress = planPercent !== null && <progress aria-label={`${name} progress`} max={100}
       value={Math.min(100, Math.max(0, planPercent))} />;
-    return <FinanceRecordCard key={`${kind}:${record.id}`} title={name} actions={actions} selected={isLinkedGoal({ record, kind })} summary={<>
+    return <FinanceRecordCard title={name} actions={actions} selected={isLinkedGoal(row)} summary={<>
       <span className="finance-goal-badges">
+        <small className="finance-goal-type">{kind === 'plan' ? `Plan: ${type}` : type}</small>
         <small className="finance-pill">{currency}</small>
-        <small className="finance-pill" data-status={record.status}>{record.status || 'Status not recorded'}</small>
+        {record.status !== 'active' && <small className="finance-pill" data-status={record.status}>{record.status || 'Status not recorded'}</small>}
+        {needsGoalAttention(row) && <small className="finance-pill finance-goal-attention">
+          {goalDays(row) < 0 ? 'Past target date' : goalDays(row) === 0 ? 'Due today' : `Due within ${attentionWindow} days`}
+        </small>}
       </span>
-      <span className="finance-goal-amount">{amountLabel}: {current === null ? 'Not recorded' : goalMoney(current, currency)} / {goalMoney(record.target_amount, currency)}</span>
+      <span className="finance-goal-amount">{amountLabel}: <span>{current === null ? 'Not recorded' : goalMoney(current, currency)}</span> / <span>{goalMoney(record.target_amount, currency)}</span></span>
       {kind === 'savings' && <SavingsProgress name={name} current={current} target={record.target_amount} />}
       {planPercent !== null && <span className="savings-progress finance-plan-progress">
         <span className="savings-progress-label">{planPercent.toFixed(1)}% complete</span>{planProgress}
       </span>}
-      {outstanding !== null && <small>{financeMoneyFromCents(currency, outstanding > 0n ? outstanding : 0n)} remaining</small>}
-      {(kind === 'plan' || (kind === 'savings' && record.is_emergency_fund)) && <small className="finance-goal-type">{type}</small>}
-      {record.target_date && <small>Target: <time dateTime={record.target_date.slice(0, 10)}>
-        {format(parseISO(record.target_date.slice(0, 10)), 'MMM d, yyyy')}</time></small>}
+      <span className="finance-goal-meta">
+        {outstanding !== null && <small>{financeMoneyFromCents(currency, outstanding > 0n ? outstanding : 0n)} remaining</small>}
+        {calendarDate(goalTarget(row)) && <small>Target: <time dateTime={goalTarget(row)}>
+          {format(parseISO(goalTarget(row)), 'MMM d, yyyy')}</time></small>}
+      </span>
     </>}>{() => <>
       {kind === 'savings' ? <SavingsProgress name={name} current={current} target={record.target_amount} />
         : planProgress}
@@ -1600,6 +1622,9 @@ const Financial = () => {
         </>}
     </>}</FinanceRecordCard>;
   };
+  const renderGoalList = (rows: typeof goalRows) => <ul className="finance-goal-grid" data-grid={goalsGrid || undefined} role="list">
+    {rows.map(row => <li key={`${row.kind}:${row.record.id}`}>{renderGoal(row)}</li>)}
+  </ul>;
   const usdEstimateToggle = <label>
     <input type="checkbox" checked={showUsd} onChange={event => setShowUsd(event.target.checked)} /> Show USD estimates
   </label>;
@@ -1772,19 +1797,6 @@ const Financial = () => {
           </>}
           <div className="finance-overview-grid">
             {overview && <OverviewIncomeUsage overview={overview} />}
-            <div className="finance-overview-panel finance-upcoming">
-              {searchParams.get('reminder') ? <section aria-labelledby="finance-account-reminder">
-                <div className="finance-panel-heading">
-                  <h3 id="finance-account-reminder">Account reminder</h3>
-                  <Link className="btn-secondary" to={upcomingFinancePath}>Back to upcoming reminders</Link>
-                </div>
-                <UpcomingPayments focused reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
-              </section> : <UpcomingFinance today={reportingDate} />}
-              <section className="finance-upcoming-review" aria-labelledby="overview-receipt-review">
-                <h3 id="overview-receipt-review">Needs review</h3>
-                <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
-              </section>
-            </div>
             {dashboardData && <>
               <section className="finance-overview-panel finance-overview-recent" aria-labelledby="overview-recent">
                 <div className="finance-overview-panel-heading">
@@ -1846,6 +1858,19 @@ const Financial = () => {
                 )) : <p className="finance-muted">No active savings goals.</p>}
               </section>
             </>}
+            <div className="finance-overview-panel finance-upcoming">
+              {searchParams.get('reminder') ? <section aria-labelledby="finance-account-reminder">
+                <div className="finance-panel-heading">
+                  <h3 id="finance-account-reminder">Account reminder</h3>
+                  <Link className="btn-secondary" to={upcomingFinancePath}>Back to upcoming reminders</Link>
+                </div>
+                <UpcomingPayments focused reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
+              </section> : <UpcomingFinance today={reportingDate} />}
+              <section className="finance-upcoming-review" aria-labelledby="overview-receipt-review">
+                <h3 id="overview-receipt-review">Needs review</h3>
+                <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
+              </section>
+            </div>
           </div>
           {dashboardData && <p className="finance-overview-empty">{overviewScope} totals use recorded {currencyOverview?.currency ?? 'USD'} activity and exclude transfers.
             Upcoming payments are based on today&apos;s date.</p>}
@@ -2493,13 +2518,13 @@ const Financial = () => {
       {/* Savings Goals View */}
       {viewMode === 'goals' && (
         <>
-          <div className="budget-workspace-heading">
+          <div className="budget-workspace-heading finance-goals-workspace-heading">
             <div className="finance-goals-heading">
               <h2>Financial Goals</h2>
-              <p className="finance-muted">Track what you are saving for and what you plan to pay down.</p>
+              <p className="finance-muted">Savings and debt targets.</p>
             </div>
             {!showGoalForm && !showPlanForm && <button type="button" className="btn-primary" aria-expanded={chooseGoalType}
-              onClick={() => setChooseGoalType(value => !value)}>+ Goal</button>}
+              onClick={() => setChooseGoalType(value => !value)}>+ Add goal</button>}
           </div>
           {chooseGoalType && <div className="finance-panel">
             <h3>Choose goal type</h3>
@@ -2591,16 +2616,36 @@ const Financial = () => {
             </form>
           )}
 
-          {!showGoalForm && !showPlanForm && goalRows.length > 0 && <div className="budget-planner-controls">
-            <label>Status <select value={goalStatus} onChange={event => setGoalStatus(event.target.value)}>
-              <option value="all">All statuses</option>
-              {['active', 'paused', 'completed', 'cancelled'].map(status => <option key={status}>{status}</option>)}
-            </select></label>
-            <label>Goal currency <select value={goalCurrency} onChange={event => setGoalCurrency(event.target.value)}>
-              <option value="all">All currencies</option>
-              {[...new Set(goalRows.map(row => row.currency))].sort().map(currency => <option key={currency}>{currency}</option>)}
-            </select></label>
-          </div>}
+          {!showGoalForm && !showPlanForm && goalRows.length > 0 && <>
+            <div className="finance-goal-controls">
+              <select aria-label="Type" value={goalKind} onChange={event => setGoalKind(event.target.value)}>
+                <option value="all">All types</option><option value="savings">Savings goals</option><option value="plan">Financial plans</option>
+              </select>
+              <details className="finance-goal-filters">
+                <summary>More filters{(goalStatus !== 'all' || goalCurrency !== 'all') && ' (active)'}</summary>
+                <div className="finance-actions">
+                  <label>Status <select value={goalStatus} onChange={event => setGoalStatus(event.target.value)}>
+                    <option value="all">All statuses</option>
+                    {['active', 'paused', 'completed', 'cancelled'].map(status => <option key={status}>{status}</option>)}
+                  </select></label>
+                  <label>Goal currency <select value={goalCurrency} onChange={event => setGoalCurrency(event.target.value)}>
+                    <option value="all">All currencies</option>
+                    {[...new Set(goalRows.map(row => row.currency))].sort().map(currency => <option key={currency}>{currency}</option>)}
+                  </select></label>
+                  <button type="button" className="btn-secondary" onClick={() => { setGoalKind('all'); setGoalStatus('all'); setGoalCurrency('all'); }}>
+                    Reset filters
+                  </button>
+                </div>
+              </details>
+              <div className="finance-receipt-groups" role="group" aria-label="Goal layout">
+                <button type="button" aria-pressed={!goalsGrid} onClick={() => changeGoalLayout(false)}>List</button>
+                <button type="button" aria-pressed={goalsGrid} onClick={() => changeGoalLayout(true)}>Grid</button>
+              </div>
+            </div>
+            <p role="status" className="finance-muted finance-goal-count">
+              {visibleGoals.length} matching {visibleGoals.length === 1 ? 'goal' : 'goals'}
+            </p>
+          </>}
           {!goalsLoading && !plansLoading && !goalsError && !plansError && !showGoalForm && !showPlanForm &&
             (!goalRows.length ? <EmptyState compact title="No financial goals yet" message="Set a savings target, plan a purchase, or track debt payoff." />
               : !visibleGoals.length && <p role="status">No goals match these filters.</p>)}
@@ -2609,23 +2654,25 @@ const Financial = () => {
             onRetry={() => queryClient.invalidateQueries({ queryKey: ['savings-goals'] })} />}
           {plansError && <ErrorMessage message={financeErrorMessage(plansError)}
             onRetry={() => queryClient.invalidateQueries({ queryKey: ['financial-plans'] })} />}
-          {!showGoalForm && !showPlanForm && visibleGoals.length > 0 &&
-            ([['savings', 'Savings goals'], ['plan', 'Financial plans']] as const).map(([kind, title]) => {
-              const rows = visibleGoals.filter(row => row.kind === kind);
-              const completed = rows.filter(row => row.record.status === 'completed');
-              return <section key={kind} className="finance-goal-section" aria-labelledby={`finance-goals-${kind}`}>
-                <h3 id={`finance-goals-${kind}`}>{title}</h3>
-                {rows.length === 0 && <p className="finance-muted">No {title.toLowerCase()} to show.</p>}
-                {rows.some(row => row.record.status !== 'completed') && <div className="finance-goal-grid">
-                  {rows.filter(row => row.record.status !== 'completed').map(renderGoal)}
-                </div>}
-                {completed.length > 0 && <details key={goalStatus}
-                  open={goalStatus === 'completed' || completed.some(isLinkedGoal)}>
-                  <summary>Completed ({completed.length})</summary>
-                  <div className="finance-goal-grid">{completed.map(renderGoal)}</div>
-                </details>}
-              </section>;
-            })}
+          {!showGoalForm && !showPlanForm && <>
+            {([['attention', 'Needs attention', activeGoals.filter(needsGoalAttention)],
+              ['active', 'Other active goals', activeGoals.filter(row => !needsGoalAttention(row))]] as const)
+              .map(([key, title, rows]) => rows.length > 0 && <section key={key} className="finance-goal-section"
+                aria-labelledby={`finance-goals-${key}`}>
+                <h3 id={`finance-goals-${key}`}>{title}</h3>
+                {renderGoalList(rows)}
+              </section>)}
+            {([['paused', 'Paused'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['other', 'Other statuses']] as const)
+              .map(([status, title]) => {
+                const rows = visibleGoals.filter(row => status === 'other'
+                  ? !['active', 'paused', 'completed', 'cancelled'].includes(row.record.status) : row.record.status === status);
+                return rows.length > 0 && <details key={`${status}:${goalStatus}`} className="finance-goal-history"
+                  open={goalStatus === status || rows.some(isLinkedGoal)}>
+                  <summary>{title} ({rows.length})</summary>
+                  {renderGoalList(rows)}
+                </details>;
+              })}
+          </>}
         </>
       )}
 

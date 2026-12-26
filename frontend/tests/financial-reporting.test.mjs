@@ -64,25 +64,30 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   assert.match(html, /All categories/);
 });
 
-test('The legacy financial planning link groups savings and plans without combining balances', async t => {
+test('The legacy financial planning link prioritizes active targets within 30 days without combining balances', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-01T12:00:00Z') });
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: Financial } = await server.ssrLoadModule('/src/pages/Financial.tsx');
   const client = new QueryClient();
   t.after(() => client.clear());
   client.setQueryData(['savings-goals'], [{ id: 'savings', name: 'Emergency buffer', currency: 'GHS',
-    current_amount: '300.00', target_amount: '900.00', status: 'active' }]);
-  client.setQueryData(['financial-plans'], [{ id: 'plan', title: 'Car loan', plan_type: 'debt_payoff',
-    current_amount: '120.00', target_amount: '480.00', status: 'active' }]);
+    current_amount: '300.00', target_amount: '900.00', status: 'active', target_date: '2027-01-01' }]);
+  const plan = { id: 'plan', title: 'Car loan', plan_type: 'debt_payoff',
+    current_amount: '120.00', target_amount: '480.00', status: 'active', target_date: '2026-12-31' };
+  client.setQueryData(['financial-plans'], [plan, { ...plan, id: 'old', title: 'Past due plan', target_date: '2026-11-30' },
+    { ...plan, id: 'paused', title: 'Paused plan', target_date: '2026-11-30', status: 'paused' }]);
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard/finance?view=planning' }, React.createElement(Financial))))
     .replace(/<!--.*?-->/g, '');
-  const section = kind => html.match(new RegExp(`<section[^>]*aria-labelledby="finance-goals-${kind}".*?</section>`, 's'))?.[0] ?? '';
-  assert.match(section('savings'), /Savings goals.*?Emergency buffer.*?Manual savings: GHS 300\.00 \/ GHS 900\.00/);
-  assert.doesNotMatch(section('savings'), /Car loan/);
-  assert.match(section('plan'), /Financial plans.*?Car loan.*?Paid down: \$120\.00 \/ \$480\.00.*?25\.0% complete/);
-  assert.doesNotMatch(section('plan'), /Emergency buffer/);
-  assert.equal((html.match(/>\+ Goal<\/button>/g) ?? []).length, 1);
+  const section = kind => (html.match(new RegExp(`<section[^>]*aria-labelledby="finance-goals-${kind}".*?</section>`, 's'))?.[0] ?? '')
+    .replace(/<[^>]+>/g, '');
+  assert.match(section('active'), /Other active goals.*?Emergency buffer.*?Manual savings: GHS 300\.00 \/ GHS 900\.00/);
+  assert.doesNotMatch(section('active'), /Car loan/);
+  assert.match(section('attention'), /Needs attention.*?Past due plan.*?Past target date.*?Car loan.*?Due within 30 days.*?Paid down: \$120\.00 \/ \$480\.00.*?25\.0% complete/);
+  assert.doesNotMatch(section('attention'), /Emergency buffer|Paused plan/);
+  assert.match(html, /<summary>Paused \(1\)<\/summary>/);
+  assert.equal((html.match(/>\+ Add goal<\/button>/g) ?? []).length, 1);
 });
 
 test('Spending groups distinguish zero, no target, and incomplete activity', async (t) => {
