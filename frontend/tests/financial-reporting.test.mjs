@@ -152,17 +152,26 @@ test('Budget balance view keeps account choices collapsed while showing recorded
 test('Budget cash flow totals monthly activity and averages only the observed columns', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
-  const { CashFlow } = await server.ssrLoadModule('/src/components/BudgetWorkspace.tsx');
+  const { default: CashFlow, cashFlowDatePresets } = await server.ssrLoadModule('/src/components/FinanceCashFlow.tsx');
   const activity = [
     { month: '2026-09', type: 'income', amount: '30.10' },
     { month: '2026-10', type: 'expense', amount: '40.00' },
     { month: '2026-10', type: 'expense', amount: '-0.15' },
     { month: '2026-11', type: 'expense', amount: '0.00' },
   ];
-  const html = renderToString(React.createElement(CashFlow, { activity, currency: 'USD' })).replace(/<!--.*?-->/g, '');
-  assert.match(html, /2026-10<\/th><td>—<\/td><td>\$39\.85<\/td><td>-\$39\.85/);
+  const filters = { start_date: '2026-08-31', end_date: '2026-11-10', currency: 'USD' };
+  const html = renderToString(React.createElement(CashFlow, { activity, filters })).replace(/<!--.*?-->/g, '');
+  assert.match(html, /August 2026.*?No recorded activity/);
+  assert.match(html, /October 2026.*?Deficit.*?Income<\/dt><dd>—<\/dd>.*?Expenses<\/dt><dd>\$39\.85<\/dd>.*?-\$39\.85/);
+  assert.match(html, /November 2026.*?Balanced.*?Expenses<\/dt><dd>\$0\.00<\/dd>/);
   assert.match(html, /Total<\/th><td>\$30\.10<\/td><td>\$39\.85<\/td><td>-\$9\.75/);
   assert.match(html, /Monthly average<\/th><td>\$30\.10<small> · 1 mo\.<\/small><\/td><td>\$19\.93<small> · 2 mo\.<\/small><\/td><td>-\$3\.25<small> · 3 mo\./);
+  assert.deepEqual(cashFlowDatePresets('2028-03-10').find(row => row.label === 'Last month'), {
+    label: 'Last month', start_date: '2028-02-01', end_date: '2028-02-29',
+  });
+  assert.deepEqual(cashFlowDatePresets('2027-01-08').find(row => row.label === 'Last quarter'), {
+    label: 'Last quarter', start_date: '2026-10-01', end_date: '2026-12-31',
+  });
 });
 
 test('Statement imports show automatic matching without a toggle', async (t) => {

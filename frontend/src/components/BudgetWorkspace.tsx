@@ -7,7 +7,8 @@ import { unclassifiedGroup, useBudgetCategoryGroup, useCreateSpendingGroup, useS
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
-import { financeAverageCents, financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
+import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
+import FinanceCashFlow, { cashFlowDatePresets } from './FinanceCashFlow';
 import BudgetPlanner from './BudgetPlanner';
 import MonthlyBudgetSheet, { type BudgetSheetField } from './MonthlyBudgetSheet';
 import ErrorMessage from './ErrorMessage';
@@ -93,45 +94,6 @@ function Transactions({ category, filters, onClose }: { category: CategoryChoice
   </section>;
 }
 
-export function CashFlow({ activity, currency }: { activity: Activity[]; currency: string }) {
-  const rows = new Map<string, { income?: bigint; expense?: bigint }>();
-  const field = (value: bigint | undefined) => value === undefined ? '—' : financeMoneyFromCents(currency, value);
-  for (const item of activity) {
-    const row = rows.get(item.month) ?? {};
-    row[item.type] = (row[item.type] ?? 0n) + financeCents(item.amount);
-    rows.set(item.month, row);
-  }
-  const months = [...rows.entries()].sort(([a], [b]) => a.localeCompare(b));
-  const values = months.map(([month, { income, expense }]) => ({ month, income, expense, net: (income ?? 0n) - (expense ?? 0n) }));
-  const totals = (key: 'income' | 'expense' | 'net') => {
-    const observed = values.flatMap(row => row[key] === undefined ? [] : [row[key]]);
-    const sum = observed.reduce((total, value) => total + value, 0n);
-    return { sum, average: financeAverageCents(sum, observed.length), count: observed.length };
-  };
-  return <section aria-label="Spending and cash flow">
-    <div className="section-help">
-      <h4>Spending & cash flow</h4>
-      <ShortHelp term="cash flow calculations">Income minus expenses gives net cash flow. Refunds reduce expenses. Transfers are excluded. Only months with activity are listed; averages skip blank amounts but count recorded zeros.</ShortHelp>
-    </div>
-    {!months.length ? <p>No income or expense transactions in this range and currency.</p> :
-      <div className="budget-planner-scroll" role="region" aria-label="Cash flow by month" tabIndex={0}>
-        <table>
-          <thead><tr><th scope="col">Month</th><th scope="col">Income</th><th scope="col">Expenses</th><th scope="col">Net cash flow</th></tr></thead>
-          <tbody>{values.map(row => <tr key={row.month}><th scope="row">{row.month}</th><td>{field(row.income)}</td>
-            <td>{field(row.expense)}</td><td>{field(row.net)}</td></tr>)}</tbody>
-          <tfoot>
-            <tr className="budget-planner-subtotal"><th scope="row">Total</th>{(['income', 'expense', 'net'] as const).map(key =>
-              <td key={key}>{field(totals(key).sum)}</td>)}</tr>
-            <tr><th scope="row">Monthly average</th>{(['income', 'expense', 'net'] as const).map(key => {
-              const { average, count } = totals(key);
-              return <td key={key}>{field(average)}{count ? <small> · {count} mo.</small> : null}</td>;
-            })}</tr>
-          </tfoot>
-        </table>
-      </div>}
-  </section>;
-}
-
 function ReportCategoryBreakdown({ entries, kind, currency, renderDetails }: {
   entries: CategoryTotal[]; kind: Activity['type']; currency: string; renderDetails?: (entry: CategoryTotal) => ReactNode;
 }) {
@@ -189,7 +151,8 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   if (analysis.isLoading) return <LoadingSpinner message="Loading spending activity..." />;
   if (analysis.error) return <ErrorMessage message={financeErrorMessage(analysis.error)} onRetry={() => void analysis.refetch()} />;
   if (!analysis.data) return null;
-  if (view === 'cashflow') return <CashFlow activity={analysis.data} currency={filters.currency} />;
+  if (view === 'cashflow') return <FinanceCashFlow key={`${filters.start_date}:${filters.end_date}:${filters.currency}`}
+    activity={analysis.data} filters={filters} />;
 
   const combined = new Map<string, CategoryTotal>();
   for (const item of analysis.data) {
@@ -355,8 +318,13 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
 }
 
 const reportTabs = [['summary', 'Summary'], ['cashflow', 'Cash Flow'], ['categories', 'Categories'], ['trends', 'Trends'], ['needs', 'Needs, Wants & Debt']] as const;
-const reportRangeValid = (range: Filters) => /^\d{4}-\d{2}-\d{2}$/.test(range.start_date)
-  && /^\d{4}-\d{2}-\d{2}$/.test(range.end_date) && range.start_date <= range.end_date;
+const reportDateValid = (day: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
+};
+const reportRangeValid = (range: Filters) => reportDateValid(range.start_date)
+  && reportDateValid(range.end_date) && range.start_date <= range.end_date;
 
 function ReportScope({ range, setRange, children }: { range: Filters; setRange: (range: Filters) => void; children?: ReactNode }) {
   return <div className="budget-planner-controls">
@@ -381,12 +349,23 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
     end_date: params.get('report_to') ?? yearRange?.end_date ?? today,
     currency: financialCurrencies.find(code => code === params.get('report_currency')) ?? 'USD',
   };
+  const presets = tab === 'cashflow' ? cashFlowDatePresets(today) : [];
+  const preset = presets.find(item => item.start_date === range.start_date && item.end_date === range.end_date);
   return <section className="budget-planner finance-reports" aria-label="Finance reports">
     <header className="finance-overview-title">
       <h2>Reports</h2>
       <p className="finance-muted">Explore recorded income and spending by period and currency.</p>
     </header>
     <div className="finance-report-scope">
+      {tab === 'cashflow' && <label className="finance-cash-period">Period
+        <select aria-label="Period" value={preset?.label ?? ''} onChange={event => {
+          const next = presets.find(item => item.label === event.target.value);
+          if (next) onChange(tab, { start_date: next.start_date, end_date: next.end_date, currency: range.currency });
+        }}>
+          <option value="" disabled>Custom dates</option>
+          {presets.map(item => <option key={item.label}>{item.label}</option>)}
+        </select>
+      </label>}
       <ReportScope range={range} setRange={next => onChange(tab, next)}>
         <DetailPanel title="Report display settings" triggerLabel="Report display settings" trigger={<>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">

@@ -24,13 +24,8 @@ jobs:
       - run: npm ci --prefix backend
       - run: npm ci --prefix database
       - run: npm ci --prefix frontend
-      - run: npm run lint --prefix backend
-      - run: npm run lint --prefix frontend
-      - run: npm run build --prefix backend
       - name: Install browser for release checks
         working-directory: frontend
         run: npx playwright install --with-deps chromium
-      - name: Build frontend and run regression and browser suites
-        run: npm run test:release --prefix frontend
-      - name: Run backend suite and signed-in checks on a disposable candidate
-        run: bash .github/scripts/test-release-candidate.sh
+      - name: Run LifeOS release preflight
+        run: bash .github/scripts/check-release.sh

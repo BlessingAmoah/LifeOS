@@ -1199,6 +1199,12 @@ candidate built from the same commit with a disposable PostgreSQL database.
 The check also applies the full migration history to that database. No
 production credentials or records are used by the candidate.
 
+Before pushing a release, run `bash .github/scripts/check-release.sh` from the
+repository root. It runs the same gate as GitHub Actions and requires Node.js
+24, installed project dependencies, Playwright Chromium, and PostgreSQL
+server tools. See the [release preflight skill](.github/skills/lifeos-release-preflight/SKILL.md)
+for setup and failed-run diagnosis.
+
 After deployment, the frontend smoke verifies that `/login` serves the expected
 bundle. The backend smoke checks `/health` (process liveness), `/ready`
 (PostgreSQL reachable, bounded to 1.5 seconds per probe, and not draining),

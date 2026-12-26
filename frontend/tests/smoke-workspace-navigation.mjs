@@ -189,6 +189,14 @@ try {
         return route.fulfill({ status: 204 });
       }
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
+      if (path === '/transactions' && options.view === 'page' && options.start_date === '2026-02-05'
+        && options.end_date === '2026-02-21' && options.currency === 'USD') {
+        const rows = options.type === 'expense' ? [
+          { id: 'report-refund', transaction_date: '2026-02-15', amount: '-125.00', description: 'Tax refund', refund_of_id: 'prior-payment' },
+          { id: 'report-rent', transaction_date: '2026-02-08', amount: '600.00', description: 'February rent', refund_of_id: null },
+        ] : [];
+        return route.fulfill({ json: { rows, total: rows.length } });
+      }
       if (path === '/transactions/txn-2' && request.method() === 'PUT') {
         const draft = request.postDataJSON();
         assert.equal(draft.category, 'Household groceries');
@@ -1349,7 +1357,7 @@ try {
     await cashFlowHelp.waitFor();
     await cashFlowRules.waitFor({ state: 'hidden' });
     await cashFlowHelp.click();
-    await page.getByRole('tooltip').getByText(/averages skip blank amounts but count recorded zeros/).waitFor();
+    await page.getByRole('tooltip').getByText(/averages skip missing amounts but count recorded zeros/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Open in Finance Reports' }).click();
@@ -1357,6 +1365,38 @@ try {
     await unifiedReports.getByRole('button', { name: 'Cash Flow', exact: true, pressed: true }).waitFor();
     assert.equal(await unifiedReports.getByLabel('From').inputValue(), '2026-01-01');
     assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'USD');
+    const period = unifiedReports.getByRole('combobox', { name: 'Period', exact: true });
+    await period.selectOption('Last quarter');
+    assert.equal(await unifiedReports.getByLabel('From').inputValue(), '2026-07-01');
+    assert.equal(await unifiedReports.getByLabel('Through').inputValue(), '2026-09-30');
+    await unifiedReports.getByRole('article', { name: 'August 2026' }).getByText('No recorded activity').waitFor();
+    await unifiedReports.getByLabel('From').fill('2026-02-05');
+    await unifiedReports.getByLabel('Through').fill('2026-02-21');
+    const monthLayout = unifiedReports.getByRole('group', { name: 'Month layout' });
+    await monthLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    await page.reload();
+    await monthLayout.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    const reviewMonth = unifiedReports.getByRole('button', { name: 'Review February 2026' });
+    const reportViewport = page.viewportSize();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `Cash Flow report overflows at ${width}px`);
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    await reviewMonth.click();
+    const monthDetail = page.getByRole('dialog', { name: 'February 2026' });
+    await monthDetail.getByRole('row', { name: /Tax refund/ }).getByRole('cell', { name: '-$125.00' }).waitFor();
+    await monthDetail.getByRole('row', { name: /February rent/ }).getByRole('cell', { name: '$600.00' }).waitFor();
+    await monthDetail.getByText('No income transactions on this page.').waitFor();
+    assert.ok(await monthDetail.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth + 1));
+    await page.keyboard.press('Escape');
+    await reviewMonth.and(page.locator(':focus')).waitFor();
+    await page.setViewportSize(reportViewport);
+    await unifiedReports.getByLabel('Report currency').selectOption('CAD');
+    await unifiedReports.getByRole('article', { name: 'February 2026' }).getByText('Balanced', { exact: true }).waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('USD');
+    await period.selectOption('This year to date');
     await unifiedReports.getByRole('button', { name: 'Summary', exact: true }).click();
     await unifiedReports.locator('dd').getByText('-$575.00', { exact: true }).waitFor();
     assert.deepEqual(await unifiedReports.locator('dd').allTextContents(), ['$0.00', '$575.00', '-$575.00']);
