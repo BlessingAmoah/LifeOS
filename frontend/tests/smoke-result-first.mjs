@@ -350,7 +350,7 @@ try {
       assert.deepEqual(await events.getByRole('link').allTextContents(), ['Send renewal', 'Case interview']);
       await events.getByText('1:00 PM PT', { exact: false }).waitFor();
       assert.equal(await page.getByText('Full fictional notes from the call.').count(), 0);
-      await checkPanel(page.getByRole('button', { name: 'View case details' }), 'Immigration case details', async panel => {
+      await checkPanel(page.getByRole('button', { name: 'Recent case notes', exact: true }), 'Recent case notes', async panel => {
         await panel.getByText('Full fictional notes from the call.').waitFor();
       });
 

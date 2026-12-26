@@ -82,10 +82,14 @@ test('Immigration separates pending cases and shows active expirations through d
       React.createElement(Immigration))
   )).replace(/<!--.*?-->/g, '');
   const overview = render('dashboard');
-  assert.match(overview, /Current Status.*Work Permit.*Pending Cases.*Pending Renewal/);
-  assert.match(overview, /Pending Cases.*Biometrics Case.*Decision Case/);
-  assert.match(overview, /Current Status.*Ongoing Permit.*No end date recorded/);
-  assert.doesNotMatch(overview, /Future Status|Expired Permit|Closed Case/);
+  const cases = overview.match(/<section [^>]*aria-labelledby="immigration-overview"[^>]*>.*?<\/section>/)?.[0];
+  assert.ok(cases, 'Overview shows the Cases and status section');
+  assert.match(cases, /aria-pressed="true">All open cases/);
+  for (const title of ['Work Permit', 'Pending Renewal', 'Biometrics Case', 'Decision Case']) {
+    assert.ok(cases.includes(`aria-label="${title}"`), `Overview includes ${title}`);
+  }
+  assert.match(cases, /aria-label="Ongoing Permit"(?:(?!<\/article>).)*No end date recorded/);
+  assert.doesNotMatch(cases, /Future Status|Expired Permit|Closed Case/);
   const deadlines = render('deadlines');
   assert.match(deadlines, /Upcoming deadlines.*Work Permit status expires.*Today<\/time>.*Due in Sixty status expires/);
   assert.match(deadlines, /Renewal card expires.*view=documents&amp;checklistItem=renewal-card/);
