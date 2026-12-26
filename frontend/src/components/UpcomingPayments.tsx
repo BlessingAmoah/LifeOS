@@ -7,14 +7,16 @@ import { daysFromReportingDate, reminderWindowDays } from '../utils/reportingPer
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 
-export default function UpcomingPayments({ reportingDate, highlightedId }: { reportingDate: string; highlightedId?: string | null }) {
+export default function UpcomingPayments({ reportingDate, highlightedId, focused = false }: {
+  reportingDate: string; highlightedId?: string | null; focused?: boolean;
+}) {
   const client = useQueryClient();
   const reminders = usePaymentReminders();
   const focusHighlighted = useCallback((element: HTMLLIElement | null) => element?.focus(), []);
   const visibleReminders = (reminders.data ?? []).map(reminder => ({
     reminder,
     days: daysFromReportingDate(reminder.payment_due_date, reportingDate),
-  })).filter(({ days }) => days <= reminderWindowDays)
+  })).filter(({ reminder, days }) => focused ? reminder.id === highlightedId : days <= reminderWindowDays)
     .sort((a, b) => a.days - b.days || a.reminder.name.localeCompare(b.reminder.name));
   const highlighted = visibleReminders.find(({ reminder }) => reminder.id === highlightedId);
   const top = visibleReminders.slice(0, 3);
@@ -67,12 +69,13 @@ export default function UpcomingPayments({ reportingDate, highlightedId }: { rep
               </div>
             </li>;
           })}</ul>;
-  if (reminders.isSuccess && top.length === 0 && updateReminder.isIdle) {
+  if (!focused && reminders.isSuccess && top.length === 0 && updateReminder.isIdle) {
     return <p className="finance-overview-empty" role="status">No upcoming payments to review.</p>;
   }
   return <section className="finance-overview-payments" aria-label="Upcoming payments">
     {reminders.isPending ? <LoadingSpinner message="Loading payment reminders..." /> :
       reminders.isError ? <ErrorMessage message={financeErrorMessage(reminders.error)} onRetry={() => void reminders.refetch()} /> :
+        focused ? top.length ? renderReminders(top) : <p role="status">This account reminder is no longer available.</p> :
         top.length === 0 ? <p>No upcoming payments to review.</p> : <details open={highlighted ? true : undefined}>
           <summary>
             <span><strong>Upcoming payments</strong>

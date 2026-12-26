@@ -332,6 +332,8 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   for (const key of ['status-timeline', 'document-checklist', 'uploaded-documents']) client.setQueryData([key], []);
   const deadlineKey = ['deadlines-reminders', 'incomplete'];
   const paymentKey = ['payment-reminders'];
+  const scheduleKey = ['finance-payment-schedules', undefined];
+  client.setQueryData(scheduleKey, []);
   client.setQueryData(deadlineKey, [
     { id: 'one', title: 'Earlier deadline', deadline_calendar_date: '2026-11-25', completed: false, notes: 'Private case notes' },
     { id: 'two', title: 'Completed deadline', deadline_calendar_date: '2026-11-30', completed: true },
@@ -368,6 +370,7 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   for (const [key, remaining, message] of [
     [paymentKey, 'Critical filing', 'Could not load payments.'],
     [deadlineKey, 'Test card', 'Could not load deadlines.'],
+    [scheduleKey, 'Test card', 'Could not load bills and scheduled payments.'],
   ]) {
     const previous = client.getQueryData(key);
     client.removeQueries({ queryKey: key });
@@ -566,6 +569,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   client.setQueryData(dashboardKey, dashboard);
   client.setQueryData(['finance-receipt-drafts', undefined], []);
   client.setQueryData(['payment-reminders'], []);
+  client.setQueryData(['finance-payment-schedules', undefined], []);
   const empty = render();
   const financeNav = html => html.match(/<nav[^>]*aria-label="Finance views">.*?<\/nav>/s)?.[0]
     ?.replace(/<div class="grouped-views-compact">.*?<\/details><\/div>/s, '') ?? '';
@@ -576,7 +580,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
     assert.ok(overviewNav.includes(`>${destination}</button>`), `${destination} should be visible from Overview`);
   }
   assert.doesNotMatch(empty, /receipts? to review/);
-  assert.match(empty, /No upcoming payments to review/);
+  assert.match(empty, /No upcoming or overdue Finance reminders/);
   assert.doesNotMatch(empty, /aria-label="Upcoming payments"/);
   assert.doesNotMatch(empty, /<h3>Cash-flow Surplus<\/h3>/);
   assert.match(empty, /finance-overview-metric" data-tone="neutral"[^>]*>.*?<h3>Net cash flow<\/h3>.*?<strong>\$0\.00<\/strong>/);
@@ -677,15 +681,16 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   assert.match(zero, /\$60\.00 remaining/);
   assert.match(zero, /quarterly · 2024-01-01 through 2024-03-31/);
 
-  for (const queryKey of [['payment-reminders'], ['finance-receipt-drafts', undefined]]) {
+  for (const queryKey of [['payment-reminders'], ['finance-payment-schedules', undefined], ['finance-receipt-drafts', undefined]]) {
     await assert.rejects(client.fetchQuery({
       queryKey, retry: false, queryFn: async () => { throw new Error('Temporarily unavailable'); },
     }), /Temporarily unavailable/);
   }
   const unavailable = render();
-  assert.match(unavailable, /aria-label="Upcoming payments"[\s\S]*?role="alert"/);
+  assert.match(unavailable, /aria-labelledby="upcoming-finance"[\s\S]*?Could not check account reminders/);
+  assert.match(unavailable, /Could not check bills and scheduled payments/);
   assert.match(unavailable, /Could not check receipt drafts/);
-  assert.doesNotMatch(unavailable, /No upcoming payments to review|receipts? to review/);
+  assert.doesNotMatch(unavailable, /No upcoming or overdue Finance reminders|receipts? to review/);
 
   const { default: api } = await server.ssrLoadModule('/src/services/api.ts');
   const originalAdapter = api.defaults.adapter;

@@ -702,6 +702,7 @@
 }
 
 .finance-receipt-groups > button {
+  min-width: 48px;
   min-height: 44px;
   padding: .5rem .65rem;
   border: 1px solid var(--border);
@@ -710,6 +711,27 @@
   color: var(--text);
   cursor: pointer;
 }
+
+.finance-upcoming:only-child { grid-column: 1 / -1; }
+.finance-upcoming-review { margin-top: .55rem; padding-top: .55rem; border-top: 1px solid var(--border); }
+.finance-upcoming .finance-receipt-groups { display: flex; gap: .4rem; }
+.finance-upcoming .finance-actions { align-items: end; }
+.finance-upcoming label { display: grid; gap: .2rem; }
+.finance-upcoming select { min-height: 44px; }
+.finance-upcoming .finance-badge[data-attention='true'] { border-color: var(--link); }
+.finance-upcoming .receipt-schedule-list:not(.receipt-layout-grid) > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem;
+}
+.finance-upcoming .receipt-layout-grid .btn-secondary { margin-top: .35rem; }
+.finance-reminder-group { margin-top: .75rem; }
+.finance-reminder-group :is(h4, p) { margin-bottom: .35rem; }
+.finance-reminder-group summary,
+.finance-upcoming .btn-secondary { min-height: 44px; }
+.finance-reminder-group summary { align-content: center; }
 
 .finance-receipt-groups > button[aria-pressed='true'] {
   border-color: var(--link);
@@ -995,7 +1017,7 @@
   margin: 0.75rem 0;
 }
 
-.finance-panel [data-highlighted='true'] {
+:is(.finance-panel, .finance-upcoming) [data-highlighted='true'] {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
   scroll-margin-top: 5rem;
@@ -1239,7 +1261,6 @@
 }
 
 .finance-overview-recent { grid-row: span 2; }
-.finance-overview-attention:only-child { grid-column: 1 / -1; }
 
 .finance-overview-panel {
   min-width: 0;
@@ -1288,13 +1309,6 @@
 .finance-overview-payment-open::after { content: " +"; }
 .finance-overview-payments details[open] > summary .finance-overview-payment-open::after { content: " -"; }
 .finance-overview-payments .finance-tile-grid { grid-template-columns: minmax(0, 1fr); }
-
-.finance-overview-receipts,
-.finance-overview-attention > .finance-overview-empty + .finance-overview-empty {
-  border-top: 1px solid var(--border);
-  margin-top: .35rem;
-  padding-top: .35rem;
-}
 
 .finance-overview-panel small { display: block; color: var(--text-light); }
 

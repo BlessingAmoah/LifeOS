@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
 import type { FinanceCategoryKind } from '../data/budgetCategories';
 import { useFinanceCategories } from '../hooks/useFinanceCategories';
+import { financeSchedulesKey, useFinancePaymentSchedules, type FinancePaymentSchedule as Schedule } from '../hooks/useFinancePaymentSchedules';
 import api from '../services/api';
 import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
 import { daysFromReportingDate } from '../utils/reportingPeriod';
@@ -24,12 +25,10 @@ const noCategory: ReceiptCategory = { category_kind: null, category: null };
 export type ReceiptClassification = ReceiptCategory & { kind: ReceiptKind; frequency: Frequency };
 type ScheduleFormFields = ReceiptCategory & { kind: ScheduleKind; label: string; due_on: string; frequency: Frequency;
   amount: string | null; currency: string | null };
-type Schedule = ScheduleFormFields & { id: string; last_completed_on: string | null; completed_at: string | null };
 type ReceiptRule = ReceiptClassification & { id: string; label: string };
 const path = '/finance-receipts';
 const upcomingDays = 14;
 const useOwner = () => useAuthStore(state => state.user?.id);
-const schedulesKey = (owner: string | undefined) => ['finance-payment-schedules', owner] as const;
 const rulesKey = (owner: string | undefined) => ['finance-receipt-rules', owner] as const;
 
 export function useReceiptLayout() {
@@ -170,7 +169,7 @@ export function KeepReceiptSchedule({ draft, disabled, existingAccountReminder, 
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['finance-receipt-drafts', owner] }),
-        client.invalidateQueries({ queryKey: schedulesKey(owner) }),
+        client.invalidateQueries({ queryKey: financeSchedulesKey(owner) }),
       ]);
       onKept(matched ? 'Notice kept with the existing schedule. Its date and amount were not changed.'
         : 'Schedule saved. Nothing was posted to Transactions.');
@@ -198,16 +197,6 @@ export function KeepReceiptSchedule({ draft, disabled, existingAccountReminder, 
       </>}
     {keep.isError && <ErrorMessage message={financeErrorMessage(keep.error)} />}
   </section>;
-}
-
-function useSchedules() {
-  return useQuery({
-    queryKey: schedulesKey(useOwner()),
-    queryFn: ({ signal }) => api.get<Schedule[]>(`${path}/schedules`, { signal }).then(response => {
-      if (!Array.isArray(response.data)) throw new Error('Could not load the schedules.');
-      return response.data;
-    }),
-  });
 }
 
 function scheduleStatus(date: string, today: string) {
@@ -264,14 +253,24 @@ function ScheduleDetails({ item, today }: { item: Schedule; today: string }) {
   </>;
 }
 
-export function FinanceReceiptSchedules({ mode, today, grid }: { mode: 'bill' | 'scheduled'; today: string; grid: boolean }) {
-  const query = useSchedules();
+export function FinanceReceiptSchedules({ mode, today, grid, highlightedId }: {
+  mode: 'bill' | 'scheduled'; today: string; grid: boolean; highlightedId?: string | null;
+}) {
+  const query = useFinancePaymentSchedules();
   const owner = useOwner();
   const client = useQueryClient();
   const [editing, setEditing] = useState<Schedule | 'new' | null>(null);
   const [archiving, setArchiving] = useState<string | null>(null);
   const [message, setMessage] = useState('');
-  const refresh = () => client.invalidateQueries({ queryKey: schedulesKey(owner) });
+  const refresh = () => client.invalidateQueries({ queryKey: financeSchedulesKey(owner) });
+  const focusSchedule = useCallback((row: HTMLLIElement | null) => {
+    if (!row) return;
+    const disclosure = row.closest('details');
+    if (disclosure) disclosure.open = true;
+    row.focus();
+  }, []);
+  const highlight = (id: string) => id === highlightedId
+    ? { 'data-highlighted': true, tabIndex: -1, ref: focusSchedule } : {};
   const save = useMutation({
     mutationFn: (form: ScheduleFormFields) => editing && editing !== 'new'
       ? api.put(`${path}/schedules/${editing.id}`, form) : api.post(`${path}/schedules`, form),
@@ -306,9 +305,11 @@ export function FinanceReceiptSchedules({ mode, today, grid }: { mode: 'bill' | 
     {editing && <ScheduleForm key={editing === 'new' ? 'new' : editing.id} mode={mode} initial={editing === 'new' ? undefined : editing}
       pending={pending} onSave={save.mutate} onCancel={() => { save.reset(); setEditing(null); }} />}
     {error && <ErrorMessage message={financeErrorMessage(error)} />}
+    {query.isSuccess && highlightedId && !relevant.some(item => item.id === highlightedId) &&
+      <p role="status">This schedule is no longer available in this tab.</p>}
     {query.isPending ? <p role="status">Loading schedules...</p> : query.isError ?
       <ErrorMessage message={financeErrorMessage(query.error)} onRetry={() => void query.refetch()} /> :
-      active.length ? <ul className={layout}>{active.map(item => <li className="receipt-schedule-card" key={item.id}>
+      active.length ? <ul className={layout}>{active.map(item => <li className="receipt-schedule-card" key={item.id} {...highlight(item.id)}>
         <ScheduleDetails item={item} today={today} />
         <div className="finance-actions">
           {daysFromReportingDate(item.due_on, today) <= 0 && <button type="button" className="btn-primary" disabled={pending}
@@ -321,23 +322,9 @@ export function FinanceReceiptSchedules({ mode, today, grid }: { mode: 'bill' | 
         </div>
       </li>)}</ul> : <p>No confirmed schedules yet.</p>}
     {completed.length > 0 && <details><summary>Completed ({completed.length})</summary>
-      <ul className={layout}>{completed.map(item => <li className="receipt-schedule-card" key={item.id}><ScheduleDetails item={item} today={today} /></li>)}</ul>
+      <ul className={layout}>{completed.map(item => <li className="receipt-schedule-card" key={item.id} {...highlight(item.id)}>
+        <ScheduleDetails item={item} today={today} />
+      </li>)}</ul>
     </details>}
   </section>;
-}
-
-export function UpcomingReceiptSchedules({ today, onOpen }: { today: string; onOpen: (kind: ScheduleKind) => void }) {
-  const schedules = useSchedules();
-  const { grid } = useReceiptLayout();
-  const items = schedules.data?.filter(item => !item.completed_at && daysFromReportingDate(item.due_on, today) <= upcomingDays) ?? [];
-  if (schedules.isError) return <ErrorMessage message="Could not check upcoming bills and schedules." onRetry={() => void schedules.refetch()} />;
-  if (!items.length) return null;
-  return <details className="finance-overview-payments">
-    <summary><strong>Upcoming bills &amp; schedules ({items.length})</strong></summary>
-    <p className="finance-muted">Next {upcomingDays} days and past dates to verify.</p>
-    <ul className={`receipt-draft-list receipt-schedule-list${grid ? ' receipt-layout-grid' : ''}`}>{items.map(item => <li className="receipt-schedule-card" key={item.id}>
-      <ScheduleDetails item={item} today={today} />
-      <button type="button" className="btn-secondary" onClick={() => onOpen(item.kind)}>{item.kind === 'bill' ? 'Open Bills' : 'Open Scheduled Payments & Transfers'}</button>
-    </li>)}</ul>
-  </details>;
 }

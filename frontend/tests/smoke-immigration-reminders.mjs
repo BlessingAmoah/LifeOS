@@ -39,6 +39,8 @@ try {
       { id: 'pending', case_type: 'Example renewal', current_status: 'Pending', start_date: '2026-12-20', end_date: null },
     ];
     let payments = [];
+    let schedules = [];
+    let receiptDrafts = [];
     let appointments = [];
     let appointmentSaveAttempts = 0;
     let appointmentDeleteAttempts = 0;
@@ -208,6 +210,8 @@ try {
         '/visa-milestones': milestones,
         '/deadlines-reminders': deadlines,
         '/financial-accounts/payment-reminders': payments,
+        '/finance-receipts/schedules': schedules,
+        '/finance-receipts': receiptDrafts,
         '/financial-dashboard': { period: { start_date: '2026-12-01', end_date: '2026-12-31', month: 12, year: 2026 } },
         '/immigration-appointments': appointments,
         '/uploaded-documents': uploadedDocuments,
@@ -685,8 +689,60 @@ try {
     await page.waitForURL('**/dashboard/finance?reminder=rent');
     await page.getByRole('region', { name: 'Upcoming payments' }).locator('[data-highlighted="true"]:focus')
       .getByText('Rent', { exact: true }).waitFor();
-    payments = [];
+    const schedule = (id, label, due_on, kind = 'bill', completed_at = null) => ({
+      id, label, due_on, kind, completed_at, frequency: 'once', amount: '55.00', currency: 'USD',
+    });
+    schedules = [
+      schedule('late', 'Overdue electricity', '2026-12-20'),
+      schedule('today', 'Internet bill today', '2026-12-21'),
+      schedule('transfer', 'Transfer in fourteen days', '2027-01-04', 'scheduled_transfer'),
+      schedule('far', 'Outside the reminder window', '2027-01-05'),
+      schedule('done', 'Already paid today', '2026-12-21', 'bill', '2026-12-21T11:00:00Z'),
+    ];
+    receiptDrafts = [{ id: 'draft', merchant: 'Pending bill today', receipt_date: '2026-12-21', amount: '55.00', review_kind: 'bill' }];
+    payments = [
+      { id: 'card-later', name: 'Card payment in ten days', account_type: 'credit_card', payment_due_date: '2026-12-31',
+        currency: 'USD', minimum_payment: '25.00', payment_reminder_amount: null, payment_repeats_monthly: false },
+      { id: 'savings-later', name: 'Savings contribution next year', account_type: 'savings', payment_due_date: '2027-01-01',
+        currency: 'USD', minimum_payment: null, contribution_amount: '50.00', contribution_frequency: 'monthly' },
+    ];
     appointments = [];
+    await page.goto(`${origin}/dashboard`);
+    const billToday = expirations.getByRole('link', { name: 'Internet bill today' });
+    await billToday.waitFor();
+    assert.equal(await expirations.getByRole('link', { name: /Overdue electricity|fourteen days|Outside the reminder window|Already paid today|Pending bill today|Card payment in ten days|Savings contribution next year/ }).count(), 0);
+    await billToday.click();
+    await page.waitForURL('**/dashboard/finance?view=bills&schedule=today');
+    const bills = page.getByRole('region', { name: 'Confirmed bills' });
+    await bills.locator('[data-highlighted="true"]:focus').getByText('Internet bill today').waitFor();
+    await bills.locator('[data-highlighted="true"]').getByRole('button', { name: 'Mark paid' }).waitFor();
+
+    await page.goto(`${origin}/dashboard/finance`);
+    const reminders = page.getByRole('region', { name: 'Upcoming & overdue' });
+    await reminders.getByRole('region', { name: 'Needs attention' }).getByText('Overdue electricity').waitFor();
+    const soon = reminders.getByRole('region', { name: 'Next 14 days' });
+    await soon.getByText('Transfer in fourteen days').waitFor();
+    await soon.getByText('Savings contribution next year').waitFor();
+    await soon.getByRole('link', { name: /Open Card payment in ten days/ }).click();
+    await page.waitForURL('**/dashboard/finance?reminder=card-later');
+    await page.getByRole('region', { name: 'Upcoming payments' }).locator('[data-highlighted="true"]:focus')
+      .getByText('Card payment in ten days').waitFor();
+    await page.getByRole('link', { name: 'Back to upcoming reminders' }).click();
+    await reminders.getByRole('heading', { name: 'Upcoming & overdue' }).and(page.locator(':focus')).waitFor();
+    assert.equal(await reminders.getByText(/Outside the reminder window|Already paid today|Pending bill today/).count(), 0);
+    await page.getByRole('region', { name: 'Needs review' }).getByRole('button', { name: '1 receipt to review' }).waitFor();
+    await reminders.getByLabel('Reminder type').selectOption('transfer');
+    assert.equal(await reminders.getByText('Internet bill today').count(), 0);
+    await reminders.getByRole('button', { name: 'Grid', exact: true }).click();
+    await page.reload();
+    await reminders.getByRole('button', { name: 'Grid', exact: true }).and(page.locator('[aria-pressed=true]')).waitFor();
+    await soon.getByRole('link', { name: /Open Transfer in fourteen days/ }).click();
+    await page.waitForURL('**/dashboard/finance?view=scheduled-payments&schedule=transfer');
+    await page.getByRole('region', { name: 'Confirmed scheduled payments and transfers' })
+      .locator('[data-highlighted="true"]:focus').getByText('Transfer in fourteen days').waitFor();
+    payments = [];
+    schedules = [];
+    receiptDrafts = [];
 
     checklist = [{ ...checklist[0], document_name: 'Residence card', uploaded_document_id: 'card', expiry_date: '2026-12-21' }];
     uploadedDocuments = [{ ...uploadedDocuments[0], expiry_date: '2026-12-21', linked_checklist_id: 'doc' }];

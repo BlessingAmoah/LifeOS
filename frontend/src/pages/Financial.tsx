@@ -29,7 +29,8 @@ import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import PaystubImport from '../components/PaystubImport';
 import ReceiptDrafts, { linkReceipt, ReceiptMatchComparison, ReceiptReviewShortcut, useReceiptMatches, type ExpenseDraft } from '../components/ReceiptDrafts';
-import { UpcomingReceiptSchedules } from '../components/FinanceReceiptSchedules';
+import UpcomingFinance from '../components/UpcomingFinance';
+import { upcomingFinancePath } from '../utils/financeReminders';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -568,10 +569,11 @@ const Financial = () => {
     calendarDate(statementFrom) && calendarDate(statementTo) && statementFrom <= statementTo
     ? { account_id: statementAccount, currency: statementCurrency, start_date: statementFrom, end_date: statementTo } : null;
   const selectFinanceView = (view: FinanceView, panel?: RoutedPanel) => {
-    if (view === activeFinanceView && (panel ?? null) === routedPanel && !searchParams.has('reminder')) return;
+    if (view === activeFinanceView && (panel ?? null) === routedPanel && !searchParams.has('reminder') && !searchParams.has('schedule')) return;
     const next = new URLSearchParams(searchParams);
     next.set('view', view);
     next.delete('reminder');
+    next.delete('schedule');
     next.delete('review_mode');
     if (view !== activeFinanceView && (view === 'dashboard' || view === 'payroll')) {
       next.delete('year');
@@ -1770,12 +1772,19 @@ const Financial = () => {
           </>}
           <div className="finance-overview-grid">
             {overview && <OverviewIncomeUsage overview={overview} />}
-            <section className="finance-overview-panel finance-overview-attention" aria-labelledby="overview-attention">
-              <h3 id="overview-attention">Needs attention</h3>
-              <UpcomingPayments reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
-              <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
-              <UpcomingReceiptSchedules today={reportingDate} onOpen={kind => selectFinanceView(kind === 'bill' ? 'bills' : 'scheduled-payments')} />
-            </section>
+            <div className="finance-overview-panel finance-upcoming">
+              {searchParams.get('reminder') ? <section aria-labelledby="finance-account-reminder">
+                <div className="finance-panel-heading">
+                  <h3 id="finance-account-reminder">Account reminder</h3>
+                  <Link className="btn-secondary" to={upcomingFinancePath}>Back to upcoming reminders</Link>
+                </div>
+                <UpcomingPayments focused reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
+              </section> : <UpcomingFinance today={reportingDate} />}
+              <section className="finance-upcoming-review" aria-labelledby="overview-receipt-review">
+                <h3 id="overview-receipt-review">Needs review</h3>
+                <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
+              </section>
+            </div>
             {dashboardData && <>
               <section className="finance-overview-panel finance-overview-recent" aria-labelledby="overview-recent">
                 <div className="finance-overview-panel-heading">
@@ -1914,7 +1923,7 @@ const Financial = () => {
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={closeStatementImport} onUndone={onStatementChanged} />}
           {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError}
-            view={receiptView ?? 'receipts'} onView={selectFinanceView} today={reportingDate}
+            view={receiptView ?? 'receipts'} onView={selectFinanceView} today={reportingDate} scheduleId={searchParams.get('schedule')}
             onReviewExpense={handleReviewExpense} onClose={() => {
             setGmailResult(undefined);
             selectFinanceView('transactions');

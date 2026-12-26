@@ -61,7 +61,7 @@ export default function DashboardReminders({ items, snoozed, allowSnooze, ready,
         <h2 id="dashboard-reminders-title" tabIndex={-1} ref={heading}>Today’s reminders</h2>
         {(items.length > 0 || ready) && <span className="dashboard-reminder-count">{items.length} active</span>}
       </div>
-      <p>Payments, immigration deadlines, appointments, and expiries due today.</p>
+      <p>Finance reminders, immigration deadlines, appointments, and expiries due today.</p>
     </header>
     {!!critical.length && <div role="group" aria-labelledby="dashboard-reminders-priority">
       <h3 id="dashboard-reminders-priority">Needs attention</h3>

@@ -15,6 +15,8 @@ import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointment
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';
+import { useFinancePaymentSchedules } from '../hooks/useFinancePaymentSchedules';
+import { financeReminders, financeReminderTypes } from '../utils/financeReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { plannerPaths } from '../utils/planner';
 import { useDailyActivity } from '../hooks/useDailyActivity';
@@ -343,6 +345,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     queryFn: ({ signal }) => api.get<DashboardDeadline[]>('/deadlines-reminders?completed=false', { signal }).then(res => res.data),
   });
   const payments = usePaymentReminders(!!profile);
+  const schedules = useFinancePaymentSchedules(!!profile);
   const appointments = useImmigrationAppointments(true);
   const immigrationStatuses = useQuery({
     queryKey: ['status-timeline'],
@@ -396,9 +399,9 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     path: immigrationExpirationPath(expiration), kind: expiration.source === 'status' ? 'Status expiry' : 'Document expiry',
   }));
   const sources: DashboardReminder[] = [
-    ...(payments.data ?? []).filter(payment => payment.payment_due_date === today).map(payment => ({
-      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date, urgent: false, source: 'Finance', kind: 'Payment reminder',
-      path: `${financePath}?reminder=${encodeURIComponent(payment.id)}`,
+    ...financeReminders(payments.data, schedules.data).filter(item => item.date === today).map(item => ({
+      id: item.id, title: item.title, date: item.date, urgent: false, source: 'Finance',
+      kind: `${financeReminderTypes[item.kind]} reminder`, path: item.path,
     })),
     ...(deadlines.data ?? []).filter(item => !item.completed && item.deadline_calendar_date === today).map(item => ({
       id: `immigration-${item.id}`, title: item.title, date: item.deadline_calendar_date,
@@ -415,7 +418,8 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const reminders = [...new Map(sources.map(item => [reminderKey(item), item])).values()]
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || (a.sortTime ?? '').localeCompare(b.sortTime ?? '') || a.title.localeCompare(b.title));
   const reminderSources = [
-    { label: 'deadlines', query: deadlines }, { label: 'payments', query: payments }, { label: 'appointments', query: appointments },
+    { label: 'deadlines', query: deadlines }, { label: 'payments', query: payments },
+    { label: 'bills and scheduled payments', query: schedules }, { label: 'appointments', query: appointments },
     { label: 'status expirations', query: immigrationStatuses }, { label: 'document checklist', query: immigrationChecklist },
     { label: 'private case files', query: immigrationUploads },
   ];

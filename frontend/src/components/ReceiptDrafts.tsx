@@ -354,9 +354,9 @@ function DraftReview({ draft, onBack, onReviewExpense, onClassified, onKept, onR
   </>;
 }
 
-export default function ReceiptDrafts({ onClose, connectionResult, connectionError, onReviewExpense, view = 'receipts', onView, today }: {
+export default function ReceiptDrafts({ onClose, connectionResult, connectionError, onReviewExpense, view = 'receipts', onView, today, scheduleId }: {
   onClose: () => void; connectionResult?: 'connected' | 'error' | 'finish'; connectionError?: string;
-  onReviewExpense: (draft: ExpenseDraft) => void; view?: ReceiptView; onView?: (view: ReceiptView) => void; today?: string;
+  onReviewExpense: (draft: ExpenseDraft) => void; view?: ReceiptView; onView?: (view: ReceiptView) => void; today?: string; scheduleId?: string | null;
 }) {
   const client = useQueryClient();
   const key = useDraftsKey();
@@ -610,7 +610,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
         {drafts.isError && drafts.data && <ErrorMessage message="Could not refresh drafts. Showing the last loaded results." onRetry={() => void drafts.refetch()} />}
       </section>
       {(view === 'bills' || view === 'scheduled-payments') && <FinanceReceiptSchedules key={view}
-        mode={view === 'bills' ? 'bill' : 'scheduled'} grid={grid} today={today ?? new Date().toISOString().slice(0, 10)} />}
+        mode={view === 'bills' ? 'bill' : 'scheduled'} grid={grid} today={today ?? new Date().toISOString().slice(0, 10)} highlightedId={scheduleId} />}
       {view === 'scheduled-payments' && today && <UpcomingPayments reportingDate={today} />}
       {view === 'receipts' && <div className="receipt-intake-tools">
       <GmailReceiptConnections connectionResult={connectionResult} connectionError={connectionError} />
