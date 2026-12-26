@@ -41,13 +41,14 @@ export function useReminderSnoozes(userId?: string) {
   return { entries, save, now, error };
 }
 
-export default function ReminderSnooze({ reminders, save }: {
-  reminders: Pick<SnoozedReminder, 'id' | 'date' | 'title'>[];
+export default function ReminderSnooze({ reminder, triggerId, save }: {
+  reminder: Pick<SnoozedReminder, 'id' | 'date' | 'title'>;
+  triggerId: string;
   save: (entry: SnoozedReminder) => boolean;
 }) {
-  return <DetailPanel title="Snooze a reminder" trigger="Snooze" triggerLabel="Snooze a reminder"
+  return <DetailPanel title={`Snooze ${reminder.title}`} trigger="Snooze" triggerLabel={`Snooze ${reminder.title}`} triggerId={triggerId}
     triggerClassName="dashboard-snooze-trigger" centered>{close =>
-      <SnoozeChoices reminders={reminders} save={entry => {
+      <SnoozeChoices reminder={reminder} save={entry => {
         const saved = save(entry);
         if (saved) close();
         return saved;
@@ -55,11 +56,9 @@ export default function ReminderSnooze({ reminders, save }: {
   </DetailPanel>;
 }
 
-function SnoozeChoices({ reminders, save }: {
-  reminders: Pick<SnoozedReminder, 'id' | 'date' | 'title'>[]; save: (entry: SnoozedReminder) => boolean;
+function SnoozeChoices({ reminder, save }: {
+  reminder: Pick<SnoozedReminder, 'id' | 'date' | 'title'>; save: (entry: SnoozedReminder) => boolean;
 }) {
-  const [selection, setSelection] = useState(() => reminders.length === 1 ? reminderKey(reminders[0]) : '');
-  const reminder = reminders.find(item => reminderKey(item) === selection);
   const [custom, setCustom] = useState('');
   const [error, setError] = useState('');
   const lastMinute = new Date();
@@ -70,19 +69,19 @@ function SnoozeChoices({ reminders, save }: {
     return date.setHours(8, 0, 0, 0);
   };
   const snooze = (until: number) => {
-    if (reminder && !save({ ...reminder, until })) setError('Could not save this snooze in this browser.');
+    if (!save({ id: reminder.id, date: reminder.date, title: reminder.title, until })) {
+      setError('Could not save this snooze in this browser.');
+    }
   };
   return <>
-    <label>Reminder <select aria-label="Reminder" value={selection} onChange={event => setSelection(event.currentTarget.value)}>
-      <option value="">Choose a reminder</option>
-      {reminders.map(item => <option key={reminderKey(item)} value={reminderKey(item)}>{item.title} · {item.date}</option>)}
-    </select></label>
+    <p>Snoozing hides this reminder on Home in this browser. It doesn’t change the due date or mark the item complete.</p>
+    <p>Home only shows reminders due today. See Planner Calendar or the original workspace for other dates.</p>
     <div className="daily-actions">
-      <button type="button" className="btn-secondary" disabled={!reminder || lastMinute.getTime() <= Date.now()}
+      <button type="button" className="btn-secondary" disabled={lastMinute.getTime() <= Date.now()}
         onClick={() => snooze(Math.min(Date.now() + 3 * 60 * 60 * 1000, lastMinute.getTime()))}>Later today</button>
-      <button type="button" className="btn-secondary" disabled={!reminder} onClick={() => snooze(untilTomorrow())}>Tomorrow</button>
+      <button type="button" className="btn-secondary" onClick={() => snooze(untilTomorrow())}>Tomorrow at 8 AM</button>
     </div>
-    <form onSubmit={event => {
+    <form className="dashboard-snooze-form" onSubmit={event => {
       event.preventDefault();
       const date = new Date(custom);
       if (date.getTime() > Date.now() && format(date, "yyyy-MM-dd'T'HH:mm") === custom) snooze(date.getTime());
@@ -90,7 +89,7 @@ function SnoozeChoices({ reminders, save }: {
     }}>
       <label>Custom wake time <input type="datetime-local" required value={custom}
         onChange={event => { setCustom(event.currentTarget.value); setError(''); }} /></label>
-      <button type="submit" className="btn-primary" disabled={!reminder}>Snooze until this time</button>
+      <button type="submit" className="btn-primary">Snooze until this time</button>
       {error && <p role="alert">{error}</p>}
     </form>
   </>;

@@ -85,7 +85,7 @@ try {
       await page.getByText('Q4 2026 · Last day').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
       await page.getByRole('region', { name: 'Themes and quarter progress' }).getByText('100%', { exact: true }).waitFor();
-      const otherToday = page.getByRole('region', { name: 'Other items today', exact: true });
+      const otherToday = page.getByRole('region', { name: 'Today’s reminders', exact: true });
       const dueDate = date => otherToday.locator(`time[datetime="${date}"]`);
       await dueDate('2026-12-31').waitFor();
       assert.equal(await dueDate('2026-12-31').textContent(), 'Today');
@@ -95,10 +95,9 @@ try {
       await page.getByRole('region', { name: 'Your modules' }).getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
       await page.getByText('Loading savings rate…', { exact: true }).waitFor({ state: 'hidden' });
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
-      await page.getByRole('button', { name: 'Snooze a reminder', exact: true }).click();
-      const snooze = page.getByRole('dialog', { name: 'Snooze a reminder' });
-      await snooze.getByLabel('Reminder', { exact: true }).selectOption({ label: 'Deadline 2026-12-31 · 2026-12-31' });
-      await snooze.getByRole('button', { name: 'Tomorrow' }).click();
+      await otherToday.getByRole('button', { name: 'Snooze Deadline 2026-12-31', exact: true }).click();
+      const snooze = page.getByRole('dialog', { name: 'Snooze Deadline 2026-12-31' });
+      await snooze.getByRole('button', { name: 'Tomorrow at 8 AM', exact: true }).click();
       await page.getByText('Snoozed (1)', { exact: true }).waitFor();
       await page.clock.runFor(21000);
       await planLink('2027-01-01').waitFor();
@@ -436,7 +435,7 @@ try {
     await focus.getByRole('link', { name: 'Open quarter theme' }).waitFor();
     assert.deepEqual(await focus.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme']);
     assert.equal(await focus.getByText(/Make room for steady progress|Edit current/).count(), 0);
-    const reminderPanel = home.getByRole('region', { name: 'Other items today' });
+    const reminderPanel = home.getByRole('region', { name: 'Today’s reminders' });
     const quickActions = todayActions.getByRole('navigation', { name: 'Quick actions' });
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
       await layout.page.setViewportSize({ width, height: 844 });
@@ -519,14 +518,54 @@ try {
       '/deadlines-reminders': { json: [
         { id: 'dst', title: 'DST deadline', deadline_calendar_date: '2027-03-13', completed: false },
         { id: 'critical', title: 'Critical deadline', deadline_calendar_date: '2027-03-13', completed: false, is_critical: true },
+        ...['First deadline', 'Second deadline', 'Third deadline'].map(title => ({
+          id: title, title, deadline_calendar_date: '2027-03-13', completed: false,
+        })),
       ] },
     });
     await dst.page.goto(`${origin}/dashboard`);
     const appointment = dst.page.getByRole('link', { name: 'DST deadline', exact: true });
     await appointment.waitFor();
-    await dst.page.getByRole('button', { name: 'Snooze a reminder' }).click();
-    const dstPanel = dst.page.getByRole('dialog', { name: 'Snooze a reminder' });
-    assert.equal(await dstPanel.getByRole('option', { name: /Critical deadline/ }).count(), 0);
+    const priority = dst.page.getByRole('group', { name: 'Needs attention' });
+    await priority.getByRole('link', { name: 'Critical deadline' }).waitFor();
+    assert.equal(await priority.getByRole('button', { name: /Snooze/ }).count(), 0);
+    const reminderRegion = dst.page.getByRole('region', { name: 'Today’s reminders' });
+    const moreReminders = reminderRegion.getByText('Show 1 more', { exact: true });
+    await moreReminders.click();
+    const snoozeOverflow = reminderRegion.getByRole('button', { name: 'Snooze Third deadline' });
+    await snoozeOverflow.click();
+    await dst.page.getByRole('dialog', { name: 'Snooze Third deadline' }).getByRole('button', { name: 'Later today' }).click();
+    await dst.page.getByRole('button', { name: 'Restore Third deadline' }).click();
+    await snoozeOverflow.and(dst.page.locator(':focus')).waitFor();
+    await moreReminders.click();
+    const snoozeDeadline = dst.page.getByRole('button', { name: 'Snooze DST deadline', exact: true });
+    await snoozeDeadline.press('Enter');
+    const dstPanel = dst.page.getByRole('dialog', { name: 'Snooze DST deadline' });
+    await dstPanel.waitFor();
+    for (const colorScheme of ['light', 'dark']) {
+      await dst.page.emulateMedia({ colorScheme });
+      for (const width of [320, 390, 1280]) {
+        await dst.page.setViewportSize({ width, height: 844 });
+        for (const element of [reminderRegion, dstPanel]) {
+          const box = await element.boundingBox();
+          assert.ok(box && box.x >= 0 && box.x + box.width <= width, `Reminder layout exceeds ${width}px (${colorScheme})`);
+          assert.ok(await element.evaluate(el => el.scrollWidth <= el.clientWidth), `Reminder content overflows at ${width}px (${colorScheme})`);
+        }
+      }
+    }
+    await dst.page.keyboard.press('Escape');
+    await snoozeDeadline.and(dst.page.locator(':focus')).waitFor();
+    await snoozeDeadline.click();
+    await dstPanel.getByRole('button', { name: 'Later today' }).click();
+    const snoozedSummary = dst.page.locator('summary').filter({ hasText: /^Snoozed \(1\)$/ });
+    await snoozedSummary.and(dst.page.locator(':focus')).waitFor();
+    assert.equal(await appointment.count(), 0);
+    assert.equal(await priority.getByRole('link', { name: 'Critical deadline' }).count(), 1);
+    await dst.page.getByRole('button', { name: 'Restore DST deadline' }).click();
+    await snoozeDeadline.and(dst.page.locator(':focus')).waitFor();
+    const restoredRow = dst.page.getByRole('listitem').filter({ has: appointment });
+    assert.equal(await restoredRow.locator('time').getAttribute('datetime'), '2027-03-13');
+    await snoozeDeadline.click();
     const customTime = dstPanel.getByLabel('Custom wake time');
     await customTime.fill('2027-03-14T02:30');
     await dstPanel.getByRole('button', { name: 'Snooze until this time' }).click();
@@ -602,7 +641,7 @@ try {
       [personalPath]: unavailable,
     });
     await alternate.page.goto(`${origin}/dashboard`);
-    const partial = alternate.page.getByRole('region', { name: 'Other items today', exact: true });
+    const partial = alternate.page.getByRole('region', { name: 'Today’s reminders', exact: true });
     await partial.getByRole('link', { name: 'Deadline 2026-12-31', exact: true }).waitFor();
     const retryPayments = alternate.page.getByRole('button', { name: 'Retry payments', exact: true });
     await retryPayments.waitFor();
@@ -727,7 +766,7 @@ try {
 
     const { page, calls } = await setup('America/Los_Angeles', '2026-10-19T06:59:40Z',
       { id: 'visit', title: 'Synthetic appointment', appointment_date: '2026-10-19', status: 'scheduled' });
-    const nextAppointment = page.getByRole('region', { name: 'Other items today' }).getByRole('link', { name: 'Synthetic appointment' });
+    const nextAppointment = page.getByRole('region', { name: 'Today’s reminders' }).getByRole('link', { name: 'Synthetic appointment' });
     await page.goto(`${origin}/dashboard`);
     await page.getByText('No other items due today.', { exact: true }).waitFor();
     assert.equal(await nextAppointment.count(), 0);

@@ -324,10 +324,10 @@ try {
     assert.equal(await viewer.locator(`time[datetime="${LIFEOS_SMOKE_LINKED_EXPIRY}"]`).count(), 0);
     await open('/dashboard');
     await page.reload();
-    const expiry = page.getByRole('region', { name: 'Other items today' })
-      .getByRole('link', { name: 'Passport expires', exact: true });
-    await expiry.locator('..').locator(`time[datetime="${today}"]`).waitFor();
-    assert.equal(await expiry.count(), 1);
+    const reminders = page.getByRole('region', { name: 'Today’s reminders' });
+    const expiry = page.getByRole('link', { name: 'Passport expires', exact: true });
+    await reminders.getByRole('listitem').filter({ has: expiry }).locator(`time[datetime="${today}"]`).waitFor();
+    assert.equal(await reminders.getByRole('link', { name: 'Passport expires', exact: true }).count(), 1);
     console.log('Finance progress and linked Immigration expiry updated in their cross-module views after reload.');
   }
 

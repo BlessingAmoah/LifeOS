@@ -323,8 +323,15 @@ try {
         user: { id: 'fixture', is_verified: true }, lastActivityAt: Date.now() }, version: 0 }));
     });
     let failLiveSnapshots = false;
+    let auditReminders = false;
     await context.route('**/api/**', route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/api/, '').replace(/\/$/, '');
+      if (auditReminders && path === '/deadlines-reminders') {
+        return route.fulfill({ json: [
+          { id: 'renewal', title: 'Send renewal', deadline_calendar_date: today, completed: false, is_critical: true },
+          { id: 'forms', title: 'Collect forms', deadline_calendar_date: today, completed: false },
+        ] });
+      }
       if (path === '/journal/entries/search' && route.request().postDataJSON().view === 'trash') {
         return route.fulfill({ json: { entries: [{ id: 'deleted-entry', title: 'Notes for the next weekly review',
           kind: 'reflection', folder_id: 'weekly-notes', trashed_at: `${today}T12:00:00Z` }], hasMore: false } });
@@ -339,6 +346,7 @@ try {
     const retryLiveSnapshots = liveNetWorth.getByRole('button', { name: 'Retry', exact: true });
     for (const target of pages) {
       failLiveSnapshots = responsiveAudit && target === 'finance?view=networth';
+      auditReminders = !responsiveAudit && !target;
       await page.goto(`${origin}/dashboard${target ? `/${target}` : ''}`);
       await page.waitForLoadState('networkidle');
       await page.locator('main').waitFor().catch(error => {
@@ -492,6 +500,10 @@ try {
       }
       assert.equal(await page.getByText('This section couldn’t load.').count(), 0, `${target} failed to render`);
       const views = [[target, null]];
+      if (auditReminders) {
+        await page.getByRole('link', { name: 'Send renewal', exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Snooze Collect forms', exact: true }).waitFor();
+      }
       if (target === 'finance?view=payroll') {
         assert.ok(await page.getByRole('button', { name: 'Preview paystub', exact: true }).isDisabled());
       }
@@ -505,6 +517,13 @@ try {
         }
         const problems = await auditPage(page, appearance);
         for (const problem of problems) failures.push(`${appearance} /dashboard/${name}: ${problem}`);
+      }
+      if (auditReminders) {
+        await page.getByRole('button', { name: 'Snooze Collect forms', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Snooze Collect forms' });
+        await dialog.getByRole('button', { name: 'Later today' }).click();
+        await page.getByRole('button', { name: 'Restore Collect forms', exact: true }).waitFor();
+        for (const problem of await auditPage(page, appearance)) failures.push(`${appearance} snoozed reminders: ${problem}`);
       }
       if (target === 'finance?view=goals') {
         await page.getByText('Completed (1)', { exact: true }).click();

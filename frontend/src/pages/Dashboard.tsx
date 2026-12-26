@@ -8,7 +8,8 @@ import ErrorMessage from '../components/ErrorMessage';
 import DashboardModules, { useDashboardModuleSettings } from '../components/DashboardModules';
 import HomeDailyShortcuts from '../components/HomeDailyShortcuts';
 import HomeMergeNotice from '../components/HomeMergeNotice';
-import ReminderSnooze, { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
+import DashboardReminders, { type DashboardReminder } from '../components/DashboardReminders';
+import { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
@@ -386,24 +387,22 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today);
   const expirations = upcomingExpirations.filter(item => item.date === today).map(expiration => ({
     id: expiration.id, title: expiration.title, date: expiration.date, urgent: false,
-    path: immigrationExpirationPath(expiration),
+    path: immigrationExpirationPath(expiration), kind: expiration.source === 'status' ? 'Status expiry' : 'Document expiry',
   }));
-  type Reminder = { id: string; title: string; date: string; path: string; urgent: boolean;
-    source: string; time?: string; sortTime?: string };
-  const sources: Reminder[] = [
+  const sources: DashboardReminder[] = [
     ...(payments.data ?? []).filter(payment => payment.payment_due_date === today).map(payment => ({
-      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date, urgent: false, source: 'Finance',
+      id: `finance-${payment.id}`, title: payment.name, date: payment.payment_due_date, urgent: false, source: 'Finance', kind: 'Payment reminder',
       path: `${financePath}?reminder=${encodeURIComponent(payment.id)}`,
     })),
     ...(deadlines.data ?? []).filter(item => !item.completed && item.deadline_calendar_date === today).map(item => ({
       id: `immigration-${item.id}`, title: item.title, date: item.deadline_calendar_date,
-      path: immigrationDeadlinePath(item.id), urgent: item.is_critical, source: 'Immigration',
+      path: immigrationDeadlinePath(item.id), urgent: item.is_critical, source: 'Immigration', kind: 'Deadline',
     })),
     ...expirations.map(item => ({ ...item, source: 'Immigration' })),
     ...(appointments.data ?? []).filter(item => item.appointment_date === today && isUpcomingAppointment(item, today)).map(item => ({
       id: `appointment-${item.id}`, title: item.title, date: item.appointment_date,
       path: `/dashboard/immigration?view=appointments&appointment=${encodeURIComponent(item.id)}`,
-      urgent: false, source: 'Immigration', time: formatAppointmentTime(item),
+      urgent: false, source: 'Immigration', kind: 'Appointment', time: formatAppointmentTime(item),
       sortTime: item.appointment_time ?? '',
     })),
   ];
@@ -430,25 +429,11 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const snoozed = retained.filter(entry => activeKeys.has(reminderKey(entry)));
   const snoozedKeys = new Set(snoozed.map(reminderKey));
   const dueToday = reminders.filter(item => !snoozedKeys.has(reminderKey(item)));
-  const snoozable = dueToday.filter(item => !item.urgent);
   const timelineSources = [
     ...reminderSources,
     { label: 'Today’s tasks', query: tasks }, { label: 'to-dos', query: todos },
     { label: 'habit check-ins', query: habits },
   ];
-  const renderReminder = ({ id, title, path, date, source, time, urgent }: Reminder) => (
-    <li key={`${id}:${date}`}>
-      <Link to={path}>{title}</Link>
-      <span><time dateTime={date} className="dashboard-due-today">Today</time>{time && ` · ${time}`} · {source}{urgent && ' · Critical'}</span>
-    </li>
-  );
-  const renderReminderList = (items: typeof reminders) => <>
-    <ul className="dashboard-card-list" role="list">{items.slice(0, visibleDailyRows).map(renderReminder)}</ul>
-    {items.length > visibleDailyRows && <details>
-      <summary>Show {items.length - visibleDailyRows} more</summary>
-      <ul className="dashboard-card-list" role="list">{items.slice(visibleDailyRows).map(renderReminder)}</ul>
-    </details>}
-  </>;
 
   // Pillar definitions
   const pillars: {
@@ -550,35 +535,16 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions} />
         </div>
         <aside className="dashboard-day-sidebar">
-        {profile && <section className="dashboard-reminders" aria-labelledby="dashboard-reminders-title">
-          <div className="dashboard-upcoming-heading">
-            <h2 id="dashboard-reminders-title">Other items today</h2>
-            {dueToday.length > 0 && <span className="dashboard-reminder-count">{dueToday.length} {dueToday.length === 1 ? 'reminder' : 'reminders'}</span>}
-          </div>
-          {!!dueToday.length && renderReminderList(dueToday)}
-          <div className="dashboard-upcoming-actions">
-              {userId && snoozable.length > 0 && <ReminderSnooze reminders={snoozable}
-                  save={entry => snoozes.save([...retained, entry])} />}
-              <Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View Calendar</Link>
-          </div>
-          {snoozed.length > 0 && <details>
-            <summary>Snoozed ({snoozed.length})</summary>
-            <ul className="dashboard-card-list">{snoozed.map(entry => <li key={reminderKey(entry)}>
-              <strong>{entry.title}</strong>
-              <span>Until <time dateTime={new Date(entry.until).toISOString()}>{format(entry.until, 'MMM d, h:mm a')}</time></span>
-              <button type="button" aria-label={`Restore ${entry.title}`} className="dashboard-snooze-trigger"
-                onClick={() => snoozes.save(retained.filter(item => reminderKey(item) !== reminderKey(entry)))}>Restore</button>
-            </li>)}</ul>
-          </details>}
-          {snoozes.error && <p role="alert">Could not save reminder snoozes in this browser.</p>}
-          {!dueToday.length && !snoozed.length && reminderSources.every(({ query }) => query.isSuccess && !query.failureCount) &&
-            <p className="dashboard-upcoming-empty">No other items due today.</p>}
+        {profile && <DashboardReminders key={today} items={dueToday} snoozed={snoozed} allowSnooze={!!userId}
+          error={snoozes.error} ready={reminderSources.every(({ query }) => query.isSuccess && !query.failureCount)}
+          save={entry => snoozes.save([...retained, entry])}
+          restore={entry => snoozes.save(retained.filter(item => reminderKey(item) !== reminderKey(entry)))}>
           {timelineSources.some(({ query }) => query.isPending) && <p role="status">Checking remaining sources…</p>}
           {timelineSources.map(({ label, query }) => query.isError ? <p key={label} className="dashboard-reminder-notice" role="status">
             Could not load {label}.{query.data !== undefined && ' Showing last loaded items.'}{' '}
             <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>Retry {label}</button>
           </p> : null)}
-        </section>}
+        </DashboardReminders>}
         </aside>
         <div className="dashboard-day-pins">
         <div className="dashboard-pinned-slot" ref={setPinnedTarget} />

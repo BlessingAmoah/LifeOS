@@ -353,8 +353,8 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import"[^>]*>Import statement<\/a>/);
   assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload"[^>]*>Upload paystub<\/a>/);
   const combined = renderReminders();
-  assert.match(combined, /Other items today.*Critical filing.*Critical.*Test card/);
-  assert.match(combined, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a><span><time datetime="2026-11-30"[^>]*>Today<\/time>/i);
+  assert.match(combined, /Needs attention.*Critical filing.*Critical · stays visible.*Other items today.*Test card/);
+  assert.match(combined, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a>.*<time datetime="2026-11-30"[^>]*>Today<\/time>/i);
   assert.doesNotMatch(dashboard, /Past card|Earlier deadline|Completed deadline|Later deadline|Car loan|Outside window|Private case notes/);
   assert.doesNotMatch(combined, /145\.00|Credit card payment/);
   for (const [key, remaining, message] of [

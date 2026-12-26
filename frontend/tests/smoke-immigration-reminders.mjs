@@ -518,7 +518,7 @@ try {
     statuses[0].end_date = '2026-12-21';
     failures.add('/deadlines-reminders');
     await page.goto(`${origin}/dashboard`);
-    const expirations = page.getByRole('region', { name: 'Other items today' });
+    const expirations = page.getByRole('region', { name: 'Today’s reminders' });
     const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
     await statusExpiration.waitFor();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor();
@@ -598,12 +598,13 @@ try {
     const visit = expirations.getByRole('link', { name: 'Biometrics' });
     const retryChecklist = expirations.getByRole('button', { name: 'Retry document checklist' });
     await retryChecklist.waitFor();
-    await visit.locator('..').getByText(/10:00 AM PT/).waitFor();
+    await expirations.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Biometrics' }) }).getByText(/10:00 AM PT/).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Biometrics', exact: true }).count(), 1);
     assert.equal(await expirations.getByRole('link', { name: 'Rent', exact: true }).count(), 2);
     assert.match(await visit.getAttribute('href'), /view=appointments&appointment=visit$/);
     assert.match(await rent.getAttribute('href'), /\/dashboard\/finance\?reminder=rent$/);
-    await rent.locator('..').getByText('Today', { exact: true }).waitFor();
+    await expirations.getByRole('listitem').filter({ has: page.locator('[href="/dashboard/finance?reminder=rent"]') })
+      .getByText('Today', { exact: true }).waitFor();
     failures.clear();
     await retryChecklist.click();
     await retryChecklist.waitFor({ state: 'hidden' });
@@ -692,8 +693,9 @@ try {
     uploadedDocuments = [{ ...uploadedDocuments[0], expiry_date: '2026-12-21', linked_checklist_id: 'doc' }];
     await page.goto(`${origin}/dashboard`);
     const renewal = expirations.getByRole('link', { name: 'Residence card expires' });
+    const renewalRow = expirations.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Residence card expires' }) });
     const assertRenewal = async date => {
-      await renewal.locator('..').locator(`time[datetime="${date}"]`).waitFor();
+      await renewalRow.locator(`time[datetime="${date}"]`).waitFor();
       assert.match(await renewal.getAttribute('href'), /view=documents&checklistItem=doc$/);
       assert.equal(await page.getByRole('link', { name: 'Residence card expires', exact: true }).count(), 1);
     };
