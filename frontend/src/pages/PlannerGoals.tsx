@@ -29,8 +29,8 @@ export default function PlannerGoals() {
     api.get<FinancePlan[]>('/financial-plans', { signal }).then(response => response.data) });
   const career = useQuery({ queryKey: ['career-goals'], queryFn: ({ signal }) =>
     api.get<SourceGoal[]>('/career-goals', { signal }).then(response => response.data) });
-  const health = useQuery({ queryKey: ['health-goals'], queryFn: ({ signal }) =>
-    api.get<HealthGoal[]>('/health-goals', { signal }).then(response => response.data) });
+  const health = useQuery({ queryKey: ['health-goals', today, 'overview'], queryFn: ({ signal }) =>
+    api.get<HealthGoal[]>('/health-goals', { params: { date: today }, signal }).then(response => response.data) });
   const resolutions = usePlannerTasks('resolution', today);
   const commitments = useQueries({ queries: [`Q${quarter}/${year}`, quarter === 1 ? `Q4/${year - 1}` : `Q${quarter - 1}/${year}`].map(period => ({
     queryKey: ['commitment-actions', period],

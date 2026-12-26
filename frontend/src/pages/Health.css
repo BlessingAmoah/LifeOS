@@ -290,3 +290,20 @@
 .health-insights-details ul { display: grid; gap: .55rem; margin: .25rem 0 0; padding: 0; list-style: none; }
 .health-insights-details li { padding: .55rem .65rem; border-inline-start: 3px solid var(--positive); background: var(--background); }
 .health-insights-details li p { color: var(--text); white-space: pre-wrap; }
+.health-water-goal {
+  display: grid;
+  gap: .45rem;
+  padding: .7rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--surface);
+}
+.health-goals-page > .health-water-goal { margin-bottom: .75rem; }
+.health-water-goal :is(h2, h3, p) { margin: 0; }
+.health-water-period { display: grid; gap: .35rem; margin: 0; }
+.health-water-period select { width: min(100%, 16rem); min-height: 44px; }
+.health-water-goal-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
+.health-water-goal button, .health-water-dialog :is(input, button) { min-height: 44px; }
+.health-water-goal progress { width: min(100%, 16rem); accent-color: var(--positive); }
+.health-water-dialog .daily-actions { display: flex; flex-wrap: wrap; gap: .45rem; }

@@ -16,12 +16,14 @@ import { HealthRecentCheckIns, HealthTodaySummary } from './HealthToday';
 import HealthHistory, { healthHistoryAddId, healthHistoryTriggerId } from './HealthHistory';
 import { healthMoods } from './HealthLogDetails';
 import HealthGoals from './HealthGoals';
+import HealthWaterGoal from './HealthWaterGoal';
 import './Health.css';
 import './DailyCheckIn.css';
 
 interface HealthLogForm {
   exercise: string;
   sleep_hours?: number;
+  water_liters?: number;
   energy_level?: number;
   notes: string;
   logged_on: string;
@@ -46,7 +48,7 @@ const normalizedLogField = (value: string | number | undefined): LogValue => typ
   : typeof value === 'number' && Number.isFinite(value) ? value : null;
 type HealthField = Exclude<keyof HealthLogForm, 'logged_on'>;
 const healthFieldLabels: Record<HealthField, string> = {
-  exercise: 'Exercise', sleep_hours: 'Sleep (hours)', energy_level: 'Energy (1–10)', notes: 'Notes',
+  exercise: 'Exercise', sleep_hours: 'Sleep (hours)', water_liters: 'Water intake (L)', energy_level: 'Energy (1–10)', notes: 'Notes',
   nutrition_notes: 'Nutrition notes', weight: 'Weight', blood_pressure_systolic: 'Systolic blood pressure (mmHg)',
   blood_pressure_diastolic: 'Diastolic blood pressure (mmHg)', heart_rate: 'Heart rate (bpm)',
   mental_health_score: 'Mental health score (1–10)', mental_health_notes: 'Mental health notes',
@@ -126,6 +128,7 @@ const Health = () => {
         saved, ...(previous ?? []).filter(log => log.id !== saved.id),
       ].sort((a, b) => b.logged_on.localeCompare(a.logged_on)).slice(0, 50));
       queryClient.invalidateQueries({ queryKey: ['health'] });
+      queryClient.invalidateQueries({ queryKey: ['health-water-goals'] });
       reset();
       setConflict(undefined);
       setSavedLog(true);
@@ -160,6 +163,7 @@ const Health = () => {
     initialLog.current = {
       logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
       exercise: log?.exercise ?? '', sleep_hours: logNumber(log?.sleep_hours),
+      water_liters: logNumber(log?.water_liters),
       energy_level: logNumber(log?.energy_level), notes: log?.notes ?? '',
       nutrition_notes: log?.nutrition_notes ?? '', weight: logNumber(log?.weight),
       blood_pressure_systolic: logNumber(log?.blood_pressure_systolic),
@@ -208,7 +212,7 @@ const Health = () => {
       {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
       {viewMode === 'insights' && <HealthInsights today={today} />}
 
-      {viewMode === 'goals' && <HealthGoals />}
+      {viewMode === 'goals' && <><HealthWaterGoal /><HealthGoals /></>}
 
       <div className={isToday ? 'health-today-workspace' : undefined}>
       {todayReady && !showForm && <HealthTodaySummary today={today} log={todayLog} saved={savedLog}
@@ -267,6 +271,11 @@ const Health = () => {
                 max="10"
                 {...register('energy_level', { valueAsNumber: true })}
               />
+            </div>
+            <div className="form-group">
+              <label htmlFor="health-log-water">Water intake (L)</label>
+              <input id="health-log-water" type="number" step="0.01" min="0" max="99.99" inputMode="decimal"
+                placeholder="Daily total, e.g. 1.5" {...register('water_liters', { valueAsNumber: true })} />
             </div>
             {editingToday && moodField}
           </div>

@@ -16,7 +16,8 @@ try {
         lastActivityAt: Date.now() },
       version: 0,
     })));
-    let profile = { fullName: 'Saved profile', email: 'example@example.test' };
+    const pictureBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBd0AAAAASUVORK5CYII=', 'base64');
+    let profile = { fullName: 'Saved profile', email: 'example@example.test', phoneNumbers: ['+1 202 555 0142'] };
     const identityRecords = [];
     let failSave = true;
     const makeEntry = (field, body, date = null, id = field) => ({ id, version: 'v1', field, body, created_at: date, updated_at: date });
@@ -25,6 +26,7 @@ try {
     const currentGrowth = () => growth.find(entry => entry.id === 'learning_themes');
     let reflectionSerial = 1;
     let resetRequests = 0;
+    let pictureUploads = 0;
     let resetConfirmations = 0;
     let emailConfirmations = 0;
     const writes = [];
@@ -36,6 +38,9 @@ try {
     ];
     let rejectProgress = true;
     const habitLogs = [];
+    const waterTargets = { daily: null, weekly: null, monthly: null, quarterly: null, yearly: null };
+    let goalSerial = 0;
+    let todayWater;
     const task = { id: 'task', title: 'Saved task', notes: '', completed_at: null };
     const document = { id: 'remote-file', file_name: 'Outside folder PDF', document_type: 'file', created_at: '2026-12-20' };
     const category = 'A long editable category for a December reimbursement and supplementary tracking';
@@ -45,6 +50,33 @@ try {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/health/water-goal') {
+        if (request.method() === 'PUT') waterTargets.daily = request.postDataJSON().target_liters;
+        return route.fulfill({ json: { target_liters: waterTargets.daily } });
+      }
+      if (path === '/health/water-goals') {
+        assert.equal(url.searchParams.get('date'), '2026-12-21');
+        return route.fulfill({ json: Object.entries(waterTargets).map(([period, target_liters]) =>
+          ({ period, target_liters, logged_liters: todayWater?.water_liters ?? null })) });
+      }
+      if (path.startsWith('/health/water-goals/')) {
+        const period = path.split('/').at(-1);
+        waterTargets[period] = request.postDataJSON().target_liters;
+        return route.fulfill({ json: { target_liters: waterTargets[period] } });
+      }
+      if (path === '/health/by-date/2026-12-21' && request.method() === 'PATCH') {
+        const { changes } = request.postDataJSON();
+        assert.equal(changes.water_liters.before, todayWater?.water_liters ?? null);
+        todayWater = { id: 'water-log', logged_on: '2026-12-21', water_liters: changes.water_liters.after };
+        return route.fulfill({ json: todayWater });
+      }
+      if (path === '/profiles/avatar') {
+        assert.equal(request.method(), 'POST');
+        assert.match(request.postDataBuffer().toString(), /name="avatar"; filename="sample\.png"/);
+        if (++pictureUploads === 1) return route.fulfill({ status: 503, json: { error: 'Fixture upload unavailable.' } });
+        profile = { ...profile, profileImageUrl: `data:image/png;base64,${pictureBytes.toString('base64')}` };
+        return route.fulfill({ json: { profileImageUrl: profile.profileImageUrl } });
+      }
       if (path === '/auth/password-reset/request') {
         return ++resetRequests === 1
           ? route.fulfill({ status: 503, json: { error: 'Could not send reset code.' } })
@@ -86,11 +118,19 @@ try {
       if (path === '/health-goals' && request.method() === 'POST') {
         const change = request.postDataJSON();
         goalWrites.push(change);
-        const goal = { id: 'new-goal', current_value: 0, ...change };
+        const goal = { id: `new-goal-${++goalSerial}`, current_value: change.period === 'one_time' ? 0 : null, ...change };
         healthGoals.unshift(goal);
         return route.fulfill({ status: 201, json: goal });
       }
       if (path.startsWith('/health-goals/')) {
+        if (path.endsWith('/period-progress')) {
+          const goal = healthGoals.find(goal => path === `/health-goals/${goal.id}/period-progress`);
+          const { period, current_value } = request.postDataJSON();
+          assert.equal(period, goal.period);
+          assert.equal(url.searchParams.get('date'), '2026-12-21');
+          goal.current_value = current_value;
+          return route.fulfill({ json: { current_value } });
+        }
         const index = healthGoals.findIndex(goal => path === `/health-goals/${goal.id}`);
         if (index < 0) return route.fulfill({ status: 404, json: {} });
         if (request.method() === 'PUT') {
@@ -143,6 +183,7 @@ try {
         if (path === '/profiles') {
           const update = request.postDataJSON();
           if (update.full_name !== undefined) profile = { ...profile, fullName: update.full_name };
+          if (update.phone_numbers !== undefined) profile = { ...profile, phoneNumbers: update.phone_numbers };
           if (update.identity_statement !== undefined) profile = { ...profile, identityStatement: update.identity_statement };
           if (update.identity_statement_notes !== undefined) profile = { ...profile, identityStatementNotes: update.identity_statement_notes };
         }
@@ -152,7 +193,7 @@ try {
         '/profiles/identity-records': identityRecords,
         '/planner-tasks': [task],
         '/budgets/planner': [budget],
-        '/health': [{ id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
+        '/health': [...(todayWater ? [todayWater] : []), { id: 'log', logged_on: '2026-12-20', sleep_hours: 0, energy_level: null,
           nutrition_notes: 'Sample meal', heart_rate: 70, mental_health_notes: 'Sample note', notes: 'Walked after lunch.' },
           ...(url.searchParams.get('start_date') === '2026-11-22' ? [
             { id: 'trend1', logged_on: '2026-12-10', sleep_hours: 6, energy_level: 5 },
@@ -195,7 +236,9 @@ try {
     const profileNav = page.getByRole('navigation', { name: 'Profile settings' });
     const profilePicker = page.getByRole('combobox', { name: 'Profile settings', exact: true });
     const desktopSettings = await profileNav.boundingBox();
-    assert.ok(desktopSettings.x + desktopSettings.width <= (await fullName.boundingBox()).x);
+    const accountHeading = page.getByRole('heading', { name: 'Account', exact: true });
+    assert.ok(desktopSettings.x + desktopSettings.width <= (await accountHeading.boundingBox()).x);
+    assert.equal(await fullName.count(), 0);
     assert.equal(await profilePicker.count(), 0);
     await page.setViewportSize({ width: 320, height: 844 });
     assert.equal(await profileNav.count(), 0);
@@ -204,8 +247,10 @@ try {
     assert.equal(avatar.width, 48);
     assert.equal(avatar.height, 48);
     await noOverflow();
+    const editAccount = page.getByRole('button', { name: 'Edit account' });
+    await editAccount.click();
     await fullName.fill('Draft profile');
-    await confirm(() => profilePicker.selectOption('contact'), false, /unsaved account/);
+    await confirm(() => page.keyboard.press('Escape'), false, /unsaved account/);
     assert.equal(await profilePicker.inputValue(), 'account');
     assert.equal(await fullName.inputValue(), 'Draft profile');
     const profileSave = page.getByRole('button', { name: 'Save Changes' });
@@ -215,8 +260,37 @@ try {
     failSave = false;
     await profileSave.click();
     await page.getByRole('status').getByText('Profile updated.').waitFor();
+    await editAccount.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(writes.filter(([path]) => path === '/profiles').at(-1)?.[1], { full_name: 'Draft profile' });
     await profilePicker.selectOption('contact');
-    await page.getByRole('button', { name: 'Add Phone Number' }).waitFor();
+    await page.getByRole('list', { name: 'Saved phone numbers' }).getByText('+1 202 555 0142').waitFor();
+    const editPhones = page.getByRole('button', { name: 'Edit phone numbers' });
+    await editPhones.click();
+    await page.getByRole('button', { name: 'Add Phone Number' }).click();
+    const newPhone = page.getByRole('textbox', { name: 'Phone number 2', exact: true });
+    await newPhone.and(page.locator(':focus')).fill('+1 202 555 0184');
+    await page.getByRole('button', { name: 'Remove phone number 1' }).click();
+    await profileSave.click();
+    await page.getByRole('list', { name: 'Saved phone numbers' }).getByText('+1 202 555 0184').waitFor();
+    assert.deepEqual(profile.phoneNumbers, ['+1 202 555 0184']);
+    await profilePicker.selectOption('avatar');
+    const changePicture = page.getByRole('button', { name: 'Change picture' });
+    await changePicture.click();
+    const pictureEditor = page.getByRole('dialog', { name: 'Change picture' });
+    const pictureInput = pictureEditor.getByLabel('Choose photo');
+    await pictureInput.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('Not an image') });
+    await pictureEditor.getByText('Choose a JPG, PNG, or WebP file up to 5 MB.').waitFor();
+    await pictureInput.setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: pictureBytes });
+    await pictureEditor.locator('img[src^="blob:"]').waitFor();
+    assert.equal(pictureUploads, 0);
+    const savePicture = pictureEditor.getByRole('button', { name: 'Save picture' });
+    await savePicture.click();
+    await pictureEditor.getByText('Fixture upload unavailable.').waitFor();
+    await pictureEditor.getByText('sample.png').waitFor();
+    await savePicture.click();
+    await page.getByRole('status').getByText('Profile picture updated.').waitFor();
+    await changePicture.and(page.locator(':focus')).waitFor();
+    await page.locator('.profile-header img').waitFor();
     await profilePicker.selectOption('account');
     const changeEmail = page.getByRole('button', { name: 'Change Email' });
     assert.ok((await changeEmail.boundingBox()).height >= 44);
@@ -253,8 +327,11 @@ try {
     await open('profile?view=password');
     const resetButton = page.getByRole('button', { name: 'Reset Password', exact: true });
     await resetButton.click();
+    const sendReset = page.getByRole('dialog', { name: 'Send a reset code' }).getByRole('button', { name: 'Send reset code' });
+    assert.equal(resetRequests, 0);
+    await sendReset.click();
     await page.getByRole('alert').getByText('Could not send reset code.').waitFor();
-    await resetButton.click();
+    await sendReset.click();
     const resetDialog = page.getByRole('dialog', { name: 'Reset password', exact: true });
     const password = resetDialog.getByLabel('New password', { exact: true });
     assert.equal(await password.getAttribute('type'), 'password');
@@ -509,6 +586,24 @@ try {
     await goalLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await goals.getByRole('listitem').filter({ hasText: 'Stretch after work' }).and(page.locator(':focus')).waitFor();
 
+    await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
+    const healthPeriod = goals.getByLabel('Goal period', { exact: true });
+    assert.deepEqual(await healthPeriod.locator('option').allTextContents(), ['One-time', 'Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    await healthPeriod.selectOption('weekly');
+    await goals.getByLabel('Title *').fill('Strength sessions');
+    await goals.getByLabel('Target value').fill('3');
+    await goals.getByLabel('Unit', { exact: true }).fill('sessions');
+    assert.equal(await goals.getByLabel('Target date').count(), 0);
+    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    const recurringGoal = goals.getByRole('listitem').filter({ hasText: 'Strength sessions' });
+    await recurringGoal.getByText('Weekly goal').waitFor();
+    await recurringGoal.getByRole('button', { name: 'Actions for Strength sessions' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Strength sessions' }).getByRole('button', { name: 'Update progress' }).click();
+    await goals.getByText(/weekly period that includes/).waitFor();
+    await goals.getByLabel('Current value (sessions)').fill('2');
+    await goals.getByRole('button', { name: 'Save progress' }).click();
+    await recurringGoal.getByText('2 / 3 sessions').waitFor();
+
     const healthNav = page.getByRole('navigation', { name: 'Health views' });
     const insights = healthNav.getByRole('button', { name: 'Insights', exact: true });
     const healthViewTops = await healthNav.locator(':scope > button').evaluateAll(items =>
@@ -569,6 +664,75 @@ try {
     await addPastLog.click();
     await page.getByRole('heading', { name: 'Add past log' }).waitFor();
     assert.equal(await historyEmpty.count(), 0);
+
+    await open('health');
+    await page.getByRole('button', { name: 'Set water goal' }).click();
+    const waterTarget = page.getByLabel('Daily target (L)');
+    const saveWaterGoal = page.getByRole('button', { name: 'Save water goal' });
+    await waterTarget.fill('0');
+    assert.equal(await saveWaterGoal.isEnabled(), false);
+    await waterTarget.fill('2');
+    await saveWaterGoal.click();
+    await page.getByText('No water logged today. Goal:').waitFor();
+    await page.getByRole('button', { name: 'Log today', exact: true }).click();
+    await page.getByLabel('Water intake (L)').fill('1.5');
+    await page.getByRole('button', { name: 'Save log', exact: true }).click();
+    await page.getByText(/0.5 L remaining/).waitFor();
+    const waterProgress = page.getByRole('progressbar', { name: 'Today’s water goal progress' });
+    assert.equal(await waterProgress.getAttribute('value'), '1.5');
+    await page.reload();
+    await page.getByText(/0.5 L remaining/).waitFor();
+    await page.getByRole('button', { name: 'Update today’s log' }).click();
+    assert.equal(await page.getByLabel('Water intake (L)').inputValue(), '1.5');
+    await page.getByLabel('Water intake (L)').fill('2');
+    await page.getByRole('button', { name: 'Update log', exact: true }).click();
+    await page.getByText('Goal reached.', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Goals', exact: true }).click();
+    const waterPeriod = page.getByLabel('Water goal period');
+    assert.deepEqual(await waterPeriod.locator('option').allTextContents(), ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    await waterPeriod.selectOption('weekly');
+    await page.getByRole('button', { name: 'Set water goal' }).click();
+    await page.getByLabel('Weekly target (L)').fill('14');
+    await saveWaterGoal.click();
+    await page.getByText('Weekly water goal saved.').waitFor();
+    const weeklyWater = page.getByRole('progressbar', { name: 'Weekly water goal progress' });
+    assert.equal(await weeklyWater.getAttribute('value'), '2');
+    await waterPeriod.selectOption('yearly');
+    await page.getByRole('button', { name: 'Set water goal' }).click();
+    await page.getByLabel('Yearly target (L)').fill('730');
+    await saveWaterGoal.click();
+    await page.getByText('Yearly water goal saved.').waitFor();
+    await noOverflow();
+    await waterPeriod.selectOption('daily');
+    await page.getByRole('button', { name: 'Edit water goal' }).click();
+    await confirm(() => page.getByRole('button', { name: 'Clear goal' }).click(), true, /Clear your daily water goal/);
+    await page.getByText('Daily water goal cleared.').waitFor();
+    await page.reload();
+    await waterPeriod.selectOption('weekly');
+    assert.equal(await weeklyWater.getAttribute('max'), '14');
+    await waterPeriod.selectOption('yearly');
+    assert.equal(await page.getByRole('progressbar', { name: 'Yearly water goal progress' }).getAttribute('max'), '730');
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    await page.getByRole('button', { name: 'Set water goal' }).waitFor();
+    await page.getByText('2 L', { exact: true }).waitFor();
+    assert.equal(todayWater.water_liters, 2);
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await page.getByRole('button', { name: /View log for Monday, December 21/ }).click();
+    const waterHistory = page.getByRole('dialog', { name: /Monday, December 21/ });
+    await waterHistory.getByText('2 L', { exact: true }).waitFor();
+    await waterHistory.getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const csvDownloaded = page.waitForEvent('download');
+    await healthExport.getByRole('button', { name: /CSV/ }).click();
+    const csv = await readFile(await (await csvDownloaded).path(), 'utf8');
+    const [healthHeaders, ...healthRows] = csv.trim().split(/\r?\n/);
+    const waterColumn = healthHeaders.split(',').findIndex(header => header.replaceAll('"', '') === 'Water (L)');
+    assert.ok(waterColumn >= 0);
+    assert.equal(healthRows.find(row => row.includes('2026-12-21')).split(',')[waterColumn].replaceAll('"', ''), '2');
+    const pdfDownloaded = page.waitForEvent('download');
+    await healthExport.getByRole('button', { name: /PDF/ }).click();
+    assert.match((await pdfDownloaded).suggestedFilename(), /\.pdf$/);
+    await healthExport.getByRole('button', { name: 'Close details' }).click();
 
     await open('personal');
     await page.getByRole('button', { name: 'Write new: Learning Themes' }).click();

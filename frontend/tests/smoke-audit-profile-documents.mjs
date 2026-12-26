@@ -178,10 +178,11 @@ try {
     };
     await open('profile');
     const name = page.getByLabel('Full Name', { exact: true });
-    await name.waitFor();
+    await button('Edit account').waitFor();
+    assert.equal(await name.count(), 0);
     assert.equal(await button('Save Changes').count(), 0);
+    await button('Edit account').click();
     await name.fill('Edited');
-    await page.getByText('Changed: Full name').waitFor();
     await fits(button('Save Changes'));
     await button('Save Changes').click();
     await page.getByText(/Could not save your profile/).waitFor();
@@ -198,8 +199,10 @@ try {
       assert.deepEqual(await settingsNav.getByRole('button').allTextContents(), profileLabels);
       await settingsNav.getByRole('button', { name: 'Data export', exact: true }).click();
     }
-    await page.getByText('Not a full LifeOS backup.', { exact: true }).waitFor();
+    await page.getByText('Finance only. Not a full LifeOS backup.', { exact: true }).waitFor();
     await page.getByText(/credentials, and original uploads are not included/).waitFor();
+    await page.getByText('What’s included?', { exact: true }).click();
+    await page.getByText(/accounts \(including archived\)/i).waitFor();
 
     await open('quarterly-audit?pillar=identity');
     await page.getByRole('alert').getByText('Could not load the current quarter.').waitFor();

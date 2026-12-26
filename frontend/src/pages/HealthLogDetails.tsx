@@ -7,10 +7,13 @@ export const healthMoods = [
 
 export const healthDate = (log: HealthLog) => log.logged_on.slice(0, 10);
 export const healthMood = (mood: HealthLog['mood']) => healthMoods.find(([value]) => value === mood)?.[1] ?? mood;
+const waterNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+export const formatWaterLiters = (value: string | number) => `${waterNumber.format(Number(value))} L`;
 export const healthMetrics = (log: HealthLog) => [
   { label: 'Sleep', value: log.sleep_hours == null ? null : `${log.sleep_hours} h` },
   { label: 'Energy', value: log.energy_level == null ? null : `${log.energy_level}/10` },
   { label: 'Mood', value: healthMood(log.mood) || null },
+  { label: 'Water', value: log.water_liters == null ? null : formatWaterLiters(log.water_liters) },
 ];
 
 export function HealthMetrics({ log }: { log: HealthLog }) {

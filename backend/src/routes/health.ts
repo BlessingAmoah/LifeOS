@@ -3,6 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import { goalDate, healthGoalDate, healthGoalPeriods, periodStart, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
 
 const router = express.Router();
 
@@ -10,6 +11,7 @@ const numericLogFields = new Map<string, [min: number, max: number, decimals: nu
   ['sleep_hours', [0, 24, 1]], ['energy_level', [1, 10, 0]], ['weight', [0, 999.99, 2]],
   ['blood_pressure_systolic', [0, 300, 0]], ['blood_pressure_diastolic', [0, 200, 0]],
   ['heart_rate', [0, 300, 0]], ['mental_health_score', [1, 10, 0]], ['stress_level', [1, 10, 0]],
+  ['water_liters', [0, 99.99, 2]],
 ]);
 const textLogFields = new Set(['exercise', 'notes', 'nutrition_notes', 'mental_health_notes', 'mood']);
 type LogValue = string | number | null;
@@ -24,6 +26,70 @@ const validLogValue = (field: string, value: unknown): boolean => {
 };
 const logValue = (field: string, value: LogValue): LogValue =>
   value === null ? null : numericLogFields.has(field) ? Number(value) : String(value).trim() || null;
+
+router.get('/water-goal', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const { rows: [user] } = await pool.query('SELECT daily_water_goal_liters FROM users WHERE id = $1', [req.userId]);
+    return res.json({ target_liters: user?.daily_water_goal_liters ?? null });
+  } catch (error) { next(error); }
+});
+
+router.put('/water-goal', authenticate, [
+  body('target_liters').custom(value => value === null || (validLogValue('water_liters', value) && value > 0)),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a positive daily goal in litres with up to two decimal places.' });
+  try {
+    const { rows: [user] } = await pool.query(
+      'UPDATE users SET daily_water_goal_liters = $1 WHERE id = $2 RETURNING daily_water_goal_liters',
+      [req.body.target_liters, req.userId],
+    );
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
+    return res.json({ target_liters: user.daily_water_goal_liters });
+  } catch (error) { next(error); }
+});
+
+const waterGoalColumns = {
+  daily: 'daily_water_goal_liters',
+  weekly: 'weekly_water_goal_liters',
+  monthly: 'monthly_water_goal_liters',
+  quarterly: 'quarterly_water_goal_liters',
+  yearly: 'yearly_water_goal_liters',
+} satisfies Record<HealthGoalPeriod, string>;
+
+router.get('/water-goals', authenticate, [healthGoalDate], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a valid calendar date.' });
+  try {
+    const targets = healthGoalPeriods.map(period => `('${period}', u.${waterGoalColumns[period]})`).join(', ');
+    const { rows } = await pool.query(
+      `SELECT goal.period, goal.target_liters, SUM(log.water_liters) AS logged_liters
+       FROM users u CROSS JOIN LATERAL (VALUES ${targets}) AS goal(period, target_liters)
+       LEFT JOIN health_logs log ON log.user_id = u.id
+         AND log.logged_on BETWEEN ${periodStart('goal.period', '$2')} AND $2::date
+         AND log.water_liters IS NOT NULL
+       WHERE u.id = $1 GROUP BY goal.period, goal.target_liters`,
+      [req.userId, goalDate(req.query.date)],
+    );
+    return res.json(rows);
+  } catch (error) { next(error); }
+});
+
+router.put('/water-goals/:period', authenticate, [
+  param('period').isIn([...healthGoalPeriods]),
+  body('target_liters').custom((value, { req }) => value === null ||
+    (typeof value === 'number' && value > 0 && value <= (req.params?.period === 'daily' ? 99.99 : 99999.99) &&
+      Number(value.toFixed(2)) === value)),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a positive target in litres with up to two decimal places.' });
+  try {
+    const column = waterGoalColumns[req.params.period as HealthGoalPeriod];
+    const { rows: [goal] } = await pool.query(
+      `UPDATE users SET ${column} = $1 WHERE id = $2 RETURNING ${column} AS target_liters`,
+      [req.body.target_liters, req.userId],
+    );
+    if (!goal) return res.status(404).json({ error: 'Account not found.' });
+    return res.json(goal);
+  } catch (error) { next(error); }
+});
 
 router.patch(
   '/by-date/:date',
@@ -175,6 +241,7 @@ router.post(
     body('create_only').optional().custom(value => typeof value === 'boolean').withMessage('create_only must be a boolean'),
     body('exercise').optional().isString(),
     body('sleep_hours').optional().isFloat({ min: 0, max: 24 }),
+    body('water_liters').optional().custom(value => validLogValue('water_liters', value)),
     body('energy_level').optional().isInt({ min: 1, max: 10 }),
     body('notes').optional().isString(),
     body('logged_on').optional().custom(isCalendarDate),
@@ -196,7 +263,7 @@ router.post(
       }
 
       const { 
-        exercise, sleep_hours, energy_level, notes, logged_on,
+        exercise, sleep_hours, energy_level, notes, logged_on, water_liters,
         nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
         heart_rate, mental_health_score, mental_health_notes, mood, stress_level, create_only
       } = req.body;
@@ -206,9 +273,9 @@ router.post(
         `INSERT INTO health_logs (
           user_id, exercise, sleep_hours, energy_level, notes, logged_on,
           nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, updated_at
+          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, water_liters, updated_at
         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
          ON CONFLICT (user_id, logged_on)
          ${create_only ? 'DO NOTHING' : `DO UPDATE SET
            exercise = EXCLUDED.exercise,
@@ -224,12 +291,13 @@ router.post(
            mental_health_notes = EXCLUDED.mental_health_notes,
            mood = EXCLUDED.mood,
            stress_level = EXCLUDED.stress_level,
+           ${water_liters !== undefined ? 'water_liters = EXCLUDED.water_liters,' : ''}
            updated_at = NOW()`}
          RETURNING *`,
         [
           req.userId, exercise, sleep_hours, energy_level, notes, loggedOn,
           nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-          heart_rate, mental_health_score, mental_health_notes, mood, stress_level
+          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, water_liters
         ]
       );
 
@@ -252,6 +320,7 @@ router.put(
   [
     body('exercise').optional().isString(),
     body('sleep_hours').optional({ values: 'null' }).isFloat({ min: 0, max: 24 }),
+    body('water_liters').optional().custom(value => validLogValue('water_liters', value)),
     body('energy_level').optional({ values: 'null' }).isInt({ min: 1, max: 10 }),
     body('notes').optional().isString(),
     body('logged_on').optional().custom(isCalendarDate),
@@ -272,7 +341,7 @@ router.put(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const fields = ['exercise', 'sleep_hours', 'energy_level', 'notes', 'logged_on', 'nutrition_notes', 'weight',
+      const fields = ['exercise', 'sleep_hours', 'water_liters', 'energy_level', 'notes', 'logged_on', 'nutrition_notes', 'weight',
         'blood_pressure_systolic', 'blood_pressure_diastolic', 'heart_rate', 'mental_health_score', 'mental_health_notes',
         'mood', 'stress_level'].filter(field => Object.prototype.hasOwnProperty.call(req.body, field));
       const result = await pool.query(

@@ -183,6 +183,7 @@ export const exportHealthLogsToCSV = (logs: any[]) => {
   const data = logs.map(l => ({
     'Date': l.logged_on || '',
     'Sleep Hours': l.sleep_hours || '',
+    'Water (L)': l.water_liters ?? '',
     'Energy Level': l.energy_level || '',
     'Exercise': l.exercise || '',
     'Weight': l.weight || '',

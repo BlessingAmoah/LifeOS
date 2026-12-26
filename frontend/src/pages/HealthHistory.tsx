@@ -53,6 +53,7 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
                     { key: 'logged_on', label: 'Date' },
                     { key: 'sleep_hours', label: 'Sleep' },
                     { key: 'energy_level', label: 'Energy' },
+                    { key: 'water_liters', label: 'Water (L)' },
                     { key: 'weight', label: 'Weight' },
                   ], 'health-logs-export')} />
               </div>

@@ -50,22 +50,24 @@ export default function FinanceDataExport() {
   });
 
   return (
-    <section aria-labelledby="finance-data-export-title">
-      <h2 id="finance-data-export-title">Download Finance data</h2>
-      <p>Export selected Finance records as JSON files in a ZIP.</p>
-      <p><strong>Not a full LifeOS backup.</strong> Other records, credentials, and original uploads are not included. Keep the ZIP somewhere private.</p>
-      <button type="button" className="btn-primary" disabled={download.isPending} onClick={() => download.mutate()}>
+    <section className="profile-panel" aria-labelledby="finance-data-export-title">
+      <div className="profile-section-heading"><div>
+        <h2 id="finance-data-export-title" tabIndex={-1}>Data export</h2>
+        <p>Download selected Finance records as JSON files in a ZIP.</p>
+      </div></div>
+      <p className="profile-export-warning"><strong>Finance only. Not a full LifeOS backup.</strong> Other records, credentials, and original uploads are not included. Keep the ZIP somewhere private.</p>
+      <details className="profile-inset">
+        <summary>What’s included?</summary>
+        <ul>
+          <li>Accounts (including archived), balance history, and transactions.</li>
+          <li>Budgets, weekly, monthly, quarterly, and yearly plans, spending groups, and saved manual financial reviews.</li>
+          <li>Savings goals and allocations, investment holdings, and a manifest describing the export.</li>
+        </ul>
+      </details>
+      <div><button type="button" className="btn-primary" disabled={download.isPending} onClick={() => download.mutate()}>
         {download.isPending ? 'Preparing download...' : 'Download Finance data'}
-      </button>
+      </button></div>
       {download.isError && <div role="alert"><ErrorMessage message="Could not download your Finance data. Please try again." /></div>}
-      <ul className="dashboard-card-list" role="list">
-        <li>
-          <strong className="dashboard-card-title">Included</strong>
-          <p>Accounts (including archived), balance history, and transactions.</p>
-          <p>Budgets, weekly, monthly, quarterly, and yearly plans, spending groups, and saved manual financial reviews.</p>
-          <p>Savings goals and allocations, and investment holdings.</p>
-        </li>
-      </ul>
     </section>
   );
 }

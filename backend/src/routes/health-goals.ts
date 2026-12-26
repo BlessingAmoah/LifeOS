@@ -2,14 +2,22 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { goalDate, healthGoalDate, healthGoalPeriods, periodStart } from '../utils/healthGoalPeriods';
 
 const router = express.Router();
+const periods = ['one_time', ...healthGoalPeriods];
+const goalFields = `g.id, g.user_id, g.title, g.description, g.target_value, g.unit, g.status, g.period,
+  g.created_at, g.updated_at, CASE WHEN g.period = 'one_time' THEN g.target_date END AS target_date,
+  CASE WHEN g.period = 'one_time' THEN g.current_value ELSE p.current_value END AS current_value`;
+const joinProgress = (date: string) => `LEFT JOIN health_goal_period_progress p
+  ON p.goal_id = g.id AND p.period = g.period AND p.period_start = ${periodStart('g.period', date)}`;
 
 // Get all health goals
 router.get(
   '/',
   authenticate,
   [
+    healthGoalDate,
     query('status').optional().isIn(['active', 'completed', 'paused']),
     query('limit').optional().isInt({ min: 1, max: 100 }),
     query('offset').optional().isInt({ min: 0 }),
@@ -23,18 +31,18 @@ router.get(
 
       const { status, limit = 50, offset = 0 } = req.query;
 
-      let query = 'SELECT * FROM health_goals WHERE user_id = $1';
-      const params: any[] = [req.userId];
-      let paramIndex = 2;
+      let query = `SELECT ${goalFields} FROM health_goals g ${joinProgress('$2')} WHERE g.user_id = $1`;
+      const params = [req.userId, goalDate(req.query.date)];
+      let paramIndex = 3;
 
-      if (status) {
-        query += ` AND status = $${paramIndex}`;
+      if (typeof status === 'string') {
+        query += ` AND g.status = $${paramIndex}`;
         params.push(status);
         paramIndex++;
       }
 
-      query += ` ORDER BY created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-      params.push(limit, offset);
+      query += ` ORDER BY g.created_at DESC, g.id LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+      params.push(String(limit), String(offset));
 
       const result = await pool.query(query, params);
       res.json(result.rows);
@@ -46,11 +54,12 @@ router.get(
 );
 
 // Get single health goal
-router.get('/:id', authenticate, async (req: AuthRequest, res) => {
+router.get('/:id', authenticate, [healthGoalDate], async (req: AuthRequest, res) => {
   try {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ errors: validationResult(req).array() });
     const result = await pool.query(
-      'SELECT * FROM health_goals WHERE id = $1 AND user_id = $2',
-      [req.params.id, req.userId]
+      `SELECT ${goalFields} FROM health_goals g ${joinProgress('$3')} WHERE g.id = $1 AND g.user_id = $2`,
+      [req.params.id, req.userId, goalDate(req.query.date)]
     );
 
     if (result.rows.length === 0) {
@@ -76,6 +85,7 @@ router.post(
     body('unit').optional().isString(),
     body('target_date').optional().isISO8601().toDate(),
     body('status').optional().isIn(['active', 'completed', 'paused']),
+    body('period').optional().isIn(periods),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -84,13 +94,14 @@ router.post(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { title, description, target_value, current_value = 0, unit, target_date, status = 'active' } = req.body;
+      const { title, description, target_value, current_value = 0, unit, target_date, status = 'active', period = 'one_time' } = req.body;
 
       const result = await pool.query(
-        `INSERT INTO health_goals (user_id, title, description, target_value, current_value, unit, target_date, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO health_goals (user_id, title, description, target_value, current_value, unit, target_date, status, period)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *`,
-        [req.userId, title, description, target_value, current_value, unit, target_date, status]
+        [req.userId, title, description, target_value, period === 'one_time' ? current_value : null, unit,
+          period === 'one_time' ? target_date : null, status, period]
       );
 
       res.status(201).json(result.rows[0]);
@@ -106,6 +117,7 @@ router.put(
   '/:id',
   authenticate,
   [
+    healthGoalDate,
     body('title').optional().isString(),
     body('description').optional().isString(),
     body('target_value').optional().isFloat({ min: 0 }),
@@ -113,6 +125,7 @@ router.put(
     body('unit').optional().isString(),
     body('target_date').optional().isISO8601().toDate(),
     body('status').optional().isIn(['active', 'completed', 'paused']),
+    body('period').optional().isIn(periods),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -121,21 +134,23 @@ router.put(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { title, description, target_value, current_value, unit, target_date, status } = req.body;
+      const { title, description, target_value, current_value, unit, target_date, status, period } = req.body;
 
       const result = await pool.query(
-        `UPDATE health_goals 
+        `WITH updated AS (UPDATE health_goals
          SET title = COALESCE($1, title),
              description = COALESCE($2, description),
              target_value = COALESCE($3, target_value),
-             current_value = COALESCE($4, current_value),
+             current_value = CASE WHEN COALESCE($8, period) = 'one_time' THEN COALESCE($4, current_value) ELSE current_value END,
              unit = COALESCE($5, unit),
              target_date = COALESCE($6, target_date),
              status = COALESCE($7, status),
+             period = COALESCE($8, period),
              updated_at = NOW()
-         WHERE id = $8 AND user_id = $9
-         RETURNING *`,
-        [title, description, target_value, current_value, unit, target_date, status, req.params.id, req.userId]
+         WHERE id = $9 AND user_id = $10 RETURNING *)
+         SELECT ${goalFields} FROM updated g ${joinProgress('$11')}`,
+        [title, description, target_value, current_value, unit, target_date, status, period, req.params.id, req.userId,
+          goalDate(req.query.date)]
       );
 
       if (result.rows.length === 0) {
@@ -149,6 +164,30 @@ router.put(
     }
   }
 );
+
+router.put('/:id/period-progress', authenticate, [
+  healthGoalDate,
+  body('period').isIn([...healthGoalPeriods]),
+  body('current_value').custom(value => typeof value === 'number' && value >= 0 && value <= 99999999.99 &&
+    Number(value.toFixed(2)) === value),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ errors: validationResult(req).array() });
+  try {
+    const { rows } = await pool.query(
+      `WITH selected AS (
+         SELECT id, period FROM health_goals WHERE id = $1 AND user_id = $2 AND period = $3 FOR UPDATE
+       ), saved AS (
+         INSERT INTO health_goal_period_progress (goal_id, period, period_start, current_value)
+         SELECT id, period, ${periodStart('period', '$4')}, $5 FROM selected
+         ON CONFLICT (goal_id, period, period_start) DO UPDATE SET current_value = EXCLUDED.current_value
+         RETURNING current_value
+       ) SELECT * FROM saved`,
+      [req.params.id, req.userId, req.body.period, goalDate(req.query.date), req.body.current_value],
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Health goal not found for this period.' });
+    return res.json(rows[0]);
+  } catch (error) { next(error); }
+});
 
 // Delete health goal
 router.delete('/:id', authenticate, async (req: AuthRequest, res) => {

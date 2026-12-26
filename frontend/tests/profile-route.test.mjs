@@ -254,11 +254,13 @@ test('the navbar profile destination renders the profile without ending the sess
     text(stream).then(resolve, reject);
   });
   const html = await renderApp(destination);
-  assert.match(html, /aria-pressed="true"[^>]*>Account<\/button>/);
+  assert.match(html, /aria-current="page"[^>]*>Account<\/button>/);
   assert.match(html, /aria-label="Profile settings"/);
   assert.match(html, /Test User/);
+  assert.match(html, /Sign-in email/);
+  assert.doesNotMatch(html, /id="profile-full-name"/);
   assert.match(await renderApp(`${destination}?view=privacy`),
-    /<h2 id="finance-data-export-title">Download Finance data<\/h2>.*Not a full LifeOS backup/);
+    /<h2 id="finance-data-export-title"[^>]*>Data export<\/h2>.*Not a full LifeOS backup/);
   assert.equal(useAuthStore.getState().isAuthenticated, true);
   assert.equal(useAuthStore.getState().token, 'test-token');
   for (const [path, pillar, heading] of [

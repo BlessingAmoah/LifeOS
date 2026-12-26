@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useQuery, useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import PasswordResetModal from '../components/PasswordResetModal';
 import ErrorMessage from '../components/ErrorMessage';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import AuthDialog from '../components/AuthDialog';
+import RecordDialog from '../components/RecordDialog';
 import FinanceDataExport from '../components/FinanceDataExport';
 import WorkspacePreferences from '../components/WorkspacePreferences';
 import { authRequestError } from '../utils/authForm';
@@ -17,46 +18,16 @@ import './Profile.css';
 
 interface ProfileData {
   fullName?: string | null;
-  full_name?: string | null; // Backend returns snake_case
+  full_name?: string | null;
   preferredName?: string | null;
   preferred_name?: string | null;
   email: string;
   location: string | null;
   timezone: string | null;
   phoneNumbers?: string[];
-  phone_numbers?: string[]; // Backend returns snake_case
-  identityStatement?: string | null;
-  identity_statement?: string | null; // Backend returns snake_case
-  lifePillars?: string[];
-  life_pillars?: string[];
-  personalRules?: string[];
-  personal_rules?: string[];
-  strengths?: string[];
-  strengths_backend?: string[];
-  growthAreas?: string[];
-  growth_areas?: string[];
-  visionShortTerm?: string | null;
-  vision_short_term?: string | null; // Backend returns snake_case
-  visionCurrentFocusTheme?: string | null;
-  vision_current_focus_theme?: string | null;
-  visionTopPriorities?: string[];
-  vision_top_priorities?: string[];
-  visionSeasonOfLife?: string | null;
-  vision_season_of_life?: string | null;
-  visionLongTerm?: string | null;
-  vision_long_term?: string | null; // Backend returns snake_case
-  visionCareer?: string | null;
-  vision_career?: string | null;
-  visionLifestyle?: string | null;
-  vision_lifestyle?: string | null;
-  visionFinancial?: string | null;
-  vision_financial?: string | null;
-  visionSpiritual?: string | null;
-  vision_spiritual?: string | null;
-  coreValues?: string[];
-  core_values?: string[]; // Backend returns snake_case
+  phone_numbers?: string[];
   profileImageUrl?: string | null;
-  profile_image_url?: string | null; // Backend returns snake_case
+  profile_image_url?: string | null;
 }
 
 const profileViews = [
@@ -66,7 +37,15 @@ const profileViews = [
   { id: 'password', label: 'Password' },
   { id: 'privacy', label: 'Data export' },
 ] as const;
-type ProfileUpdate = UseMutationResult<ProfileData, Error, Partial<ProfileData>>;
+type ProfileChanges = Partial<Pick<ProfileData, 'fullName' | 'preferredName' | 'location' | 'timezone' | 'phoneNumbers'>>;
+type ProfileUpdate = UseMutationResult<ProfileData, Error, ProfileChanges>;
+const timezones = [
+  ['America/New_York', 'Eastern Time (ET)'], ['America/Chicago', 'Central Time (CT)'],
+  ['America/Denver', 'Mountain Time (MT)'], ['America/Los_Angeles', 'Pacific Time (PT)'],
+  ['Europe/London', 'London'], ['Europe/Paris', 'Paris'], ['Asia/Tokyo', 'Tokyo (JST)'], ['Asia/Shanghai', 'Shanghai (CST)'],
+] as const;
+const pictureTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+const noPhones: string[] = [];
 
 const Profile = () => {
   const queryClient = useQueryClient();
@@ -75,7 +54,16 @@ const Profile = () => {
   const [emailChangeStep, setEmailChangeStep] = useState<'request' | 'confirm' | null>(null);
   const [newEmail, setNewEmail] = useState('');
   const [resetEmail, setResetEmail] = useState('');
+  const [editor, setEditor] = useState<'account' | 'contact' | 'avatar' | 'password' | null>(null);
+  const [notice, setNotice] = useState('');
+  const settings = useRef<HTMLDivElement>(null);
+  const focusSection = useRef(false);
   const [activeTab, setActiveTab] = useUrlView(profileViews, 'account');
+  useEffect(() => {
+    setNotice('');
+    if (focusSection.current) settings.current?.querySelector<HTMLElement>('h2')?.focus();
+    focusSection.current = false;
+  }, [activeTab]);
 
   const { data: profile, isLoading, error, refetch } = useQuery<ProfileData>({
     queryKey: ['profile'],
@@ -83,33 +71,14 @@ const Profile = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: (data: Partial<ProfileData>) => {
-      // Convert camelCase to snake_case for backend
-      const backendData: any = {};
-      if (data.fullName !== undefined) backendData.full_name = data.fullName;
-      if (data.preferredName !== undefined) backendData.preferred_name = data.preferredName;
-      if (data.location !== undefined) backendData.location = data.location;
-      if (data.timezone !== undefined) backendData.timezone = data.timezone;
-      if (data.phoneNumbers !== undefined) backendData.phone_numbers = data.phoneNumbers;
-      if (data.identityStatement !== undefined) backendData.identity_statement = data.identityStatement;
-      if (data.lifePillars !== undefined) backendData.life_pillars = data.lifePillars;
-      if (data.personalRules !== undefined) backendData.personal_rules = data.personalRules;
-      if (data.strengths !== undefined) backendData.strengths = data.strengths;
-      if (data.growthAreas !== undefined) backendData.growth_areas = data.growthAreas;
-      if (data.visionShortTerm !== undefined) backendData.vision_short_term = data.visionShortTerm;
-      if (data.visionCurrentFocusTheme !== undefined) backendData.vision_current_focus_theme = data.visionCurrentFocusTheme;
-      if (data.visionTopPriorities !== undefined) backendData.vision_top_priorities = data.visionTopPriorities;
-      if (data.visionSeasonOfLife !== undefined) backendData.vision_season_of_life = data.visionSeasonOfLife;
-      if (data.visionLongTerm !== undefined) backendData.vision_long_term = data.visionLongTerm;
-      if (data.visionCareer !== undefined) backendData.vision_career = data.visionCareer;
-      if (data.visionLifestyle !== undefined) backendData.vision_lifestyle = data.visionLifestyle;
-      if (data.visionFinancial !== undefined) backendData.vision_financial = data.visionFinancial;
-      if (data.visionSpiritual !== undefined) backendData.vision_spiritual = data.visionSpiritual;
-      if (data.coreValues !== undefined) backendData.core_values = data.coreValues;
-      return api.put<ProfileData>('/profiles', backendData).then(response => response.data);
-    },
+    mutationFn: ({ fullName, preferredName, location, timezone, phoneNumbers }: ProfileChanges) =>
+      api.put<ProfileData>('/profiles', {
+        full_name: fullName, preferred_name: preferredName, location, timezone, phone_numbers: phoneNumbers,
+      }).then(response => response.data),
     onSuccess: saved => {
       queryClient.setQueryData(['profile'], saved);
+      setEditor(null);
+      setNotice('Profile updated.');
     },
   });
 
@@ -117,18 +86,25 @@ const Profile = () => {
     mutationFn: (file: File) => {
       const formData = new FormData();
       formData.append('avatar', file);
-      return api.post('/profiles/avatar', formData, {
+      return api.post<{ profileImageUrl?: string }>('/profiles/avatar', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['profile'] });
+    onSuccess: async ({ data }) => {
+      const picture = data.profileImageUrl;
+      if (picture) queryClient.setQueryData<ProfileData>(['profile'], previous => previous && { ...previous, profileImageUrl: picture });
+      await queryClient.invalidateQueries({ queryKey: ['profile'] });
+      setEditor(null);
+      setNotice('Profile picture updated.');
     },
   });
 
   const passwordResetRequestMutation = useMutation({
     mutationFn: (email: string) => api.post('/auth/password-reset/request', { email }),
-    onSuccess: (_response, email) => setResetEmail(email),
+    onSuccess: (_response, email) => {
+      setEditor(null);
+      setResetEmail(email);
+    },
   });
   const settingsBusy = updateMutation.isPending || avatarMutation.isPending || passwordResetRequestMutation.isPending;
 
@@ -143,20 +119,6 @@ const Profile = () => {
     navigate('/login', { replace: true, flushSync: true, state: { accountChange } });
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      avatarMutation.mutate(file);
-    }
-    e.currentTarget.value = '';
-  };
-
-  const handlePasswordReset = () => {
-    if (profile?.email) {
-      passwordResetRequestMutation.mutate(profile.email);
-    }
-  };
-
   const handleEmailChangeRequest = (e: React.FormEvent) => {
     e.preventDefault();
     emailChangeRequestMutation.mutate(newEmail);
@@ -166,77 +128,101 @@ const Profile = () => {
   if (error && !profile) {
     return <ErrorMessage message="Failed to load profile" onRetry={() => { void refetch(); }} />;
   }
+  const account = profileFormValues(profile);
+  const phones = profile?.phoneNumbers ?? profile?.phone_numbers ?? noPhones;
+  const displayName = account.preferredName || account.fullName || 'Your profile';
+  const goTo = (view: typeof profileViews[number]['id']) => {
+    if (view === activeTab) return;
+    focusSection.current = true;
+    setActiveTab(view);
+  };
+  const openEditor = (kind: NonNullable<typeof editor>) => {
+    updateMutation.reset();
+    avatarMutation.reset();
+    passwordResetRequestMutation.reset();
+    setNotice('');
+    setEditor(kind);
+  };
 
   return (
     <div className="profile-container">
-      <div className="profile-header">
+      <header className="profile-header">
         <div className="profile-picture-section">
-          <div className="profile-picture-wrapper">
-            {(profile?.profileImageUrl || profile?.profile_image_url) ? (
-              <img src={String(profile.profileImageUrl || profile.profile_image_url || '')} alt="" className="profile-picture" />
-            ) : (
-              <div className="profile-picture-placeholder" aria-hidden="true">
-                {(profile?.fullName || profile?.full_name)?.[0]?.toUpperCase() || 'U'}
-              </div>
-            )}
-          </div>
+          <ProfilePicture profile={profile} />
           <div className="profile-name-section">
-            <h1>{profile?.fullName || profile?.full_name || 'Your Name'}</h1>
-            <p className="profile-email">{profile?.email}</p>
+            <h1>Profile settings</h1>
+            <p><strong>{displayName}</strong> <span>· Personal account</span></p>
           </div>
         </div>
-      </div>
+      </header>
 
       <div className="profile-settings-layout">
         <nav className="profile-settings-nav" aria-label="Profile settings">
           {profileViews.map(view => <button key={view.id} type="button" className="btn-secondary"
-            disabled={settingsBusy} aria-pressed={activeTab === view.id} onClick={() => setActiveTab(view.id)}>{view.label}</button>)}
+            disabled={settingsBusy} aria-current={activeTab === view.id ? 'page' : undefined} onClick={() => goTo(view.id)}>{view.label}</button>)}
         </nav>
         <label className="profile-settings-picker">Profile settings
           <select value={activeTab} disabled={settingsBusy} onChange={event => {
             const view = profileViews.find(item => item.id === event.target.value);
-            if (view) setActiveTab(view.id);
+            if (view) goTo(view.id);
           }}>
             {profileViews.map(view => <option key={view.id} value={view.id}>{view.label}</option>)}
           </select>
         </label>
-        <div className="profile-content">
-        {activeTab === 'privacy' && <FinanceDataExport />}
-        {activeTab === 'account' && <WorkspacePreferences />}
-        {activeTab === 'account' && (
-          <AccountSection
-            profile={profile}
-            updateMutation={updateMutation}
-            onEmailChange={() => setEmailChangeStep('request')}
-          />
-        )}
-
-        {activeTab === 'contact' && (
-          <ContactSection
-            profile={profile}
-            updateMutation={updateMutation}
-          />
-        )}
-
-        {activeTab === 'password' && (
-          <PasswordSection
-            onPasswordReset={handlePasswordReset}
-            pending={passwordResetRequestMutation.isPending}
-            disabled={!profile?.email}
-            error={passwordResetRequestMutation.error}
-          />
-        )}
-
-        {activeTab === 'avatar' && (
-          <AvatarSection
-            profile={profile}
-            onAvatarUpload={handleAvatarUpload}
-            avatarMutation={avatarMutation}
-          />
-        )}
+        <div className="profile-settings-content" ref={settings}>
+          <p className="profile-notice" role="status">{notice}</p>
+          {activeTab === 'privacy' && <FinanceDataExport />}
+          {activeTab === 'account' && <>
+            <section className="profile-panel" aria-labelledby="profile-account">
+              <div className="profile-section-heading">
+                <div><h2 id="profile-account" tabIndex={-1}>Account</h2><p>Your name and preferences.</p></div>
+                <button className="btn-primary" type="button" aria-haspopup="dialog" onClick={() => openEditor('account')}>Edit account</button>
+              </div>
+              <dl className="profile-details">
+                {[
+                  ['Full name', account.fullName], ['Preferred name', account.preferredName], ['Location', account.location],
+                  ['Time zone', timezones.find(([zone]) => zone === account.timezone)?.[1] ?? account.timezone],
+                ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not set'}</dd></div>)}
+              </dl>
+              <div className="profile-inset profile-row">
+                <div><h3>Sign-in email</h3><p>{profile?.email || 'Not available'}</p><small>A new address takes effect after verification.</small></div>
+                <button className="btn-secondary" type="button" aria-haspopup="dialog" onClick={() => setEmailChangeStep('request')}>Change Email</button>
+              </div>
+            </section>
+            <WorkspacePreferences />
+          </>}
+          {activeTab === 'contact' && <section className="profile-panel" aria-labelledby="profile-contact">
+            <div className="profile-section-heading">
+              <div><h2 id="profile-contact" tabIndex={-1}>Contact</h2><p>Phone numbers saved to your profile.</p></div>
+              <button className="btn-primary" type="button" aria-haspopup="dialog" onClick={() => openEditor('contact')}>Edit phone numbers</button>
+            </div>
+            {phones.length ? <ul className="profile-phone-list" aria-label="Saved phone numbers">
+              {phones.map((phone, index) => <li key={`${phone}-${index}`}>{phone}</li>)}
+            </ul> : <p>No phone numbers saved.</p>}
+          </section>}
+          {activeTab === 'avatar' && <section className="profile-panel" aria-labelledby="profile-avatar">
+            <div className="profile-section-heading"><div><h2 id="profile-avatar" tabIndex={-1}>Picture</h2><p>Your picture appears in the LifeOS header and profile.</p></div></div>
+            <div className="profile-inset profile-row">
+              <div className="profile-picture-section"><ProfilePicture profile={profile} /><strong>Current picture</strong></div>
+              <button className="btn-primary" type="button" aria-haspopup="dialog" onClick={() => openEditor('avatar')}>Change picture</button>
+            </div>
+            <p>JPG, PNG, or WebP, up to 5 MB.</p>
+          </section>}
+          {activeTab === 'password' && <section className="profile-panel" aria-labelledby="profile-password">
+            <div className="profile-section-heading"><div><h2 id="profile-password" tabIndex={-1}>Password</h2><p>Use your sign-in email to reset your password.</p></div></div>
+            <div className="profile-inset"><h3>Reset destination</h3><p>{profile?.email || 'Not available'}</p>
+              <small>Your current password stays unchanged until you verify a code and choose a new one.</small>
+            </div>
+            <div><button className="btn-primary" type="button" aria-haspopup="dialog" disabled={!profile?.email} onClick={() => openEditor('password')}>Reset Password</button></div>
+          </section>}
         </div>
       </div>
 
+      {editor === 'account' && <AccountEditor values={account} mutation={updateMutation} close={() => setEditor(null)} />}
+      {editor === 'contact' && <ContactEditor phones={phones} mutation={updateMutation} close={() => setEditor(null)} />}
+      {editor === 'avatar' && <PictureEditor profile={profile} mutation={avatarMutation} close={() => setEditor(null)} />}
+      {editor === 'password' && profile?.email && <PasswordRequest
+        email={profile.email} mutation={passwordResetRequestMutation} close={() => setEditor(null)} />}
       {emailChangeStep === 'request' && (
         <EmailChangeModal
           onClose={() => {
@@ -265,79 +251,6 @@ const Profile = () => {
   );
 };
 
-// Account Section Component
-const AccountSection = ({
-  profile,
-  updateMutation,
-  onEmailChange,
-}: {
-  profile: ProfileData | undefined;
-  updateMutation: ProfileUpdate;
-  onEmailChange: () => void;
-}) => {
-  const { register, handleSubmit, reset, formState: { isDirty, dirtyFields } } = useForm({ defaultValues: profileFormValues(profile) });
-  const changes = [
-    dirtyFields.fullName && 'Full name', dirtyFields.preferredName && 'Preferred name',
-    dirtyFields.location && 'Location', dirtyFields.timezone && 'Timezone',
-  ].filter(Boolean).join(', ');
-  useEffect(() => {
-    if (!isDirty) reset(profileFormValues(profile));
-  }, [profile, reset, isDirty]);
-  const warning = isDirty ? 'Discard unsaved account changes?' : null;
-  const discard = () => { reset(profileFormValues(profile)); updateMutation.reset(); };
-  const confirmDraftDiscard = useConfirmDraftDiscard();
-  useDraftNavigationWarning(warning, discard);
-
-  return (
-    <form onSubmit={handleSubmit(data => {
-      if (isDirty && !updateMutation.isPending) updateMutation.mutate(data, { onSuccess: saved => reset(profileFormValues(saved)) });
-    })}
-      className="profile-form">
-      <fieldset disabled={updateMutation.isPending} className="profile-edit-fields">
-      <div className="form-group">
-        <label htmlFor="profile-full-name">Full Name</label>
-        <input id="profile-full-name" type="text" {...register('fullName')} />
-      </div>
-
-      <div className="form-group">
-        <label htmlFor="profile-preferred-name">Preferred Name</label>
-        <input id="profile-preferred-name" type="text" {...register('preferredName')} placeholder="Name you prefer to be called" />
-      </div>
-
-      <div className="form-group">
-        <label htmlFor="profile-email">Email</label>
-        <input id="profile-email" type="email" value={profile?.email || ''} disabled className="read-only" />
-        <button type="button" className="btn-secondary profile-change-email" onClick={onEmailChange}>
-          Change Email
-        </button>
-      </div>
-
-      <div className="form-group">
-        <label htmlFor="profile-location">Location</label>
-        <input id="profile-location" type="text" {...register('location')} placeholder="City, Country" />
-      </div>
-
-      <div className="form-group">
-        <label htmlFor="profile-timezone">Timezone</label>
-        <select id="profile-timezone" {...register('timezone')}>
-          <option value="">Select timezone</option>
-          <option value="America/New_York">Eastern Time (ET)</option>
-          <option value="America/Chicago">Central Time (CT)</option>
-          <option value="America/Denver">Mountain Time (MT)</option>
-          <option value="America/Los_Angeles">Pacific Time (PT)</option>
-          <option value="Europe/London">London (GMT)</option>
-          <option value="Europe/Paris">Paris (CET)</option>
-          <option value="Asia/Tokyo">Tokyo (JST)</option>
-          <option value="Asia/Shanghai">Shanghai (CST)</option>
-        </select>
-      </div>
-
-      </fieldset>
-      <ProfileSave mutation={updateMutation} changes={isDirty ? changes : ''} discard={() => confirmDraftDiscard(warning, discard)} />
-    </form>
-  );
-};
-
 function profileFormValues(profile?: ProfileData) {
   return {
     fullName: profile?.fullName ?? profile?.full_name ?? '',
@@ -347,156 +260,157 @@ function profileFormValues(profile?: ProfileData) {
   };
 }
 
-function ProfileSave({ mutation, changes, discard }: { mutation: ProfileUpdate; changes: string; discard: () => void }) {
-  return <div className="profile-save">
-    {changes && mutation.isError && <ErrorMessage message="Could not save your profile. Your changes are still here; try again." />}
-    <p role="status">{mutation.isPending ? 'Saving profile…' : changes ? `Changed: ${changes}` : mutation.isSuccess ? 'Profile updated.' : ''}</p>
-    {changes && <div className="profile-edit-actions">
-      <button type="submit" className="btn-primary" disabled={mutation.isPending}>Save Changes</button>
-      <button type="button" className="btn-secondary" disabled={mutation.isPending} onClick={discard}>Discard edits</button>
-    </div>}
+function ProfilePicture({ profile, preview }: { profile?: ProfileData; preview?: string }) {
+  const picture = preview || profile?.profileImageUrl || profile?.profile_image_url;
+  const initials = profileFormValues(profile).fullName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  return <div className="profile-picture-wrapper" aria-hidden="true">
+    {picture ? <img src={picture} alt="" className="profile-picture" />
+      : <div className="profile-picture-placeholder">{initials || 'U'}</div>}
   </div>;
 }
 
-// Contact Section Component
-const ContactSection = ({
-  profile,
-  updateMutation,
-}: {
-  profile: ProfileData | undefined;
-  updateMutation: ProfileUpdate;
-}) => {
-  const savedPhones = profile?.phoneNumbers ?? profile?.phone_numbers ?? [];
-  const [draftPhones, setPhoneNumbers] = useState<string[] | null>(null);
-  const phoneNumbers = draftPhones ?? savedPhones;
-  const enteredPhones = phoneNumbers.map(phone => phone.trim()).filter(Boolean);
-  const dirty = JSON.stringify(enteredPhones) !== JSON.stringify(savedPhones);
-  const warning = dirty ? 'Discard unsaved contact changes?' : null;
-  const discard = () => { setPhoneNumbers(null); updateMutation.reset(); };
-  const confirmDraftDiscard = useConfirmDraftDiscard();
-  useDraftNavigationWarning(warning, discard);
-
-  const onSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!dirty || updateMutation.isPending) return;
-    updateMutation.mutate({ phoneNumbers: enteredPhones }, { onSuccess: () => setPhoneNumbers(null) });
+function useProfileEditorClose(message: string | null, pending: boolean, close: () => void) {
+  const confirm = useConfirmDraftDiscard();
+  useDraftNavigationWarning(pending ? 'Wait for this request to finish.' : message, close, undefined, undefined, undefined, pending);
+  return () => {
+    if (!pending) confirm(message, close);
   };
+}
 
-  const addPhoneNumber = () => {
-    setPhoneNumbers([...phoneNumbers, '']);
-  };
-
-  const removePhoneNumber = (index: number) => {
-    setPhoneNumbers(phoneNumbers.filter((_, i) => i !== index));
-  };
-
-  const updatePhoneNumber = (index: number, value: string) => {
-    const updated = [...phoneNumbers];
-    updated[index] = value;
-    setPhoneNumbers(updated);
-  };
-
-  return (
-    <form onSubmit={onSubmit} className="profile-form">
-      <fieldset disabled={updateMutation.isPending} className="profile-edit-fields">
-      <div className="form-group">
-        <strong>Phone Numbers</strong>
-        {phoneNumbers.map((phone, index) => (
-          <div key={index} className="phone-number-row">
-            <input
-              type="tel"
-              aria-label={`Phone number ${index + 1}`}
-              value={phone}
-              onChange={(e) => updatePhoneNumber(index, e.target.value)}
-              placeholder="+1-234-567-8900"
-            />
-            <button
-              type="button"
-              onClick={() => removePhoneNumber(index)}
-              className="remove-button"
-            >
-              Remove
-            </button>
-          </div>
-        ))}
-        <button type="button" onClick={addPhoneNumber} className="add-button">
-          + Add Phone Number
-        </button>
-      </div>
-
-      </fieldset>
-      <ProfileSave mutation={updateMutation} changes={dirty ? `Phone numbers (${enteredPhones.length})` : ''}
-        discard={() => confirmDraftDiscard(warning, discard)} />
-    </form>
-  );
-};
-
-// Password Section Component
-const PasswordSection = ({
-  onPasswordReset, pending, disabled, error,
-}: {
-  onPasswordReset: () => void;
-  pending: boolean;
-  disabled: boolean;
-  error: Error | null;
-}) => {
-  return (
-    <div className="profile-form">
-      <div className="form-group">
-        <h3>Password Reset</h3>
-        <p>We’ll email you a verification code.</p>
-      </div>
-      {error && <ErrorMessage message={authRequestError(error, 'Could not request a reset code.')} />}
-      <button type="button" className="btn-primary" disabled={pending || disabled} onClick={onPasswordReset}>
-        {pending ? 'Sending…' : 'Reset Password'}
-      </button>
+function ProfileSave({ mutation, dirty, cancel }: { mutation: ProfileUpdate; dirty: boolean; cancel: () => void }) {
+  return <>
+    {mutation.isError && <ErrorMessage message="Could not save your profile. Your changes are still here; try again." />}
+    <div className="profile-edit-actions">
+      <button type="submit" className="btn-primary" disabled={!dirty || mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save Changes'}</button>
+      <button type="button" className="btn-secondary" disabled={mutation.isPending} onClick={cancel}>Cancel</button>
     </div>
-  );
-};
+  </>;
+}
 
-// Avatar Section Component
-const AvatarSection = ({
-  profile,
-  onAvatarUpload,
-  avatarMutation,
-}: {
-  profile: ProfileData | undefined;
-  onAvatarUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  avatarMutation: Pick<UseMutationResult, 'isPending' | 'isSuccess' | 'error'>;
-}) => {
-  return (
-    <div className="profile-form">
-      <div className="form-group">
-        <h3>Profile Picture</h3>
-        <p>Upload a profile picture to personalize your account.</p>
-      </div>
-      <div className="avatar-upload-section">
-        <div className="profile-picture-wrapper">
-          {(profile?.profileImageUrl || profile?.profile_image_url) ? (
-            <img src={String(profile.profileImageUrl || profile.profile_image_url || '')} alt="Profile" className="profile-picture" />
-          ) : (
-            <div className="profile-picture-placeholder">
-              {(profile?.fullName || profile?.full_name)?.[0]?.toUpperCase() || 'U'}
-            </div>
-          )}
-        </div>
-        <label className="avatar-upload-label" title="Click to upload profile picture">
-          <input
-            type="file"
-            accept="image/jpeg,image/jpg,image/png,image/webp"
-            onChange={onAvatarUpload}
-            disabled={avatarMutation.isPending}
-          />
-          <span className="avatar-upload-text">
-            {avatarMutation.isPending ? 'Uploading...' : 'Upload Photo'}
-          </span>
+function AccountEditor({ values, mutation, close }: {
+  values: ReturnType<typeof profileFormValues>; mutation: ProfileUpdate; close: () => void;
+}) {
+  const { register, handleSubmit, formState: { isDirty, dirtyFields } } = useForm({ defaultValues: values });
+  const cancel = useProfileEditorClose(isDirty ? 'Discard unsaved account changes?' : null, mutation.isPending, close);
+  return <RecordDialog title="Edit account" close={cancel} className="profile-dialog" focusTitle>
+    <form onSubmit={handleSubmit(data => {
+      if (!isDirty || mutation.isPending) return;
+      const changed = Object.keys(dirtyFields) as (keyof typeof data)[];
+      mutation.mutate(Object.fromEntries(changed.map(key => [key, data[key].trim()])));
+    })}>
+      <fieldset disabled={mutation.isPending} className="profile-edit-fields">
+        <label htmlFor="profile-full-name">Full Name<input id="profile-full-name" autoComplete="name" {...register('fullName')} /></label>
+        <label htmlFor="profile-preferred-name">Preferred Name<input id="profile-preferred-name" autoComplete="nickname" {...register('preferredName')} /></label>
+        <label htmlFor="profile-location">Location<input id="profile-location" placeholder="City, Country" {...register('location')} /></label>
+        <label htmlFor="profile-timezone">Time zone<select id="profile-timezone" {...register('timezone')}>
+          <option value="">Not set</option>
+          {values.timezone && !timezones.some(([id]) => id === values.timezone) && <option value={values.timezone}>{values.timezone}</option>}
+          {timezones.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>
+      </fieldset>
+      <ProfileSave mutation={mutation} dirty={isDirty} cancel={cancel} />
+    </form>
+  </RecordDialog>;
+}
+
+function ContactEditor({ phones, mutation, close }: { phones: string[]; mutation: ProfileUpdate; close: () => void }) {
+  const [draft, setDraft] = useState(() => [...phones]);
+  const [original] = useState(phones);
+  const controls = useRef<HTMLFieldSetElement>(null);
+  const entered = draft.map(phone => phone.trim()).filter(Boolean);
+  const dirty = JSON.stringify(entered) !== JSON.stringify(original);
+  const cancel = useProfileEditorClose(dirty ? 'Discard unsaved contact changes?' : null, mutation.isPending, close);
+  const focusPhone = (index: number) => requestAnimationFrame(() => {
+    const fieldset = controls.current;
+    (fieldset?.querySelectorAll('input')[index] ?? fieldset?.querySelector<HTMLElement>('#profile-add-phone'))?.focus();
+  });
+  return <RecordDialog title="Edit phone numbers" close={cancel} className="profile-dialog" focusTitle>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (dirty && !mutation.isPending) mutation.mutate({ phoneNumbers: entered });
+    }}>
+      <fieldset ref={controls} disabled={mutation.isPending} className="profile-edit-fields">
+        {draft.map((phone, index) => <div key={index} className="phone-number-row">
+          <label htmlFor={`profile-phone-${index}`}>Phone number {index + 1}
+            <input id={`profile-phone-${index}`} type="tel" value={phone} placeholder="+1 202 555 0100"
+              onChange={event => setDraft(draft.map((value, i) => i === index ? event.target.value : value))} />
+          </label>
+          <button type="button" className="btn-secondary" aria-label={`Remove phone number ${index + 1}`}
+            onClick={() => { setDraft(draft.filter((_, i) => i !== index)); focusPhone(Math.min(index, draft.length - 2)); }}>Remove</button>
+        </div>)}
+        <div><button id="profile-add-phone" type="button" className="btn-secondary"
+          onClick={() => { setDraft([...draft, '']); focusPhone(draft.length); }}>Add Phone Number</button></div>
+      </fieldset>
+      <ProfileSave mutation={mutation} dirty={dirty} cancel={cancel} />
+    </form>
+  </RecordDialog>;
+}
+
+function PasswordRequest({ email, mutation, close }: {
+  email: string; mutation: { isPending: boolean; error: Error | null; mutate: (email: string) => void }; close: () => void;
+}) {
+  const cancel = useProfileEditorClose(null, mutation.isPending, close);
+  return <RecordDialog title="Send a reset code" close={cancel} className="profile-dialog" focusTitle>
+    <p>We’ll send a verification code to <strong>{email}</strong>. You can choose a new password after verification.</p>
+    {mutation.error && <ErrorMessage message={authRequestError(mutation.error, 'Could not request a reset code.')} />}
+    <div className="profile-edit-actions">
+      <button type="button" className="btn-primary" disabled={mutation.isPending} onClick={() => mutation.mutate(email)}>
+        {mutation.isPending ? 'Sending…' : 'Send reset code'}
+      </button>
+      <button type="button" className="btn-secondary" disabled={mutation.isPending} onClick={cancel}>Cancel</button>
+    </div>
+  </RecordDialog>;
+}
+
+function PictureEditor({ profile, mutation, close }: {
+  profile?: ProfileData;
+  mutation: { isPending: boolean; error: Error | null; mutate: (file: File) => void; reset: () => void };
+  close: () => void;
+}) {
+  const [file, setFile] = useState<File>();
+  const [preview, setPreview] = useState<string>();
+  const [fileError, setFileError] = useState('');
+  const cancel = useProfileEditorClose(file ? 'Discard the selected profile picture?' : null, mutation.isPending, close);
+  useEffect(() => {
+    if (!file) { setPreview(undefined); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return <RecordDialog title="Change picture" close={cancel} className="profile-dialog" focusTitle>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (file && !mutation.isPending) mutation.mutate(file);
+    }}>
+      <div className="profile-row">
+        <div className="profile-picture-section"><ProfilePicture profile={profile} preview={preview} /><strong>{file ? 'Preview' : 'Current picture'}</strong></div>
+        <label className="avatar-upload-label">
+          <input type="file" accept={pictureTypes.join(',')} disabled={mutation.isPending} onChange={event => {
+            const selected = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (!selected) return;
+            mutation.reset();
+            if (!pictureTypes.includes(selected.type) || selected.size > 5 * 1024 * 1024) {
+              setFile(undefined);
+              setFileError('Choose a JPG, PNG, or WebP file up to 5 MB.');
+              return;
+            }
+            setFileError('');
+            setFile(selected);
+          }} />
+          <span>Choose photo</span>
         </label>
       </div>
-      {avatarMutation.error && <ErrorMessage message={authRequestError(avatarMutation.error, 'Could not upload your profile picture.')} />}
-      {avatarMutation.isSuccess && <p role="status">Profile picture updated.</p>}
-    </div>
-  );
-};
+      {file && <p>{file.name}</p>}
+      {fileError && <ErrorMessage message={fileError} />}
+      {mutation.error && <ErrorMessage message={authRequestError(mutation.error, 'Could not upload your profile picture. Try again.')} />}
+      <div className="profile-edit-actions">
+        <button type="submit" className="btn-primary" disabled={!file || mutation.isPending}>{mutation.isPending ? 'Uploading…' : 'Save picture'}</button>
+        <button type="button" className="btn-secondary" disabled={mutation.isPending} onClick={cancel}>Cancel</button>
+      </div>
+    </form>
+  </RecordDialog>;
+}
 
 // Email Change Modal Component
 const EmailChangeModal = ({
@@ -514,11 +428,9 @@ const EmailChangeModal = ({
   pending: boolean;
   failed: boolean;
 }) => {
-  const confirmDraftDiscard = useConfirmDraftDiscard();
+  const cancel = useProfileEditorClose(newEmail.trim() ? 'Discard the new email address?' : null, pending, onClose);
   return (
-    <AuthDialog title="Change Email" onClose={() => {
-      if (!pending) confirmDraftDiscard(newEmail.trim() ? 'Discard the new email address?' : null, onClose);
-    }}>
+    <AuthDialog title="Change Email" onClose={cancel}>
           <form onSubmit={onSubmit}>
             <div className="form-group">
               <label htmlFor="profile-new-email">New Email Address</label>
