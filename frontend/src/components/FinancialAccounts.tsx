@@ -6,11 +6,13 @@ import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
 import CardActions from './CardActions';
-import FinanceLayoutToggle from './FinanceLayoutToggle';
 import { financialCurrencies as currencies, financeErrorMessage as message, financeMoney, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { getReportingDate } from '../utils/reportingPeriod';
 import ShortHelp from './ShortHelp';
+import ConfirmationDialog from './ConfirmationDialog';
+import { useAuthStore } from '../context/AuthContext';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import './FinancialAccounts.css';
 
 const accountTypes = [
@@ -120,6 +122,7 @@ function balanceStatus(account: Account) {
   if (age < 0) return 'Future-dated observation';
   return age > 30 ? 'Balance older than 30 days' : 'Dated manual balance';
 }
+const needsReview = (account: Account) => !account.is_archived && balanceStatus(account) !== 'Dated manual balance';
 const balanceLabel = (account: Account) =>
   account.account_type === 'credit_card' || account.account_type === 'loan' ? 'Amount owed' : 'Balance';
 const utilization = (account: Account) => account.credit_utilization == null
@@ -130,12 +133,18 @@ const accountType = (account: Account) => account.is_retirement ? 'retirement' :
 const cashTypes: AccountGroup[] = ['checking', 'savings', 'cash'];
 const wideAccounts = '(min-width: 1100px)';
 
-export default function FinancialAccounts({ showUsd = false, reportingDate = getReportingDate(), grid = false, onToggleLayout }: {
-  showUsd?: boolean; reportingDate?: string; grid?: boolean; onToggleLayout?: () => void;
+export default function FinancialAccounts({ showUsd = false, reportingDate = getReportingDate() }: {
+  showUsd?: boolean; reportingDate?: string;
 } = {}) {
   const client = useQueryClient();
+  const ownerId = useAuthStore(state => state.user?.id);
+  const layoutKey = ownerId ? `lifeos-finance-accounts-layout:${ownerId}` : null;
+  const [grid, setGrid] = useState(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid');
   const [wide, setWide] = useState(false);
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const [scope, setScope] = useState<'active' | 'review' | 'archived'>('active');
+  const [search, setSearch] = useState('');
+  const [balancesHidden, setBalancesHidden] = useState(false);
+  const [confirmStatus, setConfirmStatus] = useState<Account | null>(null);
   const [typeFilter, setTypeFilter] = useState('all');
   const [currencyFilter, setCurrencyFilter] = useState('all');
   const [editing, setEditing] = useState<Account | null>(null);
@@ -146,6 +155,10 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   const observationRef = useRef<HTMLInputElement>(null);
   const accountNameRef = useRef<HTMLInputElement>(null);
   const addAccountRef = useRef<HTMLButtonElement>(null);
+  const scopeRef = useRef<HTMLSelectElement>(null);
+  const libraryRef = useRef<HTMLHeadingElement>(null);
+  const detailTrigger = useRef<HTMLButtonElement | null>(null);
+  const actionRefs = useRef(new Map<string, HTMLButtonElement>());
   const cardRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusAfterForm = useRef<string | null | undefined>(undefined);
   useEffect(() => {
@@ -160,9 +173,6 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     if (selectedId && dialog && !dialog.open) dialog.showModal();
   }, [selectedId, wide]);
   useEffect(() => {
-    if (showObservation) observationRef.current?.focus();
-  }, [showObservation, wide]);
-  useEffect(() => {
     if (showForm) accountNameRef.current?.focus();
   }, [showForm]);
   const [form, setForm] = useState(newForm);
@@ -174,9 +184,14 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   });
   const isFirstAccount = accounts.isSuccess && accounts.data.length === 0;
   const availableAccounts = accounts.data ?? [];
-  const visibleAccounts = availableAccounts.filter(account => (includeArchived || !account.is_archived)
+  const reviewCount = availableAccounts.filter(needsReview).length;
+  const term = search.trim().toLowerCase();
+  const visibleAccounts = availableAccounts.filter(account => (scope === 'archived' ? account.is_archived
+    : scope === 'review' ? needsReview(account) : !account.is_archived)
     && (typeFilter === 'all' || accountType(account) === typeFilter)
-    && (currencyFilter === 'all' || account.currency === currencyFilter));
+    && (currencyFilter === 'all' || account.currency === currencyFilter)
+    && (!term || [account.name, account.institution_name, account.account_suffix,
+      accountTypes.find(([type]) => type === accountType(account))?.[1]].some(value => value?.toLowerCase().includes(term))));
   const groupedAccounts = accountTypes.map(([group, label, heading]) => ({
     group, label, heading,
     entries: visibleAccounts.filter(account => accountType(account) === group),
@@ -187,17 +202,27 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     enabled: selectedId !== null,
   });
   const selectedAccount = detail.data?.account;
+  const canRecord = selectedAccount != null && !selectedAccount.is_archived;
   const selectedHeading = accountTypes.find(([type]) => selectedAccount && accountType(selectedAccount) === type)?.[1];
-  const closeDetails = () => {
+  useEffect(() => {
+    if (showObservation && canRecord) observationRef.current?.focus();
+  }, [showObservation, canRecord, wide]);
+  const closeDetails = (restoreFocus = true) => {
     dialogRef.current?.close();
     setSelectedId(null);
     setShowObservation(false);
-    if (selectedId) cardRefs.current.get(selectedId)?.focus();
+    if (restoreFocus && selectedId) {
+      (detailTrigger.current?.isConnected ? detailTrigger.current : cardRefs.current.get(selectedId) ?? scopeRef.current)?.focus();
+    }
+    detailTrigger.current = null;
   };
+  const displayUsd = showUsd && !balancesHidden;
+  const displayAmount = (currency: string, value: string | null, fallback?: string) =>
+    balancesHidden && value != null ? 'Balance hidden' : financeMoney(currency, value, fallback);
   const rates = useUsdRates([
     ...visibleAccounts.filter(account => account.currency !== 'USD').map(account => account.balance_as_of),
     ...(detail.data && detail.data.account.currency !== 'USD' ? detail.data.balance_history.map(balance => balance.balance_as_of) : []),
-  ], showUsd, reportingDate);
+  ], displayUsd, reportingDate);
   const refresh = () => { void refreshFinance(client, 'accounts'); };
   const save = useMutation({
     mutationFn: () => {
@@ -268,6 +293,23 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
     setShowForm(true);
   };
   const submit = (event: FormEvent) => { event.preventDefault(); save.mutate(); };
+  const openDetails = (account: Account, trigger: HTMLButtonElement, observe = false) => {
+    if (selectedId === account.id && !observe) return;
+    detailTrigger.current = trigger;
+    record.reset();
+    status.reset();
+    setNotice('');
+    setObservation({ balance: '', balance_as_of: today() });
+    setShowObservation(observe);
+    setSelectedId(account.id);
+    if (observe && showObservation && selectedId === account.id) observationRef.current?.focus();
+  };
+  const editingBlocked = record.isPending || status.isPending || save.isPending || showForm;
+  const clearFilters = () => {
+    setSearch('');
+    setTypeFilter('all');
+    setCurrencyFilter('all');
+  };
   const renderAccount = (account: Account, typeLabel?: string) => (
         <div key={account.id} className={`account-card-shell${isOverTarget(account) ? ' account-card-over-target' : ''}`}
           data-selected={selectedId === account.id || undefined}>
@@ -277,39 +319,37 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               else cardRefs.current.delete(account.id);
             }}
             aria-haspopup={wide ? undefined : 'dialog'} aria-expanded={wide ? selectedId === account.id : undefined}
-            disabled={record.isPending || status.isPending || save.isPending}
-            onClick={() => {
-              if (selectedId === account.id) return;
-              record.reset();
-              status.reset();
-              setNotice('');
-              setShowObservation(false);
-              setObservation({ balance: '', balance_as_of: today() });
-              setSelectedId(account.id);
-            }}>
+            disabled={editingBlocked}
+            onClick={event => openDetails(account, event.currentTarget)}>
             <span className="account-row-name">
               <strong>{account.name}{account.is_archived ? ' (Archived)' : ''}</strong>
-              <small>{typeLabel && `${typeLabel} · `}{account.currency}{typeLabel ? <br /> : ' · '}{account.balance_as_of
-                ? <>{balanceStatus(account)} as of <time dateTime={account.balance_as_of}>{account.balance_as_of}</time></>
-                : 'Balance not recorded'}</small>
-              {account.account_type === 'credit_card' &&
+              <small>{typeLabel && `${typeLabel} · `}{account.currency}{account.account_suffix && ` · ending ${account.account_suffix}`}</small>
+              <small className={needsReview(account) ? 'account-review-label' : undefined}>
+                {balanceStatus(account)}{account.balance_as_of && <> as of <time dateTime={account.balance_as_of}>{account.balance_as_of}</time></>}
+              </small>
+              {!balancesHidden && account.account_type === 'credit_card' &&
                 <small className="account-utilization-label">{isOverTarget(account) ? 'Above 25% utilization' : `Utilization: ${utilization(account)}`}</small>}
             </span>
             <span className="account-row-amount">
-              <strong>{financeMoney(account.currency, account.balance ?? null, '—')}</strong>
+              <strong>{displayAmount(account.currency, account.balance ?? null, '—')}</strong>
               {account.balance != null && balanceLabel(account) === 'Amount owed' && <small>Amount owed</small>}
+              <small className="account-history-link">Balance history</small>
             </span>
           </button>
-          <CardActions name={account.name}>{close => <>
+          {!account.is_archived && <button type="button" className="btn-secondary account-record-action"
+            aria-label={`Record balance for ${account.name}`} disabled={editingBlocked}
+            onClick={event => openDetails(account, event.currentTarget, true)}>Record balance</button>}
+          <CardActions name={account.name} triggerRef={node => {
+            if (node) actionRefs.current.set(account.id, node);
+            else actionRefs.current.delete(account.id);
+          }}>{close => <>
             {!account.is_archived && <button type="button" className="btn-secondary"
-              disabled={status.isPending || record.isPending || save.isPending}
-              onClick={() => { close(); closeDetails(); openForm(account); }}>Edit account</button>}
-            <button type="button" className="btn-secondary" disabled={status.isPending || record.isPending || save.isPending}
+              disabled={editingBlocked || balancesHidden}
+              onClick={() => { close(); closeDetails(false); openForm(account); }}>Edit account</button>}
+            <button type="button" className="btn-secondary" disabled={editingBlocked}
               onClick={() => {
                 close();
-                if (selectedId === account.id && !includeArchived) closeDetails();
-                setNotice('');
-                status.mutate({ id: account.id, archived: !account.is_archived });
+                setConfirmStatus(account);
               }}>
               {account.is_archived ? 'Restore account' : 'Archive account'}
             </button>
@@ -327,12 +367,17 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   return (
     <section className="financial-accounts" aria-label="Manual financial accounts">
       <div className="account-actions account-page-heading">
-        <div><h2>Accounts</h2><p>Review balances, credit utilization, and account history.</p></div>
-        {!isFirstAccount && <button ref={addAccountRef} type="button" className="btn-primary" disabled={save.isPending} onClick={() => openForm(null)}>Add Account</button>}
+        <div><h2>Accounts</h2><p>Review manual balances, spot accounts that need a refresh, and keep a dated history.</p></div>
+        <div className="account-heading-tools">
+          {!isFirstAccount && <button type="button" className="btn-secondary" disabled={showForm}
+            onClick={() => setBalancesHidden(value => !value)}>{balancesHidden ? 'Show balances' : 'Hide balances'}</button>}
+          {!isFirstAccount && <button ref={addAccountRef} type="button" className="btn-primary" disabled={editingBlocked} onClick={() => openForm(null)}>Add Account</button>}
+        </div>
       </div>
       <p>Recorded balance · Not updated by transactions
         <ShortHelp term="recorded balance">Live Net Worth uses the latest dated balance. If you record $100 and then $120 for the same date, only $120 counts.</ShortHelp>
       </p>
+      {balancesHidden && <p>Balances are hidden on this page. Show balances to edit existing account details.</p>}
       {showForm && (
         <form className="financial-form" onSubmit={submit}>
           <fieldset disabled={save.isPending} className="account-fieldset">
@@ -409,28 +454,53 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       )}
       {(!selectedId || wide) && notice && <p role="status">{notice}</p>}
       {status.error && <ErrorMessage message={message(status.error)} />}
+      {accounts.isSuccess && !isFirstAccount && <section className="account-review" aria-labelledby="accounts-review-title">
+        <div><h3 id="accounts-review-title">Needs a balance update</h3>
+          <p>{reviewCount ? `${reviewCount} active ${reviewCount === 1 ? 'account needs' : 'accounts need'} review: missing, manually outdated, older than 30 days, or future-dated.`
+            : 'No active balances need review.'}</p></div>
+        <button type="button" className="btn-secondary" disabled={!reviewCount || editingBlocked} onClick={() => {
+          closeDetails(false);
+          clearFilters();
+          setScope('review');
+          scopeRef.current?.focus();
+        }}>Show accounts to review</button>
+      </section>}
       <div className="account-workspace" data-with-details={Boolean(selectedId) || undefined}>
         <div className="account-directory">
+          {!isFirstAccount && <h3 ref={libraryRef} tabIndex={-1} className="account-library-title">Account library</h3>}
           {!isFirstAccount && <div className="account-filters" role="group" aria-label="Account filters">
+            <label>Search accounts<input type="search" value={search} disabled={editingBlocked}
+              placeholder="Name, type, or last four" onChange={event => { closeDetails(false); setSearch(event.target.value); }} /></label>
             <label>Account type
-              <select disabled={record.isPending} value={typeFilter} onChange={event => { setTypeFilter(event.target.value); setSelectedId(null); }}>
+              <select disabled={editingBlocked} value={typeFilter} onChange={event => { closeDetails(false); setTypeFilter(event.target.value); }}>
                 <option value="all">All account types</option>
                 {accountTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label>Account currency
-              <select disabled={record.isPending} value={currencyFilter} onChange={event => { setCurrencyFilter(event.target.value); setSelectedId(null); }}>
+              <select disabled={editingBlocked} value={currencyFilter} onChange={event => { closeDetails(false); setCurrencyFilter(event.target.value); }}>
                 <option value="all">All currencies</option>
                 {[...new Set(availableAccounts.map(account => account.currency))].sort().map(currency => <option key={currency}>{currency}</option>)}
               </select>
             </label>
-            <label className="account-archived-filter"><input type="checkbox" checked={includeArchived} disabled={record.isPending}
-              onChange={event => {
-                if (!event.target.checked && availableAccounts.some(account => account.id === selectedId && account.is_archived)) setSelectedId(null);
-                setIncludeArchived(event.target.checked);
-              }} /> Include archived accounts</label>
-            {onToggleLayout && <FinanceLayoutToggle grid={grid} onToggle={onToggleLayout} />}
+            <label htmlFor="account-scope">Show
+            <select ref={scopeRef} id="account-scope" disabled={editingBlocked} value={scope}
+              onChange={event => { closeDetails(false); setScope(event.target.value as typeof scope); }}>
+              <option value="active">Active accounts</option><option value="review">Needs review</option><option value="archived">Archived accounts</option>
+            </select></label>
+            <div className="account-layout" role="group" aria-label="Account layout">
+              {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary"
+                aria-pressed={grid === (mode === 'grid')} disabled={editingBlocked} onClick={() => {
+                  if (grid === (mode === 'grid')) return;
+                  closeDetails(false);
+                  writeLocalWorkspace(layoutKey, mode);
+                  setGrid(mode === 'grid');
+                }}>{mode === 'grid' ? 'Grid' : 'List'}</button>)}
+            </div>
           </div>}
+          {accounts.isSuccess && !isFirstAccount && <p className="account-result-count" role="status">
+            {visibleAccounts.length} {visibleAccounts.length === 1 ? 'account' : 'accounts'} shown.
+          </p>}
           {accounts.isLoading ? <LoadingSpinner message="Loading accounts..." /> :
             accounts.error ? <ErrorMessage message={message(accounts.error)} onRetry={() => { void accounts.refetch(); }} /> :
               groupedAccounts.length ? grid ? <div className="account-grid" role="group" aria-label="Accounts grid">
@@ -444,10 +514,13 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               </div> : !showForm && (isFirstAccount
             ? <EmptyState title="No accounts yet" message="LifeOS tracks account balances manually. Importing a statement adds transactions without changing the balance."
                 actionLabel="Add your first account" actionRef={addAccountRef} onAction={() => openForm(null)} />
-            : typeFilter !== 'all' || currencyFilter !== 'all'
-              ? <EmptyState title="No matching accounts" message="Try another account type or currency."
-                actionLabel="Clear filters" onAction={() => { setTypeFilter('all'); setCurrencyFilter('all'); }} />
-              : <EmptyState title="No active accounts" message="Include archived accounts to review or restore them." />)}
+            : typeFilter !== 'all' || currencyFilter !== 'all' || term
+              ? <EmptyState title="No matching accounts" message="Try changing the search or filters."
+                actionLabel="Clear filters" onAction={clearFilters} />
+              : scope === 'review' ? <EmptyState title="No accounts need review" message="Choose Active accounts to see all current balances." />
+              : scope === 'archived' ? <EmptyState title="No archived accounts" message="Archived accounts will appear here with their balance history." />
+              : <EmptyState title="No active accounts" message="Choose Archived accounts to review or restore an account." />)}
+          {!isFirstAccount && <p className="account-result-count">Balances stay in each account&apos;s original currency. No mixed-currency total is shown here.</p>}
         </div>
       {selectedId && (
         <AccountDetail ref={wide ? undefined : dialogRef} className="account-detail" aria-labelledby="account-detail-title"
@@ -466,7 +539,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
             </div>
             <div className="account-detail-actions">
               <button type="button" className="btn-secondary" disabled={record.isPending || status.isPending}
-                onClick={closeDetails}>Close details</button>
+                onClick={() => closeDetails()}>Close details</button>
               {selectedAccount && !selectedAccount.is_archived && <button type="button" className="btn-secondary"
                 aria-expanded={showObservation} disabled={record.isPending}
                 onClick={() => setShowObservation(value => !value)}>Record balance</button>}
@@ -480,16 +553,16 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   <p>{selectedAccount.institution_name ?? 'No institution'}{selectedAccount.account_suffix ? ` - ending ${selectedAccount.account_suffix}` : ''}
                     {selectedAccount.is_archived && ' (Archived)'}</p>
                   <dl className="account-key-balances">
-                    <div><dt>{balanceLabel(selectedAccount)}</dt><dd>{financeMoney(selectedAccount.currency, selectedAccount.balance, 'Not recorded')}</dd></div>
-                    {selectedAccount.account_type === 'credit_card' && selectedAccount.credit_limit != null &&
+                    <div><dt>{balanceLabel(selectedAccount)}</dt><dd>{displayAmount(selectedAccount.currency, selectedAccount.balance, 'Not recorded')}</dd></div>
+                    {!balancesHidden && selectedAccount.account_type === 'credit_card' && selectedAccount.credit_limit != null &&
                       <div><dt>Credit limit</dt><dd>{financeMoney(selectedAccount.currency, selectedAccount.credit_limit)}</dd></div>}
                   </dl>
                   <p>{balanceStatus(selectedAccount)}{selectedAccount.balance_as_of && <> as of <time dateTime={selectedAccount.balance_as_of}>{selectedAccount.balance_as_of}</time></>}</p>
                   {selectedAccount.balance_recorded_at && <p>Recorded {new Date(selectedAccount.balance_recorded_at).toLocaleString()}</p>}
-                  {showUsd && selectedAccount.currency !== 'USD' &&
+                  {displayUsd && selectedAccount.currency !== 'USD' &&
                     <p>{datedUsdEstimate(rates, selectedAccount.balance, selectedAccount.currency, selectedAccount.balance_as_of)}</p>}
                 </section>
-                {selectedAccount.account_type === 'credit_card' &&
+                {!balancesHidden && selectedAccount.account_type === 'credit_card' &&
                   <section className="account-detail-group" aria-labelledby="account-credit-title">
                     <h4 id="account-credit-title">Credit and statement</h4>
                     <p>Credit utilization: {utilization(selectedAccount)}</p>
@@ -508,13 +581,13 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   </section>}
                 {selectedAccount.contribution_due_date && selectedAccount.contribution_frequency && <section className="account-detail-group" aria-labelledby="account-contribution-title">
                   <h4 id="account-contribution-title">Recurring contribution</h4>
-                  <p>{selectedAccount.currency} {selectedAccount.contribution_amount} · {contributionFrequencyLabels[selectedAccount.contribution_frequency]}</p>
+                  <p>{!balancesHidden && `${selectedAccount.currency} ${selectedAccount.contribution_amount} · `}{contributionFrequencyLabels[selectedAccount.contribution_frequency]}</p>
                   <p>Next contribution: <time dateTime={selectedAccount.contribution_due_date}>{selectedAccount.contribution_due_date}</time></p>
                 </section>}
                 {(selectedAccount.account_type === 'credit_card' || selectedAccount.account_type === 'loan') &&
                   <section className="account-detail-group" aria-labelledby="account-payments-title">
                     <h4 id="account-payments-title">Payments</h4>
-                    {selectedAccount.account_type === 'credit_card' && <p>Minimum payment: {selectedAccount.minimum_payment == null ? 'Not recorded' : `${selectedAccount.currency} ${selectedAccount.minimum_payment}`}</p>}
+                    {!balancesHidden && selectedAccount.account_type === 'credit_card' && <p>Minimum payment: {selectedAccount.minimum_payment == null ? 'Not recorded' : `${selectedAccount.currency} ${selectedAccount.minimum_payment}`}</p>}
                     <p>Payment due: {selectedAccount.payment_due_date
                       ? <time dateTime={selectedAccount.payment_due_date}>{selectedAccount.payment_due_date}</time> : 'Not recorded'}</p>
                     {selectedAccount.payment_repeat_day != null && <p>Repeats monthly on day {selectedAccount.payment_repeat_day}, or the last day of shorter months.</p>}
@@ -524,6 +597,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                 <section className="account-detail-group" aria-labelledby="account-history-title">
                 <h4 id="account-history-title">Balance history</h4>
                 <p>The latest balance-as-of date is authoritative. A newer entry for the same date takes precedence; backdated entries do not replace a later balance.</p>
+                {selectedAccount.is_stale && <p>This account was manually marked outdated. Clear that flag in Edit account when it no longer applies.</p>}
                 {showObservation && !detail.data.account.is_archived && <form className="financial-form" onSubmit={event => { event.preventDefault(); record.mutate({ id: detail.data.account.id, ...observation }); }}>
                   <fieldset disabled={record.isPending} className="account-fieldset">
                   <h4>Record balance observation</h4>
@@ -538,8 +612,8 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   <tbody>{detail.data.balance_history.map(balance => <tr key={balance.id}>
                     <th scope="row"><time dateTime={balance.balance_as_of}>{balance.balance_as_of}</time>
                       <small>Recorded {new Date(balance.recorded_at).toLocaleString()}</small></th>
-                    <td><strong>{financeMoney(selectedAccount.currency, balance.balance)}</strong>
-                      {showUsd && selectedAccount.currency !== 'USD' && <small>{datedUsdEstimate(rates, balance.balance, selectedAccount.currency, balance.balance_as_of)}</small>}</td>
+                    <td><strong>{displayAmount(selectedAccount.currency, balance.balance)}</strong>
+                      {displayUsd && selectedAccount.currency !== 'USD' && <small>{datedUsdEstimate(rates, balance.balance, selectedAccount.currency, balance.balance_as_of)}</small>}</td>
                   </tr>)}</tbody>
                 </table> : <p>No balance observations recorded.</p>}
                 </section>
@@ -548,8 +622,22 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         </AccountDetail>
       )}
       </div>
-      {showUsd && rates.isError && <ErrorMessage message={message(rates.error)} onRetry={() => { void rates.refetch(); }} />}
-      {showUsd && rates.data && (rates.data.providerConfigured
+      {confirmStatus && <ConfirmationDialog title={`${confirmStatus.is_archived ? 'Restore' : 'Archive'} ${confirmStatus.name}?`}
+        consequence={confirmStatus.is_archived ? 'The account returns to the active list with its balance history.'
+          : 'The account will leave the active list. Its balance history will be preserved.'}
+        confirmLabel={confirmStatus.is_archived ? 'Restore account' : 'Archive account'}
+        onCancel={() => {
+          actionRefs.current.get(confirmStatus.id)?.focus();
+          setConfirmStatus(null);
+        }} onConfirm={() => {
+          if (selectedId === confirmStatus.id) closeDetails(false);
+          setNotice('');
+          status.mutate({ id: confirmStatus.id, archived: !confirmStatus.is_archived });
+          setConfirmStatus(null);
+          libraryRef.current?.focus();
+        }} />}
+      {displayUsd && rates.isError && <ErrorMessage message={message(rates.error)} onRetry={() => { void rates.refetch(); }} />}
+      {displayUsd && rates.data && (rates.data.providerConfigured
         ? <button type="button" className="btn-secondary" disabled={rates.isFetching} onClick={() => { void rates.refetch(); }}>Refresh balance rates</button>
         : <p role="status">Exchange-rate provider is not configured. Only previously cached rates are available.</p>)}
     </section>

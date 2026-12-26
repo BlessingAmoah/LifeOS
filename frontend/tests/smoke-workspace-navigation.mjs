@@ -1957,18 +1957,25 @@ try {
         const menu = page.getByRole('dialog', { name: `Actions for ${longTitle}`, exact: true });
         await menu.getByRole('button', { name: 'Edit feedback' }).click();
         const edit = page.getByRole('dialog', { name: 'Edit feedback' });
+        const source = edit.getByLabel('Source *');
+        await source.and(page.locator(':focus')).waitFor();
         assert.equal(await edit.getByLabel('Received date').inputValue(), recordDate);
-        await edit.getByLabel('Feedback *').fill('Include a support escalation contact.');
+        const content = edit.getByLabel('Feedback *');
+        await content.click();
+        await content.fill('Include a support escalation contact.');
+        assert.equal(await content.inputValue(), 'Include a support escalation contact.');
+        assert.equal(await source.inputValue(), longTitle);
         await edit.getByRole('button', { name: 'Save feedback' }).click();
         await library.getByText('Feedback updated.', { exact: true }).waitFor();
         assert.deepEqual(feedbackWrites[0], { content: 'Include a support escalation contact.' });
         await title.and(page.locator(':focus')).waitFor();
         await actions.click();
         await menu.getByRole('button', { name: 'Edit feedback' }).click();
+        await source.and(page.locator(':focus')).waitFor();
         const actionItems = edit.getByLabel('Action items, one per line');
         assert.equal(await actionItems.inputValue(), 'Document rollback, alerts, and owners');
-        await actionItems.press('ControlOrMeta+a');
-        await actionItems.press('Backspace');
+        await actionItems.click();
+        await actionItems.fill('');
         assert.equal(await actionItems.inputValue(), '');
         const cleared = page.waitForResponse(response => response.url().endsWith('/feedback-notes/long-record')
           && response.request().method() === 'PUT');

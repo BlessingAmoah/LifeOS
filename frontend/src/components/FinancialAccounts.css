@@ -16,6 +16,23 @@
 .account-page-heading :is(h2, p), .account-detail-heading h3 { margin: 0; }
 .account-page-heading h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); }
 .account-page-heading p { color: var(--text-light); }
+.account-heading-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
+.account-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin: .85rem 0;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--caution);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.account-review :is(h3, p), .account-library-title { margin: 0; overflow-wrap: anywhere; }
+.account-library-title { margin-bottom: .45rem; }
+.account-result-count { color: var(--text-light); margin: .5rem 0; }
 
 .account-workspace {
   display: grid;
@@ -47,7 +64,7 @@
   margin-bottom: .75rem;
 }
 .account-filters label { min-width: 0; font-size: .875rem; }
-.account-filters select {
+.account-filters :is(select, input) {
   display: block;
   min-height: 44px;
   max-width: 100%;
@@ -57,22 +74,28 @@
   border: 1px solid var(--border);
   border-radius: 6px;
 }
-.account-archived-filter { display: flex; align-items: center; gap: .35rem; min-height: 44px; }
-.account-filters > .finance-layout-toggle { margin-inline-start: auto; }
+.account-layout { display: flex; gap: .35rem; margin-inline-start: auto; }
+.account-layout button[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--info-bg);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
 .account-directory-list h3 { margin: .65rem 0 .3rem; font-size: 1rem; }
 .account-cash-group .account-group h3 { font-size: .875rem; color: var(--text-light); }
 .account-directory-list > :first-child > h3 { margin-top: 0; }
 .account-directory-list > * + * { margin-top: .85rem; }
 .account-card-shell[data-selected] { background: var(--info-bg); }
 .account-list {
-  border-top: 1px solid var(--border);
+  display: grid;
+  gap: .45rem;
 }
 
 .financial-accounts .account-card-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: .65rem;
   padding-inline-end: .25rem;
 }
 
@@ -106,6 +129,23 @@
 .account-row-name > *, .account-row-amount > * { display: block; }
 .account-row-name small, .account-row-amount small { color: var(--text-light); }
 .account-row-amount { text-align: end; font-variant-numeric: tabular-nums; }
+.account-row-amount .account-history-link { color: var(--link); text-decoration: underline; }
+.account-row-name .account-review-label {
+  width: fit-content;
+  margin-top: .2rem;
+  padding: .12rem .45rem;
+  border-radius: .6rem;
+  color: var(--caution);
+  background: var(--caution-bg);
+}
+.financial-accounts .account-record-action {
+  grid-column: 1;
+  justify-self: start;
+  margin: 0 .35rem .45rem;
+  max-width: calc(100% - .7rem);
+  white-space: normal;
+}
+.financial-accounts .account-card-shell > .card-actions-trigger { grid-column: 2; grid-row: 1; }
 .account-card-over-target .account-utilization-label {
   width: fit-content;
   margin-top: .25rem;
@@ -117,13 +157,15 @@
 
 .account-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(8.5rem, 19vw, 14rem)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(9rem, 19vw, 14rem)), 1fr));
   gap: .6rem;
 }
 
 .financial-accounts .account-grid .account-card-shell {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   min-width: 0;
   padding: 0;
   border: 1px solid var(--border);
@@ -137,7 +179,7 @@
   align-items: stretch;
   justify-content: space-between;
   width: 100%;
-  height: 100%;
+  flex: 1;
   padding: .6rem;
   text-align: start;
   overflow-wrap: anywhere;
@@ -147,6 +189,7 @@
   padding-inline-end: 2.65rem;
 }
 .account-grid .account-row-amount { text-align: start; }
+.financial-accounts .account-grid .account-record-action { align-self: flex-start; }
 .account-grid .account-card-shell > .card-actions-trigger {
   position: absolute;
   inset-block-start: .2rem;

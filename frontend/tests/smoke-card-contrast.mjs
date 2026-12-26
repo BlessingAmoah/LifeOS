@@ -412,7 +412,8 @@ try {
             selectors.push('.career-impact-panel button', '.career-impact-panel input', '.career-impact-panel select');
           }
           if (target === 'finance?view=accounts') {
-            await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();
+            await page.getByRole('combobox', { name: 'Show', exact: true }).waitFor();
+            selectors.push('.account-filters input', '.account-filters select', '.account-record-action', '.account-review button');
           }
           if (failLiveSnapshots) {
             await liveNetWorth.getByText('$7,800.00', { exact: true }).waitFor();

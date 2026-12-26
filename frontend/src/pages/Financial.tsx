@@ -715,7 +715,6 @@ const Financial = () => {
   const [refundAmount, setRefundAmount] = useState('');
   const [refundDate, setRefundDate] = useState('');
   const [showUsd, setShowUsd] = useState(false);
-  const [accountsGrid, setAccountsGrid] = useState(false);
   const [holdingsGrid, setHoldingsGrid] = useState(false);
   const [transactionsGrid, setTransactionsGrid] = useState(false);
   const supportsUsd = viewMode === 'transactions' ? transactionPanel === null
@@ -1823,8 +1822,7 @@ const Financial = () => {
         </div>
       )}
 
-      {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate}
-        grid={accountsGrid} onToggleLayout={() => setAccountsGrid(value => !value)} />}
+      {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}
       {viewMode === 'review' && <FinancialReview initialDate={financialHistoryDate} />}
       {viewMode === 'payroll' && <PaystubImport reportingDate={reportingDate} focusUpload={requestedPanel === 'upload'} />}
       {viewMode === 'insurance' && <InsurancePolicies />}

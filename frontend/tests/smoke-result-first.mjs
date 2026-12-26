@@ -18,10 +18,11 @@ try {
       })));
       const writes = [];
       const checking = { id: 'bank', name: 'Checking', account_type: 'checking', currency: 'USD', is_archived: false,
-        balance: '73.00', balance_as_of: '2026-11-30' };
+        account_suffix: '0924', balance: '73.00', balance_as_of: '2026-11-30' };
       const creditCard = { id: 'card', name: 'Example card', account_type: 'credit_card', currency: 'CAD', is_archived: false,
-        balance: '840.00', balance_as_of: '2026-12-20', credit_limit: '3000.00', credit_utilization: '28.00', credit_utilization_over_target: true };
-      const cardHistory = [{ id: 'last', balance: '840.00', balance_as_of: '2026-12-20', recorded_at: '2026-12-20T10:00:00Z' }];
+        balance: '840.00', balance_as_of: '2026-11-20', credit_limit: '3000.00', credit_utilization: '28.00', credit_utilization_over_target: true };
+      const cardHistory = [{ id: 'last', balance: '840.00', balance_as_of: '2026-11-20', recorded_at: '2026-11-20T10:00:00Z' }];
+      const former = { ...checking, id: 'archived', name: 'Former checking', is_archived: true };
       let payrollUnavailable = false;
       const paystub = { id: 'pay', pay_date: '2026-12-10', gross: '100.00', taxes: '20.00', net: '80.00', deductions: [],
         deposits: [{ suffix: '0123', amount: '80.00' }], matched_accounts: 1, linked_deposits: 0 };
@@ -40,11 +41,15 @@ try {
           Object.assign(creditCard, { ...observation, credit_utilization: '27.00' });
           return route.fulfill({ status: 201, json: saved });
         }
+        if (path === '/financial-accounts/archived' && request.method() === 'PATCH') {
+          former.is_archived = request.postDataJSON().is_archived;
+          return route.fulfill({ json: former });
+        }
         if (request.method() !== 'GET') writes.push(path);
         const currency = url.searchParams.get('currency');
         const fixtures = {
           '/profiles': {},
-          '/financial-accounts': [checking, creditCard, { ...checking, id: 'archived', name: 'Former checking', is_archived: true }],
+          '/financial-accounts': [checking, creditCard, former],
           '/financial-accounts/bank': { account: checking, balance_history: [
             { id: 2, balance: '73.00', balance_as_of: '2026-11-30', recorded_at: '2026-12-02T10:00:00Z' },
             { id: 1, balance: '70.00', balance_as_of: '2026-11-30', recorded_at: '2026-12-01T10:00:00Z' },
@@ -238,7 +243,7 @@ try {
       await accountType.selectOption('checking');
       await page.getByRole('heading', { name: 'No matching accounts' }).waitFor();
       await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-      const layoutToggle = accountFilters.getByRole('button', { name: 'Grid view' });
+      const layoutToggle = accountFilters.getByRole('button', { name: 'Grid', exact: true });
       assert.equal(await layoutToggle.getAttribute('aria-pressed'), 'false');
       await layoutToggle.press('Enter');
       const accountGrid = page.getByRole('group', { name: 'Accounts grid' });
@@ -252,21 +257,51 @@ try {
       assert.equal(await tiles.count(), 1);
       assert.equal(await layoutToggle.getAttribute('aria-pressed'), 'true');
       await accountCurrency.selectOption('all');
-      const archives = accountFilters.getByLabel('Include archived accounts');
-      await archives.check();
-      await page.getByRole('button', { name: /^Former checking/ }).waitFor();
-      await archives.uncheck();
-      assert.equal(await page.getByRole('button', { name: /^Former checking/ }).count(), 0);
+      await page.reload();
+      await layoutToggle.and(page.locator('[aria-pressed=true]')).waitFor();
+      const scope = accountFilters.getByRole('combobox', { name: 'Show', exact: true });
+      await scope.selectOption('archived');
+      const formerRow = page.getByRole('button', { name: /^Former checking/ });
+      await formerRow.waitFor();
+      const formerActions = page.getByRole('button', { name: 'Actions for Former checking' });
+      await formerActions.click();
+      await page.getByRole('button', { name: 'Restore account', exact: true }).click();
+      const confirmation = page.getByRole('alertdialog');
+      await confirmation.getByRole('button', { name: 'Cancel' }).click();
+      await formerActions.and(page.locator(':focus')).waitFor();
+      assert.equal(former.is_archived, true);
+      await formerActions.click();
+      await page.getByRole('button', { name: 'Restore account', exact: true }).click();
+      await confirmation.getByRole('button', { name: 'Restore account' }).click();
+      await formerRow.waitFor({ state: 'detached' });
+      await scope.selectOption('active');
+      await formerActions.click();
+      await page.getByRole('button', { name: 'Archive account', exact: true }).click();
+      await confirmation.getByRole('button', { name: 'Archive account' }).click();
+      await formerRow.waitFor({ state: 'detached' });
+      const accountSearch = accountFilters.getByRole('searchbox', { name: 'Search accounts' });
+      await accountSearch.fill('0924');
+      assert.equal(await tiles.count(), 1);
+      await accountSearch.clear();
       const cardRow = page.getByRole('button', { name: /^Example card/ });
+      await page.getByRole('button', { name: 'Hide balances', exact: true }).click();
       await cardRow.press('Enter');
       const cardDetail = page.getByRole(width === 1280 ? 'region' : 'dialog', { name: 'Example card', exact: true });
+      const history = cardDetail.getByRole('table', { name: 'Balance observations' });
+      await history.getByRole('cell', { name: 'Balance hidden', exact: true }).waitFor();
+      assert.equal(await cardDetail.getByText('CAD 840.00', { exact: true }).count(), 0);
+      await page.keyboard.press('Escape');
+      await cardRow.and(page.locator(':focus')).waitFor();
+      await page.getByRole('button', { name: 'Show balances', exact: true }).click();
+      await page.getByRole('button', { name: 'Show accounts to review' }).click();
+      assert.equal(await scope.inputValue(), 'review');
+      assert.equal(await tiles.count(), 1);
+      await page.getByRole('button', { name: 'Record balance for Example card' }).click();
       const utilization = cardDetail.getByRole('progressbar', { name: 'Credit utilization' });
       assert.equal(await utilization.getAttribute('aria-valuetext'), '28% used, 25% target');
-      const history = cardDetail.getByRole('table', { name: 'Balance observations' });
       await history.getByRole('cell', { name: 'CAD 840.00', exact: true }).waitFor();
       const recordBalance = cardDetail.getByRole('button', { name: 'Record balance', exact: true });
-      assert.equal(await recordBalance.getAttribute('aria-expanded'), 'false');
-      await recordBalance.click();
+      assert.equal(await recordBalance.getAttribute('aria-expanded'), 'true');
       const balanceInput = cardDetail.getByLabel('New balance / amount owed (CAD)');
       await balanceInput.and(page.locator(':focus')).waitFor();
       await balanceInput.fill('810.00');
@@ -276,8 +311,10 @@ try {
       assert.equal(await utilization.getAttribute('aria-valuetext'), '27% used, 25% target');
       await page.keyboard.press('Escape');
       await cardDetail.waitFor({ state: 'hidden' });
-      await cardRow.and(page.locator(':focus')).waitFor();
-      await layoutToggle.click();
+      await scope.and(page.locator(':focus')).waitFor();
+      await page.getByRole('heading', { name: 'No accounts need review' }).waitFor();
+      await scope.selectOption('active');
+      await accountFilters.getByRole('button', { name: 'List', exact: true }).click();
       await page.getByRole('heading', { name: 'Checking accounts' }).waitFor();
       assert.equal(await layoutToggle.getAttribute('aria-pressed'), 'false');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
