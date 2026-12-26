@@ -1335,6 +1335,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     ($1, 'Already repeating', 'loan', 'USD', '2026-02-28', NULL, NULL, 31)`, [migrationOwner]);
   await migrate('053_default_monthly_payment_reminders.sql');
   await migrate('054_add_finance_receipt_drafts.sql');
+  await migrate('114_add_finance_receipt_routing.sql');
   await migrate('063_store_draft_payment_reminder_details.sql');
   const migratedAccounts = await pg.query(`SELECT name, payment_due_date::text AS due_date, payment_repeat_day,
     payment_reminder_paid_for, payment_reminder_dismissed_on
@@ -2959,7 +2960,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     'accounts', 'balance_history', 'budget_category_groups', 'budget_category_renames', 'budget_plans', 'budget_spending_groups',
     'budget_workspace_cells', 'budget_workspace_columns', 'budget_workspace_entries', 'budget_workspace_hidden_rows',
     'budget_workspace_rows', 'budget_workspace_views', 'budgets', 'finance_custom_categories', 'goal_allocations', 'holdings',
-    'manual_financial_reviews', 'savings_goals', 'transactions',
+    'manual_financial_reviews', 'payment_schedules', 'receipt_routing_rules', 'savings_goals', 'transactions',
   ]);
   for (const [name, table] of Object.entries({
     accounts: 'financial_accounts', transactions: 'transactions', budgets: 'budgets',
@@ -3009,6 +3010,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(draft, {
     id: draft.id, merchant: 'Sample Shop', amount: null, currency: null, receipt_date: null, transaction_id: null,
     gmail_source: false, gmail_mailbox: null, gmail_kind: null, archived_at: null, reminder_added_at: null,
+    review_kind: null, review_category_kind: null, review_category: null, review_frequency: 'once', schedule_id: null, can_remember: false,
   });
   assert.deepEqual(await (await call(receipts, 'GET', null, other)).json(), []);
   const draftPath = `${receipts}/${draft.id}`;
@@ -3511,6 +3513,59 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     return [updated.currency, updated.amount];
   }), [['USD', null], ['CAD', canadianDraft.amount], [null, manualDraft.amount]]);
   assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, String(Number(countBeforeContributions) + 3));
+
+  await t.test('receipt routing only applies to matching patterns and keeps the ledger and existing schedules unchanged', async () => {
+    const { insertReceiptDraft, receiptDraftValues } = require('../dist/utils/receiptDrafts');
+    const owner = randomUUID();
+    await pg.query('INSERT INTO users VALUES ($1)', [owner]);
+    const request = (path, method, body) => call(`${receipts}${path}`, method, body, owner);
+    const readDrafts = async () => (await request('')).json();
+    const notices = async (date, amount, sender = 'billing@maple.example.test', kind = 'bill', noticeOwner = owner) => {
+      const text = `Merchant: Maple Internet\nAmount: ${amount}\nCurrency: USD\nDate: ${date}`;
+      const notice = { kind, merchant: 'Maple Internet', date };
+      await pg.query(insertReceiptDraft, receiptDraftValues(noticeOwner, text, 'routing@example.test',
+        notice, `Maple statement ${date} amount $${amount}`, '', sender));
+      const response = await call(receipts, 'GET', null, noticeOwner);
+      return (await response.json()).find(row => row.receipt_date === date);
+    };
+    const first = await notices('2026-01-31', '65.00');
+    assert.equal(first.review_kind, 'bill');
+    const classification = { kind: 'bill', frequency: 'monthly', category_kind: 'expense', category: 'Housing & Utilities', remember: true };
+    assert.equal((await request(`/${first.id}/classification`, 'PATCH', classification)).status, 200);
+    assert.equal((await call(`${receipts}/${first.id}/classification`, 'PATCH', classification, other)).status, 409);
+    const keep = (id, scheduleId) => request(`/${id}/keep-schedule`, 'POST', scheduleId ? { schedule_id: scheduleId } : {});
+    const response = await keep(first.id);
+    assert.equal(response.status, 200);
+    const { schedule_id: scheduleId } = await response.json();
+    assert.ok((await readDrafts()).find(row => row.id === first.id).reminder_added_at);
+    assert.equal((await keep(first.id)).status, 409);
+
+    const later = await notices('2026-02-28', '68.00');
+    assert.deepEqual([later.review_kind, later.review_category, later.review_frequency, later.amount, later.reminder_added_at],
+      ['bill', 'Housing & Utilities', 'monthly', '68.00', null]);
+    const otherSender = await notices('2026-03-31', '70.00', 'statements@another.example.test');
+    assert.equal(otherSender.review_category, null);
+    assert.equal((await notices('2026-04-30', '75.00', undefined, 'purchase')).review_kind, 'expense');
+    assert.equal((await notices('2026-05-31', '76.00', undefined, 'bill', other)).review_category, null);
+    const candidates = await (await request(`/${later.id}/schedule-matches`)).json();
+    assert.deepEqual(candidates.map(candidate => candidate.id), [scheduleId]);
+    assert.equal((await keep(later.id)).status, 409);
+    assert.equal((await keep(later.id, scheduleId)).status, 200);
+    assert.deepEqual((await (await request('/schedules')).json()).map(item => [item.id, item.amount, item.due_on]),
+      [[scheduleId, '65.00', '2026-01-31']]);
+    const complete = (id, due_on, who = owner) => call(`${receipts}/schedules/${id}/complete`, 'POST', { due_on }, who);
+    assert.equal((await complete(scheduleId, '2026-01-31', other)).status, 409);
+    assert.equal((await (await complete(scheduleId, '2026-01-31')).json()).due_on, '2026-02-28');
+    assert.equal((await complete(scheduleId, '2026-01-31')).status, 409);
+    assert.equal((await (await complete(scheduleId, '2026-02-28')).json()).due_on, '2026-03-31');
+    const oneTime = await request('/schedules', 'POST', { kind: 'scheduled_transfer', label: 'Transfer to savings',
+      due_on: '2026-10-30', frequency: 'once', amount: '100.00', currency: 'USD', category_kind: 'savings', category: 'Emergency Fund' });
+    assert.equal(oneTime.status, 201);
+    const saved = await oneTime.json();
+    assert.ok((await (await complete(saved.id, saved.due_on)).json()).completed_at);
+    assert.equal((await complete(saved.id, saved.due_on)).status, 409);
+    assert.equal((await pg.query('SELECT COUNT(*) FROM transactions WHERE user_id = $1', [owner])).rows[0].count, '0');
+  });
 
   const [cashA, cashB, outside, balancePurchase] = Array.from({ length: 4 }, () => randomUUID());
   await pg.query(`INSERT INTO financial_accounts (id, user_id, account_type, currency, name) VALUES

@@ -475,10 +475,30 @@ try {
         id: `receipt-${index}`, merchant, amount: '10.00', currency: 'USD', receipt_date: '2026-11-29',
         transaction_id: null, gmail_source: index !== 1, archived_at: null, reminder_added_at: null,
         gmail_kind: index === 2 ? 'bill' : index === 0 ? 'purchase' : null,
+        can_remember: index === 2,
       }));
+      const schedules = [];
+      const routedWrites = [];
       await page.route('**/api/finance-receipts**', async route => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
+        if (path.endsWith('/schedules')) return route.fulfill({ json: schedules });
+        if (path.endsWith('/schedule-matches')) return route.fulfill({ json: [] });
+        if (path.endsWith('/classification')) {
+          const fields = request.postDataJSON();
+          routedWrites.push(fields);
+          const row = receipts.find(receipt => path.includes(`/${receipt.id}/`));
+          Object.assign(row, { review_kind: fields.kind, review_category_kind: fields.category_kind,
+            review_category: fields.category, review_frequency: fields.frequency });
+          return route.fulfill({ json: row });
+        }
+        if (path.endsWith('/keep-schedule')) {
+          const row = receipts.find(receipt => path.includes(`/${receipt.id}/`));
+          row.reminder_added_at = archiveStamp;
+          schedules.push({ id: 'confirmed-west-shop', label: row.merchant, kind: row.review_kind, due_on: row.receipt_date,
+            frequency: row.review_frequency, category: row.review_category, amount: row.amount, currency: row.currency, completed_at: null });
+          return route.fulfill({ json: { schedule_id: schedules[0].id } });
+        }
         if (request.method() === 'GET') return route.fulfill({ json: path.endsWith('/matches')
           ? [{ id: 'existing-expense', description: 'Earlier import', category: 'Food', date: '2026-11-29',
             amount: '10.00', currency: 'USD', account: 'Checking' }] : receipts });
@@ -488,7 +508,7 @@ try {
           return route.fulfill({ json: receipts[0] });
         }
         const { ids } = request.postDataJSON();
-        assert.deepEqual(ids, ['receipt-0', 'receipt-1']);
+        assert.ok([['receipt-0', 'receipt-1'], ['receipt-followup']].some(expected => JSON.stringify(ids) === JSON.stringify(expected)));
         const restore = new URL(request.url()).pathname.endsWith('/restore-archive');
         const changed = receipts.filter(row => ids.includes(row.id));
         for (const row of changed) row.archived_at = restore ? null : archiveStamp;
@@ -576,7 +596,7 @@ try {
       const addExpense = page.getByRole('button', { name: 'Add expense: North Shop' });
       assert.equal(await page.getByRole('button', { name: 'Add expense: West Shop' }).count(), 0);
       await page.getByRole('button', { name: 'Review receipt: West Shop' }).click();
-      await page.getByText(/isn’t a purchase receipt/).waitFor();
+      await page.getByText(/won’t create a transaction unless you classify it as an expense/).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Review expense options' }).count(), 0);
       await page.getByRole('button', { name: 'Back to receipt drafts' }).click();
       await addExpense.waitFor();
@@ -671,6 +691,36 @@ try {
       await expenseRow.getByRole('button', { name: 'North Market', exact: true }).waitFor();
       await expenseRow.getByText('expense', { exact: true }).waitFor();
       assert.equal(saveAttempts, 2);
+      await open('finance?view=receipts');
+      await groups.getByRole('button', { name: 'High priority (2)' }).click();
+      await page.getByRole('button', { name: 'Review receipt: West Shop' }).click();
+      const classification = page.getByRole('group', { name: 'Classify this draft' });
+      await classification.getByRole('combobox', { name: 'Type', exact: true }).selectOption('bill');
+      await classification.getByRole('combobox', { name: 'Category', exact: true }).selectOption('expense:Housing & Utilities');
+      await classification.getByRole('combobox', { name: 'Frequency', exact: true }).selectOption('monthly');
+      await classification.getByRole('checkbox', { name: /Remember this type/ }).check();
+      await classification.getByRole('button', { name: 'Save & move for review' }).click();
+      await page.waitForURL(url => url.searchParams.get('view') === 'bills');
+      await page.getByRole('heading', { name: 'Bills', exact: true }).waitFor();
+      assert.deepEqual(routedWrites, [{ kind: 'bill', frequency: 'monthly', category_kind: 'expense', category: 'Housing & Utilities', remember: true }]);
+      const layout = page.getByRole('group', { name: 'Receipt display layout' });
+      await layout.getByRole('button', { name: 'Grid', exact: true }).click();
+      await page.getByRole('button', { name: 'Review receipt: West Shop' }).click();
+      await page.getByRole('button', { name: 'Keep & confirm' }).click();
+      const confirmed = page.getByRole('region', { name: 'Confirmed bills' }).getByRole('listitem');
+      await confirmed.getByText('West Shop', { exact: true }).waitFor();
+      await confirmed.getByText(/Recurring · Monthly/).waitFor();
+      assert.equal(saveAttempts, 2, 'Keeping a bill did not post an expense');
+      receipts.push({ ...receipts[2], id: 'receipt-followup', receipt_date: '2026-12-29', amount: '12.50', reminder_added_at: null });
+      await page.reload();
+      await page.getByRole('button', { name: 'Review receipt: West Shop' }).waitFor();
+      assert.equal(await layout.getByRole('button', { name: 'Grid', exact: true }).getAttribute('aria-pressed'), 'true');
+      const routed = page.getByRole('region', { name: /^Needs review/ });
+      await routed.getByRole('button', { name: 'Remove draft', exact: true }).click();
+      await routed.getByText('Archived 1 receipt draft.', { exact: true }).waitFor();
+      await routed.getByRole('button', { name: 'Undo last archive' }).click();
+      await routed.getByRole('button', { name: 'Review receipt: West Shop' }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Bills grid does not overflow');
       await page.goto(`${origin}/login`);
       assert.equal(await background(), dark);
       await open('personal');

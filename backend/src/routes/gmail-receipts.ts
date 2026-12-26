@@ -279,7 +279,7 @@ async function syncReceipts(settings: Settings, userId: string, connectionId: st
         || notice?.recognizableSubject || notice?.kind === 'transfer' && !!notice.amount
         || (notice?.kind === 'purchase' || notice?.kind === 'credit') && !!(notice.merchant || notice.amount));
       const values = text || subjectEvidence
-        ? receiptDraftValues(userId, text ?? '', current.mailbox, notice, subject, messageId || source.hash) : null;
+        ? receiptDraftValues(userId, text ?? '', current.mailbox, notice, subject, messageId || source.hash, sender) : null;
       const hasEvidence = !!values?.[3] || subjectEvidence;
       const rejected = blocked || (!labeled && (!discovered || !hasEvidence));
       const result = await client.query(`INSERT INTO gmail_receipt_processed AS processed (user_id, source_hash, discovery_only, history_checked, expanded_checked)

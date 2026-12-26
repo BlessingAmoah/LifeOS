@@ -4,24 +4,27 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate } from '../utils/financeValidation';
 import { insertReceiptDraft, receiptDraftValues, validReceiptAmount } from '../utils/receiptDrafts';
+import { receiptAccountName as accountName, receiptKindSql } from '../utils/receiptRouting';
+import schedules, { draftColumns as columns } from './finance-receipt-schedules';
 
 const router = express.Router();
-const columns = 'id, merchant, amount, currency, receipt_date::text, transaction_id, gmail_source, gmail_mailbox, gmail_kind, archived_at, reminder_added_at';
 const draftIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const archiveStampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 const archiveIds = () => body('ids').isArray({ min: 1 }).bail().custom((ids: unknown[]) =>
   ids.every(id => typeof id === 'string' && draftIdPattern.test(id)));
-const accountName = (value: string | null) => value?.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() ?? '';
 
 const matchesDraft = `t.user_id = d.user_id AND t.type = 'expense' AND t.refund_of_id IS NULL
+  AND t.allocation_kind IS NULL AND t.report_duplicate_of_id IS NULL
   AND d.archived_at IS NULL
-  AND (d.gmail_kind IS NULL OR d.gmail_kind = 'purchase')
+  AND (${receiptKindSql('d.')} = 'expense' OR (d.review_kind IS NULL AND d.gmail_kind IS NULL))
+  AND d.reminder_added_at IS NULL
   AND t.amount = d.amount AND t.currency = d.currency AND t.transaction_date = d.receipt_date`;
 
 router.use(authenticate, (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+router.use(schedules);
 
 router.get('/', async (req: AuthRequest, res, next) => {
   try {
@@ -135,7 +138,7 @@ router.get('/:id/reminder-match', query('account_id').optional().isUUID(), async
       merchant: string | null; receipt_date: string | null; amount: string | null; currency: string | null;
     }>(`
       SELECT merchant, receipt_date::text, amount::text, currency FROM finance_receipt_drafts
-      WHERE user_id = $1 AND id = $2 AND gmail_kind = 'scheduled_payment'
+      WHERE user_id = $1 AND id = $2 AND ${receiptKindSql()} = 'scheduled_payment'
         AND archived_at IS NULL AND reminder_added_at IS NULL`, [req.userId, req.params.id]);
     if (!draft) { res.status(404).json({ error: 'Scheduled payment draft not found.' }); return; }
     if (!draft.receipt_date) { res.json({ status: 'unconfirmed' }); return; }
@@ -192,7 +195,7 @@ router.post('/:id/payment-reminder', [
         payment_repeat_day = CASE WHEN $5::boolean THEN EXTRACT(DAY FROM d.receipt_date)::integer END,
         payment_reminder_dismissed_on = NULL, payment_reminder_paid_for = NULL
       FROM (SELECT receipt_date, amount, currency FROM finance_receipt_drafts
-        WHERE user_id = $1 AND id = $2 AND gmail_kind = 'scheduled_payment'
+        WHERE user_id = $1 AND id = $2 AND ${receiptKindSql()} = 'scheduled_payment'
           AND transaction_id IS NULL AND archived_at IS NULL AND reminder_added_at IS NULL AND receipt_date = $4::date FOR SHARE) d
       WHERE a.user_id = $1 AND a.id = $3 AND NOT a.is_archived
         AND a.account_type IN ('credit_card', 'loan') AND a.payment_due_date IS NULL
@@ -214,7 +217,7 @@ router.post('/:id/reminder-resolution', [
   try {
     const { rowCount } = await pool.query(`WITH draft AS (
         SELECT id, receipt_date, amount, currency FROM finance_receipt_drafts
-        WHERE user_id = $1 AND id = $2 AND gmail_kind = 'scheduled_payment' AND transaction_id IS NULL
+        WHERE user_id = $1 AND id = $2 AND ${receiptKindSql()} = 'scheduled_payment' AND transaction_id IS NULL
           AND archived_at IS NULL AND reminder_added_at IS NULL AND receipt_date = $4::date
           AND amount IS NOT DISTINCT FROM $7::numeric AND currency IS NOT DISTINCT FROM $8::char(3) FOR UPDATE
       ), saved AS (

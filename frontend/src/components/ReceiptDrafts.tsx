@@ -6,14 +6,26 @@ import { paymentRemindersKey } from '../hooks/usePaymentReminders';
 import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
 import CardActions from './CardActions';
 import ErrorMessage from './ErrorMessage';
+import { ClassifyReceipt, FinanceReceiptSchedules, KeepReceiptSchedule, ReceiptRoutingRules, receiptTypes, useReceiptLayout,
+  type Frequency, type ReceiptCategory, type ReceiptKind } from './FinanceReceiptSchedules';
 import GmailReceiptConnections from './GmailReceiptConnections';
 import TransactionMatchComparison from './TransactionMatchComparison';
+import UpcomingPayments from './UpcomingPayments';
 
 type Fields = { merchant: string | null; amount: string | null; currency: string | null; receipt_date: string | null };
 type GmailKind = 'purchase' | 'credit' | 'transfer' | 'scheduled_transfer' | 'scheduled_payment' | 'bill' | 'payment';
 type Draft = Fields & { id: string; transaction_id: string | null; gmail_source: boolean; gmail_kind?: GmailKind | null;
-  archived_at: string | null; reminder_added_at: string | null };
-export type ExpenseDraft = Fields & { id: string };
+  archived_at: string | null; reminder_added_at: string | null; review_kind?: ReceiptKind | null; review_frequency?: Frequency;
+  review_category_kind?: ReceiptCategory['category_kind']; review_category?: string | null; can_remember?: boolean };
+export type ExpenseDraft = Fields & { id: string; category?: string | null };
+const views = {
+  receipts: 'Receipt Drafts', 'expense-receipts': 'Expenses', bills: 'Bills', 'scheduled-payments': 'Scheduled Payments & Transfers',
+} as const;
+type ReceiptView = keyof typeof views;
+const viewForKind = (kind?: ReceiptKind | null): ReceiptView => kind === 'expense' ? 'expense-receipts'
+  : kind === 'bill' ? 'bills' : kind === 'scheduled_payment' || kind === 'scheduled_transfer' ? 'scheduled-payments' : 'receipts';
+const draftView = (draft: Draft): ReceiptView => draft.archived_at || draft.reminder_added_at || draft.transaction_id
+  ? 'receipts' : viewForKind(draft.review_kind);
 type ReminderAccount = { id: string; name: string; institution: string | null };
 type ReminderMatch = { status: 'unconfirmed'; accounts?: ReminderAccount[] } | {
   status: 'no_reminder' | 'match' | 'different_date'; account: string; accountId: string;
@@ -76,9 +88,9 @@ export function ReceiptReviewShortcut({ onOpen }: { onOpen: () => void }) {
   </div> : <p className="finance-overview-empty">No receipt drafts waiting.</p>;
 }
 const draftFields = ({ merchant, amount, currency, receipt_date }: Fields): Fields => ({ merchant, amount, currency, receipt_date });
-const purchaseReceipt = (draft: Draft) => !draft.gmail_kind || draft.gmail_kind === 'purchase';
+const purchaseReceipt = (draft: Draft) => draft.review_kind ? draft.review_kind === 'expense' : !draft.gmail_kind || draft.gmail_kind === 'purchase';
 const canAddExpense = (draft: Draft) => purchaseReceipt(draft) && !draft.archived_at && !draft.reminder_added_at && !draft.transaction_id;
-const expenseDraft = (draft: Draft): ExpenseDraft => ({ id: draft.id, ...draftFields(draft) });
+const expenseDraft = (draft: Draft): ExpenseDraft => ({ id: draft.id, ...draftFields(draft), category: draft.review_category });
 
 export function useReceiptMatches(draft: ExpenseDraft | null, enabled = true) {
   const key = useDraftsKey();
@@ -110,8 +122,9 @@ export function ReceiptMatchComparison({ draft, matches, selected, onSelect, dis
   </>;
 }
 
-function DraftReview({ draft, onBack, onReviewExpense }: {
+function DraftReview({ draft, onBack, onReviewExpense, onClassified, onKept, onRemove }: {
   draft: Draft; onBack: () => void; onReviewExpense: (draft: ExpenseDraft) => void;
+  onClassified: (kind: ReceiptKind, remembered: boolean) => void; onKept: (message: string) => void; onRemove: () => void;
 }) {
   const client = useQueryClient();
   const key = useDraftsKey();
@@ -125,7 +138,8 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
   const dirty = form.merchant !== draft.merchant || form.amount !== draft.amount ||
     form.currency !== draft.currency || form.receipt_date !== draft.receipt_date;
   const canLinkExpense = canAddExpense(draft);
-  const scheduledPayment = draft.gmail_kind === 'scheduled_payment';
+  const scheduledPayment = draft.review_kind ? draft.review_kind === 'scheduled_payment' : draft.gmail_kind === 'scheduled_payment';
+  const schedule = !!draft.review_kind && draft.review_kind !== 'expense';
   const archived = !!draft.archived_at;
   const added = !!draft.reminder_added_at;
   const matches = useReceiptMatches(draft, canLinkExpense && !dirty);
@@ -201,9 +215,12 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
     (comparison.status === 'different_date' || comparison.status === 'match' && !!draft.amount);
   const pending = action.isPending || createReminder.isPending || resolveReminder.isPending;
   return <>
-    <button type="button" className="btn-secondary" disabled={pending} onClick={onBack}>Back to receipt drafts</button>
+    <button type="button" className="btn-secondary" disabled={pending} onClick={onBack}>
+      {draftView(draft) === 'receipts' ? 'Back to receipt drafts' : `Back to ${views[draftView(draft)]}`}
+    </button>
     <div className="finance-panel-heading">
-      <h3>{archived ? 'Archived draft' : added ? 'Already added' : draft.transaction_id ? 'Linked receipt' : draft.gmail_kind ? `Review: ${noticeLabels[draft.gmail_kind]}` : 'Review receipt draft'}</h3>
+      <h3>{archived ? 'Archived draft' : added ? 'Already added' : draft.transaction_id ? 'Linked receipt' : draft.review_kind
+        ? `Review: ${receiptTypes[draft.review_kind]}` : draft.gmail_kind ? `Review: ${noticeLabels[draft.gmail_kind]}` : 'Review receipt draft'}</h3>
       {!confirmDiscard && <CardActions name={draft.merchant || 'receipt draft'}>{close => archived
         ? <button type="button" className="btn-secondary" disabled={pending}
           onClick={() => { close(); action.mutate('restore'); }}>Restore draft</button>
@@ -219,7 +236,7 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
     {!archived && !added && !draft.transaction_id && (canLinkExpense ?
       <button type="button" className="btn-primary" disabled={pending || dirty || confirmDiscard}
         onClick={() => onReviewExpense(expenseDraft(draft))}>Review expense options</button> :
-      <p>This notice isn’t a purchase receipt, so it can’t be added as an expense.</p>)}
+      <p>This won’t create a transaction unless you classify it as an expense and explicitly save the expense.</p>)}
     {archived || added ? <>
       <p>{draft.merchant || 'Unknown merchant'} · {draft.amount ? draft.currency ? financeMoney(draft.currency, draft.amount) : draft.amount : 'Amount not confirmed'} · {draft.receipt_date}</p>
     </> : draft.transaction_id ? <p>{draft.merchant || 'Receipt'} · {draft.currency && financeMoney(draft.currency, draft.amount)} · {draft.receipt_date}.
@@ -236,12 +253,20 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
             <option value="">Unknown</option>
             {financialCurrencies.map(currency => <option key={currency}>{currency}</option>)}
           </select>
-          <label htmlFor="receipt-date">{draft.gmail_kind === 'bill' ? 'Due date' : scheduledPayment || draft.gmail_kind === 'scheduled_transfer' ? 'Scheduled date' : 'Date'}</label>
+          <label htmlFor="receipt-date">{(draft.review_kind ?? draft.gmail_kind) === 'bill' ? 'Due date'
+            : scheduledPayment || (draft.review_kind ?? draft.gmail_kind) === 'scheduled_transfer' ? 'Scheduled date' : 'Date'}</label>
           <input id="receipt-date" type="date" value={form.receipt_date ?? ''} onChange={event => change('receipt_date', event.target.value)} />
           <button type="submit" className="btn-secondary" disabled={!dirty}>Save draft corrections</button>
         </fieldset>
         {action.isSuccess && action.variables === 'save' && !dirty && <p role="status">Draft corrections saved. No transaction was created.</p>}
       </form>}
+    {!archived && !added && !draft.transaction_id && <>
+      <ClassifyReceipt draft={draft} disabled={pending || dirty || confirmDiscard} onSaved={onClassified} />
+      {dirty && <p className="finance-muted">Save your draft corrections before changing its classification.</p>}
+      {schedule && <KeepReceiptSchedule draft={draft} disabled={pending || dirty || confirmDiscard || scheduledPayment && reminder.isLoading}
+        existingAccountReminder={comparison?.alreadyAdded} onKept={onKept} />}
+      <button type="button" className="btn-secondary" disabled={pending || dirty || confirmDiscard} onClick={onRemove}>Remove draft</button>
+    </>}
     {scheduledPayment && !added && !archived && !draft.transaction_id && <section aria-label="Saved reminder comparison">
       {createReminder.isSuccess && <p role="status">Payment reminder created for {createReminder.data.account}.</p>}
       {resolveReminder.isSuccess && resolveReminder.variables.action === 'override' && <p role="status">Payment reminder updated.</p>}
@@ -329,14 +354,16 @@ function DraftReview({ draft, onBack, onReviewExpense }: {
   </>;
 }
 
-export default function ReceiptDrafts({ onClose, connectionResult, connectionError, onReviewExpense }: {
+export default function ReceiptDrafts({ onClose, connectionResult, connectionError, onReviewExpense, view = 'receipts', onView, today }: {
   onClose: () => void; connectionResult?: 'connected' | 'error' | 'finish'; connectionError?: string;
-  onReviewExpense: (draft: ExpenseDraft) => void;
+  onReviewExpense: (draft: ExpenseDraft) => void; view?: ReceiptView; onView?: (view: ReceiptView) => void; today?: string;
 }) {
   const client = useQueryClient();
   const key = useDraftsKey();
   const ownerId = useAuthStore(state => state.user?.id);
   const undoKey = ownerId ? `lifeos-receipt-undo:${ownerId}` : '';
+  const { grid, setGrid } = useReceiptLayout();
+  const [routingMessage, setRoutingMessage] = useState('');
   const [text, setText] = useState('');
   const [id, setId] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ group?: DraftGroup; page: number } | null>(null);
@@ -409,13 +436,14 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     },
   });
   const busy = archive.isPending || undoArchive.isPending;
-  const active = drafts.data?.find(draft => draft.id === id);
+  const viewDrafts = (drafts.data ?? []).filter(draft => draftView(draft) === view);
+  const active = viewDrafts.find(draft => draft.id === id);
   const groups: Record<DraftGroup, Draft[]> = { high: [], medium: [], low: [], linked: [], archived: [], added: [] };
-  for (const draft of drafts.data ?? []) groups[draftGroup(draft)].push(draft);
+  for (const draft of viewDrafts) groups[draftGroup(draft)].push(draft);
   const needsReview = groups.high.length + groups.medium.length + groups.low.length;
-  const group = selection?.group;
+  const group = view === 'receipts' ? selection?.group : undefined;
   const filterActive = Boolean(filters.merchant.trim() || filters.date || filters.kind);
-  const items = (group ? groups[group] : filterActive ? drafts.data ?? [] : []).filter(draft =>
+  const items = (group ? groups[group] : filterActive || view !== 'receipts' ? viewDrafts : []).filter(draft =>
     (!filters.merchant.trim() || draft.merchant?.toLowerCase().includes(filters.merchant.trim().toLowerCase()))
     && (!filters.date || draft.receipt_date === filters.date)
     && (!filters.kind || (draft.gmail_kind ?? 'manual') === filters.kind));
@@ -424,7 +452,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
   const pageStart = (page - 1) * pageSize;
   const visibleItems = items.slice(pageStart, pageStart + pageSize);
   const pageIds = visibleItems.filter(draft => !draft.archived_at).map(draft => draft.id);
-  const selected = (drafts.data ?? []).filter(draft => !draft.archived_at && selectedIds.has(draft.id));
+  const selected = viewDrafts.filter(draft => !draft.archived_at && selectedIds.has(draft.id));
   const pageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id));
   const toggleSelection = (ids: string[], checked: boolean) => {
     archive.reset();
@@ -438,15 +466,26 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     undoArchive.reset();
     archive.mutate(selected.map(draft => draft.id));
   };
+  const chooseView = (target: ReceiptView) => {
+    setId(null);
+    setSelection(null);
+    setSelectedIds(new Set());
+    setReviewSelected(false);
+    setFilters({ merchant: '', date: '', kind: '' });
+    onView?.(target);
+  };
   const archiveButton = <button type="button" className="btn-secondary" disabled={busy || !selected.length}
     onClick={archiveSelected}>{archive.isPending ? 'Archiving…' : `Archive selected (${selected.length})`}</button>;
-  const rows = (items: Draft[]) => <ul className="receipt-draft-list" role="list">{items.map(draft => <li key={draft.id} className="receipt-draft-row">
+  const rows = (items: Draft[]) => <ul className={`receipt-draft-list${grid ? ' receipt-layout-grid' : ''}`} role="list">{items.map(draft => <li key={draft.id} className="receipt-draft-row">
     <div className="receipt-draft-summary">
       {!draft.archived_at && <label className="receipt-draft-select"><input type="checkbox" checked={selectedIds.has(draft.id)} disabled={busy}
         aria-label={`Select receipt: ${draft.merchant || 'Unknown merchant'}, ${draft.receipt_date || 'unknown date'}`}
         onChange={event => toggleSelection([draft.id], event.target.checked)} /></label>}
       <div><strong>{draft.merchant || (draft.gmail_kind ? noticeLabels[draft.gmail_kind] : 'Unknown merchant')}</strong>
-      <p>{draft.receipt_date || 'Unknown date'} · {draft.gmail_kind ? noticeLabels[draft.gmail_kind] : 'Manual draft'}{draft.gmail_source && ' · Gmail'}</p></div>
+      <p>{draft.receipt_date || 'Unknown date'} · {draft.review_kind ? receiptTypes[draft.review_kind]
+        : draft.gmail_kind ? noticeLabels[draft.gmail_kind] : 'Manual draft'}{draft.gmail_source && ' · Gmail'}</p>
+      {draft.review_category && <p>{draft.review_category}</p>}
+      {draftView(draft) !== 'receipts' && <span className="finance-badge">Needs review</span>}</div>
     </div>
     <span className="receipt-draft-amount">{draft.currency && draft.amount ? financeMoney(draft.currency, draft.amount)
       : draft.amount ? `${draft.amount} (currency unknown)` : 'Amount not confirmed'}</span>
@@ -455,23 +494,50 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
         disabled={busy} onClick={() => setId(draft.id)}>{draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'}</button>
       {draftGroup(draft) === 'high' && canAddExpense(draft) && <button type="button" className="btn-primary"
         aria-label={`Add expense: ${draft.merchant}`} disabled={busy} onClick={() => onReviewExpense(expenseDraft(draft))}>Add expense</button>}
+      {view !== 'receipts' && <button type="button" className="btn-secondary" disabled={busy}
+        onClick={() => { undoArchive.reset(); archive.mutate([draft.id]); }}>Remove draft</button>}
     </div>
   </li>)}</ul>;
   return <section className="finance-panel finance-panel-compact receipt-workspace" aria-labelledby="receipt-drafts-title">
     <div className="finance-panel-heading finance-intake-heading">
       <div>
         <p className="finance-intake-kicker">Finance / Imports &amp; Receipts</p>
-        <h2 id="receipt-drafts-title">Receipt drafts</h2>
-        <p className="finance-muted">Review drafts before adding an expense or linking an existing transaction.</p>
+        <h2 id="receipt-drafts-title">{view === 'receipts' ? 'Receipt drafts' : views[view]}</h2>
+        <p className="finance-muted">{view === 'receipts' ? 'Classify drafts and send them to the right review queue.'
+          : view === 'expense-receipts' ? 'Review purchase receipts before adding an expense or linking an existing transaction.'
+          : 'Review imported notices and manage confirmed reminders. Nothing here automatically posts to Transactions.'}</p>
       </div>
       <button type="button" className="btn-secondary" onClick={onClose}>Close receipt drafts</button>
     </div>
-    {active ? <DraftReview key={active.id} draft={active} onReviewExpense={onReviewExpense} onBack={() => setId(null)} /> : <div className="receipt-workspace-columns">
+    <div className="receipt-workspace-controls">
+      <nav className="finance-receipt-groups" aria-label="Receipt and schedule tabs">
+        {(Object.entries(views) as [ReceiptView, string][]).map(([target, label]) => {
+          const count = drafts.data?.filter(draft => draftView(draft) === target && !draft.archived_at && !draft.reminder_added_at && !draft.transaction_id).length;
+          return <button key={target} type="button" aria-pressed={view === target} disabled={busy} onClick={() => chooseView(target)}>
+            {label}{count ? ` (${count})` : ''}
+          </button>;
+        })}
+      </nav>
+      <div className="finance-receipt-groups" role="group" aria-label="Receipt display layout">
+        <button type="button" aria-pressed={!grid} onClick={() => setGrid(false)}>List</button>
+        <button type="button" aria-pressed={grid} onClick={() => setGrid(true)}>Grid</button>
+      </div>
+    </div>
+    {routingMessage && <p role="status">{routingMessage}</p>}
+    {active ? <DraftReview key={active.id} draft={active} onReviewExpense={onReviewExpense} onBack={() => setId(null)}
+      onClassified={(kind, remembered) => {
+        const target = viewForKind(kind);
+        setRoutingMessage(`${remembered ? 'Rule saved. ' : ''}Draft moved to ${views[target]} for review.`);
+        chooseView(target);
+      }}
+      onKept={message => { setRoutingMessage(message); setId(null); }}
+      onRemove={() => { undoArchive.reset(); archive.mutate([active.id], { onSuccess: () => setId(null) }); }} /> :
+    <div className={view === 'receipts' ? 'receipt-workspace-columns' : 'receipt-routed-sections'}>
       <section className="finance-intake-card finance-receipt-queue" aria-labelledby="receipt-review-queue">
         <h3 id="receipt-review-queue">Needs review{drafts.data && ` (${needsReview})`}</h3>
         {drafts.isPending ? <p role="status">Loading receipt drafts...</p> :
          drafts.isError && !drafts.data ? <ErrorMessage message={financeErrorMessage(drafts.error)} onRetry={() => void drafts.refetch()} /> :
-         drafts.data?.length ? <>
+         drafts.data ? <>
           <div className="receipt-draft-filters" role="group" aria-label="Filter receipt drafts">
             <label>Merchant <input type="search" placeholder="Search merchants" value={filters.merchant} onChange={event => {
               setFilters({ ...filters, merchant: event.target.value });
@@ -492,14 +558,14 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
             {filterActive && <button type="button" className="btn-secondary"
               onClick={() => { setFilters({ merchant: '', date: '', kind: '' }); setSelection({ group, page: 1 }); }}>Clear filters</button>}
           </div>
-          <div className="finance-receipt-groups" role="group" aria-label="Receipt draft groups">
+          {view === 'receipts' && <div className="finance-receipt-groups" role="group" aria-label="Receipt draft groups">
             {priorityGroups.map(item => <button key={item.id} type="button"
               aria-pressed={group === item.id}
               aria-expanded={group === item.id} aria-controls="receipt-draft-group"
               onClick={() => setSelection(group === item.id ? null : { group: item.id, page: 1 })}>
               {item.label} ({groups[item.id].length})
             </button>)}
-          </div>
+          </div>}
           {!reviewSelected && (pageIds.length > 0 || selected.length > 0) && <div className="finance-actions receipt-bulk-actions">
             {pageIds.length > 0 && <button type="button" className="btn-secondary" disabled={busy}
               onClick={() => toggleSelection(pageIds, !pageSelected)}>{pageSelected ? 'Deselect this page' : 'Select this page'}</button>}
@@ -526,8 +592,8 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
               <button type="button" className="btn-secondary" disabled={busy} onClick={() => setReviewSelected(false)}>Back to drafts</button>
             </div>
           </section>}
-          <div id="receipt-draft-group" hidden={reviewSelected || (!group && !filterActive)}>
-            {(group || filterActive) && <>
+          <div id="receipt-draft-group" hidden={reviewSelected || (view === 'receipts' && !group && !filterActive)}>
+            {(group || filterActive || view !== 'receipts') && <>
               <p>{priorityGroups.find(item => item.id === group)?.description}</p>
               {items.length ? rows(visibleItems) : <p>No receipts match this view.</p>}
               {pageCount > 1 && <nav className="finance-actions" aria-label="Receipt draft pages">
@@ -539,12 +605,17 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
               </nav>}
             </>}
           </div>
+          {!viewDrafts.length && !filterActive && view === 'receipts' && <p>No receipts need review yet.</p>}
         </> : <p>No receipts need review yet.</p>}
         {drafts.isError && drafts.data && <ErrorMessage message="Could not refresh drafts. Showing the last loaded results." onRetry={() => void drafts.refetch()} />}
       </section>
-      <div className="receipt-intake-tools">
+      {(view === 'bills' || view === 'scheduled-payments') && <FinanceReceiptSchedules key={view}
+        mode={view === 'bills' ? 'bill' : 'scheduled'} grid={grid} today={today ?? new Date().toISOString().slice(0, 10)} />}
+      {view === 'scheduled-payments' && today && <UpcomingPayments reportingDate={today} />}
+      {view === 'receipts' && <div className="receipt-intake-tools">
       <GmailReceiptConnections connectionResult={connectionResult} connectionError={connectionError} />
       <section className="finance-intake-card" aria-label="Manual receipt entry">
+      <ReceiptRoutingRules />
       <p className="finance-muted">Paste receipt or bill text and check the extracted details before recording it.</p>
       <details><summary>Paste manually</summary>
       <form onSubmit={event => { event.preventDefault(); create.mutate(); }}>
@@ -559,7 +630,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
       {create.isSuccess && <p role="status">Receipt draft saved for review.</p>}
       </details>
       </section>
-      </div>
+      </div>}
     </div>}
   </section>;
 }

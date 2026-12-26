@@ -29,6 +29,7 @@ import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
 import PaystubImport from '../components/PaystubImport';
 import ReceiptDrafts, { linkReceipt, ReceiptMatchComparison, ReceiptReviewShortcut, useReceiptMatches, type ExpenseDraft } from '../components/ReceiptDrafts';
+import { UpcomingReceiptSchedules } from '../components/FinanceReceiptSchedules';
 import StatementImportHistory, { statementImportsKey } from '../components/StatementImportHistory';
 import { exportTransactionsToCSV, exportToPDF } from '../utils/exportUtils';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
@@ -79,6 +80,9 @@ const financeMore = [
     { id: 'transactions', label: 'Import statement', panel: 'import' },
     { id: 'transactions', label: 'Import history', panel: 'history' },
     { id: 'receipts', label: 'Receipt Drafts' },
+    { id: 'expense-receipts', label: 'Expense Drafts' },
+    { id: 'bills', label: 'Bills' },
+    { id: 'scheduled-payments', label: 'Scheduled Payments & Transfers' },
     { id: 'payroll', label: 'Payroll' },
   ] },
 ] as const;
@@ -86,6 +90,7 @@ type FinanceView = typeof financePrimary[number]['id'] | typeof financeMore[numb
 const financeViews = [...financePrimary, ...financeMore.flatMap<{ id: FinanceView }>(group => group.items)];
 type RoutedPanel = 'import' | 'history';
 type LocalPanel = 'editor' | 'refunds';
+const receiptViews = ['receipts', 'expense-receipts', 'bills', 'scheduled-payments'] as const;
 
 function FinanceNavigation({ active, routedPanel, disabled, onSelect, budget }: {
   active: FinanceView; routedPanel: RoutedPanel | null; disabled: boolean; onSelect: (view: FinanceView, panel?: RoutedPanel) => void;
@@ -502,7 +507,8 @@ const Financial = () => {
       : requestedView === 'summary' || requestedView === 'cashflow' ? requestedView
     : requestedView === 'review' && searchParams.get('review_mode') === 'worksheets' ? 'budgets'
       : financeViews.find(view => view.id === requestedView)?.id ?? 'dashboard';
-  const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
+  const receiptView = receiptViews.find(view => view === activeFinanceView);
+  const viewMode = receiptView ? 'transactions' : activeFinanceView;
   const { labels: budgetCategoryPresets } = useFinanceCategories(viewMode === 'budgets' || viewMode === 'transactions');
   const [writeNotices, setWriteNotices] = useState<Partial<Record<FinanceView, { message: string; error: boolean }>>>({});
   const notice = writeNotices[activeFinanceView];
@@ -689,7 +695,7 @@ const Financial = () => {
   const [localPanel, setLocalPanel] = useState<{ key: string; panel: LocalPanel } | null>(() =>
     quickExpense ? { key: locationKey, panel: 'editor' } : null);
   const transactionPanel = (localPanel?.key === locationKey ? localPanel.panel : null)
-    ?? (activeFinanceView === 'receipts' ? 'receipts' : routedPanel);
+    ?? (receiptView ? 'receipts' : routedPanel);
   const setTransactionPanel = (panel: LocalPanel | null) => setLocalPanel(panel ? { key: locationKey, panel } : null);
   const closeEditor = () => setLocalPanel(current =>
     current?.key === locationKey && current.panel === 'editor' ? null : current);
@@ -1365,6 +1371,7 @@ const Financial = () => {
     setTransactionValue('amount', draft.amount ?? '');
     setTransactionValue('description', draft.merchant ?? '');
     setTransactionValue('transaction_date', draft.receipt_date ?? '');
+    setTransactionValue('category', draft.category ?? '');
   };
 
   const handleEditTransaction = (transaction: Transaction) => {
@@ -1767,6 +1774,7 @@ const Financial = () => {
               <h3 id="overview-attention">Needs attention</h3>
               <UpcomingPayments reportingDate={reportingDate} highlightedId={searchParams.get('reminder')} />
               <ReceiptReviewShortcut onOpen={() => selectFinanceView('receipts')} />
+              <UpcomingReceiptSchedules today={reportingDate} onOpen={kind => selectFinanceView(kind === 'bill' ? 'bills' : 'scheduled-payments')} />
             </section>
             {dashboardData && <>
               <section className="finance-overview-panel finance-overview-recent" aria-labelledby="overview-recent">
@@ -1906,6 +1914,7 @@ const Financial = () => {
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={closeStatementImport} onUndone={onStatementChanged} />}
           {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError}
+            view={receiptView ?? 'receipts'} onView={selectFinanceView} today={reportingDate}
             onReviewExpense={handleReviewExpense} onClose={() => {
             setGmailResult(undefined);
             selectFinanceView('transactions');
@@ -1992,7 +2001,7 @@ const Financial = () => {
                   {attachReceipt.isError && <ErrorMessage message={financeErrorMessage(attachReceipt.error)} />}
                 </section>}
                 <button type="button" className="btn-secondary" disabled={attachReceipt.isPending || createTransactionMutation.isPending}
-                  onClick={() => { setReceiptExpense(null); resetTransaction(); closeEditor(); selectFinanceView('receipts'); }}>
+                  onClick={() => { setReceiptExpense(null); resetTransaction(); closeEditor(); selectFinanceView(receiptView ?? 'receipts'); }}>
                   Keep in review
                 </button>
               </>}
