@@ -331,13 +331,12 @@ try {
     ];
     await page.goto(`${origin}/dashboard`);
     await page.getByText('No other items due today.').waitFor();
-    assert.equal(await page.getByText(/Send paperwork|Renew paperwork/).count(), 0);
-    await pillar.getByText('Case status, documents and deadlines').waitFor();
-    assert.equal(await pillar.locator('time').count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Today’s reminders' }).getByText(/Send paperwork|Renew paperwork/).count(), 0);
+    await pillar.getByText('Renew paperwork · In 3 days').waitFor();
     assert.doesNotMatch(await page.innerText('main'), /Example status expires|Later active case|Expired case|Example renewal/);
-    assert.equal(await pillar.getAttribute('href'), '/dashboard/immigration');
-    await pillar.click();
-    await page.waitForURL('**/dashboard/immigration');
+    await pillar.getByRole('link', { name: 'View deadlines' }).click();
+    await page.waitForURL('**/dashboard/immigration?view=deadlines');
+    await page.goto(`${origin}/dashboard/immigration`);
     await page.getByText('Example status expires', { exact: true }).waitFor();
     statuses = [activeCase, { ...statuses[3], end_date: null }];
     activeCase.end_date = '2026-12-24';

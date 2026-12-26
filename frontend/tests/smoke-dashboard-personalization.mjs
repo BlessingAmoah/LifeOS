@@ -436,12 +436,13 @@ try {
     assert.equal(await focus.getByText(/Make room for steady progress|Edit current/).count(), 0);
     const reminderPanel = home.getByRole('region', { name: 'Today’s reminders' });
     const quickActions = todayActions.getByRole('navigation', { name: 'Quick actions' });
+    await grid.getByRole('button', { name: 'Grid', exact: true }).click();
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
       await layout.page.setViewportSize({ width, height: 844 });
       await layout.page.evaluate(() => window.scrollTo(0, 0));
       for (const colorScheme of ['light', 'dark']) {
         await layout.page.emulateMedia({ colorScheme });
-        const bounds = await grid.getByRole('link').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
+        const bounds = await grid.locator('.pillar-tile').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
         assert.equal(bounds.filter(card => Math.abs(card.top - bounds[0].top) < 1).length, columns);
         assert.ok(bounds.every(card => card.x >= 0 && card.right <= width));
         assert.ok(await home.evaluate(element => element.scrollWidth <= element.clientWidth));
@@ -456,7 +457,7 @@ try {
         }
         if (width === 1280) assert.ok(reminders.x > agenda.x + agenda.width && reminders.y < agenda.y);
         else assert.ok(reminders.y >= quick.y + quick.height);
-        const customize = await grid.getByText('Customize modules', { exact: true }).boundingBox();
+        const customize = await grid.getByRole('button', { name: 'Customize modules', exact: true }).boundingBox();
         for (const link of [task, checkIn, expense, journal]) {
           const box = await link.boundingBox();
           assert.ok(box.width >= 44 && box.height >= 44 && box.y >= 0 && box.y + box.height <= customize.y,
@@ -612,32 +613,37 @@ try {
     }
     await health.getByText('Latest log: Jan 1, 2027').waitFor();
     assert.equal(await liveModules.getByText(/Private (health|prayer|learning) note/).count(), 0);
-    assert.equal(await tile(live.page, 'Employment').getAttribute('href'), '/dashboard/employment?view=goals');
-    assert.equal(await health.getAttribute('href'), '/dashboard/health?view=logs');
+    assert.equal(await tile(live.page, 'Employment').getByRole('link').getAttribute('href'), '/dashboard/employment?view=goals');
+    assert.equal(await health.getByRole('link').getAttribute('href'), '/dashboard/health#log-today');
     assert.deepEqual(live.calls.find(([path]) => path === '/career-goals')?.[1], { status: 'active', limit: '1' });
     assert.deepEqual(live.calls.find(([path]) => path === '/health')?.[1], { limit: '1' });
-    await liveModules.getByText('Customize modules', { exact: true }).click();
-    await liveModules.getByRole('button', { name: 'Hide Health', exact: true }).click();
+    const liveCustomizer = liveModules.getByRole('button', { name: 'Customize modules', exact: true });
+    const liveSettings = live.page.getByRole('dialog', { name: 'Customize modules', exact: true });
+    await liveCustomizer.click();
+    await liveSettings.getByRole('button', { name: 'Hide Health', exact: true }).click();
+    await liveSettings.getByRole('button', { name: 'Close details' }).click();
     live.calls.length = 0;
     await live.page.reload();
     await tile(live.page, 'Employment').scrollIntoViewIfNeeded();
     await tile(live.page, 'Employment').getByText('Active goal: Update portfolio').waitFor();
     assert.equal(await health.count(), 0);
     assert.ok(!live.calls.some(([path]) => path === '/health'));
-    await liveModules.getByText('Customize modules', { exact: true }).click();
-    await liveModules.getByRole('button', { name: 'Show Health', exact: true }).click();
+    await liveCustomizer.click();
+    await liveSettings.getByRole('button', { name: 'Show Health', exact: true }).click();
+    await liveSettings.getByRole('button', { name: 'Close details' }).click();
     await health.scrollIntoViewIfNeeded();
     await health.getByText('Latest log: Jan 1, 2027').waitFor();
     await live.page.close();
 
     const unavailable = { status: 503, json: { error: 'Fixture unavailable' } };
     const paymentFixture = { ...unavailable };
+    const growthFixture = { ...unavailable };
     const alternate = await setup('America/Los_Angeles', '2026-12-31T18:00:00Z', null, '', {
       '/career-goals': unavailable,
       '/planner-tasks': unavailable,
       '/habits': unavailable,
       '/financial-accounts/payment-reminders': paymentFixture,
-      [personalPath]: unavailable,
+      [personalPath]: growthFixture,
     });
     await alternate.page.goto(`${origin}/dashboard`);
     const partial = alternate.page.getByRole('region', { name: 'Today’s reminders', exact: true });
@@ -654,7 +660,11 @@ try {
     await tile(alternate.page, 'Health').getByText('No health logs yet').waitFor();
     await tile(alternate.page, 'Christian Life').getByText('No reflections saved yet').waitFor();
     await tile(alternate.page, 'Employment').getByText('Career goals unavailable').waitFor();
-    await tile(alternate.page, 'Personal Growth').getByText('Personal Growth reflections unavailable').waitFor();
+    const growthTile = tile(alternate.page, 'Personal Growth');
+    await growthTile.getByText('Personal Growth reflections unavailable').waitFor();
+    Object.assign(growthFixture, { status: 200, json: { reflection_count: 2 } });
+    await growthTile.getByRole('button', { name: 'Retry', exact: true }).click();
+    await growthTile.getByText('2 saved reflections', { exact: true }).waitFor();
     const unavailableToday = alternate.page.getByRole('region', { name: 'Today' });
     await unavailableToday.getByText('Today’s progress is incomplete.').waitFor();
     await alternate.page.close();
@@ -678,6 +688,7 @@ try {
     };
     await hidden.scrollIntoViewIfNeeded();
     await assertMasked();
+    assert.equal(await tile(privacy.page, 'Finance').getByRole('button', { name: 'Reveal balances temporarily' }).count(), 1);
     assert.ok(!privacy.calls.some(([path]) => ['/financial-dashboard', '/net-worth/live'].includes(path)));
     const reveal = async () => {
       await privacy.page.getByRole('button', { name: 'Reveal balances temporarily' }).click();
@@ -685,6 +696,9 @@ try {
       await privacy.page.getByText(/12\.3%/).waitFor();
       await assertNoNetWorth();
     };
+    await reveal();
+    await tile(privacy.page, 'Finance').getByRole('button', { name: 'Hide balances now' }).click();
+    await assertMasked();
     for (let cycle = 0; cycle < 3; cycle++) {
       await reveal();
       await privacy.page.evaluate(() => {
@@ -918,9 +932,19 @@ try {
 
     const modules = page.getByRole('region', { name: 'Your modules' });
     const tiles = modules.locator('.pillar-tile h3');
-    await modules.getByText('Customize modules', { exact: true }).click();
-    await modules.getByRole('button', { name: 'Pin Health', exact: true }).click();
-    await modules.getByRole('button', { name: 'Hide Finance', exact: true }).click();
+    const customizeModules = modules.getByRole('button', { name: 'Customize modules', exact: true });
+    const moduleSettings = page.getByRole('dialog', { name: 'Customize modules', exact: true });
+    const moduleLayout = modules.getByRole('group', { name: 'Module layout' });
+    const moduleGrid = moduleLayout.getByRole('button', { name: 'Grid' });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await moduleGrid.click();
+    await customizeModules.press('Enter');
+    const dialogContent = moduleSettings.locator('.detail-panel-content');
+    assert.ok(await dialogContent.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await moduleSettings.getByRole('button', { name: 'Pin Health', exact: true }).click();
+    await moduleSettings.getByRole('button', { name: 'Hide Finance', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await customizeModules.and(page.locator(':focus')).waitFor();
     const expenseAction = page.getByRole('region', { name: 'Today' }).getByRole('button', { name: 'Log an expense' });
     await expenseAction.waitFor({ state: 'hidden' });
     await page.getByRole('region', { name: 'Today' }).getByRole('button', { name: 'New journal entry' }).waitFor();
@@ -933,9 +957,12 @@ try {
     await sidebarFavorites.getByRole('button', { name: 'Pin favorite' }).click();
     await financeFavorite.waitFor();
     assert.equal(await tiles.getByText('Finance').count(), 0, 'A sidebar favorite must not unhide a dashboard card');
-    await modules.getByRole('button', { name: 'Move Employment down', exact: true }).click();
+    await customizeModules.click();
+    await moduleSettings.getByRole('button', { name: 'Move Employment down', exact: true }).click();
+    await moduleSettings.getByRole('button', { name: 'Close details' }).click();
     await page.reload();
     await tiles.first().waitFor();
+    await moduleLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     const pinnedModules = page.getByRole('region', { name: 'Pinned modules' });
     await pinnedModules.getByRole('heading', { name: 'Health' }).waitFor();
     const pinnedBounds = await pinnedModules.boundingBox();
@@ -943,7 +970,13 @@ try {
     assert.ok(pinnedBounds.y >= todayBounds.y + todayBounds.height && pinnedBounds.x === todayBounds.x,
       'Pinned modules sit beneath Today and quick actions on desktop');
     assert.deepEqual((await tiles.allTextContents()).slice(0, 3), ['Identity', 'Immigration', 'Employment']);
+    assert.equal(await tiles.getByText('Health').count(), 0, 'Pinned cards must not be duplicated');
     assert.equal(await tiles.getByText('Finance').count(), 0);
+    for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await modules.getByRole('list').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), columns);
+      assert.ok(await modules.evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
     await expenseAction.waitFor({ state: 'hidden' });
     await modules.locator('a[href="/dashboard/identity"]').click();
     await page.getByRole('button', { name: 'Add statement', exact: true }).click();
@@ -960,10 +993,20 @@ try {
     await page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
     await page.reload();
     await tiles.first().waitFor();
+    await moduleLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
     assert.equal(await tiles.first().textContent(), 'Identity');
     assert.ok((await tiles.allTextContents()).includes('Finance'));
     await expenseAction.waitFor();
     assert.equal(await financeFavorite.count(), 0, 'The second account can show Finance without pinning it');
+    await page.evaluate(() => localStorage.setItem('fixture-user', 'first'));
+    await page.reload();
+    await customizeModules.click();
+    await moduleSettings.getByRole('button', { name: 'Restore module defaults' }).click();
+    await moduleSettings.getByText('Module defaults restored.', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await pinnedModules.count(), 0);
+    await tile(page, 'Finance').waitFor();
+    await expenseAction.waitFor();
     console.log('Dashboard verified: local midnight, UTC month, week and quarter rollover, year-filtered Grace Log, identity editing, per-user module settings and live module summaries.');
   } finally {
     await browser.close();

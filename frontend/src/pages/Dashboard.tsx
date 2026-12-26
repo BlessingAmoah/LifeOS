@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
-import { format, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -21,6 +21,7 @@ import { useDailyActivity } from '../hooks/useDailyActivity';
 import { DailyProgress, DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
 import { readLocalWorkspace, useWorkspacePreferences, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { useWorkspaceCapture } from '../components/WorkspaceCapture';
+import { workspaceShortcuts } from '../components/WorkspaceAdd';
 import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPeriod';
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
 import { expirationRecordKey, getImmigrationExpirations, type ImmigrationExpiration, type TimelineDates } from '../utils/immigrationStatus';
@@ -77,18 +78,20 @@ const employmentSummary: PillarSummary = {
   unavailable: 'Career goals unavailable',
 };
 
-const healthSummary: PillarSummary = {
-  key: ['health', 'dashboard-latest'],
+const healthSummary = (today: string): PillarSummary => ({
+  key: ['health', 'dashboard-latest', today],
   load: async signal => {
     const { data: [log] } = await api.get<DashboardHealthLog[]>('/health', {
       signal, params: { limit: 1 },
     });
-    return log ? `Latest log: ${format(parseISO(log.logged_on.slice(0, 10)), 'MMM d, yyyy')}` : null;
+    if (!log) return null;
+    const date = log.logged_on.slice(0, 10);
+    return date === today ? 'Logged today' : `No log today · Latest log: ${format(parseISO(date), 'MMM d, yyyy')}`;
   },
   loading: 'Loading health logs…',
   empty: 'No health logs yet',
   unavailable: 'Health logs unavailable',
-};
+});
 
 function growthSummary(pillar: 'christian_life' | 'personal_growth', label: string): PillarSummary {
   return {
@@ -155,14 +158,20 @@ function GettingStarted({ userId, openOnArrival, planPath, showFinance }: {
 
 function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId: string | undefined }) {
   const { ref, visible } = useDashboardVisibility<HTMLSpanElement>();
-  const { data, isPending, isError } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: [...summary.key, userId],
     queryFn: ({ signal }) => summary.load(signal),
     enabled: visible,
   });
-  return <span ref={ref} aria-live="polite" className="dashboard-live-summary">
-    {isError ? summary.unavailable : isPending ? summary.loading : data ?? summary.empty}
-  </span>;
+  return <div ref={ref} className="dashboard-live-summary">
+    <p role="status">{isError ? summary.unavailable : isPending ? summary.loading : data ?? summary.empty}</p>
+    {isError && <button className="btn-secondary" type="button" disabled={isFetching} onClick={event => {
+      const link = event.currentTarget.closest('.pillar-tile')?.querySelector('a');
+      void refetch().then(result => {
+        if (result.isSuccess && document.activeElement === document.body) link?.focus();
+      });
+    }}>Retry</button>}
+  </div>;
 }
 
 function useDashboardVisibility<T extends HTMLElement = HTMLDivElement>() {
@@ -284,7 +293,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const snoozes = useReminderSnoozes(userId);
   const moduleSettings = useDashboardModuleSettings(userId);
   const [pinnedTarget, setPinnedTarget] = useState<HTMLDivElement | null>(null);
-  const financeVisibility = useDashboardVisibility<HTMLAnchorElement>();
+  const financeVisibility = useDashboardVisibility<HTMLElement>();
   const graceVisibility = useDashboardVisibility();
   const showFinance = !moduleSettings.preferences.find(item => item.id === 'finance')?.hidden;
   const showHealth = !moduleSettings.preferences.find(item => item.id === 'health')?.hidden;
@@ -292,6 +301,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const [revealedOn, setRevealedOn] = useState<string>();
   const reveal = revealedOn === locationKey;
   useEffect(() => { setRevealedOn(undefined); }, [locationKey]);
+  useEffect(() => { if (!showFinance) setRevealedOn(undefined); }, [showFinance]);
   useEffect(() => {
     const remask = () => { if (document.visibilityState === 'hidden') setRevealedOn(undefined); };
     document.addEventListener('visibilitychange', remask);
@@ -329,7 +339,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   useEffect(() => subscribeToReportingDate(setReportingDate), []);
 
   // Financial snapshot
-  const { data: financialDashboard, isPending: financePending, isError: financeError } = useQuery({
+  const { data: financialDashboard, isPending: financePending, isError: financeError, isFetching: financeFetching, refetch: refetchFinance } = useQuery({
     queryKey: ['financial-dashboard', 'dashboard', reportingDate.slice(0, 7), userId],
     queryFn: ({ signal }) => api.get('/financial-dashboard', {
       signal,
@@ -376,12 +386,18 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const quarter = getCalendarQuarter(today);
 
   const cashFlow = financialDashboard?.overview;
+  const savingsRate = financialDashboard?.health_indicators?.savings_rate;
   const savingsInsight = financePending ? 'Loading savings rate…'
     : financeError || !cashFlow ? 'Savings rate unavailable'
     : cashFlow.income <= 0 ? 'No USD income recorded this month'
     : cashFlow.net_cash_flow < 0 ? 'USD spending exceeded income this month'
     : cashFlow.net_cash_flow === 0 ? 'USD income and spending broke even'
-    : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(financialDashboard.health_indicators.savings_rate)}% USD savings rate`;
+    : Number.isFinite(savingsRate) ? `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(savingsRate)}% USD savings rate`
+    : 'Savings rate unavailable';
+
+  const nextDeadline = (deadlines.data ?? []).filter(item => !item.completed && item.deadline_calendar_date >= today)
+    .sort((a, b) => a.deadline_calendar_date.localeCompare(b.deadline_calendar_date) || Number(b.is_critical) - Number(a.is_critical))[0];
+  const daysToDeadline = nextDeadline ? differenceInCalendarDays(parseISO(nextDeadline.deadline_calendar_date), parseISO(today)) : null;
 
   const upcomingExpirations = getImmigrationExpirations(immigrationStatuses.data ?? [],
     immigrationChecklist.data ?? [], immigrationUploads.data ?? [], today);
@@ -441,60 +457,75 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     name: string;
     icon: string;
     path: string;
-    currentFocus: ReactNode;
-    status?: 'loading' | 'unavailable' | 'warning' | 'active';
-    insight?: string;
+    action: string;
+    summary: ReactNode;
+    controls?: ReactNode;
   }[] = [
     {
       id: 'identity',
       name: 'Identity',
-      icon: '🧭',
+      icon: 'ID',
       path: '/dashboard/identity',
-      currentFocus: identityStatement ? 'Values, vision, and quarterly commitments' : 'Set your quarter theme',
+      action: 'Open Identity',
+      summary: <p>{identityStatement ? 'Current identity saved' : 'Set your quarter theme'}</p>,
     },
     {
       id: 'employment',
       name: 'Employment',
-      icon: '💼',
+      icon: 'EM',
       path: '/dashboard/employment?view=goals',
-      currentFocus: <LivePillarSummary summary={employmentSummary} userId={userId} />,
+      action: 'View career goals',
+      summary: <LivePillarSummary summary={employmentSummary} userId={userId} />,
     },
     {
       id: 'finance',
       name: 'Finance',
-      icon: '💰',
+      icon: 'FI',
       path: financePath,
-      currentFocus: balancesHidden ? 'Financial balances hidden' : 'Spending, budgets, and accounts',
-      insight: balancesHidden ? undefined : savingsInsight,
+      action: 'Open Finance',
+      summary: <p role="status">{balancesHidden ? 'Financial balances hidden' : savingsInsight}</p>,
+      controls: <>
+        {preferences.hideHomeBalances && <button className="btn-secondary" type="button" onClick={() => setRevealedOn(reveal ? undefined : locationKey)}>
+          {reveal ? 'Hide balances now' : 'Reveal balances temporarily'}</button>}
+        {!balancesHidden && financeError && <button className="btn-secondary" type="button" disabled={financeFetching}
+          onClick={() => void refetchFinance()}>Retry</button>}
+      </>,
     },
     {
       id: 'immigration',
       name: 'Immigration',
-      icon: '🛂',
-      path: '/dashboard/immigration',
-      currentFocus: 'Case status, documents and deadlines',
-      status: 'active',
+      icon: 'IM',
+      path: immigrationDeadlinesPath,
+      action: 'View deadlines',
+      summary: <p role="status">{deadlines.isError ? 'Deadlines unavailable' : deadlines.isPending ? 'Loading deadlines…'
+        : nextDeadline ? `${nextDeadline.title} · ${daysToDeadline === 0 ? 'Due today' : `In ${daysToDeadline} ${daysToDeadline === 1 ? 'day' : 'days'}`}`
+          : 'No upcoming deadlines'}</p>,
+      controls: deadlines.isError && <button className="btn-secondary" type="button" disabled={deadlines.isFetching}
+        onClick={() => void deadlines.refetch()}>Retry</button>,
     },
     {
       id: 'health',
       name: 'Health',
-      icon: '🧠',
-      path: '/dashboard/health?view=logs',
-      currentFocus: <LivePillarSummary summary={healthSummary} userId={userId} />,
+      icon: 'HE',
+      path: workspaceShortcuts.health.to,
+      action: 'Health check-in',
+      summary: <LivePillarSummary summary={healthSummary(today)} userId={userId} />,
     },
     {
       id: 'christian_life',
       name: 'Christian Life',
-      icon: '✝️',
+      icon: 'CL',
       path: '/dashboard/christian-life',
-      currentFocus: <LivePillarSummary summary={christianLifeSummary} userId={userId} />,
+      action: 'Open Christian Life',
+      summary: <LivePillarSummary summary={christianLifeSummary} userId={userId} />,
     },
     {
       id: 'personal_growth',
       name: 'Personal Growth',
-      icon: '📚',
+      icon: 'PG',
       path: '/dashboard/personal',
-      currentFocus: <LivePillarSummary summary={personalGrowthSummary} userId={userId} />,
+      action: 'Open Personal Growth',
+      summary: <LivePillarSummary summary={personalGrowthSummary} userId={userId} />,
     },
   ];
 
@@ -546,34 +577,20 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           </p> : null)}
         </DashboardReminders>}
         </aside>
-        <div className="dashboard-day-pins">
         <div className="dashboard-pinned-slot" ref={setPinnedTarget} />
-        {showFinance && preferences.hideHomeBalances && <section className="dashboard-reminders dashboard-finance-privacy" aria-label="Home financial balances">
-          <button type="button" className="btn-secondary" onClick={() => setRevealedOn(reveal ? undefined : locationKey)}>
-            {reveal ? 'Hide balances now' : 'Reveal balances temporarily'}</button>
-        </section>}
-        </div>
       </div>
 
       <DashboardModules settings={moduleSettings} modules={pillars} pinnedTarget={pinnedTarget} renderTile={pillar => (
-          <Link
-            key={pillar.id}
-            ref={pillar.id === 'finance' ? financeVisibility.ref : undefined}
-            className={pillar.status ? `pillar-tile ${pillar.status}` : 'pillar-tile'}
-            to={pillar.path}
-          >
-            <div className="pillar-header">
-              <span className="pillar-icon" aria-hidden="true">{pillar.icon}</span>
-              <h3 className="pillar-name">{pillar.name}</h3>
-            </div>
+          <article className="pillar-tile" ref={pillar.id === 'finance' ? financeVisibility.ref : undefined}>
             <div className="pillar-content">
-              <p className="pillar-focus">{pillar.currentFocus}</p>
-              {pillar.status && pillar.status !== 'active' && <p className="pillar-status">
-                {pillar.status === 'warning' ? 'Attention needed' : pillar.status === 'unavailable' ? 'Unavailable' : 'Checking…'}
-              </p>}
-              {pillar.insight && <p className="pillar-insight">{pillar.insight}</p>}
+              <div className="pillar-header">
+                <span className="pillar-icon" aria-hidden="true">{pillar.icon}</span>
+                <h3 className="pillar-name">{pillar.name}</h3>
+              </div>
+              {pillar.summary}
             </div>
-          </Link>
+            <div className="pillar-actions"><Link to={pillar.path}>{pillar.action}</Link>{pillar.controls}</div>
+          </article>
       )} />
 
       {!onboarded && !completedStarter && (Boolean(state?.gettingStarted) || daily.ready) &&
