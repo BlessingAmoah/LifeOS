@@ -31,6 +31,7 @@ try {
     let roles = [];
     const roleWrites = [];
     const feedbackWrites = [];
+    const impactWrites = [];
     let employmentRecords = {};
     const interviewWrites = [];
     const resumeWrites = [];
@@ -258,6 +259,24 @@ try {
       }
       if (path === '/feedback-notes/new-feedback' && request.method() === 'DELETE') {
         employmentRecords['/feedback-notes'] = employmentRecords['/feedback-notes'].filter(note => note.id !== 'new-feedback');
+        return route.fulfill({ status: 204 });
+      }
+      if (path === '/impact-notes/long-record' && request.method() === 'PUT') {
+        const change = request.postDataJSON();
+        impactWrites.push(change);
+        const note = employmentRecords['/impact-notes'][0];
+        Object.assign(note, change);
+        return route.fulfill({ json: note });
+      }
+      if (path === '/impact-notes' && request.method() === 'POST') {
+        const change = request.postDataJSON();
+        impactWrites.push(change);
+        const note = { ...change, id: 'new-impact', created_at: '2026-12-29' };
+        employmentRecords[path].push(note);
+        return route.fulfill({ status: 201, json: note });
+      }
+      if (path === '/impact-notes/new-impact' && request.method() === 'DELETE') {
+        employmentRecords['/impact-notes'] = employmentRecords['/impact-notes'].filter(note => note.id !== 'new-impact');
         return route.fulfill({ status: 204 });
       }
       if (path === '/resume-versions' && request.method() === 'POST') {
@@ -521,6 +540,12 @@ try {
         const offset = Number(options.offset ?? 0);
         return route.fulfill({ json: fixtures[path].slice(offset, offset + Number(options.limit)) });
       }
+      if (path === '/impact-notes') {
+        const rows = (fixtures[path] ?? []).filter(row => (!options.start_date || row.date_achieved.slice(0, 10) >= options.start_date) &&
+          (!options.end_date || row.date_achieved.slice(0, 10) <= options.end_date));
+        const offset = Number(options.offset ?? 0);
+        return route.fulfill({ json: rows.slice(offset, offset + Number(options.limit ?? 100)) });
+      }
       await route.fulfill({ json: Object.hasOwn(fixtures, path) ? fixtures[path] : [] });
     });
 
@@ -548,6 +573,8 @@ try {
       for (const { path, title, action, openForm, field, choice } of [
         { path: 'employment?view=feedback', title: 'No feedback notes yet', action: /^Add feedback$/,
           openForm: 'Add feedback', field: 'Source *' },
+        { path: 'employment?view=impact', title: 'No impact notes yet', action: /^Add impact note$/,
+          openForm: 'Add impact note', field: 'Title *' },
         { path: 'employment?view=goals', title: 'No career goals yet', action: /^(?:\+ New|Create) Goal$/,
           openForm: 'New Career Goal', field: 'Title *' },
         { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add Note$/,
@@ -1743,11 +1770,15 @@ try {
         salary_range: '$90k - $110k' }, 'role'],
       ['feedback', '/feedback-notes', { source: longTitle, received_date: `${recordDate}T00:00:00.000Z`, feedback_type: 'improvement',
         content: 'Share the rollback plan with support.', action_items: ['Document rollback, alerts, and owners'], tags: ['Delivery'] }, 'feedback'],
-      ['impact', '/impact-notes', { title: longTitle, date_achieved: recordDate, impact_type: 'project' }, 'impact'],
+      ['impact', '/impact-notes', { title: longTitle, date_achieved: `${recordDate}T00:00:00.000Z`, impact_type: 'project',
+        description: 'Profiled the deploy pipeline.', metrics: 'Reduced build time by 40%', skills_demonstrated: ['DevOps, including CI/CD'],
+        tags: ['Platform'] }, 'impact'],
     ];
     employmentRecords = Object.fromEntries(longRecords.map(([, path, values]) => [path, [{ ...baseRecord, ...values }]]));
     employmentRecords['/feedback-notes'].push({ ...baseRecord, id: 'strength', source: 'Platform teammate', feedback_type: 'strength',
       received_date: '2026-11-30', content: 'Clear handoff.' });
+    employmentRecords['/impact-notes'].push({ ...baseRecord, id: 'legacy-impact', title: 'Published the handoff guide',
+      date_achieved: '2025-11-30', impact_type: 'achievement', description: 'Made rollout steps easier to find.' });
     await page.setViewportSize({ width: 390, height: 568 });
     await open('employment');
     const interview = page.getByRole('link', { name: 'Open interview' });
@@ -1781,7 +1812,7 @@ try {
       const card = page.locator(`.${kind}-card`).filter({ hasText: longTitle });
       const cardHeader = card.locator(`.${kind}-header`);
       const title = cardHeader.getByRole('heading', { name: new RegExp(longTitle) });
-      const actions = card.getByRole('button', { name: new RegExp(`^Actions for .*${longTitle}`) });
+      const actions = card.getByRole('button', { name: new RegExp(view === 'impact' ? `^Open impact note: ${longTitle}$` : `^Actions for .*${longTitle}`) });
       await title.waitFor();
       await actions.waitFor();
       const header = await cardHeader.boundingBox();
@@ -1848,6 +1879,63 @@ try {
         await page.getByRole('dialog', { name: 'Actions for Platform lead' }).getByRole('button', { name: 'Delete role' }).click();
         await page.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click();
         await createdTitle.waitFor({ state: 'detached' });
+      }
+      if (view === 'impact') {
+        const library = page.getByRole('region', { name: 'Impact library' });
+        const spotlight = page.getByRole('region', { name: 'Latest measured result' });
+        await spotlight.getByText('Reduced build time by 40%').waitFor();
+        await library.getByRole('button', { name: 'With metrics (1)', exact: true }).click();
+        assert.equal(await library.getByRole('heading', { name: 'Published the handoff guide' }).count(), 0);
+        await library.getByRole('button', { name: 'Clear filters' }).click();
+        await library.getByLabel('Year', { exact: true }).selectOption('2025');
+        await library.getByRole('heading', { name: 'Published the handoff guide' }).waitFor();
+        assert.equal(await spotlight.count(), 0);
+        await library.getByLabel('Year', { exact: true }).selectOption('');
+        await library.getByRole('button', { name: 'Grid', exact: true }).click();
+        await page.reload();
+        await library.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+        await library.getByLabel('Type', { exact: true }).selectOption('project');
+        await library.getByLabel('Skill', { exact: true }).selectOption('DevOps, including CI/CD');
+        await library.getByRole('searchbox').fill('40%');
+        await actions.click();
+        const detail = page.getByRole('dialog', { name: longTitle, exact: true });
+        await detail.getByRole('button', { name: 'Draft a resume bullet' }).click();
+        const bullet = detail.getByLabel('Resume bullet draft');
+        assert.equal(await bullet.inputValue(), `- ${longTitle} — Reduced build time by 40%`);
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+            writeText: async value => { window.fixtureCopiedImpact = value; },
+          } });
+        });
+        await bullet.fill('- Reduced median CI builds by 40%.');
+        await detail.getByRole('button', { name: 'Copy bullet' }).click();
+        await detail.getByText('Copied resume bullet.').waitFor();
+        assert.equal(await page.evaluate(() => window.fixtureCopiedImpact), '- Reduced median CI builds by 40%.');
+        assert.deepEqual(impactWrites, []);
+        await detail.getByRole('button', { name: 'Edit note' }).click();
+        const edit = page.getByRole('dialog', { name: 'Edit impact note' });
+        assert.equal(await edit.getByLabel('Date achieved').inputValue(), recordDate);
+        await edit.getByLabel('Measured result').fill('Reduced build time by 42%.');
+        await edit.getByRole('button', { name: 'Save impact note' }).click();
+        await library.getByText('Impact note updated. This note is outside the current filters.').waitFor();
+        assert.deepEqual(impactWrites[0], { metrics: 'Reduced build time by 42%.' });
+        await spotlight.getByText('Reduced build time by 42%.').waitFor();
+        await page.getByRole('button', { name: 'Add impact note' }).click();
+        const create = page.getByRole('dialog', { name: 'Add impact note' });
+        await create.getByLabel('Title *').fill('Updated the on-call guide');
+        await create.getByLabel('What you did *').fill('Wrote a handoff checklist.');
+        await create.getByRole('button', { name: 'Save impact note' }).click();
+        await library.getByRole('heading', { name: 'Updated the on-call guide' }).and(page.locator(':focus')).waitFor();
+        const added = library.getByRole('button', { name: 'Open impact note: Updated the on-call guide' });
+        await added.click();
+        const addedDetails = page.getByRole('dialog', { name: 'Updated the on-call guide' });
+        assert.equal(await addedDetails.getByRole('heading', { name: 'Measured result' }).count(), 0);
+        await addedDetails.getByRole('button', { name: 'Delete note' }).click();
+        const confirm = page.getByRole('alertdialog', { name: 'Delete impact note?' });
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        await addedDetails.getByRole('button', { name: 'Delete note' }).click();
+        await confirm.getByRole('button', { name: 'Delete note' }).click();
+        await added.waitFor({ state: 'detached' });
       }
       if (view === 'feedback') {
         const library = page.getByRole('region', { name: 'Feedback library' });

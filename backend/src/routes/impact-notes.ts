@@ -4,6 +4,11 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = express.Router();
+const columns = `id, user_id, title, description, impact_type, metrics, date_achieved::text AS date_achieved,
+  skills_demonstrated, tags, created_at, updated_at`;
+const achievedDate = () => body('date_achieved').optional().isString().bail()
+  .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
+  .customSanitizer((value: string) => value.slice(0, 10));
 
 // Get all impact notes
 router.get(
@@ -25,7 +30,7 @@ router.get(
 
       const { impact_type, limit = 100, offset = 0, start_date, end_date } = req.query;
 
-      let query = 'SELECT * FROM impact_notes WHERE user_id = $1';
+      let query = `SELECT ${columns} FROM impact_notes WHERE user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
 
@@ -53,7 +58,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      'SELECT * FROM impact_notes WHERE id = $1 AND user_id = $2',
+      `SELECT ${columns} FROM impact_notes WHERE id = $1 AND user_id = $2`,
       [id, req.userId]
     );
     if (result.rows.length === 0) {
@@ -75,7 +80,7 @@ router.post(
     body('description').notEmpty().isString().trim(),
     body('impact_type').optional().isIn(['project', 'metric', 'problem_solved', 'achievement', 'recognition', 'other']),
     body('metrics').optional().isString(),
-    body('date_achieved').optional().isISO8601().toDate(),
+    achievedDate(),
     body('skills_demonstrated').optional().isArray(),
     body('tags').optional().isArray(),
   ],
@@ -91,7 +96,7 @@ router.post(
       const result = await pool.query(
         `INSERT INTO impact_notes (user_id, title, description, impact_type, metrics, date_achieved, skills_demonstrated, tags)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING *`,
+         RETURNING ${columns}`,
         [
           req.userId,
           title,
@@ -121,7 +126,7 @@ router.put(
     body('description').optional().isString().trim(),
     body('impact_type').optional().isIn(['project', 'metric', 'problem_solved', 'achievement', 'recognition', 'other']),
     body('metrics').optional().isString(),
-    body('date_achieved').optional().isISO8601().toDate(),
+    achievedDate(),
     body('skills_demonstrated').optional().isArray(),
     body('tags').optional().isArray(),
   ],
@@ -186,7 +191,7 @@ router.put(
       const result = await pool.query(
         `UPDATE impact_notes SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
          WHERE id = $${paramIndex++} AND user_id = $${paramIndex++}
-         RETURNING *`,
+         RETURNING ${columns}`,
         values
       );
 

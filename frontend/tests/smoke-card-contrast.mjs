@@ -85,6 +85,8 @@ const fixtures = {
     status: 'employed', start_date: '2026-07-01', salary_range: '$120,000', updated_at: '2026-12-21' }],
   '/feedback-notes': [{ id: 'cf1', source: 'Engineering manager', feedback_type: 'improvement', received_date: '2026-12-21',
     content: 'Involve customer support earlier.', action_items: ['Invite support to the next review.'], tags: ['Delivery'] }],
+  '/impact-notes': [{ id: 'ci2', title: 'Cut CI build time', impact_type: 'metric', date_achieved: '2026-12-17',
+    metrics: 'Reduced median build time by 40%.', description: 'Profiled the pipeline and added dependency caching.', skills_demonstrated: ['CI/CD'] }],
   '/document-checklist': [{ id: 'c1', document_name: 'Passport copy', status: 'submitted' },
     { id: 'c2', document_name: 'Employment letter', status: 'missing' }],
   '/visa-milestones': [{ id: 'm1', title: 'STEM-OPT', milestone_type: 'Filed', milestone_date: '2026-12-10', status: 'pending',
@@ -392,6 +394,12 @@ try {
             await feedback.getByText('Read feedback', { exact: true }).click();
             selectors.push('.career-feedback-panel button', '.career-feedback-panel input',
               '.career-feedback-panel select', '.career-feedback-panel summary');
+          }
+          if (target === 'employment?view=impact') {
+            const impact = page.getByRole('region', { name: 'Impact library' });
+            await impact.getByRole('heading', { name: 'Cut CI build time' }).waitFor();
+            await impact.getByRole('button', { name: 'Grid', exact: true }).click();
+            selectors.push('.career-impact-panel button', '.career-impact-panel input', '.career-impact-panel select');
           }
           if (target === 'finance?view=accounts') {
             await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();

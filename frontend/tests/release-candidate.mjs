@@ -298,6 +298,21 @@ try {
     assert.deepEqual(reopenedFeedback.tags, ['Handoff']);
     assert.deepEqual(reopenedFeedback.action_items, []);
 
+    const impact = await request('/impact-notes', 'POST', { title: 'Release rehearsal result', impact_type: 'metric',
+      description: 'Reduced time spent preparing the release.', metrics: 'Saved 30 minutes per release',
+      date_achieved: '2026-01-01T00:00:00+10:00', skills_demonstrated: ['CI, including release checks'], tags: ['Delivery'] });
+    assert.equal(impact.status, 201);
+    assert.equal(impact.data.date_achieved, '2026-01-01');
+    const impactPath = `/impact-notes/${impact.data.id}`;
+    assert.equal((await request(impactPath, 'PUT', { date_achieved: '2026-02-30' })).status, 400);
+    assert.equal((await request(impactPath, 'PUT', { metrics: '', tags: [] })).status, 200);
+    const impactHistory = await request('/impact-notes?start_date=2026-01-01&end_date=2026-12-31');
+    const reopenedImpact = impactHistory.data.find(note => note.id === impact.data.id);
+    assert.equal(reopenedImpact.date_achieved, '2026-01-01');
+    assert.equal(reopenedImpact.metrics, '');
+    assert.deepEqual(reopenedImpact.tags, []);
+    assert.deepEqual(reopenedImpact.skills_demonstrated, ['CI, including release checks']);
+
     const application = {
       company: 'Release rehearsal company', role: 'Analyst', stage: 'applied', application_date: '2025-12-31',
       job_url: 'https://example.com/posting', location: 'Remote', salary_range: '$90k', notes: 'Keep the interview notes',

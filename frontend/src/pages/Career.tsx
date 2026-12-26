@@ -5,17 +5,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import HistoryYearPicker from '../components/HistoryYearPicker';
-import { fetchHistory } from '../utils/history';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
-import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
-import CardActions from '../components/CardActions';
-import EmptyState from '../components/EmptyState';
 import GroupedViews from '../components/GroupedViews';
 import CareerGoals, { careerGoalsQuery } from './CareerGoals';
 import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './CareerSkills';
@@ -25,6 +20,7 @@ import CareerResumes from './CareerResumes';
 import CareerInterviews from './CareerInterviews';
 import CareerRoles, { careerRolesQuery, CurrentRoleStatusOptions, isActiveCurrentRole, roleStatusLabel, type RoleDraft } from './CareerRoles';
 import CareerFeedback, { useCareerFeedback } from './CareerFeedback';
+import CareerImpact, { useCareerImpact } from './CareerImpact';
 import { CareerScheduleTime, changeInterviewFollowUp, scheduleInput, type InterviewPrep } from './careerInterviewSchedule';
 import './Career.css';
 
@@ -58,6 +54,7 @@ const redesignedPages: Partial<Record<EmploymentView, { title: string; className
   interviews: { title: 'Interview Prep', className: 'career-interviews-page', description: 'Know what’s next, practice for each round, and follow up on time.' },
   roles: { title: 'Role Tracking', className: 'career-role-page', description: 'Keep track of where you work now, what you’re targeting next, and where you want to go.' },
   feedback: { title: 'Feedback', className: 'career-feedback-page', description: 'Keep what people said and what you want to do with it in one place.' },
+  impact: { title: 'Impact Notes', className: 'career-impact-page', description: 'Remember what you did, what changed, and how you can show it.' },
 };
 
 interface CareerProfile {
@@ -65,29 +62,6 @@ interface CareerProfile {
   user_id: string;
   current_theme: string | null;
   current_focus: string | null;
-  updated_at: string;
-}
-
-interface ImpactNoteForm {
-  title: string;
-  description: string;
-  impact_type: 'project' | 'metric' | 'problem_solved' | 'achievement' | 'recognition' | 'other';
-  metrics: string;
-  date_achieved: string;
-  skills_demonstrated: string;
-  tags: string;
-}
-
-interface ImpactNote {
-  id: string;
-  title: string;
-  description: string;
-  impact_type: 'project' | 'metric' | 'problem_solved' | 'achievement' | 'recognition' | 'other';
-  metrics: string | null;
-  date_achieved: string;
-  skills_demonstrated: string[];
-  tags: string[];
-  created_at: string;
   updated_at: string;
 }
 
@@ -119,6 +93,7 @@ const Career = () => {
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const addMilestoneButton = useRef<HTMLButtonElement>(null);
   const [showImpactForm, setShowImpactForm] = useState(false);
+  const addImpactButton = useRef<HTMLButtonElement>(null);
   const [showApplicationForm, setShowApplicationForm] = useState(false);
   const addApplicationButton = useRef<HTMLButtonElement>(null);
   const [showProfileForm, setShowProfileForm] = useState(false);
@@ -128,8 +103,6 @@ const Career = () => {
   const [quickRoleStatus, setQuickRoleStatus] = useState('');
   const [overviewRoleDraft, setOverviewRoleDraft] = useState<RoleDraft | null>(null);
   const [overviewInterviewEdit, setOverviewInterviewEdit] = useState<InterviewPrep | null>(null);
-  const [selectedImpact, setSelectedImpact] = useState<ImpactNote | null>(null);
-  const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
 
   // Queries
@@ -161,11 +134,8 @@ const Career = () => {
     enabled: viewMode === 'dashboard',
   });
 
-  const { data: impactNotes, isLoading: impactLoading, error: impactError } = useQuery<ImpactNote[]>({
-    queryKey: ['impact-notes', year],
-    queryFn: ({ signal }) => fetchHistory<ImpactNote>('/impact-notes', year, signal),
-    enabled: viewMode === 'impact' || viewMode === 'dashboard',
-  });
+  const impact = useCareerImpact(year, viewMode === 'impact' || viewMode === 'dashboard');
+  const { data: impactNotes, isLoading: impactLoading, error: impactError } = impact;
 
   const { data: applications, isLoading: applicationsLoading, error: applicationsError } = useQuery({
     ...careerApplicationsQuery(year),
@@ -184,18 +154,6 @@ const Career = () => {
   });
 
   // Forms
-  const { register: registerImpact, handleSubmit: handleImpactSubmit, reset: resetImpact, setValue: setImpactValue } = useForm<ImpactNoteForm>({
-    defaultValues: {
-      title: '',
-      description: '',
-      impact_type: 'project',
-      metrics: '',
-      date_achieved: new Date().toISOString().split('T')[0],
-      skills_demonstrated: '',
-      tags: '',
-    },
-  });
-
   const { register: registerProfile, handleSubmit: handleProfileSubmit, setValue: setProfileValue } = useForm<{ current_theme: string; current_focus: string }>({
     defaultValues: {
       current_theme: '',
@@ -241,50 +199,6 @@ const Career = () => {
   });
 
 
-  const createImpactMutation = useMutation({
-    mutationFn: (data: ImpactNoteForm) => {
-      const skillsArray = data.skills_demonstrated ? data.skills_demonstrated.split(',').map(s => s.trim()).filter(Boolean) : [];
-      const tagsArray = data.tags ? data.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
-      return api.post('/impact-notes', { ...data, skills_demonstrated: skillsArray, tags: tagsArray });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['impact-notes'] });
-      resetImpact();
-      setShowImpactForm(false);
-    },
-    ...mutationFeedback('Failed to create impact note'),
-  });
-
-  const updateImpactMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<ImpactNoteForm> }) => {
-      const payload: any = { ...data };
-      if (data.skills_demonstrated) {
-        payload.skills_demonstrated = data.skills_demonstrated.split(',').map(s => s.trim()).filter(Boolean);
-      }
-      if (data.tags) {
-        payload.tags = data.tags.split(',').map(t => t.trim()).filter(Boolean);
-      }
-      return api.put(`/impact-notes/${id}`, payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['impact-notes'] });
-      resetImpact();
-      setShowImpactForm(false);
-      setIsEditing(false);
-      setSelectedImpact(null);
-    },
-    ...mutationFeedback('Failed to update impact note'),
-  });
-
-  const deleteImpactMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/impact-notes/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['impact-notes'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Impact note deleted.' });
-    },
-    ...mutationFeedback('Failed to delete impact note'),
-  });
-
   const updateCareerProfile = useMutation({
     mutationFn: (data: { current_theme: string; current_focus: string }) => api.put('/career-profile', data),
     onSuccess: () => {
@@ -293,28 +207,6 @@ const Career = () => {
     },
     ...mutationFeedback('Failed to update career focus'),
   });
-
-  // Handlers
-  const handleEditImpact = (impact: ImpactNote) => {
-    setSelectedImpact(impact);
-    setIsEditing(true);
-    setShowImpactForm(true);
-    setImpactValue('title', impact.title);
-    setImpactValue('description', impact.description);
-    setImpactValue('impact_type', impact.impact_type);
-    setImpactValue('metrics', impact.metrics || '');
-    setImpactValue('date_achieved', impact.date_achieved);
-    setImpactValue('skills_demonstrated', impact.skills_demonstrated?.join(', ') || '');
-    setImpactValue('tags', impact.tags?.join(', ') || '');
-  };
-
-  const onImpactSubmit = (data: ImpactNoteForm) => {
-    if (isEditing && selectedImpact) {
-      updateImpactMutation.mutate({ id: selectedImpact.id, data });
-    } else {
-      createImpactMutation.mutate(data);
-    }
-  };
 
   const overview = viewMode === 'dashboard';
   const openApplications = overview ? (applications ?? [])
@@ -341,30 +233,6 @@ const Career = () => {
     return `?${search}`;
   };
   const notice = notices[viewMode];
-  const history = {
-    dashboard: null,
-    goals: null,
-    skills: null,
-    roles: null,
-    feedback: null,
-    resumes: null,
-    interviews: null,
-    milestones: null,
-    impact: { key: 'impact-notes', label: 'impact notes', error: impactError, records: impactNotes },
-    applications: null,
-  }[viewMode];
-  const recordActions = (record: { id: string }, kind: string, name: string,
-    edit: () => void, mutation: { isPending: boolean; mutate: (id: string) => void }) => (
-    <CardActions name={name}>{close => <>
-      <button type="button" className="btn-secondary" disabled={mutation.isPending}
-        onClick={() => { close(); edit(); }}>Edit</button>
-      <ConfirmButton className="btn-secondary career-delete" disabled={mutation.isPending}
-        aria-label={`Delete ${kind}: ${name}`} confirmationTitle={`Delete ${kind} "${name}"?`}
-        consequence="This cannot be undone." confirmLabel={`Delete ${kind}`}
-        onConfirm={() => { close(); mutation.mutate(record.id); }}>Delete</ConfirmButton>
-    </>}</CardActions>
-  );
-
   const redesignedPage = redesignedPages[viewMode];
 
   return (
@@ -387,7 +255,8 @@ const Career = () => {
             onClick={() => setShowRoleForm(true)}>Add role</button> :
           viewMode === 'feedback' ? feedback.isSuccess && <button ref={addFeedbackButton} type="button" className="btn-primary"
             onClick={() => setShowFeedbackForm(true)}>Add feedback</button> :
-          !redesignedPage && <HistoryYearPicker />}
+          viewMode === 'impact' && impact.isSuccess && <button ref={addImpactButton} type="button" className="btn-primary"
+            onClick={() => setShowImpactForm(true)}>Add impact note</button>}
       </div>
 
       <GroupedViews label="Employment views" groups={employmentGroups} active={viewMode} onChange={view => {
@@ -398,17 +267,12 @@ const Career = () => {
         setOverviewInterviewEdit(null);
         setShowRoleForm(false);
         setShowFeedbackForm(false);
+        setShowImpactForm(false);
         setOverviewRoleDraft(null);
         setViewMode(view);
       }}
         primary={['dashboard', 'applications', 'goals']} />
 
-      {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
-        {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
-      </div>}
-      {history?.error && <ErrorMessage
-        message={`Could not ${history.records?.length ? 'refresh' : 'load'} ${history.label}.${history.records?.length ? ' Showing previously loaded records.' : ''}`}
-        onRetry={() => queryClient.invalidateQueries({ queryKey: [history.key] })} />}
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
@@ -696,99 +560,8 @@ const Career = () => {
       {viewMode === 'milestones' && <CareerMilestones linkedId={resultId} adding={showMilestoneForm}
         onCloseAdd={() => setShowMilestoneForm(false)} addButton={addMilestoneButton} />}
 
-      {/* Impact Notes View */}
-      {viewMode === 'impact' && (
-        <>
-          {showImpactForm && (
-            <form onSubmit={handleImpactSubmit(onImpactSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Impact Note' : 'Add Impact Note'}</h3>
-              <div className="form-group">
-                <label>Title *</label>
-                <input autoFocus={!impactNotes?.length} type="text" {...registerImpact('title', { required: true })} placeholder="e.g., Refactored auth flow" />
-              </div>
-              <div className="form-group">
-                <label>Description *</label>
-                <textarea rows={4} {...registerImpact('description', { required: true })} placeholder="Describe the project, achievement, or problem solved" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Impact Type</label>
-                  <select {...registerImpact('impact_type')}>
-                    <option value="project">Project</option>
-                    <option value="metric">Metric</option>
-                    <option value="problem_solved">Problem Solved</option>
-                    <option value="achievement">Achievement</option>
-                    <option value="recognition">Recognition</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Date Achieved</label>
-                  <input type="date" {...registerImpact('date_achieved')} />
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Metrics</label>
-                <input type="text" {...registerImpact('metrics')} placeholder="e.g., -30% bugs, 5 interviews completed" />
-              </div>
-              <div className="form-group">
-                <label>Skills Demonstrated (comma-separated)</label>
-                <input type="text" {...registerImpact('skills_demonstrated')} />
-              </div>
-              <div className="form-group">
-                <label>Tags (comma-separated)</label>
-                <input type="text" {...registerImpact('tags')} />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createImpactMutation.isPending || updateImpactMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Impact
-                </button>
-                <button type="button" onClick={() => { setShowImpactForm(false); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {impactLoading ? (
-            <LoadingSpinner message="Loading impact notes..." size="large" />
-          ) : impactNotes && impactNotes.length > 0 ? (
-            <div className="impact-list">
-              {impactNotes.map((impact) => (
-                <div key={impact.id} className="impact-card">
-                  <div className="impact-header">
-                    <div>
-                      <h3>{impact.title}</h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
-                        {impact.impact_type.replace('_', ' ')} • {new Date(impact.date_achieved).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-                  <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{impact.description}</p>
-                  {impact.metrics && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--positive-bg)', borderRadius: '4px' }}>
-                      <strong>Metrics:</strong> {impact.metrics}
-                    </div>
-                  )}
-                  {impact.skills_demonstrated && impact.skills_demonstrated.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Skills:</strong> {impact.skills_demonstrated.join(', ')}
-                    </div>
-                  )}
-                  {impact.tags && impact.tags.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Tags:</strong> {impact.tags.join(', ')}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(impact, 'impact note', impact.title, () => handleEditImpact(impact), deleteImpactMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : impactNotes && !impactError && !showImpactForm && (
-            <EmptyState compact title="No impact notes yet" message="Capture a project or achievement to use in your resume or interviews." actionLabel="Add Impact" onAction={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} />
-          )}
-        </>
-      )}
+      {viewMode === 'impact' && <CareerImpact library={impact} year={year} linkedId={resultId} adding={showImpactForm}
+        addButton={addImpactButton} onCloseAdd={() => setShowImpactForm(false)} />}
 
       {viewMode === 'applications' && <CareerApplications linkedId={resultId} adding={showApplicationForm}
         onCloseAdd={() => setShowApplicationForm(false)} addButton={addApplicationButton} />}
