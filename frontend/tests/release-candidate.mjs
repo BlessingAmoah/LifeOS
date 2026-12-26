@@ -220,7 +220,32 @@ try {
     assert.equal(privatePreview.headers.get('content-type'), 'application/pdf');
     assert.equal((await request(previewPath('oversized.pdf'))).status, 413);
     assert.deepEqual(blobReads, [['HEAD', 'preview.pdf'], ['GET', 'preview.pdf'], ['HEAD', 'oversized.pdf']]);
-    console.log('Verified private PDF streaming, preview limits, and ownership checks');
+    const { rows: privateFiles } = await trackerDb.query(`INSERT INTO uploaded_documents (user_id, document_type, file_name, blob_url)
+      SELECT id, 'Evidence', filename, 'https://storage.example.test/lifeos-documents/immigration/' ||
+        CASE WHEN filename = 'wrong-path.pdf' THEN 'other-account' ELSE id::text END || '/' || filename
+      FROM users CROSS JOIN (VALUES ('preview.pdf'), ('oversized.pdf'), ('picture.png'), ('wrong-path.pdf')) AS names(filename)
+      WHERE email = $1 RETURNING id, file_name`, [fixture.email]);
+    const privatePath = (filename, endpoint = 'preview') => `/uploaded-documents/${privateFiles.find(file => file.file_name === filename).id}/${endpoint}`;
+    assert.equal((await peer(privatePath('preview.pdf'))).status, 404);
+    assert.equal((await peer(privatePath('picture.png', 'access'))).status, 404);
+    assert.equal((await request(privatePath('wrong-path.pdf'))).status, 500);
+    assert.equal((await request(privatePath('wrong-path.pdf', 'access'))).status, 500);
+    assert.equal((await request(privatePath('picture.png'))).status, 415);
+    const imageAccess = await request(privatePath('picture.png', 'access'));
+    assert.equal(imageAccess.status, 200);
+    assert.equal(imageAccess.headers.get('cache-control'), 'no-store');
+    assert.equal(imageAccess.data.previewable, true);
+    const sas = new URL(imageAccess.data.access_url);
+    assert.equal(sas.searchParams.get('sp'), 'r');
+    assert.equal(sas.searchParams.get('rsct'), 'image/png');
+    assert.match(sas.pathname, /\/immigration\/[^/]+\/picture\.png$/);
+    const casePreview = await request(privatePath('preview.pdf'));
+    assert.equal(casePreview.status, 200);
+    assert.equal(casePreview.data, previewBytes);
+    assert.equal(casePreview.headers.get('cache-control'), 'private, no-store');
+    assert.equal((await request(privatePath('oversized.pdf'))).status, 413);
+    assert.deepEqual(blobReads.slice(3), [['HEAD', 'preview.pdf'], ['GET', 'preview.pdf'], ['HEAD', 'oversized.pdf']]);
+    console.log('Verified library and private Immigration PDF streaming, preview limits, and ownership checks');
     const { rows: [file] } = await trackerDb.query(`INSERT INTO uploaded_documents (user_id, document_type, file_name, blob_url, expiry_date)
       SELECT id, 'Passport', 'private-passport.pdf', 'http://127.0.0.1:1/teststorage/immigration/fixture/passport', '2027-01-15'
       FROM users WHERE email = $1 RETURNING id`, [fixture.email]);

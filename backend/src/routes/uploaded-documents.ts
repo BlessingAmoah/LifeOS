@@ -1,10 +1,11 @@
 import express from 'express';
 import multer from 'multer';
-import { body, query, validationResult } from 'express-validator';
+import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { getContainerClient, generateBlobSASUrl } from '../config/azure';
 import { randomUUID } from 'node:crypto';
+import { storedFilePreview } from './stored-file-preview';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -65,6 +66,14 @@ router.get(
     }
   }
 );
+
+const filePreview = storedFilePreview(async (id, userId) => {
+  const { rows } = await pool.query<{ file_name: string; blob_url: string }>(
+    'SELECT file_name, blob_url FROM uploaded_documents WHERE id = $1 AND user_id = $2', [id, userId]);
+  return rows[0];
+}, userId => `immigration/${userId}`);
+router.get('/:id/access', authenticate, param('id').isUUID(), filePreview.access);
+router.get('/:id/preview', authenticate, param('id').isUUID(), filePreview.preview);
 
 // Get a single document
 router.get('/:id', authenticate, async (req: AuthRequest, res) => {

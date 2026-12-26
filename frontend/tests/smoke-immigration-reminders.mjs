@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
+import { jsPDF } from 'jspdf';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
@@ -22,6 +23,10 @@ try {
     let deleteAttempts = 0;
     let attachmentWrites = 0;
     let uploadedDocuments = [];
+    const pdf = new jsPDF();
+    pdf.text('Private case preview fixture', 20, 20);
+    const pdfBytes = Buffer.from(pdf.output('arraybuffer'));
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64');
     let checklist = [{ id: 'doc', document_name: 'Synthetic checklist record', status: 'submitted' }];
     let statuses = [
       { id: 'status', case_type: 'Example', current_status: 'Active', start_date: '2026-01-01', end_date: '2026-12-24' },
@@ -37,6 +42,15 @@ try {
     await page.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === '/uploaded-documents/private-pdf/access' || path === '/documents/shared-pdf/access') {
+        return route.fulfill({ json: { access_url: `${origin}/fixture.pdf`, previewable: true, file_name: 'fixture.pdf' } });
+      }
+      if (path === '/uploaded-documents/private-pdf/preview' || path === '/documents/shared-pdf/preview') {
+        return route.fulfill({ contentType: 'application/pdf', body: pdfBytes });
+      }
+      if (path === '/uploaded-documents/private-image/access') {
+        return route.fulfill({ json: { access_url: `${origin}/fixture.png`, previewable: true, file_name: 'fixture.png' } });
+      }
       if (path === '/immigration-appointments' && request.method() === 'POST') {
         const { case_id, ...data } = request.postDataJSON();
         if (!case_id) {
@@ -152,6 +166,7 @@ try {
       };
       await route.fulfill({ json: fixtures[path] ?? [] });
     });
+    await page.route('**/fixture.png', route => route.fulfill({ contentType: 'image/png', body: png }));
 
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     const selectMoreView = async name => {
@@ -229,14 +244,15 @@ try {
     assert.ok(await confirm.isEnabled());
     await attach.getByLabel('File source').selectOption('private');
     assert.ok(await confirm.isDisabled());
-    await attach.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.keyboard.press('Escape');
     await attach.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Attach file', exact: true }).and(page.locator(':focus')).waitFor();
     assert.equal(attachmentWrites, 0);
     await page.getByRole('button', { name: 'Attach file', exact: true }).click();
     await attach.getByLabel('File', { exact: true }).selectOption('shared');
     await attach.getByRole('checkbox').check();
-    await selectMoreView('Status Timeline');
-    await selectMoreView('Documents');
+    await page.goBack();
+    await page.goForward();
     assert.equal(await attach.count(), 0);
     await page.getByRole('button', { name: 'Attach file', exact: true }).click();
     assert.equal(await attach.getByLabel('File', { exact: true }).inputValue(), '');
@@ -467,7 +483,7 @@ try {
     await cardExpiration.waitFor();
     assert.match(await cardExpiration.getAttribute('href'), /view=uploads&upload=card$/);
     await cardExpiration.click();
-    await page.locator('.upload-card[data-highlighted="true"]:focus').getByText('Residence card', { exact: true }).waitFor();
+    await page.locator('.upload-card[data-highlighted="true"]:focus').getByRole('button', { name: 'Preview file: Residence card' }).waitFor();
     await page.getByText('Expires: Dec 21, 2026', { exact: true }).waitFor();
 
     uploadedDocuments = [
@@ -797,6 +813,49 @@ try {
     await page.getByRole('button', { name: 'Overdue (4)', exact: true, pressed: true }).waitFor();
     await page.getByRole('heading', { name: overdue.title, exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { name: upcoming.title, exact: true }).count(), 0);
+
+    checklist = [
+      { id: 'pdf-item', document_name: 'Case evidence', uploaded_document_id: 'private-pdf', status: 'missing' },
+      { id: 'shared-item', document_name: 'Shared evidence', document_id: 'shared-pdf', attachment_name: 'Shared fixture.pdf', status: 'submitted' },
+      { id: 'missing-item', document_name: 'Signed form', status: 'missing' },
+    ];
+    uploadedDocuments = [
+      { id: 'private-pdf', document_type: 'Evidence', file_name: 'Private fixture.pdf', linked_checklist_id: 'pdf-item', uploaded_date: '2026-12-20' },
+      { id: 'private-image', document_type: 'Photo', file_name: 'fixture.png', uploaded_date: '2026-12-20' },
+    ];
+    await page.goto(`${origin}/dashboard/immigration?view=documents`);
+    await page.getByRole('progressbar', { name: '2 of 3 files attached.' }).waitFor();
+    const trackerLayout = page.getByRole('group', { name: 'Document layout' });
+    await trackerLayout.getByRole('button', { name: 'Grid' }).click();
+    await page.getByRole('group', { name: 'Checklist shortcuts' }).getByRole('button', { name: '1 Need a file' }).click();
+    await page.getByRole('heading', { name: 'Signed form' }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Case evidence' }).count(), 0);
+    await page.getByLabel('Show checklist items').selectOption('all');
+    const trackerSearch = page.getByRole('searchbox', { name: 'Search documents' });
+    await trackerSearch.fill('shared fixture');
+    await page.getByRole('heading', { name: 'Shared evidence' }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Case evidence' }).count(), 0);
+    await trackerSearch.clear();
+    for (const name of ['Private fixture.pdf', 'Shared fixture.pdf']) {
+      const trigger = page.getByRole('button', { name: `Preview file: ${name}` });
+      await trigger.click();
+      const file = page.getByRole('dialog', { name, exact: true });
+      const canvas = file.getByRole('img', { name: 'fixture.pdf, page 1' });
+      await canvas.waitFor();
+      assert.ok(await canvas.evaluate(element => element.width > 0 && element.height > 0));
+      await file.getByRole('link', { name: 'Open preview (new tab)' }).waitFor();
+      await page.keyboard.press('Escape');
+      await trigger.and(page.locator(':focus')).waitFor();
+    }
+    await page.getByRole('button', { name: 'Private files', exact: true }).click();
+    await page.getByRole('heading', { name: 'Unlinked private case files' }).waitFor();
+    assert.equal(await page.getByText('Private fixture.pdf', { exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Preview file: fixture.png' }).click();
+    await page.getByRole('dialog', { name: 'fixture.png' }).getByRole('img', { name: 'fixture.png' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.reload();
+    assert.equal(await trackerLayout.getByRole('button', { name: 'Grid' }).getAttribute('aria-pressed'), 'true');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     console.log('Immigration smoke passed: separate cards at 320/390/1280px, case menu editing, custom status, reminder priority, linked records, and safe deadline deletion.');
   } finally {
     await browser.close();

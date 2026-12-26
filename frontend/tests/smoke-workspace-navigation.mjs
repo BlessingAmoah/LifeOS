@@ -1599,9 +1599,11 @@ try {
     const immigrationMenu = await checkViewDisclosure('Immigration views', 'Deadlines');
     await immigrationMenu.click();
     await page.getByRole('button', { name: 'Documents', exact: true }).click();
+    await page.getByRole('heading', { name: 'Checklist items', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Private files', exact: true }).click();
     await page.getByRole('heading', { name: 'Unlinked private case files' }).waitFor();
     await open('immigration?view=uploads');
-    await page.getByRole('heading', { name: 'Document tracker' }).waitFor();
+    await page.getByRole('heading', { name: 'Unlinked private case files' }).waitFor();
 
     await open('employment?year=2025');
     const employmentMenu = await checkViewDisclosure('Employment views', 'Applications');

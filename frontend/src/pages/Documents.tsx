@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { skipToken, useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -13,6 +13,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import HistoryYearPicker from '../components/HistoryYearPicker';
+import StoredDocumentPreview from '../components/StoredDocumentPreview';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
 import './Documents.css';
@@ -48,23 +49,6 @@ type DocumentCard = Pick<Document, 'id' | 'file_name' | 'document_type'> & { fol
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
 const folderLink = (id: string) => `/dashboard/documents?folder=${encodeURIComponent(id)}`;
 const fileButtonId = (id: string) => `document-open-${id}`;
-function PdfViewerUnavailable() {
-  return <ErrorMessage message="Could not load the PDF viewer. Open the original in a new tab." />;
-}
-const DocumentPdfPreview = lazy(() => import('../components/DocumentPdfPreview')
-  .catch(() => ({ default: PdfViewerUnavailable })));
-
-function DocumentImagePreview({ url, name, onRetry }: { url: string; name: string; onRetry: () => void }) {
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  return <section className="document-inline-preview" aria-label="Image preview">
-    {state === 'loading' && <LoadingSpinner message="Loading image preview..." size="small" />}
-    {state === 'error'
-      ? <ErrorMessage message="Could not preview this image." onRetry={onRetry} />
-      : <img src={url} alt={name} hidden={state !== 'ready'} referrerPolicy="no-referrer"
-        onLoad={() => setState('ready')} onError={() => setState('error')} />}
-  </section>;
-}
-
 function DocumentName({ name }: { name: string }) {
   const dot = name.lastIndexOf('.');
   const hasExtension = dot > 0 && dot < name.length - 1;
@@ -176,13 +160,6 @@ const Documents = () => {
   useRecentRecord(selectedDocument ? `/dashboard/documents?document=${encodeURIComponent(selectedDocument.id)}` : undefined,
     selectedDocument?.file_name);
   const selectedFile = selectedDocument?.document_type === 'file' ? selectedDocument : null;
-  const fileAccess = useQuery({
-    queryKey: ['document-access', selectedFile?.id],
-    queryFn: selectedFile ? () => api.get<{ access_url: string; previewable: boolean }>(`/documents/${selectedFile.id}/access`)
-      .then(response => response.data) : skipToken,
-    gcTime: 0,
-    retry: false,
-  });
 
   const { register: registerFolder, handleSubmit: handleFolderSubmit, reset: resetFolder } = useForm<{ name: string }>();
   const { register: registerDoc, handleSubmit: handleDocSubmit, reset: resetDoc, setValue: setDocValue } = useForm<{
@@ -570,23 +547,7 @@ const Documents = () => {
               ? <>Expiry: <time dateTime={linkedDocument.data.immigration_expiry}>{linkedDocument.data.immigration_expiry}</time></>
               : 'No expiry recorded'}
           </p>}
-          {fileAccess.isPending || fileAccess.isFetching ? <LoadingSpinner message="Preparing secure file link..." />
-            : fileAccess.isError ? <ErrorMessage message="Could not open this file." onRetry={() => void fileAccess.refetch()} />
-            : <>
-              <div className="documents-toolbar">
-                <a className="btn-secondary document-access-link" href={fileAccess.data.access_url} target="_blank" rel="noopener noreferrer">
-                  {fileAccess.data.previewable ? 'Open preview (new tab)' : 'Download file (new tab)'}
-                </a>
-                <button type="button" className="btn-secondary" onClick={() => void fileAccess.refetch()}>Refresh link</button>
-              </div>
-              {fileAccess.data.previewable && /\.pdf$/i.test(selectedFile.file_name) &&
-                <Suspense fallback={<LoadingSpinner message="Loading PDF viewer..." size="small" />}>
-                  <DocumentPdfPreview key={selectedFile.id} id={selectedFile.id} name={selectedFile.file_name} />
-                </Suspense>}
-              {fileAccess.data.previewable && /\.(?:png|jpe?g|gif|webp)$/i.test(selectedFile.file_name) &&
-                <DocumentImagePreview key={`${selectedFile.id}:${fileAccess.dataUpdatedAt}`}
-                  url={fileAccess.data.access_url} name={selectedFile.file_name} onRetry={() => void fileAccess.refetch()} />}
-            </>}
+          <StoredDocumentPreview id={selectedFile.id} name={selectedFile.file_name} />
         </section>
       )}
 

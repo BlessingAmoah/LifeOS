@@ -17,6 +17,11 @@ import ImmigrationAttachment, { documentAttachmentKeys } from '../components/Imm
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
 import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/ImmigrationDeadlineQueue';
 import ImmigrationStatusTimeline, { focusImmigrationStatus, type StatusRecord } from '../components/ImmigrationStatusTimeline';
+import StoredDocumentPreview from '../components/StoredDocumentPreview';
+import ImmigrationDocumentEditor from '../components/ImmigrationDocumentEditor';
+import HistoryYearPicker from '../components/HistoryYearPicker';
+import { useAuthStore } from '../context/AuthContext';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import DetailPanel from '../components/DetailPanel';
 import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, pendingCaseStatuses, statusDate, type ImmigrationExpiration } from '../utils/immigrationStatus';
@@ -167,6 +172,12 @@ type CaseStep = { case_id: string; kind: CaseStepKind; record_id: string };
 const deadlineDate = (deadline: Deadline) => deadline.deadline_calendar_date ?? deadline.deadline_date.slice(0, 10);
 const calendarLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const deadlineLabel = (deadline: Deadline) => calendarLabel(deadlineDate(deadline));
+const documentFilters = [
+  ['all', 'All items'], ['missing', 'Needs a file'], ['attached', 'Has a file'], ['submitted', 'Submitted'],
+  ['approved', 'Approved'], ['expiring', 'Expiring within 60 days'],
+] as const;
+type DocumentFilter = typeof documentFilters[number][0];
+const isAttached = (item: DocumentChecklist) => !!(item.document_id || item.uploaded_document_id);
 
 const Immigration = () => {
   const year = useHistoryYear()?.year ?? null;
@@ -179,7 +190,7 @@ const Immigration = () => {
   const appointments = useImmigrationAppointments(showNextUp);
   const viewSearch = (view: ImmigrationView | 'uploads', record?: { key: string; id: string }) => {
     const next = new URLSearchParams(searchParams);
-    next.set('view', view === 'uploads' ? 'documents' : view);
+    next.set('view', view);
     for (const key of ['deadline', 'appointment', 'queue', ...Object.values(expirationRecordKey)]) next.delete(key);
     if (record) next.set(record.key, record.id);
     return `?${next.toString()}`;
@@ -203,11 +214,20 @@ const Immigration = () => {
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [showUploadForm, setShowUploadForm] = useState(false);
+  const [documentFilter, setDocumentFilter] = useState<DocumentFilter>('all');
+  const [documentSearch, setDocumentSearch] = useState({ checklist: '', private: '' });
+  const userId = useAuthStore(auth => auth.user?.id);
+  const documentLayoutKey = userId ? `lifeos-immigration-documents-layout:${userId}` : null;
+  const [documentLayout, setDocumentLayout] = useState(() => readLocalWorkspace<string>(documentLayoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const [attachItem, setAttachItem] = useState<string | null>(null);
   const { key: attachmentLocation } = useLocation();
   const locationRef = useRef(attachmentLocation);
   useEffect(() => { locationRef.current = attachmentLocation; }, [attachmentLocation]);
-  useEffect(() => { setAttachItem(null); }, [attachmentLocation]);
+  useEffect(() => {
+    setAttachItem(null);
+    setShowDocumentForm(false);
+    setShowUploadForm(false);
+  }, [attachmentLocation]);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<DocumentChecklist | null>(null);
   const [selectedDeadline, setSelectedDeadline] = useState<Deadline | null>(null);
@@ -472,12 +492,6 @@ const Immigration = () => {
       setNotice('documents', { error: false, message: 'File unlinked, not deleted.' });
     },
     ...mutationFeedback('documents', 'Could not unlink the file.'),
-  });
-  const [openFile, setOpenFile] = useState<{ id: string; url: string }>();
-  const loadFile = useMutation({
-    mutationFn: async (id: string) => (await api.get<{ access_url: string }>(`/documents/${id}/access`)).data.access_url,
-    onSuccess: (url, id) => setOpenFile({ id, url }),
-    ...mutationFeedback('documents', 'Could not open the shared file.'),
   });
 
   const createDeadlineMutation = useMutation({
@@ -791,7 +805,7 @@ const Immigration = () => {
   const nextExpiration = upcoming.find(deadline => deadline.source !== 'manual');
   const nextAppointment = appointments.data?.find(item => isUpcomingAppointment(item, today));
   const expirationLink = ({ source, recordId }: ImmigrationExpiration) =>
-    viewSearch(source, { key: expirationRecordKey[source], id: recordId });
+    viewSearch(source === 'uploads' ? 'documents' : source, { key: expirationRecordKey[source], id: recordId });
   const deadlineLink = (deadline: typeof upcoming[number]) => deadline.source === 'manual'
     ? viewSearch('deadlines', { key: 'deadline', id: deadline.deadline.id })
     : expirationLink(deadline);
@@ -987,10 +1001,47 @@ const Immigration = () => {
     ...deadlineGroups.completed.map(item => manualQueueItem(item, 'completed')),
   ] : [];
 
-  const attachedDocuments = documents?.filter(doc => doc.document_id || doc.uploaded_document_id).length ?? 0;
+  const attachedDocuments = documents?.filter(isAttached).length ?? 0;
   const submittedDocuments = documents?.filter(doc => doc.status === 'submitted').length ?? 0;
   const approvedDocuments = documents?.filter(doc => doc.approved).length ?? 0;
   const highlightedItem = highlightedChecklist ?? documents?.find(doc => highlightedUpload && doc.uploaded_document_id === highlightedUpload)?.id;
+  const privateDocumentView = !highlightedItem && (requestedView === 'uploads' || !!highlightedUpload);
+  const documentSection = privateDocumentView ? 'private' : 'checklist';
+  const documentKeyword = documentSearch[documentSection].trim().toLowerCase();
+  const expiringChecklist = new Set(expirations.filter(item => item.source === 'documents').map(item => item.recordId));
+  const matchesDocumentScope = (doc: DocumentChecklist) => {
+    if (documentFilter === 'missing') return !isAttached(doc);
+    if (documentFilter === 'attached') return isAttached(doc);
+    if (documentFilter === 'submitted') return doc.status === 'submitted';
+    if (documentFilter === 'approved') return doc.approved;
+    if (documentFilter === 'expiring') return expiringChecklist.has(doc.id);
+    return true;
+  };
+  const privateFilesById = new Map(uploadedDocs?.map(doc => [doc.id, doc]));
+  const shownChecklist = (documents ?? []).filter(doc => {
+    if (doc.id === highlightedItem || doc.id === attachItem) return true;
+    const fileName = doc.attachment_name ?? (doc.uploaded_document_id ? privateFilesById.get(doc.uploaded_document_id)?.file_name : '');
+    return matchesDocumentScope(doc) &&
+      `${doc.document_name} ${doc.required_for_stage ?? ''} ${fileName ?? ''}`.toLowerCase().includes(documentKeyword);
+  });
+  const shownPrivateFiles = (visibleUploads ?? []).filter(doc => doc.id === highlightedUpload ||
+    `${doc.file_name} ${doc.document_type} ${doc.linked_stage ?? ''}`.toLowerCase().includes(documentKeyword));
+  const checklistReady = checklistQuery.isSuccess && !checklistQuery.failureCount;
+  const uploadsReady = uploadsQuery.isSuccess && !uploadsQuery.failureCount;
+  const documentPreview = (id: string, name: string, source: 'documents' | 'uploaded-documents') => (
+    <DetailPanel title={name} trigger="Preview file" triggerLabel={`Preview file: ${name}`}>
+      {() => <>
+        <p className="deadline-meta">{source === 'documents' ? 'Documents library' : 'Private to Immigration'}</p>
+        <StoredDocumentPreview id={id} name={name} source={source} />
+      </>}
+    </DetailPanel>
+  );
+  const startChecklistItem = () => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); };
+  const startPrivateUpload = () => { setShowUploadForm(true); resetUpload(); };
+  const closeChecklistEditor = () => { setShowDocumentForm(false); setIsEditing(false); setSelectedDocument(null); resetDocument(); setNotice('documents'); };
+  const closePrivateUpload = () => { setShowUploadForm(false); resetUpload(); setNotice('documents'); };
+  const savingChecklist = createDocumentMutation.isPending || updateDocumentMutation.isPending;
+  const documentEditorOpen = viewMode === 'documents' && (privateDocumentView ? showUploadForm : showDocumentForm);
 
   const overviewCases = showNextUp ? [
     ...(caseFilter === 'pending' ? [] : active.map(status => renderOverviewCase(status, true))),
@@ -1038,12 +1089,11 @@ const Immigration = () => {
       <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
         active={viewMode} onChange={setViewMode} primary={['dashboard', 'deadlines', 'appointments']} />
       <div className="daily-actions">
-          {viewMode === 'documents' && !!documents?.length && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
           {viewMode === 'notes' && !!visibleNotes?.length && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
           {viewMode === 'milestones' && !!visibleMilestones?.length && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
-      {!showNextUp && !statusEditorVisible && notice && (notice.error
+      {!showNextUp && !statusEditorVisible && !documentEditorOpen && notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
       {viewMode === 'appointments' && <ImmigrationAppointments key={searchParams.get('appointment') ?? 'appointments'}
@@ -1142,7 +1192,7 @@ const Immigration = () => {
                   {doc.linked_stage && ` · ${doc.linked_stage}`}
                 </li>)}
               </ul> : uploadsQuery.isSuccess && <p>No uploaded documents for this view.</p>}
-              <Link to={viewSearch('documents')} onClick={close}>Open document tracker</Link>
+              <Link to={viewSearch('uploads')} onClick={close}>Open private files</Link>
             </>}</DetailPanel>
             <DetailPanel title="Status history" trigger="Status history">{close => <>
               {readError(statusQuery, 'status history')}
@@ -1235,22 +1285,80 @@ const Immigration = () => {
         </>
       )}
 
-      {/* Document Checklist View */}
-      {viewMode === 'documents' && (
+      {viewMode === 'documents' && <div className="immigration-document-workspace">
+        <header className="status-timeline-bar">
+          <div><h2>Document tracker</h2><p className="deadline-meta">See what needs a file, what’s been submitted, and what’s expiring.</p></div>
+          {privateDocumentView
+            ? uploadsReady && <button type="button" className="btn-primary" onClick={startPrivateUpload}>Upload private file</button>
+            : checklistReady && <button type="button" className="btn-primary" onClick={startChecklistItem}>Add checklist item</button>}
+        </header>
+        <div className="daily-actions" role="group" aria-label="Document view">
+          <button type="button" className={!privateDocumentView ? 'btn-primary' : 'btn-secondary'} aria-pressed={!privateDocumentView}
+            onClick={() => { if (privateDocumentView) { closePrivateUpload(); setViewMode('documents'); } }}>Checklist</button>
+          <button type="button" className={privateDocumentView ? 'btn-primary' : 'btn-secondary'} aria-pressed={privateDocumentView}
+            onClick={() => { if (!privateDocumentView) { closeChecklistEditor(); setSearchParams(viewSearch('uploads')); } }}>Private files</button>
+        </div>
+        {!privateDocumentView && !!documents?.length && <section className="immigration-document-progress" aria-labelledby="checklist-progress-title">
+          <h3 id="checklist-progress-title">Checklist progress</h3>
+          <p id="checklist-progress-count">{attachedDocuments} of {documents.length} files attached.</p>
+          <progress value={attachedDocuments} max={documents.length} aria-labelledby="checklist-progress-count" />
+          <div className="immigration-document-shortcuts" role="group" aria-label="Checklist shortcuts">
+            {([
+              ['attached', 'Files attached', attachedDocuments], ['missing', 'Need a file', documents.length - attachedDocuments],
+              ['submitted', 'Submitted', submittedDocuments], ['approved', 'Approved', approvedDocuments],
+              ['expiring', 'Expiring soon', expiringChecklist.size],
+            ] as const).map(([id, label, count]) => <button key={id} type="button" aria-pressed={documentFilter === id}
+              className={documentFilter === id ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => setDocumentFilter(previous => previous === id ? 'all' : id)}>
+              <strong>{count}</strong> {label}
+            </button>)}
+          </div>
+          <p className="deadline-meta">Attaching a file does not mark the item submitted or approved.</p>
+        </section>}
+        <section className="immigration-document-controls" aria-labelledby="immigration-document-list-title">
+          <div className="status-timeline-bar">
+            <h3 id="immigration-document-list-title" tabIndex={-1}>{privateDocumentView ? 'Unlinked private case files' : 'Checklist items'}</h3>
+            {privateDocumentView && <HistoryYearPicker label="Upload year" />}
+            <div className="daily-actions" role="group" aria-label="Document layout">
+              {(['list', 'grid'] as const).map(mode => <button type="button" key={mode} aria-pressed={documentLayout === mode}
+                className={documentLayout === mode ? 'btn-primary' : 'btn-secondary'}
+                onClick={() => { setDocumentLayout(mode); writeLocalWorkspace(documentLayoutKey, mode); }}>
+                {mode === 'list' ? 'List' : 'Grid'}
+              </button>)}
+            </div>
+          </div>
+          {privateDocumentView && <p className="deadline-meta">Private case files stay in Immigration. Attach them from a checklist item.</p>}
+          <div className="immigration-document-filters">
+            <label>Search documents
+              <input type="search" value={documentSearch[documentSection]} placeholder="Search by item, stage, or file name"
+                onChange={event => {
+                  const value = event.target.value;
+                  setDocumentSearch(previous => ({ ...previous, [documentSection]: value }));
+                }} />
+            </label>
+            {!privateDocumentView && <label>Show checklist items
+              <select value={documentFilter} onChange={event => setDocumentFilter(event.target.value as DocumentFilter)}>
+                {documentFilters.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+              </select>
+            </label>}
+          </div>
+        </section>
+      </div>}
+
+      {viewMode === 'documents' && !privateDocumentView && (
         <>
-          <h2>Document tracker</h2>
-          {checklistQuery.isSuccess && !!documents?.length && <p>{attachedDocuments} of {documents.length} files attached.</p>}
-          {showDocumentForm && (
-            <form onSubmit={handleDocumentSubmit(onDocumentSubmit)} className="immigration-form">
+          {showDocumentForm && <ImmigrationDocumentEditor title={isEditing ? 'Edit document' : 'Add checklist item'} close={closeChecklistEditor}>
+            <form onSubmit={handleDocumentSubmit(onDocumentSubmit)} className="immigration-form" aria-busy={savingChecklist}>
               <h3>{isEditing ? 'Edit Document' : 'Add Document to Checklist'}</h3>
+              {notice?.error && <ErrorMessage message={notice.message} onDismiss={() => setNotice('documents')} />}
               <div className="form-group">
-                <label>Document Name *</label>
-                <input autoFocus={!documents?.length} type="text" {...registerDocument('document_name', { required: true })} placeholder="e.g., Passport, I-20, I-94" />
+                <label htmlFor="immigration-document-name">Document Name *</label>
+                <input id="immigration-document-name" autoFocus type="text" {...registerDocument('document_name', { required: true })} placeholder="e.g., Passport, I-20, I-94" />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
+              <div className="status-form-grid">
                 <div className="form-group">
-                  <label>Required For Stage</label>
-                  <input type="text" {...registerDocument('required_for_stage')} placeholder="e.g., H-1B application" />
+                  <label htmlFor="immigration-document-stage">Required For Stage</label>
+                  <input id="immigration-document-stage" type="text" {...registerDocument('required_for_stage')} placeholder="e.g., H-1B application" />
                 </div>
                 <div className="form-group">
                   <label htmlFor="immigration-document-submission">Submission</label>
@@ -1267,26 +1375,26 @@ const Immigration = () => {
                 <label><input type="checkbox" {...registerDocument('approved')} /> Approved</label>
               </div>
               <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={2} {...registerDocument('notes')} />
+                <label htmlFor="immigration-document-notes">Notes</label>
+                <textarea id="immigration-document-notes" rows={2} {...registerDocument('notes')} />
               </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createDocumentMutation.isPending || updateDocumentMutation.isPending}>
+              <div className="daily-actions">
+                <button type="submit" className="btn-primary" disabled={savingChecklist}>
                   {isEditing ? 'Update' : 'Add'} Document
                 </button>
-                <button type="button" onClick={() => { setShowDocumentForm(false); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-secondary">Cancel</button>
+                <button type="button" disabled={savingChecklist} onClick={closeChecklistEditor} className="btn-secondary">Cancel</button>
               </div>
             </form>
-          )}
+          </ImmigrationDocumentEditor>}
 
           {readError(checklistQuery, 'the document checklist')}
           {documentsLoading ? (
             <LoadingSpinner message="Loading document checklist..." size="large" />
-          ) : documents && documents.length > 0 ? (
-            <div className="documents-list">
-              {documents.map((doc) => {
-                const attached = !!(doc.document_id || doc.uploaded_document_id);
-                const privateFile = uploadedDocs?.find(upload => upload.id === doc.uploaded_document_id);
+          ) : shownChecklist.length > 0 ? (
+            <div className="documents-list immigration-document-results" data-layout={documentLayout}>
+              {shownChecklist.map((doc) => {
+                const attached = isAttached(doc);
+                const fileName = doc.attachment_name ?? privateFilesById.get(doc.uploaded_document_id ?? '')?.file_name;
                 const attaching = attachItem === doc.id && !attached;
                 const describeCases = (links?: CaseStep[], statuses?: StatusTimeline[]) =>
                   [...new Set(links?.filter(link => link.kind === 'document' && link.record_id === doc.id)
@@ -1301,37 +1409,54 @@ const Immigration = () => {
                   <div className="document-header">
                     <div>
                       <h3>{doc.document_name}</h3>
-                      <p>{attached ? `Attached${doc.attachment_name ? `: ${doc.attachment_name}` : ''}` :
-                        doc.status === 'uploaded' ? 'No file linked (legacy upload)' : 'No file linked'}
-                        {' · '}{doc.status === 'submitted' ? 'Submitted' : 'Not submitted'}
-                        {' · '}{doc.approved ? 'Approved' : 'Not approved'}</p>
-                      {doc.required_for_stage && <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginLeft: '0.5rem' }}>• {doc.required_for_stage}</span>}
+                      {doc.required_for_stage && <p className="deadline-meta">{doc.required_for_stage}</p>}
                     </div>
                   </div>
+                  <div className="immigration-document-badges">
+                    <span>{attached ? 'File attached' : doc.status === 'uploaded' ? 'No file linked (legacy upload)' : 'No file linked'}</span>
+                    <span>{doc.status === 'submitted' ? 'Submitted' : 'Not submitted'}</span>
+                    <span>{doc.approved ? 'Approved' : 'Not approved'}</span>
+                  </div>
+                  {attached && <p className="deadline-meta">{fileName && `${fileName} · `}
+                    {doc.document_id ? 'Documents library' : 'Private case file'}</p>}
                   {doc.expiry_date && (
-                    <p style={{ fontSize: '0.75rem', color: 'var(--negative)', marginTop: '0.5rem' }}>
+                    <p className={`deadline-meta${expiringChecklist.has(doc.id) ? ' status-timeline-expiry' : ''}`}>
                       Expires: {calendarLabel(statusDate(doc.expiry_date))}
                     </p>
                   )}
-                  {doc.notes && <details><summary>Notes</summary><p>{doc.notes}</p></details>}
                   <div className="daily-actions">
+                    <DetailPanel title={doc.document_name} trigger="Details" triggerLabel={`Details: ${doc.document_name}`}>
+                      {close => <>
+                        <dl className="immigration-document-details">
+                          <dt>Required for stage</dt><dd>{doc.required_for_stage || 'Not specified'}</dd>
+                          <dt>Attachment</dt><dd>{fileName || (attached ? 'File attached' : 'No file linked')}</dd>
+                          <dt>Submission</dt><dd>{doc.status === 'submitted' ? 'Submitted' : 'Not submitted'}</dd>
+                          <dt>Approval</dt><dd>{doc.approved ? 'Approved' : 'Not approved'}</dd>
+                          <dt>Expiry</dt><dd>{doc.expiry_date ? calendarLabel(statusDate(doc.expiry_date)) : 'No expiry recorded'}</dd>
+                          <dt>Notes</dt><dd>{doc.notes || 'No notes recorded.'}</dd>
+                        </dl>
+                        <button className="btn-secondary" type="button" onClick={() => {
+                          close();
+                          confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc));
+                        }}>Edit or renew</button>
+                      </>}
+                    </DetailPanel>
                     {attached ? <>
-                      {doc.document_id && (openFile?.id === doc.document_id ?
-                        <a className="btn-secondary" href={openFile.url} target="_blank" rel="noopener noreferrer">Open shared file</a> :
-                        <button className="btn-secondary" type="button" disabled={loadFile.isPending}
-                          onClick={() => { if (doc.document_id) loadFile.mutate(doc.document_id); }}>View shared file</button>)}
-                      {privateFile?.access_url && <a className="btn-secondary" href={privateFile.access_url} target="_blank" rel="noopener noreferrer">View private file</a>}
+                      {doc.document_id && documentPreview(doc.document_id, fileName ?? doc.document_name, 'documents')}
+                      {doc.uploaded_document_id && documentPreview(doc.uploaded_document_id, fileName ?? doc.document_name, 'uploaded-documents')}
                       <button className="btn-secondary" type="button" onClick={() =>
                         confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc))}>Edit or renew</button>
                       <ConfirmButton className="btn-secondary" disabled={unlink.isPending} confirmationTitle={`Unlink ${doc.document_name}?`}
-                        consequence="The file will remain in its original location." confirmLabel="Unlink file" onConfirm={() => unlink.mutate(doc.id)}>Unlink</ConfirmButton>
+                        consequence="The file will remain in its original location. Submission and approval stay unchanged."
+                        confirmLabel="Unlink file" onConfirm={() => unlink.mutate(doc.id)}>Unlink</ConfirmButton>
                     </> : <>
                       <button className="btn-secondary" type="button" onClick={() => setAttachItem(doc.id)}>Attach file</button>
                       {recordActions(doc, 'checklist item', doc.document_name, deleteDocumentMutation,
                         () => confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc)))}
                     </>}
                   </div>
-                  {attaching && (casesLoading || casesUnavailable ? <>
+                  {attaching && <ImmigrationDocumentEditor title={`Attach to ${doc.document_name}`} close={() => setAttachItem(null)}>
+                  {casesLoading || casesUnavailable ? <>
                     {casesLoading ? <p role="status">Checking linked cases…</p>
                       : <ErrorMessage message="Could not verify which cases use this checklist item." onRetry={() => {
                         void caseSteps.refetch();
@@ -1348,13 +1473,14 @@ const Immigration = () => {
                         && JSON.stringify(describeCases(links, statuses)) === caseScope;
                     }}
                     privateFiles={(uploadedDocs ?? []).filter(file => !file.linked_checklist_id && !linkedUploads.has(file.id))}
-                    close={() => setAttachItem(previous => previous === doc.id ? null : previous)} />)}
+                    close={() => setAttachItem(previous => previous === doc.id ? null : previous)} />}
+                  </ImmigrationDocumentEditor>}
                 </div>;
               })}
             </div>
-          ) : checklistQuery.isSuccess && !checklistQuery.failureCount && !showDocumentForm && (
-            <EmptyState compact title="No documents in checklist yet" message="List a document you need to prepare or submit." actionLabel="Add checklist item" onAction={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} />
-          )}
+          ) : checklistReady && !showDocumentForm && (documents?.length
+            ? <p role="status">No checklist items match these filters.</p>
+            : <EmptyState compact title="No documents in checklist yet" message="List a document you need to prepare or submit." />)}
         </>
       )}
 
@@ -1483,55 +1609,53 @@ const Immigration = () => {
         </>
       )}
 
-      {viewMode === 'documents' && (
+      {viewMode === 'documents' && privateDocumentView && (
         <section aria-label="Unlinked private case files">
-          <h2>Unlinked private case files</h2>
-          {visibleUploads?.length && !showUploadForm ? <button className="btn-secondary" type="button"
-            onClick={() => { setShowUploadForm(true); resetUpload(); }}>Upload private file</button> : null}
-          {showUploadForm && (
-            <form ref={uploadFormRef} onSubmit={onUploadSubmit} className="immigration-form">
+          {showUploadForm && <ImmigrationDocumentEditor title="Upload private file" close={closePrivateUpload}>
+            <form ref={uploadFormRef} onSubmit={onUploadSubmit} className="immigration-form" aria-busy={uploadDocumentMutation.isPending}>
               <h3>Upload Document</h3>
+              {notice?.error && <ErrorMessage message={notice.message} onDismiss={() => setNotice('documents')} />}
               <div className="form-group">
-                <label>File *</label>
-                <input autoFocus={!visibleUploads?.length} type="file" name="file" required />
+                <label htmlFor="immigration-private-file">File *</label>
+                <input id="immigration-private-file" autoFocus type="file" name="file" required />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
+              <div className="status-form-grid">
                 <div className="form-group">
-                  <label>Document Type *</label>
-                  <input type="text" name="document_type" required placeholder="e.g., Passport, I-20, I-94, Receipt, Approval Notice" />
+                  <label htmlFor="immigration-private-type">Document Type *</label>
+                  <input id="immigration-private-type" type="text" name="document_type" required placeholder="e.g., Passport, I-20, I-94, Receipt, Approval Notice" />
                 </div>
                 <div className="form-group">
-                  <label>Linked Stage</label>
-                  <input type="text" name="linked_stage" placeholder="Which stage/case this document is for" />
+                  <label htmlFor="immigration-private-stage">Linked Stage</label>
+                  <input id="immigration-private-stage" type="text" name="linked_stage" placeholder="Which stage/case this document is for" />
                 </div>
                 <div className="form-group">
-                  <label>Uploaded Date</label>
-                  <input type="date" name="uploaded_date" defaultValue={new Date().toISOString().split('T')[0]} />
+                  <label htmlFor="immigration-private-uploaded">Uploaded Date</label>
+                  <input id="immigration-private-uploaded" type="date" name="uploaded_date" defaultValue={today} />
                 </div>
                 <div className="form-group">
-                  <label>Expiry Date</label>
-                  <input type="date" name="expiry_date" />
+                  <label htmlFor="immigration-private-expiry">Expiry Date</label>
+                  <input id="immigration-private-expiry" type="date" name="expiry_date" />
                 </div>
               </div>
               <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={2} name="notes" />
+                <label htmlFor="immigration-private-notes">Notes</label>
+                <textarea id="immigration-private-notes" rows={2} name="notes" />
               </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
+              <div className="daily-actions">
                 <button type="submit" className="btn-primary" disabled={uploadDocumentMutation.isPending}>
                   Upload Document
                 </button>
-                <button type="button" onClick={() => { setShowUploadForm(false); resetUpload(); }} className="btn-secondary">Cancel</button>
+                <button type="button" disabled={uploadDocumentMutation.isPending} onClick={closePrivateUpload} className="btn-secondary">Cancel</button>
               </div>
             </form>
-          )}
+          </ImmigrationDocumentEditor>}
 
           {readError(uploadsQuery, 'uploaded documents')}
           {uploadsLoading ? (
             <LoadingSpinner message="Loading uploaded documents..." size="large" />
-          ) : visibleUploads && visibleUploads.length > 0 ? (
-            <div className="uploads-list">
-              {visibleUploads.map((doc) => (
+          ) : shownPrivateFiles.length > 0 ? (
+            <div className="uploads-list immigration-document-results" data-layout={documentLayout}>
+              {shownPrivateFiles.map((doc) => (
                 <div key={doc.id} className="upload-card" tabIndex={doc.id === highlightedUpload ? -1 : undefined}
                   ref={doc.id === highlightedUpload ? focusHighlighted : undefined}
                   data-highlighted={doc.id === highlightedUpload || undefined}>
@@ -1549,18 +1673,15 @@ const Immigration = () => {
                   </div>
                   {doc.notes && <details><summary>Notes</summary><p>{doc.notes}</p></details>}
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {doc.access_url && (
-                      <a href={doc.access_url} target="_blank" rel="noopener noreferrer" className="btn-secondary" style={{ fontSize: '0.875rem', padding: '0.25rem 0.75rem', textDecoration: 'none' }}>View</a>
-                    )}
+                    {documentPreview(doc.id, doc.file_name, 'uploaded-documents')}
                     {recordActions(doc, 'uploaded document', doc.file_name, deleteUploadMutation)}
                   </div>
                 </div>
               ))}
             </div>
-          ) : uploadsQuery.isSuccess && !uploadsQuery.failureCount && !showUploadForm && (
-            <EmptyState compact title="No unlinked files in this view" message="Private case uploads stay in Immigration."
-              actionLabel="Upload private file" onAction={() => { setShowUploadForm(true); resetUpload(); }} />
-          )}
+          ) : uploadsReady && !showUploadForm && (documentKeyword
+            ? <p role="status">No private files match this search.</p>
+            : <EmptyState compact title="No unlinked files in this view" message="Private case uploads stay in Immigration." />)}
         </section>
       )}
 

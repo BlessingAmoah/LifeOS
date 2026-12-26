@@ -55,7 +55,7 @@ export default function ImmigrationAttachment({ item, caseNames, verifyCases, pr
   const dates = failure?.dates;
   const options = source === 'documents' ? files.data : privateFiles;
   const fileName = source === 'upload' ? file?.name : options?.find(option => option.id === selected)?.file_name;
-  return <form className="immigration-form" onSubmit={event => {
+  return <form className="immigration-form" aria-busy={attach.isPending} onSubmit={event => {
     event.preventDefault();
     if (permission && !attach.isPending && fileName && (!dates || dates.includes(resolution))) {
       attach.mutate(dates ? resolution : undefined);

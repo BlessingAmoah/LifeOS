@@ -27,7 +27,7 @@ class PdfAssetFactory {
   }
 }
 
-export default function DocumentPdfPreview({ id, name }: { id: string; name: string }) {
+export default function DocumentPdfPreview({ path, name }: { path: string; name: string }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
@@ -40,7 +40,7 @@ export default function DocumentPdfPreview({ id, name }: { id: string; name: str
     let task: PDFDocumentLoadingTask | undefined;
     const load = async () => {
       try {
-        const { data } = await api.get<ArrayBuffer>(`/documents/${encodeURIComponent(id)}/preview`, {
+        const { data } = await api.get<ArrayBuffer>(path, {
           responseType: 'arraybuffer', signal: controller.signal,
         });
         if (controller.signal.aborted) return;
@@ -62,7 +62,7 @@ export default function DocumentPdfPreview({ id, name }: { id: string; name: str
       controller.abort();
       if (task) void task.destroy().catch(() => undefined);
     };
-  }, [id, retry]);
+  }, [path, retry]);
 
   useEffect(() => {
     const target = canvas.current;
