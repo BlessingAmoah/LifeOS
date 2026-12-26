@@ -77,10 +77,14 @@ try {
     ];
     let spreadsheetBudget;
     const budgetReport = [
-      { month: '2026-01', type: 'expense', category_key: 'tax payments', category: 'Tax Payments', amount: '100.00' },
-      { month: '2026-02', type: 'expense', category_key: 'tax payments', category: 'Tax Payments', amount: '-125.00' },
-      { month: '2026-02', type: 'expense', category_key: 'estimated taxes', category: 'Estimated Taxes', amount: '0.00' },
-      { month: '2026-02', type: 'expense', category_key: 'rent', category: 'Rent', amount: '600.00' },
+      { month: '2026-01', type: 'expense', category_key: 'tax payments', category: 'Tax Payments', amount: '100.00',
+        purchases: '100.00', refunds: '0', transaction_count: 1 },
+      { month: '2026-02', type: 'expense', category_key: 'tax payments', category: 'Tax Payments', amount: '-125.00',
+        purchases: '0', refunds: '125.00', transaction_count: 1 },
+      { month: '2026-02', type: 'expense', category_key: 'estimated taxes', category: 'Estimated Taxes', amount: '0.00',
+        purchases: '50.00', refunds: '50.00', transaction_count: 2 },
+      { month: '2026-02', type: 'expense', category_key: 'rent', category: 'Rent', amount: '600.00',
+        purchases: '600.00', refunds: '0', transaction_count: 1 },
     ];
     const customSpendingGroups = [];
     const classifyExpense = ({ category, spending_group }) => {
@@ -174,7 +178,9 @@ try {
       }
       if (path === '/budgets' || path === '/budgets/summary') return route.fulfill({ json: recurringLimits });
       if (path === '/budgets/report') return route.fulfill({ json: options.currency === 'USD' ? budgetReport
-        : options.currency === 'CAD' ? [budgetReport[2]] : [] });
+        : options.currency === 'CAD' ? [budgetReport[2]] : options.currency === 'EUR'
+          ? [{ month: '2026-02', type: 'income', category_key: 'salary', category: 'Salary', amount: '50.00', transaction_count: 1 }]
+          : [] });
       if (path === '/budgets/report/groups') {
         if (request.method() === 'GET') return route.fulfill({ json: customSpendingGroups });
         const { label, category } = request.postDataJSON();
@@ -189,6 +195,16 @@ try {
         return route.fulfill({ status: 204 });
       }
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
+      if (path === '/transactions' && options.view === 'page' && options.category_key === 'tax payments') {
+        assert.equal(options.currency, 'USD');
+        assert.equal(options.type, 'expense');
+        assert.equal(options.start_date, '2026-01-01');
+        assert.equal(options.end_date, '2026-12-21');
+        return route.fulfill({ json: { rows: [
+          { id: 'tax-refund', transaction_date: '2026-02-15', amount: '-125.00', description: 'Tax refund', refund_of_id: 'prior-payment' },
+          { id: 'tax-payment', transaction_date: '2026-01-15', amount: '100.00', description: 'Tax payment', refund_of_id: null },
+        ], total: 2 } });
+      }
       if (path === '/transactions' && options.view === 'page' && options.start_date === '2026-02-05'
         && options.end_date === '2026-02-21' && options.currency === 'USD') {
         const rows = options.type === 'expense' ? [
@@ -1420,10 +1436,43 @@ try {
     await unifiedReports.getByText('CAD 0.00', { exact: true }).first().waitFor();
     await unifiedReports.getByRole('button', { name: 'Categories', exact: true }).click();
     assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'CAD');
-    await expenseBreakdown.getByRole('button', { name: 'View Estimated Taxes expense transactions' }).click();
-    const categoryTransactions = unifiedReports.getByRole('region', { name: 'Estimated Taxes transactions' });
-    await categoryTransactions.getByRole('button', { name: 'Close transaction details' }).click();
-    await categoryTransactions.waitFor({ state: 'hidden' });
+    const categoriesReport = unifiedReports.getByRole('region', { name: 'Report categories' });
+    const categoryLayout = categoriesReport.getByRole('group', { name: 'Category layout' });
+    await categoryLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    await categoriesReport.getByRole('article', { name: 'Estimated Taxes' }).getByText(/Balanced at zero/).waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('EUR');
+    await categoriesReport.getByText('No spending recorded', { exact: false }).waitFor();
+    await categoriesReport.getByRole('button', { name: 'Income', exact: true }).click();
+    await categoriesReport.getByRole('article', { name: 'Salary' }).getByText('1 transaction', { exact: true }).waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('USD');
+    await categoriesReport.getByRole('button', { name: 'Spending', exact: true }).click();
+    const categoryTotals = categoriesReport.locator('dd');
+    await categoriesReport.getByRole('article', { name: 'Tax Payments' }).getByText(/Net credit/).waitFor();
+    assert.deepEqual(await categoryTotals.allTextContents(), ['$575.00', '$750.00', '$175.00']);
+    const categorySearch = categoriesReport.getByRole('searchbox', { name: 'Find a category' });
+    await categorySearch.fill('tax payments');
+    assert.equal(await categoriesReport.getByRole('article').count(), 1);
+    assert.deepEqual(await categoryTotals.allTextContents(), ['$575.00', '$750.00', '$175.00']);
+    const reviewCategory = categoriesReport.getByRole('button', { name: 'View transactions for Tax Payments' });
+    await reviewCategory.press('Enter');
+    const categoryTransactions = page.getByRole('dialog', { name: 'Tax Payments transactions' });
+    await categoryTransactions.getByText('Tax refund', { exact: true }).waitFor();
+    await categoryTransactions.getByText('Net spending: -$25.00', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await reviewCategory.and(page.locator(':focus')).waitFor();
+    await categorySearch.fill('');
+    await categoriesReport.getByLabel('Sort by').selectOption('name');
+    assert.equal(await categoriesReport.getByRole('article').first().getAttribute('aria-label'), 'Estimated Taxes');
+    await categoryLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    await page.reload();
+    await categoryLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    for (const [width, columns] of [[320, 1], [390, 2], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      const positions = await categoriesReport.getByRole('article').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+      assert.equal(positions.filter(top => top === positions[0]).length, columns, `Category grid at ${width}px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize(reportViewport);
     await unifiedReports.getByRole('button', { name: 'Needs, Wants & Debt', exact: true }).click();
     await unifiedReports.getByLabel('Report currency').selectOption('USD');
     const rentGroup = unifiedReports.getByRole('combobox', { name: 'Rent spending group' });

@@ -42,6 +42,12 @@ const fixtures = {
     current_amount: '1250.00', target_amount: '5000.00', status: 'active', priority: 'medium' }],
   '/budgets': budgets,
   '/budgets/summary': budgets,
+  '/budgets/report': [
+    { month: '2026-12', type: 'expense', category_key: 'groceries', category: 'Groceries', amount: '320.00',
+      purchases: '330.00', refunds: '10.00', transaction_count: 2 },
+    { month: '2026-12', type: 'expense', category_key: 'clothing', category: 'Clothing', amount: '-65.00',
+      purchases: '0', refunds: '65.00', transaction_count: 1 },
+  ],
   '/net-worth/live': { as_of: today, currencies: [{ currency: 'USD', assets: '9000.00', liabilities: '1200.00', net: '7800.00',
     missing: 0, review: 0, stale: 0 }], lines: [
     { id: 'savings', name: 'Sample savings', kind: 'account', account_type: 'savings', currency: 'USD', source: 'balance',
@@ -154,6 +160,7 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
     .map(view => `employment?view=${view}`),
   ...['dashboard', 'accounts', 'networth', 'transactions', 'payroll', 'receipts', 'cashflow', 'summary', 'review', 'goals',
     'investments', 'insurance', 'planning'].map(view => `finance?view=${view}`),
+  'finance?view=reports&report=categories',
   ...['planner', 'limits', 'start', 'cashflow', 'needs', 'debt', 'giving', 'savings', 'portfolio',
     'rent', 'car', 'tax', 'family', 'loans', 'investments', 'ghana']
     .map(view => `finance?view=budgets&budget=${view}`),
@@ -354,6 +361,11 @@ try {
         throw new Error(`Could not load ${target || 'dashboard'} (${page.url()}): ${error.message}`);
       });
       if (target === 'journal?view=trash') await page.getByText(/Restores to Personal notes \/ Weekly notes/).waitFor();
+      if (target === 'finance?view=reports&report=categories') {
+        const categories = page.getByRole('region', { name: 'Report categories' });
+        await categories.getByRole('article', { name: 'Clothing' }).getByText(/Net credit/).waitFor();
+        await categories.getByRole('button', { name: 'Grid', exact: true }).click();
+      }
       if (responsiveAudit) {
         for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 844 });
@@ -363,6 +375,9 @@ try {
             '.financial label:has(> input[type="checkbox"])',
             '.financial .btn-retry',
           ];
+          if (target === 'finance?view=reports&report=categories') {
+            selectors.push('.finance-categories :is(button, input, select, summary):not(dialog *)');
+          }
           if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
           if (target === 'health?view=logs' || target === 'health?view=goals') {
             const history = target.endsWith('logs');

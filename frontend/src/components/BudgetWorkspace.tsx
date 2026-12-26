@@ -9,6 +9,7 @@ import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
 import FinanceCashFlow, { cashFlowDatePresets } from './FinanceCashFlow';
+import FinanceCategories, { type CategoryActivity, type CategoryChoice } from './FinanceCategories';
 import BudgetPlanner from './BudgetPlanner';
 import MonthlyBudgetSheet, { type BudgetSheetField } from './MonthlyBudgetSheet';
 import ErrorMessage from './ErrorMessage';
@@ -36,15 +37,10 @@ export const budgetViews = [...budgetGroups.flatMap<{ id: BudgetView }>(group =>
 type Destination = 'accounts' | 'transactions' | 'goals' | 'investments';
 export type ReportFilters = { start_date: string; end_date: string; currency: string };
 type Filters = ReportFilters;
-type Activity = {
+type Activity = CategoryActivity & {
   month: string;
-  type: 'income' | 'expense';
-  category_key: string;
-  category: string;
-  amount: string;
   spending_group: SpendingGroup | null;
 };
-type CategoryChoice = Pick<Activity, 'type' | 'category_key' | 'category'>;
 type CategoryTotal = CategoryChoice & Pick<Activity, 'spending_group'> & { total: bigint };
 
 const trackers = {
@@ -63,26 +59,26 @@ type ActivityView = 'summary' | 'cashflow' | 'categories' | 'trends' | 'needs' |
 
 const drilldownSize = 25;
 
-function Transactions({ category, filters, onClose }: { category: CategoryChoice; filters: Filters; onClose: () => void }) {
+function Transactions({ category, filters, onClose }: { category: CategoryChoice; filters: Filters; onClose?: () => void }) {
   const [offset, setOffset] = useState(0);
   const params = { ...filters, category_key: category.category_key, type: category.type, limit: drilldownSize, offset, view: 'page' };
   const transactions = useQuery({
     queryKey: ['transactions', 'budget-detail', params],
     queryFn: async ({ signal }) => (await api.get<{
-      rows: { id: string; transaction_date: string; amount: string; description: string | null }[]; total: number;
+      rows: { id: string; transaction_date: string; amount: string; description: string | null; refund_of_id: string | null }[]; total: number;
     }>('/transactions', { params, signal })).data,
   });
   return <section className="budget-balance-panel" aria-label={`${category.category} transactions`}>
-    <div className="budget-workspace-heading">
+    {onClose && <div className="budget-workspace-heading">
       <h4>{category.category} {category.type === 'expense' ? 'spending' : 'income'} transactions</h4>
       <button type="button" className="btn-secondary" onClick={onClose}>Close transaction details</button>
-    </div>
+    </div>}
     {transactions.isLoading && <LoadingSpinner message="Loading transactions..." />}
     {transactions.error && <ErrorMessage message={financeErrorMessage(transactions.error)} onRetry={() => void transactions.refetch()} />}
     {transactions.isSuccess && (!transactions.data.rows.length ? <p>No transactions on this page.</p> : <ul className="dashboard-card-list" role="list">
       {transactions.data.rows.map(row => <li key={row.id}>
         <strong className="dashboard-card-title">{row.description || category.category}</strong>
-        <time dateTime={row.transaction_date}>{row.transaction_date}</time>
+        <span>{row.refund_of_id ? 'Refund · ' : ''}<time dateTime={row.transaction_date}>{row.transaction_date}</time></span>
         <strong className="dashboard-card-value">{financeMoney(filters.currency, row.amount)}</strong></li>)}
     </ul>)}
     {transactions.isSuccess && transactions.data.total > drilldownSize && <nav aria-label="Budget transaction pages" className="budget-planner-controls">
@@ -94,8 +90,8 @@ function Transactions({ category, filters, onClose }: { category: CategoryChoice
   </section>;
 }
 
-function ReportCategoryBreakdown({ entries, kind, currency, renderDetails }: {
-  entries: CategoryTotal[]; kind: Activity['type']; currency: string; renderDetails?: (entry: CategoryTotal) => ReactNode;
+function ReportCategoryBreakdown({ entries, kind, currency }: {
+  entries: CategoryTotal[]; kind: Activity['type']; currency: string;
 }) {
   const heading = kind === 'income' ? 'Income by category' : 'Expenses by category';
   const magnitude = (value: bigint) => value < 0n ? -value : value;
@@ -104,8 +100,7 @@ function ReportCategoryBreakdown({ entries, kind, currency, renderDetails }: {
     <h4>{heading}</h4>
     {!entries.length ? <p className="finance-muted">No {kind === 'income' ? 'income' : 'expenses'} in this range.</p> :
       <table aria-label={heading}>
-        <thead><tr><th scope="col">Category</th><th scope="col">Amount</th>
-          {renderDetails && <th scope="col" aria-label="Transaction details" />}</tr></thead>
+        <thead><tr><th scope="col">Category</th><th scope="col">Amount</th></tr></thead>
         <tbody>{[...entries].sort((a, b) => a.total === b.total ? a.category.localeCompare(b.category) : a.total > b.total ? -1 : 1)
           .map(entry => <tr key={entry.category_key}>
             <th scope="row">{entry.category || 'Uncategorized'}
@@ -113,7 +108,6 @@ function ReportCategoryBreakdown({ entries, kind, currency, renderDetails }: {
                 data-negative={entry.total < 0n}><span style={{ width: `${Number(magnitude(entry.total) * 1000n / largest) / 10}%` }} /></span>}
             </th>
             <td>{financeMoneyFromCents(currency, entry.total)}</td>
-            {renderDetails && <td>{renderDetails(entry)}</td>}
           </tr>)}</tbody>
       </table>}
   </section>;
@@ -148,6 +142,9 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
     }
   }, [newGroup, createGroup.isPending]);
   const closeNewGroup = () => setNewGroup(null);
+  if (view === 'categories') return <FinanceCategories activity={analysis.data} filters={filters}
+    pending={analysis.isPending} error={analysis.error} retry={() => void analysis.refetch()}
+    renderTransactions={category => <Transactions category={category} filters={filters} />} />;
   if (analysis.isLoading) return <LoadingSpinner message="Loading spending activity..." />;
   if (analysis.error) return <ErrorMessage message={financeErrorMessage(analysis.error)} onRetry={() => void analysis.refetch()} />;
   if (!analysis.data) return null;
@@ -170,9 +167,9 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
     .filter(key => key !== null && !groups.some(group => group.key === key)))];
   const detailButton = (row: CategoryChoice) => <button type="button" className="btn-secondary"
     aria-label={`View ${row.category} ${row.type} transactions`} onClick={() => setDetail(row)}>View transactions</button>;
-  const breakdown = (withDetails = false) => <div className="finance-report-breakdowns">
-    <ReportCategoryBreakdown kind="income" entries={income} currency={filters.currency} renderDetails={withDetails ? detailButton : undefined} />
-    <ReportCategoryBreakdown kind="expense" entries={expense} currency={filters.currency} renderDetails={withDetails ? detailButton : undefined} />
+  const breakdown = <div className="finance-report-breakdowns">
+    <ReportCategoryBreakdown kind="income" entries={income} currency={filters.currency} />
+    <ReportCategoryBreakdown kind="expense" entries={expense} currency={filters.currency} />
   </div>;
   if (view === 'summary') return <section aria-label="Income and spending summary">
     {!entries.length ? <p>No income or expense transactions in this range and currency.</p>
@@ -183,7 +180,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
         <div data-negative={sum(income) < sum(expense)}><dt>Net cash flow</dt>
           <dd>{sum(income) > sum(expense) ? '+' : ''}{money(sum(income) - sum(expense))}</dd></div>
       </dl>
-      {breakdown()}
+      {breakdown}
       </>}
   </section>;
   if (view === 'trends') return <section aria-label="Spending trends">
@@ -195,7 +192,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
             .map(item => <div key={item.month}>{item.month}: {financeMoney(filters.currency, item.amount)}</div>)}</div></li>)}
     </ul>}
   </section>;
-  const tracker = view === 'needs' || view === 'categories' ? null : trackers[view];
+  const tracker = view === 'needs' ? null : trackers[view];
   const aliases = new Set<string>(tracker?.keys);
   const matchesAlias = (row: CategoryTotal) => aliases.has(original(row.type, row.category_key));
   const tracked = entries.filter(row => (view === 'loans' || row.type === 'expense') &&
@@ -243,10 +240,6 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
           else openFinance(tracker.destination);
         }}>{view === 'investments' ? 'Open investment activity' : tracker.link}</button>
       </div>
-    </section> : view === 'categories' ? <section aria-label="Report categories">
-      <h3>Categories</h3>
-      {!entries.length ? <p>No income or expense transactions in this range and currency.</p>
-        : breakdown(true)}
     </section> : <section aria-label="Needs, wants and debt">
       <div className="section-help">
         <h3>Needs, wants & debt</h3>
@@ -349,7 +342,8 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
     end_date: params.get('report_to') ?? yearRange?.end_date ?? today,
     currency: financialCurrencies.find(code => code === params.get('report_currency')) ?? 'USD',
   };
-  const presets = tab === 'cashflow' ? cashFlowDatePresets(today) : [];
+  const hasPresets = tab === 'cashflow' || tab === 'categories';
+  const presets = hasPresets ? cashFlowDatePresets(today) : [];
   const preset = presets.find(item => item.start_date === range.start_date && item.end_date === range.end_date);
   return <section className="budget-planner finance-reports" aria-label="Finance reports">
     <header className="finance-overview-title">
@@ -357,7 +351,7 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
       <p className="finance-muted">Explore recorded income and spending by period and currency.</p>
     </header>
     <div className="finance-report-scope">
-      {tab === 'cashflow' && <label className="finance-cash-period">Period
+      {hasPresets && <label className="finance-cash-period">Period
         <select aria-label="Period" value={preset?.label ?? ''} onChange={event => {
           const next = presets.find(item => item.label === event.target.value);
           if (next) onChange(tab, { start_date: next.start_date, end_date: next.end_date, currency: range.currency });

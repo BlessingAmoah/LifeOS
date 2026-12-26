@@ -3568,9 +3568,12 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call(classifyPath, 'PUT', { category: 'Groceries', spending_group: 'wants' }, other)).status, 204);
   const activity = await (await call(reportPath, 'GET', null, emptyOwner)).json();
   assert.deepEqual(activity, [
-    { month: '2026-10', type: 'income', category_key: 'salary', category: 'Salary', amount: '20.00', spending_group: null },
-    { month: '2026-11', type: 'expense', category_key: 'groceries', category: 'Groceries', amount: '10.00', spending_group: 'needs' },
-    { month: '2026-11', type: 'income', category_key: 'salary', category: 'Salary', amount: '1039.00', spending_group: null },
+    { month: '2026-10', type: 'income', category_key: 'salary', category: 'Salary', amount: '20.00', spending_group: null,
+      transaction_count: 1, purchases: '0', refunds: '0' },
+    { month: '2026-11', type: 'expense', category_key: 'groceries', category: 'Groceries', amount: '10.00', spending_group: 'needs',
+      transaction_count: 2, purchases: '15.00', refunds: '5.00' },
+    { month: '2026-11', type: 'income', category_key: 'salary', category: 'Salary', amount: '1039.00', spending_group: null,
+      transaction_count: 2, purchases: '0', refunds: '0' },
   ]);
   const expensePath = '/transactions?view=page&category_key=GROCERIES&type=expense&currency=USD&start_date=2026-10-30&end_date=2026-11-05';
   const detail = await (await call(expensePath, 'GET', null, emptyOwner)).json();

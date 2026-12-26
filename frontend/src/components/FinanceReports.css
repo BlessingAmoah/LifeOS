@@ -63,7 +63,6 @@
 .finance-report-breakdown :is(td, th) { padding: .4rem .25rem; border-bottom: 1px solid var(--border); text-align: start; }
 .finance-report-breakdown thead th { color: var(--text-light); font-size: .85rem; }
 .finance-report-breakdown :is(th, td):nth-child(2) { text-align: end; }
-.finance-report-breakdown td:nth-child(3) { width: 1%; text-align: end; }
 .finance-report-category-bar {
   display: block;
   width: min(100%, 12rem);
@@ -108,6 +107,45 @@
 .finance-cash-month-transactions :is(th, td) { padding: .45rem .25rem; border-bottom: 1px solid var(--border); text-align: start; }
 .finance-cash-month-transactions :is(th, td):last-child { text-align: end; }
 .finance-cash-month-transactions small { display: block; color: var(--text-light); }
+
+.finance-categories {
+  container: finance-categories / inline-size;
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+  padding: .65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .65rem;
+  background: var(--surface);
+}
+.finance-categories :is(p, h4, dl) { margin: 0; }
+.finance-categories .btn-secondary,
+.finance-categories-controls :is(input, select) { min-height: 44px; }
+.finance-categories-controls { align-items: end; }
+.finance-categories-controls label { display: grid; gap: .2rem; min-width: 0; }
+.finance-categories-controls label:first-child { flex: 1 1 10rem; }
+.finance-categories-controls :is(input, select) { width: 100%; }
+.finance-category-cards { display: grid; gap: .45rem; }
+.finance-category-card {
+  display: grid;
+  gap: .3rem .55rem;
+  align-content: space-between;
+  justify-items: start;
+  min-width: 0;
+  padding: .5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .5rem;
+  overflow-wrap: anywhere;
+}
+.finance-category-card strong { font-variant-numeric: tabular-nums; }
+.finance-category-card [data-credit] { color: var(--negative); }
+@container finance-categories (min-width: 19rem) {
+  .finance-category-cards[data-layout="grid"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-category-cards[data-layout="list"] .finance-category-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+}
+@container finance-categories (min-width: 47rem) {
+  .finance-category-cards[data-layout="grid"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 @media (max-width: 720px) {
   .finance-report-scope > .budget-planner-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }

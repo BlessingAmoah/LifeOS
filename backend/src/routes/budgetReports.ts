@@ -38,7 +38,10 @@ router.get('/', [
     const { rows } = await pool.query(`
       WITH activity AS (
         SELECT TO_CHAR(transaction_date, 'YYYY-MM') AS month, type,
-          LOWER(BTRIM(category)) AS category_key, MIN(BTRIM(category)) AS category, SUM(amount)::text AS amount
+          LOWER(BTRIM(category)) AS category_key, MIN(BTRIM(category)) AS category, SUM(amount)::text AS amount,
+          COUNT(*)::int AS transaction_count,
+          COALESCE(SUM(amount) FILTER (WHERE type = 'expense' AND amount > 0), 0)::text AS purchases,
+          COALESCE(-SUM(amount) FILTER (WHERE type = 'expense' AND amount < 0), 0)::text AS refunds
         FROM transactions
         WHERE user_id = $1 AND currency = $2 AND type IN ('income', 'expense')
           AND transaction_date BETWEEN $3::date AND $4::date
