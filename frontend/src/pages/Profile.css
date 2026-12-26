@@ -396,7 +396,7 @@
 .profile-phone-list { padding: 0; margin: 0; list-style: none; }
 .profile-notice { margin: 0; padding: .55rem .75rem; border-radius: .55rem; background: var(--positive-bg); color: var(--positive); }
 .profile-notice:empty { padding: 0; height: 0; overflow: hidden; position: absolute; }
-.profile-panel p.profile-export-warning { padding: .6rem .75rem; border-radius: .55rem; background: var(--info-bg); }
+.profile-panel p.profile-export-warning { padding: .6rem .75rem; border: 1px solid var(--link); border-radius: .55rem; background: var(--info-bg); }
 .profile-panel summary { cursor: pointer; min-height: 44px; padding-block: .55rem; font-weight: 650; }
 .profile-panel details ul { margin-block: .25rem .4rem; padding-inline-start: 1.25rem; }
 .profile-panel details:has(summary) { padding-block: 0; }
