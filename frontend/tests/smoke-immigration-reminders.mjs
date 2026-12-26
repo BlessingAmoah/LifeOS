@@ -31,6 +31,7 @@ try {
     let appointments = [];
     let appointmentSaveAttempts = 0;
     let appointmentDeleteAttempts = 0;
+    let statusSaveAttempts = 0;
     const caseSteps = [];
     let createdCaseSteps = 0;
     await page.route('**/api/**', async route => {
@@ -87,6 +88,18 @@ try {
         assert.ok(!('custom_status' in data));
         statuses[1] = { ...statuses[1], ...data };
         return route.fulfill({ json: statuses[1] });
+      }
+      if (path === '/status-timeline/status' && request.method() === 'PUT') {
+        const data = request.postDataJSON();
+        assert.equal(data.end_date, '2027-01-19');
+        if (++statusSaveAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Could not save this status.' } });
+        const saved = statuses.find(record => record.id === 'status');
+        Object.assign(saved, data);
+        return route.fulfill({ json: saved });
+      }
+      if (path === '/status-timeline/historic' && request.method() === 'DELETE') {
+        statuses = statuses.filter(record => record.id !== 'historic');
+        return route.fulfill({ status: 204 });
       }
       if (path.endsWith('/attachment') && request.method() === 'PUT') {
         attachmentWrites++;
@@ -170,12 +183,15 @@ try {
     await selectMoreView('Status Timeline');
     await page.getByText('Could not load status history.').waitFor();
     assert.equal(await page.getByText('No status timeline entries yet', { exact: true }).count(), 0);
-    assert.equal(await page.getByRole('button', { name: '+ Add Status', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Add status', exact: true }).count(), 0);
     const statusRetry = page.getByRole('button', { name: 'Retry', exact: true });
     await statusRetry.waitFor();
     failures.delete('/status-timeline');
     await statusRetry.click();
-    const statusRecord = page.getByRole('heading', { name: 'Example', exact: true });
+    const statusRecords = page.getByRole('region', { name: 'Status records', exact: true });
+    const statusCurrent = page.getByRole('region', { name: 'Current status', exact: true });
+    const statusPending = page.getByRole('region', { name: 'Pending cases', exact: true });
+    const statusRecord = statusRecords.getByRole('heading', { name: 'Example', exact: true });
     await statusRecord.waitFor();
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await page.getByText('Example status expires', { exact: true }).waitFor();
@@ -676,28 +692,97 @@ try {
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
     await page.setViewportSize({ width: 320, height: 740 });
     await selectMoreView('Status Timeline');
-    await page.getByRole('button', { name: '+ Add Status', exact: true }).click();
-    await page.getByLabel('Case Type').fill('Biometrics fixture');
+    await page.getByRole('button', { name: 'Add status', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Add status' }).getByLabel('Case type').fill('Biometrics fixture');
     await caseStatus.selectOption('Biometrics scheduled');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-    await page.getByRole('button', { name: 'Add Entry' }).click();
-    await page.getByRole('heading', { name: 'Biometrics fixture' }).waitFor();
+    await page.getByRole('button', { name: 'Save status' }).click();
+    await statusPending.getByRole('heading', { name: 'Biometrics fixture' }).waitFor();
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await summary.getByRole('link', { name: 'Biometrics fixture' }).waitFor();
     await pendingCases.getByRole('button', { name: 'Actions for Example renewal' }).click();
     await page.getByRole('button', { name: 'Edit case', exact: true }).click();
-    await page.getByRole('heading', { name: 'Edit Status Timeline' }).waitFor();
-    assert.equal(await page.getByLabel('Case Type').inputValue(), 'Example renewal');
+    await page.getByRole('dialog', { name: 'Edit Example renewal' }).waitFor();
+    assert.equal(await page.getByLabel('Case type').inputValue(), 'Example renewal');
     assert.equal(await caseStatus.inputValue(), 'Pending');
     await caseStatus.selectOption({ label: 'Other (enter status)' });
     const customStatus = page.getByLabel('Custom status');
     await customStatus.fill('Pending attorney review');
-    await page.getByRole('button', { name: 'Update Entry' }).click();
-    await page.getByText('Status: Pending attorney review', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Actions for Example renewal' }).click();
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('button', { name: 'Save status' }).click();
+    await statusPending.getByText('Status: Pending attorney review', { exact: true }).waitFor();
+    const pendingDetailsButton = statusPending.getByRole('button', { name: 'Details: Example renewal' });
+    await pendingDetailsButton.click();
+    await page.getByRole('dialog', { name: 'Example renewal' }).getByRole('button', { name: 'Edit status' }).click();
     assert.equal(await customStatus.inputValue(), 'Pending attorney review');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await pendingDetailsButton.and(page.locator(':focus')).waitFor();
+
+    statuses.push({ id: 'historic', case_type: 'Previous status', current_status: 'Expired',
+      start_date: '2024-01-01', end_date: '2024-07-01', notes: 'Previous private timeline notes.' });
+    await page.goto(`${origin}/dashboard/immigration?view=status`);
+    const historyYear = statusRecords.getByLabel('History year');
+    const searchStatus = statusRecords.getByRole('searchbox', { name: 'Search records' });
+    await historyYear.selectOption('2024');
+    await statusCurrent.getByRole('heading', { name: 'Example', exact: true }).waitFor();
+    await statusPending.getByRole('heading', { name: 'Example renewal', exact: true }).waitFor();
+    await statusRecords.getByRole('button', { name: 'History', exact: true }).click();
+    await statusRecords.getByRole('heading', { name: 'Previous status' }).waitFor();
+    assert.equal(await statusRecord.count(), 0);
+    await searchStatus.fill('not found');
+    await statusRecords.getByText('No records match these filters.').waitFor();
+    await searchStatus.fill('expired');
+    await statusRecords.getByRole('heading', { name: 'Previous status' }).waitFor();
+    await statusRecords.getByRole('button', { name: 'Grid', exact: true }).click();
+    assert.equal(await searchStatus.inputValue(), 'expired');
+    assert.equal(await historyYear.inputValue(), '2024');
+    await historyYear.selectOption('2026');
+    await statusRecords.getByText('No records match these filters.').waitFor();
+    await page.goto(`${origin}/dashboard/immigration?view=status&status=historic`);
+    const historic = page.locator('.status-card[data-highlighted="true"]:focus');
+    await historic.getByRole('heading', { name: 'Previous status' }).waitFor();
+    assert.equal(await statusRecords.getByRole('button', { name: 'Grid', exact: true }).getAttribute('aria-pressed'), 'true');
+    for (const appearance of ['light', 'dark']) {
+      await page.evaluate(mode => localStorage.setItem('lifeos-appearance', mode), appearance);
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 740 });
+        await page.reload();
+        const rows = statusRecords.locator('.status-timeline-list .status-card');
+        await rows.first().waitFor();
+        const [first, second] = await Promise.all([rows.nth(0).boundingBox(), rows.nth(1).boundingBox()]);
+        assert.ok(first && second);
+        assert.ok(width === 1280 ? first.y === second.y && first.x < second.x : first.x === second.x && first.y < second.y);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      }
+    }
+    await statusRecords.getByRole('button', { name: 'List', exact: true }).click();
+    const historicDetails = statusRecords.getByRole('button', { name: 'Details: Previous status' });
+    await historicDetails.click();
+    const historicDialog = page.getByRole('dialog', { name: 'Previous status' });
+    await historicDialog.getByText('Previous private timeline notes.').waitFor();
+    await historicDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    const deleteStatus = page.getByRole('alertdialog', { name: 'Delete status entry "Previous status"?' });
+    await deleteStatus.getByRole('button', { name: 'Cancel' }).click();
+    await historicDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await deleteStatus.getByRole('button', { name: 'Delete status entry' }).click();
+    await statusRecords.getByText('This status record is no longer available.').waitFor();
+
+    const expiryEditor = statusCurrent.getByRole('button', { name: 'Edit expiry date: Example', exact: true });
+    await expiryEditor.click();
+    const expiryDialog = page.getByRole('dialog', { name: 'Edit Example', exact: true });
+    const expiryInput = expiryDialog.getByLabel('End date');
+    await expiryInput.and(page.locator(':focus')).waitFor();
+    await expiryInput.fill('2025-01-01');
+    await expiryDialog.getByRole('button', { name: 'Save status' }).click();
+    await expiryDialog.getByText('End date must be on or after the start date.').waitFor();
+    assert.equal(statusSaveAttempts, 0);
+    await expiryInput.fill('2027-01-19');
+    await expiryDialog.getByRole('button', { name: 'Save status' }).click();
+    await expiryDialog.getByText('Could not save this status.').waitFor();
+    assert.equal(await expiryInput.inputValue(), '2027-01-19');
+    await expiryDialog.getByRole('button', { name: 'Save status' }).click();
+    await statusCurrent.getByText('Valid through Jan 19, 2027').waitFor();
+    await expiryEditor.and(page.locator(':focus')).waitFor();
+    await historyYear.selectOption('');
     statuses = [];
     deadlines = [];
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);

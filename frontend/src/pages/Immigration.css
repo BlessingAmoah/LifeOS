@@ -141,7 +141,7 @@
   min-height: 100px;
 }
 
-.immigration :is(.status-timeline-list, .documents-list, .deadlines-list, .notes-list, .uploads-list, .milestones-list) {
+.immigration :is(.documents-list, .deadlines-list, .notes-list, .uploads-list, .milestones-list) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   align-items: start;
@@ -377,7 +377,109 @@
   text-decoration: underline;
 }
 
-.status-header,
+.immigration-status-workspace,
+.status-timeline-workbench,
+.status-timeline-spotlight,
+.status-timeline-list,
+.status-timeline-spotlight > ul {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.status-timeline-workbench,
+.status-timeline-spotlight {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  padding: .8rem;
+}
+
+.status-timeline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+}
+
+.status-timeline-bar :is(h2, p),
+.status-timeline-spotlight h2,
+.status-timeline-meta p,
+.status-card h3 {
+  margin: 0;
+}
+
+.status-timeline-spotlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: .75rem;
+}
+
+.status-timeline-workbench > p {
+  margin: 0;
+}
+
+.status-timeline-search {
+  display: grid;
+  gap: .25rem;
+  width: min(100%, 24rem);
+  color: var(--text-light);
+}
+
+.status-timeline-search input {
+  min-width: 0;
+  min-height: 44px;
+  width: 100%;
+  padding: .45rem;
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+}
+
+.status-timeline-list,
+.status-timeline-spotlight > ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.status-timeline-list[data-layout="grid"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.status-timeline-current {
+  border-inline-start: .2rem solid var(--primary);
+}
+
+.status-card,
+.status-timeline-meta {
+  display: grid;
+  gap: .35rem;
+}
+
+.status-timeline-badge {
+  justify-self: start;
+  padding: .05rem .45rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  font-size: .875rem;
+}
+
+.status-timeline-expiry {
+  color: var(--negative);
+  font-size: .875rem;
+}
+
+.status-timeline-notes {
+  white-space: pre-wrap;
+}
+
+.status-timeline-editor {
+  overflow-wrap: anywhere;
+}
+
 .document-header,
 .deadline-header,
 .note-header,
@@ -389,7 +491,6 @@
   margin-bottom: 0.5rem;
 }
 
-.status-header h3,
 .document-header h3,
 .deadline-header h3,
 .note-header h3,

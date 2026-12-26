@@ -16,6 +16,7 @@ import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointment
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
 import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/ImmigrationDeadlineQueue';
+import ImmigrationStatusTimeline, { focusImmigrationStatus, type StatusRecord } from '../components/ImmigrationStatusTimeline';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import DetailPanel from '../components/DetailPanel';
 import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, pendingCaseStatuses, statusDate, type ImmigrationExpiration } from '../utils/immigrationStatus';
@@ -196,7 +197,8 @@ const Immigration = () => {
       setNotice(view, { error: true, message: typeof message === 'string' && message.trim() ? message : fallback });
     },
   });
-  const [showStatusForm, setShowStatusForm] = useState(false);
+  const [statusEditor, setStatusEditor] = useState<{ record?: StatusRecord; trigger: HTMLElement | null; expiry?: boolean }>();
+  const statusDialog = useRef<HTMLDialogElement>(null);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
   const [showNoteForm, setShowNoteForm] = useState(false);
@@ -207,7 +209,6 @@ const Immigration = () => {
   useEffect(() => { locationRef.current = attachmentLocation; }, [attachmentLocation]);
   useEffect(() => { setAttachItem(null); }, [attachmentLocation]);
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
-  const [selectedStatus, setSelectedStatus] = useState<StatusTimeline | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<DocumentChecklist | null>(null);
   const [selectedDeadline, setSelectedDeadline] = useState<Deadline | null>(null);
   const [selectedNote, setSelectedNote] = useState<CaseNote | null>(null);
@@ -327,12 +328,30 @@ const Immigration = () => {
       case_type: '',
       current_status: '',
       custom_status: '',
-      start_date: new Date().toISOString().split('T')[0],
+      start_date: today,
       end_date: '',
       notes: '',
     },
   });
   const usesCustomStatus = watchStatus('current_status') === customStatusOption;
+  const selectedStatus = statusEditor?.record;
+  const statusEditorVisible = viewMode === 'status' && !!statusEditor;
+  useEffect(() => {
+    if (!statusEditorVisible) return;
+    const dialog = statusDialog.current;
+    dialog?.showModal();
+    dialog?.querySelector<HTMLElement>('[data-status-initial]')?.focus();
+    return () => { dialog?.close(); };
+  }, [statusEditorVisible]);
+  useEffect(() => {
+    if (viewMode !== 'status') setStatusEditor(undefined);
+  }, [viewMode]);
+  const closeStatusEditor = () => {
+    statusDialog.current?.close();
+    setStatusEditor(undefined);
+    if (statusEditor?.trigger?.isConnected && !statusEditor.trigger.matches(':disabled')) statusEditor.trigger.focus();
+    else if (viewMode === 'status') focusImmigrationStatus(selectedStatus?.id);
+  };
 
   const { register: registerDocument, handleSubmit: handleDocumentSubmit, reset: resetDocument, setValue: setDocumentValue } = useForm<DocumentChecklistForm>({
     defaultValues: {
@@ -388,30 +407,29 @@ const Immigration = () => {
   // Mutations
   const createStatusMutation = useMutation({
     mutationFn: (data: StatusTimelineForm) => api.post('/status-timeline', data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
-      resetStatus();
-      setShowStatusForm(false);
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
+      closeStatusEditor();
+      setNotice('status', { error: false, message: 'Status timeline entry added.' });
     },
     ...mutationFeedback('status', 'Failed to create status timeline entry'),
   });
 
   const updateStatusMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<StatusTimelineForm> }) => api.put(`/status-timeline/${id}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
-      resetStatus();
-      setShowStatusForm(false);
-      setIsEditing(false);
-      setSelectedStatus(null);
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
+      closeStatusEditor();
+      setNotice('status', { error: false, message: 'Status timeline entry updated.' });
     },
     ...mutationFeedback('status', 'Failed to update status timeline entry'),
   });
 
   const deleteStatusMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/status-timeline/${id}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
+      if (viewMode === 'status' && document.activeElement === document.body) focusImmigrationStatus();
       setNotice('status', { error: false, message: 'Status timeline entry deleted.' });
     },
     ...mutationFeedback('status', 'Failed to delete status timeline entry'),
@@ -599,10 +617,9 @@ const Immigration = () => {
   });
 
   // Handlers
-  const handleEditStatus = (status: StatusTimeline) => {
-    setSelectedStatus(status);
-    setIsEditing(true);
-    setShowStatusForm(true);
+  const handleEditStatus = (status: StatusRecord, trigger: HTMLElement | null = null, expiry = false) => {
+    setNotice('status');
+    setStatusEditor({ record: status, trigger, expiry });
     const knownStatus = knownCaseStatuses.includes(status.current_status);
     resetStatus({
       case_type: status.case_type,
@@ -612,6 +629,11 @@ const Immigration = () => {
       end_date: status.end_date ? statusDate(status.end_date) : '',
       notes: status.notes || '',
     });
+  };
+  const startStatus = (trigger: HTMLButtonElement) => {
+    setNotice('status');
+    resetStatus({ case_type: '', current_status: '', custom_status: '', start_date: today, end_date: '', notes: '' });
+    setStatusEditor({ trigger });
   };
 
   const handleEditDocument = (doc: DocumentChecklist) => {
@@ -663,7 +685,8 @@ const Immigration = () => {
   };
 
   const onStatusSubmit = ({ custom_status, ...fields }: StatusTimelineForm & { custom_status: string }) => {
-    const data = { ...fields, current_status: fields.current_status === customStatusOption ? custom_status.trim() : fields.current_status };
+    const data = { ...fields, case_type: fields.case_type.trim(),
+      current_status: fields.current_status === customStatusOption ? custom_status.trim() : fields.current_status };
     if (selectedStatus) {
       updateStatusMutation.mutate({ id: selectedStatus.id, data });
     } else {
@@ -891,7 +914,7 @@ const Immigration = () => {
         <button type="button" className="btn-secondary" onClick={() => {
           close();
           handleEditStatus(status);
-          setViewMode('status');
+          setSearchParams(viewSearch('status', { key: 'status', id: status.id }));
         }}>Edit case</button>
         )}</CardActions>
         </div>
@@ -915,7 +938,7 @@ const Immigration = () => {
       <div className="daily-actions deadline-actions">
         <Link className="btn-secondary" to={expirationLink(expiration)}>{source === 'status' ? 'View source status' : 'View source document'}</Link>
         {status && <CardActions name={expiration.title}>{close => <button type="button" className="btn-secondary"
-          onClick={() => { close(); handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>}</CardActions>}
+          onClick={() => { close(); handleEditStatus(status, null, true); setSearchParams(expirationLink(expiration)); }}>Edit source status</button>}</CardActions>}
       </div>
     </article>
     );
@@ -985,6 +1008,13 @@ const Immigration = () => {
   );
   const recentNotes = visibleNotes?.slice(0, 3) ?? [];
   const notice = notices[viewMode];
+  const savingStatus = createStatusMutation.isPending || updateStatusMutation.isPending;
+  const cancelStatusEditor = () => {
+    if (savingStatus) return;
+    setNotice('status');
+    closeStatusEditor();
+  };
+  const highlightedStatusId = searchParams.get('status');
 
   return (
     <div className="immigration">
@@ -1008,13 +1038,12 @@ const Immigration = () => {
       <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
         active={viewMode} onChange={setViewMode} primary={['dashboard', 'deadlines', 'appointments']} />
       <div className="daily-actions">
-          {viewMode === 'status' && !!visibleStatuses?.length && !statusQuery.isError && !statusQuery.failureCount && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
           {viewMode === 'documents' && !!documents?.length && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
           {viewMode === 'notes' && !!visibleNotes?.length && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
           {viewMode === 'milestones' && !!visibleMilestones?.length && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
-      {!showNextUp && notice && (notice.error
+      {!showNextUp && !statusEditorVisible && notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
       {viewMode === 'appointments' && <ImmigrationAppointments key={searchParams.get('appointment') ?? 'appointments'}
@@ -1135,17 +1164,31 @@ const Immigration = () => {
       {/* Status Timeline View */}
       {viewMode === 'status' && (
         <>
-          {showStatusForm && (
-            <form onSubmit={handleStatusSubmit(onStatusSubmit)} className="immigration-form">
-              <h3>{selectedStatus ? 'Edit Status Timeline' : 'Add Status Timeline Entry'}</h3>
+          <ImmigrationStatusTimeline key={highlightedStatusId ?? 'status'}
+            records={statusTimeline ?? []} today={today} year={year} highlightedId={highlightedStatusId}
+            loading={statusLoading && !statusQuery.failureCount} ready={statusQuery.isSuccess && !statusQuery.failureCount}
+            error={readError(statusQuery, 'status history')} calendarLabel={calendarLabel} add={startStatus} edit={handleEditStatus}
+            remove={deleteStatusMutation.mutate} deleting={deleteStatusMutation.isPending} />
+          {statusEditorVisible && (
+            <dialog ref={statusDialog} className="detail-panel detail-panel-centered status-timeline-editor" aria-labelledby="status-editor-title"
+              onCancel={event => { event.preventDefault(); cancelStatusEditor(); }}>
+              <header className="detail-panel-heading">
+                <h3 id="status-editor-title">{selectedStatus ? `Edit ${selectedStatus.case_type}` : 'Add status'}</h3>
+              </header>
+              <form onSubmit={handleStatusSubmit(onStatusSubmit)} className="detail-panel-content">
+              {notice?.error && <ErrorMessage message={notice.message} onDismiss={() => setNotice('status')} />}
               <div className="status-form-grid">
                 <div className="form-group">
-                  <label htmlFor="immigration-case-type">Case Type *</label>
-                  <input id="immigration-case-type" autoFocus={!selectedStatus && !visibleStatuses?.length} type="text" {...registerStatus('case_type', { required: true })} placeholder="e.g., F-1, OPT, H-1B" />
+                  <label htmlFor="immigration-case-type">Case type *</label>
+                  <input id="immigration-case-type" data-status-initial={!selectedStatus || undefined} type="text"
+                    required aria-invalid={!!statusErrors.case_type} aria-describedby={statusErrors.case_type ? 'immigration-case-type-error' : undefined}
+                    {...registerStatus('case_type', { validate: value => !!value.trim() || 'Enter a case type.' })} placeholder="e.g., F-1, OPT, H-1B" />
+                  {statusErrors.case_type && <p id="immigration-case-type-error" role="alert">{statusErrors.case_type.message}</p>}
                 </div>
                 <div className="form-group">
                   <label htmlFor="immigration-case-status">Case status *</label>
-                  <select id="immigration-case-status" autoFocus={!!selectedStatus} required {...registerStatus('current_status', { required: true })}>
+                  <select id="immigration-case-status" data-status-initial={!!selectedStatus && !statusEditor?.expiry || undefined}
+                    required {...registerStatus('current_status', { required: true })}>
                     <option value="">Select status</option>
                     <optgroup label="Case in progress">
                       {pendingCaseStatuses.map(status => <option key={status}>{status}</option>)}
@@ -1167,55 +1210,27 @@ const Immigration = () => {
                   </>}
                 </div>
                 <div className="form-group">
-                  <label>Start Date *</label>
-                  <input type="date" {...registerStatus('start_date', { required: true })} />
+                  <label htmlFor="immigration-status-start">Start date *</label>
+                  <input id="immigration-status-start" type="date" required {...registerStatus('start_date', { required: true })} />
                 </div>
                 <div className="form-group">
-                  <label>End Date</label>
-                  <input type="date" {...registerStatus('end_date')} />
+                  <label htmlFor="immigration-status-end">End date</label>
+                  <input id="immigration-status-end" data-status-initial={statusEditor?.expiry || undefined} type="date"
+                    aria-invalid={!!statusErrors.end_date} aria-describedby={statusErrors.end_date ? 'immigration-status-end-error' : undefined}
+                    {...registerStatus('end_date', { validate: (value, fields) => !value || value >= fields.start_date || 'End date must be on or after the start date.' })} />
+                  {statusErrors.end_date && <p id="immigration-status-end-error" role="alert">{statusErrors.end_date.message}</p>}
                 </div>
               </div>
               <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={3} {...registerStatus('notes')} placeholder="Additional notes per stage" />
+                <label htmlFor="immigration-status-notes">Notes</label>
+                <textarea id="immigration-status-notes" rows={3} {...registerStatus('notes')} placeholder="Additional notes per stage" />
               </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createStatusMutation.isPending || updateStatusMutation.isPending}>
-                  {selectedStatus ? 'Update' : 'Add'} Entry
-                </button>
-                <button type="button" onClick={() => { setShowStatusForm(false); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-secondary">Cancel</button>
+              <div className="daily-actions">
+                <button type="submit" className="btn-primary" disabled={savingStatus}>Save status</button>
+                <button type="button" className="btn-secondary" disabled={savingStatus} onClick={cancelStatusEditor}>Cancel</button>
               </div>
-            </form>
-          )}
-
-          {readError(statusQuery, 'status history')}
-          {statusLoading ? (
-            <LoadingSpinner message="Loading status timeline..." size="large" />
-          ) : visibleStatuses && visibleStatuses.length > 0 ? (
-            <div className="status-timeline-list">
-              {visibleStatuses.map((status) => (
-                <div key={status.id} className="status-card" tabIndex={status.id === searchParams.get('status') ? -1 : undefined}
-                  ref={status.id === searchParams.get('status') ? focusHighlighted : undefined}
-                  data-highlighted={status.id === searchParams.get('status') || undefined}>
-                  <div className="status-header">
-                    <div>
-                      <h3>{status.case_type}</h3>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>Status: {status.current_status}</p>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>
-                        {calendarLabel(statusDate(status.start_date))}
-                        {status.end_date && ` – ${calendarLabel(statusDate(status.end_date))}`}
-                      </span>
-                    </div>
-                  </div>
-                  {status.notes && <details><summary>Notes</summary><p>{status.notes}</p></details>}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(status, 'status entry', status.case_type, deleteStatusMutation, () => handleEditStatus(status), 'Its status expiration reminder will also be removed if one exists.')}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : statusQuery.isSuccess && !statusQuery.failureCount && !showStatusForm && (
-            <EmptyState compact title="No status timeline entries yet" message="Track your immigration status over time." actionLabel="Add Status" onAction={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} />
+              </form>
+            </dialog>
           )}
         </>
       )}

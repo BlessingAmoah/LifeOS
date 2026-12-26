@@ -1594,7 +1594,8 @@ try {
     await open('immigration?view=dashboard');
     await page.getByRole('link', { name: due.title }).waitFor({ state: 'hidden' });
     await page.getByRole('link', { name: 'Example status expires', exact: true }).click();
-    await page.locator('[data-highlighted="true"]').waitFor();
+    await inFirstScreen(page.locator('.status-card[data-highlighted="true"]:focus'));
+    await open('immigration?view=status');
     const immigrationMenu = await checkViewDisclosure('Immigration views', 'Deadlines');
     await immigrationMenu.click();
     await page.getByRole('button', { name: 'Documents', exact: true }).click();
