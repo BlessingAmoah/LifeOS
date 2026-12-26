@@ -346,6 +346,12 @@ try {
         '/documents/folders': [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         [`/documents/folders/${folder}/path`]: [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: savedAmount, target_amount: '100', status: 'active' }],
+        '/career-goals': [{ id: 'renew', title: 'Renew certification', status: 'active', target_date: '2026-12-18' }],
+        '/health-goals': [
+          { id: 'strength', title: 'Strength sessions', status: 'active', period: 'weekly', current_value: '2', target_value: '3', unit: 'sessions' },
+          { id: 'paused', title: 'Stretch break', status: 'paused', period: 'one_time', target_date: '2026-12-18' },
+          { id: 'walk', title: 'Monthly walks', status: 'active', period: 'monthly', current_value: null, target_value: '15', unit: 'walks' },
+        ],
         '/financial-plans': [
           { id: savings, title: 'Emergency reserve', plan_type: 'debt_payoff', current_amount: '10', target_amount: '80', status: 'active' },
           { id: 'finished-plan', title: 'Completed plan', plan_type: 'purchase', current_amount: '100', target_amount: '100', status: 'completed' },
@@ -356,6 +362,8 @@ try {
             commitment: 'Set aside the first $25' },
           { id: 'action2', destination: 'task', record_id: 'action-record', title: 'Review next steps', progress: 'Open',
             commitment: 'Book the certification exam' },
+          { id: 'action3', destination: 'habit', record_id: 'habit-record', title: 'Practice piano weekly',
+            frequency: 'weekly', progress: '3 completed check-ins in the next quarter', commitment: 'Make time to practice' },
         ],
         '/planner-tasks': [{ id: 'resolution', title: 'Fixture resolution', completed_at: null }],
         '/planner-tasks/overview': [{ ...overviewTask, completed_at: taskCompleted ? record.created_at : null }],
@@ -497,19 +505,56 @@ try {
     assert.deepEqual(goalsRequests, ['/financial-plans']);
     assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 2);
     await goals.getByText('Audit commitment: Book the certification exam').waitFor();
+    await goals.getByRole('listitem').filter({ hasText: 'Practice piano weekly' })
+      .getByText('3 completed check-ins in the next quarter', { exact: true }).waitFor();
+    const goalLayout = goals.getByRole('group', { name: 'Goal layout' });
+    const goalStatus = goals.getByRole('group', { name: 'Goal status' });
+    const goalSearch = goals.getByRole('searchbox', { name: 'Search goals' });
+    await goals.getByRole('region', { name: 'Needs attention (1)' }).getByRole('link', { name: 'Renew certification' }).waitFor();
+    await goalStatus.getByRole('button', { name: 'Paused (1)' }).click();
+    await goals.getByRole('region', { name: 'Paused (1)' }).getByRole('link', { name: 'Stretch break' }).waitFor();
+    await goals.getByRole('button', { name: 'Clear filters' }).click();
+    await goals.getByRole('combobox', { name: 'Area' }).selectOption('Health');
+    await goals.getByRole('listitem').filter({ hasText: 'Monthly walks' }).getByText('No progress logged').waitFor();
+    await goalSearch.fill('strength');
+    assert.equal(await goals.getByRole('link').count(), 1);
+    const viewStrength = goals.getByRole('button', { name: 'View Strength sessions' });
+    await viewStrength.press('Enter');
+    const strength = page.getByRole('dialog', { name: 'Strength sessions' });
+    await strength.getByText('Dec 21 – Dec 27', { exact: true }).waitFor();
+    assert.equal(await strength.getByRole('progressbar').getAttribute('value'), '2');
+    assert.equal(await strength.getByRole('link', { name: 'Open in Health' }).getAttribute('href'), '/dashboard/health?view=goals&goal=strength');
+    await page.keyboard.press('Escape');
+    await viewStrength.and(page.locator(':focus')).waitFor();
+    await goalSearch.fill('no matching goal');
+    await goals.getByText('No goals match these filters.').waitFor();
+    await goals.getByRole('button', { name: 'Clear filters' }).click();
     await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
     assert.equal(await goals.getByRole('link').count(), 2);
     assert.deepEqual(await goals.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), [
       `/dashboard/finance?view=goals&goal=${savings}&goalType=savings`, `/dashboard/finance?view=goals&goal=${savings}&goalType=plan`,
     ]);
     assert.equal(await goals.getByText('Cancelled plan').count(), 0);
-    await goals.getByText('Completed (1)').click();
+    await goals.locator('summary').filter({ hasText: /^Completed \(1\)$/ }).click();
     await goals.getByRole('link', { name: 'Completed plan' }).waitFor();
+    const activeFinance = goals.getByRole('region', { name: 'Active goals (2)' });
+    const firstTwoRows = () => activeFinance.getByRole('listitem').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const mode of ['List', 'Grid']) {
+        await goalLayout.getByRole('button', { name: mode, exact: true }).click();
+        const [first, second] = await firstTwoRows();
+        assert.equal(first === second, mode === 'Grid' && width === 1280);
+        assert.ok(await goals.evaluate(section => section.scrollWidth <= section.clientWidth));
+      }
+    }
     await page.reload();
+    await goalLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
     await goals.getByRole('heading', { name: 'Active goals (2)', exact: true }).waitFor();
     assert.equal(await goals.getByText('Audit commitment: Set aside the first $25', { exact: true }).count(), 1);
-    await goals.getByRole('link', { name: 'Emergency reserve' }).and(goals.locator('a[href$="goalType=plan"]')).click();
+    await activeFinance.getByRole('listitem').filter({ hasText: 'Paid down:' }).getByRole('button', { name: 'View Emergency reserve' }).click();
+    await page.getByRole('dialog', { name: 'Emergency reserve' }).getByRole('link', { name: 'Open in Finance' }).click();
     const highlighted = page.locator('.finance-record[data-highlighted="true"]');
     await highlighted.getByText(/^Paid down:/).waitFor();
     assert.equal(await highlighted.count(), 1);

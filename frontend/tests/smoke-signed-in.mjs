@@ -292,7 +292,8 @@ try {
 
     await open('/dashboard/planner?view=goals');
     const goal = page.getByRole('link', { name: 'Release rehearsal goal', exact: true });
-    await goal.locator('..').getByText(/25\.00.*50\.00/).waitFor();
+    const goalCard = page.getByRole('listitem').filter({ has: goal });
+    await goalCard.getByText(/25\.00.*50\.00/).waitFor();
     await goal.click();
     await page.getByRole('button', { name: 'Actions for Release rehearsal goal' }).click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -303,7 +304,7 @@ try {
     await savedGoal;
     await open('/dashboard/planner?view=goals');
     await page.reload();
-    await goal.locator('..').getByText(/35\.00.*50\.00/).waitFor();
+    await goalCard.getByText(/35\.00.*50\.00/).waitFor();
     assert.equal(await goal.count(), 1);
 
     assert.ok(LIFEOS_SMOKE_LINKED_CHECKLIST, 'Disposable release candidate must supply the linked checklist ID');

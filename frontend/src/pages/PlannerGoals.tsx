@@ -1,36 +1,126 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery, useQueries } from '@tanstack/react-query';
+import { endOfWeek, format, parseISO, startOfWeek } from 'date-fns';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { commitmentPath, commitmentRecordPath, type CommitmentAction } from '../components/QuarterlyCommitmentAction';
+import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePlannerTasks } from '../hooks/usePlannerTasks';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { financeMoney } from '../utils/finance';
+import { healthGoalPeriods, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
 import { plannerPaths } from '../utils/planner';
 
 type SourceGoal = { id: string; title: string; status: string; target_date?: string | null;
   unit?: string };
 type SavingsGoal = Omit<SourceGoal, 'title'> & { name: string; current_amount: string; target_amount: string; currency: string };
 type FinancePlan = SourceGoal & { plan_type: string; current_amount: string | null; target_amount: string };
-type HealthGoal = SourceGoal & { current_value?: number | null; target_value?: number | null };
+type HealthGoal = SourceGoal & { current_value?: string | number | null; target_value?: string | number | null;
+  period?: HealthGoalPeriod | 'one_time' };
 type Area = 'Finance' | 'Employment' | 'Health' | 'Planner';
-type Goal = { path: string; title: string; area: Area; detail: string; complete: boolean; atRisk?: boolean; commitment?: string };
+type GoalStatus = 'attention' | 'active' | 'paused' | 'completed';
+type GoalLayout = 'list' | 'grid';
+type Goal = { path: string; title: string; area: Area; detail: string; status: GoalStatus;
+  date?: string; cadence?: string; periodLabel?: string; progress?: { current: number; target: number }; commitment?: string };
 const areas = ['Finance', 'Employment', 'Health', 'Planner'] as const;
+const statuses = ['attention', 'active', 'paused', 'completed'] as const;
+const statusNames = { all: 'All', attention: 'Needs attention', active: 'Active', paused: 'Paused', completed: 'Completed' };
+const groupNames = { ...statusNames, active: 'Active goals' };
+const dateKey = (date?: string | null) => date?.slice(0, 10) || undefined;
+const goalStatus = (status: string, today: string, date?: string): GoalStatus =>
+  status.toLowerCase().startsWith('complete') ? 'completed' : status === 'paused' ? 'paused'
+    : date && date < today ? 'attention' : 'active';
+
+async function fetchPagedGoals<T>(path: string, signal: AbortSignal, date?: string) {
+  const limit = 100;
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += limit) {
+    const { data } = await api.get<T[]>(path, { signal, params: { limit, offset, date } });
+    rows.push(...data);
+    if (data.length < limit) return rows;
+  }
+}
+
+function progress(current?: string | number | null, target?: string | number | null): Goal['progress'] {
+  const value = Number(current), max = Number(target);
+  if (current == null || !Number.isFinite(value) || !Number.isFinite(max) || max <= 0) return undefined;
+  return { current: Math.min(max, Math.max(0, value)), target: max };
+}
+
+function labelPeriod(period: HealthGoalPeriod, today: string) {
+  const day = parseISO(today);
+  switch (period) {
+    case 'daily': return format(day, 'PP');
+    case 'weekly': {
+      const start = startOfWeek(day, { weekStartsOn: 1 });
+      const end = endOfWeek(day, { weekStartsOn: 1 });
+      return `${format(start, 'MMM d')} – ${format(end, 'MMM d')}`;
+    }
+    case 'monthly': return format(day, 'MMMM yyyy');
+    case 'quarterly': return format(day, "'Q'Q yyyy");
+    case 'yearly': return format(day, 'yyyy');
+  }
+}
+
+function GoalProgress({ goal }: { goal: Goal }) {
+  return <div className="planner-goal-progress">
+    <p>{goal.detail}</p>
+    {goal.periodLabel && <p className="planner-goal-meta">{goal.periodLabel}</p>}
+    {goal.progress && <progress aria-label={`Progress for ${goal.title}`} aria-valuetext={goal.detail}
+      value={goal.progress.current} max={goal.progress.target} />}
+  </div>;
+}
+
+function GoalCard({ goal }: { goal: Goal }) {
+  const dateLabel = goal.status === 'attention' ? 'Past target' : 'Target';
+  return <li className="planner-goal-card" data-status={goal.status}>
+    <div className="planner-goal-main">
+      <div className="planner-goal-card-meta">
+        <span className="planner-goal-meta">{goal.area}</span>
+        <span className="planner-count planner-goal-badge">{goal.status === 'attention' ? 'Past target'
+          : goal.status === 'active' && goal.cadence ? goal.cadence : statusNames[goal.status]}</span>
+      </div>
+      <h4><Link to={goal.path}>{goal.title}</Link></h4>
+      <GoalProgress goal={goal} />
+      {goal.date && <p className="planner-goal-meta">{dateLabel}: <time dateTime={goal.date}>{format(parseISO(goal.date), 'PP')}</time></p>}
+      {goal.commitment && <p className="planner-goal-meta">Audit commitment: {goal.commitment}</p>}
+    </div>
+    <DetailPanel title={goal.title} trigger="View goal" triggerLabel={`View ${goal.title}`} centered>
+      {close => <>
+        <p>{goal.area} · {statusNames[goal.status]}{goal.cadence ? ` · ${goal.cadence}` : ''}</p>
+        <GoalProgress goal={goal} />
+        {goal.date && <p>{dateLabel}: <time dateTime={goal.date}>{format(parseISO(goal.date), 'PP')}</time></p>}
+        {goal.commitment && <p>Audit commitment: {goal.commitment}</p>}
+        <Link className="btn-primary planner-goal-source" to={goal.path} onClick={close}>Open in {goal.area}</Link>
+      </>}
+    </DetailPanel>
+  </li>;
+}
 
 export default function PlannerGoals() {
   const today = useLocalCalendarDate();
   const year = Number(today.slice(0, 4));
   const quarter = Math.ceil(Number(today.slice(5, 7)) / 3);
   const [area, setArea] = useState<Area | ''>('');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<GoalStatus | 'all'>('all');
+  const userId = useAuthStore(state => state.user?.id);
+  const layoutKey = userId ? `lifeos-planner-goals-layout:${userId}` : null;
+  const [savedLayout, setSavedLayout] = useState<{ key: string | null; layout: GoalLayout } | null>(null);
+  const layout = savedLayout?.key === layoutKey ? savedLayout.layout
+    : readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list';
+  const controlsId = useId();
   const savings = useQuery({ queryKey: ['savings-goals'], queryFn: ({ signal }) =>
     api.get<SavingsGoal[]>('/savings-goals', { signal }).then(response => response.data) });
   const plans = useQuery({ queryKey: ['financial-plans'], queryFn: ({ signal }) =>
     api.get<FinancePlan[]>('/financial-plans', { signal }).then(response => response.data) });
-  const career = useQuery({ queryKey: ['career-goals'], queryFn: ({ signal }) =>
-    api.get<SourceGoal[]>('/career-goals', { signal }).then(response => response.data) });
+  const career = useQuery({ queryKey: ['career-goals', 'overview'], queryFn: ({ signal }) =>
+    fetchPagedGoals<SourceGoal>('/career-goals', signal) });
   const health = useQuery({ queryKey: ['health-goals', today, 'overview'], queryFn: ({ signal }) =>
-    api.get<HealthGoal[]>('/health-goals', { params: { date: today }, signal }).then(response => response.data) });
+    fetchPagedGoals<HealthGoal>('/health-goals', signal, today) });
   const resolutions = usePlannerTasks('resolution', today);
   const commitments = useQueries({ queries: [`Q${quarter}/${year}`, quarter === 1 ? `Q4/${year - 1}` : `Q${quarter - 1}/${year}`].map(period => ({
     queryKey: ['commitment-actions', period],
@@ -38,46 +128,58 @@ export default function PlannerGoals() {
       api.get<CommitmentAction[]>(`${commitmentPath}/${period}`, { signal }).then(response => response.data),
   })) });
   const goals = new Map<string, Goal>();
-  const risk = (goal: SourceGoal) => goal.status === 'active' && Boolean(goal.target_date && goal.target_date.slice(0, 10) < today);
   for (const goal of savings.data ?? []) goals.set(`savings_goal:${goal.id}`, {
     path: `/dashboard/finance?view=goals&goal=${encodeURIComponent(goal.id)}&goalType=savings`, title: goal.name,
-    area: 'Finance', detail: `Saved: ${financeMoney(goal.currency, goal.current_amount)} of ${financeMoney(goal.currency, goal.target_amount)} · ${goal.status}`,
-    complete: goal.status === 'completed', atRisk: risk({ ...goal, title: goal.name }),
+    area: 'Finance', detail: `Saved: ${financeMoney(goal.currency, goal.current_amount)} of ${financeMoney(goal.currency, goal.target_amount)}`,
+    status: goalStatus(goal.status, today, dateKey(goal.target_date)), date: dateKey(goal.target_date),
+    progress: progress(goal.current_amount, goal.target_amount),
   });
   for (const plan of plans.data ?? []) {
     if (plan.status === 'cancelled') continue;
-    const progress = plan.current_amount === null ? 'Not recorded' : financeMoney('USD', plan.current_amount);
+    const amount = plan.current_amount === null ? 'Not recorded' : financeMoney('USD', plan.current_amount);
     goals.set(`financial_plan:${plan.id}`, {
       path: `/dashboard/finance?view=goals&goal=${encodeURIComponent(plan.id)}&goalType=plan`, title: plan.title,
-      area: 'Finance', detail: `${plan.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress'}: ${progress} of ${financeMoney('USD', plan.target_amount)} · ${plan.status}`,
-      complete: plan.status === 'completed', atRisk: risk(plan),
+      area: 'Finance', detail: `${plan.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress'}: ${amount} of ${financeMoney('USD', plan.target_amount)}`,
+      status: goalStatus(plan.status, today, dateKey(plan.target_date)), date: dateKey(plan.target_date),
+      progress: progress(plan.current_amount, plan.target_amount),
     });
   }
-  for (const goal of career.data ?? []) goals.set(`career_goal:${goal.id}`, {
-    path: `/dashboard/employment?view=goals&record=${encodeURIComponent(goal.id)}`, title: goal.title,
-    area: 'Employment', detail: `${goal.target_date ? `Target ${goal.target_date.slice(0, 10)} · ` : ''}${goal.status}`,
-    complete: goal.status === 'completed', atRisk: risk(goal),
-  });
-  for (const goal of health.data ?? []) goals.set(`health_goal:${goal.id}`, {
-    path: `/dashboard/health?view=goals&goal=${encodeURIComponent(goal.id)}`, title: goal.title,
-    area: 'Health', detail: goal.current_value != null && goal.target_value != null
-      ? `${goal.current_value} of ${goal.target_value}${goal.unit ? ` ${goal.unit}` : ''} · ${goal.status}`
-      : `${goal.target_date ? `Target ${goal.target_date.slice(0, 10)} · ` : ''}${goal.status}`,
-    complete: goal.status === 'completed', atRisk: risk(goal),
-  });
+  const abandoned = new Set((career.data ?? []).filter(goal => goal.status === 'abandoned').map(goal => `career_goal:${goal.id}`));
+  for (const goal of career.data ?? []) {
+    if (abandoned.has(`career_goal:${goal.id}`)) continue;
+    goals.set(`career_goal:${goal.id}`, {
+      path: `/dashboard/employment?view=goals&record=${encodeURIComponent(goal.id)}`, title: goal.title,
+      area: 'Employment', detail: 'Career goal', date: dateKey(goal.target_date),
+      status: goalStatus(goal.status, today, dateKey(goal.target_date)),
+    });
+  }
+  for (const goal of health.data ?? []) {
+    const period = goal.period === 'one_time' ? undefined : goal.period;
+    const unit = goal.unit ? ` ${goal.unit}` : '';
+    const detail = goal.current_value == null ? 'No progress logged'
+      : goal.target_value == null ? `${Number(goal.current_value)}${unit} logged`
+        : `${Number(goal.current_value)} of ${Number(goal.target_value)}${unit}`;
+    goals.set(`health_goal:${goal.id}`, {
+      path: `/dashboard/health?view=goals&goal=${encodeURIComponent(goal.id)}`, title: goal.title,
+      area: 'Health', detail, cadence: period ? healthGoalPeriods[period] : 'One-time',
+      date: period ? undefined : dateKey(goal.target_date),
+      status: goalStatus(goal.status, today, period ? undefined : dateKey(goal.target_date)),
+      periodLabel: period && labelPeriod(period, today), progress: progress(goal.current_value, goal.target_value),
+    });
+  }
   for (const task of resolutions.data ?? []) goals.set(`task:${task.id}`, {
     path: `${plannerPaths.tasks}?view=resolution&task=${encodeURIComponent(task.id)}`, title: task.title, area: 'Planner',
-    detail: task.completed_at ? 'Complete' : task.due_on ? `Due ${task.due_on}` : 'Open resolution', complete: Boolean(task.completed_at),
-    atRisk: !task.completed_at && Boolean(task.due_on && task.due_on < today),
+    detail: 'Resolution', date: dateKey(task.due_on), status: goalStatus(task.completed_at ? 'completed' : 'active', today, dateKey(task.due_on)),
   });
   for (const query of commitments) for (const action of query.data ?? []) {
     const key = `${action.destination}:${action.record_id}`;
     const goal = goals.get(key);
     if (goal) goal.commitment ??= action.commitment;
-    else if (action.title) goals.set(key, {
+    else if (action.title && !abandoned.has(key) && action.progress !== 'abandoned') goals.set(key, {
       path: commitmentRecordPath(action), title: action.title, commitment: action.commitment,
       area: action.destination === 'career_goal' ? 'Employment' : action.destination === 'savings_goal' ? 'Finance' : 'Planner',
-      detail: action.progress ?? 'Linked action', complete: action.progress?.toLowerCase().startsWith('complete') ?? false,
+      detail: action.destination === 'habit' ? action.progress ?? 'Linked habit' : 'Linked action',
+      status: goalStatus(action.progress ?? 'active', today),
     });
   }
   const sources = [savings, plans, career, health, resolutions, ...commitments];
@@ -87,37 +189,62 @@ export default function PlannerGoals() {
     { label: 'resolutions', query: resolutions },
     ...commitments.map((query, index) => ({ label: `${index ? 'previous' : 'current'} quarter Audit commitments`, query })),
   ];
-  const visible = [...goals.values()].filter(goal => !area || goal.area === area);
-  const pastTarget = visible.filter(goal => !goal.complete && goal.atRisk);
-  const active = visible.filter(goal => !goal.complete && !goal.atRisk);
-  const completed = visible.filter(goal => goal.complete);
-  const render = (rows: Goal[]) => <ul className="dashboard-card-list">{rows.map(goal => <li key={goal.path}>
-    <Link to={goal.path}>{goal.title}</Link>
-    <p>{goal.area} · {goal.detail}{goal.atRisk ? ' · Past target' : ''}</p>
-    {goal.commitment && <p>Audit commitment: {goal.commitment}</p>}
-  </li>)}</ul>;
+  const term = search.trim().toLowerCase();
+  const matching = [...goals.entries()].filter(([, goal]) => (!area || goal.area === area) && [
+    goal.title, goal.area, goal.detail, goal.commitment, goal.cadence, goal.periodLabel,
+  ].filter(Boolean).join(' ').toLowerCase().includes(term));
+  const groups = statuses.map(status => ({ status, rows: matching.filter(([, goal]) => status === goal.status) }));
+  const count = filter === 'all' ? matching.length : groups.find(group => group.status === filter)?.rows.length ?? 0;
+  const ready = sources.every(query => query.isSuccess);
   return <section className="planner-goals planner-view-stack" aria-labelledby="planner-goals-title">
     <header className="planner-panel">
-    <h2 id="planner-goals-title">My Goals</h2>
-    <p>View goals and recent audit commitments together. Open a record to edit it in its own module.</p>
-    <label>Area <select value={area} onChange={event => setArea(event.target.value as Area | '')}>
-      <option value="">All areas</option>{areas.map(item => <option key={item}>{item}</option>)}
-    </select></label>
+      <h2 id="planner-goals-title">My Goals</h2>
+      <p>Review goals across your workspaces. Open the original record when you’re ready to make a change.</p>
     </header>
+    <div className="planner-goal-controls">
+      <div className="planner-goal-options" role="group" aria-label="Goal status">
+        {(['all', ...statuses] as const).map(status => <button key={status} type="button" className="btn-secondary"
+          aria-pressed={status === filter} onClick={() => setFilter(status)}>
+          {statusNames[status]} ({status === 'all' ? matching.length : groups.find(group => group.status === status)?.rows.length})
+        </button>)}
+      </div>
+      <div className="planner-goal-fields">
+        <div><label htmlFor={`${controlsId}-search`}>Search goals</label>
+          <input id={`${controlsId}-search`} type="search" value={search} onChange={event => setSearch(event.target.value)}
+            placeholder="Search title, area, or commitment" /></div>
+        <div><label htmlFor={`${controlsId}-area`}>Area</label>
+          <select id={`${controlsId}-area`} value={area} onChange={event => setArea(event.target.value as Area | '')}>
+            <option value="">All areas</option>{areas.map(item => <option key={item}>{item}</option>)}
+          </select></div>
+        <button type="button" className="btn-secondary" onClick={() => { setSearch(''); setArea(''); setFilter('all'); }}>
+          Clear filters
+        </button>
+      </div>
+      <div className="planner-goal-result-bar">
+        <p role="status">{count} {count === 1 ? 'goal' : 'goals'} {ready ? 'match' : 'found so far'}</p>
+        <div className="planner-goal-options" role="group" aria-label="Goal layout">
+          {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary" aria-pressed={mode === layout}
+            onClick={() => { setSavedLayout({ key: layoutKey, layout: mode }); writeLocalWorkspace(layoutKey, mode); }}>
+            {mode === 'list' ? 'List' : 'Grid'}
+          </button>)}
+        </div>
+      </div>
+    </div>
     {sources.some(query => query.isPending) && <p role="status">Loading goal sources…</p>}
     {namedSources.filter(({ query }) => query.isError).map(({ label, query }) => <ErrorMessage key={label}
       message={`Could not load ${label}. Available goals are shown.`} retryLabel={`Retry ${label}`}
       retrying={query.isFetching} onRetry={() => void query.refetch()} />)}
-    {visible.length > 0 ? <>
-      {pastTarget.length > 0 && <section className="planner-panel" aria-labelledby="planner-goals-past">
-        <h3 id="planner-goals-past">Past target ({pastTarget.length})</h3>{render(pastTarget)}
-      </section>}
-      {active.length > 0 && <section className="planner-panel planner-panel-accent" aria-labelledby="planner-goals-active">
-        <h3 id="planner-goals-active">Active goals ({active.length})</h3>{render(active)}
-      </section>}
-      {completed.length > 0 && <details className="planner-panel planner-disclosure">
-        <summary>Completed ({completed.length})</summary>{render(completed)}
-      </details>}
-    </> : sources.every(query => query.isSuccess) && <p>No goals or linked commitments in this area.</p>}
+    <div className="planner-view-stack planner-goal-results" data-layout={layout}>
+      {groups.filter(({ status, rows }) => rows.length && (filter === 'all' || filter === status)).map(({ status, rows }) => {
+        const title = `${groupNames[status]} (${rows.length})`;
+        const list = <ul className="planner-goal-list">{rows.map(([key, goal]) => <GoalCard key={key} goal={goal} />)}</ul>;
+        return filter === 'all' && !term && (status === 'paused' || status === 'completed')
+          ? <details key={status} className="planner-panel planner-disclosure"><summary>{title}</summary>{list}</details>
+          : <section key={status} className="planner-goal-group" aria-labelledby={`planner-goals-${status}`}>
+            <h3 id={`planner-goals-${status}`}>{title}</h3>{list}
+          </section>;
+      })}
+      {!count && ready && <p className="planner-panel">{goals.size ? 'No goals match these filters.' : 'No goals or linked commitments yet.'}</p>}
+    </div>
   </section>;
 }
