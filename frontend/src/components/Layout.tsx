@@ -238,7 +238,8 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     <WorkspaceContext.Provider value={{ preferences, savePreferences: value => {
       setPreferences(value);
       if (!writeLocalWorkspace(workspaceKey, value)) setSidebarNotice('Workspace settings could not be saved on this browser.');
-    }, remember, pin, isPinned: path => favorites.includes(path.slice('/dashboard/'.length)) }}>
+    }, remember, pin, isPinned: path => favorites.includes(path.slice('/dashboard/'.length)),
+    pinnedFolders: folderFavorites.filter(folder => favorites.includes(folder.path.slice('/dashboard/'.length))) }}>
     <WorkspaceCaptureProvider>
     <DailyActivityProvider>
     <div className="layout" data-density={preferences.density} data-keyboard-open={keyboardOpen || undefined}>

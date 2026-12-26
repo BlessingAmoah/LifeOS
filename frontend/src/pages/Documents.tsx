@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { skipToken, useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useRecentRecord, useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
+import { readLocalWorkspace, useRecentRecord, useWorkspacePreferences, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { useAuthStore } from '../context/AuthContext';
 import { isAxiosError } from 'axios';
 import api from '../services/api';
@@ -12,6 +12,7 @@ import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
+import HistoryYearPicker from '../components/HistoryYearPicker';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
 import './Documents.css';
@@ -39,10 +40,14 @@ interface Document {
 type DocumentHit = Pick<Document, 'id' | 'document_type' | 'folder_id'> & {
   name: string;
   folder_name: string | null;
+  created_at?: string;
 };
 type DocumentPage = { rows: Document[]; next_cursor: string | null };
+type DocumentCard = Pick<Document, 'id' | 'file_name' | 'document_type'> & { folder_name?: string | null; created_at?: string };
 
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
+const folderLink = (id: string) => `/dashboard/documents?folder=${encodeURIComponent(id)}`;
+const fileButtonId = (id: string) => `document-open-${id}`;
 
 function DocumentName({ name }: { name: string }) {
   const dot = name.lastIndexOf('.');
@@ -75,10 +80,18 @@ const Documents = () => {
   const searchInput = useRef<HTMLInputElement>(null);
   const [lastSelected, setLastSelected] = useState('');
   const [documentType, setDocumentType] = useState<'all' | 'file' | 'text'>('all');
+  const [sort, setSort] = useState<'newest' | 'name'>('newest');
   const [params, setParams] = useSearchParams();
   const userId = useAuthStore(auth => auth.user?.id);
+  const layoutKey = userId ? `lifeos-documents-layout:${userId}` : null;
+  const [layout, setLayout] = useState(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const selectedFolder = params.get('folder');
-  const { pin, isPinned } = useWorkspacePreferences();
+  const { pin, isPinned, pinnedFolders } = useWorkspacePreferences();
+  const documentPins = pinnedFolders.flatMap(link => {
+    if (!link.path.startsWith('/dashboard/documents?')) return [];
+    const id = new URLSearchParams(link.path.split('?')[1]).get('folder');
+    return id ? [{ ...link, id }] : [];
+  });
   const folderTrail = useQuery({
     queryKey: ['folder-path', userId, selectedFolder],
     queryFn: selectedFolder ? ({ signal }) => api.get<Folder[]>(`/documents/folders/${encodeURIComponent(selectedFolder)}/path`, { signal })
@@ -95,7 +108,10 @@ const Documents = () => {
     }
   };
   const [editingDocument, setEditingDocument] = useState<Document | null>(null);
+  const [locatedFile, setLocatedFile] = useState<Document | null>(null);
   const viewerTrigger = useRef<HTMLButtonElement | null>(null);
+  const pendingFileFocus = useRef<string | null>(null);
+  const libraryHeading = useRef<HTMLHeadingElement>(null);
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!documentId && viewerTrigger.current) {
@@ -106,7 +122,7 @@ const Documents = () => {
   }, [documentId]);
 
   const { data: folders, isLoading: foldersLoading, error: foldersError } = useQuery<Folder[]>({
-    queryKey: ['folders', selectedFolder],
+    queryKey: ['folders', userId, selectedFolder],
     queryFn: () => {
       const params = new URLSearchParams();
       if (selectedFolder) {
@@ -120,13 +136,13 @@ const Documents = () => {
 
   const keyword = search.trim().toLowerCase().slice(0, 250);
   const folderDocuments = useInfiniteQuery({
-    queryKey: ['documents', 'folder', userId, selectedFolder, keyword, documentType, year],
+    queryKey: ['documents', 'folder', userId, selectedFolder, keyword, documentType, year, sort],
     enabled: !searchAll,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
       const { data } = await api.get<DocumentPage | Document[]>('/documents', {
         params: { folder_id: selectedFolder ?? 'null', q: keyword || undefined, year,
-          document_type: documentType === 'all' ? undefined : documentType, page: 'true', cursor: pageParam }, signal,
+          document_type: documentType === 'all' ? undefined : documentType, page: 'true', cursor: pageParam, sort }, signal,
       });
       return Array.isArray(data) ? { rows: data, next_cursor: null } : data;
     },
@@ -193,8 +209,14 @@ const Documents = () => {
 
   const deleteFolderMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/documents/folders/${id}`),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
+      const path = folderLink(id);
+      if (isPinned(path)) {
+        const label = folders?.find(folder => folder.id === id)?.name ?? 'Folder';
+        pin({ path, label });
+      }
       queryClient.invalidateQueries({ queryKey: ['folders'] });
+      queryClient.invalidateQueries({ queryKey: ['folder-path'] });
       queryClient.invalidateQueries({ queryKey: ['documents'] });
     },
   });
@@ -202,6 +224,7 @@ const Documents = () => {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/documents/${id}`),
     onSuccess: (_, id) => {
+      setLocatedFile(file => file?.id === id ? null : file);
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       if (id === documentId) clearPreview();
     },
@@ -269,46 +292,88 @@ const Documents = () => {
     clearPreview();
   };
 
-  const navigateToFolder = (path: Folder[]) => {
-    const folder = path[path.length - 1];
+  const navigateToFolder = (id: string | null, path?: Folder[]) => {
     const next = new URLSearchParams(params);
     next.delete('document');
-    if (folder) {
-      next.set('folder', folder.id);
-      queryClient.setQueryData(['folder-path', userId, folder.id], path);
+    if (id) {
+      next.set('folder', id);
+      if (path) queryClient.setQueryData(['folder-path', userId, id], path);
     } else next.delete('folder');
+    pendingFileFocus.current = null;
+    setLocatedFile(null);
+    viewerTrigger.current = null;
     setParams(next);
     setSearch('');
     setSearchAll(false);
+    setDocumentType('all');
     setLastSelected('');
+    libraryHeading.current?.focus();
+  };
+
+  const showFileInFolder = (doc: Document) => {
+    const next = new URLSearchParams(params);
+    next.delete('document');
+    next.delete('year');
+    next.delete('previous');
+    if (doc.folder_id) next.set('folder', doc.folder_id);
+    else next.delete('folder');
+    viewerTrigger.current = null;
+    pendingFileFocus.current = doc.id;
+    setLocatedFile(doc);
+    setLastSelected(doc.id);
+    setSearchAll(false);
+    setSearch('');
+    setDocumentType('all');
+    setParams(next, { replace: true });
   };
 
   const needsQuery = searchAll && keyword.length < 2;
   const acrossFolders = useInfiniteQuery({
-    queryKey: ['documents', 'search', keyword, documentType, year],
+    queryKey: ['documents', 'search', userId, keyword, documentType, year, sort],
     enabled: searchAll && !needsQuery,
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }) => {
       const { data } = await api.get<{ results: { documents: DocumentHit[] }; document_next_offset: number | null }>('/search', {
         params: { q: keyword, modules: 'documents', document_type: documentType === 'all' ? undefined : documentType,
-          year, offset: pageParam }, signal,
+          year, offset: pageParam, sort }, signal,
       });
       return data;
     },
     getNextPageParam: lastPage => lastPage.document_next_offset ?? undefined,
   });
-  const visibleFolders = searchAll ? [] : (folders ?? []).filter(folder => folder.name.toLowerCase().includes(keyword));
-  const visibleDocuments: (Pick<Document, 'id' | 'file_name' | 'document_type'> & { folder_name?: string | null })[] = searchAll
+  const missingFolder = !!selectedFolder && folderTrail.isError;
+  const visibleFolders = searchAll || missingFolder ? [] : (folders ?? []).filter(folder => folder.name.toLowerCase().includes(keyword));
+  if (sort === 'name') visibleFolders.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const visibleDocuments: DocumentCard[] = searchAll
     ? [...new Map(acrossFolders.data?.pages.flatMap(page => page.results.documents.map(hit =>
         [hit.id, { ...hit, file_name: hit.name }] as const))).values()]
-    : (documents ?? []).filter(doc =>
-    isInHistoryYear(year, doc.created_at)
-    && (documentType === 'all' || doc.document_type === documentType) && doc.file_name.toLowerCase().includes(keyword));
-  const resultCount = visibleFolders.length + visibleDocuments.length;
+    : missingFolder ? [] : [...new Map(documents?.map(doc => [doc.id, doc])).values()]
+      .filter(doc => isInHistoryYear(year, doc.created_at) && (documentType === 'all' || doc.document_type === documentType)
+        && (!keyword || doc.file_name?.toLowerCase().includes(keyword)))
+      .map(doc => ({ ...doc, file_name: doc.file_name || 'Untitled document' }));
   const activeDocumentList = searchAll ? acrossFolders : folderDocuments;
-  const loading = activeDocumentList.isLoading || (!searchAll && foldersLoading);
+  const loading = activeDocumentList.isLoading || (!searchAll && (foldersLoading || (!!selectedFolder && folderTrail.isPending)));
   const failed = activeDocumentList.isError && !activeDocumentList.isFetchNextPageError || (!searchAll && foldersError);
-  const noMatches = (year !== null || keyword || documentType !== 'all') && visibleDocuments.length === 0;
+  const filtersActive = !!(searchAll || keyword || documentType !== 'all' || year !== null);
+  const empty = !visibleDocuments.length && !visibleFolders.length;
+  const locatedOutsidePage = !missingFolder && !filtersActive && locatedFile?.folder_id === selectedFolder
+    && !visibleDocuments.some(doc => doc.id === locatedFile.id) ? locatedFile : null;
+  useEffect(() => {
+    if (!pendingFileFocus.current || documentId || loading) return;
+    const button = document.getElementById(fileButtonId(pendingFileFocus.current));
+    (button ?? searchInput.current)?.focus();
+    pendingFileFocus.current = null;
+  });
+  const resetFilters = () => {
+    setSearch('');
+    setSearchAll(false);
+    setDocumentType('all');
+    const next = new URLSearchParams(params);
+    next.delete('year');
+    next.delete('previous');
+    setParams(next, { replace: true });
+    searchInput.current?.focus();
+  };
   const saveText = editingDocument ? updateTextDocMutation : createTextDocMutation;
   const deleteDocumentError = deleteMutation.isError && deleteMutation.variables === selectedDocument?.id
     ? documentRequestError(deleteMutation.error, 'Failed to delete document') : null;
@@ -320,14 +385,45 @@ const Documents = () => {
         deleteMutation.mutate(document.id);
       }}>Delete</ConfirmButton>
   );
+  const renderDocument = (doc: DocumentCard) => (
+    <div key={doc.id} className="document-tile">
+      <button type="button" className="document-card document-name" id={fileButtonId(doc.id)}
+        aria-label={doc.file_name} title={doc.file_name} aria-describedby={`document-meta-${doc.id}`}
+        aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
+          viewerTrigger.current = event.currentTarget;
+          setLastSelected(doc.id);
+          const next = new URLSearchParams(params);
+          next.set('document', doc.id);
+          setParams(next, { replace: !!documentId });
+        }}>
+        <span className="document-file-icon" aria-hidden="true">{doc.document_type === 'text' ? '📝' : '📄'}</span>
+        <DocumentName name={doc.file_name} />
+      </button>
+      <CardActions name={doc.file_name} triggerClassName="document-actions-toggle">
+        {close => renderDeleteDocument(doc, close)}
+      </CardActions>
+      <small id={`document-meta-${doc.id}`} className="document-search-meta">
+        {doc.document_type === 'text' ? 'Text note' : 'File'}
+        {searchAll && <> · {doc.folder_name ?? 'Library root'}</>}
+        {doc.created_at && <> · <time dateTime={doc.created_at}>{new Date(doc.created_at).toLocaleDateString()}</time></>}
+      </small>
+      {doc.id !== selectedDocument?.id && deleteMutation.isError && deleteMutation.variables === doc.id &&
+        <ErrorMessage message={documentRequestError(deleteMutation.error, 'Failed to delete document')} />}
+    </div>
+  );
 
   return (
     <div className="documents" onKeyDown={event => {
       if (event.key === 'Escape' && documentId && !(event.target instanceof Element && event.target.closest('dialog'))) closeViewer();
     }}>
       <div className="page-header">
-        <h1>Documents</h1>
+        <div>
+          <h1>Documents</h1>
+          <p>Organize your files, folders, and text notes.</p>
+        </div>
         <div className="documents-toolbar">
+          <button type="button" className="btn-primary" disabled={uploading || missingFolder}
+            onClick={() => uploadInput.current?.click()}>Upload file</button>
           <details className="documents-new" ref={newMenu} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) closeNewMenu();
           }} onKeyDown={event => {
@@ -336,17 +432,14 @@ const Documents = () => {
             closeNewMenu();
             event.currentTarget.querySelector('summary')?.focus();
           }}>
-            <summary className="btn-primary">New</summary>
+            <summary className="btn-secondary">New…</summary>
             <div className="documents-new-options">
-              <button type="button" className="btn-secondary" onClick={() => {
+              <button type="button" className="btn-secondary" disabled={missingFolder} onClick={() => {
                 closeNewMenu(); setShowFolderForm(true);
               }}>New folder</button>
-              <button type="button" className="btn-secondary" onClick={() => {
+              <button type="button" className="btn-secondary" disabled={missingFolder} onClick={() => {
                 closeNewMenu(); setShowTextEditor(true); setEditingDocument(null); resetDoc();
-              }}>New document</button>
-              <button type="button" className="btn-secondary" disabled={uploading} onClick={() => {
-                closeNewMenu(); newMenu.current?.querySelector('summary')?.focus(); uploadInput.current?.click();
-              }}>Upload file</button>
+              }}>New text note</button>
             </div>
           </details>
           <input ref={uploadInput} type="file" onChange={handleUpload} disabled={uploading} hidden />
@@ -357,42 +450,68 @@ const Documents = () => {
           : <p role="status">{uploadFeedback.message}</p>)}
       </div>
 
+      {documentPins.length > 0 && <section className="documents-pins" aria-labelledby="documents-pins-title">
+        <h2 id="documents-pins-title">Pinned folders</h2>
+        <div className="documents-toolbar">
+          {documentPins.map(link => <div className="documents-pin" key={link.path}>
+            <button type="button" className="btn-secondary" onClick={() => navigateToFolder(link.id)}>
+              <span aria-hidden="true">📁 </span>{link.label}
+            </button>
+            <button type="button" className="btn-secondary" aria-label={`Unpin ${link.label}`}
+              onClick={() => pin(link)}>×</button>
+          </div>)}
+        </div>
+      </section>}
+      <header className="documents-library-header">
+        <h2 tabIndex={-1} ref={libraryHeading}>Document library</h2>
+        <div className="documents-layout" role="group" aria-label="Library layout">
+          {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary"
+            aria-pressed={layout === mode} onClick={() => { setLayout(mode); writeLocalWorkspace(layoutKey, mode); }}>
+            {mode === 'list' ? 'List' : 'Grid'}
+          </button>)}
+        </div>
+      </header>
       <nav className="documents-breadcrumb" aria-label="Folder path">
-        <button type="button" onClick={() => navigateToFolder([])} className="breadcrumb-item"
-          aria-current={folderPath.length === 0 ? 'location' : undefined}>All files</button>
+        <button type="button" onClick={() => navigateToFolder(null)} className="breadcrumb-item"
+          aria-current={!selectedFolder ? 'location' : undefined}>Library root</button>
         {folderPath.map((folder, index) => (
           <span key={folder.id}>
             <span className="breadcrumb-separator" aria-hidden="true"> / </span>
-            <button type="button" onClick={() => navigateToFolder(folderPath.slice(0, index + 1))}
+            <button type="button" onClick={() => navigateToFolder(folder.id, folderPath.slice(0, index + 1))}
               className="breadcrumb-item" aria-current={index === folderPath.length - 1 ? 'location' : undefined}>
               {folder.name}
             </button>
           </span>
         ))}
-        {selectedFolder && folderTrail.isError && <span role="status">Folder unavailable.</span>}
+        {selectedFolder && folderTrail.isPending && <span role="status">Loading folder path…</span>}
       </nav>
       <div className="documents-search">
         <div className="documents-search-controls">
-          <input aria-label="Search documents" ref={searchInput} type="search" value={search} placeholder="Search"
+          <input aria-label="Search documents" ref={searchInput} type="search" value={search}
+            placeholder={searchAll ? 'Search names or text' : 'Search by name'}
             onChange={event => setSearch(event.target.value)} />
           <select aria-label="Search scope" value={searchAll ? 'all' : 'folder'} onChange={e => setSearchAll(e.target.value === 'all')}>
             <option value="folder">This folder</option>
             <option value="all">All folders</option>
           </select>
+        </div>
+        <div className="documents-toolbar documents-filters">
           <select aria-label="Document type" value={documentType} onChange={event => {
             if (event.target.value === 'all' || event.target.value === 'file' || event.target.value === 'text') setDocumentType(event.target.value);
           }}>
             <option value="all">All types</option>
             <option value="file">Files</option>
-            <option value="text">Text</option>
+            <option value="text">Text notes</option>
           </select>
+          <HistoryYearPicker />
+          <select aria-label="Sort documents" value={sort} onChange={event => setSort(event.target.value === 'name' ? 'name' : 'newest')}>
+            <option value="newest">Newest added</option>
+            <option value="name">Name A–Z</option>
+          </select>
+          {filtersActive && <button type="button" className="btn-secondary" onClick={resetFilters}>Reset filters</button>}
         </div>
-        {search && <button type="button" className="btn-secondary documents-clear-search" onClick={() => {
-          setSearch('');
-          searchInput.current?.focus();
-        }}>Clear search</button>}
-        <p role="status">{needsQuery ? 'Enter at least two characters.' : (keyword || documentType !== 'all') && !loading && !failed
-          ? `${resultCount} ${resultCount === 1 ? 'match' : 'matches'}${activeDocumentList.hasNextPage || failed ? ' shown' : ''}` : ''}</p>
+        <p role="status">{needsQuery ? 'Enter at least two characters.' : !loading && !failed && (!missingFolder || searchAll)
+          ? `${!searchAll ? `${visibleFolders.length} ${visibleFolders.length === 1 ? 'folder' : 'folders'} · ` : ''}${visibleDocuments.length} ${visibleDocuments.length === 1 ? 'document' : 'documents'}${activeDocumentList.hasNextPage ? ' shown' : ''}` : ''}</p>
       </div>
 
       {/* Folder Form */}
@@ -420,6 +539,7 @@ const Documents = () => {
         <section className="document-viewer" aria-label="Uploaded file">
           <div className="viewer-header">
             <h2 key={selectedFile.id} tabIndex={-1} ref={focusTitle}>{selectedFile.file_name}</h2>
+            <button type="button" className="btn-secondary" disabled={showTextEditor} onClick={() => showFileInFolder(selectedFile)}>Show in folder</button>
             {renderDeleteDocument(selectedFile)}
             <button type="button" className="btn-secondary" onClick={closeViewer}>Close</button>
           </div>
@@ -500,6 +620,7 @@ const Documents = () => {
                 ✏️ Edit
               </button>
               {renderDeleteDocument(selectedDocument)}
+              <button type="button" className="btn-secondary" disabled={showTextEditor} onClick={() => showFileInFolder(selectedDocument)}>Show in folder</button>
               <button onClick={closeViewer} className="btn-secondary">
                 Close
               </button>
@@ -513,21 +634,21 @@ const Documents = () => {
         </div>
       )}
 
-      {/* Folders and Documents Grid */}
-      <div className="documents-grid">
-        {/* Folders */}
-        {visibleFolders.length > 0 && (
-          <>
+      {visibleFolders.length > 0 && (
+        <section className="documents-section" aria-labelledby="documents-folders-title">
+          <h2 id="documents-folders-title">Folders</h2>
+          <div className="documents-grid">
             {visibleFolders.map((folder) => (
               <div key={folder.id} className="folder-card">
-                <button type="button" className="folder-name" onClick={() => navigateToFolder([...folderPath, folder])}>
+                <button type="button" className="folder-name" onClick={() =>
+                  navigateToFolder(folder.id, !selectedFolder || folderTrail.isSuccess ? [...folderPath, folder] : undefined)}>
                   <span className="folder-icon" aria-hidden="true">📁</span>
                   {folder.name}
                 </button>
                 <CardActions name={folder.name} triggerClassName="document-actions-toggle">
                   {close => <><button type="button" className="btn-secondary" onClick={() => {
-                    close(); pin({ path: `/dashboard/documents?folder=${encodeURIComponent(folder.id)}`, label: folder.name });
-                  }}>{isPinned(`/dashboard/documents?folder=${encodeURIComponent(folder.id)}`) ? 'Unpin folder' : 'Pin folder'}</button>
+                    close(); pin({ path: folderLink(folder.id), label: folder.name });
+                  }}>{isPinned(folderLink(folder.id)) ? 'Unpin folder' : 'Pin folder'}</button>
                   <ConfirmButton className="btn-danger"
                     confirmationTitle={`Delete folder "${folder.name}"?`}
                     consequence="This also deletes the documents inside this folder."
@@ -538,62 +659,44 @@ const Documents = () => {
                   <ErrorMessage message={documentRequestError(deleteFolderMutation.error, 'Failed to delete folder')} />}
               </div>
             ))}
-          </>
-        )}
+          </div>
+        </section>
+      )}
+      {!loading && locatedOutsidePage && <section className="documents-section" aria-labelledby="documents-located-title">
+        <h2 id="documents-located-title">Located document</h2>
+        {renderDocument(locatedOutsidePage)}
+      </section>}
+      {visibleDocuments.length > 0 && <section className="documents-section" aria-labelledby="documents-files-title">
+        <h2 id="documents-files-title">{searchAll ? 'Search results' : 'Files and notes'}</h2>
+        <div className={layout === 'grid' ? 'documents-grid documents-files-grid' : 'documents-list'}>{visibleDocuments.map(renderDocument)}</div>
+      </section>}
 
-        {/* Documents */}
-        {visibleDocuments.length > 0 && (
-          <>
-            {visibleDocuments.map((doc) => (
-              <div key={doc.id} className="document-tile">
-                <button type="button" className="document-card document-name"
-                  aria-label={doc.file_name} title={doc.file_name}
-                  aria-describedby={searchAll ? `document-meta-${doc.id}` : undefined}
-                  aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
-                    viewerTrigger.current = event.currentTarget;
-                    setLastSelected(doc.id);
-                    const next = new URLSearchParams(params);
-                    next.set('document', doc.id);
-                    setParams(next, { replace: !!documentId });
-                  }}><DocumentName name={doc.file_name} /></button>
-                <CardActions name={doc.file_name} triggerClassName="document-actions-toggle">
-                  {close => renderDeleteDocument(doc, close)}
-                </CardActions>
-                {searchAll && <small id={`document-meta-${doc.id}`} className="document-search-meta">
-                  {doc.document_type === 'text' ? 'Text' : 'File'} · {doc.folder_name ?? 'All files'}
-                </small>}
-                {doc.id !== selectedDocument?.id && deleteMutation.isError && deleteMutation.variables === doc.id &&
-                  <ErrorMessage message={documentRequestError(deleteMutation.error, 'Failed to delete document')} />}
-              </div>
-            ))}
-          </>
-        )}
-
-        {needsQuery ? null : loading ? (
-          <LoadingSpinner message="Loading documents..." size="medium" />
-        ) : failed ? (
-          <ErrorMessage
-            message={searchAll ? 'Could not search all folders.' : 'Failed to load documents'}
-            onRetry={() => {
-              if (searchAll) return void acrossFolders.refetch();
-              queryClient.invalidateQueries({ queryKey: ['folders'] });
-              queryClient.invalidateQueries({ queryKey: ['documents'] });
-            }}
-          />
-        ) : noMatches && (resultCount === 0 || documentType !== 'all') ? (
-          <EmptyState icon="🔎" title={resultCount || searchAll ? 'No matching documents' : 'No matches in this folder'}
-            message="Try a different name or document type." />
-        ) : resultCount === 0 && !showFolderForm && !showTextEditor && (
-          <EmptyState
-            icon="📁"
-            title="No folders or documents"
-            message="Create a folder or document to get started organizing your files."
-            actionLabel="Create Folder"
-            onAction={() => setShowFolderForm(true)}
-          />
-        )}
-      </div>
-      {!needsQuery && activeDocumentList.hasNextPage && <div className="documents-more">
+      {missingFolder && !searchAll ? (
+        <ErrorMessage message="Folder unavailable." onRetry={() => void folderTrail.refetch()} />
+      ) : needsQuery ? null : loading ? (
+        <LoadingSpinner message="Loading documents..." size="medium" />
+      ) : failed ? (
+        <ErrorMessage
+          message={searchAll ? 'Could not search all folders.' : 'Failed to load documents'}
+          onRetry={() => {
+            if (searchAll) return void acrossFolders.refetch();
+            queryClient.invalidateQueries({ queryKey: ['folders'] });
+            queryClient.invalidateQueries({ queryKey: ['documents'] });
+          }}
+        />
+      ) : filtersActive && !visibleDocuments.length ? (
+        <EmptyState icon="🔎" title={searchAll || !empty ? 'No matching documents' : 'No matches in this folder'}
+          message="Try a different search or reset your filters." />
+      ) : empty && !locatedOutsidePage && !showFolderForm && !showTextEditor && (
+        <EmptyState
+          icon="📁"
+          title="No folders or documents"
+          message="Upload a file or create a folder or text note to get started."
+          actionLabel="Create Folder"
+          onAction={() => setShowFolderForm(true)}
+        />
+      )}
+      {(!missingFolder || searchAll) && !needsQuery && activeDocumentList.hasNextPage && <div className="documents-more">
         {activeDocumentList.isFetchNextPageError && <ErrorMessage message="Could not load more documents." />}
         <button type="button" className="btn-secondary" aria-disabled={activeDocumentList.isFetching}
           onClick={() => { if (!activeDocumentList.isFetching) void activeDocumentList.fetchNextPage(); }}>

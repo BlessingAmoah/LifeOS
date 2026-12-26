@@ -9,9 +9,10 @@ export const WorkspaceContext = createContext<{
   remember: (link: WorkspaceLink) => void;
   pin: (link: WorkspaceLink) => void;
   isPinned: (path: string) => boolean;
+  pinnedFolders: WorkspaceLink[];
 }>({
   preferences: defaultWorkspacePreferences, savePreferences: () => {},
-  remember: () => {}, pin: () => {}, isPinned: () => false,
+  remember: () => {}, pin: () => {}, isPinned: () => false, pinnedFolders: [],
 });
 export const useWorkspacePreferences = () => useContext(WorkspaceContext);
 

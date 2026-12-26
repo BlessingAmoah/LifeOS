@@ -154,20 +154,25 @@ router.delete('/folders/:id', authenticate, async (req: AuthRequest, res) => {
 // Get all documents
 router.get('/', authenticate, [
   query('page').optional().equals('true'),
-  query('cursor').optional().isString().bail()
-    .matches(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\|[a-f0-9-]{36}$/i),
+  query('cursor').optional().isString().bail().isLength({ max: 2048 }),
+  query('sort').optional().isIn(['newest', 'name']),
   query('year').optional().isInt({ min: 1900, max: 9998 }).toInt(),
   query('q').optional().isString().bail().isLength({ max: 250 }),
 ], async (req: AuthRequest, res) => {
   try {
-      if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid document list filters.' });
-    const { type, folder_id, document_type, page, cursor, year, q } = req.query;
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid document list filters.' });
+    const { type, folder_id, document_type, page, cursor, year, q, sort } = req.query;
     const paged = page === 'true';
+    const nameOrder = sort === 'name';
     const pageSize = 24;
 
     const sortDate = "COALESCE(created_at, TIMESTAMP '0001-01-01')";
+    const sortName = "lower(COALESCE(file_name, ''))";
+    const sortKey = nameOrder ? sortName : sortDate;
+    const order = nameOrder ? 'ASC' : 'DESC';
+    const cursorPrefix = nameOrder ? 'name:' : '';
     let query = `SELECT ${paged ? `id, file_name, document_type, folder_id, created_at,
-      to_char(${sortDate}, 'YYYY-MM-DD HH24:MI:SS.US') AS cursor_date` : '*'} FROM documents WHERE user_id = $1`;
+      ${nameOrder ? sortName : `to_char(${sortDate}, 'YYYY-MM-DD HH24:MI:SS.US')`} AS cursor_key` : '*'} FROM documents WHERE user_id = $1`;
     const params: any[] = [req.userId];
     let paramIndex = 2;
 
@@ -197,17 +202,24 @@ router.get('/', authenticate, [
       params.push(`${year}-01-01`, `${Number(year) + 1}-01-01`);
     }
     if (paged && typeof cursor === 'string') {
-      query += ` AND (${sortDate}, id) < ($${paramIndex++}::timestamp, $${paramIndex++}::uuid)`;
-      params.push(...cursor.split('|'));
+      const separator = cursor.lastIndexOf('|');
+      const key = cursor.slice(cursorPrefix.length, separator);
+      const id = cursor.slice(separator + 1);
+      if (separator < cursorPrefix.length || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ||
+        (nameOrder ? !cursor.startsWith(cursorPrefix) || key.includes('\0') : !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(key))) {
+        return res.status(400).json({ error: 'Invalid document list filters.' });
+      }
+      query += ` AND (${sortKey}, id) ${nameOrder ? '>' : '<'} ($${paramIndex++}::${nameOrder ? 'text' : 'timestamp'}, $${paramIndex++}::uuid)`;
+      params.push(key, id);
     }
-    query += ` ORDER BY ${paged ? sortDate : 'created_at'} DESC, id DESC`;
+    query += ` ORDER BY ${paged || nameOrder ? sortKey : 'created_at'} ${order}, id ${order}`;
     if (paged) query += ` LIMIT ${pageSize + 1}`;
     const result = await pool.query(query, params);
     if (!paged) return res.json(result.rows);
     const last = result.rows[pageSize - 1];
     res.json({
-      rows: result.rows.slice(0, pageSize).map(({ cursor_date, ...row }) => row),
-      next_cursor: result.rows.length > pageSize ? `${last.cursor_date}|${last.id}` : null,
+      rows: result.rows.slice(0, pageSize).map(({ cursor_key, ...row }) => row),
+      next_cursor: result.rows.length > pageSize ? `${cursorPrefix}${last.cursor_key}|${last.id}` : null,
     });
   } catch (error: any) {
     if (error.code === '22007' || error.code === '22008' || error.code === '22P02') {

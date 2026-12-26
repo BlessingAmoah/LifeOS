@@ -71,6 +71,13 @@ try {
             CASE WHEN i <= 5 THEN TIMESTAMP '2026-07-01' ELSE TIMESTAMP '2027-01-01' END
      FROM generate_series(1, 10) AS i`,
     [user.id, documentSearchTerm]);
+  await db.query(
+    `INSERT INTO documents (user_id, file_name, blob_url, document_type, folder_id, created_at)
+     SELECT $1, CASE WHEN i = 25 THEN 'sort fixture | ' ELSE 'Sort fixture | ' END ||
+       lpad(LEAST(24, i)::text, 2, '0'), 'text://release-rehearsal', 'text', $2,
+       TIMESTAMP '2026-03-01' + i * INTERVAL '1 day'
+     FROM generate_series(1, 25) AS i`,
+    [user.id, folder.id]);
   recoveryPoint = new Date();
   runPostgres('pg_dump', ['--format=custom', '--file', dumpFile, '--dbname', sourceDatabase]);
   await db.query('UPDATE documents SET content = $1 WHERE id = $2', ['Change written after the recovery point.', document.id]);
@@ -131,6 +138,11 @@ try {
   const secondPage = await search({ offset: '10' });
   assert.deepEqual(secondPage.results.documents.map(hit => hit.name), ['Archived note']);
   assert.equal(secondPage.document_next_offset, null);
+  const namedFirst = await search({ sort: 'name' });
+  const namedLast = await search({ sort: 'name', offset: String(namedFirst.document_next_offset) });
+  assert.deepEqual([...namedFirst.results.documents, ...namedLast.results.documents].map(result => result.name),
+    ['Archived note', `${documentSearchTerm}1`, `${documentSearchTerm}10`,
+      ...Array.from({ length: 8 }, (_, index) => `${documentSearchTerm}${index + 2}`)]);
   const filtered = await search({ year: '2026', document_type: 'text' });
   assert.deepEqual(filtered.results.documents, secondPage.results.documents);
   assert.equal(filtered.document_next_offset, null);
@@ -156,6 +168,21 @@ try {
     };
   };
   const [request, peer] = await Promise.all([signIn(fixture.email), signIn(journalPeer)]);
+  const nameList = `/documents?page=true&folder_id=${hit.folder_id}&q=sort+fixture&sort=name`;
+  const namedFolderPage = await request(nameList);
+  assert.equal(namedFolderPage.status, 200);
+  assert.equal(namedFolderPage.data.rows.length, 24);
+  assert.ok(namedFolderPage.data.next_cursor.startsWith('name:sort fixture | 24|'));
+  const namedFolderLast = await request(`${nameList}&cursor=${encodeURIComponent(namedFolderPage.data.next_cursor)}`);
+  assert.equal(namedFolderLast.status, 200);
+  assert.equal(namedFolderLast.data.next_cursor, null);
+  assert.deepEqual([...namedFolderPage.data.rows, ...namedFolderLast.data.rows].map(row => row.file_name.toLowerCase()),
+    Array.from({ length: 25 }, (_, index) => `sort fixture | ${String(Math.min(24, index + 1)).padStart(2, '0')}`));
+  assert.ok(namedFolderPage.data.rows[23].id < namedFolderLast.data.rows[0].id);
+  assert.equal((await request(`/documents?page=true&cursor=${encodeURIComponent(namedFolderPage.data.next_cursor)}`)).status, 400);
+  assert.equal((await request('/documents?page=true&sort=unsupported')).status, 400);
+  assert.deepEqual((await peer(nameList)).data.rows, []);
+  console.log('Verified document name ordering across folder and search pages');
   const trackerDb = new Client({ connectionString: env.DATABASE_URL });
   await trackerDb.connect();
   try {

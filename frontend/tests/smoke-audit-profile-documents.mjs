@@ -9,13 +9,16 @@ try {
   await build({ build: { outDir }, logLevel: 'error' });
   server = await preview({ build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
   browser = await launchSmokeBrowser();
-  for (const width of [320, 390, 1280]) {
+  for (const [width, appearance] of [[320, 'dark'], [390, 'light'], [1280, 'light']]) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 768 });
     page.setDefaultTimeout(5000);
-    await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
-      state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
-        lastActivityAt: Date.now() }, version: 0,
-    })));
+    await page.addInitScript(mode => {
+      localStorage.setItem('lifeos-appearance', mode);
+      localStorage.setItem('lifeos-auth', JSON.stringify({
+        state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
+          lastActivityAt: Date.now() }, version: 0,
+      }));
+    }, appearance);
     let attempts = 0;
     let documentDeletes = 0;
     let quarterUnavailable = true;
@@ -28,7 +31,9 @@ try {
     const file = { id: 'remote', file_name: `Outside${'VeryLongFilename'.repeat(10)}.pdf`, created_at: '2026-12-01',
       document_type: 'file', folder_id: 'archive', folder_name: 'Archive' };
     const newer = { id: 'newer', name: 'Outside newer.pdf', document_type: 'file', folder_name: null };
+    const rootFile = { ...newer, file_name: newer.name, folder_id: null, created_at: file.created_at };
     let searchAttempts = 0;
+    const searchSorts = [];
     let folderPageAttempts = 0;
     const note = { id: 'note', file_name: 'Local note', document_type: 'text', created_at: file.created_at };
     await page.route('**/api/**', route => {
@@ -47,10 +52,12 @@ try {
           return route.fulfill({ json: { rows: [{ ...note, id: 'older', file_name: 'Older note' }], next_cursor: null } });
         }
         const inFolder = url.searchParams.get('folder_id') === 'records';
-        return route.fulfill({ json: { rows: inFolder ? [note, { ...file, id: 'lease', file_name: 'Lease.pdf' }] : [note],
+        return route.fulfill({ json: { rows: inFolder ? [note, { ...file, id: 'lease', file_name: 'Lease.pdf' }]
+          : url.searchParams.get('folder_id') === 'null' ? [note, rootFile] : [],
           next_cursor: inFolder ? 'fixture-next-page' : null } });
       }
       if (path === '/search') {
+        searchSorts.push(url.searchParams.get('sort'));
         assert.equal(url.searchParams.get('modules'), 'documents');
         assert.equal(url.searchParams.get('q'), 'outside');
         assert.equal(url.searchParams.get('document_type'), 'file');
@@ -67,6 +74,7 @@ try {
           ? route.fulfill({ status: 503, json: { error: 'Document could not be deleted. Try again.' } })
           : route.fulfill({ status: 204 });
       }
+      if (path === '/documents/folders/missing/path') return route.fulfill({ status: 404, json: {} });
       if (path === '/profiles' && req.method() === 'PUT' && !attempts++) return route.fulfill({ status: 503, json: {} });
       if (path === '/stewardship/current-quarter' && quarterUnavailable) return route.fulfill({ status: 503, json: {} });
       if (path.startsWith('/stewardship/quarterly-audit/')) {
@@ -101,9 +109,15 @@ try {
         '/habits': [{ id: 'habit', name: 'Walk each Friday', frequency: 'weekly', recurring: true, calendarDataWithStatus: [] }],
         '/documents/folders': url.searchParams.get('parent_folder_id') === 'null' ? [{ id: 'records', name: 'Records' }] : [],
         '/documents/folders/records/path': [{ id: 'records', name: 'Records', parent_folder_id: null }],
+        '/documents/folders/archive/path': [
+          { id: 'records', name: 'Records', parent_folder_id: null },
+          { id: 'archive', name: 'Archive', parent_folder_id: 'records' },
+        ],
         '/documents/note': { ...note, content: 'Saved text' },
         '/documents/remote': file,
         '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
+        '/documents/newer': rootFile,
+        '/documents/newer/access': { previewable: true, access_url: '/fixture.pdf' },
       };
       return route.fulfill({ json: fixtures[path] ?? [] });
     });
@@ -248,15 +262,18 @@ try {
     await previous.locator('..').getByText(/Complete/).waitFor();
 
     await open('documents');
-    const root = button('All files');
+    assert.equal(await page.locator('html').getAttribute('data-appearance'), appearance);
+    const root = button('Library root');
     assert.ok((await root.boundingBox()).height >= 44);
     const search = page.getByLabel('Search documents', { exact: true });
     const scope = page.getByLabel('Search scope');
     const type = page.getByLabel('Document type');
-    for (const control of [search, scope, type]) {
-      await fits(control);
-      assert.equal((await control.boundingBox()).y, (await search.boundingBox()).y);
-    }
+    const sort = page.getByLabel('Sort documents');
+    for (const control of [search, scope, type, sort]) await fits(control);
+    await button('Grid').click();
+    await page.reload();
+    await button('Grid').and(page.locator('[aria-pressed=true]')).waitFor();
+    await button('List').click();
     const folderActions = button('Actions for Records');
     await folderActions.click();
     const actions = page.getByRole('dialog', { name: 'Actions for Records' });
@@ -265,7 +282,15 @@ try {
     await actions.getByRole('button', { name: 'Delete folder' }).and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await folderActions.and(page.locator(':focus')).waitFor();
-    await button('Records').click();
+    await folderActions.click();
+    await actions.getByRole('button', { name: 'Pin folder' }).click();
+    const pinned = page.getByRole('region', { name: 'Pinned folders' });
+    const sidebarPin = page.locator('a[href="/dashboard/documents?folder=records"]');
+    await sidebarPin.first().waitFor({ state: 'attached' });
+    await pinned.getByRole('button', { name: 'Records', exact: true }).click();
+    await pinned.getByRole('button', { name: 'Unpin Records' }).click();
+    await pinned.waitFor({ state: 'hidden' });
+    await sidebarPin.waitFor({ state: 'detached' });
     const lease = button('Lease.pdf');
     await lease.waitFor();
     const segments = await lease.locator('.document-filename > span').evaluateAll(parts =>
@@ -279,11 +304,10 @@ try {
     await button('Create Folder').click();
     await page.getByPlaceholder('Folder name').waitFor({ state: 'hidden' });
     await newMenu.click();
-    await button('New document').click();
+    await button('New text note').click();
     await page.getByPlaceholder('Document title').fill('Note inside Records');
     await button('Create Document').click();
     await page.getByPlaceholder('Document title').waitFor({ state: 'hidden' });
-    await newMenu.click();
     const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), button('Upload file').click()]);
     await fileChooser.setFiles({ name: 'Selected.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture') });
     await page.getByText('Uploaded Selected.txt.', { exact: true }).waitFor();
@@ -303,6 +327,8 @@ try {
     await folderMore.click();
     await button('Older note').waitFor();
     assert.equal(await button('Local note').count(), 1);
+    await page.getByLabel('Year', { exact: true }).selectOption('2026');
+    await sort.selectOption('name');
     await search.fill('Outside');
     await type.selectOption('file');
     await scope.selectOption('all');
@@ -314,7 +340,8 @@ try {
     await more.click();
     await more.waitFor({ state: 'hidden' });
     const tile = button(file.file_name);
-    await page.getByText('File · Archive', { exact: true }).waitFor();
+    await page.getByText(/^File · Archive/).waitFor();
+    assert.ok(searchSorts.every(value => value === 'name'));
     const fileActionLabel = `Actions for ${file.file_name}`;
     const fileActions = button(fileActionLabel);
     await fits(tile);
@@ -345,6 +372,16 @@ try {
     await button(newer.name).waitFor();
     await tile.click();
     const viewer = page.getByRole('region', { name: 'Uploaded file' });
+    await viewer.getByRole('button', { name: 'Show in folder' }).click();
+    await page.waitForURL(url => url.searchParams.get('folder') === 'archive' && !url.searchParams.has('document') && !url.searchParams.has('year'));
+    const breadcrumbs = page.getByRole('navigation', { name: 'Folder path' });
+    await breadcrumbs.getByRole('button', { name: 'Archive' }).and(page.locator('[aria-current=location]')).waitFor();
+    assert.deepEqual(await breadcrumbs.getByRole('button').allTextContents(), ['Library root', 'Records', 'Archive']);
+    await page.getByRole('region', { name: 'Located document' }).getByRole('button', { name: file.file_name }).and(page.locator(':focus')).waitFor();
+    assert.equal(await scope.inputValue(), 'folder');
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await type.inputValue(), 'all');
+    await tile.click();
     const remove = viewer.getByRole('button', { name: 'Delete', exact: true });
     const confirmation = page.getByRole('alertdialog', { name: `Delete "${file.file_name}"?` });
     if (width < 768) await fileActions.tap();
@@ -371,8 +408,21 @@ try {
     await confirmDeletion();
     await viewer.waitFor({ state: 'hidden' });
     assert.equal(documentDeletes, 2);
+    await search.fill('Outside');
+    await type.selectOption('file');
+    await scope.selectOption('all');
+    const rootTile = button(newer.name);
+    await rootTile.click();
+    await viewer.getByRole('button', { name: 'Show in folder' }).click();
+    await page.waitForURL(url => !url.searchParams.has('folder') && !url.searchParams.has('document'));
+    await rootTile.and(page.locator(':focus')).waitFor();
+    await open('documents?folder=missing');
+    await page.getByText('Folder unavailable.', { exact: true }).waitFor();
+    assert.ok(await button('Upload file').isDisabled());
+    await root.click();
+    await rootTile.waitFor();
     await page.close();
-    console.log(`Passed at ${width}px`);
+    console.log(`Passed at ${width}px (${appearance})`);
   }
 } finally {
   await browser?.close();
