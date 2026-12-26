@@ -293,7 +293,7 @@ test('Home keeps live and manual net worth private while showing savings insight
   )).replace(/<!--.*?-->/g, '');
   const total = { currency: 'USD', net: '33513.70', missing: 0, review: 0, stale: 0, estimated: 1 };
   client.setQueryData(key, { currencies: [total, { ...total, currency: 'GHS', net: '0.00', missing: 1 }] });
-  assert.match(render(), /Spending, budgets, and accounts/);
+  assert.match(render(), /Open Finance/);
   assert.doesNotMatch(render(), /net worth|\$33,513\.70|GHS 0\.00/i);
   client.setQueryData(key, { currencies: [] });
   assert.doesNotMatch(render(), /net worth|\$723\.00/i);
@@ -349,9 +349,6 @@ test('Main Dashboard merges reminder sources and keeps available reminders when 
   assert.match(dashboard, /<h2 id="dashboard-today-title">Today<\/h2>/);
   assert.match(dashboard, /First task.*Second task.*Show 1 more.*Completed \(1\).*Finished task/);
   assert.match(dashboard, /href="\/dashboard\/planner\?task=0"[^>]*>First task/);
-  assert.match(dashboard, /href="\/dashboard\/finance\?view=receipts"[^>]*>Review receipts<\/a>/);
-  assert.match(dashboard, /href="\/dashboard\/finance\?view=transactions&amp;panel=import"[^>]*>Import statement<\/a>/);
-  assert.match(dashboard, /href="\/dashboard\/finance\?view=payroll&amp;panel=upload"[^>]*>Upload paystub<\/a>/);
   const combined = renderReminders();
   assert.match(combined, /Needs attention.*Critical filing.*Critical · stays visible.*Other items today.*Test card/);
   assert.match(combined, /href="\/dashboard\/finance\?reminder=one"[^>]*>Test card<\/a>.*<time datetime="2026-11-30"[^>]*>Today<\/time>/i);

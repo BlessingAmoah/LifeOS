@@ -8,15 +8,19 @@ import { goalDate, healthGoalDate, healthGoalPeriods, periodStart, type HealthGo
 const router = express.Router();
 
 const numericLogFields = new Map<string, [min: number, max: number, decimals: number]>([
-  ['sleep_hours', [0, 24, 1]], ['energy_level', [1, 10, 0]], ['weight', [0, 999.99, 2]],
+  ['sleep_hours', [0, 24, 2]], ['energy_level', [1, 10, 0]], ['weight', [0, 999.99, 2]],
   ['blood_pressure_systolic', [0, 300, 0]], ['blood_pressure_diastolic', [0, 200, 0]],
   ['heart_rate', [0, 300, 0]], ['mental_health_score', [1, 10, 0]], ['stress_level', [1, 10, 0]],
   ['water_liters', [0, 99.99, 2]], ['steps', [0, 999999999, 0]],
+  ['walking_minutes', [1, 1440, 0]], ['gym_minutes', [1, 1440, 0]],
+  ['active_energy_kcal', [0, 999999, 0]], ['exercise_minutes', [0, 1440, 0]], ['stand_hours', [0, 24, 0]],
+  ['healthy_meals_rating', [1, 5, 0]],
 ]);
 const textLogFields = new Set(['exercise', 'notes', 'nutrition_notes', 'mental_health_notes', 'mood']);
 const activityFields = ['walked', 'gym', 'mobility'] as const;
 const activityLogFields = new Set<string>(activityFields);
-const trackedFields = ['steps', ...activityFields] as const;
+const trackedFields = ['steps', ...activityFields, 'walking_minutes', 'gym_minutes',
+  'active_energy_kcal', 'exercise_minutes', 'stand_hours', 'healthy_meals_rating'] as const;
 const trackedFieldValidation = trackedFields.map(field => body(field).optional().custom(value => validLogValue(field, value)));
 type LogValue = string | number | boolean | null;
 type LogChange = { before: LogValue; after: LogValue };
@@ -246,7 +250,7 @@ router.post(
   [
     body('create_only').optional().custom(value => typeof value === 'boolean').withMessage('create_only must be a boolean'),
     body('exercise').optional().isString(),
-    body('sleep_hours').optional().isFloat({ min: 0, max: 24 }),
+    body('sleep_hours').optional().isFloat({ min: 0, max: 24 }).bail().custom(value => validLogValue('sleep_hours', Number(value))),
     body('water_liters').optional().custom(value => validLogValue('water_liters', value)),
     ...trackedFieldValidation,
     body('energy_level').optional().isInt({ min: 1, max: 10 }),
@@ -283,7 +287,8 @@ router.post(
           heart_rate, mental_health_score, mental_health_notes, mood, stress_level, water_liters,
           ${trackedFields.join(', ')}, updated_at
         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+          ${trackedFields.map((_, index) => `$${index + 17}`).join(', ')}, NOW())
          ON CONFLICT (user_id, logged_on)
          ${create_only ? 'DO NOTHING' : `DO UPDATE SET
            exercise = EXCLUDED.exercise,
@@ -329,7 +334,7 @@ router.put(
   authenticate,
   [
     body('exercise').optional().isString(),
-    body('sleep_hours').optional({ values: 'null' }).isFloat({ min: 0, max: 24 }),
+    body('sleep_hours').optional({ values: 'null' }).isFloat({ min: 0, max: 24 }).bail().custom(value => validLogValue('sleep_hours', Number(value))),
     body('water_liters').optional().custom(value => validLogValue('water_liters', value)),
     ...trackedFieldValidation,
     body('energy_level').optional({ values: 'null' }).isInt({ min: 1, max: 10 }),

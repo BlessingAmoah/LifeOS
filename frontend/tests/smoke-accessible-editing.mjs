@@ -67,6 +67,10 @@ try {
           ...Object.fromEntries(Object.entries(changes).map(([field, { after }]) => [field, after])) };
         return route.fulfill({ json: todayWater });
       }
+      if (path === '/health/water-log' && request.method() === 'DELETE') {
+        todayWater = undefined;
+        return route.fulfill({ json: {} });
+      }
       if (path === '/profiles/avatar') {
         assert.equal(request.method(), 'POST');
         assert.match(request.postDataBuffer().toString(), /name="avatar"; filename="sample\.png"/);
@@ -117,7 +121,7 @@ try {
         assert.equal(path, change.metric ? '/health-goals/tracked' : '/health-goals');
         goalWrites.push(change);
         const goal = { id: `new-goal-${++goalSerial}`, current_value: change.period === 'one_time' ? 0 : null, ...change,
-          unit: change.metric === 'gym' ? 'days' : change.metric === 'steps' ? 'steps' : change.unit };
+          unit: ['gym', 'walked', 'healthy_meals_rating'].includes(change.metric) ? 'days' : change.metric === 'steps' ? 'steps' : change.unit };
         healthGoals.unshift(goal);
         return route.fulfill({ status: 201, json: goal });
       }
@@ -201,8 +205,17 @@ try {
           url.searchParams.get('start_date') !== '2024-01-01' && (!url.searchParams.has('start_date') ||
             url.searchParams.get('start_date') === '2025-01-01' ||
             (log.logged_on >= url.searchParams.get('start_date') && log.logged_on <= url.searchParams.get('end_date')))),
-        '/health-goals': healthGoals.map(goal => goal.metric === 'gym' ? { ...goal, current_value: todayWater?.gym ? 1 : 0 }
-          : goal.metric === 'steps' ? { ...goal, current_value: todayWater?.steps ?? null } : goal),
+        '/health-goals': healthGoals.map(goal => {
+          if (goal.metric === 'gym' || goal.metric === 'walked') {
+            const duration = todayWater?.[goal.metric === 'gym' ? 'gym_minutes' : 'walking_minutes'];
+            return { ...goal, current_value: todayWater?.[goal.metric] &&
+              (goal.minimum_minutes == null || duration >= goal.minimum_minutes) ? 1 : 0 };
+          }
+          if (goal.metric === 'healthy_meals_rating') {
+            return { ...goal, current_value: todayWater?.healthy_meals_rating >= goal.minimum_meals_rating ? 1 : 0 };
+          }
+          return goal.metric === 'steps' ? { ...goal, current_value: todayWater?.steps ?? null } : goal;
+        }),
         '/habits': [
           { id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] },
           { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: habitLogs },
@@ -524,9 +537,9 @@ try {
     const goals = page.getByRole('region', { name: 'Health goals', exact: true });
     const goalLayout = goals.getByRole('group', { name: 'Goal layout' });
     const goalStatus = goals.getByRole('group', { name: 'Goal status' });
-    const walkMenu = goals.getByRole('button', { name: 'Actions for Walk regularly', exact: true });
-    const walkActions = page.getByRole('dialog', { name: 'Actions for Walk regularly', exact: true });
-    assert.equal(await page.getByRole('button', { name: 'Update progress', exact: true }).count(), 0);
+    const updateWalk = goals.getByRole('button', { name: 'Update progress for Walk regularly', exact: true });
+    const editWalk = goals.getByRole('button', { name: 'Edit Walk regularly', exact: true });
+    const deleteWalk = goals.getByRole('button', { name: 'Delete Walk regularly', exact: true });
     await goals.getByRole('heading', { name: 'Walk regularly' }).waitFor();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
@@ -542,13 +555,8 @@ try {
     await page.setViewportSize({ width: 320, height: 844 });
     await goalStatus.getByRole('button', { name: 'Active (1)', exact: true }).click();
     assert.equal(await goals.getByRole('listitem').count(), 1);
-    await walkMenu.press('Enter');
-    await walkActions.waitFor();
-    await page.keyboard.press('Escape');
-    await walkActions.waitFor({ state: 'hidden' });
-    await walkMenu.and(page.locator(':focus')).waitFor();
-    await walkMenu.press('Enter');
-    await walkActions.getByRole('button', { name: 'Update progress', exact: true }).click();
+    assert.equal(await updateWalk.textContent(), '');
+    await updateWalk.press('Enter');
     const progress = goals.getByRole('form', { name: 'Update progress: Walk regularly' });
     const currentValue = progress.getByLabel('Current value (walks)', { exact: true });
     await currentValue.fill('5');
@@ -557,23 +565,20 @@ try {
     assert.equal(await currentValue.inputValue(), '5');
     await progress.getByRole('button', { name: 'Save progress' }).click();
     await goals.getByText('Progress saved.', { exact: true }).waitFor();
-    await walkMenu.and(page.locator(':focus')).waitFor();
+    await updateWalk.and(page.locator(':focus')).waitFor();
     assert.deepEqual(goalWrites, [{ current_value: 5 }, { current_value: 5 }]);
     assert.equal(healthGoals.find(goal => goal.id === 'walk').status, 'active');
-    await walkMenu.click();
-    await walkActions.getByRole('button', { name: 'Edit', exact: true }).click();
+    await editWalk.click();
     const goalEdit = goals.getByRole('form', { name: 'Edit health goal' });
     await goalEdit.getByLabel('Status', { exact: true }).selectOption('completed');
     await goalEdit.getByRole('button', { name: 'Save goal', exact: true }).click();
     await goalStatus.getByRole('button', { name: 'Completed (1)', exact: true }).click();
     assert.deepEqual(goalWrites.at(-1), { status: 'completed' });
-    await walkMenu.click();
-    await walkActions.getByRole('button', { name: 'Delete', exact: true }).click();
+    await deleteWalk.click();
     const deleteGoal = page.getByRole('alertdialog', { name: /Delete “Walk regularly”/ });
     await deleteGoal.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await walkMenu.and(page.locator(':focus')).waitFor();
-    await walkMenu.click();
-    await walkActions.getByRole('button', { name: 'Delete', exact: true }).click();
+    await deleteWalk.and(page.locator(':focus')).waitFor();
+    await deleteWalk.click();
     await deleteGoal.getByRole('button', { name: 'Delete goal' }).click();
     await goals.getByText('No completed goals.', { exact: true }).waitFor();
     await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
@@ -597,8 +602,7 @@ try {
     await goals.getByRole('button', { name: 'Create Goal' }).click();
     const recurringGoal = goals.getByRole('listitem').filter({ hasText: 'Strength sessions' });
     await recurringGoal.getByText('Weekly goal').waitFor();
-    await recurringGoal.getByRole('button', { name: 'Actions for Strength sessions' }).click();
-    await page.getByRole('dialog', { name: 'Actions for Strength sessions' }).getByRole('button', { name: 'Update progress' }).click();
+    await recurringGoal.getByRole('button', { name: 'Update progress for Strength sessions' }).click();
     await goals.getByText(/weekly period that includes/).waitFor();
     await goals.getByLabel('Current value (sessions)').fill('2');
     await goals.getByRole('button', { name: 'Save progress' }).click();
@@ -616,10 +620,12 @@ try {
     await page.getByRole('heading', { name: 'Health Insights' }).waitFor();
     const insightRange = page.getByRole('region', { name: 'Date range', exact: true });
     const insightMetrics = page.getByRole('region', { name: 'At a glance' });
-    const insightTrends = page.getByRole('region', { name: 'Sleep and energy trends' });
+    const insightTrends = page.getByRole('region', { name: 'Health trends' });
     await insightMetrics.getByText('0.0 h', { exact: true }).waitFor();
     await insightMetrics.getByText('1 / 7', { exact: true }).waitFor();
     await insightTrends.getByText('No energy measurements logged.').waitFor();
+    assert.equal(await page.getByLabel('Metric', { exact: true }).inputValue(), 'overview');
+    await insightTrends.getByRole('heading', { name: 'Healthy meals', exact: true }).waitFor();
     const breakdown = page.getByText('Daily breakdown', { exact: true });
     await breakdown.press('Enter');
     const trend = page.getByRole('table', { name: 'Daily sleep and energy' });
@@ -687,41 +693,103 @@ try {
     const gymTarget = goals.getByLabel('Gym days each week');
     assert.deepEqual(await gymTarget.locator('option').allTextContents(), ['3 days', '4 days']);
     await gymTarget.selectOption('4');
+    await goals.getByLabel('Minimum minutes per gym day').selectOption('45');
     await goals.getByLabel('Title *').fill('Gym routine');
     await goals.getByRole('button', { name: 'Create Goal' }).click();
     await goalItem('Gym routine').getByText('0 / 4 days').waitFor();
-    assert.deepEqual(goalWrites.at(-1), { title: 'Gym routine', description: '', unit: '', status: 'active', period: 'weekly', target_value: 4, metric: 'gym' });
+    assert.deepEqual(goalWrites.at(-1), { title: 'Gym routine', description: '', unit: '', status: 'active', period: 'weekly', target_value: 4, metric: 'gym', minimum_minutes: 45 });
+    await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
+    await goalSource.selectOption('walked');
+    await goals.getByLabel('Title *').fill('Daily walk');
+    assert.equal(await goals.getByLabel('Minimum minutes per walking day').inputValue(), '30');
+    assert.equal(await goals.getByLabel('Walking days in this period').inputValue(), '1');
+    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goalItem('Daily walk').getByText('At least 30 minutes per day').waitFor();
+    await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
+    await goalSource.selectOption('healthy_meals_rating');
+    await goals.getByLabel('Title *').fill('Meals on plan');
+    assert.equal(await goalPeriod.inputValue(), 'weekly');
+    assert.equal(await goals.getByLabel('Minimum daily meals rating').inputValue(), '4');
+    await goals.getByLabel('Days at or above the rating each week').fill('3');
+    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goalItem('Meals on plan').getByText('At least 4/5 per day').waitFor();
+    assert.equal(goalWrites.at(-1).minimum_meals_rating, 4);
     await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
     await goalSource.selectOption('steps');
     await goals.getByLabel('Title *').fill('Daily steps');
     await goals.getByLabel('Target value').fill('8000');
     await goals.getByRole('button', { name: 'Create Goal' }).click();
     await goalItem('Daily steps').getByText('Not logged / 8000 steps').waitFor();
-    await page.getByRole('button', { name: 'Today', exact: true }).click();
-    await page.getByRole('button', { name: 'Log today', exact: true }).click();
+    await goalItem('Meals on plan').getByRole('link', { name: 'Update Meals on plan from daily log' }).click();
+    await page.getByLabel('Healthy meals rating', { exact: true }).selectOption('4');
+    await page.getByLabel('Food notes (optional)', { exact: true }).fill('Lunch was planned ahead.');
+    const mood = page.getByLabel('Mood', { exact: true });
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok((await mood.boundingBox()).y < (await sleep.boundingBox()).y, 'Mood belongs above the measurement grid');
+      await noOverflow();
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    await mood.selectOption({ label: '😌 Calm' });
+    await sleep.fill('5.28');
+    assert.ok(await sleep.evaluate(input => input.checkValidity()));
     await page.getByLabel('Water intake (L)').fill('1.5');
     await page.getByLabel('Steps for the day').fill('0');
+    await page.getByLabel('Move (active calories)', { exact: true }).fill('320');
+    await page.getByLabel('Exercise minutes', { exact: true }).fill('42');
+    await page.getByLabel('Stand hours', { exact: true }).fill('10');
     await page.getByRole('checkbox', { name: 'Gym', exact: true }).check();
     await page.getByRole('checkbox', { name: 'Walk', exact: true }).check();
+    await page.getByLabel('Gym minutes').fill('45');
+    await page.getByLabel('Walking minutes').fill('29');
+    await noOverflow();
     await page.getByLabel('Weight', { exact: true }).fill('72');
     await page.getByRole('button', { name: 'Save log', exact: true }).click();
     await page.getByText('Health log saved.', { exact: true }).waitFor();
+    const checkIn = page.getByRole('region', { name: 'Today’s check-in' });
+    const moodSummary = checkIn.locator('.health-mood-summary');
+    await moodSummary.getByText('Calm', { exact: true }).waitFor();
+    const sleepSummary = checkIn.getByText('5.28 h', { exact: true });
+    assert.ok((await moodSummary.boundingBox()).y < (await sleepSummary.boundingBox()).y);
+    for (const reading of ['320 kcal', '42 min', '10 h']) await checkIn.getByText(reading, { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await goalItem('Daily water intake').getByText('1.5 / 2 L').waitFor();
     await goalItem('Daily steps').getByText('0 / 8000 steps').waitFor();
     await goalItem('Gym routine').getByText('1 / 4 days').waitFor();
+    await goalItem('Daily walk').getByText('0 / 1 days').waitFor();
+    await goalItem('Meals on plan').getByText('1 / 3 days').waitFor();
     await page.reload();
     await goalItem('Daily water intake').getByText('1.5 / 2 L').waitFor();
     await page.getByRole('button', { name: 'Today', exact: true }).click();
     await page.getByRole('button', { name: 'Update today’s log' }).click();
+    assert.equal(await sleep.inputValue(), '5.28');
+    assert.equal(await mood.inputValue(), '😌');
+    await sleep.fill('5.3');
+    assert.ok(await sleep.evaluate(input => input.checkValidity()));
     assert.equal(await page.getByLabel('Water intake (L)').inputValue(), '1.5');
     assert.equal(await page.getByLabel('Steps for the day').inputValue(), '0');
+    assert.equal(await page.getByLabel('Move (active calories)', { exact: true }).inputValue(), '320');
+    assert.equal(await page.getByLabel('Exercise minutes', { exact: true }).inputValue(), '42');
+    assert.equal(await page.getByLabel('Stand hours', { exact: true }).inputValue(), '10');
     assert.ok(await page.getByRole('checkbox', { name: 'Gym', exact: true }).isChecked());
+    assert.equal(await page.getByLabel('Gym minutes').inputValue(), '45');
+    assert.equal(await page.getByLabel('Walking minutes').inputValue(), '29');
+    assert.equal(await page.getByLabel('Healthy meals rating', { exact: true }).inputValue(), '4');
+    await page.getByLabel('Walking minutes').fill('30');
     await page.getByLabel('Water intake (L)').fill('2');
     await page.getByLabel('Steps for the day').fill('6500');
     await page.getByRole('button', { name: 'Update log', exact: true }).click();
     await page.getByText('Health log saved.', { exact: true }).waitFor();
+    await checkIn.getByText('5.3 h', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Insights', exact: true }).click();
+    for (const [metricValue, title, reading] of [
+      ['active_energy_kcal', 'Move (active energy)', '320 kcal'],
+      ['exercise_minutes', 'Exercise minutes', '42 min'],
+      ['stand_hours', 'Stand hours', '10 h'],
+    ]) {
+      await page.getByLabel('Metric', { exact: true }).selectOption(metricValue);
+      await page.getByRole('region', { name: title, exact: true }).getByText(reading, { exact: true }).first().waitFor();
+    }
     await page.getByLabel('Metric', { exact: true }).selectOption('steps');
     const stepsInsights = page.getByRole('region', { name: 'Steps', exact: true });
     await stepsInsights.getByText('6,500 steps', { exact: true }).first().waitFor();
@@ -730,18 +798,26 @@ try {
     await stepsBreakdown.getByRole('row', { name: /Dec 20/ }).getByText('Not logged', { exact: true }).waitFor();
     await page.getByLabel('Metric', { exact: true }).selectOption('gym');
     await page.getByLabel('Calendar period', { exact: true }).selectOption('weekly');
-    const gymInsights = page.getByRole('region', { name: 'Gym days', exact: true });
-    await gymInsights.getByText(/Gym routine: 1 of 4 days/).waitFor();
+    const insightGoals = page.getByRole('region', { name: 'Goal progress', exact: true });
+    await insightGoals.getByText(/Gym routine: 1 of 4 days/).waitFor();
+    await page.getByLabel('Metric', { exact: true }).selectOption('walked');
+    await page.getByLabel('Calendar period', { exact: true }).selectOption('daily');
+    await insightGoals.getByText(/Daily walk: 1 of 1 days · At least 30 min per day · Target reached/).waitFor();
+    await page.getByLabel('Metric', { exact: true }).selectOption('healthy_meals_rating');
+    await page.getByLabel('Calendar period', { exact: true }).selectOption('');
+    await insightGoals.getByText(/Meals on plan: 1 of 3 days · At least 4\/5 per day/).waitFor();
+    const mealsBreakdown = page.getByRole('table', { name: 'Daily metric breakdown' });
+    if (!await mealsBreakdown.isVisible()) await page.getByText('Daily breakdown', { exact: true }).click();
+    await mealsBreakdown.getByRole('row', { name: /Dec 20/ }).getByText('Not rated', { exact: true }).waitFor();
+    await mealsBreakdown.getByText('Counts toward goal', { exact: true }).waitFor();
+    await page.getByLabel('Calendar period', { exact: true }).selectOption('weekly');
     await page.getByLabel('Metric', { exact: true }).selectOption('weight');
     await page.getByRole('region', { name: 'Weight', exact: true }).getByText('72', { exact: true }).first().waitFor();
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await addWater('weekly', '14');
     await addWater('yearly', '730');
     await noOverflow();
-    const goalAction = async (name, action) => {
-      await goalItem(name).getByRole('button', { name: `Actions for ${name}` }).click();
-      await page.getByRole('dialog', { name: `Actions for ${name}` }).getByRole('button', { name: action, exact: true }).click();
-    };
+    const goalAction = (name, action) => goalItem(name).getByRole('button', { name: `${action} ${name}`, exact: true }).click();
     await goalAction('Weekly water intake', 'Edit');
     await goals.getByLabel('Target (L)').fill('15');
     await goals.getByRole('button', { name: 'Save goal', exact: true }).click();
@@ -767,13 +843,24 @@ try {
     const [healthHeaders, ...healthRows] = csv.trim().split(/\r?\n/);
     const headers = healthHeaders.split(',').map(header => header.replaceAll('"', ''));
     const savedRow = healthRows.find(row => row.includes('2026-12-21')).split(',').map(field => field.replaceAll('"', ''));
-    for (const [field, value] of [['Water (L)', '2'], ['Steps', '6500'], ['Walk', 'Yes'], ['Gym', 'Yes']]) {
+    for (const [field, value] of [['Water (L)', '2'], ['Steps', '6500'], ['Walk', 'Yes'], ['Gym', 'Yes'], ['Healthy Meals Rating (1–5)', '4']]) {
       assert.equal(savedRow[headers.indexOf(field)], value, field);
     }
     const pdfDownloaded = page.waitForEvent('download');
     await healthExport.getByRole('button', { name: /PDF/ }).click();
     assert.match((await pdfDownloaded).suggestedFilename(), /\.pdf$/);
     await healthExport.getByRole('button', { name: 'Close details' }).click();
+    const deleteHealthLog = page.getByRole('button', { name: /^Delete log for Monday, December 21/ });
+    await deleteHealthLog.click();
+    const confirmDeleteLog = page.getByRole('alertdialog', { name: /^Delete log for Monday, December 21/ });
+    await confirmDeleteLog.getByRole('button', { name: 'Cancel' }).click();
+    await deleteHealthLog.and(page.locator(':focus')).waitFor();
+    await deleteHealthLog.click();
+    await confirmDeleteLog.getByRole('button', { name: 'Delete log', exact: true }).click();
+    await page.getByText('Health log deleted.', { exact: true }).waitFor();
+    await deleteHealthLog.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Goals', exact: true }).click();
+    await goalItem('Meals on plan').getByText('0 / 3 days').waitFor();
 
     await open('personal');
     await page.getByRole('button', { name: 'Write new: Learning Themes' }).click();

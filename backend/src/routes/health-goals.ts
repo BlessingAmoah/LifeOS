@@ -6,9 +6,16 @@ import { goalDate, healthGoalDate, healthGoalPeriods, periodStart } from '../uti
 
 const router = express.Router();
 const periods = ['one_time', ...healthGoalPeriods];
-const metricUnits = { steps: 'steps', gym: 'days', walked: 'days', mobility: 'days', weight: 'days' } as const;
+const metricUnits = {
+  steps: 'steps', gym: 'days', walked: 'days', mobility: 'days', weight: 'days',
+  active_energy_kcal: 'kcal', exercise_minutes: 'min', stand_hours: 'h', sleep_hours: 'h', healthy_meals_rating: 'days',
+} as const;
+const durationValidation = body('minimum_minutes').optional({ values: 'null' })
+  .custom(value => Number.isInteger(value) && value >= 1 && value <= 1440);
+const mealsValidation = body('minimum_meals_rating').optional({ values: 'null' })
+  .custom(value => Number.isInteger(value) && value >= 1 && value <= 5);
 const goalFields = `g.id, g.user_id, g.title, g.description, g.target_value, g.unit, g.status, g.period, g.metric,
-  g.created_at, g.updated_at, CASE WHEN g.period = 'one_time' THEN g.target_date END AS target_date,
+  g.minimum_minutes, g.minimum_meals_rating, g.created_at, g.updated_at, CASE WHEN g.period = 'one_time' THEN g.target_date END AS target_date,
   CASE WHEN g.metric IS NOT NULL THEN activity.current_value
        WHEN g.period = 'one_time' THEN g.current_value ELSE p.current_value END AS current_value`;
 const joinProgress = (date: string) => `LEFT JOIN health_goal_period_progress p
@@ -16,8 +23,13 @@ const joinProgress = (date: string) => `LEFT JOIN health_goal_period_progress p
   LEFT JOIN LATERAL (
     SELECT CASE g.metric
       WHEN 'steps' THEN SUM(log.steps)
-      WHEN 'gym' THEN COUNT(*) FILTER (WHERE log.gym IS TRUE)
-      WHEN 'walked' THEN COUNT(*) FILTER (WHERE log.walked IS TRUE)
+      WHEN 'active_energy_kcal' THEN SUM(log.active_energy_kcal)
+      WHEN 'exercise_minutes' THEN SUM(log.exercise_minutes)
+      WHEN 'stand_hours' THEN MAX(log.stand_hours)
+      WHEN 'sleep_hours' THEN MAX(log.sleep_hours)
+      WHEN 'healthy_meals_rating' THEN COUNT(*) FILTER (WHERE log.healthy_meals_rating >= g.minimum_meals_rating)
+      WHEN 'gym' THEN COUNT(*) FILTER (WHERE log.gym IS TRUE AND (g.minimum_minutes IS NULL OR log.gym_minutes >= g.minimum_minutes))
+      WHEN 'walked' THEN COUNT(*) FILTER (WHERE log.walked IS TRUE AND (g.minimum_minutes IS NULL OR log.walking_minutes >= g.minimum_minutes))
       WHEN 'mobility' THEN COUNT(*) FILTER (WHERE log.mobility IS TRUE)
       WHEN 'weight' THEN COUNT(log.weight)
     END AS current_value
@@ -101,6 +113,7 @@ router.post(
     body('status').optional().isIn(['active', 'completed', 'paused']),
     body('period').optional().isIn(periods),
     body('metric').optional().isIn(Object.keys(metricUnits)),
+    durationValidation, mealsValidation,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -111,23 +124,30 @@ router.post(
 
       const { title, description, target_value, current_value = 0, unit, target_date, status = 'active', period = 'one_time' } = req.body;
       const metric = req.body.metric as keyof typeof metricUnits | undefined;
+      const { minimum_minutes, minimum_meals_rating } = req.body;
       if (req.path === '/tracked' && !metric) return res.status(400).json({ error: 'Select a metric from daily logs.' });
-      if (metric && (!Number.isInteger(target_value) || target_value <= 0)) {
-        return res.status(400).json({ error: 'Enter a positive whole-number target for a goal tracked from daily logs.' });
+      if (metric && (typeof target_value !== 'number' || target_value <= 0
+        || target_value !== Number(target_value.toFixed(metric === 'sleep_hours' ? 2 : 0)))) {
+        return res.status(400).json({ error: 'Enter a valid target for this metric.' });
       }
 
       const result = await pool.query(
-        `INSERT INTO health_goals (user_id, title, description, target_value, current_value, unit, target_date, status, period, metric)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        `INSERT INTO health_goals (user_id, title, description, target_value, current_value, unit, target_date, status, period,
+          metric, minimum_minutes, minimum_meals_rating)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING *`,
         [req.userId, title, description, target_value, period === 'one_time' ? current_value : null,
-          metric ? metricUnits[metric] : unit, period === 'one_time' ? target_date : null, status, period, metric]
+          metric ? metricUnits[metric] : unit, period === 'one_time' ? target_date : null, status, period, metric,
+          minimum_minutes, minimum_meals_rating]
       );
 
       res.status(201).json(result.rows[0]);
     } catch (error: any) {
       if (error.code === '23505') return res.status(409).json({ error: 'A goal already tracks this metric for this period.' });
-      if (error.constraint === 'health_goals_metric_target_check' || error.code === '22003') {
+      if (error.constraint === 'health_goals_minimum_minutes_check') {
+        return res.status(400).json({ error: 'Only walking and gym goals can have a minimum duration.' });
+      }
+      if (['health_goals_metric_target_check', 'health_goals_minimum_meals_rating_check'].includes(error.constraint) || error.code === '22003') {
         return res.status(400).json({ error: 'Enter a valid target for this metric and period.' });
       }
       console.error('Create health goal error:', error);
@@ -150,6 +170,7 @@ router.put(
     body('target_date').optional().isISO8601().toDate(),
     body('status').optional().isIn(['active', 'completed', 'paused']),
     body('period').optional().isIn(periods),
+    durationValidation, mealsValidation,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -170,12 +191,16 @@ router.put(
              target_date = COALESCE($6, target_date),
              status = COALESCE($7, status),
              period = COALESCE($8, period),
+             minimum_minutes = CASE WHEN $12::boolean THEN $13::smallint ELSE minimum_minutes END,
+             minimum_meals_rating = CASE WHEN $14::boolean THEN $15::smallint ELSE minimum_meals_rating END,
              updated_at = NOW()
          WHERE id = $9 AND user_id = $10 AND (metric IS NULL OR $4::numeric IS NULL)
-           AND (metric IS NULL OR $3::numeric IS NULL OR $3::numeric = trunc($3::numeric)) RETURNING *)
+           AND (metric IS NULL OR $3::numeric IS NULL OR $3::numeric = trunc($3::numeric, CASE WHEN metric = 'sleep_hours' THEN 2 ELSE 0 END))
+         RETURNING *)
          SELECT ${goalFields} FROM updated g ${joinProgress('$11')}`,
         [title, description, target_value, current_value, unit, target_date, status, period, req.params.id, req.userId,
-          goalDate(req.query.date)]
+          goalDate(req.query.date), req.body.minimum_minutes !== undefined, req.body.minimum_minutes,
+          req.body.minimum_meals_rating !== undefined, req.body.minimum_meals_rating]
       );
 
       if (result.rows.length === 0) {
@@ -185,7 +210,10 @@ router.put(
       res.json(result.rows[0]);
     } catch (error: any) {
       if (error.code === '23505') return res.status(409).json({ error: 'A goal already tracks this metric for this period.' });
-      if (error.constraint === 'health_goals_metric_target_check' || error.code === '22003') {
+      if (error.constraint === 'health_goals_minimum_minutes_check') {
+        return res.status(400).json({ error: 'Only walking and gym goals can have a minimum duration.' });
+      }
+      if (['health_goals_metric_target_check', 'health_goals_minimum_meals_rating_check'].includes(error.constraint) || error.code === '22003') {
         return res.status(400).json({ error: 'Enter a valid target for this metric and period.' });
       }
       console.error('Update health goal error:', error);

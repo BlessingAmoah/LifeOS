@@ -182,6 +182,11 @@ function EvidenceOfGrace() {
           onClick={openEditor}>New entry</button>
       </header>
 
+      <section className="grace-panel grace-scripture" aria-labelledby="grace-scripture-title">
+        <h2 id="grace-scripture-title">Isaiah 43:19 (WEB)</h2>
+        <blockquote>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</blockquote>
+      </section>
+
       {draft && (
         <RecordDialog title="New grace entry" className="grace-dialog" close={cancelEditor}>
           <form className="grace-form" onSubmit={submit}>
@@ -279,10 +284,6 @@ function EvidenceOfGrace() {
         </details>}
         <button type="button" className="btn-secondary" onClick={() => setReading(null)}>Close</button>
       </RecordDialog>}
-      <details className="grace-scripture">
-        <summary>Isaiah 43:19 (WEB)</summary>
-        <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>
-      </details>
     </div>
   );
 }

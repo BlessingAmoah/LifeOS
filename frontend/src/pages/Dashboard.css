@@ -21,6 +21,7 @@
 .dashboard-modules { margin-bottom: .85rem; }
 @container (min-width: 33rem) {
   .dashboard-module-list[data-layout="grid"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-module-list[data-layout="grid"] .pillar-tile { grid-template-columns: minmax(0, 1fr); align-content: space-between; }
 }
 @container (min-width: 51rem) {
   .dashboard-module-list[data-layout="grid"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -38,11 +39,6 @@
   align-items: center;
   gap: .1rem .5rem;
   overflow-wrap: anywhere;
-}
-
-.dashboard-module-list[data-layout="grid"] .pillar-tile {
-  grid-template-columns: minmax(0, 1fr);
-  align-content: space-between;
 }
 
 .pillar-tile:focus-within { border-color: var(--link); }
@@ -330,12 +326,17 @@
 }
 
 .dashboard-today-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  gap: .35rem;
 }
 
-.dashboard-today-actions > :is(a, button) {
+.dashboard-pinned-shortcuts, .dashboard-shortcut-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.dashboard-pinned-shortcuts > :is(a, button), .home-shortcut-library li > :is(a, button) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -356,10 +357,28 @@
   text-decoration: none;
 }
 
-.dashboard-today-actions > :is(a, button):is(:hover, :focus-visible) { background: var(--info-bg); }
-.home-daily-action-settings { padding-inline-start: 1.2rem; }
-.home-daily-action-settings li + li { margin-block-start: .65rem; }
-.home-daily-action-settings .daily-actions :is(a, button) { min-height: 44px; }
+.dashboard-pinned-shortcuts > :is(a, button):is(:hover, :focus-visible),
+.home-shortcut-library li > :is(a, button):is(:hover, :focus-visible) { background: var(--info-bg); }
+.dashboard-shortcut-tools > button, .home-shortcut-settings button { min-width: 44px; min-height: 44px; }
+.dashboard-shortcut-tools > button { padding-inline: .55rem; }
+.home-shortcut-search { display: block; font-weight: 650; }
+.home-shortcut-query { width: 100%; min-height: 44px; margin-block-start: .2rem; }
+.home-shortcut-library h4, .home-shortcut-settings h4 { margin: 0; }
+.home-shortcut-library ul, .home-daily-action-settings { display: grid; gap: .35rem; padding: 0; margin: .25rem 0 0; list-style: none; }
+.home-shortcut-library li > :is(a, button) { width: 100%; background: var(--background); }
+.home-shortcut-library li span { color: var(--text-light); font-size: .85rem; font-weight: 400; }
+.home-shortcut-settings { display: grid; gap: .4rem; }
+.home-daily-action-settings li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem .4rem;
+  padding: .35rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+}
+.home-shortcut-announcement:empty { position: absolute; }
 .dashboard-snooze-trigger {
   min-height: 44px;
   padding: 0 .45rem;
@@ -459,36 +478,6 @@
 .dashboard-snooze-form :is(input, button) { min-height: 44px; max-width: 100%; }
 .dashboard-snooze-form button { justify-self: start; }
 
-.dashboard-secondary-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem;
-  margin-top: .35rem;
-}
-
-.dashboard-secondary-actions a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: 0.55rem;
-  color: var(--link);
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.dashboard-secondary-actions summary {
-  cursor: pointer;
-  padding-block: .6rem;
-  color: var(--link);
-}
-.dashboard-secondary-actions details a { display: flex; }
-.dashboard-secondary-actions a:is(:hover, :focus-visible) {
-  background: var(--info-bg);
-}
-
 .stewardship-dashboard :is(a, summary, button):focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 3px;
@@ -582,7 +571,7 @@
     padding-block: 7px;
   }
 
-  .dashboard-today-actions > :is(a, button) { padding-inline: .3rem; }
+  .dashboard-pinned-shortcuts > :is(a, button) { padding-inline: .3rem; }
 }
 
 .dashboard-getting-started {

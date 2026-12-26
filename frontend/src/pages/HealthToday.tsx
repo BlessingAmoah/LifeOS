@@ -1,6 +1,7 @@
 import { format, parseISO } from 'date-fns';
 import type { Ref } from 'react';
 import DetailPanel from '../components/DetailPanel';
+import { HealthActionIcon } from '../components/HealthAction';
 import type { HealthLog } from './Health';
 import { healthDate, healthMetrics, HealthMetrics } from './HealthLogDetails';
 
@@ -19,14 +20,14 @@ export function HealthTodaySummary({ today, log, onOpen, actionRef, saved }: {
       </div>
       <span className="health-today-status" data-logged={!!log}>{log ? 'Logged today' : 'Not logged yet'}</span>
     </div>
+    {log ? <button ref={actionRef} type="button" className="btn-primary health-icon-action" onClick={onOpen}
+      aria-label="Update today’s log" title="Update today’s log"><HealthActionIcon icon="edit" /></button>
+      : <button ref={actionRef} type="button" className="btn-primary" onClick={onOpen}>Log today</button>}
     {log ? <HealthMetrics log={log} />
       : <p>Start with sleep, energy, or how you feel. Log only what you want to track.</p>}
     {log?.updated_at && <p>Last saved <time dateTime={log.updated_at}>
       {format(parseISO(log.updated_at), 'MMM d, p')}
     </time></p>}
-    <button ref={actionRef} type="button" className="btn-primary" onClick={onOpen}>
-      {log ? 'Update today’s log' : 'Log today'}
-    </button>
     <div role="status">{saved && 'Health log saved.'}</div>
   </section>;
 }
@@ -51,7 +52,7 @@ export function HealthRecentCheckIns({ today, logs }: { today: string; logs: Hea
             </>}>
             {() => <>
               <HealthMetrics log={log} />
-              {log.exercise && <p><strong>Exercise:</strong> {log.exercise}</p>}
+              {log.exercise && <p><strong>Exercise notes:</strong> {log.exercise}</p>}
               {log.notes && <p><strong>Notes:</strong> {log.notes}</p>}
             </>}
           </DetailPanel>

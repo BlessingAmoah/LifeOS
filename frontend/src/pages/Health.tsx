@@ -11,7 +11,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { fetchHistory } from '../utils/history';
+import { activityDurationFields } from '../utils/healthActivityDuration';
 import HealthInsights from '../components/HealthInsights';
+import HealthAction from '../components/HealthAction';
 import { HealthRecentCheckIns, HealthTodaySummary } from './HealthToday';
 import HealthHistory, { healthHistoryAddId, healthHistoryTriggerId } from './HealthHistory';
 import { healthMoods } from './HealthLogDetails';
@@ -24,8 +26,14 @@ interface HealthLogForm {
   sleep_hours?: number;
   water_liters?: number;
   steps?: number;
+  active_energy_kcal?: number;
+  exercise_minutes?: number;
+  stand_hours?: number;
+  healthy_meals_rating?: number;
   walked?: boolean;
   gym?: boolean;
+  walking_minutes?: number;
+  gym_minutes?: number;
   mobility?: boolean;
   energy_level?: number;
   notes: string;
@@ -54,6 +62,9 @@ type HealthField = Exclude<keyof HealthLogForm, 'logged_on'>;
 const healthFieldLabels: Record<HealthField, string> = {
   exercise: 'Exercise', sleep_hours: 'Sleep (hours)', water_liters: 'Water intake (L)', energy_level: 'Energy (1–10)', notes: 'Notes',
   steps: 'Steps for the day', walked: 'Walk', gym: 'Gym', mobility: 'Stretch or mobility',
+  active_energy_kcal: 'Move (active calories)', exercise_minutes: 'Exercise minutes', stand_hours: 'Stand hours',
+  healthy_meals_rating: 'Healthy meals rating',
+  walking_minutes: 'Walking minutes', gym_minutes: 'Gym minutes',
   nutrition_notes: 'Nutrition notes', weight: 'Weight', blood_pressure_systolic: 'Systolic blood pressure (mmHg)',
   blood_pressure_diastolic: 'Diastolic blood pressure (mmHg)', heart_rate: 'Heart rate (bpm)',
   mental_health_score: 'Mental health score (1–10)', mental_health_notes: 'Mental health notes',
@@ -61,6 +72,12 @@ const healthFieldLabels: Record<HealthField, string> = {
 };
 type LogValue = string | number | boolean | null;
 const activityFields = ['walked', 'gym', 'mobility'] as const;
+const activityTotals = [
+  { field: 'active_energy_kcal', max: 999999 },
+  { field: 'exercise_minutes', max: 1440 },
+  { field: 'stand_hours', max: 24 },
+  { field: 'steps', max: 999999999 },
+] as const;
 const conflictValue = (field: HealthField, value: LogValue) =>
   field === 'walked' || field === 'gym' || field === 'mobility' ? value === true ? 'Checked' : 'Not checked' : value ?? 'Not logged';
 type LogChanges = Partial<Record<HealthField, { before: LogValue; after: LogValue }>>;
@@ -83,6 +100,7 @@ const Health = () => {
   const conflictTitle = useRef<HTMLHeadingElement>(null);
   const formTitle = useRef<HTMLHeadingElement>(null);
   const todayAction = useRef<HTMLButtonElement>(null);
+  const historyAction = useRef<string>();
   const previousFormView = useRef<typeof formView>(null);
   const [savedLog, setSavedLog] = useState(false);
   const [requestedView, setViewMode] = useUrlView(healthViews, 'today');
@@ -108,12 +126,12 @@ const Health = () => {
     if (showForm) formTitle.current?.focus();
     else if (isToday && previousFormView.current === 'today') todayAction.current?.focus();
     else if (isHistory && previousFormView.current === 'logs') {
-      const logLink = editingLog ? document.getElementById(healthHistoryTriggerId(editingLog)) : null;
+      const logLink = editingLog ? document.getElementById(historyAction.current ?? healthHistoryTriggerId(editingLog)) : null;
       (logLink ?? document.getElementById(healthHistoryAddId))?.focus();
     }
     previousFormView.current = showForm ? formView : null;
   }, [showForm, formView, isToday, isHistory, editingLog]);
-  const { register, handleSubmit, reset, control } = useForm<HealthLogForm>();
+  const { register, handleSubmit, reset, setValue, control } = useForm<HealthLogForm>();
   const initialLog = useRef<HealthLogForm>();
   const editedLog = useWatch({ control });
   const logWarning = showForm && initialLog.current && (Object.keys(initialLog.current) as (keyof HealthLogForm)[]).some(key =>
@@ -164,16 +182,21 @@ const Health = () => {
     }
     saveMutation.mutate({ date: conflict.request.date, log_id: conflict.log_id, changes });
   };
-  const openLog = (view: 'today' | 'logs', log?: HealthLog) => {
+  const openLog = (view: 'today' | 'logs', log?: HealthLog, triggerId?: string) => {
     saveMutation.reset();
     setSavedLog(false);
     setConflict(undefined);
     setEditingLog(log?.id);
+    historyAction.current = triggerId;
     initialLog.current = {
       logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
       exercise: log?.exercise ?? '', sleep_hours: logNumber(log?.sleep_hours),
       water_liters: logNumber(log?.water_liters), steps: logNumber(log?.steps),
+      active_energy_kcal: logNumber(log?.active_energy_kcal), exercise_minutes: logNumber(log?.exercise_minutes),
+      stand_hours: logNumber(log?.stand_hours),
+      healthy_meals_rating: logNumber(log?.healthy_meals_rating),
       walked: !!log?.walked, gym: !!log?.gym, mobility: !!log?.mobility,
+      walking_minutes: logNumber(log?.walking_minutes), gym_minutes: logNumber(log?.gym_minutes),
       energy_level: logNumber(log?.energy_level), notes: log?.notes ?? '',
       nutrition_notes: log?.nutrition_notes ?? '', weight: logNumber(log?.weight),
       blood_pressure_systolic: logNumber(log?.blood_pressure_systolic),
@@ -193,14 +216,6 @@ const Health = () => {
     if (!showForm) openLog('today', todayLog);
   });
 
-  const moodField = <div className="form-group">
-    <label htmlFor="health-log-mood">Mood</label>
-    <select id="health-log-mood" {...register('mood')}>
-      <option value="">Select mood</option>
-      {healthMoods.map(([value, name]) => <option key={value} value={value}>{value} {name}</option>)}
-    </select>
-  </div>;
-
   return (
     <div className={`health${isToday ? ' health-today-page' : isHistory ? ' health-history-page' : ` health-${viewMode}-page`}`}>
       <div className="page-header history-heading">
@@ -217,7 +232,7 @@ const Health = () => {
       </nav>
       {logView && <div className="daily-actions" />}
       {isHistory && <HealthHistory logs={healthLogs ?? []} year={year} ready={!isLoading && !error}
-        editing={showForm} saved={savedLog} onOpen={log => openLog('logs', log)} />}
+        editing={showForm} saved={savedLog} onOpen={(log, triggerId) => openLog('logs', log, triggerId)} />}
       {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
       {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
       {viewMode === 'insights' && <HealthInsights today={today} />}
@@ -250,6 +265,13 @@ const Health = () => {
               {...register('logged_on', { required: true })}
             />
           </div>
+          <div className="form-group health-mood-field">
+            <label htmlFor="health-log-mood">Mood</label>
+            <select id="health-log-mood" {...register('mood')}>
+              <option value="">Select mood</option>
+              {healthMoods.map(([value, name]) => <option key={value} value={value}>{value} {name}</option>)}
+            </select>
+          </div>
           {!editingToday && <div className="form-group">
             <label htmlFor="health-log-exercise">Exercise</label>
             <textarea
@@ -265,10 +287,10 @@ const Health = () => {
               <input
                 id="health-log-sleep"
                 type="number"
-                step="0.5"
+                step="0.01"
                 min="0"
                 max="24"
-                placeholder="Hours"
+                placeholder="e.g. 5.28"
                 {...register('sleep_hours', { valueAsNumber: true })}
               />
             </div>
@@ -288,27 +310,41 @@ const Health = () => {
                 placeholder="Daily total, e.g. 1.5" {...register('water_liters', { valueAsNumber: true })} />
             </div>
             <div className="form-group">
-              <label htmlFor="health-log-steps">Steps for the day</label>
-              <input id="health-log-steps" type="number" step="1" min="0" max="999999999" inputMode="numeric"
-                placeholder="Daily total, e.g. 6500" {...register('steps', { valueAsNumber: true })} />
-            </div>
-            <div className="form-group">
               <label htmlFor="health-log-weight">Weight</label>
               <input id="health-log-weight" type="number" step="0.01" min="0" max="999.99" inputMode="decimal"
                 aria-describedby="health-weight-unit" {...register('weight', { valueAsNumber: true })} />
               <small id="health-weight-unit">Use the same unit each time. This log does not store a weight unit.</small>
             </div>
-            {editingToday && moodField}
           </div>
           <fieldset className="health-activity-checks" aria-describedby="health-activity-help">
-            <legend>Movement check-ins</legend>
-            <div>{activityFields.map(field => <label key={field}>
-              <input type="checkbox" {...register(field)} />{healthFieldLabels[field]}
-            </label>)}</div>
-            <p id="health-activity-help">Check what you did that day. Each activity counts at most once per date.</p>
+            <legend>Daily activity</legend>
+            <div className="form-row">
+              {activityTotals.map(({ field, max }) => <div className="form-group" key={field}>
+                <label htmlFor={`health-log-${field}`}>{healthFieldLabels[field]}</label>
+                <input id={`health-log-${field}`} type="number" min="0" max={max} step="1" inputMode="numeric"
+                  {...register(field, { valueAsNumber: true })} />
+              </div>)}
+            </div>
+            <div className="health-activity-options">{activityFields.map(field => {
+              const duration = field === 'mobility' ? null : activityDurationFields[field];
+              return <label key={field}>
+                <input type="checkbox" {...register(field, { onChange: event => {
+                  if (duration && !event.target.checked) setValue(duration, undefined);
+                } })} />{healthFieldLabels[field]}
+              </label>;
+            })}</div>
+            {(editedLog.walked || editedLog.gym) && <div className="form-row">
+              {Object.entries(activityDurationFields).map(([activity, field]) =>
+                editedLog[activity as keyof typeof activityDurationFields] && <div className="form-group" key={field}>
+                  <label htmlFor={`health-${field}`}>{healthFieldLabels[field]}</label>
+                  <input id={`health-${field}`} type="number" min="1" max="1440" step="1" inputMode="numeric"
+                    {...register(field, { valueAsNumber: true })} />
+                </div>)}
+            </div>}
+            <p id="health-activity-help">Check what you did that day. Enter minutes to count toward goals with a minimum duration.</p>
           </fieldset>
           {editingToday && <div className="form-group">
-            <label htmlFor="health-log-exercise">Exercise</label>
+            <label htmlFor="health-log-exercise">Exercise notes</label>
             <textarea id="health-log-exercise" rows={2} placeholder="What exercise did you do?" {...register('exercise')} />
           </div>}
           <div className="form-group">
@@ -321,18 +357,31 @@ const Health = () => {
             />
           </div>
           
+          <fieldset className="health-activity-checks">
+            <legend>Healthy meals</legend>
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="health-log-meals">Healthy meals rating</label>
+                <select id="health-log-meals" aria-describedby="health-meals-help"
+                  {...register('healthy_meals_rating', { setValueAs: value => value === '' ? undefined : Number(value) })}>
+                  <option value="">Not rated</option>
+                  <option value="1">1 - Not very close</option>
+                  <option value="2">2 - A little</option>
+                  <option value="3">3 - Somewhat close</option>
+                  <option value="4">4 - Mostly on plan</option>
+                  <option value="5">5 - Closely matched</option>
+                </select>
+                <p id="health-meals-help">How closely did your meals match your plan today? Rate the whole day, not individual meals.</p>
+              </div>
+              <div className="form-group">
+                <label htmlFor="health-log-nutrition">Food notes (optional)</label>
+                <textarea id="health-log-nutrition" rows={2} placeholder="What helped or made it harder?"
+                  {...register('nutrition_notes')} />
+              </div>
+            </div>
+          </fieldset>
           <details className="daily-health-details">
-            <summary>{editingToday ? 'Nutrition, vitals, and wellbeing' : 'Nutrition, vitals, and mood'}</summary>
-          {/* Nutrition Notes */}
-          <div className="form-group">
-            <label htmlFor="health-log-nutrition">Nutrition notes</label>
-            <textarea
-              id="health-log-nutrition"
-              rows={4}
-              placeholder="Track meals, calories, macros, dietary notes..."
-              {...register('nutrition_notes')}
-            />
-          </div>
+            <summary>Vitals and wellbeing</summary>
 
           <div style={{ borderTop: '2px solid var(--border)', paddingTop: '1rem', marginTop: '1rem' }}>
             <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Vitals</h4>
@@ -388,7 +437,6 @@ const Health = () => {
                   {...register('mental_health_score', { valueAsNumber: true })}
                 />
               </div>
-              {!editingToday && moodField}
               <div className="form-group">
                 <label htmlFor="health-log-stress">Stress Level (1-10)</label>
                 <input
@@ -437,9 +485,9 @@ const Health = () => {
               ? 'This health log no longer exists. Your entries are still here.'
               : 'Could not save your health log. Your entries are still here; try again.'} />}
           <div className="daily-actions">
-            <button type="submit" className="btn-primary" disabled={saveMutation.isPending || (!!conflict && !allConflictsResolved)}>
-              {saveMutation.isPending ? 'Saving...' : conflict ? 'Save choices' : editingLog ? 'Update log' : 'Save log'}
-            </button>
+            <HealthAction type="submit" className="btn-primary" icon="save"
+              label={saveMutation.isPending ? 'Saving...' : conflict ? 'Save choices' : editingLog ? 'Update log' : 'Save log'}
+              disabled={saveMutation.isPending || (!!conflict && !allConflictsResolved)} />
             {conflict && <button type="button" className="btn-secondary" disabled={saveMutation.isPending}
               onClick={() => { setConflict(undefined); saveMutation.reset(); }}>Back to editing</button>}
             <button type="button" className="btn-secondary" disabled={saveMutation.isPending}

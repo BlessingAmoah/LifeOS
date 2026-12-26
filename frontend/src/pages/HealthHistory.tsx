@@ -1,17 +1,23 @@
 import { useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import ConfirmationDialog from '../components/ConfirmationDialog';
 import DetailPanel from '../components/DetailPanel';
+import ErrorMessage from '../components/ErrorMessage';
 import ExportButtons from '../components/ExportButtons';
+import HealthAction, { HealthActionIcon } from '../components/HealthAction';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import api from '../services/api';
 import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
 import type { HealthLog } from './Health';
-import { healthDate, healthMetrics, healthMood, HealthLogDetails } from './HealthLogDetails';
+import { healthDate, healthMetrics, healthMood, HealthLogDetails, HealthMetrics } from './HealthLogDetails';
 
 type Layout = 'list' | 'grid';
 export const healthHistoryAddId = 'health-history-add';
 export const healthHistoryTriggerId = (id: string) => `health-history-view-${id}`;
+const healthHistoryEditId = (id: string) => `health-history-edit-${id}`;
 
 export default function HealthHistory({ logs, year, ready, editing, saved, onOpen }: {
   logs: HealthLog[];
@@ -19,13 +25,29 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
   ready: boolean;
   editing: boolean;
   saved: boolean;
-  onOpen: (log?: HealthLog) => void;
+  onOpen: (log?: HealthLog, triggerId?: string) => void;
 }) {
   const userId = useAuthStore(state => state.user?.id);
   const layoutKey = userId ? `lifeos-health-history-layout:${userId}` : null;
   const [layout, setLayout] = useState<Layout>(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const [search, setSearch] = useState('');
+  const [toDelete, setToDelete] = useState<HealthLog>();
+  const [deleted, setDeleted] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const cache = useQueryClient();
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete(`/health/${id}`),
+    onSuccess: (_, id) => {
+      const keys = year === null ? [['health']] : [['health'], ['health', year]];
+      for (const key of keys) cache.setQueryData<HealthLog[]>(key, previous => previous?.filter(log => log.id !== id));
+      void cache.invalidateQueries({ queryKey: ['health'] });
+      void cache.invalidateQueries({ queryKey: ['health-goals'] });
+      void cache.invalidateQueries({ queryKey: ['health-water-goals'] });
+      setDeleted(true);
+      resultsHeading.current?.focus();
+    },
+  });
   const term = search.trim().toLowerCase();
   const visible = logs.filter(log => !term || [
     healthDate(log), format(parseISO(healthDate(log)), 'PPPP'), log.exercise, log.notes,
@@ -59,8 +81,12 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
                     { key: 'water_liters', label: 'Water (L)' },
                     { key: 'weight', label: 'Weight' },
                     { key: 'steps', label: 'Steps' },
+                    { key: 'active_energy_kcal', label: 'Move (kcal)' },
+                    { key: 'exercise_minutes', label: 'Exercise (min)' },
+                    { key: 'stand_hours', label: 'Stand (h)' },
+                    { key: 'healthy_meals_rating', label: 'Meals (1–5)' },
                     { key: 'movement', label: 'Movement' },
-                  ], 'health-logs-export')} />
+                  ], 'health-logs-export', 'landscape')} />
               </div>
             </>}
           </DetailPanel>}
@@ -82,7 +108,7 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
     </section>
     {ready && !editing && <section className="health-history-panel" aria-labelledby="health-history-results">
       <div className="health-history-bar">
-        <div><h2 id="health-history-results">Health logs</h2>
+        <div><h2 id="health-history-results" ref={resultsHeading} tabIndex={-1}>Health logs</h2>
           <p role="status">{visible.length} {visible.length === 1 ? 'log' : 'logs'}</p>
         </div>
         <div className="health-history-bar" role="group" aria-label="Health log layout">
@@ -95,32 +121,42 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
       </div>
       {visible.length === 0 && <p className="health-history-empty">{logs.length > 0 ? 'No logs match this search.'
         : year === null ? 'No health logs yet.' : `No health logs for ${year}.`}</p>}
+      {remove.isError && <ErrorMessage message="Could not delete the health log. Try again." />}
       {Array.from(months, ([month, entries]) => <div className="health-history-month" key={month}>
         <h3 id={`health-history-${month}`}>{format(parseISO(`${month}-01`), 'MMMM yyyy')}</h3>
         <ul className={`health-history-list health-history-list-${layout}`} aria-labelledby={`health-history-${month}`}>
           {entries.map(log => {
             const date = healthDate(log);
             const label = format(parseISO(date), 'PPPP');
-            const summary = healthMetrics(log).filter(item => item.value).map(item => `${item.label}: ${item.value}`).join(' · ');
             return <li key={log.id} className="health-history-row">
-              <div><time dateTime={date}>{format(parseISO(date), 'EEE, MMM d')}</time>
-                <p>{summary || 'Log recorded'}</p>
+              <time dateTime={date}>{format(parseISO(date), 'EEE, MMM d')}</time>
+              <HealthMetrics log={log} recordedOnly />
+              <div className="health-card-actions">
+                <DetailPanel centered title={label} trigger="View log" triggerLabel={`View log for ${label}`}
+                  triggerId={healthHistoryTriggerId(log.id)}>
+                  {close => <>
+                    <HealthLogDetails log={log} />
+                    <HealthAction icon="edit" label="Edit log" disabled={remove.isPending} onClick={() => {
+                      close();
+                      setDeleted(false);
+                      onOpen(log);
+                    }} />
+                  </>}
+                </DetailPanel>
+                <HealthAction id={healthHistoryEditId(log.id)} icon="edit" label={`Edit log for ${label}`} disabled={remove.isPending}
+                  onClick={() => { setDeleted(false); onOpen(log, healthHistoryEditId(log.id)); }} />
+                <HealthAction icon="delete" label={`Delete log for ${label}`} className="btn-danger" disabled={remove.isPending}
+                  onClick={() => { setDeleted(false); remove.reset(); setToDelete(log); }} />
               </div>
-              <DetailPanel centered title={label} trigger="View log" triggerLabel={`View log for ${label}`}
-                triggerId={healthHistoryTriggerId(log.id)}>
-                {close => <>
-                  <HealthLogDetails log={log} />
-                  <button type="button" className="btn-primary" onClick={() => {
-                    close();
-                    onOpen(log);
-                  }}>Edit log</button>
-                </>}
-              </DetailPanel>
             </li>;
           })}
         </ul>
       </div>)}
-      <div role="status">{saved && 'Health log saved.'}</div>
+      <div role="status">{deleted ? 'Health log deleted.' : saved ? 'Health log saved.' : ''}</div>
     </section>}
+    {toDelete && <ConfirmationDialog title={`Delete log for ${format(parseISO(healthDate(toDelete)), 'PPPP')}?`}
+      consequence="This log will be removed and tracked progress will recalculate. Your goals will stay."
+      confirmLabel="Delete log" confirmIcon={<HealthActionIcon icon="delete" />} onCancel={() => setToDelete(undefined)}
+      onConfirm={() => { remove.mutate(toDelete.id); setToDelete(undefined); }} />}
   </div>;
 }

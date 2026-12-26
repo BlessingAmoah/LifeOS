@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { isAxiosError } from 'axios';
-import CardActions from '../components/CardActions';
 import ConfirmationDialog from '../components/ConfirmationDialog';
+import HealthAction, { HealthActionIcon } from '../components/HealthAction';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -22,17 +22,22 @@ type Period = 'one_time' | HealthGoalPeriod;
 const goalSources = {
   manual: 'Manual progress', water: 'Water intake', steps: 'Steps', walked: 'Walking days',
   gym: 'Gym days', mobility: 'Stretch or mobility days', weight: 'Weight check-ins',
+  active_energy_kcal: 'Move (active calories)', exercise_minutes: 'Exercise minutes', stand_hours: 'Stand hours',
+  sleep_hours: 'Sleep hours', healthy_meals_rating: 'Healthy meals',
 } as const;
 type Source = keyof typeof goalSources;
 type WaterGoal = { period: HealthGoalPeriod; target_liters: string | number | null; logged_liters: string | number | null };
 type GoalForm = {
   title: string; description: string; unit: string; target_date: string; status: Status;
   period: Period; current_value?: number; target_value?: number; source: Source;
+  minimum_minutes: string; minimum_meals_rating: string;
 };
-type HealthGoal = Omit<GoalForm, 'target_value' | 'current_value' | 'description' | 'unit' | 'target_date' | 'period' | 'source'> & {
+type HealthGoal = Omit<GoalForm, 'target_value' | 'current_value' | 'description' | 'unit' | 'target_date' | 'period' | 'source' | 'minimum_minutes' | 'minimum_meals_rating'> & {
   id: string; target_value?: number | string | null; current_value?: number | string | null;
   description?: string | null; unit?: string | null; target_date?: string | null; period?: Period;
   metric?: Exclude<Source, 'manual'> | null;
+  minimum_minutes?: number | null;
+  minimum_meals_rating?: number | null;
 };
 type Editor = { mode: 'create' } | { mode: 'edit' | 'progress'; goal: HealthGoal; date: string };
 
@@ -45,6 +50,7 @@ const actionId = (id: string) => `health-goal-actions-${id}`;
 const valueAsNumber = (value: string | number) => value === '' ? undefined : Number(value);
 const storedNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
 const dayLimits: Record<HealthGoalPeriod, number> = { daily: 1, weekly: 7, monthly: 31, quarterly: 92, yearly: 366 };
+const durationOptions = [10, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120];
 const waterGoal = (row: WaterGoal): HealthGoal => ({
   id: `water-${row.period}`, title: `${healthGoalPeriods[row.period]} water intake`, period: row.period, metric: 'water',
   target_value: row.target_liters, current_value: row.logged_liters, unit: 'L', status: 'active',
@@ -73,6 +79,8 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
       status: goal?.status ?? 'active', target_date: goal?.target_date?.slice(0, 10) ?? '',
       period: goal?.period ?? 'one_time',
       source: goal?.metric ?? 'manual',
+      minimum_minutes: goal?.minimum_minutes == null ? '' : String(goal.minimum_minutes),
+      minimum_meals_rating: String(goal?.minimum_meals_rating ?? 4),
       current_value: storedNumber(goal?.current_value), target_value: storedNumber(goal?.target_value),
     },
   });
@@ -81,7 +89,16 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
   const automatic = source !== 'manual';
   const water = source === 'water';
   const gym = source === 'gym';
-  const days = automatic && !water && source !== 'steps';
+  const timedActivity = source === 'walked' || gym;
+  const meals = source === 'healthy_meals_rating';
+  const dailyOnly = source === 'sleep_hours' || source === 'stand_hours';
+  const days = timedActivity || meals || source === 'mobility' || source === 'weight';
+  const decimal = !automatic || water || source === 'sleep_hours';
+  const allowedPeriods = gym ? { weekly: goalPeriods.weekly } : dailyOnly ? { daily: goalPeriods.daily }
+    : meals ? { daily: goalPeriods.daily, weekly: goalPeriods.weekly } : automatic ? healthGoalPeriods : goalPeriods;
+  const targetLabels: Partial<Record<Source, string>> = { water: 'Target (L)', walked: 'Walking days in this period',
+    gym: 'Gym days each week', healthy_meals_rating: 'Days at or above the rating each week', active_energy_kcal: 'Target (active kcal)',
+    exercise_minutes: 'Target (minutes)', stand_hours: 'Target (hours)', sleep_hours: 'Target (hours)' };
   const recurring = period !== 'one_time';
   const waterDuplicate = !goal && water && waterGoals.some(row => row.period === period && row.target_liters !== null);
   const sourceField = register('source');
@@ -105,15 +122,18 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
         return waterGoal({ period: period as HealthGoalPeriod, ...saved,
           logged_liters: waterGoals.find(row => row.period === period)?.logged_liters ?? null });
       }
-      const { title, target_date, current_value, source, ...rest } = data;
-      const values = { ...rest, period, title: title.trim(), target_value: gym ? Number(data.target_value) : data.target_value,
-        current_value: recurring ? undefined : current_value, target_date: recurring ? undefined : target_date || undefined };
+      const { title, target_date, current_value, source, minimum_minutes, minimum_meals_rating, ...rest } = data;
+      const values = { ...rest, period, title: title.trim(), target_value: meals && period === 'daily' ? 1 : gym ? Number(data.target_value) : data.target_value,
+        current_value: recurring ? undefined : current_value, target_date: recurring ? undefined : target_date || undefined,
+        minimum_meals_rating: meals ? Number(minimum_meals_rating) : undefined,
+        minimum_minutes: timedActivity ? minimum_minutes ? Number(minimum_minutes) : goal?.minimum_minutes != null ? null : undefined : undefined };
       // Older backends reject this path instead of silently creating a manual goal.
       if (!goal) return (await api.post<HealthGoal>(automatic ? '/health-goals/tracked' : '/health-goals',
         { ...values, metric: automatic ? source : undefined })).data;
       if (!isDirty) return goal;
       const updates = Object.fromEntries(Object.entries(values)
-        .filter(([field, value]) => value !== undefined && dirtyFields[field as keyof GoalForm]));
+        .filter(([field, value]) => value !== undefined && (dirtyFields[field as keyof GoalForm]
+          || (field === 'target_value' && meals && dirtyFields.period))));
       return (await api.put<HealthGoal>(`/health-goals/${goal.id}`, updates, { params: { date: today } })).data;
     },
     onSuccess: onSaved,
@@ -135,8 +155,13 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
             onChange={event => {
               const next = event.target.value as Source;
               void sourceField.onChange(event);
-              setValue('period', next === 'gym' ? 'weekly' : next !== 'manual' && period === 'one_time' ? 'daily' : period, { shouldDirty: true });
-              setValue('target_value', next === 'gym' ? 3 : undefined, { shouldDirty: true });
+              const nextPeriod = next === 'gym' || next === 'healthy_meals_rating' ? 'weekly'
+                : next === 'sleep_hours' || next === 'stand_hours' || (next !== 'manual' && period === 'one_time') ? 'daily' : period;
+              setValue('period', nextPeriod, { shouldDirty: true });
+              setValue('target_value', next === 'gym' ? 3 : next === 'healthy_meals_rating' ? 5
+                : next === 'walked' && nextPeriod === 'daily' ? 1 : undefined, { shouldDirty: true });
+              setValue('minimum_minutes', next === 'walked' ? '30' : '', { shouldDirty: true });
+              setValue('minimum_meals_rating', '4', { shouldDirty: true });
             }}>
             {Object.entries(goalSources).map(([id, label]) => <option key={id} value={id}>
               {id === 'manual' ? label : `Daily log · ${label}`}
@@ -158,8 +183,10 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
         </>}
         <div className="form-group">
           <label htmlFor="health-goal-period">Goal period</label>
-          <select id="health-goal-period" {...register('period')} disabled={gym || (water && !!goal)}>
-            {Object.entries(gym ? { weekly: goalPeriods.weekly } : automatic ? healthGoalPeriods : goalPeriods)
+          <select id="health-goal-period" {...register('period', {
+            onChange: event => { if (meals) setValue('target_value', event.target.value === 'daily' ? 1 : 5, { shouldDirty: true }); },
+          })} disabled={gym || dailyOnly || (water && !!goal)}>
+            {Object.entries(allowedPeriods)
               .map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
           {recurring && <p>Progress is tracked separately for each calendar period. Weeks start on Monday.</p>}
@@ -172,15 +199,32 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
             required={quick || defaultValues?.current_value !== undefined} {...register('current_value', { setValueAs: valueAsNumber })} />
         </div>}
         {!quick && <>
-          <div className="form-group" key={gym ? 'gym' : 'target'}>
-            <label htmlFor="health-goal-target">{gym ? 'Gym days each week' : water ? 'Target (L)' : 'Target value'}</label>
+          {(!meals || period !== 'daily') && <div className="form-group" key={gym ? 'gym' : 'target'}>
+            <label htmlFor="health-goal-target">{targetLabels[source] ?? 'Target value'}</label>
             {gym ? <select id="health-goal-target" {...register('target_value', { setValueAs: valueAsNumber })}>
               <option value="3">3 days</option><option value="4">4 days</option>
-            </select> : <input id="health-goal-target" type="number" step={automatic && !water ? '1' : '.01'}
-              min={automatic ? water ? '.01' : '1' : '0'}
-              max={water ? period === 'daily' ? 99.99 : 99999.99 : days && recurring ? dayLimits[period] : automatic ? 99999999 : 99999999.99}
+            </select> : <input id="health-goal-target" type="number" step={decimal ? '.01' : '1'}
+              min={automatic ? decimal ? '.01' : '1' : '0'}
+              max={dailyOnly ? 24 : water ? period === 'daily' ? 99.99 : 99999.99
+                : days && recurring ? dayLimits[period] : automatic ? 99999999 : 99999999.99}
               required={automatic || defaultValues?.target_value !== undefined} {...register('target_value', { setValueAs: valueAsNumber })} />}
-          </div>
+          </div>}
+          {meals && <div className="form-group">
+            <label htmlFor="health-goal-meals-rating">Minimum daily meals rating</label>
+            <select id="health-goal-meals-rating" aria-describedby="health-goal-meals-help" {...register('minimum_meals_rating')}>
+              {[1, 2, 3, 4, 5].map(rating => <option key={rating} value={rating}>{rating}/5</option>)}
+            </select>
+            <p id="health-goal-meals-help">Only rated days at or above this score count. Unrated days are not treated as low ratings.</p>
+          </div>}
+          {timedActivity && <div className="form-group">
+            <label htmlFor="health-goal-duration">Minimum minutes per {gym ? 'gym' : 'walking'} day</label>
+            <select id="health-goal-duration" aria-describedby="health-goal-duration-help" {...register('minimum_minutes')}>
+              <option value="">Any duration</option>
+              {Array.from(new Set([...durationOptions, ...(goal?.minimum_minutes == null ? [] : [goal.minimum_minutes])])).sort((a, b) => a - b)
+                .map(minutes => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
+            </select>
+            <p id="health-goal-duration-help">With a minimum set, only days with enough logged minutes count.</p>
+          </div>}
           {!automatic && <div className="form-group">
             <label htmlFor="health-goal-unit">Unit</label>
             <input id="health-goal-unit" maxLength={50} placeholder="e.g., walks" {...register('unit')} />
@@ -200,15 +244,15 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
         </div>
       </div>}
     </fieldset>
-    {gym && <p>Pick at least 3 or 4 gym days per week. Each checked date counts once.</p>}
+    {gym && <p>Pick 3 or 4 gym days per week. Each qualifying date counts once.</p>}
     {source === 'weight' && <p>Counts days with a recorded weight, not whether your weight went up or down.</p>}
     {waterDuplicate && <p role="status">A water goal already tracks this period. Edit that goal from the list.</p>}
     {save.isError && <ErrorMessage message={isAxiosError<{ error?: string }>(save.error) && save.error.response?.status === 409
       ? 'A goal already tracks this metric for this period.' : 'Could not save your health goal. Your changes are still here.'} />}
     <div className="daily-actions">
-      <button type="submit" className="btn-primary" disabled={save.isPending || waterDuplicate || (water && !waterAvailable)}>
-        {save.isPending ? 'Saving…' : quick ? 'Save progress' : editor.mode === 'create' ? 'Create Goal' : 'Save goal'}
-      </button>
+      <HealthAction type="submit" className="btn-primary" icon="save"
+        label={save.isPending ? 'Saving…' : quick ? 'Save progress' : editor.mode === 'create' ? 'Create Goal' : 'Save goal'}
+        disabled={save.isPending || waterDuplicate || (water && !waterAvailable)} />
       <button type="button" className="btn-secondary" disabled={save.isPending}
         onClick={() => confirmDiscard(warning, onCancel)}>Cancel</button>
     </div>
@@ -229,14 +273,11 @@ function GoalItem({ goal, busy, onEdit, onRemove }: {
       <div><h3>{goal.title}</h3>
         <span className="health-goal-status" data-status={goal.status}>{statuses[goal.status]}</span>
       </div>
-      <CardActions name={goal.title} triggerId={actionId(goal.id)}>{close => <>
-        {!goal.metric && <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); onEdit('progress'); }}>Update progress</button>}
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); onEdit('edit'); }}>Edit</button>
-        <button type="button" className="btn-danger" disabled={busy} onClick={() => { close(); onRemove(); }}>Delete</button>
-      </>}</CardActions>
     </div>
     {goal.description && <p>{goal.description}</p>}
     <p>{goalPeriods[goal.period ?? 'one_time']} goal{goal.metric && ` · ${goalSources[goal.metric]} from daily logs`}</p>
+    {goal.minimum_minutes != null && <p>At least {goal.minimum_minutes} minutes per day</p>}
+    {goal.minimum_meals_rating != null && <p>At least {goal.minimum_meals_rating}/5 per day</p>}
     <div><strong>{values}</strong>
       {hasProgress && <progress max={target} value={Math.max(0, Math.min(current, target))}
         aria-label={`Progress for ${goal.title}`} aria-valuetext={values} />}
@@ -244,6 +285,15 @@ function GoalItem({ goal, busy, onEdit, onRemove }: {
     {goal.target_date && <p>Target date: <time dateTime={goal.target_date.slice(0, 10)}>
       {format(parseISO(goal.target_date.slice(0, 10)), 'PP')}
     </time></p>}
+    <div className="health-card-actions">
+      <HealthAction id={actionId(goal.id)} icon="edit" label={`Edit ${goal.title}`} disabled={busy} onClick={() => onEdit('edit')} />
+      {goal.metric ? <Link to="/dashboard/health?view=today#log-today" className="btn-secondary health-icon-action"
+        aria-label={`Update ${goal.title} from daily log`} title={`Update ${goal.title} from daily log`}>
+        <HealthActionIcon icon="progress" />
+      </Link> : <HealthAction id={`${actionId(goal.id)}-progress`} icon="progress" label={`Update progress for ${goal.title}`}
+        disabled={busy} onClick={() => onEdit('progress')} />}
+      <HealthAction icon="delete" label={`Delete ${goal.title}`} className="btn-danger" disabled={busy} onClick={onRemove} />
+    </div>
   </li>;
 }
 
@@ -312,7 +362,8 @@ export default function HealthGoals() {
   const open = (next: Editor) => {
     setMessage('');
     remove.reset();
-    returnTo.current = next.mode === 'create' ? 'health-add-goal' : actionId(next.goal.id);
+    returnTo.current = next.mode === 'create' ? 'health-add-goal'
+      : `${actionId(next.goal.id)}${next.mode === 'progress' ? '-progress' : ''}`;
     setEditor(next);
   };
   const saveGoal = (saved: HealthGoal) => {
@@ -324,7 +375,7 @@ export default function HealthGoals() {
     void cache.invalidateQueries({ queryKey: goalsKey });
     void cache.invalidateQueries({ queryKey: ['health', 'insight-goal'] });
     if (filter !== 'all' && filter !== saved.status) setFilter('all');
-    returnTo.current = actionId(saved.id);
+    returnTo.current = `${actionId(saved.id)}${editor?.mode === 'progress' ? '-progress' : ''}`;
     setMessage(editor?.mode === 'progress' ? 'Progress saved.' : 'Health goal saved.');
     setEditor(null);
   };
@@ -365,7 +416,7 @@ export default function HealthGoals() {
     </>}
     <div role="status">{message}</div>
     {toDelete && <ConfirmationDialog title={`Delete “${toDelete.title}”?`} consequence="This goal will be removed. Your daily logs won’t change."
-      confirmLabel="Delete goal" onCancel={() => setToDelete(null)} onConfirm={() => {
+      confirmLabel="Delete goal" confirmIcon={<HealthActionIcon icon="delete" />} onCancel={() => setToDelete(null)} onConfirm={() => {
         remove.mutate(toDelete);
         setToDelete(null);
       }} />}

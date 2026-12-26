@@ -44,6 +44,11 @@ test('Health date saves merge safely and require a choice for only divergent fie
     "INSERT INTO health_goals (user_id, title, current_value) VALUES ($1, 'Prior goal', 3) RETURNING id", [migratedUser]);
   await migration('107_add_health_goal_periods');
   await migration('108_add_health_activity_tracking');
+  await scoped.query("INSERT INTO health_logs (user_id, logged_on, sleep_hours) VALUES ($1, '2026-12-17', 5.5)", [migratedUser]);
+  await migration('109_increase_health_sleep_precision');
+  await migration('110_add_health_activity_durations');
+  await migration('111_add_health_daily_activity_totals');
+  await migration('112_add_healthy_meals_and_daily_health_goals');
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });
@@ -64,6 +69,47 @@ test('Health date saves merge safely and require a choice for only divergent fie
   const save = (changes, log_id, userId) => request(`/by-date/${date}`, 'PATCH', { changes, log_id }, userId);
   const values = (before, after) => ({ before, after });
   const read = async () => (await request(`?start_date=${date}&end_date=${date}`, 'GET')).data;
+
+  await t.test('sleep hours preserve hundredths on date and legacy saves', async () => {
+    const path = '/by-date/2026-12-18';
+    const prior = await request('?start_date=2026-12-17&end_date=2026-12-17', 'GET', undefined, migratedUser);
+    assert.equal(Number(prior.data[0].sleep_hours), 5.5);
+    const created = await request(path, 'PATCH', { changes: { sleep_hours: values(null, 5.28) } });
+    assert.ok([200, 201].includes(created.status));
+    assert.equal(Number(created.data.sleep_hours), 5.28);
+    const updated = await request(path, 'PATCH', { log_id: created.data.id, changes: { sleep_hours: values(5.28, 5.3) } });
+    assert.equal(updated.status, 200);
+    assert.equal(Number(updated.data.sleep_hours), 5.3);
+    const tooPrecise = await request(path, 'PATCH', { log_id: created.data.id, changes: { sleep_hours: values(5.3, 5.281) } });
+    assert.equal(tooPrecise.status, 400);
+    const legacy = await request('/', 'POST', { logged_on: '2026-12-16', sleep_hours: '5.28' });
+    assert.equal(legacy.status, 201);
+    assert.equal(Number(legacy.data.sleep_hours), 5.28);
+    const edited = await request(`/${legacy.data.id}`, 'PUT', { sleep_hours: 5.3 });
+    assert.equal(edited.status, 200);
+    assert.equal(Number(edited.data.sleep_hours), 5.3);
+  });
+
+  await t.test('daily movement totals preserve zero, validate ranges and can be cleared', async () => {
+    const day = '2026-12-19';
+    const fields = { active_energy_kcal: 320, exercise_minutes: 42, stand_hours: 0 };
+    const changes = Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, values(null, value)]));
+    const created = await request(`/by-date/${day}`, 'PATCH', { changes });
+    assert.equal(created.status, 201);
+    const readDay = async () => (await request(`?start_date=${day}&end_date=${day}`, 'GET')).data[0];
+    const persisted = await readDay();
+    for (const [field, value] of Object.entries(fields)) assert.equal(persisted[field], value);
+    for (const [field, value] of Object.entries({ active_energy_kcal: -1, exercise_minutes: 1441, stand_hours: 25 })) {
+      assert.equal((await request(`/by-date/${day}`, 'PATCH', {
+        log_id: created.data.id, changes: { [field]: values(fields[field], value) },
+      })).status, 400);
+    }
+    const updated = await request(`/${created.data.id}`, 'PUT', { stand_hours: 12, exercise_minutes: null });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.stand_hours, 12);
+    assert.equal(updated.data.exercise_minutes, null);
+    assert.equal(updated.data.active_energy_kcal, 320);
+  });
 
   const created = await Promise.all([
     save({ sleep_hours: values(null, 7.5) }),
@@ -230,9 +276,71 @@ test('Health date saves merge safely and require a choice for only divergent fie
     const totals = async () => Object.fromEntries((await request(`-goals/?date=${asOf}`, 'GET')).data
       .filter(goal => goal.metric).map(goal => [goal.metric, Number(goal.current_value)]));
     assert.deepEqual(await totals(), { gym: 2, steps: 8000, mobility: 1, walked: 1, weight: 1 });
+    const setGymMinimum = minimum_minutes => request(`${gymPath}?date=${asOf}`, 'PUT', { minimum_minutes });
+    const walking = await request('-goals/tracked', 'POST', {
+      title: '30-minute walk', metric: 'walked', period: 'daily', target_value: 1, minimum_minutes: 30,
+    });
+    assert.equal(walking.status, 201);
+    const readWalking = async date => Number((await request(`-goals/${walking.data.id}?date=${date}`, 'GET')).data.current_value);
+    assert.equal(await readWalking('2026-12-28'), 0, 'old check-ins have no known duration');
+    assert.equal((await setGymMinimum(45)).data.minimum_minutes, 45);
+    assert.equal((await setGymMinimum(45.5)).status, 400);
+    assert.equal((await request('-goals/tracked', 'POST', {
+      title: 'Invalid timed steps', metric: 'steps', period: 'daily', target_value: 8000, minimum_minutes: 30,
+    })).status, 400);
+    assert.equal((await patch('2026-12-28', { walking_minutes: values(null, 29), gym_minutes: values(null, 44) }, monday.id)).status, 200);
+    assert.equal((await patch(asOf, { gym_minutes: values(null, 45) }, saturday.id)).status, 200);
+    assert.equal((await patch(asOf, { gym_minutes: values(45, 1441) }, saturday.id)).status, 400);
+    assert.equal((await totals()).gym, 1, 'only the day that meets the gym minimum counts');
+    assert.equal(await readWalking('2026-12-28'), 0);
+    assert.equal((await request(`/${monday.id}`, 'PUT', { walking_minutes: 30 })).data.walking_minutes, 30);
+    assert.equal(await readWalking('2026-12-28'), 1);
+    const legacy = await request('/', 'POST', { logged_on: '2027-01-03', walked: true, walking_minutes: 35 });
+    assert.equal(legacy.data.walking_minutes, 35);
+    assert.equal(await readWalking('2027-01-03'), 1);
+    assert.equal((await setGymMinimum(null)).data.minimum_minutes, null);
+    assert.equal((await totals()).gym, 2, 'removing the minimum restores checked-day tracking');
     assert.equal((await patch(asOf, { gym: values(true, null) }, saturday.id)).data.gym, null);
     assert.equal((await totals()).gym, 1);
     assert.equal((await request(`${gymPath}?date=2027-01-04`, 'GET')).data.current_value, '0');
     assert.equal((await request(`${gymPath}?date=${asOf}`, 'GET', undefined, peer)).status, 404);
+  });
+
+  await t.test('healthy meals goals count only qualifying ratings and recalculate after edits and deletes', async () => {
+    const asOf = '2027-01-02';
+    const owner = migratedUser;
+    const create = (metric, period, target_value, extra = {}) => request('-goals/tracked', 'POST',
+      { title: metric, metric, period, target_value, ...extra }, owner);
+    const write = (date, metrics, userId = owner) => request('/by-date/' + date, 'PATCH', {
+      changes: Object.fromEntries(Object.entries(metrics).map(([field, value]) => [field, values(null, value)])),
+    }, userId);
+    const mealsMetric = 'healthy_meals_rating';
+    assert.equal((await create(mealsMetric, 'weekly', 3)).status, 400);
+    assert.equal((await create(mealsMetric, 'weekly', 3, { minimum_meals_rating: 6 })).status, 400);
+    assert.equal((await create(mealsMetric, 'daily', 2, { minimum_meals_rating: 4 })).status, 400);
+    const weekly = await create(mealsMetric, 'weekly', 3, { minimum_meals_rating: 4 });
+    const daily = await create(mealsMetric, 'daily', 1, { minimum_meals_rating: 4 });
+    const move = await create('active_energy_kcal', 'weekly', 800);
+    const exercise = await create('exercise_minutes', 'weekly', 75);
+    const sleep = await create('sleep_hours', 'daily', 5.28);
+    const stand = await create('stand_hours', 'daily', 12);
+    for (const goal of [weekly, daily, move, exercise, sleep, stand]) assert.equal(goal.status, 201);
+    assert.equal((await create('stand_hours', 'weekly', 12)).status, 400);
+    assert.equal((await create('sleep_hours', 'daily', 5.281)).status, 400);
+    assert.equal((await write('2026-12-27', { [mealsMetric]: 5, active_energy_kcal: 600 })).status, 201);
+    assert.equal((await write('2026-12-28', { [mealsMetric]: 3, active_energy_kcal: 100, exercise_minutes: 15 })).status, 201);
+    assert.equal((await write('2026-12-29', { [mealsMetric]: 0 })).status, 400);
+    assert.equal((await write('2026-12-29', { exercise_minutes: 10 })).status, 201);
+    const log = await write(asOf, { [mealsMetric]: 4, active_energy_kcal: 320, exercise_minutes: 42, sleep_hours: 5.28, stand_hours: 10 });
+    assert.equal(log.data[mealsMetric], 4);
+    assert.equal((await write('2026-12-30', { [mealsMetric]: 5 }, peer)).status, 201);
+    const path = goal => `-goals/${goal.data.id}?date=${asOf}`;
+    const progress = async goal => Number((await request(path(goal), 'GET', undefined, owner)).data.current_value);
+    assert.deepEqual(await Promise.all([weekly, daily, move, exercise, sleep, stand].map(progress)), [1, 1, 420, 67, 5.28, 10]);
+    assert.equal(Number((await request(path(weekly), 'PUT', { minimum_meals_rating: 3 }, owner)).data.current_value), 2);
+    assert.equal((await request(`/${log.data.id}`, 'DELETE', undefined, peer)).status, 404);
+    assert.equal((await request(`/${log.data.id}`, 'DELETE', undefined, owner)).status, 200);
+    assert.equal(await progress(weekly), 1);
+    assert.equal(await progress(daily), 0);
   });
 });

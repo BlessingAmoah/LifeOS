@@ -274,16 +274,6 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
           <ul className="dashboard-day-items" role="list">{skippedHabits.map(habitRow)}</ul>
         </details>}
       </div>}
-      <nav className="dashboard-secondary-actions" aria-label="Additional actions">
-        <Link to="/dashboard/quarterly-audit">Quarterly Audit</Link>
-        {showFinance && <details>
-          <summary>More · Finance</summary>
-          <Link to={`${financePath}?view=receipts`}>Review receipts</Link>
-          <Link to={`${financePath}?view=transactions&panel=import`}>Import statement</Link>
-          <Link to={`${financePath}?view=payroll&panel=upload`}>Upload paystub</Link>
-          <Link to="/dashboard/profile">Balance privacy settings</Link>
-        </details>}
-      </nav>
     </div>
   </section>;
 }

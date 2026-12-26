@@ -136,3 +136,5 @@
 .grace-dialog summary { cursor: pointer; min-height: 44px; padding-block: 0.65rem; }
 .grace-reading-copy { white-space: pre-wrap; }
 .grace-scripture { border-inline-start: 3px solid var(--primary); }
+.grace-scripture h2 { margin: 0 0 .35rem; font-size: 1rem; }
+.grace-scripture blockquote { margin: 0; max-width: 70ch; }

@@ -75,6 +75,8 @@
 .health-today-workspace > .health-form { margin: 0; box-shadow: none; }
 .health-today-panel { display: grid; gap: .75rem; overflow-wrap: anywhere; }
 .health-today-panel > .btn-primary { justify-self: start; min-height: 44px; }
+.health-icon-action { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; padding: .45rem; line-height: 1; }
+.health-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .health-today-panel :is(h2, p), .health-log-hint { margin: 0; }
 .health-today-panel p, .health-log-hint { color: var(--text-light); }
 .health-today-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .4rem; }
@@ -97,6 +99,26 @@
 .health-today-metrics > div { padding: .45rem .65rem; border: 1px solid var(--border-strong); border-radius: .55rem; background: var(--background); }
 .health-today-metrics dt { color: var(--text-light); }
 .health-today-metrics dd { margin: 0; font-weight: 700; }
+.health-today-metrics > .health-mood-summary {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .15rem .65rem;
+  background: var(--positive-bg);
+}
+.health .health-mood-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .65rem;
+  padding: .45rem .65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .55rem;
+  background: var(--positive-bg);
+}
+.health .health-mood-field label { margin: 0; }
+.health .health-mood-field select { min-width: 0; min-height: 44px; max-width: 22rem; }
 .health-recent-checkins ul { display: grid; list-style: none; margin: 0; padding: 0; gap: .45rem; }
 .health-recent-checkins .health-recent-row {
   display: grid;
@@ -120,7 +142,7 @@
   border-radius: .85rem;
   background: var(--surface);
 }
-.health-history-bar, .health-history-filters, .health-history-row {
+.health-history-bar, .health-history-filters {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -148,6 +170,9 @@
 .health-history-list { list-style: none; display: grid; gap: .45rem; margin: 0; padding: 0; }
 .health-history-list-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
 .health-history-row {
+  display: grid;
+  align-content: start;
+  gap: .55rem;
   min-width: 0;
   padding: .55rem .65rem;
   border: 1px solid var(--border-strong);
@@ -156,9 +181,8 @@
 }
 .health-history-row > div { min-width: 0; }
 .health-history-row time { font-weight: 650; }
-.health-history-row p { font-size: .9rem; }
-.health-history-list-grid .health-history-row { display: grid; align-content: space-between; justify-content: stretch; }
-.health-history-list-grid .health-history-row > button { justify-self: start; }
+.health-history-row .health-today-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+.health-history-row .health-today-metrics > div:not(.health-mood-summary) { border: 0; padding: 0; background: none; }
 .health-history-empty, .health-history-note { padding: .65rem; border-radius: .45rem; background: var(--background); }
 .health-history-details { overflow-wrap: anywhere; }
 .health-history-details > p, .health-history-note > p { white-space: pre-wrap; }
@@ -201,7 +225,6 @@
   border-radius: .55rem;
   overflow-wrap: anywhere;
 }
-.health-goal-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .5rem; }
 .health-goal-status {
   display: inline-block;
   margin-block-start: .2rem;
@@ -297,9 +320,9 @@
   border-radius: .55rem;
   padding: .35rem .65rem;
 }
-.health-activity-checks > div { display: flex; flex-wrap: wrap; gap: 0 .85rem; }
-.health-activity-checks label { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; cursor: pointer; }
-.health-form .health-activity-checks input { width: 1.15rem; height: 1.15rem; min-height: 0; accent-color: var(--positive); }
+.health-activity-options { display: flex; flex-wrap: wrap; gap: 0 .85rem; }
+.health-activity-options label { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; cursor: pointer; }
+.health-form .health-activity-options input { width: 1.15rem; height: 1.15rem; min-height: 0; accent-color: var(--positive); }
 .health-activity-checks p { margin: 0; }
 .health-insights-selectors label { display: grid; gap: .2rem; min-width: 0; }
 .health-insights-selectors select { min-height: 44px; max-width: 100%; }

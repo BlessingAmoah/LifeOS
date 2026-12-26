@@ -59,11 +59,12 @@ export const exportToPDF = async (
   title: string,
   data: any[],
   columns: { key: string; label: string }[],
-  filename: string
+  filename: string,
+  orientation: 'portrait' | 'landscape' = 'portrait',
 ) => {
   if (!columns.length) throw new Error('No columns to export.');
   const { jsPDF } = await import('jspdf');
-  const doc = new jsPDF();
+  const doc = new jsPDF({ orientation });
 
   doc.setFontSize(16);
   doc.text(title, 14, 15);
@@ -185,8 +186,14 @@ export const exportHealthLogsToCSV = (logs: any[]) => {
     'Sleep Hours': l.sleep_hours || '',
     'Water (L)': l.water_liters ?? '',
     'Steps': l.steps ?? '',
+    'Move (active kcal)': l.active_energy_kcal ?? '',
+    'Exercise Minutes': l.exercise_minutes ?? '',
+    'Stand Hours': l.stand_hours ?? '',
+    'Healthy Meals Rating (1–5)': l.healthy_meals_rating ?? '',
     'Walk': l.walked ? 'Yes' : '',
+    'Walking Minutes': l.walking_minutes ?? '',
     'Gym': l.gym ? 'Yes' : '',
+    'Gym Minutes': l.gym_minutes ?? '',
     'Stretch or mobility': l.mobility ? 'Yes' : '',
     'Energy Level': l.energy_level || '',
     'Exercise': l.exercise || '',
