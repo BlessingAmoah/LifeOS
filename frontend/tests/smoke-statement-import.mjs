@@ -11,7 +11,8 @@ const transaction = { date: '2026-12-01', description: 'Lunch', amount: '10.00',
 const saved = { ...transaction, id: 'saved', date: '2026-11-30', currency: 'USD', amount: '9.00', category: 'Food' };
 const rows = [
   { line: 2, issues: ['Invalid date'], similar: false },
-  { line: 3, transaction, issues: [], similar: true },
+  { line: 3, transaction: { ...transaction, category: 'Dining & Entertainment' }, issues: [], similar: true,
+    categoryMatch: { suggestion: { category: 'Dining & Entertainment', title: 'Lunch POS', reason: 'title_variant' } } },
   { line: 6, transaction, issues: [], similar: true, bankMatch: saved },
   { line: 5, transaction: { ...transaction, type: 'income', description: 'Reversal' }, issues: [], reversalCredit: true },
   { line: 4, transaction: { ...transaction, description: 'Transfer' }, issues: [], similar: false,
@@ -49,7 +50,7 @@ try {
       if (path === previewPath) previewCalls++;
       if (path === '/api/transactions' && searchParams.has('account_id')) scope = Object.fromEntries(searchParams);
       if (path === '/api/transactions-import/account-import') {
-        assert.match(request.postData(), /name="category_overrides"\r\n\r\n\[\[7,"Shopping"\]\]/);
+        assert.match(request.postData(), /name="category_overrides"\r\n\r\n\[\[3,"Dining & Entertainment"\],\[7,"Shopping"\]\]/);
         if (++importCalls === 1) return route.fulfill({ status: 503, json: { error: 'Synthetic offline import' } });
         return route.fulfill({ status: 201, json: report });
       }
@@ -137,6 +138,9 @@ try {
     await button('Possible duplicates (2)').click();
     assert.equal(await page.getByLabel('Include line 3').isChecked(), false);
     await button('All (6)').click();
+    assert.equal(await page.getByLabel('Category for 3').inputValue(), 'Dining & Entertainment');
+    await page.getByText('Why this matched', { exact: true }).click();
+    await page.getByText('Similar title: Lunch POS', { exact: true }).waitFor();
     await button('Select all without warnings').click();
     for (const line of [3, 4, 5]) assert.equal(await page.getByLabel(`Include line ${line}`).isChecked(), false);
     assert.equal(await page.getByLabel('Include line 7').isChecked(), true);

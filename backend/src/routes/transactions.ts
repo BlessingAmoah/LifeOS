@@ -5,6 +5,7 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { receiptKindSql } from '../utils/receiptRouting';
+import { loadTransactionCategoryMatcher, uncategorizedSql, type CategoryTitle } from '../utils/transactionCategoryMatching';
 
 const router = express.Router();
 const transactionTypes = ['income', 'expense', 'transfer'];
@@ -163,6 +164,78 @@ router.get('/summary', authenticate, [
   } catch (error: any) {
     console.error('Get transaction summary error:', error);
     res.status(500).json({ error: 'Failed to fetch transaction summary' });
+  }
+});
+
+router.get('/category-review', authenticate, async (req: AuthRequest, res) => {
+  try {
+    const [matcher, { rows }] = await Promise.all([
+      loadTransactionCategoryMatcher(pool, req.userId),
+      pool.query<CategoryTitle & { id: string; type: string; amount: string; transaction_date: string; account_name: string | null }>(`
+        SELECT t.id, t.type, t.description, t.amount::text, t.currency, COALESCE(t.allocation_kind, t.type) AS kind,
+          TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date, t.financial_account_id AS account_id,
+          COALESCE(a.name, t.account) AS account_name
+        FROM transactions t LEFT JOIN financial_accounts a ON a.id = t.financial_account_id AND a.user_id = t.user_id
+        WHERE t.user_id = $1 AND ${uncategorizedSql('t.category')}
+        ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC`, [req.userId]),
+    ]);
+    return res.json(rows.map(row => ({ ...row, ...matcher(row) })));
+  } catch (error) {
+    console.error('Load transaction category review failed:', error instanceof Error ? error.name : 'Unknown error');
+    return res.status(500).json({ error: 'Could not review uncategorized transactions.' });
+  }
+});
+
+const categoryReviewBatch = [
+  body('rows').isArray({ min: 1, max: 100 }),
+  body('rows.*.id').isString().bail().isUUID().toLowerCase(),
+  body('rows.*.category').isString().bail().trim().isLength({ min: 1, max: 100 })
+    .custom(value => !/\0/.test(value) && value.replace(/\s+/g, ' ').trim().toLowerCase() !== 'uncategorized'),
+];
+const validCategoryBatch = (req: AuthRequest) =>
+  validationResult(req).isEmpty() && new Set(req.body.rows.map((row: { id: string }) => row.id)).size === req.body.rows.length;
+
+router.post('/category-review/apply', authenticate, categoryReviewBatch, async (req: AuthRequest, res) => {
+  if (!validCategoryBatch(req)) return res.status(400).json({ error: 'Choose valid transactions and categories.' });
+  try {
+    const { rows } = await pool.query(`
+      WITH choices AS (
+        SELECT id, category FROM jsonb_to_recordset($2::jsonb) AS input(id uuid, category text)
+      ), previous AS (
+        SELECT t.id, t.category, c.category AS choice
+        FROM transactions t JOIN choices c ON c.id = t.id
+        WHERE t.user_id = $1 AND ${uncategorizedSql('t.category')}
+        ORDER BY t.id FOR UPDATE OF t
+      )
+      UPDATE transactions t SET category = finance_category_label(COALESCE(t.allocation_kind, t.type), p.choice)
+      FROM previous p WHERE t.user_id = $1 AND t.id = p.id
+      RETURNING t.id, t.category, p.category AS previous_category, t.updated_at::text AS version`,
+    [req.userId, JSON.stringify(req.body.rows)]);
+    return res.json(rows);
+  } catch (error) {
+    console.error('Apply transaction category review failed:', error instanceof Error ? error.name : 'Unknown error');
+    return res.status(500).json({ error: 'Could not apply the selected transaction categories.' });
+  }
+});
+
+router.post('/category-review/undo', authenticate, [
+  ...categoryReviewBatch,
+  body('rows.*.previous_category').isString().bail().isLength({ max: 100 })
+    .custom(value => !/\0/.test(value) && ['', 'uncategorized'].includes(value.trim().toLowerCase())),
+  body('rows.*.version').isString().bail().isLength({ min: 1, max: 64 }),
+], async (req: AuthRequest, res) => {
+  if (!validCategoryBatch(req)) return res.status(400).json({ error: 'Choose a valid category update to undo.' });
+  try {
+    const { rows } = await pool.query<{ id: string }>(`
+      UPDATE transactions t SET category = u.previous_category
+      FROM jsonb_to_recordset($2::jsonb) AS u(id uuid, category text, previous_category text, version text)
+      WHERE t.user_id = $1 AND t.id = u.id AND t.category = u.category AND t.updated_at::text = u.version
+        AND ${uncategorizedSql('u.previous_category')}
+      RETURNING t.id`, [req.userId, JSON.stringify(req.body.rows)]);
+    return res.json(rows);
+  } catch (error) {
+    console.error('Undo transaction category review failed:', error instanceof Error ? error.name : 'Unknown error');
+    return res.status(500).json({ error: 'Could not undo the last category update.' });
   }
 });
 

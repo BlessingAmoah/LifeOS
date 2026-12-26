@@ -8,6 +8,7 @@ import ConfirmButton from './ConfirmButton';
 import PaystubImport from './PaystubImport';
 import { useFinanceCategories } from '../hooks/useFinanceCategories';
 import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
+import { CategoryMatchDetails, type FinanceCategoryMatch } from './FinanceCategoryReview';
 import TransactionMatchComparison from './TransactionMatchComparison';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
@@ -42,6 +43,7 @@ type Row = StatementSource & {
   savedMatch?: { id: string; date: string; amount: string; description: string };
   repeatedIdLine?: number;
   warning?: string;
+  categoryMatch?: FinanceCategoryMatch;
   transferMatch?: { account_name: string; date: string; amount: string; kind: 'recorded_transfer' | 'opposite_entry' };
   transaction?: { date: string; amount: string; type: 'income' | 'expense'; description: string; category: string | null };
 };
@@ -515,8 +517,9 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
     try {
       const data = formData(file);
       data.append('selected_lines', JSON.stringify([...picked]));
-      data.append('category_overrides', JSON.stringify([...picked]
-        .filter(line => categoryEdits[line] !== undefined).map(line => [line, categoryEdits[line]])));
+      data.append('category_overrides', JSON.stringify(result.rows.flatMap(({ line, transaction, categoryMatch }) =>
+        picked.has(line) && transaction && (categoryEdits[line] !== undefined || categoryMatch)
+          ? [[line, categoryEdits[line] ?? transaction.category ?? '']] : [])));
       const response = await api.post<StatementReport>('/transactions-import/account-import', data, options);
       setReport(response.data);
       setConfirming(false);
@@ -826,7 +829,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <table className="statement-review-table" role="table">
           <caption>{filter}: rows {start + 1}–{Math.min(start + pageSize, rowCount)} of {rowCount} ({isPdf ? 'PDF page and extracted row' : 'line numbers refer to the CSV'})</caption>
           <thead role="rowgroup"><tr role="row"><th scope="col">{sourceHeading}</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Result</th></tr></thead>
-          <tbody role="rowgroup">{visibleRows?.slice(start, start + pageSize).map(({ line, page, transaction, previewActivity, issues, similar, similarDescription, warning, transferMatch, reversalCredit, bankMatch, savedMatch, repeatedIdLine }) => <tr key={line} role="row">
+          <tbody role="rowgroup">{visibleRows?.slice(start, start + pageSize).map(({ line, page, transaction, previewActivity, issues, similar, similarDescription, warning, transferMatch, reversalCredit, bankMatch, savedMatch, repeatedIdLine, categoryMatch }) => <tr key={line} role="row">
             <th scope="row" role="rowheader" className="statement-review-source">{sourceLabel({ line, page })}</th>
             <td role="cell" className="statement-review-date">{transaction?.date ?? previewActivity?.date ?? '—'}</td>
             <td role="cell" className="statement-review-description">{transaction?.description ?? previewActivity?.description ?? '—'}</td>
@@ -840,6 +843,8 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
               <FinanceCategoryOptions labels={categoryLabels(transaction.type)}
                 value={categoryEdits[line] ?? transaction.category ?? ''} placeholder="Uncategorized" />
             </select>
+            {categoryMatch && ('suggestion' in categoryMatch || categoryMatch.reason === 'conflicting_history') &&
+              <CategoryMatchDetails match={categoryMatch} />}
             {!busy && !confirming && !result.existingBatchId && <AddFinanceCategory kind={transaction.type}
               onAdded={label => setCategoryEdits(previous => ({ ...previous, [line]: label }))} />}
             </> : '—'}</td><td role="cell" className="statement-review-type">{transaction?.type ?? (previewActivity?.code === 'CDEP' ? 'Wallet transfer' : previewActivity?.code) ?? '—'}</td>

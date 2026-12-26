@@ -3702,6 +3702,84 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(exported.finance_custom_categories.length, 2);
     assert.equal(exported.transactions.filter(row => row.allocation_kind).length, 2);
   });
+  await t.test('category review scans all dates and accounts and applies only selected uncategorized records', async () => {
+    const [owner, savings, checking, foreign, foreignOwner] = Array.from({ length: 5 }, () => randomUUID());
+    await pg.query('INSERT INTO users VALUES ($1), ($2)', [owner, foreignOwner]);
+    await pg.query(`INSERT INTO financial_accounts (id, user_id, account_type, currency, name) VALUES
+      ($1, $4, 'savings', 'USD', 'Review Savings'), ($2, $4, 'checking', 'USD', 'Review Checking'),
+      ($3, $5, 'checking', 'USD', 'Other Owner Review')`, [savings, checking, foreign, owner, foreignOwner]);
+    const insert = async (category, title, account = savings, type = 'expense', date = '2026-11-17', userId = owner) =>
+      (await pg.query(`INSERT INTO transactions (user_id, description, category, type, amount, financial_account_id, transaction_date)
+        VALUES ($1,$2,$3,$4,50,$5,$6) RETURNING id`, [userId, title, category, type, account, date])).rows[0].id;
+    const saved = await insert('Transfers', 'Transfer To ONLINE SAVINGS 1886');
+    const incoming = await insert('Uncategorized', 'Transfer From ONLINE SAVINGS 1886', savings, 'income', '2024-01-10');
+    const different = await insert('Uncategorized', 'Transfer From ONLINE SAVINGS 0912', savings, 'income');
+    await insert('Transfers', 'Zelle Payment To SAMPLE PAYEE OBF1MU7MD');
+    const zelle = await insert('', 'Zelle Payment To SAMPLE PAYEE SBE1DUG8D');
+    await insert('Groceries & Food Essentials', 'Market Street Grocery #042 POS', checking);
+    const grocery = await insert('  uncategorized  ', 'Market Street Grocery #042', checking);
+    await insert('Utilities', 'City Electric Autopay', checking);
+    const utility = await insert('Uncategorized', 'City Electrc', checking);
+    await insert('Family', 'Zelle Payment To OTHER PAYEE GR45T19B');
+    await insert('Transfers', 'Zelle Payment To OTHER PAYEE FA45T19A');
+    const conflicting = await insert('Uncategorized', 'Zelle Payment To OTHER PAYEE XW45G19T');
+    const otherOwnerRow = await insert('Uncategorized', 'City Electric', foreign, 'expense', '2026-11-17', foreignOwner);
+    await insert('Transportation', 'City Electric', foreign, 'expense', '2026-11-17', foreignOwner);
+    await pg.query(`INSERT INTO transactions (user_id, type, amount, category, description, transaction_date, financial_account_id)
+      SELECT $1, 'expense', 1, 'Uncategorized', 'Unknown merchant ' || i, '2026-11-18', $2
+      FROM generate_series(1, 110) i`, [owner, checking]);
+    const path = '/transactions/category-review';
+    const review = await (await call(`${path}?limit=1&start_date=2026-11-01`, 'GET', null, owner)).json();
+    assert.equal(review.length, 116);
+    const byId = Object.fromEntries(review.map(row => [row.id, row]));
+    assert.equal(byId[incoming].suggestion.reason, 'opposite_direction');
+    assert.equal(byId[incoming].suggestion.category, 'Transfers');
+    assert.equal(byId[zelle].suggestion.reason, 'reference_changed');
+    assert.equal(byId[grocery].suggestion.category, 'Groceries & Food Essentials');
+    assert.equal(byId[utility].suggestion.category, 'Housing & Utilities');
+    assert.equal(byId[different].reason, 'no_match');
+    assert.equal(byId[conflicting].reason, 'conflicting_history');
+    assert.equal(byId[otherOwnerRow], undefined);
+    const input = [incoming, grocery, saved, otherOwnerRow].map(id => ({ id, category: byId[id]?.suggestion?.category ?? 'Shopping' }));
+    const response = await call(`${path}/apply`, 'POST', { rows: input }, owner);
+    const applied = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(applied));
+    assert.deepEqual(new Set(applied.map(row => row.id)), new Set([incoming, grocery]));
+    const read = async id => (await pg.query('SELECT category, type, amount::text, financial_account_id FROM transactions WHERE id=$1', [id])).rows[0];
+    assert.deepEqual(await read(incoming), { category: 'Transfers', type: 'income', amount: '50.00', financial_account_id: savings });
+    assert.equal((await read(zelle)).category, '');
+    assert.equal((await read(saved)).category, 'Transfers');
+    assert.equal((await read(otherOwnerRow)).category, 'Uncategorized');
+    assert.equal((await call(`${path}/apply`, 'POST', { rows: [input[0], input[0]] }, owner)).status, 400);
+    await pg.query(`UPDATE transactions SET category = 'Shopping' WHERE id=$1`, [grocery]);
+    const undo = await call(`${path}/undo`, 'POST', { rows: applied }, owner);
+    assert.equal(undo.status, 200);
+    assert.deepEqual(await undo.json(), [{ id: incoming }]);
+    assert.equal((await read(incoming)).category, 'Uncategorized');
+    assert.equal((await read(grocery)).category, 'Shopping');
+
+    const form = new FormData();
+    form.set('account_id', savings);
+    form.set('mapping', JSON.stringify(split));
+    form.set('file', new Blob(['Date,Description,Debit,Credit,Category\n20/11/2026,Transfer From ONLINE SAVINGS 1886,,25,\n21/11/2026,Zelle Payment To SAMPLE PAYEE AB32CD98,10,,Family\n22/11/2026,Unseen Merchant,10,,\n'], { type: 'text/csv' }), 'review.csv');
+    const preview = await fetch(previewPath, { method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: owner })}` }, body: form });
+    const statement = await preview.json();
+    assert.equal(preview.status, 200, JSON.stringify(statement));
+    assert.deepEqual(statement.rows.map(row => row.transaction.category), ['Transfers', 'Family', null]);
+    assert.equal(statement.rows[0].categoryMatch.suggestion.reason, 'opposite_direction');
+    assert.equal(statement.rows[1].categoryMatch, undefined);
+    assert.equal(statement.rows[2].categoryMatch, undefined);
+    form.set('selected_lines', '[2,3,4]');
+    form.set('category_overrides', JSON.stringify([[2, statement.rows[0].transaction.category], [4, '']]));
+    const imported = await fetch(previewPath.replace('account-preview', 'account-import'),
+      { method: 'POST', headers: { Authorization: `Bearer ${generateToken({ userId: owner })}` }, body: form });
+    const batch = await imported.json();
+    assert.equal(imported.status, 201, JSON.stringify(batch));
+    assert.deepEqual((await pg.query(`SELECT category, type FROM transactions WHERE statement_import_batch_id=$1
+      ORDER BY transaction_date`, [batch.id])).rows, [
+      { category: 'Transfers', type: 'income' }, { category: 'Family', type: 'expense' }, { category: 'Uncategorized', type: 'expense' },
+    ]);
+  });
   const groupedPlan = await call(planner('2026-11-05'), 'GET', null, emptyOwner);
   assert.equal(groupedPlan.status, 200);
   const groupedLines = await groupedPlan.json();

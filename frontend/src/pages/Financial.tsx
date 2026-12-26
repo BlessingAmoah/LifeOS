@@ -18,6 +18,7 @@ import FinancialAccounts from '../components/FinancialAccounts';
 import FinanceLayoutToggle from '../components/FinanceLayoutToggle';
 import FinanceCategoryCatalog, { AddFinanceCategory, FinanceCategoryOptions } from '../components/FinanceCategoryCatalog';
 import FinanceDuplicateReview from '../components/FinanceDuplicateReview';
+import FinanceCategoryReview from '../components/FinanceCategoryReview';
 import FinanceRecordCard from '../components/FinanceRecordCard';
 import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
@@ -91,7 +92,7 @@ const financeMore = [
 type FinanceView = typeof financePrimary[number]['id'] | typeof financeMore[number]['items'][number]['id'] | 'summary' | 'cashflow';
 const financeViews = [...financePrimary, ...financeMore.flatMap<{ id: FinanceView }>(group => group.items)];
 type RoutedPanel = 'import' | 'history';
-type LocalPanel = 'editor' | 'refunds';
+type LocalPanel = 'editor' | 'refunds' | 'category-review';
 const receiptViews = ['receipts', 'expense-receipts', 'bills', 'scheduled-payments'] as const;
 
 function FinanceNavigation({ active, routedPanel, disabled, onSelect, budget }: {
@@ -1713,6 +1714,12 @@ const Financial = () => {
                   </DetailPanel>}
                   {!transactionPanel && <button type="button" className="btn-secondary"
                     onClick={() => selectFinanceView('categories')}>Category Catalog</button>}
+                  {!transactionPanel && <button type="button" className="btn-secondary"
+                    onClick={event => {
+                      const details = event.currentTarget.closest('details');
+                      if (details) details.open = false;
+                      setTransactionPanel('category-review');
+                    }}>Review uncategorized</button>}
                   {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal &&
                     (['csv', 'pdf'] as const).map(format =>
                       <button key={format} type="button" className="btn-secondary" disabled={transactionExport.isPending}
@@ -1947,6 +1954,9 @@ const Financial = () => {
           {transactionPanel === 'import' && <StatementPreview accounts={accounts} loading={accountQuery.isPending}
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={closeStatementImport} onUndone={onStatementChanged} />}
+          {transactionPanel === 'category-review' && ownerId && <FinanceCategoryReview key={ownerId} owner={ownerId}
+            onClose={() => { setTransactionPanel(null); moreTransactionActionsRef.current?.focus(); }}
+            onChange={invalidateTransactionReports} />}
           {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError}
             view={receiptView ?? 'receipts'} onView={selectFinanceView} today={reportingDate} scheduleId={searchParams.get('schedule')}
             onReviewExpense={handleReviewExpense} onClose={() => {

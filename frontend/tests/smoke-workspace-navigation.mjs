@@ -206,6 +206,26 @@ try {
         classifyExpense(request.postDataJSON());
         return route.fulfill({ status: 204 });
       }
+      if (path === '/transactions/category-review') {
+        assert.deepEqual(options, {});
+        const rows = Array.from({ length: 26 }, (_, index) => ({
+          id: `review-${index + 1}`, description: `Market ${index + 1}`, transaction_date: index === 25 ? '2024-10-01' : '2026-02-05',
+          amount: '22.00', type: 'expense', kind: 'expense', currency: 'USD', account_name: index === 25 ? 'Savings' : 'Checking',
+          suggestion: { category: 'Groceries & Food Essentials', title: `Market ${index + 1} POS`, reason: 'title_variant' },
+        }));
+        return route.fulfill({ json: [...rows, { ...rows[0], id: 'no-match', description: 'Unknown merchant',
+          suggestion: undefined, reason: 'no_match' }] });
+      }
+      if (path === '/transactions/category-review/apply') {
+        const { rows } = request.postDataJSON();
+        assert.deepEqual(rows.map(row => row.id), ['review-1', 'review-26']);
+        return route.fulfill({ json: rows.map(row => ({ ...row, previous_category: 'Uncategorized', version: 'applied' })) });
+      }
+      if (path === '/transactions/category-review/undo') {
+        const { rows } = request.postDataJSON();
+        assert.deepEqual(rows.map(row => [row.id, row.version]), [['review-1', 'applied'], ['review-26', 'applied']]);
+        return route.fulfill({ json: rows.map(({ id }) => ({ id })) });
+      }
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
       if (path === '/transactions' && options.view === 'page' && options.category_key === 'tax payments'
         && options.start_date === '2026-01-01') {
@@ -660,6 +680,34 @@ try {
     await transactionFiltersPanel.getByLabel('Filter by transaction type').selectOption('expense');
     await page.keyboard.press('Escape');
     await filterTransactions.and(page.locator(':focus')).waitFor();
+    {
+      const moreTransactions = page.locator('.transaction-more-actions > summary');
+      await moreTransactions.click();
+      await page.getByRole('button', { name: 'Review uncategorized', exact: true }).click();
+      const categoryReview = page.getByRole('region', { name: 'Review uncategorized transactions' });
+      const readyCategories = categoryReview.getByRole('region', { name: 'Ready to categorize' });
+      await categoryReview.getByRole('heading', { level: 2 }).and(page.locator(':focus')).waitFor();
+      await readyCategories.getByText('26 of 26 ready selected').waitFor();
+      await readyCategories.getByRole('button', { name: 'Clear selection' }).click();
+      await readyCategories.getByRole('checkbox', { name: /^Select Market 1,/ }).check();
+      await readyCategories.getByRole('button', { name: 'Next rows' }).click();
+      await readyCategories.getByRole('checkbox', { name: /^Select Market 26,/ }).check();
+      await categoryReview.getByRole('button', { name: 'Apply to 2 transactions' }).click();
+      await categoryReview.getByText('2 transactions categorized.', { exact: true }).waitFor();
+      await categoryReview.getByText('Unknown merchant', { exact: true }).waitFor();
+      await readyCategories.getByText('0 of 24 ready selected').waitFor();
+      await categoryReview.getByRole('button', { name: 'Undo last apply' }).click();
+      await readyCategories.getByText('2 of 26 ready selected').waitFor();
+      await readyCategories.getByRole('button', { name: 'Select all ready' }).click();
+      await categoryReview.getByRole('button', { name: 'Apply to 26 transactions' }).waitFor();
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await readyCategories.getByRole('button', { name: width === 320 ? 'Grid' : 'List' }).click();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await categoryReview.getByRole('button', { name: 'Back to transactions' }).click();
+      await moreTransactions.and(page.locator(':focus')).waitFor();
+    }
     const allFinance = finance.getByText('More', { exact: true });
     const moreTarget = await inFirstScreen(allFinance);
     assert.ok(moreTarget.width >= 44 && moreTarget.height >= 44);

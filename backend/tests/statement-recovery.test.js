@@ -43,7 +43,7 @@ test('concurrent statement retries and late deposits do not duplicate money', as
     CREATE TABLE health_logs(id uuid PRIMARY KEY);
     CREATE TABLE journal_workspace_entries(user_id uuid, id uuid, PRIMARY KEY(user_id,id));`);
   for (const name of ['043_add_statement_import_batches', '044_add_statement_import_undo', '054_add_finance_receipt_drafts',
-    '069_link_paystub_deposits', '074_add_statement_bank_ids', '084_add_habit_check_in_links']) {
+    '069_link_paystub_deposits', '074_add_statement_bank_ids', '084_add_habit_check_in_links', '113_add_finance_category_catalog']) {
     await pool.query(readFileSync(resolve(__dirname, '../../database/migrations', `${name}.sql`), 'utf8'));
   }
   await pool.query('INSERT INTO users VALUES ($1)', [user]);

@@ -14,6 +14,7 @@ import { readPdfPaystub, readPdfStatement } from '../utils/pdfStatement';
 import { candidateLimit, fuzzyStatementRows, maxDescriptionLength } from '../utils/statementSimilarity';
 import { isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { suggestStatementCategory } from '../utils/statementCategories';
+import { loadTransactionCategoryMatcher } from '../utils/transactionCategoryMatching';
 import { findStatementTransferMatches, isExplicitStatementTransfer } from '../utils/statementTransfers';
 import type { Paystub } from '../utils/paystub';
 
@@ -84,7 +85,7 @@ function routeCombinedStatement(statement: StatementDocument, accounts: StoredSt
   }
   return { assigned, unmatched };
 }
-const parseMappedStatement = (statement: StatementDocument, mapping: string, currency: string, pdf: boolean, combined = false) => {
+const parseMappedStatement = (statement: StatementDocument, mapping: string, currency: string, pdf: boolean, combined = false, pdfCategories = true) => {
   if (mapping.length > 2048) throw new StatementPreviewError('Choose valid statement preview options.');
   validateStatementCurrency(statement, currency);
   const dateFormat = !statement.pdfLayout ? undefined : statement.pdfLayout === 'activity-with-balance' ? 'MM/DD/YYYY' : 'YYYY-MM-DD';
@@ -101,7 +102,7 @@ const parseMappedStatement = (statement: StatementDocument, mapping: string, cur
       /^(?:ach deposit from one finance\b|ach withdrawal .*\b(?:payment|moneyline|affirm\.com)\b)/i.test(description)) {
       row.warning ??= 'Possible transfer or repayment. Leave it unselected if you plan to record it separately.';
     }
-    if (pdf && !row.warning && !transaction.category) {
+    if (pdf && pdfCategories && !row.warning && !transaction.category) {
       transaction.category = suggestStatementCategory(description, type);
     }
   }
@@ -238,16 +239,19 @@ router.post('/account-preview', authenticate, uploadStatement,
         WHERE user_id = $1 AND account_id = $2 ORDER BY lower(name), id`, [req.userId, account.id]);
       return res.json({ account, columns: statement.columns, header_signature: headerSignature(statement.columns), templates });
     }
-    const { result, bankIds } = parseMappedStatement(statement, mapping, account.currency, pdf, combined === 'true');
+    const { result, bankIds } = parseMappedStatement(statement, mapping, account.currency, pdf, combined === 'true', false);
+    const missingCategory = (category: string | null) => !category?.trim() || /^uncategorized$/i.test(category.trim());
     const transferCandidates = result.rows.flatMap(({ line, transaction }) =>
       transaction && isExplicitStatementTransfer(transaction.description)
         ? [{ line, date: transaction.date, type: transaction.type, amount: transaction.amount }] : []);
-    const [similar, existing, transferMatches, saved] = await Promise.all([
+    const [similar, existing, transferMatches, saved, matchCategory] = await Promise.all([
       findSimilarRows(result, account, req.userId, fuzzy === 'true'),
       pool.query<{ id: string }>(`SELECT id FROM statement_import_batches
         WHERE user_id=$1 AND account_id=$2 AND file_sha256=$3`, [req.userId, account.id, fileHash(req.file.buffer)]),
       findStatementTransferMatches(req.userId, account, transferCandidates),
       bankMatches(bankIds, account.id, req.userId),
+      result.rows.some(row => row.transaction && missingCategory(row.transaction.category))
+        ? loadTransactionCategoryMatcher(pool, req.userId, account.currency) : undefined,
     ]);
     const firstLine = new Map<string, number>();
     const repeated = new Set<string>();
@@ -264,6 +268,16 @@ router.post('/account-preview', authenticate, uploadStatement,
         const hash = row.transaction && bankIds.get(row.line);
         const bankMatch = hash && saved.get(hash);
         if (bankMatch) return { ...row, bankMatch, similar: true };
+        const transaction = row.transaction;
+        const categoryMatch = transaction && missingCategory(transaction.category) && matchCategory
+          ? matchCategory({ description: transaction.description, kind: transaction.type, currency: account.currency, account_id: account.id })
+          : undefined;
+        if (transaction && categoryMatch) {
+          if ('suggestion' in categoryMatch) transaction.category = categoryMatch.suggestion.category;
+          else if (pdf && !row.warning && !transaction.category && categoryMatch.reason === 'no_match') {
+            transaction.category = suggestStatementCategory(transaction.description, transaction.type);
+          }
+        }
         const repeatedIdLine = hash && repeated.has(hash) ? firstLine.get(hash) : undefined;
         const exact = similar.exact.has(row.line);
         const near = similar.descriptions.has(row.line);
@@ -271,6 +285,7 @@ router.post('/account-preview', authenticate, uploadStatement,
         const savedMatch = similar.savedMatches.get(row.line);
         return { ...row, repeatedIdLine, similar: exact || near || !!repeatedIdLine, ...(!exact && near ? { similarDescription: true } : {}),
           ...(savedMatch && { savedMatch }),
+          ...(categoryMatch && ('suggestion' in categoryMatch || categoryMatch.reason === 'conflicting_history') && { categoryMatch }),
           ...(transferMatch ? { transferMatch } : {}) };
       }) });
   } catch (error) {

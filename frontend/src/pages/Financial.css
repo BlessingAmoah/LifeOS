@@ -1839,3 +1839,40 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
   margin: 0;
   overflow-wrap: anywhere;
 }
+.transaction-category-review > section {
+  margin-block: 1rem;
+}
+
+.transaction-category-review .finance-panel-heading {
+  flex-wrap: wrap;
+}
+
+.transaction-category-review .finance-receipt-groups {
+  display: flex;
+  gap: .4rem;
+}
+
+.transaction-category-rows h4,
+.transaction-category-rows details p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.transaction-category-rows select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+}
+
+.transaction-category-rows summary,
+.transaction-category-checkbox {
+  min-height: 44px;
+  align-content: center;
+}
+
+.transaction-category-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding-inline: .45rem;
+}
