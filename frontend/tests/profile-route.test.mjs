@@ -270,20 +270,20 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.ok(page.includes(heading), `${path} must render the intended page`);
     assert.match(page, /Saved reflection/);
     assert.doesNotMatch(page, /<textarea\b|History year/);
-    assert.match(page, /Latest saved reflection.*?<p[^>]*>Featured reflection<\/p>.*?<p[^>]*>Saved reflection<\/p>/);
     const reflection = pillar === 'christian_life' ? 'Upward' : 'Learning Themes';
-    assert.ok(page.includes(`aria-label="Actions for ${reflection}" aria-haspopup="dialog"`));
     assert.ok(!page.includes(`aria-label="Edit ${reflection}"`));
     assert.ok(!page.includes(`aria-label="Delete ${reflection}"`));
-    assert.match(page, /aria-label="Create (Inward|Book Archive)"/);
     assert.ok(page.includes(`quarterly-audit?pillar=${pillar}`));
     if (pillar === 'christian_life') {
-      assert.match(page, /Isaiah 43:19 \(WEB\)/);
-      assert.match(page, /Faith notes/);
-      assert.ok(page.includes(
-        'Behold, I will do a new thing. It springs out now. Don&#x27;t you know it? I will even make a way in the wilderness, and rivers in the desert.'
-      ));
+      const clean = page.replace(/<!--.*?-->/g, '');
+      assert.match(clean, /Isaiah 43:19 \(WEB\)<\/h2><blockquote>Behold, I will do a new thing\. It springs out now\. Don&#x27;t you know it\? I will even make a way in the wilderness, and rivers in the desert\.<\/blockquote>/);
+      assert.match(clean, /Last reflection.*Faith Notes · Scripture Anchors.*Resume reflection.*Reflection workspace/);
+      assert.ok(page.includes('aria-label="Read reflection: Upward"'));
+      assert.ok(page.includes('aria-label="Write reflection: Inward"'));
     } else {
+      assert.match(page, /Latest saved reflection.*?<p[^>]*>Featured reflection<\/p>.*?<p[^>]*>Saved reflection<\/p>/);
+      assert.ok(page.includes(`aria-label="Actions for ${reflection}" aria-haspopup="dialog"`));
+      assert.match(page, /aria-label="Create Book Archive"/);
       assert.doesNotMatch(page, /Isaiah 43:19/);
       client.setQueryData(['growth-content', pillar, 'editor', 'test-user'], {
         content: { learning_themes: 'Recent lesson', relational_reflections: 'Older note', character_notes: 'Most recent reflection here' },

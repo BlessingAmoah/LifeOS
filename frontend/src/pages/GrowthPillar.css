@@ -25,8 +25,8 @@
 }
 .growth-card > small { color: var(--text-light); }
 .growth-card-featured, .growth-card:has(form) { grid-column: 1 / -1; }
-.growth-card form { display: grid; justify-items: start; gap: .6rem; }
-.growth-card textarea {
+:is(.growth-card, .faith-dialog) form { display: grid; justify-items: start; gap: .6rem; }
+:is(.growth-card, .faith-dialog) textarea {
   width: 100%;
   min-width: 0;
   padding: .75rem;
@@ -40,6 +40,25 @@
 .growth-actions button { min-height: 44px; }
 .growth-related a { color: var(--growth-accent); }
 .growth-card:focus-within, .growth-related a:hover { border-color: var(--growth-accent); }
+.growth-pillar-christian, .faith-workspace, .faith-collection, .faith-dialog .detail-panel-content {
+  display: grid;
+  min-width: 0;
+  gap: .65rem;
+}
+.growth-pillar-christian :is(h1, h2, h3, h4, p, blockquote), .faith-dialog p { margin: 0; }
+.growth-pillar-christian h2, .faith-collection > h3 { margin-bottom: .3rem; }
+.faith-panel { padding: .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
+.faith-spotlight { background: var(--positive-bg); }
+.faith-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .65rem; }
+.faith-grid .faith-toolbar { align-items: flex-start; }
+.faith-grid h4 { flex: 1; min-width: 0; }
+.faith-hint { color: var(--text-light); font-size: .9rem; }
+.faith-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.faith-reflection { white-space: pre-wrap; }
+.faith-dialog { overflow-wrap: anywhere; }
+.faith-grid button, .faith-spotlight button, .faith-dialog button { min-width: 44px; min-height: 44px; }
+.growth-pillar-christian .faith-grid[data-layout='grid'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.growth-pillar-christian .faith-grid[data-layout='list'] { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 310px) and (max-width: 768px) {
   .growth-grid, .growth-related > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .growth-card, .growth-related a { padding: .65rem; }

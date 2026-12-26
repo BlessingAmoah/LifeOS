@@ -555,7 +555,9 @@ try {
     await page.setViewportSize(desktop);
     await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Christian Life', exact: true }).click();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('button', { name: 'Resume Upward' }).waitFor();
+    const lastReflection = page.getByRole('region', { name: 'Last reflection' });
+    await lastReflection.getByText('Rule of Life · Upward').waitFor();
+    await lastReflection.getByRole('button', { name: 'Resume reflection' }).waitFor();
     assert.equal(await page.getByText('Private unsaved book draft').count(), 0);
     assert.equal(growthWrites, 1);
     await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();

@@ -20,6 +20,7 @@ try {
     const identityRecords = [];
     let failSave = true;
     const growth = { content: { book_archive: 'Keep this book' }, field_edit_times: {} };
+    const faith = { content: { scripture_anchors: 'Keep this anchor' }, field_edit_times: {} };
     let resetRequests = 0;
     let resetConfirmations = 0;
     let emailConfirmations = 0;
@@ -110,21 +111,22 @@ try {
         await route.fulfill({ json: {} });
         return;
       }
-      if (request.method() === 'PATCH' && path.startsWith('/stewardship/growth/personal_growth/')) {
+      if (request.method() === 'PATCH' && /^\/stewardship\/growth\/(personal_growth|christian_life)\//.test(path)) {
+        const record = path.includes('/christian_life/') ? faith : growth;
         const key = path.split('/').at(-1);
         const { value, previous, previousEdit } = request.postDataJSON();
         if (failSave) return route.fulfill({ status: 503, json: {} });
-        if (previous !== (growth.content[key] ?? null) || previousEdit !== (growth.field_edit_times[key] ?? null)) {
+        if (previous !== (record.content[key] ?? null) || previousEdit !== (record.field_edit_times[key] ?? null)) {
           return route.fulfill({ status: 409, json: {} });
         }
         if (value === null) {
-          delete growth.content[key];
-          delete growth.field_edit_times[key];
+          delete record.content[key];
+          delete record.field_edit_times[key];
         } else {
-          growth.content[key] = value;
-          growth.field_edit_times[key] = new Date().toISOString();
+          record.content[key] = value;
+          record.field_edit_times[key] = new Date().toISOString();
         }
-        return route.fulfill({ json: growth });
+        return route.fulfill({ json: record });
       }
       if (request.method() === 'PUT') {
         writes.push([path, request.postDataJSON()]);
@@ -165,6 +167,7 @@ try {
         '/search': { total_results: 1, results: { documents: [{ ...document, name: document.file_name, type: 'document' }] } },
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
         '/stewardship/growth/personal_growth': growth,
+        '/stewardship/growth/christian_life': faith,
       };
       await route.fulfill({ json: path.startsWith('/stewardship/quarterly-audit/') ? null : fixtures[path] ?? [] });
     });
@@ -634,11 +637,28 @@ try {
     const christianLink = page.getByRole('link', { name: 'Christian Life', exact: true });
     await confirm(() => christianLink.click(), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Christian Life', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Create Upward' }).click();
-    assert.equal(await page.getByRole('textbox', { name: 'Upward' }).inputValue(), '');
-    await page.getByRole('textbox', { name: 'Upward' }).fill('A draft for Christian Life only');
-    const personalLink = page.getByRole('link', { name: 'Personal Growth', exact: true });
-    await confirm(() => personalLink.click(), true, /unsaved reflections/);
+    const writeUpward = page.getByRole('button', { name: 'Write reflection: Upward' });
+    await writeUpward.click();
+    const upward = page.getByRole('textbox', { name: 'Upward' });
+    assert.equal(await upward.inputValue(), '');
+    await upward.fill('A reflection for Christian Life only');
+    await confirm(() => page.keyboard.press('Escape'), false, /unsaved reflections/);
+    assert.equal(await upward.inputValue(), 'A reflection for Christian Life only');
+    await saveReflection.click();
+    const upwardReader = page.getByRole('dialog', { name: 'Upward reflection' });
+    await upwardReader.getByText('A reflection for Christian Life only').waitFor();
+    assert.equal(faith.content.upward, 'A reflection for Christian Life only');
+    await upwardReader.getByRole('button', { name: 'Delete reflection' }).click();
+    const deleteUpward = page.getByRole('alertdialog', { name: 'Delete the saved Upward reflection?' });
+    await deleteUpward.getByRole('button', { name: 'Keep reflection' }).click();
+    assert.equal(faith.content.upward, 'A reflection for Christian Life only');
+    await upwardReader.getByRole('button', { name: 'Delete reflection' }).click();
+    await deleteUpward.getByRole('button', { name: 'Delete reflection' }).click();
+    await writeUpward.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(faith.content, { scripture_anchors: 'Keep this anchor' });
+    await writeUpward.click();
+    await upward.fill('A draft for Christian Life only');
+    await confirm(() => page.evaluate(() => history.back()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Personal Growth', exact: true }).waitFor();
     await page.getByRole('combobox', { name: 'Growth section' }).selectOption('reflections');
     await page.getByRole('button', { name: 'Create Character Formation Notes' }).click();

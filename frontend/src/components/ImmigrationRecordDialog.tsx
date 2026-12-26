@@ -1,21 +1,6 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
-import './DetailPanel.css';
+import type { ComponentProps } from 'react';
+import RecordDialog from './RecordDialog';
 
-export default function ImmigrationRecordDialog({ title, close, children, focusTitle = false }: {
-  title: string; close: () => void; children: ReactNode; focusTitle?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    if (focusTitle) dialog?.querySelector('h3')?.focus();
-    return () => dialog?.close();
-  }, [focusTitle]);
-
-  return <dialog ref={ref} aria-labelledby={titleId} className="detail-panel detail-panel-centered immigration-record-dialog"
-    onCancel={event => { event.preventDefault(); close(); }}>
-    <header className="detail-panel-heading"><h3 id={titleId} tabIndex={focusTitle ? -1 : undefined}>{title}</h3></header>
-    <div className="detail-panel-content">{children}</div>
-  </dialog>;
+export default function ImmigrationRecordDialog(props: Omit<ComponentProps<typeof RecordDialog>, 'className'>) {
+  return <RecordDialog {...props} className="immigration-record-dialog" />;
 }
