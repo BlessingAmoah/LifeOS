@@ -281,9 +281,9 @@ test('the navbar profile destination renders the profile without ending the sess
       assert.ok(page.includes('aria-label="Read reflection: Upward"'));
       assert.ok(page.includes('aria-label="Write reflection: Inward"'));
     } else {
-      assert.match(page, /Latest saved reflection.*?<p[^>]*>Featured reflection<\/p>.*?<p[^>]*>Saved reflection<\/p>/);
-      assert.ok(page.includes(`aria-label="Actions for ${reflection}" aria-haspopup="dialog"`));
-      assert.match(page, /aria-label="Create Book Archive"/);
+      assert.match(page.replace(/<!--.*?-->/g, ''), /Last reflection.*Reflections · Character Formation Notes.*Open Core Identity.*Growth workspace/);
+      assert.ok(page.includes('aria-label="Read reflection: Learning Themes"'));
+      assert.ok(page.includes('aria-label="Write reflection: Book Archive"'));
       assert.doesNotMatch(page, /Isaiah 43:19/);
       client.setQueryData(['growth-content', pillar, 'editor', 'test-user'], {
         content: { learning_themes: 'Recent lesson', relational_reflections: 'Older note', character_notes: 'Most recent reflection here' },
@@ -295,10 +295,9 @@ test('the navbar profile destination renders the profile without ending the sess
         },
       });
       const scoped = (await renderApp(`${path}?section=reflections`)).replace(/<!--.*?-->/g, '');
-      assert.match(scoped, /Latest saved reflection.*?Most recent reflection here.*?Older note/);
-      assert.match(scoped, /Resume Character Formation Notes/);
-      assert.doesNotMatch(scoped, /Resume Relational Pattern Reflections/);
-      assert.doesNotMatch(scoped, /Recent lesson|Featured reflection/);
+      assert.match(scoped, /Last reflection.*Reflections · Character Formation Notes.*Resume reflection/);
+      assert.match(scoped, /Older note.*Most recent reflection here/);
+      assert.doesNotMatch(scoped, /Recent lesson|Featured reflection|Book Archive|Open Core Identity/);
     }
     assert.equal(useAuthStore.getState().isAuthenticated, true);
   }

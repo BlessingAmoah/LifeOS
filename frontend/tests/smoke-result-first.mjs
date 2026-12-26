@@ -396,11 +396,11 @@ try {
       const cards = page.locator('.growth-card');
       await cards.first().waitFor();
       assert.equal(await cards.count(), 4);
-      assert.equal((await cards.first().boundingBox()).y, (await cards.nth(1).boundingBox()).y);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await page.getByRole('button', { name: 'Create Learning Themes' }).click();
-      const reflection = page.getByRole('textbox', { name: 'Learning Themes', exact: true });
-      await reflection.fill('Keep this draft');
+      const personalLayout = page.getByRole('group', { name: 'Reflection layout' });
+      await personalLayout.getByRole('button', { name: 'List', exact: true }).click();
+      await page.reload();
+      await personalLayout.getByRole('button', { name: 'List', exact: true, pressed: true }).waitFor();
       const account = page.getByRole('button', { name: 'Account options' });
       const appearance = page.getByLabel('Appearance');
       const background = () => page.locator('body').evaluate(node => getComputedStyle(node).backgroundColor);
@@ -414,11 +414,21 @@ try {
       assert.notEqual(light, dark);
       await appearance.selectOption('dark');
       await appearance.press('Escape');
-      assert.equal(await reflection.inputValue(), 'Keep this draft');
-      await checkPanel(page.getByRole('button', { name: 'See an example' }), 'Example reflection', async panel => {
-        await panel.getByText(/Fictional example/).waitFor();
-      }, false);
-      assert.equal(await reflection.inputValue(), 'Keep this draft');
+      for (const [title, example] of [
+        ['Learning Themes', /ask clearer questions/], ['Book Archive', /The Quiet Morning/],
+        ['Relational Pattern Reflections', /before I commit/], ['Character Formation Notes', /practicing patience/],
+      ]) {
+        await page.getByRole('button', { name: `Write reflection: ${title}`, exact: true }).click();
+        const reflection = page.getByRole('textbox', { name: title, exact: true });
+        await reflection.fill('Keep this draft');
+        await checkPanel(page.getByRole('button', { name: 'See an example' }), `Example: ${title}`, async panel => {
+          await panel.getByText(/Fictional example/).waitFor();
+          await panel.getByText(example).waitFor();
+        });
+        assert.equal(await reflection.inputValue(), 'Keep this draft');
+        await reflection.clear();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      }
       assert.deepEqual(writes, []);
       const mailbox = { id: 'fixture', mailbox: 'fixture@example.test', paused: false, autoDiscovery: true, fullHistory: true };
       let connected = true;

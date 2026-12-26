@@ -9,10 +9,6 @@ import ErrorMessage from '../components/ErrorMessage';
 import LoadingSpinner from '../components/LoadingSpinner';
 import DetailPanel from '../components/DetailPanel';
 import ConfirmationDialog from '../components/ConfirmationDialog';
-import CardActions from '../components/CardActions';
-import ReadingPreview from '../components/ReadingPreview';
-import ShortHelp from '../components/ShortHelp';
-import WritingFocus from '../components/WritingFocus';
 import RecordDialog from '../components/RecordDialog';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import Identity from './Identity';
@@ -45,22 +41,26 @@ const faithNotes = [
   { key: 'work_altar', title: 'Work-Altar Note (Avodah)', prompt: 'Reflect on work as service and worship.',
     example: 'I noticed a teammate struggling with our handoff, so I wrote a checklist and walked through it with them. Next week I will ask what still feels unclear.' },
 ];
-const growthNotes: { key: string; title: string; prompt: string; example?: string }[] = [
-  { key: 'learning_themes', title: 'Learning Themes', prompt: 'What themes are shaping your learning in this season?' },
-  { key: 'book_archive', title: 'Book Archive', prompt: 'Book titles, authors, insights, and reflections. No reading targets required.' },
-  { key: 'relational_reflections', title: 'Relational Pattern Reflections', prompt: 'Notice patterns in relationships, communication, and boundaries.' },
-  { key: 'character_notes', title: 'Character Formation Notes', prompt: 'Reflect on character, lessons learned, and who you are becoming.' },
+const growthNotes = [
+  { section: 'learning', group: 'Learning', key: 'learning_themes', title: 'Learning Themes',
+    prompt: 'What theme has your attention, and what is one way you can apply what you learn?',
+    example: 'I’m learning how to ask clearer questions. This week I’ll write down what I need to know before each planning conversation.' },
+  { section: 'books', group: 'Books', key: 'book_archive', title: 'Book Archive',
+    prompt: 'Record a book, its author, and an idea you want to keep. No reading targets required.',
+    example: 'A sample book: The Quiet Morning, by Avery Morgan. My takeaway: choose tomorrow’s first task before ending the day.' },
+  { section: 'reflections', group: 'Reflections', key: 'relational_reflections', title: 'Relational Pattern Reflections',
+    prompt: 'What pattern did you notice in a conversation, and how would you like to respond next time?',
+    example: 'I agreed to help before checking my time. Next time I’ll ask when the help is needed before I commit.' },
+  { section: 'reflections', group: 'Reflections', key: 'character_notes', title: 'Character Formation Notes',
+    prompt: 'What quality are you practicing, and where did you notice progress or room to grow?',
+    example: 'I’m practicing patience. When our plans changed, I asked what would make the new plan easier instead of rushing to fix it.' },
 ];
 
-const sectionGroups = {
-  christian_life: [
-    { title: 'Rule of Life', sections: ruleOfLife },
-    { title: 'Faith Notes', sections: faithNotes },
-  ],
-  personal_growth: [
-    { title: 'Growth reflections', sections: growthNotes },
-  ],
-};
+const faithGroups = [
+  { id: 'rule', title: 'Rule of Life', sections: ruleOfLife },
+  { id: 'notes', title: 'Faith Notes', sections: faithNotes },
+];
+const faithEntries = faithGroups.flatMap(group => group.sections.map(item => ({ ...item, group: group.title })));
 const growthSections = [
   { id: 'identity', label: 'Identity' },
   { id: 'learning', label: 'Learning' },
@@ -70,12 +70,14 @@ const growthSections = [
 const faithCollections = [
   { id: 'all', label: 'All sections' }, { id: 'rule', label: 'Rule of Life' }, { id: 'notes', label: 'Faith Notes' },
 ] as const;
-const faithHints: Record<string, string> = {
+const reflectionHints: Record<string, string> = {
   upward: 'Prayer and worship', inward: 'Rest and formation', withward: 'Community and fellowship',
   outward: 'Service and generosity', scripture_anchors: 'Scripture and reflection',
   intercession_legacy: 'Prayer and legacy', work_altar: 'Work as service',
+  learning_themes: 'What you’re exploring now', book_archive: 'Books, ideas, and takeaways',
+  relational_reflections: 'Communication, relationships, and boundaries', character_notes: 'Character, lessons, and growth',
 };
-type ReflectionSection = typeof growthNotes[number];
+type ReflectionSection = typeof faithEntries[number];
 
 const GrowthPillar = ({ pillar }: { pillar: Pillar }) => {
   const userId = useAuthStore(state => state.user?.id);
@@ -94,22 +96,27 @@ function GrowthSection({ userId, pillar, section, selectSection }: {
   userId?: string; pillar: Pillar; section?: typeof growthSections[number]['id']; selectSection: (value: string) => void;
 }) {
   const christian = pillar === 'christian_life';
+  const identityOnly = section === 'identity';
   const title = christian ? 'Christian Life' : 'Personal Growth';
   const client = useQueryClient();
   const queryKey = ['growth-content', pillar, 'editor', userId];
-  const groups = sectionGroups[pillar];
   const [editor, setEditor] = useState<({ key: string; value: string } & Baseline) | null>(null);
   const [collection, setCollection] = useState<typeof faithCollections[number]['id']>('all');
-  const layoutKey = christian && userId ? `lifeos-christian-life-layout:${userId}` : null;
-  const [layout, setLayout] = useState(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
+  const layoutKey = userId ? `lifeos-${christian ? 'christian-life' : 'personal-growth'}-layout:${userId}` : null;
+  const defaultLayout = christian ? 'list' : 'grid';
+  const [layout, setLayout] = useState(() => {
+    const saved = readLocalWorkspace<string>(layoutKey, defaultLayout);
+    return saved === 'grid' || saved === 'list' ? saved : defaultLayout;
+  });
   const [readingKey, setReadingKey] = useState<string | null>(null);
   const readerOrigin = useRef<HTMLElement | null>(null);
   const draftField = useRef<HTMLTextAreaElement>(null);
-  const [faithNotice, setFaithNotice] = useState('');
-  const faithEditorKey = christian ? editor?.key : undefined;
-  useLayoutEffect(() => { if (faithEditorKey) draftField.current?.focus(); }, [faithEditorKey]);
+  const [notice, setNotice] = useState('');
+  const editingKey = editor?.key;
+  useLayoutEffect(() => { if (editingKey) draftField.current?.focus(); }, [editingKey]);
   const { data, isLoading, isFetching, error, refetch } = useQuery<GrowthContent>({
     queryKey,
+    enabled: !identityOnly,
     queryFn: () => api.get(`/stewardship/growth/${pillar}`).then(response => response.data),
   });
   const save = useMutation({
@@ -119,12 +126,10 @@ function GrowthSection({ userId, pillar, section, selectSection }: {
       client.setQueryData(queryKey, saved);
       void client.invalidateQueries({ queryKey: ['growth-content', pillar, 'dashboard'] });
       setEditor(null);
-      if (christian) {
-        setReadingKey(value === null ? null : key);
-        setFaithNotice(value === null ? 'Reflection deleted.' : 'Reflection saved.');
-        if (value === null) restoreFaithFocus(key, false);
-        else if (readingKey === key) requestAnimationFrame(() => document.getElementById('edit-faith-reflection')?.focus());
-      } else requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
+      setReadingKey(value === null ? null : key);
+      setNotice(value === null ? 'Reflection deleted.' : 'Reflection saved.');
+      if (value === null) restoreFocus(key, false);
+      else if (readingKey === key) requestAnimationFrame(() => document.getElementById('edit-growth-reflection')?.focus());
     },
   });
 
@@ -136,32 +141,24 @@ function GrowthSection({ userId, pillar, section, selectSection }: {
   const [reviewedVersion, setReviewedVersion] = useState<Baseline | null>(null);
   const [pendingDelete, setPendingDelete] = useState<({ key: string } & Baseline) | null>(null);
   const isWritten = (key: string) => !!savedContent[key]?.trim();
-  const visibleGroups = groups.map(group => ({
-    ...group, sections: group.sections.filter(item => christian || !section ||
-      (section === 'learning' ? item.key === 'learning_themes' : section === 'books' ? item.key === 'book_archive'
-        : section === 'reflections' && !['learning_themes', 'book_archive'].includes(item.key))),
-  })).filter(group => group.sections.length);
-  const writtenKeys = visibleGroups.flatMap(group => group.sections.map(item => item.key)).filter(isWritten);
+  const entries = christian ? faithEntries : growthNotes.filter(item => !section || item.section === section);
+  const writtenKeys = entries.map(item => item.key).filter(isWritten);
   const editTime = (key: string) => data?.field_edit_times?.[key] ?? '';
   const [newest, nextNewest] = [...writtenKeys].sort((a, b) => editTime(b).localeCompare(editTime(a)));
   const latest = writtenKeys.length === 1 || (newest && nextNewest && editTime(newest) > editTime(nextNewest))
     ? newest : writtenKeys.find(key => key === data?.latest_section);
-  const byResult = (key: string) => isWritten(key) ? key === latest ? 0 : 1 : 2;
-  const orderedGroups = visibleGroups.map(group => ({
-    ...group, sections: group.sections.sort((a, b) => byResult(a.key) - byResult(b.key)),
-  })).sort((a, b) => byResult(a.sections[0].key) - byResult(b.sections[0].key));
   const hasChanges = editor && editor.value !== (editor.previous ?? '');
   const warning = hasChanges ? 'Discard unsaved reflections?' : null;
   const discard = () => { setEditor(null); save.reset(); };
-  const restoreFaithFocus = (key: string, useOrigin = true) => requestAnimationFrame(() => {
+  const restoreFocus = (key: string, useOrigin = true) => requestAnimationFrame(() => {
     const origin = useOrigin && readerOrigin.current?.isConnected ? readerOrigin.current : null;
-    (origin ?? document.getElementById(`reflection-${key}`) ?? document.getElementById(`faith-collection-${collection}`))?.focus();
+    (origin ?? document.getElementById(`reflection-${key}`) ??
+      document.getElementById(christian ? `faith-collection-${collection}` : 'growth-section'))?.focus();
   });
   const closeEditor = (key: string) => {
     discard();
-    if (!christian) requestAnimationFrame(() => document.getElementById(`reflection-${key}`)?.focus());
-    else if (readingKey) requestAnimationFrame(() => document.getElementById('edit-faith-reflection')?.focus());
-    else restoreFaithFocus(key);
+    if (readingKey) requestAnimationFrame(() => document.getElementById('edit-growth-reflection')?.focus());
+    else restoreFocus(key);
   };
   const cancelEditor = (key: string) => {
     if (!save.isPending) confirmDraftDiscard(warning, () => closeEditor(key));
@@ -171,12 +168,12 @@ function GrowthSection({ userId, pillar, section, selectSection }: {
     undefined, undefined, undefined, save.isPending);
   const editReflection = (key: string) => confirmDraftDiscard(warning, () => {
     save.reset();
-    if (christian) setFaithNotice('');
+    setNotice('');
     setReviewedVersion(null);
     setEditor({ key, value: savedContent[key] ?? '', ...baselineFor(key) });
   });
   if (isLoading) return <LoadingSpinner message={`Loading ${title}...`} />;
-  if (error && !hasChanges) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
+  if (error && !hasChanges && !identityOnly) return <ErrorMessage message={`Failed to load ${title}`} onRetry={() => { void refetch(); }} />;
   const renderError = ({ key }: ReflectionSection) => {
     if (!save.isError || save.variables.key !== key) return null;
     const deleting = save.variables.value === null;
@@ -188,13 +185,12 @@ function GrowthSection({ userId, pillar, section, selectSection }: {
   const renderEditor = ({ key, title, prompt, example }: ReflectionSection) => {
     if (!editor || editor.key !== key) return null;
     const content = <>
-      {!christian && <p>Destination: Personal Growth · {title} · Reflection required.</p>}
-      <DetailPanel title={example ? `Example: ${title}` : 'Example reflection'} trigger="See an example">{() => <>
+      <DetailPanel title={`Example: ${title}`} trigger="See an example">{() => <>
         <strong>Fictional example</strong>
-        <p>{example ?? 'Next time I will check my calendar before taking on another task.'}</p>
+        <p>{example}</p>
       </>}</DetailPanel>
       <p id={`prompt-${key}`} hidden>{prompt}</p>
-      <textarea ref={christian ? draftField : undefined} autoFocus={!christian} aria-label={title} aria-describedby={`prompt-${key}`}
+      <textarea ref={draftField} aria-label={title} aria-describedby={`prompt-${key}`}
         rows={5} maxLength={5000} required disabled={save.isPending} value={editor.value}
         onChange={event => { if (!conflict) save.reset(); setEditor({ ...editor, value: event.target.value }); }} />
       <div role="status">{save.isPending ? 'Saving…' : hasChanges ? 'Unsaved changes' : isWritten(key) ? 'Saved' : 'Not saved yet'}</div>
@@ -236,97 +232,113 @@ function GrowthSection({ userId, pillar, section, selectSection }: {
     return <form onSubmit={event => {
       event.preventDefault();
       if (hasChanges && editor.value.trim() && !save.isPending && !conflict) save.mutate(editor);
-    }}>{christian ? content : <WritingFocus>{content}</WritingFocus>}</form>;
+    }}>{content}</form>;
   };
-  if (christian) {
-    const entries = groups.flatMap(group => group.sections.map(item => ({ ...item, group: group.title })));
-    const latestEntry = entries.find(item => item.key === latest);
-    const reading = entries.find(item => item.key === readingKey);
-    const writing = entries.find(item => item.key === editor?.key);
-    const closeReader = (key: string) => {
-      if (save.isPending) return;
-      setReadingKey(null);
-      save.reset();
-      restoreFaithFocus(key);
-    };
-    return <div className="growth-pillar growth-pillar-christian">
+  const latestEntry = entries.find(item => item.key === latest);
+  const reading = entries.find(item => item.key === readingKey);
+  const writing = entries.find(item => item.key === editingKey);
+  const closeReader = (key: string) => {
+    if (save.isPending) return;
+    setReadingKey(null);
+    save.reset();
+    restoreFocus(key);
+  };
+  const layoutControl = <div className="growth-actions" role="group" aria-label="Reflection layout">
+    {(['list', 'grid'] as const).map(value => <button key={value} type="button"
+      className={layout === value ? 'btn-primary' : 'btn-secondary'} aria-pressed={layout === value}
+      onClick={() => { setLayout(value); writeLocalWorkspace(layoutKey, value); }}>{value === 'list' ? 'List' : 'Grid'}</button>)}
+  </div>;
+  const renderCards = (items: (Omit<ReflectionSection, 'group'> & { group?: string })[]) =>
+    <div className="growth-grid reflection-grid" data-layout={layout}>
+      {items.map(({ key, title, prompt, group }) => {
+        const text = savedContent[key]?.trim();
+        return <article className="growth-card" key={key} aria-labelledby={`title-${key}`}>
+          {group && <small className="reflection-category">{group}</small>}
+          <div className="reflection-toolbar">
+            {christian ? <h4 id={`title-${key}`}>{title}</h4> : <h3 id={`title-${key}`}>{title}</h3>}
+            <DetailPanel title={`Prompt: ${title}`} trigger="ⓘ" triggerLabel={`Prompt for ${title}`} centered>{() => <p>{prompt}</p>}</DetailPanel>
+          </div>
+          <p className={text ? 'reflection-excerpt' : 'reflection-hint'}>{text ? `${text.slice(0, 180).trimEnd()}${text.length > 180 ? '…' : ''}` : reflectionHints[key]}</p>
+          <div className="growth-actions"><button type="button" className="btn-secondary" id={`reflection-${key}`} aria-haspopup="dialog"
+            aria-label={`${text ? 'Read' : 'Write'} reflection: ${title}`} disabled={save.isPending}
+            onClick={event => {
+              readerOrigin.current = event.currentTarget;
+              if (text) { save.reset(); setReadingKey(key); }
+              else editReflection(key);
+            }}>{text ? 'Read reflection' : 'Write reflection'}</button></div>
+        </article>;
+      })}
+    </div>;
+  return <div className={`growth-pillar growth-pillar-${christian ? 'christian' : 'personal'}`}>
       <header className="growth-hero">
-        <h1>Christian Life</h1><p>Make space for your rhythms, prayers, and reflections.</p>
+        <h1>{title}</h1><p>{christian ? 'Make space for your rhythms, prayers, and reflections.' :
+          'Reflect on what you’re learning and who you’re becoming.'}</p>
       </header>
-      <section className="faith-panel faith-spotlight" aria-labelledby="faith-scripture">
+      {!christian && <div className="reflection-panel reflection-toolbar">
+        <div className="reflection-picker"><label className="reflection-hint" htmlFor="growth-section">Growth section</label>
+          <select id="growth-section" value={section ?? ''} disabled={save.isPending} onChange={event => selectSection(event.target.value)}>
+            <option value="">All sections</option>{growthSections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </div>
+        {!identityOnly && layoutControl}
+      </div>}
+      {christian && <section className="reflection-panel reflection-spotlight" aria-labelledby="faith-scripture">
         <h2 id="faith-scripture">Isaiah 43:19 (WEB)</h2>
         <blockquote>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</blockquote>
-      </section>
-      {latestEntry && <section className="faith-panel faith-spotlight faith-toolbar" aria-labelledby="faith-latest">
-        <div><h2 id="faith-latest">Last reflection</h2><p>{latestEntry.group} · {latestEntry.title}</p></div>
+      </section>}
+      {latestEntry && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
+        <div><h2 id="growth-latest">Last reflection</h2><p>{latestEntry.group} · {latestEntry.title}</p></div>
         <button type="button" className="btn-primary" aria-haspopup="dialog" disabled={save.isPending} onClick={event => {
           readerOrigin.current = event.currentTarget;
           editReflection(latestEntry.key);
         }}>Resume reflection</button>
       </section>}
-      <section className="faith-panel faith-workspace" aria-labelledby="faith-workspace">
-        <h2 id="faith-workspace">Reflection workspace</h2>
-        <div className="faith-toolbar">
+      {!christian && !section && <section className="reflection-panel reflection-toolbar" aria-labelledby="growth-identity">
+        <div><h2 id="growth-identity">Core Identity</h2><p className="reflection-hint">Your statement, values, pillars, principles, strengths, and growth areas.</p></div>
+        <button type="button" className="btn-secondary" onClick={() => {
+          selectSection('identity');
+          requestAnimationFrame(() => document.getElementById('growth-section')?.focus());
+        }}>Open Core Identity</button>
+      </section>}
+      {identityOnly && <Identity embedded />}
+      {!identityOnly && <section className="reflection-panel reflection-workspace" aria-labelledby="growth-workspace">
+        <h2 id="growth-workspace">{christian ? 'Reflection workspace' : 'Growth workspace'}</h2>
+        {christian && <div className="reflection-toolbar">
           <div className="growth-actions" role="group" aria-label="Reflection collection">
             {faithCollections.map(item => <button key={item.id} id={`faith-collection-${item.id}`} type="button"
               className={item.id === collection ? 'btn-primary' : 'btn-secondary'} aria-pressed={item.id === collection}
               onClick={() => setCollection(item.id)}>{item.label}</button>)}
           </div>
-          <div className="growth-actions" role="group" aria-label="Reflection layout">
-            {(['list', 'grid'] as const).map(value => <button key={value} type="button"
-              className={layout === value ? 'btn-primary' : 'btn-secondary'} aria-pressed={layout === value}
-              onClick={() => { setLayout(value); writeLocalWorkspace(layoutKey, value); }}>{value === 'list' ? 'List' : 'Grid'}</button>)}
-          </div>
-        </div>
-        {faithNotice && <p role="status">{faithNotice}</p>}
-        {groups.map((group, index) => {
-          const groupId = index === 0 ? 'rule' : 'notes';
-          if (collection !== 'all' && collection !== groupId) return null;
-          return <section className="faith-collection" key={groupId} aria-labelledby={`faith-${groupId}`}>
-            <h3 id={`faith-${groupId}`}>{group.title}</h3>
-            <div className="growth-grid faith-grid" data-layout={layout}>
-              {group.sections.map(({ key, title, prompt }) => {
-                const text = savedContent[key]?.trim();
-                return <article className="growth-card" key={key} aria-labelledby={`title-${key}`}>
-                  <div className="faith-toolbar">
-                    <h4 id={`title-${key}`}>{title}</h4>
-                    <DetailPanel title={`Prompt: ${title}`} trigger="ⓘ" triggerLabel={`Prompt for ${title}`} centered>{() => <p>{prompt}</p>}</DetailPanel>
-                  </div>
-                  <p className={text ? 'faith-excerpt' : 'faith-hint'}>{text ? `${text.slice(0, 180).trimEnd()}${text.length > 180 ? '…' : ''}` : faithHints[key]}</p>
-                  <div className="growth-actions"><button type="button" className="btn-secondary" id={`reflection-${key}`} aria-haspopup="dialog"
-                    aria-label={`${text ? 'Read' : 'Write'} reflection: ${title}`} disabled={save.isPending}
-                    onClick={event => {
-                      readerOrigin.current = event.currentTarget;
-                      if (text) { save.reset(); setReadingKey(key); }
-                      else editReflection(key);
-                    }}>{text ? 'Read reflection' : 'Write reflection'}</button></div>
-                </article>;
-              })}
-            </div>
-          </section>;
-        })}
-      </section>
-      <nav className="growth-related faith-panel" aria-labelledby="growth-related-title">
+          {layoutControl}
+        </div>}
+        {notice && <p role="status">{notice}</p>}
+        {christian ? faithGroups.filter(group => collection === 'all' || collection === group.id).map(group =>
+          <section className="reflection-collection" key={group.id} aria-labelledby={`faith-${group.id}`}>
+            <h3 id={`faith-${group.id}`}>{group.title}</h3>
+            {renderCards(group.sections)}
+          </section>) : renderCards(entries)}
+      </section>}
+      <nav className="growth-related reflection-panel" aria-labelledby="growth-related-title">
         <h2 id="growth-related-title">Keep reflecting</h2>
         <div>
-          <Link to="/dashboard/quarterly-audit?pillar=christian_life"><strong>Quarterly Spiritual Audit</strong></Link>
-          <Link to="/dashboard/evidence-of-grace?pillar=christian_life"><strong>Grace Log</strong></Link>
+          <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}><strong>{christian ? 'Quarterly Spiritual Audit' : 'Quarterly Growth Audit'}</strong></Link>
+          <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}><strong>{christian ? 'Grace Log' : 'Evidence of Grace'}</strong></Link>
         </div>
       </nav>
-      {reading && <RecordDialog title={`${reading.title} reflection`} className="faith-dialog"
+      {reading && <RecordDialog title={`${reading.title} reflection`} className="reflection-dialog"
         close={() => closeReader(reading.key)} focusTitle>
-        <p className="faith-reflection">{savedContent[reading.key]}</p>
-        {renderError(reading)}
+        <p className="reflection-body">{savedContent[reading.key]}</p>
+        {!writing && renderError(reading)}
         <div className="growth-actions">
           <button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => closeReader(reading.key)}>Close reflection</button>
-          <button type="button" className="btn-secondary" id="edit-faith-reflection" disabled={save.isPending} onClick={() => editReflection(reading.key)}>Edit reflection</button>
+          <button type="button" className="btn-secondary" id="edit-growth-reflection" disabled={save.isPending} onClick={() => editReflection(reading.key)}>Edit reflection</button>
           <button type="button" className="btn-danger" disabled={save.isPending} aria-haspopup="dialog"
             onClick={() => setPendingDelete({ key: reading.key, ...baselineFor(reading.key) })}>Delete reflection</button>
         </div>
       </RecordDialog>}
-      {writing && <RecordDialog title={`Write: ${writing.title}`} className="faith-dialog"
+      {writing && <RecordDialog title={`${christian || !editor?.previous?.trim() ? 'Write' : 'Edit'}: ${writing.title}`} className="reflection-dialog"
         close={() => cancelEditor(writing.key)}>
-        <p className="faith-hint">{writing.group}</p>
+        <p className="reflection-hint">{writing.group}</p>
         {renderError(writing)}
         {renderEditor(writing)}
       </RecordDialog>}
@@ -334,78 +346,10 @@ function GrowthSection({ userId, pillar, section, selectSection }: {
         consequence="Other sections will not change." confirmLabel="Delete reflection" cancelLabel="Keep reflection"
         onCancel={() => setPendingDelete(null)} onConfirm={() => {
           setPendingDelete(null);
-          setFaithNotice('');
+          setNotice('');
           save.mutate({ ...pendingDelete, value: null });
         }} />}
     </div>;
-  }
-  return (
-    <div className="growth-pillar growth-pillar-personal">
-      <header className="growth-hero">
-        <h1>{title}</h1>
-      </header>
-      <nav className="growth-section-picker" aria-label="Personal Growth sections">
-        <label>Growth section <select value={section ?? ''} disabled={save.isPending} onChange={event => selectSection(event.target.value)}>
-          <option value="">All sections</option>{growthSections.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select></label>
-      </nav>
-      {section === 'identity' && <Identity embedded />}
-      {orderedGroups.map(group => <section className="growth-group" key={group.title}>
-        <h2>{group.title}</h2>
-        <div className="growth-grid">{group.sections.map(item => {
-          const { key, title, prompt } = item;
-          const text = savedContent[key] ?? '';
-          const written = isWritten(key);
-          const featured = written && key === latest;
-          const editing = editor?.key === key;
-          const deleting = save.variables?.key === key && save.variables.value === null;
-          return <article key={key} className={`growth-card${featured ? ' growth-card-featured' : ''}`} aria-labelledby={`title-${key}`}>
-            {featured && <small>Latest saved reflection</small>}
-            <div className="section-help">
-              <h3 id={`title-${key}`}>{title}</h3>
-              <ShortHelp term={title}>{prompt}</ShortHelp>
-            </div>
-            {editing ? renderEditor(item) : <>
-              {written && <ReadingPreview text={text} title={`${title} reflection`} action="Read full reflection" />}
-              <div className="growth-actions">
-                {featured && <button type="button" className="btn-secondary" disabled={save.isPending}
-                  onClick={() => editReflection(key)}>Resume {title}</button>}
-                {written ? <CardActions name={title} triggerId={`reflection-${key}`}>{close => <>
-                  <button type="button" className="btn-secondary" aria-label={`Edit ${title}`}
-                    disabled={save.isPending} onClick={() => { close(); editReflection(key); }}>Edit</button>
-                  <button type="button" className="btn-secondary" aria-label={`Delete ${title}`} aria-haspopup="dialog"
-                    disabled={!!editor || save.isPending}
-                    onClick={() => setPendingDelete({ key, ...baselineFor(key) })}>Delete</button>
-                  {pendingDelete?.key === key && <ConfirmationDialog title={`Delete the saved ${title} reflection?`}
-                    consequence="Other sections will not change." confirmLabel="Delete reflection" onCancel={() => setPendingDelete(null)}
-                    onConfirm={() => {
-                      setPendingDelete(null);
-                      close();
-                      save.mutate({ ...pendingDelete, value: null });
-                    }} />}
-                </>}</CardActions> : <button type="button" className="btn-secondary" id={`reflection-${key}`}
-                  aria-label={`Create ${title}`} disabled={save.isPending} onClick={() => editReflection(key)}>Create</button>}
-              </div>
-              {save.variables?.key === key && <span role="status">{save.isPending ? 'Deleting…' :
-                save.isSuccess && (deleting ? 'Reflection deleted.' : 'Reflection saved.')}</span>}
-            </>}
-            {renderError(item)}
-          </article>;
-        })}</div>
-      </section>)}
-      <nav className="growth-related" aria-labelledby="growth-related-title">
-        <h2 id="growth-related-title">Keep reflecting</h2>
-        <div>
-          <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}>
-            <strong>Quarterly Growth Audit</strong>
-          </Link>
-          <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}>
-            <strong>Evidence of Grace</strong>
-          </Link>
-        </div>
-      </nav>
-    </div>
-  );
 };
 
 export default GrowthPillar;

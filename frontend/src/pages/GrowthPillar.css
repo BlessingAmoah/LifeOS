@@ -7,7 +7,6 @@
 .growth-pillar-personal { --growth-accent: light-dark(#43388b, #cfc2ff); }
 .growth-pillar h2 { margin: 1rem 0 .5rem; font-size: 1.1rem; }
 .growth-pillar h3 { font-size: 1rem; color: var(--growth-accent); }
-.growth-pillar summary { cursor: pointer; padding-block: .6rem; }
 .growth-grid, .growth-related > div {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
@@ -23,10 +22,8 @@
   border: 1px solid var(--border);
   background: var(--surface);
 }
-.growth-card > small { color: var(--text-light); }
-.growth-card-featured, .growth-card:has(form) { grid-column: 1 / -1; }
-:is(.growth-card, .faith-dialog) form { display: grid; justify-items: start; gap: .6rem; }
-:is(.growth-card, .faith-dialog) textarea {
+.reflection-dialog form { display: grid; justify-items: start; gap: .6rem; }
+.reflection-dialog textarea {
   width: 100%;
   min-width: 0;
   padding: .75rem;
@@ -40,25 +37,28 @@
 .growth-actions button { min-height: 44px; }
 .growth-related a { color: var(--growth-accent); }
 .growth-card:focus-within, .growth-related a:hover { border-color: var(--growth-accent); }
-.growth-pillar-christian, .faith-workspace, .faith-collection, .faith-dialog .detail-panel-content {
+.growth-pillar, .reflection-workspace, .reflection-collection, .reflection-dialog .detail-panel-content {
   display: grid;
   min-width: 0;
   gap: .65rem;
 }
-.growth-pillar-christian :is(h1, h2, h3, h4, p, blockquote), .faith-dialog p { margin: 0; }
-.growth-pillar-christian h2, .faith-collection > h3 { margin-bottom: .3rem; }
-.faith-panel { padding: .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
-.faith-spotlight { background: var(--positive-bg); }
-.faith-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .65rem; }
-.faith-grid .faith-toolbar { align-items: flex-start; }
-.faith-grid h4 { flex: 1; min-width: 0; }
-.faith-hint { color: var(--text-light); font-size: .9rem; }
-.faith-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.faith-reflection { white-space: pre-wrap; }
-.faith-dialog { overflow-wrap: anywhere; }
-.faith-grid button, .faith-spotlight button, .faith-dialog button { min-width: 44px; min-height: 44px; }
-.growth-pillar-christian .faith-grid[data-layout='grid'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
-.growth-pillar-christian .faith-grid[data-layout='list'] { grid-template-columns: minmax(0, 1fr); }
+.growth-hero :is(h1, p), .reflection-panel :is(h2, h3, h4, p, blockquote), .reflection-dialog p { margin: 0; }
+.reflection-panel h2, .reflection-collection > h3 { margin-bottom: .3rem; }
+.reflection-panel { padding: .8rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface); }
+.reflection-spotlight { background: var(--positive-bg); }
+.growth-pillar-personal .reflection-spotlight { background: var(--info-bg); }
+.reflection-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .65rem; }
+.reflection-grid .reflection-toolbar { align-items: flex-start; }
+.reflection-grid :is(h3, h4) { flex: 1; min-width: 0; }
+.reflection-hint { color: var(--text-light); font-size: .9rem; }
+.reflection-category { color: var(--growth-accent); font-weight: 650; }
+.reflection-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.reflection-body { white-space: pre-wrap; }
+.reflection-dialog { overflow-wrap: anywhere; }
+.reflection-panel :is(button, select), .reflection-dialog button { min-width: 44px; min-height: 44px; }
+.reflection-picker { display: grid; gap: .2rem; min-width: 0; }
+.growth-pillar .reflection-grid[data-layout='grid'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.growth-pillar .reflection-grid[data-layout='list'] { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 310px) and (max-width: 768px) {
   .growth-grid, .growth-related > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .growth-card, .growth-related a { padding: .65rem; }

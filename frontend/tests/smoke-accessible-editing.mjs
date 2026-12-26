@@ -567,12 +567,10 @@ try {
     assert.equal(await historyEmpty.count(), 0);
 
     await open('personal');
-    await page.getByRole('button', { name: 'Create Learning Themes' }).click();
-    const reflection = page.getByRole('textbox').first();
+    await page.getByRole('button', { name: 'Write reflection: Learning Themes' }).click();
+    const reflection = page.getByRole('textbox', { name: 'Learning Themes', exact: true });
     await reflection.fill('Remember this reflection');
-    const bookActions = page.getByRole('button', { name: 'Actions for Book Archive', exact: true });
-    await bookActions.click();
-    await confirm(() => page.getByRole('button', { name: 'Edit Book Archive' }).click(), false, /unsaved reflections/);
+    await confirm(() => page.keyboard.press('Escape'), false, /unsaved reflections/);
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     const saveReflection = page.getByRole('button', { name: 'Save reflection' });
     failSave = true;
@@ -583,9 +581,9 @@ try {
     await saveReflection.click();
     await page.getByText('Reflection saved.').waitFor();
     await page.reload();
-    const learningActions = page.getByRole('button', { name: 'Actions for Learning Themes', exact: true });
-    await learningActions.click();
-    await page.getByRole('button', { name: 'Edit Learning Themes' }).click();
+    const learningReader = page.getByRole('dialog', { name: 'Learning Themes reflection' });
+    await page.getByRole('button', { name: 'Read reflection: Learning Themes' }).click();
+    await learningReader.getByRole('button', { name: 'Edit reflection' }).click();
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     await reflection.fill('Updated reflection');
     growth.content.learning_themes = 'Edited elsewhere';
@@ -601,8 +599,7 @@ try {
     await saveReflection.click();
     await page.getByText('Reflection saved.').waitFor();
     assert.equal(growth.content.learning_themes, 'Updated reflection');
-    await learningActions.click();
-    await page.getByRole('button', { name: 'Edit Learning Themes' }).click();
+    await learningReader.getByRole('button', { name: 'Edit reflection' }).click();
     await reflection.fill('Draft to review before discarding');
     growth.content.learning_themes = 'First remote version';
     growth.field_edit_times.learning_themes = '2026-12-21T11:01:00.000Z';
@@ -618,12 +615,11 @@ try {
     assert.equal(await reflection.inputValue(), 'Draft to review before discarding');
     await confirm(() => useLatest.click(), true, /discard your draft/i);
     await reflection.waitFor({ state: 'hidden' });
-    await page.getByText('Updated reflection', { exact: true }).waitFor();
-    const remove = page.getByRole('button', { name: 'Delete Learning Themes' });
+    await learningReader.getByText('Updated reflection', { exact: true }).waitFor();
+    const remove = learningReader.getByRole('button', { name: 'Delete reflection' });
     const removeReflection = page.getByRole('alertdialog', { name: 'Delete the saved Learning Themes reflection?' });
-    await learningActions.click();
     await remove.click();
-    await removeReflection.getByRole('button', { name: 'Cancel' }).click();
+    await removeReflection.getByRole('button', { name: 'Keep reflection' }).click();
     assert.equal(growth.content.learning_themes, 'Updated reflection');
     await remove.click();
     await removeReflection.getByRole('button', { name: 'Delete reflection' }).click();
@@ -631,11 +627,11 @@ try {
     assert.deepEqual(growth.content, { book_archive: 'Keep this book' });
 
     await page.setViewportSize({ width: 1280, height: 844 });
-    await open('personal?section=reflections');
-    await page.getByRole('button', { name: 'Create Character Formation Notes' }).click();
+    await open('christian-life');
+    await page.getByRole('link', { name: 'Personal Growth', exact: true }).click();
+    await page.getByRole('button', { name: 'Write reflection: Character Formation Notes' }).click();
     await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A draft for Personal Growth only');
-    const christianLink = page.getByRole('link', { name: 'Christian Life', exact: true });
-    await confirm(() => christianLink.click(), true, /unsaved reflections/);
+    await confirm(() => page.evaluate(() => history.back()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Christian Life', exact: true }).waitFor();
     const writeUpward = page.getByRole('button', { name: 'Write reflection: Upward' });
     await writeUpward.click();
@@ -658,14 +654,17 @@ try {
     assert.deepEqual(faith.content, { scripture_anchors: 'Keep this anchor' });
     await writeUpward.click();
     await upward.fill('A draft for Christian Life only');
-    await confirm(() => page.evaluate(() => history.back()), true, /unsaved reflections/);
+    await confirm(() => page.evaluate(() => history.forward()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Personal Growth', exact: true }).waitFor();
     await page.getByRole('combobox', { name: 'Growth section' }).selectOption('reflections');
-    await page.getByRole('button', { name: 'Create Character Formation Notes' }).click();
+    await page.getByRole('button', { name: 'Write reflection: Character Formation Notes' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Character Formation Notes' }).inputValue(), '');
     await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A saved note for this section');
     await saveReflection.click();
-    await page.getByRole('button', { name: 'Actions for Character Formation Notes' }).and(page.locator(':focus')).waitFor();
+    const characterReader = page.getByRole('dialog', { name: 'Character Formation Notes reflection' });
+    await characterReader.getByText('A saved note for this section').waitFor();
+    await characterReader.getByRole('button', { name: 'Close reflection' }).click();
+    await page.getByRole('button', { name: 'Read reflection: Character Formation Notes' }).and(page.locator(':focus')).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('section'), 'reflections');
     await page.setViewportSize({ width: 390, height: 844 });
 
