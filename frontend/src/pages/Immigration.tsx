@@ -19,6 +19,7 @@ import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/
 import ImmigrationStatusTimeline, { focusImmigrationStatus, type StatusRecord } from '../components/ImmigrationStatusTimeline';
 import StoredDocumentPreview from '../components/StoredDocumentPreview';
 import ImmigrationDocumentEditor from '../components/ImmigrationDocumentEditor';
+import ImmigrationCaseNotes, { type CaseNote } from '../components/ImmigrationCaseNotes';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
@@ -59,14 +60,6 @@ interface DeadlineForm {
   description: string;
   is_critical: boolean;
   notes: string;
-}
-
-interface CaseNoteForm {
-  note_date: string;
-  note_type: string;
-  title: string;
-  content: string;
-  tags: string;
 }
 
 interface VisaMilestoneForm {
@@ -116,17 +109,6 @@ interface Deadline {
   completed: boolean;
   completed_date: string | null;
   notes: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface CaseNote {
-  id: string;
-  note_date: string;
-  note_type: string | null;
-  title: string | null;
-  content: string;
-  tags: string[];
   created_at: string;
   updated_at: string;
 }
@@ -212,7 +194,6 @@ const Immigration = () => {
   const statusDialog = useRef<HTMLDialogElement>(null);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
-  const [showNoteForm, setShowNoteForm] = useState(false);
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [documentFilter, setDocumentFilter] = useState<DocumentFilter>('all');
   const [documentSearch, setDocumentSearch] = useState({ checklist: '', private: '' });
@@ -231,7 +212,6 @@ const Immigration = () => {
   const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<DocumentChecklist | null>(null);
   const [selectedDeadline, setSelectedDeadline] = useState<Deadline | null>(null);
-  const [selectedNote, setSelectedNote] = useState<CaseNote | null>(null);
   const [selectedMilestone, setSelectedMilestone] = useState<VisaMilestone | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
@@ -395,16 +375,6 @@ const Immigration = () => {
     },
   });
 
-  const { register: registerNote, handleSubmit: handleNoteSubmit, reset: resetNote, setValue: setNoteValue } = useForm<CaseNoteForm>({
-    defaultValues: {
-      note_date: new Date().toISOString().split('T')[0],
-      note_type: '',
-      title: '',
-      content: '',
-      tags: '',
-    },
-  });
-
   // Upload form uses native FormData, not react-hook-form
   const resetUpload = () => {
     if (uploadFormRef.current) {
@@ -530,51 +500,6 @@ const Immigration = () => {
     ...mutationFeedback('deadlines', 'Failed to delete deadline'),
   });
 
-  const createNoteMutation = useMutation({
-    mutationFn: (data: CaseNoteForm) => {
-      const tagsArray = data.tags ? data.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
-      return api.post('/case-notes', {
-        ...data,
-        note_type: data.note_type || null,
-        title: data.title || null,
-        tags: tagsArray,
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['case-notes'] });
-      resetNote();
-      setShowNoteForm(false);
-    },
-    ...mutationFeedback('notes', 'Failed to create case note'),
-  });
-
-  const updateNoteMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<CaseNoteForm> }) => {
-      const payload: any = { ...data };
-      if (data.tags) {
-        payload.tags = data.tags.split(',').map(t => t.trim()).filter(Boolean);
-      }
-      return api.put(`/case-notes/${id}`, payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['case-notes'] });
-      resetNote();
-      setShowNoteForm(false);
-      setIsEditing(false);
-      setSelectedNote(null);
-    },
-    ...mutationFeedback('notes', 'Failed to update case note'),
-  });
-
-  const deleteNoteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/case-notes/${id}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['case-notes'] });
-      setNotice('notes', { error: false, message: 'Case note deleted.' });
-    },
-    ...mutationFeedback('notes', 'Failed to delete case note'),
-  });
-
   const uploadDocumentMutation = useMutation({
     mutationFn: async (formData: FormData) => {
       const response = await api.post('/uploaded-documents', formData, {
@@ -674,17 +599,6 @@ const Immigration = () => {
     setDeadlineValue('notes', deadline.notes || '');
   };
 
-  const handleEditNote = (note: CaseNote) => {
-    setSelectedNote(note);
-    setIsEditing(true);
-    setShowNoteForm(true);
-    setNoteValue('note_date', note.note_date);
-    setNoteValue('note_type', note.note_type || '');
-    setNoteValue('title', note.title || '');
-    setNoteValue('content', note.content);
-    setNoteValue('tags', note.tags?.join(', ') || '');
-  };
-
   const handleEditMilestone = (milestone: VisaMilestone) => {
     setSelectedMilestone(milestone);
     setIsEditing(true);
@@ -722,14 +636,6 @@ const Immigration = () => {
       updateDeadlineMutation.mutate({ id: selectedDeadline.id, data });
     } else {
       createDeadlineMutation.mutate(data);
-    }
-  };
-
-  const onNoteSubmit = (data: CaseNoteForm) => {
-    if (isEditing && selectedNote) {
-      updateNoteMutation.mutate({ id: selectedNote.id, data });
-    } else {
-      createNoteMutation.mutate(data);
     }
   };
 
@@ -1089,7 +995,6 @@ const Immigration = () => {
       <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
         active={viewMode} onChange={setViewMode} primary={['dashboard', 'deadlines', 'appointments']} />
       <div className="daily-actions">
-          {viewMode === 'notes' && !!visibleNotes?.length && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
           {viewMode === 'milestones' && !!visibleMilestones?.length && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
@@ -1538,76 +1443,8 @@ const Immigration = () => {
         </>
       )}
 
-      {/* Case Notes View */}
-      {viewMode === 'notes' && (
-        <>
-          {showNoteForm && (
-            <form onSubmit={handleNoteSubmit(onNoteSubmit)} className="immigration-form">
-              <h3>{isEditing ? 'Edit Case Note' : 'Add Case Note'}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Note Date</label>
-                  <input type="date" {...registerNote('note_date')} />
-                </div>
-                <div className="form-group">
-                  <label>Note Type</label>
-                  <input type="text" {...registerNote('note_type')} placeholder="e.g., Lawyer Advice, Phone Call, USCIS Update" />
-                </div>
-              </div>
-              <div className="form-group">
-                <label htmlFor="immigration-note-title">Title</label>
-                <input id="immigration-note-title" autoFocus={!visibleNotes?.length} type="text" {...registerNote('title')} />
-              </div>
-              <div className="form-group">
-                <label>Content *</label>
-                <textarea rows={6} {...registerNote('content', { required: true })} placeholder="Case note content" />
-              </div>
-              <div className="form-group">
-                <label>Tags (comma-separated)</label>
-                <input type="text" {...registerNote('tags')} />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createNoteMutation.isPending || updateNoteMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Note
-                </button>
-                <button type="button" onClick={() => { setShowNoteForm(false); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {readError(notesQuery, 'case notes')}
-          {notesLoading ? (
-            <LoadingSpinner message="Loading case notes..." size="large" />
-          ) : visibleNotes && visibleNotes.length > 0 ? (
-            <div className="notes-list">
-              {visibleNotes.map((note) => (
-                <div key={note.id} className="note-card">
-                  <div className="note-header">
-                    <div>
-                      {note.title && <h3>{note.title}</h3>}
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>
-                        {new Date(note.note_date).toLocaleDateString()}
-                        {note.note_type && ` • ${note.note_type}`}
-                      </span>
-                    </div>
-                  </div>
-                  <details><summary>Read note</summary><p className="immigration-note-preview">{note.content}</p></details>
-                  {note.tags && note.tags.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: 'var(--text-light)' }}>
-                      <strong>Tags:</strong> {note.tags.join(', ')}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(note, 'case note', note.title, deleteNoteMutation, () => handleEditNote(note))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : notesQuery.isSuccess && !notesQuery.failureCount && !showNoteForm && (
-            <EmptyState compact title="No case notes yet" message="Keep track of advice, calls, or case updates." actionLabel="Add Note" onAction={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} />
-          )}
-        </>
-      )}
+      {viewMode === 'notes' && <ImmigrationCaseNotes key={userId} notes={caseNotes ?? []} loading={notesLoading}
+        readError={readError(notesQuery, 'case notes')} today={today} calendarLabel={calendarLabel} userId={userId} />}
 
       {viewMode === 'documents' && privateDocumentView && (
         <section aria-label="Unlinked private case files">

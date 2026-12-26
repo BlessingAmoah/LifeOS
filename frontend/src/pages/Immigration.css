@@ -531,9 +531,47 @@
 .immigration-document-editor { overflow-wrap: anywhere; }
 .immigration-document-editor .immigration-form { padding: 0; box-shadow: none; }
 
+.immigration-case-notes, .immigration-note-dialog .detail-panel-content, .immigration .immigration-note-card {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.immigration-case-notes :is(h2, h3, h4, p), .immigration-note-dialog p { margin: 0; }
+.immigration-note-toolbar, .immigration-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .65rem;
+}
+.immigration-note-toolbar { justify-content: space-between; }
+.immigration-case-notes button, .immigration-note-dialog button { min-height: 44px; min-width: 44px; }
+.immigration-note-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.immigration-note-filter { display: grid; align-content: start; gap: .25rem; min-width: 0; }
+.immigration-note-filters > :first-child { grid-column: 1 / -1; }
+@media (min-width: 64rem) {
+  .immigration-note-filters { grid-template-columns: 2fr repeat(3, 1fr); }
+  .immigration-note-filters > :first-child { grid-column: auto; }
+}
+.immigration .immigration-note-results { padding: 0; margin: 0; list-style: none; }
+.immigration .immigration-note-results[data-layout='list'] { grid-template-columns: minmax(0, 1fr); }
+.immigration .immigration-note-results[data-layout='grid'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.immigration .immigration-note-card { align-content: start; max-width: none; }
+.immigration-note-tags { display: flex; flex-wrap: wrap; gap: .3rem; padding: 0; margin: 0; list-style: none; }
+.immigration-note-tag { padding: .1rem .5rem; border: 1px solid var(--border); border-radius: 1rem; font-size: .85rem; }
+.immigration-note-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.immigration-note-body { white-space: pre-wrap; }
+.immigration-note-dialog { overflow-wrap: anywhere; }
+.immigration-note-dialog .immigration-form { padding: 0; margin: 0; box-shadow: none; }
+.immigration-note-dialog fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+
 .document-header,
 .deadline-header,
-.note-header,
 .upload-header,
 .milestone-header {
   display: flex;
@@ -544,7 +582,6 @@
 
 .document-header h3,
 .deadline-header h3,
-.note-header h3,
 .upload-header h3,
 .milestone-header h3 {
   margin: 0;

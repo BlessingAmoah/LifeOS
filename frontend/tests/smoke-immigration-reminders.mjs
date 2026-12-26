@@ -23,6 +23,9 @@ try {
     let deleteAttempts = 0;
     let attachmentWrites = 0;
     let uploadedDocuments = [];
+    let caseNotes = [];
+    let noteSaveAttempts = 0;
+    let noteDeletes = 0;
     const pdf = new jsPDF();
     pdf.text('Private case preview fixture', 20, 20);
     const pdfBytes = Buffer.from(pdf.output('arraybuffer'));
@@ -42,6 +45,26 @@ try {
     await page.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === '/case-notes' && request.method() === 'POST') {
+        const data = request.postDataJSON();
+        assert.equal(data.note_date, '2026-12-21');
+        assert.deepEqual(data.tags, ['Draft', 'Renewal']);
+        if (++noteSaveAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Could not save this note.' } });
+        const saved = { ...data, id: 'new-note' };
+        caseNotes.unshift(saved);
+        return route.fulfill({ status: 201, json: saved });
+      }
+      if (path === '/case-notes/new-note' && request.method() === 'PUT') {
+        const data = request.postDataJSON();
+        assert.deepEqual(data.tags, []);
+        Object.assign(caseNotes[0], data);
+        return route.fulfill({ json: caseNotes[0] });
+      }
+      if (path === '/case-notes/new-note' && request.method() === 'DELETE') {
+        noteDeletes++;
+        caseNotes = caseNotes.filter(note => note.id !== 'new-note');
+        return route.fulfill({ json: { message: 'Case note deleted successfully' } });
+      }
       if (path === '/uploaded-documents/private-pdf/access' || path === '/documents/shared-pdf/access') {
         return route.fulfill({ json: { access_url: `${origin}/fixture.pdf`, previewable: true, file_name: 'fixture.pdf' } });
       }
@@ -153,7 +176,7 @@ try {
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
         '/document-checklist': checklist,
         '/documents/linkable-files': [{ id: 'shared', file_name: 'shared-passport.pdf', folder_name: 'Case files' }],
-        '/case-notes': [],
+        '/case-notes': caseNotes,
         '/deadlines-reminders': deadlines,
         '/financial-accounts/payment-reminders': payments,
         '/financial-dashboard': { period: { start_date: '2026-12-01', end_date: '2026-12-31', month: 12, year: 2026 } },
@@ -856,7 +879,81 @@ try {
     await page.reload();
     assert.equal(await trackerLayout.getByRole('button', { name: 'Grid' }).getAttribute('aria-pressed'), 'true');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-    console.log('Immigration smoke passed: separate cards at 320/390/1280px, case menu editing, custom status, reminder priority, linked records, and safe deadline deletion.');
+
+    caseNotes = [
+      { id: 'call', title: 'Counsel call', note_date: '2026-12-18T00:00:00Z', note_type: 'Legal advice',
+        tags: ['Renewal'], content: 'Reviewed the draft index.\n\nFollow up next week.' },
+      { id: 'notice', title: null, note_date: '2025-11-02', note_type: 'Case update',
+        tags: ['Notices'], content: 'Receipt arrived.' },
+    ];
+    await page.goto(`${origin}/dashboard/immigration?view=notes`);
+    const archive = page.getByRole('region', { name: 'Note archive' });
+    const gridNotes = archive.getByRole('button', { name: 'Grid', exact: true });
+    const noteSearch = archive.getByRole('searchbox', { name: 'Search notes' });
+    const readCall = archive.getByRole('button', { name: 'Read note: Counsel call' });
+    await gridNotes.click();
+    await page.reload();
+    await archive.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    await archive.getByLabel('Year', { exact: true }).selectOption('2025');
+    await archive.getByRole('heading', { name: 'Untitled note' }).waitFor();
+    await archive.getByLabel('Note type', { exact: true }).selectOption('Legal advice');
+    await archive.getByRole('heading', { name: 'No matching notes' }).waitFor();
+    await archive.getByRole('button', { name: 'Clear filters' }).click();
+    await archive.getByLabel('Tag', { exact: true }).selectOption('Renewal');
+    await noteSearch.fill('draft index');
+    await archive.getByText('1 of 2 notes').waitFor();
+    await readCall.click();
+    const callDialog = page.getByRole('dialog', { name: 'Counsel call' });
+    const unsaved = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+    await callDialog.getByText('Follow up next week.', { exact: false }).waitFor();
+    assert.equal(await callDialog.locator('time').getAttribute('datetime'), '2026-12-18');
+    await callDialog.getByRole('button', { name: 'Edit note' }).click();
+    await page.getByRole('dialog', { name: 'Edit Case Note' }).getByLabel('Title', { exact: true }).fill('Discard this title');
+    await page.getByRole('dialog', { name: 'Edit Case Note' }).getByRole('button', { name: 'Cancel' }).click();
+    await unsaved.getByRole('button', { name: 'Discard changes' }).click();
+    await callDialog.getByRole('button', { name: 'Edit note' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await readCall.and(page.locator(':focus')).waitFor();
+    await archive.getByRole('button', { name: 'Clear filters' }).click();
+    const addNote = page.getByRole('button', { name: 'Add Note', exact: true });
+    await addNote.click();
+    const newNote = page.getByRole('dialog', { name: 'Add Case Note' });
+    await newNote.getByLabel('Title', { exact: true }).fill('Case follow-up');
+    await page.keyboard.press('Escape');
+    await unsaved.getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await newNote.getByLabel('Title', { exact: true }).inputValue(), 'Case follow-up');
+    await page.evaluate(() => history.back());
+    await unsaved.getByRole('button', { name: 'Keep editing' }).click();
+    await newNote.getByLabel('Content *', { exact: true }).fill('   ');
+    await newNote.getByRole('button', { name: 'Save note' }).click();
+    await newNote.getByText('Enter some note content.').waitFor();
+    assert.equal(noteSaveAttempts, 0);
+    await newNote.getByLabel('Content *', { exact: true }).fill('A private fictional case note.');
+    await newNote.getByLabel('Tags (comma-separated)').fill('Draft, Renewal, Draft');
+    await newNote.getByRole('button', { name: 'Save note' }).click();
+    await newNote.getByText('Could not save this note.').waitFor();
+    assert.equal(await newNote.getByLabel('Title', { exact: true }).inputValue(), 'Case follow-up');
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await newNote.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth), `Note editor overflows at ${width}px`);
+    }
+    await newNote.getByRole('button', { name: 'Save note' }).click();
+    const savedNote = page.getByRole('dialog', { name: 'Case follow-up' });
+    await savedNote.getByRole('button', { name: 'Edit note' }).click();
+    const editNote = page.getByRole('dialog', { name: 'Edit Case Note' });
+    await editNote.getByLabel('Tags (comma-separated)').clear();
+    await editNote.getByRole('button', { name: 'Save note' }).click();
+    await editNote.waitFor({ state: 'hidden' });
+    assert.equal(await savedNote.getByRole('list', { name: 'Tags' }).count(), 0);
+    const confirmDelete = page.getByRole('alertdialog', { name: 'Delete case note?' });
+    await savedNote.getByRole('button', { name: 'Delete note' }).click();
+    await confirmDelete.getByRole('button', { name: 'Keep note' }).click();
+    assert.equal(noteDeletes, 0);
+    await savedNote.getByRole('button', { name: 'Delete note' }).click();
+    await confirmDelete.getByRole('button', { name: 'Delete note' }).click();
+    await archive.getByText('2 of 2 notes').waitFor();
+    assert.equal(noteDeletes, 1);
+    console.log('Immigration smoke passed: responsive documents and case notes, safe edits and deletes, case links, custom status, and reminder priority.');
   } finally {
     await browser.close();
   }
