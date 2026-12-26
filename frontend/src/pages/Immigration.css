@@ -7,6 +7,7 @@
 .immigration-dashboard {
   display: grid;
   gap: .75rem;
+  overflow-wrap: anywhere;
 }
 
 .immigration-dashboard .dashboard-section {
@@ -17,46 +18,67 @@
 }
 
 .immigration-dashboard .dashboard-section h2 {
-  margin: 0 0 1rem 0;
+  margin: 0 0 .65rem;
   font-size: 1.25rem;
   color: var(--text);
 }
 
-.immigration-overview > h2 {
-  margin: 0 0 .5rem;
-  font-size: 1.25rem;
-}
-
-.immigration-overview-grid {
+.immigration-overview-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: .75rem;
-  overflow-wrap: anywhere;
+  align-items: start;
 }
 
-.immigration-overview-grid h3 {
-  margin: 0 0 .25rem;
+.immigration-dashboard h3 {
+  margin: 0;
   font-size: 1rem;
 }
 
-.immigration-overview-grid p,
-.immigration-status-summary {
-  margin: 0 0 .35rem;
+.immigration-overview-bar {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.immigration-overview-columns progress {
+  width: 100%;
+  accent-color: var(--primary);
+}
+
+.immigration-case-filters {
+  margin-block: .65rem;
 }
 
 .immigration-status-summary {
   display: grid;
-  gap: .35rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: .65rem;
+  margin: .65rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-.immigration-next-up {
-  margin-block: 0.75rem 1rem;
+.immigration-overview-case,
+.immigration-linked-step {
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  padding: .65rem;
+  min-width: 0;
 }
 
 .immigration-event-list {
   margin-block: .5rem;
+}
+
+.immigration-event-list li p {
+  margin: .2rem 0 0;
+}
+
+.immigration-event-list .immigration-overview-overdue {
+  border-inline-start: .2rem solid var(--negative);
 }
 
 .immigration-note-preview {
@@ -71,10 +93,10 @@
   .immigration .page-header {
     margin-bottom: 0.75rem;
   }
-}
 
-.immigration-next-up h2 {
-  margin-bottom: 0.45rem;
+  .immigration-overview-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .immigration-form {
@@ -313,17 +335,11 @@
   .appointment-filters { grid-template-columns: minmax(0, 1fr); }
 }
 
-.immigration-status-summary > li {
+.immigration-case-steps {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: .5rem;
-}
-
-.immigration-status-summary > li > div > span {
-  display: block;
-  color: var(--text-light);
-  font-size: 0.875rem;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: .65rem;
 }
 
 .immigration-case-steps > form {
@@ -331,6 +347,8 @@
   justify-items: start;
   gap: .5rem;
   margin-block: .5rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .immigration-case-steps > form :is(label, select) {

@@ -146,16 +146,22 @@ try {
       await views.locator('summary').click();
       await views.getByRole('button', { name, exact: true }).click();
     };
-    const summary = page.getByRole('region', { name: 'Case summary' });
-    const currentStatus = summary.getByRole('region', { name: 'Current Status' });
-    const pendingCases = summary.getByRole('region', { name: 'Pending Cases' });
-    const documentsCard = summary.getByRole('region', { name: 'Documents' });
-    const notes = page.locator('.dashboard-section').filter({ has: page.getByRole('heading', { name: 'Case Details' }) });
-    await summary.getByText('Could not load the document checklist.').waitFor();
+    const summary = page.getByRole('region', { name: 'Cases and status' });
+    const currentStatus = summary.getByRole('article', { name: 'Example', exact: true });
+    const pendingCases = summary.getByRole('article', { name: 'Example renewal', exact: true });
+    const manageActive = currentStatus.getByRole('button', { name: 'Manage steps: Example', exact: true });
+    const managePending = pendingCases.getByRole('button', { name: 'Manage steps: Example renewal', exact: true });
+    const activeSteps = page.getByRole('dialog', { name: 'Steps for Example', exact: true });
+    const pendingSteps = page.getByRole('dialog', { name: 'Steps for Example renewal', exact: true });
+    const documentsCard = page.getByRole('region', { name: 'Document checklist' });
+    const notesButton = page.getByRole('button', { name: 'Recent case notes', exact: true });
+    const caseDetails = page.getByRole('dialog', { name: 'Recent case notes' });
+    await documentsCard.getByText('Could not load the document checklist.').waitFor();
     await summary.getByText('Could not load active statuses and pending cases.').waitFor();
+    await summary.getByRole('button', { name: 'Pending cases', exact: true }).click();
     assert.equal(await summary.getByText('No pending cases recorded.', { exact: true }).count(), 0);
-    await notes.getByText('Could not load case notes.').waitFor();
-    const nextUp = page.getByRole('region', { name: 'Next up' });
+    await summary.getByRole('button', { name: 'All open cases' }).click();
+    const nextUp = page.getByRole('region', { name: 'Needs attention' });
     await nextUp.getByText('Could not load checklist expirations.').waitFor();
     await nextUp.getByText('Could not load status expirations.').waitFor();
     assert.equal(await nextUp.getByText('No upcoming appointments, deadlines or expirations.').count(), 0);
@@ -175,17 +181,18 @@ try {
     await page.getByText('Example status expires', { exact: true }).waitFor();
 
     const checklistRetry = documentsCard.getByRole('button', { name: 'Retry', exact: true });
-    const notesRetry = notes.getByRole('button', { name: 'Retry', exact: true });
     await checklistRetry.waitFor();
+    await notesButton.click();
+    await caseDetails.getByText('Could not load case notes.').waitFor();
+    const notesRetry = caseDetails.getByRole('button', { name: 'Retry', exact: true });
     await notesRetry.waitFor();
     failures.clear();
-    await checklistRetry.click();
     await notesRetry.click();
-    await summary.getByText('0 of 1 files attached', { exact: true }).waitFor();
-    await notes.getByRole('button', { name: 'View case details' }).click();
-    const caseDetails = page.getByRole('dialog', { name: 'Immigration case details' });
     await caseDetails.getByText('No case notes yet for this view.', { exact: true }).waitFor();
     await caseDetails.getByRole('button', { name: 'Close details' }).click();
+    await checklistRetry.click();
+    await documentsCard.getByRole('progressbar', { name: '0 of 1 files attached' }).waitFor();
+    await documentsCard.getByText('1 submitted · 0 approved', { exact: true }).waitFor();
 
     failures.add('/document-checklist');
     await selectMoreView('Status Timeline');
@@ -251,27 +258,38 @@ try {
     statuses = [activeCase, { ...statuses[3], end_date: null }];
     activeCase.end_date = '2026-12-24';
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
-    const caseStepCard = page.getByRole('region', { name: 'Current Status' });
-    await pendingCases.getByText('Manage case steps').click();
-    await pendingCases.getByRole('button', { name: 'Add case step' }).click();
+    await summary.getByRole('button', { name: 'Pending cases', exact: true }).click();
+    await managePending.waitFor();
+    assert.equal(await currentStatus.count(), 0);
+    await managePending.click();
+    await pendingSteps.getByRole('button', { name: 'Add case step' }).click();
     const createStep = page.getByRole('dialog', { name: 'New step for Example renewal' });
     await createStep.getByLabel('Title').fill('Open case appointment');
     await createStep.getByRole('button', { name: 'Close details' }).click();
     assert.equal(createdCaseSteps, 0);
-    await pendingCases.getByRole('button', { name: 'Add case step' }).click();
+    await pendingSteps.getByRole('button', { name: 'Add case step' }).click();
     await createStep.getByLabel('Title').fill('Open case appointment');
     await createStep.getByLabel('Appointment date').fill('2026-12-28');
     assert.equal(await createStep.locator('form').evaluate(form => form.checkValidity()), true);
     await createStep.getByRole('button', { name: 'Save and link to case' }).click();
+    await pendingSteps.getByRole('link', { name: 'Open case appointment' }).waitFor();
+    await page.keyboard.press('Escape');
+    await managePending.and(page.locator(':focus')).waitFor();
     await pendingCases.getByText(/^Next appointment:/).getByRole('link', { name: 'Open case appointment' }).waitFor();
     assert.equal(createdCaseSteps, 1);
-    await caseStepCard.getByText('Manage case steps').click();
-    await caseStepCard.getByLabel('Existing step').selectOption('deadline:future');
-    await caseStepCard.getByRole('button', { name: 'Link to this case' }).click();
-    await pendingCases.getByLabel('Existing step').selectOption('deadline:future');
-    await pendingCases.getByRole('button', { name: 'Link to this case' }).click();
-    await caseStepCard.getByRole('list', { name: `Other cases linked to ${upcoming.title}` }).getByRole('link', { name: 'Example renewal' }).waitFor();
-    await caseStepCard.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).click();
+    await managePending.click();
+    await pendingSteps.getByLabel('Existing step').selectOption('deadline:future');
+    await pendingSteps.getByRole('button', { name: 'Link to this case' }).click();
+    await pendingSteps.getByText('Step linked to this case.').waitFor();
+    await page.keyboard.press('Escape');
+    await summary.getByRole('button', { name: 'Active status', exact: true }).click();
+    assert.equal(await pendingCases.count(), 0);
+    await manageActive.click();
+    await activeSteps.getByLabel('Existing step').selectOption('deadline:future');
+    await activeSteps.getByRole('button', { name: 'Link to this case' }).click();
+    await activeSteps.getByRole('list', { name: `Other cases linked to ${upcoming.title}` }).getByRole('link', { name: 'Example renewal' }).waitFor();
+    await page.keyboard.press('Escape');
+    await currentStatus.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).click();
     const sharedDeadline = page.locator('.deadline-card[data-highlighted="true"]');
     await sharedDeadline.getByRole('heading', { name: upcoming.title }).waitFor();
     await sharedDeadline.getByRole('button', { name: 'Mark complete' }).click();
@@ -285,10 +303,20 @@ try {
     await page.getByRole('heading', { name: 'Edit Deadline' }).waitFor();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
-    await caseStepCard.getByText('Manage case steps').click();
-    await caseStepCard.getByRole('button', { name: `Unlink ${upcoming.title} from Example` }).click();
-    await caseStepCard.getByText('No open steps linked to this case.').waitFor();
+    await manageActive.click();
+    const unlink = activeSteps.getByRole('button', { name: `Unlink ${upcoming.title} from Example` });
+    await unlink.click();
+    const unlinkConfirmation = page.getByRole('alertdialog', { name: `Unlink ${upcoming.title}?` });
+    await unlinkConfirmation.getByRole('button', { name: 'Cancel' }).click();
+    await unlink.and(page.locator(':focus')).waitFor();
+    await unlink.click();
+    await unlinkConfirmation.getByRole('button', { name: 'Unlink', exact: true }).click();
+    await activeSteps.getByText('Step unlinked from this case only.').waitFor();
+    await activeSteps.getByRole('heading', { name: 'Linked steps' }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await currentStatus.getByText('No open steps linked to this case.').waitFor();
     await pendingCases.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).waitFor();
+    await nextUp.getByRole('link', { name: upcoming.title, exact: true }).waitFor();
     const fixtureStepCount = caseSteps.length;
     caseSteps.push({ case_id: 'status', kind: 'appointment', record_id: 'case-appointment' });
     for (const case_id of ['status', 'pending']) caseSteps.push({ case_id, kind: 'document', record_id: 'doc' });
@@ -603,12 +631,15 @@ try {
     checklist = [{ id: 'doc', document_name: 'Synthetic checklist record', status: 'submitted' }];
     uploadedDocuments = [];
     deadlines = [overdue, { ...upcoming, deadline_calendar_date: '2026-12-23', is_critical: true }];
-    for (const width of [320, 390, 1280]) {
+    for (const appearance of ['light', 'dark']) for (const width of [320, 390, 1280]) {
+      await page.evaluate(mode => localStorage.setItem('lifeos-appearance', mode), appearance);
       await page.setViewportSize({ width, height: 740 });
       await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
       const overdueLink = nextUp.getByRole('link', { name: overdue.title, exact: true });
       const criticalLink = nextUp.getByRole('link', { name: upcoming.title, exact: true });
-      await summary.getByText('0 of 1 files attached', { exact: true }).waitFor();
+      await documentsCard.getByRole('progressbar', { name: '0 of 1 files attached' }).waitFor();
+      await nextUp.getByRole('region', { name: 'Overdue (1)' }).getByRole('link', { name: overdue.title }).waitFor();
+      await nextUp.getByRole('region', { name: 'Coming up' }).getByRole('link', { name: upcoming.title }).waitFor();
       const eventLabel = (link, label) => nextUp.getByRole('listitem').filter({ has: link }).getByText(label, { exact: true });
       await eventLabel(page.getByRole('link', { name: overdue.title, exact: true }), 'Overdue').waitFor();
       await eventLabel(page.getByRole('link', { name: upcoming.title, exact: true }), 'Critical').waitFor();
@@ -620,16 +651,13 @@ try {
         `Overdue and critical reminders must be visible ahead of the summary at ${width}px`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         `Immigration Overview must fit at ${width}px`);
-      const [currentBox, pendingBox, documentsBox] = await Promise.all(
-        [currentStatus, pendingCases, documentsCard].map(card => card.boundingBox())
-      );
-      assert.ok(currentBox && pendingBox && documentsBox);
+      const [attentionBox, documentsBox] = await Promise.all([nextUp.boundingBox(), documentsCard.boundingBox()]);
+      assert.ok(attentionBox && documentsBox);
       if (width === 1280) {
-        assert.equal(currentBox.y, pendingBox.y);
-        assert.equal(pendingBox.y, documentsBox.y);
-        assert.ok(currentBox.x + currentBox.width < pendingBox.x && pendingBox.x + pendingBox.width < documentsBox.x);
+        assert.equal(attentionBox.y, documentsBox.y);
+        assert.ok(attentionBox.x + attentionBox.width < documentsBox.x);
       } else {
-        assert.ok(currentBox.y + currentBox.height < pendingBox.y && pendingBox.y + pendingBox.height < documentsBox.y);
+        assert.ok(attentionBox.y + attentionBox.height < documentsBox.y && documentsBox.y + documentsBox.height < summaryBox.y);
       }
     }
 
@@ -644,7 +672,7 @@ try {
     assert.equal(await caseStatus.inputValue(), 'Active');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.goBack();
-    await summary.getByRole('link', { name: 'Open document tracker', exact: true }).click();
+    await documentsCard.getByRole('link', { name: 'Open document tracker', exact: true }).click();
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
     await page.setViewportSize({ width: 320, height: 740 });
     await selectMoreView('Status Timeline');
@@ -655,7 +683,7 @@ try {
     await page.getByRole('button', { name: 'Add Entry' }).click();
     await page.getByRole('heading', { name: 'Biometrics fixture' }).waitFor();
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
-    await pendingCases.getByRole('link', { name: 'Biometrics fixture' }).waitFor();
+    await summary.getByRole('link', { name: 'Biometrics fixture' }).waitFor();
     await pendingCases.getByRole('button', { name: 'Actions for Example renewal' }).click();
     await page.getByRole('button', { name: 'Edit case', exact: true }).click();
     await page.getByRole('heading', { name: 'Edit Status Timeline' }).waitFor();
@@ -674,6 +702,16 @@ try {
     deadlines = [];
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     await nextUp.getByText('No upcoming appointments, deadlines or expirations.').waitFor();
+    deadlines = [overdue, upcoming, ...[1, 2, 3].map(index => ({
+      ...overdue, id: `overdue-${index}`, title: `Older deadline ${index}`, deadline_calendar_date: `2026-12-1${index}`,
+    }))];
+    await page.reload();
+    await nextUp.getByRole('heading', { name: 'Overdue (4)' }).waitFor();
+    assert.equal(await nextUp.getByRole('region', { name: 'Overdue (4)' }).getByRole('link').count(), 4);
+    await nextUp.getByRole('link', { name: 'See all overdue deadlines' }).click();
+    await page.getByRole('button', { name: 'Overdue (4)', exact: true, pressed: true }).waitFor();
+    await page.getByRole('heading', { name: overdue.title, exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: upcoming.title, exact: true }).count(), 0);
     console.log('Immigration smoke passed: separate cards at 320/390/1280px, case menu editing, custom status, reminder priority, linked records, and safe deadline deletion.');
   } finally {
     await browser.close();

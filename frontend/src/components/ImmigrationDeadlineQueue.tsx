@@ -25,11 +25,12 @@ export type DeadlineQueueItem = {
   content: ReactNode;
 };
 
-export default function ImmigrationDeadlineQueue({ items, today, ready, linkedCompleted }: {
+export default function ImmigrationDeadlineQueue({ items, today, ready, linkedCompleted, linkedOverdue }: {
   items: DeadlineQueueItem[];
   today: string;
   ready: boolean;
   linkedCompleted: boolean;
+  linkedOverdue: boolean;
 }) {
   const userId = useAuthStore(auth => auth.user?.id);
   const layoutKey = userId ? `lifeos-immigration-deadlines-layout:${userId}` : null;
@@ -38,7 +39,7 @@ export default function ImmigrationDeadlineQueue({ items, today, ready, linkedCo
   const [search, setSearch] = useState('');
   const [source, setSource] = useState('');
   const [priority, setPriority] = useState('');
-  const scope = selectedScope ?? (linkedCompleted ? 'completed' : 'open');
+  const scope = selectedScope ?? (linkedCompleted ? 'completed' : linkedOverdue ? 'overdue' : 'open');
   const keyword = search.trim().toLowerCase();
   const filtered = !!(keyword || source || priority);
   const counts = { overdue: 0, upcoming: 0, completed: 0 };

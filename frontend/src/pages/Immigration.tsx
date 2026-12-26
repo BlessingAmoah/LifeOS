@@ -179,12 +179,13 @@ const Immigration = () => {
   const viewSearch = (view: ImmigrationView | 'uploads', record?: { key: string; id: string }) => {
     const next = new URLSearchParams(searchParams);
     next.set('view', view === 'uploads' ? 'documents' : view);
-    for (const key of ['deadline', 'appointment', ...Object.values(expirationRecordKey)]) next.delete(key);
+    for (const key of ['deadline', 'appointment', 'queue', ...Object.values(expirationRecordKey)]) next.delete(key);
     if (record) next.set(record.key, record.id);
     return `?${next.toString()}`;
   };
   const setViewMode = (view: ImmigrationView) => setSearchParams(viewSearch(view));
   const [notices, setNotices] = useState<Partial<Record<ImmigrationView, MutationNotice>>>({});
+  const [caseFilter, setCaseFilter] = useState<'all' | 'active' | 'pending'>('all');
   const setNotice = (view: ImmigrationView, notice?: MutationNotice) => {
     setNotices(previous => ({ ...previous, [view]: notice }));
   };
@@ -311,7 +312,7 @@ const Immigration = () => {
   const { data: milestones, isPending: milestonesLoading } = milestonesQuery;
 
   const readError = (query: typeof checklistQuery | typeof notesQuery | typeof uploadsQuery |
-    typeof milestonesQuery | typeof statusQuery | typeof deadlinesQuery | typeof caseSteps, label: string) => {
+    typeof milestonesQuery | typeof statusQuery | typeof deadlinesQuery | typeof caseSteps | typeof appointments, label: string) => {
     if (!query.isError && !(query.isPending && query.failureCount > 0)) return null;
     const cached = query.dataUpdatedAt ? ` Last checked ${new Date(query.dataUpdatedAt).toLocaleString()}.` : '';
     const stale = query.data?.length ? ' Showing previously loaded records.' : '';
@@ -771,14 +772,14 @@ const Immigration = () => {
   const deadlineLink = (deadline: typeof upcoming[number]) => deadline.source === 'manual'
     ? viewSearch('deadlines', { key: 'deadline', id: deadline.deadline.id })
     : expirationLink(deadline);
-  const nextEvents = [
-    ...deadlineGroups.overdue.slice(0, 3).map(deadline => ({
-      id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
-      type: 'Deadline', urgency: deadline.is_critical ? 'Overdue · Critical' : 'Overdue', time: '',
-      to: viewSearch('deadlines', { key: 'deadline', id: deadline.id }),
-    })),
-    ...[...new Set([nextDeadline, nextCriticalDeadline, nextExpiration])].flatMap(deadline => deadline ? [{
-      id: deadline.id, date: deadline.date, title: deadline.title,       type: deadline.source === 'manual' ? 'Deadline' : deadline.source === 'status' ? 'Status expiration' : 'Document expiration',
+  const overdueEvents = deadlineGroups.overdue.slice(0, 3).map(deadline => ({
+    id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
+    type: 'Deadline', urgency: deadline.is_critical ? 'Overdue · Critical' : 'Overdue', time: '',
+    to: viewSearch('deadlines', { key: 'deadline', id: deadline.id }),
+  }));
+  const upcomingEvents = [
+    ...[...new Set([nextDeadline, upcoming.find(item => item.source === 'manual'), nextCriticalDeadline, nextExpiration])].flatMap(deadline => deadline ? [{
+      id: deadline.id, date: deadline.date, title: deadline.title, type: deadline.source === 'manual' ? 'Deadline' : deadline.source === 'status' ? 'Status expiration' : 'Document expiration',
       urgency: deadline.critical ? 'Critical' : '', time: '', to: deadlineLink(deadline),
     }] : []),
     ...(nextAppointment ? [{
@@ -818,7 +819,7 @@ const Immigration = () => {
     })),
   ].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
     a.orderTime.localeCompare(b.orderTime) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
-  const renderOverviewCase = (status: StatusTimeline, detail: string) => {
+  const renderOverviewCase = (status: StatusTimeline, isActive: boolean) => {
     const links = caseSteps.data?.filter(link => link.case_id === status.id) ?? [];
     const linked = availableSteps.filter(item => links.some(link => link.kind === item.kind && link.record_id === item.id));
     const choices = availableSteps.filter(item => item.open && !linked.includes(item));
@@ -826,30 +827,49 @@ const Immigration = () => {
     const loading = caseSteps.isPending || appointments.isPending || deadlinesLoading || documentsLoading;
     const loadFailed = caseSteps.isError || appointments.isError || deadlinesQuery.isError || checklistQuery.isError;
     return (
-    <li key={status.id}>
-      <div>
-        <Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link>
-        <span>{detail}</span>
+    <li className="immigration-overview-case" key={status.id}>
+      <article aria-label={status.case_type}>
+        <h3><Link to={viewSearch('status', { key: 'status', id: status.id })}>{status.case_type}</Link></h3>
+        <p className="deadline-meta">{status.current_status}{isActive && (status.end_date
+          ? ` · Valid through ${calendarLabel(statusDate(status.end_date))}` : ' · No end date recorded')}</p>
         {loadFailed ? <p>Case next steps unavailable.</p> : loading ? <p>Loading case next steps…</p>
           : next ? <p>Next {next.kind}: <Link to={next.to}>{next.title}</Link>
             {next.date && ` · ${calendarLabel(next.date)}`}{next.time && ` · ${next.time}`}</p>
             : <p>No open steps linked to this case.</p>}
-        {!loading && !loadFailed && <details className="immigration-case-steps">
-          <summary>Manage case steps</summary>
+        <div className="daily-actions">
+        {!loading && !loadFailed && <DetailPanel title={`Steps for ${status.case_type}`} trigger="Manage steps"
+          triggerLabel={`Manage steps: ${status.case_type}`}>{close => <div className="immigration-case-steps">
+          <h4 tabIndex={-1}>Linked steps</h4>
+          {saveCaseStep.variables?.caseId === status.id && notices.dashboard?.error &&
+            <ErrorMessage message={notices.dashboard.message} onDismiss={() => setNotice('dashboard')} />}
+          {saveCaseStep.variables?.caseId === status.id && saveCaseStep.isSuccess && <p role="status">
+            {saveCaseStep.variables.linked ? 'Step linked to this case.' : 'Step unlinked from this case only.'}
+          </p>}
+          {!linked.length && <p>No steps linked to this case.</p>}
           <DetailPanel title={`New step for ${status.case_type}`} trigger="Add case step">
-            {close => <ImmigrationCaseStepForm caseId={status.id} today={today} onSaved={close} />}
+            {closeForm => <ImmigrationCaseStepForm caseId={status.id} today={today} onSaved={closeForm} />}
           </DetailPanel>
           {linked.map(item => {
             const otherCases = statusTimeline?.filter(other => other.id !== status.id && caseSteps.data?.some(link =>
               link.case_id === other.id && link.kind === item.kind && link.record_id === item.id)) ?? [];
-            return <div key={`${item.kind}:${item.id}`} className="immigration-linked-step"><p>
-            <Link to={item.to}>{item.title}</Link> · {item.kind}{!item.open && ' · Not upcoming'}
-            {' '}<button type="button" className="btn-secondary" aria-label={`Unlink ${item.title} from ${status.case_type}`} disabled={saveCaseStep.isPending} onClick={() =>
-              saveCaseStep.mutate({ caseId: status.id, kind: item.kind, id: item.id, linked: false })}>Unlink</button>
-            </p>
-            {!!otherCases.length && <ul aria-label={`Other cases linked to ${item.title}`}>{otherCases.map(other => <li key={other.id}>
-              <Link to={viewSearch('status', { key: 'status', id: other.id })}>{other.case_type}</Link>
-            </li>)}</ul>}
+            return <div key={`${item.kind}:${item.id}`} className="immigration-linked-step">
+              <p><Link to={item.to} onClick={close}>{item.title}</Link> · {item.kind}
+                {item.date && <> · <time dateTime={item.date}>{calendarLabel(item.date)}</time></>}
+                {item.time && ` · ${item.time}`}{!item.open && ' · Not upcoming'}
+              </p>
+              {!!otherCases.length && <>
+                <p className="deadline-meta">Also linked to:</p>
+                <ul aria-label={`Other cases linked to ${item.title}`}>{otherCases.map(other => <li key={other.id}>
+                  <Link to={viewSearch('status', { key: 'status', id: other.id })} onClick={close}>{other.case_type}</Link>
+                </li>)}</ul>
+              </>}
+              <ConfirmButton className="btn-secondary" aria-label={`Unlink ${item.title} from ${status.case_type}`}
+                disabled={saveCaseStep.isPending} confirmationTitle={`Unlink ${item.title}?`}
+                consequence="This removes the link from this case only. The original record and other case links stay intact."
+                confirmLabel="Unlink" onConfirm={() => {
+                  document.activeElement?.closest('.immigration-case-steps')?.querySelector('h4')?.focus();
+                  saveCaseStep.mutate({ caseId: status.id, kind: item.kind, id: item.id, linked: false });
+                }}>Unlink</ConfirmButton>
             </div>;
           })}
           {choices.length ? <form onSubmit={event => {
@@ -866,15 +886,16 @@ const Immigration = () => {
             </select></label>
             <button type="submit" className="btn-secondary" disabled={saveCaseStep.isPending}>Link to this case</button>
           </form> : <p>No other open steps to link.</p>}
-        </details>}
-      </div>
-      <CardActions name={status.case_type}>{close => (
+        </div>}</DetailPanel>}
+        <CardActions name={status.case_type}>{close => (
         <button type="button" className="btn-secondary" onClick={() => {
           close();
           handleEditStatus(status);
           setViewMode('status');
         }}>Edit case</button>
-      )}</CardActions>
+        )}</CardActions>
+        </div>
+      </article>
     </li>
     );
   };
@@ -944,8 +965,24 @@ const Immigration = () => {
   ] : [];
 
   const attachedDocuments = documents?.filter(doc => doc.document_id || doc.uploaded_document_id).length ?? 0;
+  const submittedDocuments = documents?.filter(doc => doc.status === 'submitted').length ?? 0;
+  const approvedDocuments = documents?.filter(doc => doc.approved).length ?? 0;
   const highlightedItem = highlightedChecklist ?? documents?.find(doc => highlightedUpload && doc.uploaded_document_id === highlightedUpload)?.id;
 
+  const overviewCases = showNextUp ? [
+    ...(caseFilter === 'pending' ? [] : active.map(status => renderOverviewCase(status, true))),
+    ...(caseFilter === 'active' ? [] : pending.map(status => renderOverviewCase(status, false))),
+  ] : [];
+  const overdueQueue = searchParams.get('queue') === 'overdue';
+  const renderOverviewEvents = (events: typeof upcomingEvents, overdue = false) => (
+    <ol className="dashboard-card-list immigration-event-list" role="list">
+      {events.map(event => <li key={event.id} className={overdue ? 'immigration-overview-overdue' : undefined}>
+        <Link to={event.to}>{event.title}</Link>
+        <p>{event.type} · <time dateTime={event.date}>{calendarLabel(event.date)}</time>
+          {event.time && ` · ${event.time}`}{event.urgency && <> · <strong>{event.urgency}</strong></>}</p>
+      </li>)}
+    </ol>
+  );
   const recentNotes = visibleNotes?.slice(0, 3) ?? [];
   const notice = notices[viewMode];
 
@@ -954,7 +991,12 @@ const Immigration = () => {
       <div className="page-header">
         <div><h1>Immigration</h1>
           {viewMode === 'deadlines' && <p className="deadline-meta">See what needs attention and where each due date comes from.</p>}
+          {showNextUp && <p className="deadline-meta">See what needs attention and what’s next for each case.</p>}
         </div>
+        {showNextUp && <div className="daily-actions">
+          <Link className="btn-primary" to={viewSearch('deadlines')}>View deadlines</Link>
+          <Link className="btn-secondary" to={viewSearch('appointments')}>View appointments</Link>
+        </div>}
         {viewMode === 'deadlines' && !deadlinesQuery.isError && !deadlinesQuery.failureCount &&
           <button type="button" onClick={startDeadline} className="btn-primary deadline-add">Add deadline</button>}
       </div>
@@ -972,7 +1014,7 @@ const Immigration = () => {
           {viewMode === 'milestones' && !!visibleMilestones?.length && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
 
-      {notice && (notice.error
+      {!showNextUp && notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
       {viewMode === 'appointments' && <ImmigrationAppointments key={searchParams.get('appointment') ?? 'appointments'}
@@ -980,70 +1022,66 @@ const Immigration = () => {
         sharedIds={new Set([...sharedSteps].filter(key => key.startsWith('appointment:')).map(key => key.slice('appointment:'.length)))}
         beforeEdit={(id, title, edit) => confirmSharedEdit('appointment', id, title, edit)} />}
 
-      {showNextUp && <section className="immigration-next-up" aria-labelledby="immigration-next-up">
-        <h2 id="immigration-next-up">Next up</h2>
-        {nextEvents.length > 0 && <ol className="dashboard-card-list immigration-event-list" role="list">
-          {nextEvents.map(event => <li key={event.id}>
-            <Link to={event.to}>{event.title}</Link>
-            <p>{event.type} · <time dateTime={event.date}>{calendarLabel(event.date)}</time>
-              {event.time && ` · ${event.time}`}{event.urgency && <> · <strong>{event.urgency}</strong></>}</p>
-          </li>)}
-        </ol>}
-        {readError(deadlinesQuery, 'manual deadlines')}
-        {readError(statusQuery, 'status expirations')}
-        {readError(checklistQuery, 'checklist expirations')}
-        {readError(uploadsQuery, 'uploaded document expirations')}
-        {appointments.isError && <ErrorMessage message={`Could not load appointments.${appointments.data ? ' Showing last loaded appointments.' : ''}`} onRetry={() => void appointments.refetch()} />}
-        {(deadlinesLoading || statusLoading || documentsLoading || uploadsLoading || appointments.isPending) && <LoadingSpinner size="small" />}
-        {!nextEvents.length && [deadlinesQuery, statusQuery, checklistQuery, uploadsQuery, appointments].every(query =>
-          query.isSuccess && !query.failureCount) && <p>No upcoming appointments, deadlines or expirations.</p>}
-        <div className="daily-actions">
-          <Link className="btn-secondary" to={viewSearch('appointments')}>View appointments</Link>
-          <Link className="btn-secondary" to={viewSearch('deadlines')}>{deadlineGroups.overdue.length > 3 ? 'See all overdue deadlines' : 'View deadlines'}</Link>
-        </div>
-      </section>}
-
-      {/* Dashboard View */}
-      {viewMode === 'dashboard' && (
+      {showNextUp && (
         <div className="immigration-dashboard">
-          <section className="immigration-overview" aria-labelledby="immigration-overview">
-            <h2 id="immigration-overview">Case summary</h2>
+          <div className="immigration-overview-columns">
+            <section className="dashboard-section" aria-labelledby="immigration-attention">
+              <h2 id="immigration-attention">Needs attention</h2>
+              {!!deadlineGroups.overdue.length && <section aria-labelledby="immigration-overdue">
+                <h3 id="immigration-overdue">Overdue ({deadlineGroups.overdue.length})</h3>
+                {renderOverviewEvents(overdueEvents, true)}
+                {deadlineGroups.overdue.length > 3 && <Link to={viewSearch('deadlines', { key: 'queue', id: 'overdue' })}>See all overdue deadlines</Link>}
+              </section>}
+              <section aria-labelledby="immigration-coming-up">
+                <h3 id="immigration-coming-up">Coming up</h3>
+                {upcomingEvents.length > 0 && renderOverviewEvents(upcomingEvents)}
+                {[deadlinesQuery, statusQuery, checklistQuery, uploadsQuery, appointments].every(query =>
+                  query.isSuccess && !query.failureCount) && !upcomingEvents.length &&
+                  <p>No upcoming appointments, deadlines or expirations.</p>}
+              </section>
+              {readError(deadlinesQuery, 'manual deadlines')}
+              {readError(statusQuery, 'status expirations')}
+              {readError(checklistQuery, 'checklist expirations')}
+              {readError(uploadsQuery, 'uploaded document expirations')}
+              {readError(appointments, 'appointments')}
+              {(deadlinesLoading || statusLoading || documentsLoading || uploadsLoading || appointments.isPending) && <LoadingSpinner size="small" />}
+            </section>
+            <section className="dashboard-section" aria-labelledby="immigration-overview-documents">
+              <h2 id="immigration-overview-documents">Document checklist</h2>
+              {readError(checklistQuery, 'the document checklist')}
+              {documentsLoading && !checklistQuery.failureCount ? <LoadingSpinner size="small" /> : documents?.length ? <>
+                <p id="immigration-attachment-count"><strong>{attachedDocuments} of {documents.length} files attached</strong></p>
+                <progress value={attachedDocuments} max={documents.length} aria-labelledby="immigration-attachment-count" />
+                <p>{submittedDocuments} submitted · {approvedDocuments} approved</p>
+                <p className="deadline-meta">An attached file is not necessarily submitted or approved.</p>
+              </> : checklistQuery.isSuccess && !checklistQuery.failureCount && <p>No documents in checklist yet</p>}
+              <Link className="btn-secondary" to={viewSearch('documents')}>Open document tracker</Link>
+            </section>
+          </div>
+
+          <section className="dashboard-section" aria-labelledby="immigration-overview">
+            <div className="immigration-overview-bar">
+              <h2 id="immigration-overview">Cases and status</h2>
+              <Link className="btn-secondary" to={viewSearch('status')}>Open Status Timeline</Link>
+            </div>
+            <div className="daily-actions immigration-case-filters" role="group" aria-label="Case filter">
+              {([['all', 'All open cases'], ['active', 'Active status'], ['pending', 'Pending cases']] as const).map(([id, label]) =>
+                <button key={id} type="button" className={caseFilter === id ? 'btn-primary' : 'btn-secondary'}
+                  aria-pressed={caseFilter === id} onClick={() => setCaseFilter(id)}>{label}</button>)}
+            </div>
             {readError(statusQuery, 'active statuses and pending cases')}
             {readError(caseSteps, 'case step links')}
             {statusLoading && !statusQuery.failureCount && <LoadingSpinner message="Loading status and cases..." size="small" />}
-            <div className="immigration-overview-grid">
-              <section className="dashboard-section" aria-labelledby="immigration-current-status">
-                <h3 id="immigration-current-status">Current Status</h3>
-                {active.length ? <ul className="immigration-status-summary" role="list">{active.map(status =>
-                  renderOverviewCase(status, status.end_date ? `Valid through ${calendarLabel(statusDate(status.end_date))}` : 'No end date recorded')
-                )}</ul> : statusQuery.isSuccess && <p>No active status recorded.</p>}
-                <Link to={viewSearch('status')}>Open Status Timeline</Link>
-              </section>
-              <section className="dashboard-section" aria-labelledby="immigration-pending-cases">
-                <h3 id="immigration-pending-cases">Pending Cases</h3>
-                {pending.length ? <ul className="immigration-status-summary" role="list">{pending.map(status =>
-                  renderOverviewCase(status, status.current_status)
-                )}</ul> : statusQuery.isSuccess && <p>No pending cases recorded.</p>}
-              </section>
-              <section className="dashboard-section" aria-labelledby="immigration-overview-documents">
-                <h3 id="immigration-overview-documents">Documents</h3>
-                {readError(checklistQuery, 'the document checklist')}
-                {documentsLoading && !checklistQuery.failureCount ? (
-                  <LoadingSpinner size="small" />
-                ) : documents?.length ? (
-                  <p><strong>{attachedDocuments} of {documents.length} files attached</strong></p>
-                ) : checklistQuery.isSuccess && <p>No documents in checklist yet</p>}
-                <Link to={viewSearch('documents')}>Open document tracker</Link>
-              </section>
-            </div>
+            {overviewCases.length > 0 ? <ul className="immigration-status-summary" role="list">{overviewCases}</ul>
+              : statusQuery.isSuccess && !statusQuery.failureCount && <p>{caseFilter === 'active' ? 'No active status recorded.'
+                : caseFilter === 'pending' ? 'No pending cases recorded.' : 'No active statuses or pending cases recorded.'}</p>}
           </section>
 
-          <div className="dashboard-section">
-            <h2>Case Details</h2>
-            {readError(notesQuery, 'case notes')}
-            {readError(uploadsQuery, 'uploaded documents')}
-            <DetailPanel title="Immigration case details" trigger="View case details">{close => <>
-              <h4>Recent case notes</h4>
+          <section className="dashboard-section" aria-labelledby="immigration-case-details">
+            <h2 id="immigration-case-details">Case details</h2>
+            <p className="deadline-meta">Recent activity stays one click away.</p>
+            <div className="daily-actions">
+            <DetailPanel title="Recent case notes" trigger="Recent case notes">{close => <>
               {readError(notesQuery, 'case notes')}
               {notesLoading && <LoadingSpinner size="small" />}
               {recentNotes.length > 0 ? <ul className="dashboard-card-list" role="list">
@@ -1053,7 +1091,8 @@ const Immigration = () => {
                 </li>)}
               </ul> : notesQuery.isSuccess && <p>No case notes yet for this view.</p>}
               <Link to={viewSearch('notes')} onClick={close}>Open all case notes</Link>
-              <h4>Recent milestones</h4>
+            </>}</DetailPanel>
+            <DetailPanel title="Recent milestones" trigger="Recent milestones">{close => <>
               {readError(milestonesQuery, 'milestones')}
               {milestonesLoading && <LoadingSpinner size="small" />}
               {visibleMilestones?.length ? <ul className="dashboard-card-list" role="list">
@@ -1064,7 +1103,8 @@ const Immigration = () => {
                 </li>)}
               </ul> : milestonesQuery.isSuccess && <p>No milestones recorded for this view.</p>}
               <Link to={viewSearch('milestones')} onClick={close}>Open all milestones</Link>
-              <h4>Uploaded documents</h4>
+            </>}</DetailPanel>
+            <DetailPanel title="Uploaded documents" trigger="Uploaded documents">{close => <>
               {readError(uploadsQuery, 'uploaded documents')}
               {uploadsLoading && <LoadingSpinner size="small" />}
               {visibleUploads?.length ? <ul className="dashboard-card-list" role="list">
@@ -1074,7 +1114,8 @@ const Immigration = () => {
                 </li>)}
               </ul> : uploadsQuery.isSuccess && <p>No uploaded documents for this view.</p>}
               <Link to={viewSearch('documents')} onClick={close}>Open document tracker</Link>
-              <h4>Status history</h4>
+            </>}</DetailPanel>
+            <DetailPanel title="Status history" trigger="Status history">{close => <>
               {readError(statusQuery, 'status history')}
               {statusLoading && <LoadingSpinner size="small" />}
               {visibleStatuses?.length ? <ul className="dashboard-card-list" role="list">
@@ -1086,7 +1127,8 @@ const Immigration = () => {
               </ul> : !statusLoading && !statusError && <p>No status records for this view.</p>}
               <Link to={viewSearch('status')} onClick={close}>Open Status Timeline</Link>
             </>}</DetailPanel>
-          </div>
+            </div>
+          </section>
         </div>
       )}
 
@@ -1348,7 +1390,8 @@ const Immigration = () => {
           {readError(uploadsQuery, 'uploaded document expirations')}
           {(deadlinesLoading || statusLoading || (documentsLoading && !checklistQuery.failureCount) ||
             (uploadsLoading && !uploadsQuery.failureCount)) && <LoadingSpinner message="Loading deadlines..." size="small" />}
-          <ImmigrationDeadlineQueue key={highlightedDeadline ?? 'queue'} items={queueItems} today={today}
+          <ImmigrationDeadlineQueue key={highlightedDeadline ?? (overdueQueue ? 'overdue' : 'queue')}
+            items={queueItems} today={today} linkedOverdue={overdueQueue && !highlightedDeadline}
             ready={[deadlinesQuery, statusQuery, checklistQuery, uploadsQuery].every(query => query.isSuccess && !query.failureCount)}
             linkedCompleted={deadlineGroups.completed.some(item => item.id === highlightedDeadline)} />
         </>

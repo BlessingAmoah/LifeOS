@@ -423,7 +423,7 @@ try {
             assert.equal(await skill.locator('.career-skill-ladder li').count(), 4);
           }
           if (target === 'immigration?view=dashboard') {
-            const nextUp = page.getByRole('region', { name: 'Next up' });
+            const nextUp = page.getByRole('region', { name: 'Needs attention' });
             await firstViewport(nextUp.getByRole('link', { name: 'OPT status expires', exact: true }), 'Critical status reminder', width);
           }
           if (target === 'finance?view=planning') {
