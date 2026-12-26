@@ -24,6 +24,7 @@ import CareerMilestones, { careerMilestonesQuery } from './CareerMilestones';
 import CareerResumes from './CareerResumes';
 import CareerInterviews from './CareerInterviews';
 import CareerRoles, { careerRolesQuery, CurrentRoleStatusOptions, isActiveCurrentRole, roleStatusLabel, type RoleDraft } from './CareerRoles';
+import CareerFeedback, { useCareerFeedback } from './CareerFeedback';
 import { CareerScheduleTime, changeInterviewFollowUp, scheduleInput, type InterviewPrep } from './careerInterviewSchedule';
 import './Career.css';
 
@@ -56,28 +57,8 @@ const redesignedPages: Partial<Record<EmploymentView, { title: string; className
   resumes: { title: 'Resume Versions', className: 'career-resumes-page', description: 'Keep your current resume easy to find and save tailored versions for different roles.' },
   interviews: { title: 'Interview Prep', className: 'career-interviews-page', description: 'Know what’s next, practice for each round, and follow up on time.' },
   roles: { title: 'Role Tracking', className: 'career-role-page', description: 'Keep track of where you work now, what you’re targeting next, and where you want to go.' },
+  feedback: { title: 'Feedback', className: 'career-feedback-page', description: 'Keep what people said and what you want to do with it in one place.' },
 };
-
-interface FeedbackNoteForm {
-  source: string;
-  feedback_type: 'general' | 'performance' | 'strength' | 'improvement' | 'career';
-  content: string;
-  received_date: string;
-  action_items: string;
-  tags: string;
-}
-
-interface FeedbackNote {
-  id: string;
-  source: string;
-  feedback_type: 'general' | 'performance' | 'strength' | 'improvement' | 'career';
-  content: string;
-  received_date: string;
-  action_items: string[];
-  tags: string[];
-  created_at: string;
-  updated_at: string;
-}
 
 interface CareerProfile {
   id: string;
@@ -130,6 +111,7 @@ const Career = () => {
   const [showRoleForm, setShowRoleForm] = useState(false);
   const addRoleButton = useRef<HTMLButtonElement>(null);
   const [showFeedbackForm, setShowFeedbackForm] = useState(false);
+  const addFeedbackButton = useRef<HTMLButtonElement>(null);
   const [showResumeForm, setShowResumeForm] = useState(false);
   const addResumeButton = useRef<HTMLButtonElement>(null);
   const [showInterviewForm, setShowInterviewForm] = useState(false);
@@ -145,7 +127,6 @@ const Career = () => {
   const [quickRoleCompany, setQuickRoleCompany] = useState('');
   const [quickRoleStatus, setQuickRoleStatus] = useState('');
   const [overviewRoleDraft, setOverviewRoleDraft] = useState<RoleDraft | null>(null);
-  const [selectedFeedback, setSelectedFeedback] = useState<FeedbackNote | null>(null);
   const [overviewInterviewEdit, setOverviewInterviewEdit] = useState<InterviewPrep | null>(null);
   const [selectedImpact, setSelectedImpact] = useState<ImpactNote | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -157,11 +138,7 @@ const Career = () => {
     enabled: viewMode === 'dashboard',
   });
 
-  const { data: feedbackNotes, isLoading: feedbackLoading, error: feedbackError } = useQuery<FeedbackNote[]>({
-    queryKey: ['feedback-notes', year],
-    queryFn: ({ signal }) => fetchHistory<FeedbackNote>('/feedback-notes', year, signal),
-    enabled: viewMode === 'feedback',
-  });
+  const feedback = useCareerFeedback(year, viewMode === 'feedback');
 
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const schedule = useQuery({
@@ -207,17 +184,6 @@ const Career = () => {
   });
 
   // Forms
-  const { register: registerFeedback, handleSubmit: handleFeedbackSubmit, reset: resetFeedback, setValue: setFeedbackValue } = useForm<FeedbackNoteForm>({
-    defaultValues: {
-      source: '',
-      feedback_type: 'general',
-      content: '',
-      received_date: new Date().toISOString().split('T')[0],
-      action_items: '',
-      tags: '',
-    },
-  });
-
   const { register: registerImpact, handleSubmit: handleImpactSubmit, reset: resetImpact, setValue: setImpactValue } = useForm<ImpactNoteForm>({
     defaultValues: {
       title: '',
@@ -263,50 +229,6 @@ const Career = () => {
     quickRoleMutation.mutate({ id: currentRole?.id,
       values: { title: quickRoleTitle.trim(), company: quickRoleCompany.trim(), status: quickRoleStatus } });
   };
-
-  const createFeedbackMutation = useMutation({
-    mutationFn: (data: FeedbackNoteForm) => {
-      const actionItemsArray = data.action_items ? data.action_items.split(',').map(a => a.trim()).filter(Boolean) : [];
-      const tagsArray = data.tags ? data.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
-      return api.post('/feedback-notes', { ...data, action_items: actionItemsArray, tags: tagsArray });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['feedback-notes'] });
-      resetFeedback();
-      setShowFeedbackForm(false);
-    },
-    ...mutationFeedback('Failed to create feedback note'),
-  });
-
-  const updateFeedbackMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<FeedbackNoteForm> }) => {
-      const payload: any = { ...data };
-      if (data.action_items) {
-        payload.action_items = data.action_items.split(',').map(a => a.trim()).filter(Boolean);
-      }
-      if (data.tags) {
-        payload.tags = data.tags.split(',').map(t => t.trim()).filter(Boolean);
-      }
-      return api.put(`/feedback-notes/${id}`, payload);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['feedback-notes'] });
-      resetFeedback();
-      setShowFeedbackForm(false);
-      setIsEditing(false);
-      setSelectedFeedback(null);
-    },
-    ...mutationFeedback('Failed to update feedback note'),
-  });
-
-  const deleteFeedbackMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/feedback-notes/${id}`),
-    onSuccess: (_response, _id, origin) => {
-      queryClient.invalidateQueries({ queryKey: ['feedback-notes'] });
-      setNotice(origin ?? viewMode, { error: false, message: 'Feedback note deleted.' });
-    },
-    ...mutationFeedback('Failed to delete feedback note'),
-  });
 
   const followUpMutation = useMutation({
     mutationFn: ({ interview, schedule }: { interview: InterviewPrep; schedule?: { local: string; zone: string } }) =>
@@ -373,25 +295,6 @@ const Career = () => {
   });
 
   // Handlers
-  const handleCreateFeedback = () => {
-    setShowFeedbackForm(true);
-    setIsEditing(false);
-    setSelectedFeedback(null);
-    resetFeedback({ source: '', feedback_type: 'general', content: '', received_date: new Date().toISOString().split('T')[0], action_items: '', tags: '' });
-  };
-
-  const handleEditFeedback = (feedback: FeedbackNote) => {
-    setSelectedFeedback(feedback);
-    setIsEditing(true);
-    setShowFeedbackForm(true);
-    setFeedbackValue('source', feedback.source);
-    setFeedbackValue('feedback_type', feedback.feedback_type);
-    setFeedbackValue('content', feedback.content);
-    setFeedbackValue('received_date', feedback.received_date);
-    setFeedbackValue('action_items', feedback.action_items?.join(', ') || '');
-    setFeedbackValue('tags', feedback.tags?.join(', ') || '');
-  };
-
   const handleEditImpact = (impact: ImpactNote) => {
     setSelectedImpact(impact);
     setIsEditing(true);
@@ -403,14 +306,6 @@ const Career = () => {
     setImpactValue('date_achieved', impact.date_achieved);
     setImpactValue('skills_demonstrated', impact.skills_demonstrated?.join(', ') || '');
     setImpactValue('tags', impact.tags?.join(', ') || '');
-  };
-
-  const onFeedbackSubmit = (data: FeedbackNoteForm) => {
-    if (isEditing && selectedFeedback) {
-      updateFeedbackMutation.mutate({ id: selectedFeedback.id, data });
-    } else {
-      createFeedbackMutation.mutate(data);
-    }
   };
 
   const onImpactSubmit = (data: ImpactNoteForm) => {
@@ -451,7 +346,7 @@ const Career = () => {
     goals: null,
     skills: null,
     roles: null,
-    feedback: { key: 'feedback-notes', label: 'feedback notes', error: feedbackError, records: feedbackNotes },
+    feedback: null,
     resumes: null,
     interviews: null,
     milestones: null,
@@ -490,6 +385,8 @@ const Career = () => {
             onClick={() => setShowInterviewForm(true)}>Add interview</button> :
           viewMode === 'roles' ? <button ref={addRoleButton} type="button" className="btn-primary"
             onClick={() => setShowRoleForm(true)}>Add role</button> :
+          viewMode === 'feedback' ? feedback.isSuccess && <button ref={addFeedbackButton} type="button" className="btn-primary"
+            onClick={() => setShowFeedbackForm(true)}>Add feedback</button> :
           !redesignedPage && <HistoryYearPicker />}
       </div>
 
@@ -500,13 +397,13 @@ const Career = () => {
         setShowInterviewForm(false);
         setOverviewInterviewEdit(null);
         setShowRoleForm(false);
+        setShowFeedbackForm(false);
         setOverviewRoleDraft(null);
         setViewMode(view);
       }}
         primary={['dashboard', 'applications', 'goals']} />
 
       {!history?.error && !!history?.records?.length && <div className="grouped-view-actions">
-        {viewMode === 'feedback' && <button onClick={handleCreateFeedback} className="btn-primary">+ Add Feedback</button>}
         {viewMode === 'impact' && <button onClick={() => { setShowImpactForm(true); setIsEditing(false); setSelectedImpact(null); resetImpact(); }} className="btn-primary">+ Add Impact</button>}
       </div>}
       {history?.error && <ErrorMessage
@@ -786,90 +683,8 @@ const Career = () => {
       {viewMode === 'roles' && <CareerRoles linkedId={resultId} adding={showRoleForm} addButton={addRoleButton}
         onCloseAdd={() => setShowRoleForm(false)} draft={overviewRoleDraft} onCloseDraft={() => setOverviewRoleDraft(null)} />}
 
-      {/* Feedback Notes View */}
-      {viewMode === 'feedback' && (
-        <>
-          {showFeedbackForm && (
-            <form onSubmit={handleFeedbackSubmit(onFeedbackSubmit)} className="career-form">
-              <h3>{isEditing ? 'Edit Feedback Note' : 'Add Feedback Note'}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label htmlFor="career-feedback-source">Source *</label>
-                  <input id="career-feedback-source" autoFocus={!feedbackNotes?.length} type="text"
-                    {...registerFeedback('source', { required: true })} placeholder="e.g., Manager, Peer" />
-                </div>
-                <div className="form-group">
-                  <label>Feedback Type</label>
-                  <select {...registerFeedback('feedback_type')}>
-                    <option value="general">General</option>
-                    <option value="performance">Performance</option>
-                    <option value="strength">Strength</option>
-                    <option value="improvement">Improvement</option>
-                    <option value="career">Career</option>
-                  </select>
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Content *</label>
-                <textarea rows={5} {...registerFeedback('content', { required: true })} />
-              </div>
-              <div className="form-group">
-                <label>Received Date</label>
-                <input type="date" {...registerFeedback('received_date')} />
-              </div>
-              <div className="form-group">
-                <label>Action Items (comma-separated)</label>
-                <input type="text" {...registerFeedback('action_items')} placeholder="Action 1, Action 2, ..." />
-              </div>
-              <div className="form-group">
-                <label>Tags (comma-separated)</label>
-                <input type="text" {...registerFeedback('tags')} />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createFeedbackMutation.isPending || updateFeedbackMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Feedback
-                </button>
-                <button type="button" onClick={() => { setShowFeedbackForm(false); setIsEditing(false); setSelectedFeedback(null); resetFeedback(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {feedbackLoading ? (
-            <LoadingSpinner message="Loading feedback notes..." size="large" />
-          ) : feedbackNotes && feedbackNotes.length > 0 ? (
-            <div className="feedback-list">
-              {feedbackNotes.map((feedback) => (
-                <div key={feedback.id} className="feedback-card">
-                  <div className="feedback-header">
-                    <div>
-                      <h3>{feedback.source}</h3>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--text-light)', textTransform: 'capitalize' }}>
-                        {feedback.feedback_type} • {new Date(feedback.received_date).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-                  <p style={{ marginTop: '0.5rem', color: 'var(--text-light)' }}>{feedback.content}</p>
-                  {feedback.action_items && feedback.action_items.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Action Items:</strong> {feedback.action_items.join(', ')}
-                    </div>
-                  )}
-                  {feedback.tags && feedback.tags.length > 0 && (
-                    <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--text-light)' }}>
-                      <strong>Tags:</strong> {feedback.tags.join(', ')}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(feedback, 'feedback note', feedback.source, () => handleEditFeedback(feedback), deleteFeedbackMutation)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : feedbackNotes && !feedbackError && !showFeedbackForm && (
-            <EmptyState compact title="No feedback notes yet" message="Record feedback and any actions you want to follow up on." actionLabel="Add Feedback" onAction={handleCreateFeedback} />
-          )}
-        </>
-      )}
+      {viewMode === 'feedback' && <CareerFeedback library={feedback} year={year} linkedId={resultId} adding={showFeedbackForm}
+        addButton={addFeedbackButton} onCloseAdd={() => setShowFeedbackForm(false)} />}
 
       {viewMode === 'resumes' && <CareerResumes linkedId={resultId} adding={showResumeForm}
         onCloseAdd={() => setShowResumeForm(false)} addButton={addResumeButton} />}

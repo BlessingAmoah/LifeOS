@@ -692,7 +692,7 @@ try {
         ? route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } })
         : route.fulfill({ json: earlier ? [] : [{
           id: 'feedback', source: 'Project retrospective', content: 'Keep the weekly demo.',
-          feedback_type: 'positive', received_date: '2026-08-03',
+          feedback_type: 'strength', received_date: '2026-08-03',
         }] });
     });
     await employment.page.goto(`${origin}/dashboard/employment?view=feedback&year=2026`);
@@ -702,7 +702,7 @@ try {
     const emptyFeedback = feedbackPage.getByRole('heading', { name: 'No feedback notes yet' });
     await feedbackPage.getByRole('alert').getByText('Could not load feedback notes.').waitFor();
     assert.equal(await emptyFeedback.count(), 0);
-    const addFeedback = feedbackPage.getByRole('button', { name: /^\+? ?Add Feedback$/ });
+    const addFeedback = feedbackPage.getByRole('button', { name: 'Add feedback', exact: true });
     assert.equal(await addFeedback.count(), 0);
     feedbackUnavailable = false;
     await feedbackRetry.click();

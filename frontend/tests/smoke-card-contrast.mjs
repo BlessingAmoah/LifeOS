@@ -83,6 +83,8 @@ const fixtures = {
     questions_prepared: ['How would you design a safe rollout?'], follow_up_at: '2026-12-21T18:00:00Z', follow_up_time_zone: 'UTC' }],
   '/roles': [{ id: 'cr1', title: 'Infrastructure Engineer', company: 'Cedarline Systems', role_type: 'current',
     status: 'employed', start_date: '2026-07-01', salary_range: '$120,000', updated_at: '2026-12-21' }],
+  '/feedback-notes': [{ id: 'cf1', source: 'Engineering manager', feedback_type: 'improvement', received_date: '2026-12-21',
+    content: 'Involve customer support earlier.', action_items: ['Invite support to the next review.'], tags: ['Delivery'] }],
   '/document-checklist': [{ id: 'c1', document_name: 'Passport copy', status: 'submitted' },
     { id: 'c2', document_name: 'Employment letter', status: 'missing' }],
   '/visa-milestones': [{ id: 'm1', title: 'STEM-OPT', milestone_type: 'Filed', milestone_date: '2026-12-10', status: 'pending',
@@ -382,6 +384,14 @@ try {
             await roles.getByRole('button', { name: 'Grid', exact: true }).click();
             await roles.getByText('Role details').click();
             selectors.push('.career-role-panel button', '.career-role-panel input', '.career-role-panel select', '.career-role-panel summary');
+          }
+          if (target === 'employment?view=feedback') {
+            const feedback = page.getByRole('region', { name: 'Feedback library' });
+            await feedback.getByRole('heading', { name: 'Engineering manager' }).waitFor();
+            await feedback.getByRole('button', { name: 'Grid', exact: true }).click();
+            await feedback.getByText('Read feedback', { exact: true }).click();
+            selectors.push('.career-feedback-panel button', '.career-feedback-panel input',
+              '.career-feedback-panel select', '.career-feedback-panel summary');
           }
           if (target === 'finance?view=accounts') {
             await page.getByRole('checkbox', { name: 'Include archived accounts' }).waitFor();

@@ -285,6 +285,19 @@ try {
     assert.equal(roleAfterClear.start_date, '2026-04-04');
     assert.equal(roleAfterClear.title, 'Release rehearsal role');
 
+    const feedback = await request('/feedback-notes', 'POST', { source: 'Release rehearsal peer', feedback_type: 'improvement',
+      content: 'Review the handoff.', received_date: '2026-01-01T00:00:00+10:00', action_items: ['Review alerts, owners, and dates'], tags: ['Handoff'] });
+    assert.equal(feedback.status, 201);
+    assert.equal(feedback.data.received_date, '2026-01-01');
+    const feedbackPath = `/feedback-notes/${feedback.data.id}`;
+    assert.equal((await request(feedbackPath, 'PUT', { received_date: '2026-02-30' })).status, 400);
+    assert.equal((await request(feedbackPath, 'PUT', { action_items: [] })).status, 200);
+    const feedbackHistory = await request('/feedback-notes?start_date=2026-01-01&end_date=2026-12-31');
+    const reopenedFeedback = feedbackHistory.data.find(note => note.id === feedback.data.id);
+    assert.equal(reopenedFeedback.received_date, '2026-01-01');
+    assert.deepEqual(reopenedFeedback.tags, ['Handoff']);
+    assert.deepEqual(reopenedFeedback.action_items, []);
+
     const application = {
       company: 'Release rehearsal company', role: 'Analyst', stage: 'applied', application_date: '2025-12-31',
       job_url: 'https://example.com/posting', location: 'Remote', salary_range: '$90k', notes: 'Keep the interview notes',

@@ -4,6 +4,11 @@ import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = express.Router();
+const columns = `id, user_id, source, feedback_type, content, received_date::text AS received_date,
+  action_items, tags, created_at, updated_at`;
+const receivedDate = () => body('received_date').optional().isString().bail()
+  .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
+  .customSanitizer((value: string) => value.slice(0, 10));
 
 // Get all feedback notes
 router.get(
@@ -26,7 +31,7 @@ router.get(
 
       const { feedback_type, source, start_date, end_date, limit = 100, offset = 0 } = req.query;
 
-      let query = 'SELECT * FROM feedback_notes WHERE user_id = $1';
+      let query = `SELECT ${columns} FROM feedback_notes WHERE user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
 
@@ -64,7 +69,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      'SELECT * FROM feedback_notes WHERE id = $1 AND user_id = $2',
+      `SELECT ${columns} FROM feedback_notes WHERE id = $1 AND user_id = $2`,
       [id, req.userId]
     );
     if (result.rows.length === 0) {
@@ -85,7 +90,7 @@ router.post(
     body('source').notEmpty().isString().trim(),
     body('feedback_type').optional().isIn(['general', 'performance', 'strength', 'improvement', 'career']),
     body('content').notEmpty().isString().trim(),
-    body('received_date').optional().isISO8601().toDate(),
+    receivedDate(),
     body('action_items').optional().isArray(),
     body('tags').optional().isArray(),
   ],
@@ -101,7 +106,7 @@ router.post(
       const result = await pool.query(
         `INSERT INTO feedback_notes (user_id, source, feedback_type, content, received_date, action_items, tags)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING *`,
+         RETURNING ${columns}`,
         [
           req.userId,
           source,
@@ -129,7 +134,7 @@ router.put(
     body('source').optional().isString().trim(),
     body('feedback_type').optional().isIn(['general', 'performance', 'strength', 'improvement', 'career']),
     body('content').optional().isString().trim(),
-    body('received_date').optional().isISO8601().toDate(),
+    receivedDate(),
     body('action_items').optional().isArray(),
     body('tags').optional().isArray(),
   ],
@@ -190,7 +195,7 @@ router.put(
       const result = await pool.query(
         `UPDATE feedback_notes SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
          WHERE id = $${paramIndex++} AND user_id = $${paramIndex++}
-         RETURNING *`,
+         RETURNING ${columns}`,
         values
       );
 

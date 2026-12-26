@@ -30,6 +30,7 @@ try {
     let careerProfile = {};
     let roles = [];
     const roleWrites = [];
+    const feedbackWrites = [];
     let employmentRecords = {};
     const interviewWrites = [];
     const resumeWrites = [];
@@ -241,6 +242,22 @@ try {
       }
       if (path === '/roles/new-role' && request.method() === 'DELETE') {
         employmentRecords['/roles'] = employmentRecords['/roles'].filter(row => row.id !== 'new-role');
+        return route.fulfill({ status: 204 });
+      }
+      if (path === '/feedback-notes/long-record' && request.method() === 'PUT') {
+        const change = request.postDataJSON();
+        feedbackWrites.push(change);
+        const note = employmentRecords['/feedback-notes'][0];
+        Object.assign(note, change);
+        return route.fulfill({ json: note });
+      }
+      if (path === '/feedback-notes' && request.method() === 'POST') {
+        const note = { ...request.postDataJSON(), id: 'new-feedback', created_at: '2026-12-29' };
+        employmentRecords[path].push(note);
+        return route.fulfill({ status: 201, json: note });
+      }
+      if (path === '/feedback-notes/new-feedback' && request.method() === 'DELETE') {
+        employmentRecords['/feedback-notes'] = employmentRecords['/feedback-notes'].filter(note => note.id !== 'new-feedback');
         return route.fulfill({ status: 204 });
       }
       if (path === '/resume-versions' && request.method() === 'POST') {
@@ -529,8 +546,8 @@ try {
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       for (const { path, title, action, openForm, field, choice } of [
-        { path: 'employment?view=feedback', title: 'No feedback notes yet', action: /^\+? ?Add Feedback$/,
-          openForm: 'Add Feedback Note', field: 'Source *' },
+        { path: 'employment?view=feedback', title: 'No feedback notes yet', action: /^Add feedback$/,
+          openForm: 'Add feedback', field: 'Source *' },
         { path: 'employment?view=goals', title: 'No career goals yet', action: /^(?:\+ New|Create) Goal$/,
           openForm: 'New Career Goal', field: 'Title *' },
         { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add Note$/,
@@ -1724,10 +1741,13 @@ try {
       ['roles', '/roles', { title: longTitle, role_type: 'current', company: 'Example company', start_date: `${recordDate}T00:00:00.000Z`,
         end_date: '2027-01-03T00:00:00.000Z', status: 'Contracting', requirements: ['Databases, including PostgreSQL'],
         salary_range: '$90k - $110k' }, 'role'],
-      ['feedback', '/feedback-notes', { source: longTitle, received_date: recordDate, feedback_type: 'general' }, 'feedback'],
+      ['feedback', '/feedback-notes', { source: longTitle, received_date: `${recordDate}T00:00:00.000Z`, feedback_type: 'improvement',
+        content: 'Share the rollback plan with support.', action_items: ['Document rollback, alerts, and owners'], tags: ['Delivery'] }, 'feedback'],
       ['impact', '/impact-notes', { title: longTitle, date_achieved: recordDate, impact_type: 'project' }, 'impact'],
     ];
     employmentRecords = Object.fromEntries(longRecords.map(([, path, values]) => [path, [{ ...baseRecord, ...values }]]));
+    employmentRecords['/feedback-notes'].push({ ...baseRecord, id: 'strength', source: 'Platform teammate', feedback_type: 'strength',
+      received_date: '2026-11-30', content: 'Clear handoff.' });
     await page.setViewportSize({ width: 390, height: 568 });
     await open('employment');
     const interview = page.getByRole('link', { name: 'Open interview' });
@@ -1827,6 +1847,48 @@ try {
         await library.getByRole('button', { name: 'Actions for Platform lead' }).click();
         await page.getByRole('dialog', { name: 'Actions for Platform lead' }).getByRole('button', { name: 'Delete role' }).click();
         await page.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click();
+        await createdTitle.waitFor({ state: 'detached' });
+      }
+      if (view === 'feedback') {
+        const library = page.getByRole('region', { name: 'Feedback library' });
+        await page.getByRole('button', { name: /With action items/ }).click();
+        assert.equal(await library.getByRole('heading', { name: 'Platform teammate' }).count(), 0);
+        await library.getByRole('button', { name: 'Clear filters' }).click();
+        await library.getByRole('button', { name: 'Grid', exact: true }).click();
+        await page.reload();
+        await library.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+        await library.getByLabel('Type', { exact: true }).selectOption('improvement');
+        await library.getByLabel('Tag', { exact: true }).selectOption('Delivery');
+        await library.getByRole('searchbox').fill('rollback, alerts');
+        await card.getByText('Read feedback', { exact: true }).click();
+        await card.getByText('Document rollback, alerts, and owners', { exact: true }).waitFor();
+        await actions.click();
+        const menu = page.getByRole('dialog', { name: `Actions for ${longTitle}`, exact: true });
+        await menu.getByRole('button', { name: 'Edit feedback' }).click();
+        const edit = page.getByRole('dialog', { name: 'Edit feedback' });
+        assert.equal(await edit.getByLabel('Received date').inputValue(), recordDate);
+        await edit.getByLabel('Feedback *').fill('Include a support escalation contact.');
+        await edit.getByRole('button', { name: 'Save feedback' }).click();
+        await library.getByText('Feedback updated.', { exact: true }).waitFor();
+        assert.deepEqual(feedbackWrites[0], { content: 'Include a support escalation contact.' });
+        await actions.click();
+        await menu.getByRole('button', { name: 'Edit feedback' }).click();
+        await edit.getByLabel('Action items, one per line').fill('');
+        await edit.getByRole('button', { name: 'Save feedback' }).click();
+        await library.getByText('Feedback updated. This note is outside the current filters.').waitFor();
+        assert.deepEqual(feedbackWrites[1], { action_items: [] });
+        await page.getByRole('button', { name: 'Add feedback', exact: true }).click();
+        const create = page.getByRole('dialog', { name: 'Add feedback' });
+        await create.getByLabel('Source *').fill('Mentor');
+        await create.getByLabel('Feedback *').fill('Write up the release.');
+        await create.getByLabel('Action items, one per line').fill('Outline the release, including risks.\nShare the draft.');
+        await create.getByRole('button', { name: 'Save feedback' }).click();
+        const createdTitle = library.getByRole('heading', { name: 'Mentor', exact: true });
+        await createdTitle.and(page.locator(':focus')).waitFor();
+        assert.deepEqual(employmentRecords['/feedback-notes'].at(-1).action_items, ['Outline the release, including risks.', 'Share the draft.']);
+        await library.getByRole('button', { name: 'Actions for Mentor' }).click();
+        await page.getByRole('dialog', { name: 'Actions for Mentor' }).getByRole('button', { name: 'Delete feedback' }).click();
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Delete feedback' }).click();
         await createdTitle.waitFor({ state: 'detached' });
       }
     }
