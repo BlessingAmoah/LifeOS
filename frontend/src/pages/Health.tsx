@@ -16,7 +16,6 @@ import { HealthRecentCheckIns, HealthTodaySummary } from './HealthToday';
 import HealthHistory, { healthHistoryAddId, healthHistoryTriggerId } from './HealthHistory';
 import { healthMoods } from './HealthLogDetails';
 import HealthGoals from './HealthGoals';
-import HealthWaterGoal from './HealthWaterGoal';
 import './Health.css';
 import './DailyCheckIn.css';
 
@@ -24,6 +23,10 @@ interface HealthLogForm {
   exercise: string;
   sleep_hours?: number;
   water_liters?: number;
+  steps?: number;
+  walked?: boolean;
+  gym?: boolean;
+  mobility?: boolean;
   energy_level?: number;
   notes: string;
   logged_on: string;
@@ -41,20 +44,25 @@ interface HealthLogForm {
 export type HealthLog = {
   [Field in keyof HealthLogForm]: Field extends 'logged_on' ? string
     : Exclude<HealthLogForm[Field], undefined> extends number ? number | string | null
+    : Exclude<HealthLogForm[Field], undefined> extends boolean ? boolean | null
     : string | null;
 } & { id: string; updated_at?: string | null };
 const logNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
-const normalizedLogField = (value: string | number | undefined): LogValue => typeof value === 'string' ? value.trim() || null
-  : typeof value === 'number' && Number.isFinite(value) ? value : null;
+const normalizedLogField = (value: string | number | boolean | undefined): LogValue => typeof value === 'string' ? value.trim() || null
+  : value === true || (typeof value === 'number' && Number.isFinite(value)) ? value : null;
 type HealthField = Exclude<keyof HealthLogForm, 'logged_on'>;
 const healthFieldLabels: Record<HealthField, string> = {
   exercise: 'Exercise', sleep_hours: 'Sleep (hours)', water_liters: 'Water intake (L)', energy_level: 'Energy (1–10)', notes: 'Notes',
+  steps: 'Steps for the day', walked: 'Walk', gym: 'Gym', mobility: 'Stretch or mobility',
   nutrition_notes: 'Nutrition notes', weight: 'Weight', blood_pressure_systolic: 'Systolic blood pressure (mmHg)',
   blood_pressure_diastolic: 'Diastolic blood pressure (mmHg)', heart_rate: 'Heart rate (bpm)',
   mental_health_score: 'Mental health score (1–10)', mental_health_notes: 'Mental health notes',
   mood: 'Mood', stress_level: 'Stress level (1–10)',
 };
-type LogValue = string | number | null;
+type LogValue = string | number | boolean | null;
+const activityFields = ['walked', 'gym', 'mobility'] as const;
+const conflictValue = (field: HealthField, value: LogValue) =>
+  field === 'walked' || field === 'gym' || field === 'mobility' ? value === true ? 'Checked' : 'Not checked' : value ?? 'Not logged';
 type LogChanges = Partial<Record<HealthField, { before: LogValue; after: LogValue }>>;
 type LogSave = { date: string; log_id?: string; changes: LogChanges };
 type LogConflict = { field: HealthField; saved: LogValue; draft: LogValue };
@@ -129,6 +137,7 @@ const Health = () => {
       ].sort((a, b) => b.logged_on.localeCompare(a.logged_on)).slice(0, 50));
       queryClient.invalidateQueries({ queryKey: ['health'] });
       queryClient.invalidateQueries({ queryKey: ['health-water-goals'] });
+      queryClient.invalidateQueries({ queryKey: ['health-goals'] });
       reset();
       setConflict(undefined);
       setSavedLog(true);
@@ -163,7 +172,8 @@ const Health = () => {
     initialLog.current = {
       logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
       exercise: log?.exercise ?? '', sleep_hours: logNumber(log?.sleep_hours),
-      water_liters: logNumber(log?.water_liters),
+      water_liters: logNumber(log?.water_liters), steps: logNumber(log?.steps),
+      walked: !!log?.walked, gym: !!log?.gym, mobility: !!log?.mobility,
       energy_level: logNumber(log?.energy_level), notes: log?.notes ?? '',
       nutrition_notes: log?.nutrition_notes ?? '', weight: logNumber(log?.weight),
       blood_pressure_systolic: logNumber(log?.blood_pressure_systolic),
@@ -198,7 +208,7 @@ const Health = () => {
           {isToday && <p>Check in, review what you recorded, and keep track of your goals.</p>}
           {isHistory && <p>Review past check-ins or fill in a day you missed.</p>}
           {viewMode === 'goals' && <p>Set goals and keep track of your progress at your own pace.</p>}
-          {viewMode === 'insights' && <p>See what you logged and how sleep and energy changed over time.</p>}
+          {viewMode === 'insights' && <p>Review measurements and activity check-ins from your daily logs.</p>}
         </div>
       </div>
       <nav className="daily-views health-views" aria-label="Health views">
@@ -212,7 +222,7 @@ const Health = () => {
       {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
       {viewMode === 'insights' && <HealthInsights today={today} />}
 
-      {viewMode === 'goals' && <><HealthWaterGoal /><HealthGoals /></>}
+      {viewMode === 'goals' && <HealthGoals />}
 
       <div className={isToday ? 'health-today-workspace' : undefined}>
       {todayReady && !showForm && <HealthTodaySummary today={today} log={todayLog} saved={savedLog}
@@ -277,8 +287,26 @@ const Health = () => {
               <input id="health-log-water" type="number" step="0.01" min="0" max="99.99" inputMode="decimal"
                 placeholder="Daily total, e.g. 1.5" {...register('water_liters', { valueAsNumber: true })} />
             </div>
+            <div className="form-group">
+              <label htmlFor="health-log-steps">Steps for the day</label>
+              <input id="health-log-steps" type="number" step="1" min="0" max="999999999" inputMode="numeric"
+                placeholder="Daily total, e.g. 6500" {...register('steps', { valueAsNumber: true })} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="health-log-weight">Weight</label>
+              <input id="health-log-weight" type="number" step="0.01" min="0" max="999.99" inputMode="decimal"
+                aria-describedby="health-weight-unit" {...register('weight', { valueAsNumber: true })} />
+              <small id="health-weight-unit">Use the same unit each time. This log does not store a weight unit.</small>
+            </div>
             {editingToday && moodField}
           </div>
+          <fieldset className="health-activity-checks" aria-describedby="health-activity-help">
+            <legend>Movement check-ins</legend>
+            <div>{activityFields.map(field => <label key={field}>
+              <input type="checkbox" {...register(field)} />{healthFieldLabels[field]}
+            </label>)}</div>
+            <p id="health-activity-help">Check what you did that day. Each activity counts at most once per date.</p>
+          </fieldset>
           {editingToday && <div className="form-group">
             <label htmlFor="health-log-exercise">Exercise</label>
             <textarea id="health-log-exercise" rows={2} placeholder="What exercise did you do?" {...register('exercise')} />
@@ -306,22 +334,9 @@ const Health = () => {
             />
           </div>
 
-          {/* Weight & Vitals */}
           <div style={{ borderTop: '2px solid var(--border)', paddingTop: '1rem', marginTop: '1rem' }}>
-            <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Weight & Vitals</h4>
+            <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Vitals</h4>
             <div className="form-row">
-              <div className="form-group">
-                <label htmlFor="health-log-weight">Weight</label>
-                <input
-                  id="health-log-weight"
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  aria-describedby="health-weight-unit"
-                  {...register('weight', { valueAsNumber: true })}
-                />
-                <small id="health-weight-unit">Use the same unit each time. This log does not store a weight unit.</small>
-              </div>
               <div className="form-group">
                 <label htmlFor="health-log-systolic">Systolic blood pressure (mmHg)</label>
                 <input
@@ -410,7 +425,7 @@ const Health = () => {
                     <label key={choice}>
                       <input type="radio" name={`health-conflict-${field}`} checked={choices[field] === choice}
                         onChange={() => setChoices(current => ({ ...current, [field]: choice }))} />
-                      <span>{label}: <strong>{value ?? 'Not logged'}</strong></span>
+                      <span>{label}: <strong>{conflictValue(field, value)}</strong></span>
                     </label>
                   ))}
                 </fieldset>

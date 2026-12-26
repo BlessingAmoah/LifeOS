@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
+import { isAxiosError } from 'axios';
 import CardActions from '../components/CardActions';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
@@ -18,13 +19,20 @@ type Status = 'active' | 'paused' | 'completed';
 type Filter = 'all' | Status;
 type Layout = 'list' | 'grid';
 type Period = 'one_time' | HealthGoalPeriod;
+const goalSources = {
+  manual: 'Manual progress', water: 'Water intake', steps: 'Steps', walked: 'Walking days',
+  gym: 'Gym days', mobility: 'Stretch or mobility days', weight: 'Weight check-ins',
+} as const;
+type Source = keyof typeof goalSources;
+type WaterGoal = { period: HealthGoalPeriod; target_liters: string | number | null; logged_liters: string | number | null };
 type GoalForm = {
   title: string; description: string; unit: string; target_date: string; status: Status;
-  period: Period; current_value?: number; target_value?: number;
+  period: Period; current_value?: number; target_value?: number; source: Source;
 };
-type HealthGoal = Omit<GoalForm, 'target_value' | 'current_value' | 'description' | 'unit' | 'target_date' | 'period'> & {
+type HealthGoal = Omit<GoalForm, 'target_value' | 'current_value' | 'description' | 'unit' | 'target_date' | 'period' | 'source'> & {
   id: string; target_value?: number | string | null; current_value?: number | string | null;
   description?: string | null; unit?: string | null; target_date?: string | null; period?: Period;
+  metric?: Exclude<Source, 'manual'> | null;
 };
 type Editor = { mode: 'create' } | { mode: 'edit' | 'progress'; goal: HealthGoal; date: string };
 
@@ -36,6 +44,12 @@ const goalId = (id: string) => `health-goal-${id}`;
 const actionId = (id: string) => `health-goal-actions-${id}`;
 const valueAsNumber = (value: string | number) => value === '' ? undefined : Number(value);
 const storedNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
+const dayLimits: Record<HealthGoalPeriod, number> = { daily: 1, weekly: 7, monthly: 31, quarterly: 92, yearly: 366 };
+const waterGoal = (row: WaterGoal): HealthGoal => ({
+  id: `water-${row.period}`, title: `${healthGoalPeriods[row.period]} water intake`, period: row.period, metric: 'water',
+  target_value: row.target_liters, current_value: row.logged_liters, unit: 'L', status: 'active',
+});
+const waterGoalPath = (period: string) => `/health/water-goals/${period}`;
 
 async function fetchGoals(signal: AbortSignal, date: string) {
   const limit = 100;
@@ -47,21 +61,30 @@ async function fetchGoals(signal: AbortSignal, date: string) {
   }
 }
 
-function GoalEditor({ editor, today, onSaved, onCancel }: {
-  editor: Editor; today: string; onSaved: (goal: HealthGoal) => void; onCancel: () => void;
+function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCancel }: {
+  editor: Editor; today: string; waterGoals: WaterGoal[]; waterAvailable: boolean;
+  onSaved: (goal: HealthGoal) => void; onCancel: () => void;
 }) {
   const goal = editor.mode === 'create' ? undefined : editor.goal;
   const quick = editor.mode === 'progress';
-  const { register, handleSubmit, control, formState: { isDirty, dirtyFields, defaultValues, errors } } = useForm<GoalForm>({
+  const { register, handleSubmit, setValue, control, formState: { isDirty, dirtyFields, defaultValues, errors } } = useForm<GoalForm>({
     defaultValues: {
       title: goal?.title ?? '', description: goal?.description ?? '', unit: goal?.unit ?? '',
       status: goal?.status ?? 'active', target_date: goal?.target_date?.slice(0, 10) ?? '',
       period: goal?.period ?? 'one_time',
+      source: goal?.metric ?? 'manual',
       current_value: storedNumber(goal?.current_value), target_value: storedNumber(goal?.target_value),
     },
   });
   const period = useWatch({ control, name: 'period' });
+  const source = useWatch({ control, name: 'source' });
+  const automatic = source !== 'manual';
+  const water = source === 'water';
+  const gym = source === 'gym';
+  const days = automatic && !water && source !== 'steps';
   const recurring = period !== 'one_time';
+  const waterDuplicate = !goal && water && waterGoals.some(row => row.period === period && row.target_liters !== null);
+  const sourceField = register('source');
   const heading = useRef<HTMLHeadingElement>(null);
   const confirmDiscard = useConfirmDraftDiscard();
   const warning = isDirty ? 'Discard unsaved health goal changes?' : null;
@@ -77,10 +100,17 @@ function GoalEditor({ editor, today, onSaved, onCancel }: {
           { period, current_value: data.current_value }, { params: { date: editor.date } });
         return { ...editor.goal, ...saved };
       }
-      const { title, target_date, current_value, ...rest } = data;
-      const values = { ...rest, title: title.trim(),
+      if (water) {
+        const { data: saved } = await api.put<Pick<WaterGoal, 'target_liters'>>(waterGoalPath(period), { target_liters: data.target_value });
+        return waterGoal({ period: period as HealthGoalPeriod, ...saved,
+          logged_liters: waterGoals.find(row => row.period === period)?.logged_liters ?? null });
+      }
+      const { title, target_date, current_value, source, ...rest } = data;
+      const values = { ...rest, period, title: title.trim(), target_value: gym ? Number(data.target_value) : data.target_value,
         current_value: recurring ? undefined : current_value, target_date: recurring ? undefined : target_date || undefined };
-      if (!goal) return (await api.post<HealthGoal>('/health-goals', values)).data;
+      // Older backends reject this path instead of silently creating a manual goal.
+      if (!goal) return (await api.post<HealthGoal>(automatic ? '/health-goals/tracked' : '/health-goals',
+        { ...values, metric: automatic ? source : undefined })).data;
       if (!isDirty) return goal;
       const updates = Object.fromEntries(Object.entries(values)
         .filter(([field, value]) => value !== undefined && dirtyFields[field as keyof GoalForm]));
@@ -95,9 +125,25 @@ function GoalEditor({ editor, today, onSaved, onCancel }: {
     <h2 id="health-goal-editor-title" tabIndex={-1} ref={heading}>{title}</h2>
     <p>{editor.mode === 'progress' && recurring
       ? `Enter your total for the ${goalPeriods[period].toLowerCase()} period that includes ${format(parseISO(editor.date), 'PP')}.`
-      : quick ? 'Update the current value without changing the target or status.' : 'Set a numeric target only if it helps track this goal.'}</p>
+      : quick ? 'Update the current value without changing the target or status.'
+        : automatic ? 'Progress updates automatically from your daily health logs.' : 'Set a numeric target only if it helps track this goal.'}</p>
     <fieldset className="health-log-fields" disabled={save.isPending}>
       {!quick && <>
+        <div className="form-group">
+          <label htmlFor="health-goal-source">Track progress from</label>
+          <select id="health-goal-source" {...sourceField} disabled={!!goal}
+            onChange={event => {
+              const next = event.target.value as Source;
+              void sourceField.onChange(event);
+              setValue('period', next === 'gym' ? 'weekly' : next !== 'manual' && period === 'one_time' ? 'daily' : period, { shouldDirty: true });
+              setValue('target_value', next === 'gym' ? 3 : undefined, { shouldDirty: true });
+            }}>
+            {Object.entries(goalSources).map(([id, label]) => <option key={id} value={id}>
+              {id === 'manual' ? label : `Daily log · ${label}`}
+            </option>)}
+          </select>
+        </div>
+        {!water && <>
         <div className="form-group">
           <label htmlFor="health-goal-title">Title *</label>
           <input id="health-goal-title" required maxLength={255} aria-invalid={!!errors.title}
@@ -109,33 +155,39 @@ function GoalEditor({ editor, today, onSaved, onCancel }: {
           <label htmlFor="health-goal-description">Description</label>
           <textarea id="health-goal-description" rows={2} {...register('description')} />
         </div>
+        </>}
         <div className="form-group">
           <label htmlFor="health-goal-period">Goal period</label>
-          <select id="health-goal-period" {...register('period')}>
-            {Object.entries(goalPeriods).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          <select id="health-goal-period" {...register('period')} disabled={gym || (water && !!goal)}>
+            {Object.entries(gym ? { weekly: goalPeriods.weekly } : automatic ? healthGoalPeriods : goalPeriods)
+              .map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
           {recurring && <p>Progress is tracked separately for each calendar period. Weeks start on Monday.</p>}
         </div>
       </>}
       <div className="form-row">
-        {(quick || !recurring) && <div className="form-group">
+        {(quick || (!automatic && !recurring)) && <div className="form-group">
           <label htmlFor="health-goal-current">{currentLabel}</label>
           <input id="health-goal-current" type="number" step=".01" min="0" max="99999999.99"
             required={quick || defaultValues?.current_value !== undefined} {...register('current_value', { setValueAs: valueAsNumber })} />
         </div>}
         {!quick && <>
-          <div className="form-group">
-            <label htmlFor="health-goal-target">Target value</label>
-            <input id="health-goal-target" type="number" step=".01" min="0" max="99999999.99"
-              required={defaultValues?.target_value !== undefined} {...register('target_value', { setValueAs: valueAsNumber })} />
+          <div className="form-group" key={gym ? 'gym' : 'target'}>
+            <label htmlFor="health-goal-target">{gym ? 'Gym days each week' : water ? 'Target (L)' : 'Target value'}</label>
+            {gym ? <select id="health-goal-target" {...register('target_value', { setValueAs: valueAsNumber })}>
+              <option value="3">3 days</option><option value="4">4 days</option>
+            </select> : <input id="health-goal-target" type="number" step={automatic && !water ? '1' : '.01'}
+              min={automatic ? water ? '.01' : '1' : '0'}
+              max={water ? period === 'daily' ? 99.99 : 99999.99 : days && recurring ? dayLimits[period] : automatic ? 99999999 : 99999999.99}
+              required={automatic || defaultValues?.target_value !== undefined} {...register('target_value', { setValueAs: valueAsNumber })} />}
           </div>
-          <div className="form-group">
+          {!automatic && <div className="form-group">
             <label htmlFor="health-goal-unit">Unit</label>
             <input id="health-goal-unit" maxLength={50} placeholder="e.g., walks" {...register('unit')} />
-          </div>
+          </div>}
         </>}
       </div>
-      {!quick && <div className="form-row">
+      {!quick && !water && <div className="form-row">
         {!recurring && <div className="form-group">
           <label htmlFor="health-goal-date">Target date</label>
           <input id="health-goal-date" type="date" required={!!defaultValues?.target_date} {...register('target_date')} />
@@ -148,9 +200,13 @@ function GoalEditor({ editor, today, onSaved, onCancel }: {
         </div>
       </div>}
     </fieldset>
-    {save.isError && <ErrorMessage message="Could not save your health goal. Your changes are still here." />}
+    {gym && <p>Pick at least 3 or 4 gym days per week. Each checked date counts once.</p>}
+    {source === 'weight' && <p>Counts days with a recorded weight, not whether your weight went up or down.</p>}
+    {waterDuplicate && <p role="status">A water goal already tracks this period. Edit that goal from the list.</p>}
+    {save.isError && <ErrorMessage message={isAxiosError<{ error?: string }>(save.error) && save.error.response?.status === 409
+      ? 'A goal already tracks this metric for this period.' : 'Could not save your health goal. Your changes are still here.'} />}
     <div className="daily-actions">
-      <button type="submit" className="btn-primary" disabled={save.isPending}>
+      <button type="submit" className="btn-primary" disabled={save.isPending || waterDuplicate || (water && !waterAvailable)}>
         {save.isPending ? 'Saving…' : quick ? 'Save progress' : editor.mode === 'create' ? 'Create Goal' : 'Save goal'}
       </button>
       <button type="button" className="btn-secondary" disabled={save.isPending}
@@ -174,13 +230,13 @@ function GoalItem({ goal, busy, onEdit, onRemove }: {
         <span className="health-goal-status" data-status={goal.status}>{statuses[goal.status]}</span>
       </div>
       <CardActions name={goal.title} triggerId={actionId(goal.id)}>{close => <>
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); onEdit('progress'); }}>Update progress</button>
+        {!goal.metric && <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); onEdit('progress'); }}>Update progress</button>}
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); onEdit('edit'); }}>Edit</button>
         <button type="button" className="btn-danger" disabled={busy} onClick={() => { close(); onRemove(); }}>Delete</button>
       </>}</CardActions>
     </div>
     {goal.description && <p>{goal.description}</p>}
-    <p>{goalPeriods[goal.period ?? 'one_time']} goal</p>
+    <p>{goalPeriods[goal.period ?? 'one_time']} goal{goal.metric && ` · ${goalSources[goal.metric]} from daily logs`}</p>
     <div><strong>{values}</strong>
       {hasProgress && <progress max={target} value={Math.max(0, Math.min(current, target))}
         aria-label={`Progress for ${goal.title}`} aria-valuetext={values} />}
@@ -204,17 +260,36 @@ export default function HealthGoals() {
   const userId = useAuthStore(state => state.user?.id);
   const today = useLocalCalendarDate();
   const currentGoalsKey = [...goalsKey, today];
+  const waterKey = ['health-water-goals', userId, today];
   const layoutKey = userId ? `lifeos-health-goal-layout:${userId}` : null;
   const [layout, setLayout] = useState<Layout>(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const cache = useQueryClient();
   const { data: goals, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: currentGoalsKey, queryFn: ({ signal }) => fetchGoals(signal, today),
   });
+  const water = useQuery({
+    queryKey: waterKey,
+    queryFn: ({ signal }) => api.get<WaterGoal[]>('/health/water-goals', { params: { date: today }, signal }).then(res => res.data),
+  });
+  const waterRows = useMemo(() => (water.data ?? []).filter(row => row.target_liters !== null).map(waterGoal), [water.data]);
+  const allGoals = [...(goals ?? []), ...waterRows];
+  const updateWaterRow = (period: HealthGoalPeriod, target: WaterGoal['target_liters']) => {
+    cache.setQueryData<WaterGoal[]>(waterKey, previous => [
+      ...(previous ?? []).filter(row => row.period !== period),
+      { period, target_liters: target, logged_liters: previous?.find(row => row.period === period)?.logged_liters ?? null },
+    ]);
+    void cache.invalidateQueries({ queryKey: ['health-water-goals', userId] });
+  };
   const remove = useMutation({
-    mutationFn: (id: string) => api.delete(`/health-goals/${id}`),
-    onSuccess: (_, id) => {
-      cache.setQueryData<HealthGoal[]>(currentGoalsKey, previous => previous?.filter(goal => goal.id !== id));
-      void cache.invalidateQueries({ queryKey: goalsKey });
+    mutationFn: (goal: HealthGoal) => goal.metric === 'water'
+      ? api.put(waterGoalPath(goal.period!), { target_liters: null }) : api.delete(`/health-goals/${goal.id}`),
+    onSuccess: (_, removed) => {
+      if (removed.metric === 'water') updateWaterRow(removed.period as HealthGoalPeriod, null);
+      else {
+        cache.setQueryData<HealthGoal[]>(currentGoalsKey, previous => previous?.filter(goal => goal.id !== removed.id));
+        void cache.invalidateQueries({ queryKey: goalsKey });
+      }
+      void cache.invalidateQueries({ queryKey: ['health', 'insight-goal'] });
       setMessage('Health goal deleted.');
       heading.current?.focus();
     },
@@ -222,12 +297,12 @@ export default function HealthGoals() {
   useEffect(() => {
     if (!linkedId) focusedLink.current = null;
     if (!linkedId || linkedId === focusedLink.current || editor) return;
-    const linked = goals?.find(goal => goal.id === linkedId);
+    const linked = [...(goals ?? []), ...waterRows].find(goal => goal.id === linkedId);
     if (!linked) return;
     if (filter !== 'all' && filter !== linked.status) { setFilter('all'); return; }
     document.getElementById(goalId(linkedId))?.focus();
     focusedLink.current = linkedId;
-  }, [linkedId, goals, filter, editor]);
+  }, [linkedId, goals, waterRows, filter, editor]);
   useEffect(() => {
     if (editor || !returnTo.current) return;
     (document.getElementById(returnTo.current) ?? heading.current)?.focus();
@@ -241,31 +316,34 @@ export default function HealthGoals() {
     setEditor(next);
   };
   const saveGoal = (saved: HealthGoal) => {
-    if (editor?.mode !== 'progress' || editor.date === today) {
+    if (saved.metric === 'water') updateWaterRow(saved.period as HealthGoalPeriod, saved.target_value ?? null);
+    else if (editor?.mode !== 'progress' || editor.date === today) {
       cache.setQueryData<HealthGoal[]>(currentGoalsKey, previous => previous?.some(goal => goal.id === saved.id)
         ? previous.map(goal => goal.id === saved.id ? saved : goal) : [saved, ...(previous ?? [])]);
     }
     void cache.invalidateQueries({ queryKey: goalsKey });
+    void cache.invalidateQueries({ queryKey: ['health', 'insight-goal'] });
     if (filter !== 'all' && filter !== saved.status) setFilter('all');
     returnTo.current = actionId(saved.id);
     setMessage(editor?.mode === 'progress' ? 'Progress saved.' : 'Health goal saved.');
     setEditor(null);
   };
-  const items = (goals ?? []).filter(goal => filter === 'all' || filter === goal.status);
+  const items = allGoals.filter(goal => filter === 'all' || filter === goal.status);
   return <section className="health-goals-panel" aria-labelledby="health-goals-title">
     <div className="health-goals-bar">
       <div><h2 id="health-goals-title" ref={heading} tabIndex={-1}>Health goals</h2>
-        {goals && <p>{items.length} {items.length === 1 ? 'goal' : 'goals'}</p>}
+        {(goals || water.data) && <p>{items.length} {items.length === 1 ? 'goal' : 'goals'}</p>}
       </div>
       <button id="health-add-goal" type="button" className="btn-primary" disabled={!!editor || remove.isPending}
         onClick={() => open({ mode: 'create' })}>Add goal</button>
     </div>
-    {editor ? <GoalEditor editor={editor} today={today} onSaved={saveGoal} onCancel={() => setEditor(null)} /> : <>
-      {goals && <div className="health-goals-bar">
+    {editor ? <GoalEditor editor={editor} today={today} waterGoals={water.data ?? []} waterAvailable={water.isSuccess}
+      onSaved={saveGoal} onCancel={() => setEditor(null)} /> : <>
+      {(goals || water.data) && <div className="health-goals-bar">
         <div className="health-goals-options" role="group" aria-label="Goal status">
           {filters.map(status => <button key={status} type="button" className="btn-secondary"
             aria-pressed={status === filter} onClick={() => setFilter(status)}>
-            {statuses[status]} ({status === 'all' ? goals.length : goals.filter(goal => goal.status === status).length})
+            {statuses[status]} ({status === 'all' ? allGoals.length : allGoals.filter(goal => goal.status === status).length})
           </button>)}
         </div>
         <div className="health-goals-options" role="group" aria-label="Goal layout">
@@ -276,18 +354,19 @@ export default function HealthGoals() {
             }}>{mode === 'list' ? 'List' : 'Grid'}</button>)}
         </div>
       </div>}
-      {isPending && <LoadingSpinner message="Loading goals..." size="medium" />}
+      {(isPending || water.isPending) && <LoadingSpinner message="Loading goals..." size="medium" />}
       {isError && <ErrorMessage message="Could not load health goals." onRetry={() => { void refetch(); }} retrying={isFetching} />}
+      {water.isError && <ErrorMessage message="Could not load water targets." onRetry={() => { void water.refetch(); }} retrying={water.isFetching} />}
       {remove.isError && <ErrorMessage message="Could not delete the health goal." />}
-      {goals && (items.length ? <ul className={`health-goals-list${layout === 'grid' ? ' health-goals-list-grid' : ''}`}>
+      {items.length ? <ul className={`health-goals-list${layout === 'grid' ? ' health-goals-list-grid' : ''}`}>
         {items.map(goal => <GoalItem key={goal.id} goal={goal} busy={remove.isPending}
           onEdit={mode => open({ mode, goal, date: today })} onRemove={() => { setMessage(''); setToDelete(goal); }} />)}
-      </ul> : <p className="health-goals-empty">{goals.length ? `No ${filter} goals.` : 'No health goals yet. Add a goal to get started.'}</p>)}
+      </ul> : goals && water.data && <p className="health-goals-empty">{allGoals.length ? `No ${filter} goals.` : 'No health goals yet. Add a goal to get started.'}</p>}
     </>}
     <div role="status">{message}</div>
-    {toDelete && <ConfirmationDialog title={`Delete “${toDelete.title}”?`} consequence="This goal will be permanently removed."
+    {toDelete && <ConfirmationDialog title={`Delete “${toDelete.title}”?`} consequence="This goal will be removed. Your daily logs won’t change."
       confirmLabel="Delete goal" onCancel={() => setToDelete(null)} onConfirm={() => {
-        remove.mutate(toDelete.id);
+        remove.mutate(toDelete);
         setToDelete(null);
       }} />}
   </section>;

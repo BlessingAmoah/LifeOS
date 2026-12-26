@@ -14,6 +14,8 @@ export const healthMetrics = (log: HealthLog) => [
   { label: 'Energy', value: log.energy_level == null ? null : `${log.energy_level}/10` },
   { label: 'Mood', value: healthMood(log.mood) || null },
   { label: 'Water', value: log.water_liters == null ? null : formatWaterLiters(log.water_liters) },
+  { label: 'Steps', value: log.steps == null ? null : waterNumber.format(Number(log.steps)) },
+  { label: 'Movement', value: [log.walked && 'Walk', log.gym && 'Gym', log.mobility && 'Stretch or mobility'].filter(Boolean).join(', ') || null },
 ];
 
 export function HealthMetrics({ log }: { log: HealthLog }) {

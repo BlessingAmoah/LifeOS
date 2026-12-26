@@ -14,15 +14,7 @@ import WritingFocus from '../components/WritingFocus';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import './EvidenceOfGrace.css';
 
-const pillars = [
-  { value: 'christian_life', label: 'Christian Life' },
-  { value: 'personal_growth', label: 'Personal Growth' },
-  { value: 'identity', label: 'Identity' },
-  { value: 'employment', label: 'Employment' },
-  { value: 'finance', label: 'Finance' },
-  { value: 'immigration', label: 'Immigration' },
-  { value: 'health', label: 'Health' },
-] as const;
+import { graceEntryDate, gracePillarLabel, gracePillars as pillars } from '../utils/graceEntries';
 type Pillar = typeof pillars[number]['value'];
 type EntryDraft = { pillar: string; title: string; description: string; testimony: string };
 type Entry = Omit<EntryDraft, 'pillar' | 'testimony'> & {
@@ -38,14 +30,13 @@ const endpoint = '/stewardship/evidence-of-grace';
 const entryKey = (pillar: string) => ['evidence-of-grace', pillar];
 const emptyDraft = (pillar: string): EntryDraft => ({ pillar, title: '', description: '', testimony: '' });
 const pillarOptions = pillars.map(({ value, label }) => <option key={value} value={value}>{label}</option>);
-const entryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const layouts = ['list', 'grid'] as const;
 type Layout = typeof layouts[number];
 
 function EntryMetadata({ entry }: { entry: Entry }) {
   return <div className="grace-meta">
-    <span className="grace-pillar">{pillars.find(pillar => pillar.value === entry.pillar)?.label ?? entry.pillar}</span>
-    <time dateTime={entry.created_at}>{entryDate.format(new Date(entry.created_at))}</time>
+    <span className="grace-pillar">{gracePillarLabel(entry.pillar)}</span>
+    <time dateTime={entry.created_at}>{graceEntryDate.format(new Date(entry.created_at))}</time>
     {entry.testimony && <span>Has testimony</span>}
   </div>;
 }

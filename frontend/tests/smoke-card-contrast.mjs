@@ -710,7 +710,8 @@ if (responsiveAudit) {
   assert.deepEqual(layoutProblems, [], 'Audited views must meet responsive layout requirements');
   assert.deepEqual(layouts.flatMap(({ path, width, short }) =>
     short.map(control => `${path} at ${width}px: ${control}`)), [], 'Visible control targets must be at least 44 × 44px');
-  for (const [path, maxHeight] of [['/dashboard', 1600], ['/dashboard/finance?view=dashboard', 1800]]) {
+  // Home now shows Grace metadata and a 44px Read control without opening a disclosure.
+  for (const [path, maxHeight] of [['/dashboard', 1700], ['/dashboard/finance?view=dashboard', 1800]]) {
     const view = layouts.find(row => row.width === 390 && row.path === path);
     assert.ok(view && view.height <= maxHeight, `${path} is ${view?.height ?? 'unmeasured'}px at 390px (maximum ${maxHeight}px)`);
   }

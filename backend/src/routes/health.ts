@@ -11,21 +11,27 @@ const numericLogFields = new Map<string, [min: number, max: number, decimals: nu
   ['sleep_hours', [0, 24, 1]], ['energy_level', [1, 10, 0]], ['weight', [0, 999.99, 2]],
   ['blood_pressure_systolic', [0, 300, 0]], ['blood_pressure_diastolic', [0, 200, 0]],
   ['heart_rate', [0, 300, 0]], ['mental_health_score', [1, 10, 0]], ['stress_level', [1, 10, 0]],
-  ['water_liters', [0, 99.99, 2]],
+  ['water_liters', [0, 99.99, 2]], ['steps', [0, 999999999, 0]],
 ]);
 const textLogFields = new Set(['exercise', 'notes', 'nutrition_notes', 'mental_health_notes', 'mood']);
-type LogValue = string | number | null;
+const activityFields = ['walked', 'gym', 'mobility'] as const;
+const activityLogFields = new Set<string>(activityFields);
+const trackedFields = ['steps', ...activityFields] as const;
+const trackedFieldValidation = trackedFields.map(field => body(field).optional().custom(value => validLogValue(field, value)));
+type LogValue = string | number | boolean | null;
 type LogChange = { before: LogValue; after: LogValue };
 
 const validLogValue = (field: string, value: unknown): boolean => {
   if (value === null) return true;
+  if (activityLogFields.has(field)) return typeof value === 'boolean';
   const numeric = numericLogFields.get(field);
   if (!numeric) return typeof value === 'string' && (field !== 'mood' || [...value].length <= 50);
   const [min, max, decimals] = numeric;
   return typeof value === 'number' && value >= min && value <= max && Number(value.toFixed(decimals)) === value;
 };
 const logValue = (field: string, value: LogValue): LogValue =>
-  value === null ? null : numericLogFields.has(field) ? Number(value) : String(value).trim() || null;
+  value == null ? null : activityLogFields.has(field) ? value === true || null
+    : numericLogFields.has(field) ? Number(value) : String(value).trim() || null;
 
 router.get('/water-goal', authenticate, async (req: AuthRequest, res, next) => {
   try {
@@ -99,7 +105,7 @@ router.patch(
     body('log_id').optional().isUUID(),
     body('changes').isObject().bail().custom((changes, { req }) =>
       Object.entries(changes).every(([field, change]) => {
-        if (!numericLogFields.has(field) && !textLogFields.has(field)) return false;
+        if (!numericLogFields.has(field) && !textLogFields.has(field) && !activityLogFields.has(field)) return false;
         if (change === null || typeof change !== 'object' || Array.isArray(change)) return false;
         const { before, after } = change as LogChange;
         return validLogValue(field, before) && validLogValue(field, after) && (!!req.body.log_id || before === null);
@@ -242,6 +248,7 @@ router.post(
     body('exercise').optional().isString(),
     body('sleep_hours').optional().isFloat({ min: 0, max: 24 }),
     body('water_liters').optional().custom(value => validLogValue('water_liters', value)),
+    ...trackedFieldValidation,
     body('energy_level').optional().isInt({ min: 1, max: 10 }),
     body('notes').optional().isString(),
     body('logged_on').optional().custom(isCalendarDate),
@@ -273,9 +280,10 @@ router.post(
         `INSERT INTO health_logs (
           user_id, exercise, sleep_hours, energy_level, notes, logged_on,
           nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, water_liters, updated_at
+          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, water_liters,
+          ${trackedFields.join(', ')}, updated_at
         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
          ON CONFLICT (user_id, logged_on)
          ${create_only ? 'DO NOTHING' : `DO UPDATE SET
            exercise = EXCLUDED.exercise,
@@ -292,12 +300,14 @@ router.post(
            mood = EXCLUDED.mood,
            stress_level = EXCLUDED.stress_level,
            ${water_liters !== undefined ? 'water_liters = EXCLUDED.water_liters,' : ''}
+           ${trackedFields.filter(field => req.body[field] !== undefined).map(field => `${field} = EXCLUDED.${field},`).join(' ')}
            updated_at = NOW()`}
          RETURNING *`,
         [
           req.userId, exercise, sleep_hours, energy_level, notes, loggedOn,
           nutrition_notes, weight, blood_pressure_systolic, blood_pressure_diastolic,
-          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, water_liters
+          heart_rate, mental_health_score, mental_health_notes, mood, stress_level, water_liters,
+          ...trackedFields.map(field => req.body[field])
         ]
       );
 
@@ -321,6 +331,7 @@ router.put(
     body('exercise').optional().isString(),
     body('sleep_hours').optional({ values: 'null' }).isFloat({ min: 0, max: 24 }),
     body('water_liters').optional().custom(value => validLogValue('water_liters', value)),
+    ...trackedFieldValidation,
     body('energy_level').optional({ values: 'null' }).isInt({ min: 1, max: 10 }),
     body('notes').optional().isString(),
     body('logged_on').optional().custom(isCalendarDate),
@@ -343,7 +354,7 @@ router.put(
 
       const fields = ['exercise', 'sleep_hours', 'water_liters', 'energy_level', 'notes', 'logged_on', 'nutrition_notes', 'weight',
         'blood_pressure_systolic', 'blood_pressure_diastolic', 'heart_rate', 'mental_health_score', 'mental_health_notes',
-        'mood', 'stress_level'].filter(field => Object.prototype.hasOwnProperty.call(req.body, field));
+        'mood', 'stress_level', ...trackedFields].filter(field => Object.prototype.hasOwnProperty.call(req.body, field));
       const result = await pool.query(
         `UPDATE health_logs
          SET ${['updated_at = NOW()', ...fields.map((field, index) => `${field} = $${index + 3}`)].join(', ')}

@@ -119,8 +119,7 @@ try {
       assert.equal(await period.inputValue(), 'quarterly');
       assert.equal(await page.getByRole('spinbutton', { name: 'Year', exact: true }).inputValue(), '2027');
       await page.goBack();
-      await page.locator('.dashboard-grace-panel > summary').click();
-      await page.getByRole('link', { name: 'View history', exact: true }).click();
+      await page.getByRole('link', { name: 'View full history', exact: true }).click();
       await page.getByLabel('Year', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('Year', { exact: true }).locator('option[value="2028"]').count(), 1);
       await page.close();
@@ -780,19 +779,37 @@ try {
     await nextAppointment.waitFor();
     assert.match(await nextAppointment.getAttribute('href'), /view=appointments&appointment=visit$/);
     assert.equal(await page.getByRole('link', { name: 'Synthetic appointment', exact: true }).count(), 1);
-    const showRecentEntries = async () => {
-      const grace = page.getByRole('region', { name: /^Grace Log/ });
-      await grace.getByText('View history', { exact: true }).waitFor({ state: 'hidden' });
-      await grace.locator('.dashboard-grace-panel > summary').click();
-      await page.getByText(/^Show recent entries \(/).click();
-    };
-    const recentGraceEntry = page.getByText('Newer entry 3', { exact: true });
-    await showRecentEntries();
+    const grace = page.getByRole('region', { name: /^Grace Log/ });
+    const graceLayout = grace.getByRole('group', { name: 'Home Grace Log layout' });
+    const homeRead = grace.getByRole('button', { name: 'Read entry: Newer entry 3' });
+    const recentGraceEntry = grace.getByRole('heading', { name: 'Newer entry 3', exact: true });
+    await grace.scrollIntoViewIfNeeded();
     await recentGraceEntry.waitFor();
+    assert.equal(await grace.getByRole('listitem').count(), 3);
+    const newest = grace.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Newer entry 3', exact: true }) });
+    await newest.getByText(/ · Identity$/).waitFor();
+    assert.equal(await newest.locator('time[datetime="2026-12-03T00:00:00Z"]').count(), 1);
+    assert.equal(await grace.getByText('A moment worth remembering.').count(), 0);
+    await homeRead.press('Enter');
+    await page.getByRole('dialog', { name: 'Newer entry 3' }).getByText('A moment worth remembering.').waitFor();
+    await page.keyboard.press('Escape');
+    await homeRead.and(page.locator(':focus')).waitFor();
+    await graceLayout.getByRole('button', { name: 'Grid' }).click();
+    for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await grace.getByRole('list').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), columns);
+      assert.ok(await grace.evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await grace.scrollIntoViewIfNeeded();
+    await graceLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     assert.equal(await page.getByLabel('Year', { exact: true }).count(), 0);
     await page.goto(`${origin}/dashboard?year=2025&previous=1`);
-    await showRecentEntries();
-    await page.getByText('Older entry in selected year').waitFor();
+    await grace.scrollIntoViewIfNeeded();
+    await grace.getByRole('heading', { name: 'Older entry in selected year', exact: true }).waitFor();
+    assert.match(await grace.getByRole('link', { name: 'Add a Grace Log entry' }).getAttribute('href'),
+      /year=2025&previous=1#new-entry$/);
     assert.equal(await recentGraceEntry.count(), 0);
     assert.ok(calls.some(([path, query]) => path === '/stewardship/evidence-of-grace' && query.year === '2024' && query.limit === '3'));
     let graceUnavailable = true;
@@ -800,7 +817,7 @@ try {
       graceUnavailable && !new URL(route.request().url()).searchParams.has('limit')
         ? route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } })
         : route.fallback());
-    await page.getByRole('link', { name: 'View history', exact: true }).click();
+    await grace.getByRole('link', { name: 'View full history', exact: true }).click();
     await page.waitForURL('**/dashboard/evidence-of-grace?year=2025&previous=1');
     const graceYear = page.getByLabel('Year', { exact: true });
     assert.equal(await graceYear.inputValue(), '2024');
@@ -810,8 +827,9 @@ try {
     assert.equal(await page.getByText('No grace entries yet', { exact: true }).count(), 0);
     graceUnavailable = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
-    await recentGraceEntry.waitFor();
     const archive = page.getByRole('region', { name: 'Entry archive' });
+    const archivedGraceEntry = archive.getByRole('heading', { name: 'Newer entry 3', exact: true });
+    await archivedGraceEntry.waitFor();
     const gracePillar = archive.getByLabel('Pillar', { exact: true });
     const graceSearch = archive.getByRole('searchbox', { name: 'Search entries' });
     await gracePillar.selectOption('identity');
@@ -837,7 +855,7 @@ try {
     await archive.getByRole('button', { name: 'Clear filters' }).click();
     await graceSearch.and(page.locator(':focus')).waitFor();
     await page.getByRole('alert').getByText('Showing previously loaded entries.', { exact: false }).waitFor();
-    await recentGraceEntry.waitFor();
+    await archivedGraceEntry.waitFor();
     graceUnavailable = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.getByText('Showing previously loaded entries.', { exact: false }).waitFor({ state: 'hidden' });

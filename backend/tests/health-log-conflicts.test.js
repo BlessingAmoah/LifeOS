@@ -43,6 +43,7 @@ test('Health date saves merge safely and require a choice for only divergent fie
   const { rows: [legacyGoal] } = await scoped.query(
     "INSERT INTO health_goals (user_id, title, current_value) VALUES ($1, 'Prior goal', 3) RETURNING id", [migratedUser]);
   await migration('107_add_health_goal_periods');
+  await migration('108_add_health_activity_tracking');
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });
@@ -188,5 +189,50 @@ test('Health date saves merge safely and require a choice for only divergent fie
     assert.equal((await request(`${path}${asOf}`, 'PUT', { period: 'invalid' })).status, 400);
     assert.equal((await request(`${path}`, 'DELETE')).status, 200);
     assert.equal((await scoped.query('SELECT count(*) FROM health_goal_period_progress WHERE goal_id = $1', [goal.id])).rows[0].count, '0');
+  });
+
+  await t.test('activity goals use distinct log days, checked states, and calendar totals', async () => {
+    const asOf = '2027-01-02';
+    const createGoal = (metric, target_value, period = 'weekly', owner = user) =>
+      request('-goals/tracked', 'POST', { title: metric ?? 'Missing metric', metric, target_value, period }, owner);
+    assert.equal((await createGoal(undefined, 3)).status, 400);
+    const gym = await createGoal('gym', 3);
+    assert.equal(gym.status, 201);
+    assert.equal((await createGoal('gym', 4)).status, 409);
+    assert.equal((await createGoal('gym', 7, 'weekly', peer)).status, 400);
+    assert.equal((await createGoal('gym', 3, 'monthly', peer)).status, 400);
+    const gymPath = `-goals/${gym.data.id}`;
+    assert.equal((await request(`${gymPath}?date=${asOf}`, 'PUT', { target_value: 4 })).data.target_value, '4.00');
+    assert.equal((await request(`${gymPath}/period-progress?date=${asOf}`, 'PUT', { period: 'weekly', current_value: 4 })).status, 404);
+    for (const [metric, target] of [['steps', 30000], ['walked', 4], ['mobility', 3], ['weight', 3]]) {
+      assert.equal((await createGoal(metric, target)).status, 201);
+    }
+
+    const patch = (date, changes, log_id) => request(`/by-date/${date}`, 'PATCH', { changes, log_id });
+    const readDay = async date => (await request(`?start_date=${date}&end_date=${date}`, 'GET')).data[0];
+    const [sunday, monday, friday, saturday, tomorrow] = await Promise.all(
+      ['2026-12-27', '2026-12-28', '2027-01-01', asOf, '2027-01-03'].map(readDay));
+    for (const [saved, changes] of [
+      [sunday, { gym: values(null, true), steps: values(null, 5000) }],
+      [monday, { gym: values(null, true), walked: values(null, true), steps: values(null, 8000), weight: values(null, 72) }],
+      [friday, { steps: values(null, 0), mobility: values(null, true) }],
+      [saturday, { gym: values(null, true) }],
+      [tomorrow, { gym: values(null, true), steps: values(null, 6000) }],
+    ]) {
+      assert.equal((await patch(saved.logged_on.slice(0, 10), changes, saved.id)).status, 200);
+    }
+    assert.equal((await patch(asOf, { gym: values(null, true) }, saturday.id)).status, 200);
+    assert.equal((await patch(asOf, { steps: values(null, 1.5) }, saturday.id)).status, 400);
+    assert.equal((await patch(asOf, { gym: values(true, 'yes') }, saturday.id)).status, 400);
+    assert.equal((await readDay('2027-01-01')).steps, 0);
+    assert.equal((await readDay(asOf)).steps, null);
+    assert.equal((await request(`/by-date/${asOf}`, 'PATCH', { changes: { gym: values(null, true) } }, peer)).status, 200);
+    const totals = async () => Object.fromEntries((await request(`-goals/?date=${asOf}`, 'GET')).data
+      .filter(goal => goal.metric).map(goal => [goal.metric, Number(goal.current_value)]));
+    assert.deepEqual(await totals(), { gym: 2, steps: 8000, mobility: 1, walked: 1, weight: 1 });
+    assert.equal((await patch(asOf, { gym: values(true, null) }, saturday.id)).data.gym, null);
+    assert.equal((await totals()).gym, 1);
+    assert.equal((await request(`${gymPath}?date=2027-01-04`, 'GET')).data.current_value, '0');
+    assert.equal((await request(`${gymPath}?date=${asOf}`, 'GET', undefined, peer)).status, 404);
   });
 });

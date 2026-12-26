@@ -9,6 +9,7 @@ import DashboardModules, { useDashboardModuleSettings } from '../components/Dash
 import HomeDailyShortcuts from '../components/HomeDailyShortcuts';
 import HomeMergeNotice from '../components/HomeMergeNotice';
 import DashboardReminders, { type DashboardReminder } from '../components/DashboardReminders';
+import DashboardGrace, { type GraceEntry } from '../components/DashboardGrace';
 import { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
@@ -32,7 +33,6 @@ type DashboardDeadline = {
   completed: boolean;
   is_critical: boolean;
 };
-type GraceEntry = { id: string; pillar: string; title: string; description: string };
 type DashboardProfile = { identityStatement?: string | null; identity_statement?: string | null };
 type PeriodStatements = { yearly: string | null; quarterly: string | null };
 type DashboardCareerGoal = { title: string };
@@ -579,31 +579,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       {!onboarded && !completedStarter && (Boolean(state?.gettingStarted) || daily.ready) &&
         <GettingStarted userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} showFinance={showFinance} />}
 
-      <div ref={graceVisibility.ref}><section className="recent-evidence" aria-labelledby="dashboard-grace-title">
-        <details className="dashboard-grace-panel">
-        <summary><h2 id="dashboard-grace-title">Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2></summary>
-        <div className="dashboard-grace-actions">
-          <Link to={{ ...gracePath, hash: '#new-entry' }}>Add a Grace Log entry</Link>
-          <Link to={gracePath}>View history</Link>
-        </div>
-        {grace.isError ? <ErrorMessage message="Could not load the Grace Log preview." onRetry={() => void grace.refetch()} />
-          : grace.isPending ? <p role="status">Loading Grace Log…</p>
-          : grace.data?.length ? (
-          <details className="dashboard-evidence-preview">
-            <summary>Show recent entries ({grace.data.length})</summary>
-            <div className="evidence-list">
-              {grace.data.map(evidence => (
-                <div key={evidence.id} className="evidence-item">
-                  <span className="evidence-pillar">{evidence.pillar}</span>
-                  <strong>{evidence.title}</strong>
-                  <details><summary>Read entry</summary><p>{evidence.description}</p></details>
-                </div>
-              ))}
-            </div>
-          </details>
-          ) : <p>{historyYear === null ? 'No Grace Log entries yet.' : `No Grace Log entries for ${historyYear}.`}</p>}
-        </details>
-      </section></div>
+      <div ref={graceVisibility.ref}><DashboardGrace key={userId} entries={grace} year={historyYear} userId={userId} path={gracePath} /></div>
     </div>
   );
 }

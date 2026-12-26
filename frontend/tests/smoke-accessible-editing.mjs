@@ -50,10 +50,6 @@ try {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
-      if (path === '/health/water-goal') {
-        if (request.method() === 'PUT') waterTargets.daily = request.postDataJSON().target_liters;
-        return route.fulfill({ json: { target_liters: waterTargets.daily } });
-      }
       if (path === '/health/water-goals') {
         assert.equal(url.searchParams.get('date'), '2026-12-21');
         return route.fulfill({ json: Object.entries(waterTargets).map(([period, target_liters]) =>
@@ -66,8 +62,9 @@ try {
       }
       if (path === '/health/by-date/2026-12-21' && request.method() === 'PATCH') {
         const { changes } = request.postDataJSON();
-        assert.equal(changes.water_liters.before, todayWater?.water_liters ?? null);
-        todayWater = { id: 'water-log', logged_on: '2026-12-21', water_liters: changes.water_liters.after };
+        for (const [field, { before }] of Object.entries(changes)) assert.equal(before, todayWater?.[field] ?? null);
+        todayWater = { id: 'water-log', logged_on: '2026-12-21', ...todayWater,
+          ...Object.fromEntries(Object.entries(changes).map(([field, { after }]) => [field, after])) };
         return route.fulfill({ json: todayWater });
       }
       if (path === '/profiles/avatar') {
@@ -115,10 +112,12 @@ try {
         }
       }
       if (path === '/health' && request.method() === 'GET') healthReads.push(url.search);
-      if (path === '/health-goals' && request.method() === 'POST') {
+      if (['/health-goals', '/health-goals/tracked'].includes(path) && request.method() === 'POST') {
         const change = request.postDataJSON();
+        assert.equal(path, change.metric ? '/health-goals/tracked' : '/health-goals');
         goalWrites.push(change);
-        const goal = { id: `new-goal-${++goalSerial}`, current_value: change.period === 'one_time' ? 0 : null, ...change };
+        const goal = { id: `new-goal-${++goalSerial}`, current_value: change.period === 'one_time' ? 0 : null, ...change,
+          unit: change.metric === 'gym' ? 'days' : change.metric === 'steps' ? 'steps' : change.unit };
         healthGoals.unshift(goal);
         return route.fulfill({ status: 201, json: goal });
       }
@@ -202,7 +201,8 @@ try {
           url.searchParams.get('start_date') !== '2024-01-01' && (!url.searchParams.has('start_date') ||
             url.searchParams.get('start_date') === '2025-01-01' ||
             (log.logged_on >= url.searchParams.get('start_date') && log.logged_on <= url.searchParams.get('end_date')))),
-        '/health-goals': healthGoals,
+        '/health-goals': healthGoals.map(goal => goal.metric === 'gym' ? { ...goal, current_value: todayWater?.gym ? 1 : 0 }
+          : goal.metric === 'steps' ? { ...goal, current_value: todayWater?.steps ?? null } : goal),
         '/habits': [
           { id: 'habit', name: 'Walk outside', frequency: 'daily', calendarDataWithStatus: [] },
           { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: habitLogs },
@@ -665,55 +665,94 @@ try {
     await page.getByRole('heading', { name: 'Add past log' }).waitFor();
     assert.equal(await historyEmpty.count(), 0);
 
-    await open('health');
-    await page.getByRole('button', { name: 'Set water goal' }).click();
-    const waterTarget = page.getByLabel('Daily target (L)');
-    const saveWaterGoal = page.getByRole('button', { name: 'Save water goal' });
-    await waterTarget.fill('0');
-    assert.equal(await saveWaterGoal.isEnabled(), false);
-    await waterTarget.fill('2');
-    await saveWaterGoal.click();
-    await page.getByText('No water logged today. Goal:').waitFor();
+    await open('health?view=goals');
+    const goalSource = goals.getByLabel('Track progress from');
+    const goalPeriod = goals.getByLabel('Goal period', { exact: true });
+    const goalItem = name => goals.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
+    const addWater = async (period, target) => {
+      await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
+      await goalSource.selectOption('water');
+      assert.deepEqual(await goalPeriod.locator('option').allTextContents(), ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+      await goalPeriod.selectOption(period);
+      await goals.getByLabel('Target (L)').fill(target);
+      await goals.getByRole('button', { name: 'Create Goal' }).click();
+      await goals.getByText('Health goal saved.').waitFor();
+    };
+    await addWater('daily', '2');
+    await goalItem('Daily water intake').getByText('Not logged / 2 L').waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Water goals', exact: true }).count(), 0);
+    await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
+    await goalSource.selectOption('gym');
+    assert.equal(await goalPeriod.inputValue(), 'weekly');
+    const gymTarget = goals.getByLabel('Gym days each week');
+    assert.deepEqual(await gymTarget.locator('option').allTextContents(), ['3 days', '4 days']);
+    await gymTarget.selectOption('4');
+    await goals.getByLabel('Title *').fill('Gym routine');
+    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goalItem('Gym routine').getByText('0 / 4 days').waitFor();
+    assert.deepEqual(goalWrites.at(-1), { title: 'Gym routine', description: '', unit: '', status: 'active', period: 'weekly', target_value: 4, metric: 'gym' });
+    await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
+    await goalSource.selectOption('steps');
+    await goals.getByLabel('Title *').fill('Daily steps');
+    await goals.getByLabel('Target value').fill('8000');
+    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goalItem('Daily steps').getByText('Not logged / 8000 steps').waitFor();
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
     await page.getByRole('button', { name: 'Log today', exact: true }).click();
     await page.getByLabel('Water intake (L)').fill('1.5');
+    await page.getByLabel('Steps for the day').fill('0');
+    await page.getByRole('checkbox', { name: 'Gym', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Walk', exact: true }).check();
+    await page.getByLabel('Weight', { exact: true }).fill('72');
     await page.getByRole('button', { name: 'Save log', exact: true }).click();
-    await page.getByText(/0.5 L remaining/).waitFor();
-    const waterProgress = page.getByRole('progressbar', { name: 'Today’s water goal progress' });
-    assert.equal(await waterProgress.getAttribute('value'), '1.5');
+    await page.getByText('Health log saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Goals', exact: true }).click();
+    await goalItem('Daily water intake').getByText('1.5 / 2 L').waitFor();
+    await goalItem('Daily steps').getByText('0 / 8000 steps').waitFor();
+    await goalItem('Gym routine').getByText('1 / 4 days').waitFor();
     await page.reload();
-    await page.getByText(/0.5 L remaining/).waitFor();
+    await goalItem('Daily water intake').getByText('1.5 / 2 L').waitFor();
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
     await page.getByRole('button', { name: 'Update today’s log' }).click();
     assert.equal(await page.getByLabel('Water intake (L)').inputValue(), '1.5');
+    assert.equal(await page.getByLabel('Steps for the day').inputValue(), '0');
+    assert.ok(await page.getByRole('checkbox', { name: 'Gym', exact: true }).isChecked());
     await page.getByLabel('Water intake (L)').fill('2');
+    await page.getByLabel('Steps for the day').fill('6500');
     await page.getByRole('button', { name: 'Update log', exact: true }).click();
-    await page.getByText('Goal reached.', { exact: false }).waitFor();
+    await page.getByText('Health log saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Insights', exact: true }).click();
+    await page.getByLabel('Metric', { exact: true }).selectOption('steps');
+    const stepsInsights = page.getByRole('region', { name: 'Steps', exact: true });
+    await stepsInsights.getByText('6,500 steps', { exact: true }).first().waitFor();
+    await page.getByText('Daily breakdown', { exact: true }).click();
+    const stepsBreakdown = page.getByRole('table', { name: 'Daily metric breakdown' });
+    await stepsBreakdown.getByRole('row', { name: /Dec 20/ }).getByText('Not logged', { exact: true }).waitFor();
+    await page.getByLabel('Metric', { exact: true }).selectOption('gym');
+    await page.getByLabel('Calendar period', { exact: true }).selectOption('weekly');
+    const gymInsights = page.getByRole('region', { name: 'Gym days', exact: true });
+    await gymInsights.getByText(/Gym routine: 1 of 4 days/).waitFor();
+    await page.getByLabel('Metric', { exact: true }).selectOption('weight');
+    await page.getByRole('region', { name: 'Weight', exact: true }).getByText('72', { exact: true }).first().waitFor();
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
-    const waterPeriod = page.getByLabel('Water goal period');
-    assert.deepEqual(await waterPeriod.locator('option').allTextContents(), ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
-    await waterPeriod.selectOption('weekly');
-    await page.getByRole('button', { name: 'Set water goal' }).click();
-    await page.getByLabel('Weekly target (L)').fill('14');
-    await saveWaterGoal.click();
-    await page.getByText('Weekly water goal saved.').waitFor();
-    const weeklyWater = page.getByRole('progressbar', { name: 'Weekly water goal progress' });
-    assert.equal(await weeklyWater.getAttribute('value'), '2');
-    await waterPeriod.selectOption('yearly');
-    await page.getByRole('button', { name: 'Set water goal' }).click();
-    await page.getByLabel('Yearly target (L)').fill('730');
-    await saveWaterGoal.click();
-    await page.getByText('Yearly water goal saved.').waitFor();
+    await addWater('weekly', '14');
+    await addWater('yearly', '730');
     await noOverflow();
-    await waterPeriod.selectOption('daily');
-    await page.getByRole('button', { name: 'Edit water goal' }).click();
-    await confirm(() => page.getByRole('button', { name: 'Clear goal' }).click(), true, /Clear your daily water goal/);
-    await page.getByText('Daily water goal cleared.').waitFor();
+    const goalAction = async (name, action) => {
+      await goalItem(name).getByRole('button', { name: `Actions for ${name}` }).click();
+      await page.getByRole('dialog', { name: `Actions for ${name}` }).getByRole('button', { name: action, exact: true }).click();
+    };
+    await goalAction('Weekly water intake', 'Edit');
+    await goals.getByLabel('Target (L)').fill('15');
+    await goals.getByRole('button', { name: 'Save goal', exact: true }).click();
+    await goalItem('Weekly water intake').getByText('2 / 15 L').waitFor();
+    await goalAction('Daily water intake', 'Delete');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete goal' }).click();
+    await goalItem('Daily water intake').waitFor({ state: 'detached' });
     await page.reload();
-    await waterPeriod.selectOption('weekly');
-    assert.equal(await weeklyWater.getAttribute('max'), '14');
-    await waterPeriod.selectOption('yearly');
-    assert.equal(await page.getByRole('progressbar', { name: 'Yearly water goal progress' }).getAttribute('max'), '730');
+    await goalItem('Weekly water intake').getByText('2 / 15 L').waitFor();
+    await goalItem('Yearly water intake').getByText('2 / 730 L').waitFor();
     await page.getByRole('button', { name: 'Today', exact: true }).click();
-    await page.getByRole('button', { name: 'Set water goal' }).waitFor();
     await page.getByText('2 L', { exact: true }).waitFor();
     assert.equal(todayWater.water_liters, 2);
     await page.getByRole('button', { name: 'History', exact: true }).click();
@@ -726,9 +765,11 @@ try {
     await healthExport.getByRole('button', { name: /CSV/ }).click();
     const csv = await readFile(await (await csvDownloaded).path(), 'utf8');
     const [healthHeaders, ...healthRows] = csv.trim().split(/\r?\n/);
-    const waterColumn = healthHeaders.split(',').findIndex(header => header.replaceAll('"', '') === 'Water (L)');
-    assert.ok(waterColumn >= 0);
-    assert.equal(healthRows.find(row => row.includes('2026-12-21')).split(',')[waterColumn].replaceAll('"', ''), '2');
+    const headers = healthHeaders.split(',').map(header => header.replaceAll('"', ''));
+    const savedRow = healthRows.find(row => row.includes('2026-12-21')).split(',').map(field => field.replaceAll('"', ''));
+    for (const [field, value] of [['Water (L)', '2'], ['Steps', '6500'], ['Walk', 'Yes'], ['Gym', 'Yes']]) {
+      assert.equal(savedRow[headers.indexOf(field)], value, field);
+    }
     const pdfDownloaded = page.waitForEvent('download');
     await healthExport.getByRole('button', { name: /PDF/ }).click();
     assert.match((await pdfDownloaded).suggestedFilename(), /\.pdf$/);

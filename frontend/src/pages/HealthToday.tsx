@@ -3,7 +3,6 @@ import type { Ref } from 'react';
 import DetailPanel from '../components/DetailPanel';
 import type { HealthLog } from './Health';
 import { healthDate, healthMetrics, HealthMetrics } from './HealthLogDetails';
-import HealthWaterGoal from './HealthWaterGoal';
 
 export function HealthTodaySummary({ today, log, onOpen, actionRef, saved }: {
   today: string;
@@ -29,7 +28,6 @@ export function HealthTodaySummary({ today, log, onOpen, actionRef, saved }: {
       {log ? 'Update today’s log' : 'Log today'}
     </button>
     <div role="status">{saved && 'Health log saved.'}</div>
-    <HealthWaterGoal today intake={log?.water_liters} />
   </section>;
 }
 

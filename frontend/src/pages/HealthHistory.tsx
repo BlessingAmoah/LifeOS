@@ -30,6 +30,7 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
   const visible = logs.filter(log => !term || [
     healthDate(log), format(parseISO(healthDate(log)), 'PPPP'), log.exercise, log.notes,
     log.nutrition_notes, log.mental_health_notes, healthMood(log.mood),
+    log.walked ? 'Walk' : null, log.gym ? 'Gym' : null, log.mobility ? 'Stretch or mobility' : null,
   ].some(value => value?.toLowerCase().includes(term))).sort((a, b) => healthDate(b).localeCompare(healthDate(a)));
   const months = new Map<string, HealthLog[]>();
   for (const log of visible) {
@@ -49,12 +50,16 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
               <p>{year ? `Export period: ${year}` : 'Export period: Recent logs'}. The text search does not limit exports.</p>
               <div className="health-history-bar">
                 <ExportButtons onCsv={() => exportHealthLogsToCSV(logs)}
-                  onPdf={() => exportToPDF('Health Logs', logs, [
+                  onPdf={() => exportToPDF('Health Logs', logs.map(log => ({
+                    ...log, movement: healthMetrics(log).find(metric => metric.label === 'Movement')?.value,
+                  })), [
                     { key: 'logged_on', label: 'Date' },
                     { key: 'sleep_hours', label: 'Sleep' },
                     { key: 'energy_level', label: 'Energy' },
                     { key: 'water_liters', label: 'Water (L)' },
                     { key: 'weight', label: 'Weight' },
+                    { key: 'steps', label: 'Steps' },
+                    { key: 'movement', label: 'Movement' },
                   ], 'health-logs-export')} />
               </div>
             </>}
