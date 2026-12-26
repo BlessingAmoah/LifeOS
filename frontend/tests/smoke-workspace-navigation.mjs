@@ -1513,16 +1513,31 @@ try {
     await unifiedReports.getByRole('button', { name: 'Trends', exact: true }).click();
     const trends = unifiedReports.getByRole('region', { name: 'Spending trends' });
     const trendCategory = trends.getByRole('combobox', { name: 'Category', exact: true });
+    const trendLayout = trends.getByRole('group', { name: 'Month layout' });
+    const trendMonths = trends.getByRole('list', { name: 'Exact monthly breakdown' });
     const trendMonth = name => trends.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
     await trendMonth('March 2026').getByText('No activity', { exact: true }).waitFor();
     assert.equal(await trendMonth('March 2026').getByRole('button').count(), 0);
     await trendCategory.selectOption({ label: 'Estimated Taxes' });
     await trendMonth('February 2026').getByText('Balanced at zero', { exact: true }).waitFor();
+    await trendLayout.getByRole('button', { name: 'List', exact: true, pressed: true }).waitFor();
+    for (const [width, columns] of [[320, 1], [390, 2], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const mode of ['Grid', 'List']) {
+        await trendLayout.getByRole('button', { name: mode, exact: true }).click();
+        const positions = await trendMonths.getByRole('listitem').evaluateAll(months => months.map(month => month.getBoundingClientRect().top));
+        assert.equal(positions.filter(top => top === positions[0]).length, mode === 'Grid' ? columns : 1, `Trends ${mode} at ${width}px`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    await trendLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    assert.equal(await trendCategory.inputValue(), 'category:estimated taxes');
     await trendCategory.selectOption({ label: 'Tax Payments' });
     await unifiedReports.getByLabel('Through').fill('2026-02-21');
     await trends.getByText('-$225.00', { exact: true }).waitFor();
     await unifiedReports.getByLabel('From').fill('2026-02-05');
     await trendMonth('February 2026').getByText('Net credit', { exact: true }).waitFor();
+    await trendLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await trends.getByText('Not comparable', { exact: true }).waitFor();
     const reviewTrend = trends.getByRole('button', { name: 'Review February 2026 transactions' });
     for (const width of [320, 390, 1280]) {
@@ -1550,6 +1565,8 @@ try {
     await trendCategory.selectOption({ label: 'All spending' });
     await period.selectOption('This year to date');
     await page.setViewportSize(reportViewport);
+    await page.reload();
+    await trendLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await unifiedReports.getByRole('button', { name: 'Needs, Wants & Debt', exact: true }).click();
     await unifiedReports.getByLabel('Report currency').selectOption('USD');
     const spendingGroups = unifiedReports.getByRole('region', { name: 'Needs, wants and debt' });

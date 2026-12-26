@@ -387,6 +387,8 @@ try {
             selectors.push('.finance-summary button:not(dialog *)');
           }
           if (target === 'finance?view=reports&report=trends') {
+            const trends = page.getByRole('region', { name: 'Spending trends' });
+            await trends.getByRole('button', { name: 'Grid', exact: true }).click();
             selectors.push('.finance-trends :is(button, select):not(dialog *)');
           }
           if (target === 'finance?view=reports&report=needs') {

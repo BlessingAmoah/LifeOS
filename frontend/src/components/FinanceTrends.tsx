@@ -1,4 +1,6 @@
 import { useId, useState } from 'react';
+import { useAuthStore } from '../context/AuthContext';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { financeCents, financeMoneyFromCents } from '../utils/finance';
 import type { ReportFilters } from './BudgetWorkspace';
 import type { CategoryActivity } from './FinanceCategories';
@@ -13,6 +15,9 @@ export default function FinanceTrends({ activity, filters, categoryKey, onCatego
   categoryKey: string | null; onCategoryChange: (key: string | null) => void;
 }) {
   const id = useId();
+  const ownerId = useAuthStore(state => state.user?.id);
+  const layoutKey = ownerId ? `lifeos-finance-trends-layout:${ownerId}` : null;
+  const [layout, setLayout] = useState(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const [page, setPage] = useState(0);
   const first = monthIndex(filters.start_date), last = monthIndex(filters.end_date);
   const count = last - first + 1;
@@ -64,8 +69,13 @@ export default function FinanceTrends({ activity, filters, categoryKey, onCatego
         <dd>{change === undefined ? 'Not comparable' : `${change > 0n ? '+' : ''}${money(change)}`}</dd></div>
     </dl>
     <p className="finance-muted">Only dates in the selected period count, even for partial months. Refunds reduce spending in the month recorded.</p>
-    <div className="finance-trends-legend" aria-hidden="true"><span>Net credit ←</span><span>→ Net spending</span></div>
-    <ol className="finance-trends-months" role="list" aria-label="Exact monthly breakdown">
+    <div className="finance-cash-actions finance-trends-layout" role="group" aria-label="Month layout">
+      {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary"
+        aria-pressed={layout === mode} aria-controls={`${id}-months`}
+        onClick={() => { setLayout(mode); writeLocalWorkspace(layoutKey, mode); }}>{mode === 'list' ? 'List' : 'Grid'}</button>)}
+    </div>
+    <div className="finance-trends-legend" data-layout={layout} aria-hidden="true"><span>Net credit ←</span><span>→ Net spending</span></div>
+    <ol className="finance-trends-months" id={`${id}-months`} data-layout={layout} role="list" aria-label="Exact monthly breakdown">
       {Array.from({ length: end - start + 1 }, (_, index) => {
         const month = monthKey(start + index), label = monthLabel(month), record = months.get(month);
         const value = record?.amount;
