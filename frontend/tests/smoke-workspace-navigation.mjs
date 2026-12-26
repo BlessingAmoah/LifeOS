@@ -1962,12 +1962,21 @@ try {
         await edit.getByRole('button', { name: 'Save feedback' }).click();
         await library.getByText('Feedback updated.', { exact: true }).waitFor();
         assert.deepEqual(feedbackWrites[0], { content: 'Include a support escalation contact.' });
+        await title.and(page.locator(':focus')).waitFor();
         await actions.click();
         await menu.getByRole('button', { name: 'Edit feedback' }).click();
-        await edit.getByLabel('Action items, one per line').fill('');
+        const actionItems = edit.getByLabel('Action items, one per line');
+        assert.equal(await actionItems.inputValue(), 'Document rollback, alerts, and owners');
+        await actionItems.press('ControlOrMeta+a');
+        await actionItems.press('Backspace');
+        assert.equal(await actionItems.inputValue(), '');
+        const cleared = page.waitForResponse(response => response.url().endsWith('/feedback-notes/long-record')
+          && response.request().method() === 'PUT');
         await edit.getByRole('button', { name: 'Save feedback' }).click();
-        await library.getByText('Feedback updated. This note is outside the current filters.').waitFor();
+        assert.ok((await cleared).ok());
         assert.deepEqual(feedbackWrites[1], { action_items: [] });
+        await library.getByText('Feedback updated. This note is outside the current filters.').waitFor();
+        await title.waitFor({ state: 'detached' });
         await page.getByRole('button', { name: 'Add feedback', exact: true }).click();
         const create = page.getByRole('dialog', { name: 'Add feedback' });
         await create.getByLabel('Source *').fill('Mentor');
