@@ -77,8 +77,8 @@ test('Immigration separates pending cases and shows active expirations through d
     { id: 'one', title: 'Upcoming interview', appointment_date: date(0), status: 'scheduled' },
     { id: 'two', title: 'Past biometrics', appointment_date: date(-1), status: 'scheduled' },
   ]);
-  const render = view => renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(MemoryRouter, { initialEntries: [`/dashboard/immigration?view=${view}`] },
+  const render = (view, query = '') => renderToString(React.createElement(QueryClientProvider, { client },
+    React.createElement(MemoryRouter, { initialEntries: [`/dashboard/immigration?view=${view}${query}`] },
       React.createElement(Immigration))
   )).replace(/<!--.*?-->/g, '');
   const overview = render('dashboard');
@@ -92,7 +92,10 @@ test('Immigration separates pending cases and shows active expirations through d
   assert.match(deadlines, /Residence card expires.*view=documents&amp;upload=residence/);
   assert.doesNotMatch(deadlines, /Over Sixty|Ongoing Permit|Pending Renewal|Future Status|Expired Permit|Missing card|Far future passport/);
   const appointments = render('appointments');
-  assert.match(appointments, /Upcoming appointments.*Upcoming interview.*Past, completed or cancelled.*Past biometrics/);
+  assert.match(appointments, /Next appointment.*Upcoming interview.*Appointment agenda.*Upcoming \(1\).*History \(1\)/);
+  assert.doesNotMatch(appointments, /Past biometrics/);
+  const linkedAppointment = render('appointments', '&appointment=two');
+  assert.match(linkedAppointment, /data-highlighted="true".*Past biometrics/);
 });
 
 test('the navbar profile destination renders the profile without ending the session', async (t) => {

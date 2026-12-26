@@ -29,6 +29,8 @@ try {
     ];
     let payments = [];
     let appointments = [];
+    let appointmentSaveAttempts = 0;
+    let appointmentDeleteAttempts = 0;
     const caseSteps = [];
     let createdCaseSteps = 0;
     await page.route('**/api/**', async route => {
@@ -36,12 +38,33 @@ try {
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
       if (path === '/immigration-appointments' && request.method() === 'POST') {
         const { case_id, ...data } = request.postDataJSON();
+        if (!case_id) {
+          assert.equal(data.appointment_time, '15:45');
+          assert.equal(data.time_zone, 'America/New_York');
+          if (++appointmentSaveAttempts === 1) return route.fulfill({ status: 503, json: {} });
+          const saved = { ...data, id: 'notice-review' };
+          appointments.push(saved);
+          return route.fulfill({ status: 201, json: saved });
+        }
         assert.equal(case_id, 'pending');
         const id = 'case-appointment';
         appointments.push({ id, ...data });
         caseSteps.push({ case_id, kind: 'appointment', record_id: id });
         createdCaseSteps++;
         return route.fulfill({ status: 201, json: { id, ...data } });
+      }
+      if (path === '/immigration-appointments/notice-review' && request.method() === 'PUT') {
+        const data = request.postDataJSON();
+        assert.equal(data.status, 'completed');
+        assert.equal(data.time_zone, 'America/New_York');
+        const saved = appointments.find(item => item.id === 'notice-review');
+        Object.assign(saved, data);
+        return route.fulfill({ json: saved });
+      }
+      if (path === '/immigration-appointments/notice-review' && request.method() === 'DELETE') {
+        if (++appointmentDeleteAttempts === 1) return route.fulfill({ status: 503, json: {} });
+        appointments = appointments.filter(item => item.id !== 'notice-review');
+        return route.fulfill({ status: 204 });
       }
       if (path.includes('/case-steps/') && request.method() === 'PUT') {
         const [, , case_id, , kind, record_id] = path.split('/');
@@ -270,8 +293,10 @@ try {
     caseSteps.push({ case_id: 'status', kind: 'appointment', record_id: 'case-appointment' });
     for (const case_id of ['status', 'pending']) caseSteps.push({ case_id, kind: 'document', record_id: 'doc' });
     await page.goto(`${origin}/dashboard/immigration?view=appointments`);
-    await page.getByRole('button', { name: 'Actions for Open case appointment' }).click();
-    await page.getByRole('dialog', { name: 'Actions for Open case appointment' }).getByRole('button', { name: 'Edit' }).click();
+    const sharedAppointment = page.getByRole('article', { name: 'Open case appointment' });
+    await sharedAppointment.getByText('Shared step', { exact: true }).waitFor();
+    await sharedAppointment.getByRole('button', { name: 'Details: Open case appointment' }).click();
+    await page.getByRole('dialog', { name: 'Open case appointment' }).getByRole('button', { name: 'Edit appointment' }).click();
     await page.getByRole('alertdialog', { name: 'Continue with Open case appointment?' }).getByRole('button', { name: 'Cancel' }).click();
     assert.equal(await page.getByRole('heading', { name: 'Edit appointment' }).count(), 0);
     await page.goto(`${origin}/dashboard/immigration?view=documents`);
@@ -470,6 +495,80 @@ try {
     failures.clear();
     await retryChecklist.click();
     await retryChecklist.waitFor({ state: 'hidden' });
+    appointments.push(
+      { id: 'later-visit', title: 'Collect forms', appointment_date: '2026-12-21', appointment_time: null,
+        time_zone: null, location: 'Sample consular office', status: 'scheduled' },
+      { id: 'past-visit', title: 'Earlier office visit', appointment_date: '2025-11-25', status: 'cancelled' },
+    );
+    await visit.click();
+    const agenda = page.getByRole('region', { name: 'Appointment agenda' });
+    const appointmentPeriod = agenda.getByRole('group', { name: 'Appointment period' });
+    const spotlight = page.getByRole('region', { name: 'Biometrics' });
+    await spotlight.getByText(/10:00 AM PT/).waitFor();
+    await agenda.locator('.appointment-card[data-highlighted=true]:focus').getByRole('heading', { name: 'Biometrics' }).waitFor();
+    const appointmentSearch = agenda.getByLabel('Search appointments', { exact: true });
+    await appointmentSearch.fill('consular');
+    await agenda.getByText('Time not recorded', { exact: true }).waitFor();
+    assert.equal(await agenda.getByRole('article').count(), 1);
+    await agenda.getByRole('button', { name: 'Clear filters' }).click();
+    const appointmentGrid = agenda.getByRole('button', { name: 'Grid', exact: true });
+    await appointmentGrid.click();
+    const appointmentViewport = page.viewportSize();
+    for (const appearance of ['light', 'dark']) {
+      await page.evaluate(value => { document.documentElement.dataset.appearance = value; }, appearance);
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        assert.equal(await agenda.locator('.deadlines-list').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length > 1), width === 1280);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    if (appointmentViewport) await page.setViewportSize(appointmentViewport);
+    await page.goto(`${origin}/dashboard/immigration?view=appointments&year=2026&appointment=past-visit`);
+    await agenda.getByRole('article', { name: 'Earlier office visit' }).and(page.locator(':focus')).waitFor();
+    await appointmentGrid.and(page.locator('[aria-pressed=true]')).waitFor();
+    await agenda.getByRole('combobox', { name: 'History status' }).selectOption('completed');
+    await agenda.getByText('No appointments match these filters.').waitFor();
+    await agenda.getByRole('combobox', { name: 'History status' }).selectOption('cancelled');
+    await agenda.getByRole('article', { name: 'Earlier office visit' }).waitFor();
+    await page.getByRole('button', { name: 'Add appointment' }).click();
+    const appointmentEditor = page.getByRole('dialog', { name: 'New appointment' });
+    const title = appointmentEditor.getByLabel('Title', { exact: true });
+    await title.and(page.locator(':focus')).waitFor();
+    await title.fill('Notice review');
+    await appointmentEditor.getByLabel('Date', { exact: true }).fill('2026-12-22');
+    const zone = appointmentEditor.getByLabel('Time zone (optional)', { exact: true });
+    assert.ok(await zone.isDisabled());
+    await appointmentEditor.getByLabel('Time (optional)', { exact: true }).fill('15:45');
+    await zone.fill('America/New_York');
+    const saveAppointment = page.getByRole('button', { name: 'Save appointment', exact: true });
+    await saveAppointment.click();
+    await appointmentEditor.getByRole('alert').getByText(/Could not save the appointment/).waitFor();
+    assert.equal(await zone.inputValue(), 'America/New_York');
+    await saveAppointment.click();
+    const created = agenda.getByRole('article', { name: 'Notice review' });
+    await created.and(page.locator(':focus')).waitFor();
+    await created.getByText('3:45 PM ET', { exact: true }).waitFor();
+    const createdTrigger = created.getByRole('button', { name: 'Details: Notice review' });
+    await createdTrigger.click();
+    const createdDetails = page.getByRole('dialog', { name: 'Notice review' });
+    await createdDetails.getByRole('button', { name: 'Edit appointment' }).click();
+    await page.getByRole('dialog', { name: 'Edit appointment' }).getByRole('combobox', { name: 'Status', exact: true }).selectOption('completed');
+    await saveAppointment.click();
+    await appointmentPeriod.getByRole('button', { name: 'History (2)' }).and(page.locator('[aria-pressed=true]')).waitFor();
+    await createdTrigger.click();
+    const deleteAppointment = createdDetails.getByRole('button', { name: 'Delete appointment' });
+    await deleteAppointment.click();
+    const deleteConfirm = page.getByRole('alertdialog', { name: 'Delete "Notice review"?' });
+    await deleteConfirm.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(appointmentDeleteAttempts, 0);
+    await deleteAppointment.click();
+    await deleteConfirm.getByRole('button', { name: 'Delete appointment' }).click();
+    await createdDetails.getByRole('alert').getByText(/Could not delete the appointment/).waitFor();
+    await deleteAppointment.click();
+    await deleteConfirm.getByRole('button', { name: 'Delete appointment' }).click();
+    await created.waitFor({ state: 'detached' });
+    await page.getByText('Appointment deleted.', { exact: true }).waitFor();
+    await page.goto(`${origin}/dashboard`);
     await rent.click();
     await page.waitForURL('**/dashboard/finance?reminder=rent');
     await page.getByRole('region', { name: 'Upcoming payments' }).locator('[data-highlighted="true"]:focus')

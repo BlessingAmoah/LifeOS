@@ -252,6 +252,67 @@
   min-width: 0;
 }
 
+.immigration-appointments, .appointment-agenda, .appointment-day { display: grid; gap: .75rem; min-width: 0; }
+.appointment-bar, .appointment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.appointment-bar { justify-content: space-between; }
+.appointment-intro, .appointment-spotlight, .appointment-agenda {
+  padding: clamp(.65rem, 2vw, 1rem);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.appointment-spotlight { background: var(--info-bg); }
+.appointment-eyebrow { font-size: .8rem; font-weight: 700; color: var(--link); }
+.appointment-spotlight > div, .appointment-card .deadline-header > div { min-width: 0; overflow-wrap: anywhere; }
+.appointment-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .5rem; }
+.appointment-filters label { display: grid; gap: .2rem; min-width: 0; color: var(--text-light); }
+.appointment-filters :is(input, select) { width: 100%; padding: .45rem; border: 1px solid var(--border); border-radius: .4rem; }
+.immigration-appointments :is(button, input, select) { min-height: 44px; }
+.appointment-agenda [aria-pressed='true'] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.appointment-day h4 { margin: 0; color: var(--text-light); }
+.immigration .appointment-agenda[data-layout='grid'] .deadlines-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  align-items: stretch;
+}
+.immigration .appointment-agenda[data-layout='list'] .deadlines-list { grid-template-columns: minmax(0, 1fr); }
+.immigration .appointment-card { max-width: none; display: grid; align-content: space-between; gap: .45rem; }
+.appointment-card .deadline-header { margin-bottom: 0; }
+.appointment-card .appointment-actions { margin-top: .25rem; }
+.appointment-badge {
+  display: inline-block;
+  padding: .1rem .5rem;
+  border-radius: 999px;
+  font-size: .8rem;
+  color: var(--text);
+  background: var(--info-bg);
+}
+.appointment-notes { white-space: pre-wrap; }
+.appointment-editor {
+  inset: 0;
+  margin: auto;
+  width: min(36rem, calc(100% - 1.5rem));
+  height: auto;
+  max-height: calc(100dvh - 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.appointment-editor .immigration-form { margin-bottom: 0; padding: 1rem; box-shadow: none; }
+.appointment-editor .deadline-form-grid { column-gap: .75rem; }
+.appointment-editor .form-group, .appointment-editor :is(input, select, textarea) { min-width: 0; }
+
+@media (min-width: 621px) {
+  .appointment-agenda[data-layout='list'] .appointment-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+}
+
+@media (max-width: 620px) {
+  .appointment-filters { grid-template-columns: minmax(0, 1fr); }
+}
+
 .immigration-status-summary > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

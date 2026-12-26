@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation, useNavigationType, useSearchParams } from 
 import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import PlannerCheckInLink from '../components/PlannerCheckInLink';
-import { formatAppointmentTime, useImmigrationAppointments } from '../components/ImmigrationAppointments';
+import { formatAppointmentTime, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useAuthStore } from '../context/AuthContext';
 import { useHistoryYear } from '../hooks/useHistoryYear';

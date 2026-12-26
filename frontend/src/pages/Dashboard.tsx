@@ -9,7 +9,7 @@ import DashboardModules, { useDashboardModuleSettings } from '../components/Dash
 import HomeDailyShortcuts from '../components/HomeDailyShortcuts';
 import HomeMergeNotice from '../components/HomeMergeNotice';
 import ReminderSnooze, { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
-import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
+import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePaymentReminders } from '../hooks/usePaymentReminders';

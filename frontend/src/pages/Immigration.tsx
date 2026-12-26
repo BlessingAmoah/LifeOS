@@ -11,7 +11,8 @@ import EmptyState from '../components/EmptyState';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
-import ImmigrationAppointments, { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
+import ImmigrationAppointments from '../components/ImmigrationAppointments';
+import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
 import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/ImmigrationDeadlineQueue';
@@ -240,9 +241,19 @@ const Immigration = () => {
   const caseSteps = useQuery<CaseStep[]>({
     queryKey: ['immigration-case-steps'],
     queryFn: async () => (await api.get<CaseStep[]>('/status-timeline/case-steps')).data,
-    enabled: showNextUp || viewMode === 'deadlines' || !!attachItem,
+    enabled: showNextUp || viewMode === 'deadlines' || viewMode === 'appointments' || !!attachItem,
     refetchOnWindowFocus: !!attachItem,
   });
+  const sharedSteps = useMemo(() => {
+    const casesByStep = new Map<string, Set<string>>();
+    for (const step of caseSteps.data ?? []) {
+      const key = `${step.kind}:${step.record_id}`;
+      const cases = casesByStep.get(key) ?? new Set<string>();
+      cases.add(step.case_id);
+      casesByStep.set(key, cases);
+    }
+    return new Set([...casesByStep].filter(([, cases]) => cases.size > 1).map(([key]) => key));
+  }, [caseSteps.data]);
   const [sharedEdit, setSharedEdit] = useState<{ location: string; cases: string[]; title: string; apply: () => void }>();
   useEffect(() => { setSharedEdit(undefined); }, [attachmentLocation]);
   const checkSharedEdit = useMutation({
@@ -906,8 +917,7 @@ const Immigration = () => {
         </div>
         <div className="deadline-badges">
           {deadline.is_critical && <span className="deadline-critical-label">Critical</span>}
-          {caseSteps.data && new Set(caseSteps.data.filter(link => link.kind === 'deadline' && link.record_id === deadline.id)
-            .map(link => link.case_id)).size > 1 && <span className="deadline-shared-label">Shared step</span>}
+          {sharedSteps.has(`deadline:${deadline.id}`) && <span className="deadline-shared-label">Shared step</span>}
         </div>
       </header>
       {deadline.description && <p>{deadline.description}</p>}
@@ -965,7 +975,9 @@ const Immigration = () => {
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
-      {viewMode === 'appointments' && <ImmigrationAppointments today={today} highlightedId={searchParams.get('appointment')}
+      {viewMode === 'appointments' && <ImmigrationAppointments key={searchParams.get('appointment') ?? 'appointments'}
+        today={today} highlightedId={searchParams.get('appointment')}
+        sharedIds={new Set([...sharedSteps].filter(key => key.startsWith('appointment:')).map(key => key.slice('appointment:'.length)))}
         beforeEdit={(id, title, edit) => confirmSharedEdit('appointment', id, title, edit)} />}
 
       {showNextUp && <section className="immigration-next-up" aria-labelledby="immigration-next-up">

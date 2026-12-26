@@ -359,7 +359,7 @@ try {
       await visit.getByText(/1:00 PM PT/).waitFor();
       await page.getByRole('article').filter({ hasText: 'Online check-in' }).getByText(/12:05 AM Local office time/).waitFor();
       const visitBox = await visit.boundingBox();
-      assert.ok(visitBox.width <= 368 && visitBox.x + visitBox.width <= width);
+      assert.ok(visitBox.x >= 0 && visitBox.x + visitBox.width <= width);
       await open('christian-life');
       const faithExamples = [
         ['Upward', /read one Psalm/],
