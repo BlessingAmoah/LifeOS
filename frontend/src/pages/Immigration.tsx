@@ -20,6 +20,7 @@ import ImmigrationStatusTimeline, { focusImmigrationStatus, type StatusRecord } 
 import StoredDocumentPreview from '../components/StoredDocumentPreview';
 import ImmigrationDocumentEditor from '../components/ImmigrationDocumentEditor';
 import ImmigrationCaseNotes, { type CaseNote } from '../components/ImmigrationCaseNotes';
+import ImmigrationMilestones, { type VisaMilestone } from '../components/ImmigrationMilestones';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
@@ -59,16 +60,6 @@ interface DeadlineForm {
   title: string;
   description: string;
   is_critical: boolean;
-  notes: string;
-}
-
-interface VisaMilestoneForm {
-  milestone_type: string;
-  milestone_date: string;
-  title: string;
-  description: string;
-  status: 'pending' | 'completed' | 'cancelled';
-  next_steps: string;
   notes: string;
 }
 
@@ -123,19 +114,6 @@ interface UploadedDocument {
   uploaded_date: string;
   expiry_date: string | null;
   linked_checklist_id?: string | null;
-  notes: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface VisaMilestone {
-  id: string;
-  milestone_type: string;
-  milestone_date: string;
-  title: string;
-  description: string | null;
-  status: 'pending' | 'completed' | 'cancelled';
-  next_steps: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -209,10 +187,8 @@ const Immigration = () => {
     setShowDocumentForm(false);
     setShowUploadForm(false);
   }, [attachmentLocation]);
-  const [showMilestoneForm, setShowMilestoneForm] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<DocumentChecklist | null>(null);
   const [selectedDeadline, setSelectedDeadline] = useState<Deadline | null>(null);
-  const [selectedMilestone, setSelectedMilestone] = useState<VisaMilestone | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
   const uploadFormRef = useRef<HTMLFormElement>(null);
@@ -382,18 +358,6 @@ const Immigration = () => {
     }
   };
 
-  const { register: registerMilestone, handleSubmit: handleMilestoneSubmit, reset: resetMilestone, setValue: setMilestoneValue } = useForm<VisaMilestoneForm>({
-    defaultValues: {
-      milestone_type: '',
-      milestone_date: new Date().toISOString().split('T')[0],
-      title: '',
-      description: '',
-      status: 'pending',
-      next_steps: '',
-      notes: '',
-    },
-  });
-
   // Mutations
   const createStatusMutation = useMutation({
     mutationFn: (data: StatusTimelineForm) => api.post('/status-timeline', data),
@@ -524,37 +488,6 @@ const Immigration = () => {
     ...mutationFeedback('documents', 'Failed to delete document'),
   });
 
-  const createMilestoneMutation = useMutation({
-    mutationFn: (data: VisaMilestoneForm) => api.post('/visa-milestones', data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['visa-milestones'] });
-      resetMilestone();
-      setShowMilestoneForm(false);
-    },
-    ...mutationFeedback('milestones', 'Failed to create milestone'),
-  });
-
-  const updateMilestoneMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<VisaMilestoneForm> }) => api.put(`/visa-milestones/${id}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['visa-milestones'] });
-      resetMilestone();
-      setShowMilestoneForm(false);
-      setIsEditing(false);
-      setSelectedMilestone(null);
-    },
-    ...mutationFeedback('milestones', 'Failed to update milestone'),
-  });
-
-  const deleteMilestoneMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/visa-milestones/${id}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['visa-milestones'] });
-      setNotice('milestones', { error: false, message: 'Milestone deleted.' });
-    },
-    ...mutationFeedback('milestones', 'Failed to delete milestone'),
-  });
-
   // Handlers
   const handleEditStatus = (status: StatusRecord, trigger: HTMLElement | null = null, expiry = false) => {
     setNotice('status');
@@ -597,19 +530,6 @@ const Immigration = () => {
     setDeadlineValue('description', deadline.description || '');
     setDeadlineValue('is_critical', deadline.is_critical);
     setDeadlineValue('notes', deadline.notes || '');
-  };
-
-  const handleEditMilestone = (milestone: VisaMilestone) => {
-    setSelectedMilestone(milestone);
-    setIsEditing(true);
-    setShowMilestoneForm(true);
-    setMilestoneValue('milestone_type', milestone.milestone_type);
-    setMilestoneValue('milestone_date', milestone.milestone_date);
-    setMilestoneValue('title', milestone.title);
-    setMilestoneValue('description', milestone.description || '');
-    setMilestoneValue('status', milestone.status);
-    setMilestoneValue('next_steps', milestone.next_steps || '');
-    setMilestoneValue('notes', milestone.notes || '');
   };
 
   const onStatusSubmit = ({ custom_status, ...fields }: StatusTimelineForm & { custom_status: string }) => {
@@ -666,14 +586,6 @@ const Immigration = () => {
     });
 
     uploadDocumentMutation.mutate(data);
-  };
-
-  const onMilestoneSubmit = (data: VisaMilestoneForm) => {
-    if (isEditing && selectedMilestone) {
-      updateMilestoneMutation.mutate({ id: selectedMilestone.id, data });
-    } else {
-      createMilestoneMutation.mutate(data);
-    }
   };
 
   const { active, pending } = getImmigrationStatus(statusTimeline ?? [], today);
@@ -994,10 +906,6 @@ const Immigration = () => {
         onConfirm={() => { setSharedEdit(undefined); sharedEdit.apply(); }} />}
       <GroupedViews label="Immigration views" groups={[{ label: 'Immigration', items: immigrationViews }]}
         active={viewMode} onChange={setViewMode} primary={['dashboard', 'deadlines', 'appointments']} />
-      <div className="daily-actions">
-          {viewMode === 'milestones' && !!visibleMilestones?.length && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
-      </div>
-
       {!showNextUp && !statusEditorVisible && !documentEditorOpen && notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
         : <p role="status">{notice.message}</p>)}
@@ -1522,94 +1430,8 @@ const Immigration = () => {
         </section>
       )}
 
-      {/* Milestones View */}
-      {viewMode === 'milestones' && (
-        <>
-          {showMilestoneForm && (
-            <form onSubmit={handleMilestoneSubmit(onMilestoneSubmit)} className="immigration-form">
-              <h3>{isEditing ? 'Edit Milestone' : 'Add Milestone'}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                <div className="form-group">
-                  <label>Milestone Type *</label>
-                  <input autoFocus={!visibleMilestones?.length} type="text" {...registerMilestone('milestone_type', { required: true })} placeholder="e.g., Filed, Received, Biometrics Completed, Approved" />
-                </div>
-                <div className="form-group">
-                  <label>Milestone Date *</label>
-                  <input type="date" {...registerMilestone('milestone_date', { required: true })} />
-                </div>
-                <div className="form-group">
-                  <label>Title *</label>
-                  <input type="text" {...registerMilestone('title', { required: true })} />
-                </div>
-                <div className="form-group">
-                  <label>Status</label>
-                  <select {...registerMilestone('status')}>
-                    <option value="pending">Pending</option>
-                    <option value="completed">Completed</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Description</label>
-                <textarea rows={3} {...registerMilestone('description')} />
-              </div>
-              <div className="form-group">
-                <label>Next Steps</label>
-                <textarea rows={2} {...registerMilestone('next_steps')} />
-              </div>
-              <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={2} {...registerMilestone('notes')} />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button type="submit" className="btn-primary" disabled={createMilestoneMutation.isPending || updateMilestoneMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Milestone
-                </button>
-                <button type="button" onClick={() => { setShowMilestoneForm(false); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-secondary">Cancel</button>
-              </div>
-            </form>
-          )}
-
-          {readError(milestonesQuery, 'milestones')}
-          {milestonesLoading ? (
-            <LoadingSpinner message="Loading milestones..." size="large" />
-          ) : visibleMilestones && visibleMilestones.length > 0 ? (
-            <div className="milestones-list">
-              {visibleMilestones.map((milestone) => (
-                <div key={milestone.id} className="milestone-card">
-                  <div className="milestone-header">
-                    <div>
-                      <h3>{milestone.title}</h3>
-                      <p style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>{milestone.milestone_type}</p>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>
-                        {new Date(milestone.milestone_date).toLocaleDateString()}
-                      </span>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginLeft: '0.5rem', padding: '0.25rem 0.5rem', background: milestone.status === 'completed' ? 'var(--positive-bg)' : milestone.status === 'cancelled' ? 'var(--negative-bg)' : 'var(--info-bg)', borderRadius: '4px' }}>
-                        {milestone.status}
-                      </span>
-                    </div>
-                  </div>
-                  {milestone.next_steps && (
-                    <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: 'var(--info-bg)', borderRadius: '4px' }}>
-                      <strong>Next Steps:</strong> {milestone.next_steps}
-                    </div>
-                  )}
-                  {(milestone.description || milestone.notes) && <details><summary>Details</summary>
-                    {milestone.description && <p>{milestone.description}</p>}
-                    {milestone.notes && <p>{milestone.notes}</p>}
-                  </details>}
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-                    {recordActions(milestone, 'milestone', milestone.title, deleteMilestoneMutation, () => handleEditMilestone(milestone))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : milestonesQuery.isSuccess && !milestonesQuery.failureCount && !showMilestoneForm && (
-            <EmptyState compact title="No milestones yet" message="Record a filing, receipt, approval, or other case milestone." actionLabel="Add Milestone" onAction={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} />
-          )}
-        </>
-      )}
+      {viewMode === 'milestones' && <ImmigrationMilestones key={userId} milestones={milestones ?? []} loading={milestonesLoading}
+        readError={readError(milestonesQuery, 'milestones')} today={today} calendarLabel={calendarLabel} userId={userId} />}
     </div>
   );
 };

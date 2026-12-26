@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useForm } from 'react-hook-form';
@@ -12,7 +12,7 @@ import EmptyState from './EmptyState';
 import ErrorMessage from './ErrorMessage';
 import HistoryYearPicker from './HistoryYearPicker';
 import LoadingSpinner from './LoadingSpinner';
-import './DetailPanel.css';
+import ImmigrationRecordDialog from './ImmigrationRecordDialog';
 
 export interface CaseNote {
   id: string;
@@ -36,25 +36,6 @@ const noteTitle = (note: CaseNote) => note.title?.trim() || 'Untitled note';
 const uniqueOptions = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const discardMessage = 'Discard your unsaved changes to this case note?';
 const discardLabels = { cancel: 'Keep editing', confirm: 'Discard changes' };
-
-function NoteDialog({ title, close, children, focusTitle = false }: {
-  title: string; close: () => void; children: ReactNode; focusTitle?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    if (focusTitle) dialog?.querySelector('h3')?.focus();
-    return () => dialog?.close();
-  }, [focusTitle]);
-
-  return <dialog ref={ref} aria-labelledby={titleId} className="detail-panel detail-panel-centered immigration-note-dialog"
-    onCancel={event => { event.preventDefault(); close(); }}>
-    <header className="detail-panel-heading"><h3 id={titleId} tabIndex={focusTitle ? -1 : undefined}>{title}</h3></header>
-    <div className="detail-panel-content">{children}</div>
-  </dialog>;
-}
 
 function NoteMetadata({ note, calendarLabel }: { note: CaseNote; calendarLabel: (date: string) => string }) {
   const date = note.note_date.slice(0, 10);
@@ -217,7 +198,7 @@ export default function ImmigrationCaseNotes({ notes, loading, readError, today,
         message={filtered ? 'Try another search or clear the filters.' : 'Keep track of advice, calls, or case updates.'} />}
     </section>}
 
-    {reading && <NoteDialog title={noteTitle(reading)} close={() => { if (!remove.isPending) closeReader(); }} focusTitle>
+    {reading && <ImmigrationRecordDialog title={noteTitle(reading)} close={() => { if (!remove.isPending) closeReader(); }} focusTitle>
       <NoteMetadata note={reading} calendarLabel={calendarLabel} />
       <p className="immigration-note-body">{reading.content}</p>
       <NoteTags tags={reading.tags} />
@@ -231,8 +212,8 @@ export default function ImmigrationCaseNotes({ notes, loading, readError, today,
           </button>
         </div>
       </div>
-    </NoteDialog>}
-    {editor && <NoteDialog title={editor.id ? 'Edit Case Note' : 'Add Case Note'} close={askToClose}>
+    </ImmigrationRecordDialog>}
+    {editor && <ImmigrationRecordDialog title={editor.id ? 'Edit Case Note' : 'Add Case Note'} close={askToClose}>
       <form className="immigration-form" onSubmit={handleSubmit(fields => save.mutate(fields))} aria-busy={save.isPending}>
         {save.isError && <ErrorMessage message={errorMessage(save.error, 'Failed to save case note')} />}
         <fieldset disabled={save.isPending}>
@@ -258,7 +239,7 @@ export default function ImmigrationCaseNotes({ notes, loading, readError, today,
           </div>
         </fieldset>
       </form>
-    </NoteDialog>}
+    </ImmigrationRecordDialog>}
     {confirmation === 'discard' && <ConfirmationDialog title="Unsaved changes" consequence={discardMessage}
       cancelLabel={discardLabels.cancel} confirmLabel={discardLabels.confirm}
       onCancel={() => setConfirmation(undefined)} onConfirm={() => { setConfirmation(undefined); closeEditor(); }} />}

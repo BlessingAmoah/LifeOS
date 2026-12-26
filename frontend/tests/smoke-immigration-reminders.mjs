@@ -26,6 +26,9 @@ try {
     let caseNotes = [];
     let noteSaveAttempts = 0;
     let noteDeletes = 0;
+    let milestones = [];
+    let milestoneCompletions = 0;
+    let milestoneDeletes = 0;
     const pdf = new jsPDF();
     pdf.text('Private case preview fixture', 20, 20);
     const pdfBytes = Buffer.from(pdf.output('arraybuffer'));
@@ -45,6 +48,31 @@ try {
     await page.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path === '/visa-milestones' && request.method() === 'POST') {
+        const data = request.postDataJSON();
+        assert.equal(data.milestone_date, '2026-12-21');
+        assert.equal(data.next_steps, 'Check the sample receipt.');
+        const saved = { ...data, id: 'new-milestone' };
+        milestones.unshift(saved);
+        return route.fulfill({ status: 201, json: saved });
+      }
+      if (path === '/visa-milestones/new-milestone' && request.method() === 'PUT') {
+        const data = request.postDataJSON();
+        if (data.status === 'completed') {
+          assert.deepEqual(data, { status: 'completed' });
+          if (++milestoneCompletions === 1) return route.fulfill({ status: 503, json: { error: 'Could not complete the milestone.' } });
+        } else {
+          assert.equal(data.status, 'cancelled');
+          assert.equal(data.milestone_date, '2026-12-21');
+        }
+        Object.assign(milestones[0], data);
+        return route.fulfill({ json: milestones[0] });
+      }
+      if (path === '/visa-milestones/new-milestone' && request.method() === 'DELETE') {
+        milestoneDeletes++;
+        milestones = milestones.filter(item => item.id !== 'new-milestone');
+        return route.fulfill({ json: { message: 'Milestone deleted successfully' } });
+      }
       if (path === '/case-notes' && request.method() === 'POST') {
         const data = request.postDataJSON();
         assert.equal(data.note_date, '2026-12-21');
@@ -177,6 +205,7 @@ try {
         '/document-checklist': checklist,
         '/documents/linkable-files': [{ id: 'shared', file_name: 'shared-passport.pdf', folder_name: 'Case files' }],
         '/case-notes': caseNotes,
+        '/visa-milestones': milestones,
         '/deadlines-reminders': deadlines,
         '/financial-accounts/payment-reminders': payments,
         '/financial-dashboard': { period: { start_date: '2026-12-01', end_date: '2026-12-31', month: 12, year: 2026 } },
@@ -953,7 +982,74 @@ try {
     await confirmDelete.getByRole('button', { name: 'Delete note' }).click();
     await archive.getByText('2 of 2 notes').waitFor();
     assert.equal(noteDeletes, 1);
-    console.log('Immigration smoke passed: responsive documents and case notes, safe edits and deletes, case links, custom status, and reminder priority.');
+
+    milestones = [
+      { id: 'later', title: 'Send the packet', milestone_type: 'Filing', status: 'pending', milestone_date: '2027-01-03T00:00:00Z' },
+      { id: 'today', title: 'Review evidence', milestone_type: 'Preparation', status: 'pending', milestone_date: '2026-12-21',
+        next_steps: 'Check the latest index.' },
+      { id: 'past', title: 'Confirm an earlier call', milestone_type: 'Call', status: 'pending', milestone_date: '2026-12-20' },
+      { id: 'done', title: 'Earlier filing', milestone_type: 'Filing', status: 'completed', milestone_date: '2025-12-10' },
+      { id: 'cancelled', title: 'Old date', milestone_type: 'Appointment', status: 'cancelled', milestone_date: '2026-12-17' },
+    ];
+    await page.goto(`${origin}/dashboard/immigration?view=milestones&year=2025`);
+    const tracker = page.getByRole('region', { name: 'Milestone tracker' });
+    await tracker.getByRole('button', { name: 'History (2)', exact: true, pressed: true }).waitFor();
+    await tracker.getByRole('heading', { name: 'Earlier filing' }).waitFor();
+    await tracker.getByLabel('History status', { exact: true }).selectOption('cancelled');
+    await tracker.getByRole('heading', { name: 'No matching milestones' }).waitFor();
+    await tracker.getByRole('button', { name: 'Open (3)', exact: true }).click();
+    await page.getByRole('region', { name: 'Next planned milestone' }).getByText('Review evidence', { exact: true }).waitFor();
+    await tracker.getByRole('region', { name: 'Past date, still pending (1)' }).getByRole('heading', { name: 'Confirm an earlier call' }).waitFor();
+    const milestoneSearch = tracker.getByRole('searchbox', { name: 'Search milestones' });
+    await milestoneSearch.fill('latest index');
+    await tracker.getByText('1 of 3 open milestones').waitFor();
+    await tracker.getByRole('button', { name: 'Clear filters' }).click();
+    await tracker.getByLabel('Milestone type', { exact: true }).selectOption('Filing');
+    await tracker.getByRole('heading', { name: 'Send the packet' }).waitFor();
+    assert.equal(await tracker.getByRole('heading', { name: 'Confirm an earlier call' }).count(), 0);
+    await tracker.getByRole('group', { name: 'Milestone layout' }).getByRole('button', { name: 'Grid' }).click();
+    await page.reload();
+    await tracker.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    await tracker.getByRole('button', { name: 'Open (3)', exact: true }).click();
+    await page.getByRole('button', { name: 'Add milestone', exact: true }).click();
+    const newMilestone = page.getByRole('dialog', { name: 'Add milestone' });
+    await newMilestone.getByLabel('Title *', { exact: true }).fill('Sample follow-up');
+    await page.keyboard.press('Escape');
+    await unsaved.getByRole('button', { name: 'Keep editing' }).click();
+    await newMilestone.getByLabel('Milestone type *', { exact: true }).fill('Notice');
+    await newMilestone.getByLabel('Next step', { exact: true }).fill('Check the sample receipt.');
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await newMilestone.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth), `Milestone editor overflows at ${width}px`);
+    }
+    await newMilestone.getByRole('button', { name: 'Save milestone' }).click();
+    const milestoneDetail = page.getByRole('dialog', { name: 'Sample follow-up' });
+    await milestoneDetail.getByText('Check the sample receipt.').waitFor();
+    await milestoneDetail.getByRole('button', { name: 'Mark complete' }).click();
+    await milestoneDetail.getByText('Could not complete the milestone.').waitFor();
+    await milestoneDetail.getByRole('button', { name: 'Mark complete' }).click();
+    await milestoneDetail.getByText('Completed', { exact: true }).waitFor();
+    assert.equal(await milestoneDetail.locator('time').getAttribute('datetime'), '2026-12-21');
+    await milestoneDetail.getByRole('button', { name: 'Close milestone' }).click();
+    await tracker.getByRole('button', { name: 'History (3)', exact: true, pressed: true }).waitFor();
+    const milestoneRow = tracker.getByRole('button', { name: 'View milestone: Sample follow-up' });
+    await milestoneRow.and(page.locator(':focus')).waitFor();
+    assert.equal(await tracker.getByLabel('History year', { exact: true }).inputValue(), '');
+    await milestoneRow.click();
+    await milestoneDetail.getByRole('button', { name: 'Edit milestone' }).click();
+    const editMilestone = page.getByRole('dialog', { name: 'Edit milestone' });
+    await editMilestone.getByLabel('Status', { exact: true }).selectOption('cancelled');
+    await editMilestone.getByRole('button', { name: 'Save milestone' }).click();
+    await milestoneDetail.getByText('Cancelled', { exact: true }).waitFor();
+    const deleteMilestone = page.getByRole('alertdialog', { name: 'Delete milestone?' });
+    await milestoneDetail.getByRole('button', { name: 'Delete milestone' }).click();
+    await deleteMilestone.getByRole('button', { name: 'Keep milestone' }).click();
+    assert.equal(milestoneDeletes, 0);
+    await milestoneDetail.getByRole('button', { name: 'Delete milestone' }).click();
+    await deleteMilestone.getByRole('button', { name: 'Delete milestone' }).click();
+    await tracker.getByText('2 of 2 history milestones').waitFor();
+    assert.equal(milestoneDeletes, 1);
+    console.log('Immigration smoke passed: responsive documents, case notes and milestones, safe edits and deletes, case links, and reminder priority.');
   } finally {
     await browser.close();
   }

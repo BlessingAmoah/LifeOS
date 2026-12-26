@@ -1,0 +1,53 @@
+.immigration-milestones, .milestone-group, .immigration .milestone-results > .milestone-card {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.immigration-milestones :is(h2, h3, h4, h5, p) { margin: 0; }
+.immigration-milestones h5 { font-size: 1rem; }
+.milestone-toolbar, .milestone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .65rem;
+}
+.milestone-toolbar { justify-content: space-between; }
+.milestone-spotlight {
+  padding: .8rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--info-bg);
+}
+.immigration-milestones button { min-height: 44px; min-width: 44px; }
+.milestone-field { display: grid; align-content: start; gap: .25rem; min-width: 0; }
+.milestone-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.milestone-filters > :first-child { grid-column: 1 / -1; }
+@media (min-width: 64rem) {
+  .milestone-filters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .milestone-filters[data-view='history'] { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+  .milestone-filters > :first-child { grid-column: auto; }
+}
+.immigration .milestone-results { padding: 0; margin: 0; list-style: none; }
+.immigration .milestone-results[data-layout='list'] { grid-template-columns: minmax(0, 1fr); }
+.immigration .milestone-results[data-layout='grid'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.immigration .milestone-results > .milestone-card { align-content: start; max-width: none; }
+.milestone-status {
+  padding: .1rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  font-size: .85rem;
+  background: var(--surface);
+}
+.milestone-status[data-status='pending'] { background: var(--info-bg); }
+.milestone-status[data-status='completed'] { color: var(--positive); background: var(--positive-bg); }
+.milestone-status[data-status='cancelled'] { color: var(--text-light); }
+.milestone-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.milestone-details { margin: 0; }
+.milestone-details dt { font-weight: 650; }
+.milestone-details dd { margin: 0 0 .45rem; white-space: pre-wrap; }
