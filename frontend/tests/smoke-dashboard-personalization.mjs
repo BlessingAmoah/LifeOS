@@ -26,7 +26,8 @@ try {
       const entries = [
         ...[1, 2, 3].map(id => ({ id, year: 2026, title: `Newer entry ${id}` })),
         { id: 4, year: 2024, title: 'Older entry in selected year' },
-      ].map(entry => ({ ...entry, created_at: `${entry.year}-12-01T00:00:00Z`, pillar: 'identity', quarter: 'Q4' }));
+      ].map(entry => ({ ...entry, created_at: `${entry.year}-12-0${entry.id}T00:00:00Z`, pillar: 'identity',
+        quarter: 'Q4', description: 'A moment worth remembering.', testimony: entry.id === 3 ? 'Practiced patient listening.' : null }));
       await page.route('**/api/**', async route => {
         const request = route.request();
         const url = new URL(request.url());
@@ -44,6 +45,7 @@ try {
           return;
         }
         const year = url.searchParams.get('year');
+        const pillar = url.searchParams.get('pillar');
         const limit = Number(url.searchParams.get('limit') ?? entries.length);
         const fixtures = {
           '/profiles': profile,
@@ -53,7 +55,8 @@ try {
           },
           '/planner-tasks': url.searchParams.get('period') === 'todo' ? todos
             : [{ id: 'task', title: `Task for ${url.searchParams.get('date')}`, notes: '', completed_at: null, review_version: 'r:44' }],
-          '/stewardship/evidence-of-grace': entries.filter(entry => !year || entry.year === Number(year)).slice(0, limit),
+          '/stewardship/evidence-of-grace': entries.filter(entry =>
+            (!year || entry.year === Number(year)) && (!pillar || entry.pillar === pillar)).slice(0, limit),
           '/deadlines-reminders': ['2026-12-31', '2027-01-01'].map(date => ({
             id: date, title: `Deadline ${date}`, deadline_calendar_date: date, completed: false,
           })),
@@ -769,31 +772,90 @@ try {
     graceUnavailable = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await recentGraceEntry.waitFor();
-    const graceFilters = page.getByRole('button', { name: /^Filters/ });
-    const filterDialog = page.getByRole('dialog', { name: 'Filter grace entries' });
-    const applyGraceFilters = async (value, search = '') => {
-      await graceFilters.click();
-      await filterDialog.getByLabel('Filter by pillar').selectOption(value);
-      await filterDialog.getByLabel('Search entries').fill(search);
-      await filterDialog.getByRole('button', { name: 'Apply filters' }).click();
-      await graceFilters.and(page.locator(':focus')).waitFor();
-    };
-    await applyGraceFilters('identity', 'Newer entry 3');
-    await page.getByText('Search: Newer entry 3', { exact: true }).waitFor();
+    const archive = page.getByRole('region', { name: 'Entry archive' });
+    const gracePillar = archive.getByLabel('Pillar', { exact: true });
+    const graceSearch = archive.getByRole('searchbox', { name: 'Search entries' });
+    await gracePillar.selectOption('identity');
+    await page.waitForURL('**/dashboard/evidence-of-grace?year=2026&pillar=identity');
+    await archive.getByRole('heading', { name: '2026 · Q4 (3)' }).waitFor();
+    assert.deepEqual(await archive.getByRole('heading', { level: 4 }).allTextContents(),
+      ['Newer entry 3', 'Newer entry 2', 'Newer entry 1']);
+    await graceSearch.fill('patient newer');
     assert.equal(await graceYear.inputValue(), '2026');
-    await recentGraceEntry.waitFor();
-    await page.getByRole('button', { name: 'Clear search' }).click();
-    await graceFilters.click();
-    assert.equal(await filterDialog.getByLabel('Filter by pillar').inputValue(), 'identity');
+    const readEntry = archive.getByRole('button', { name: 'Read entry: Newer entry 3' });
+    await archive.getByRole('heading', { name: '2026 · Q4 (1)' }).waitFor();
+    assert.equal(await archive.getByText('Practiced patient listening.').count(), 0);
+    await readEntry.click();
+    const reader = page.getByRole('dialog', { name: 'Newer entry 3' });
+    assert.equal(await reader.getByText('Practiced patient listening.').isVisible(), false);
+    await reader.getByText('Read testimony', { exact: true }).click();
+    await reader.getByText('Practiced patient listening.').waitFor();
     await page.keyboard.press('Escape');
-    await graceFilters.and(page.locator(':focus')).waitFor();
+    await readEntry.and(page.locator(':focus')).waitFor();
+    await graceSearch.fill('not found');
+    await archive.getByText('No matching entries').waitFor();
     graceUnavailable = true;
-    await applyGraceFilters('');
+    await archive.getByRole('button', { name: 'Clear filters' }).click();
+    await graceSearch.and(page.locator(':focus')).waitFor();
     await page.getByRole('alert').getByText('Showing previously loaded entries.', { exact: false }).waitFor();
     await recentGraceEntry.waitFor();
     graceUnavailable = false;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await page.getByText('Showing previously loaded entries.', { exact: false }).waitFor({ state: 'hidden' });
+    const graceGrid = archive.getByRole('button', { name: 'Grid', exact: true });
+    await graceGrid.click();
+    await page.reload();
+    await graceGrid.and(page.locator('[aria-pressed=true]')).waitFor();
+
+    let savedGrace;
+    let failSave = true;
+    await page.route(/\/api\/stewardship\/evidence-of-grace(?:\?[^#]*)?$/, async route => {
+      if (route.request().method() === 'POST') {
+        const draft = route.request().postDataJSON();
+        assert.deepEqual(draft, { pillar: 'health', title: 'A new moment',
+          description: 'A saved reflection.', testimony: 'A private testimony.' });
+        if (failSave) return route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
+        savedGrace = { ...draft, id: 'new-grace', created_at: '2026-10-19T07:05:00Z', quarter: 'Q4', year: 2026 };
+        return route.fulfill({ status: 201, json: savedGrace });
+      }
+      if (savedGrace && new URL(route.request().url()).searchParams.get('pillar') === 'health') {
+        return route.fulfill({ json: [savedGrace] });
+      }
+      return route.fallback();
+    });
+    await page.goto(`${origin}/dashboard/evidence-of-grace?year=2024&pillar=christian_life#new-entry`);
+    await page.waitForURL('**/dashboard/evidence-of-grace?year=2024&pillar=christian_life');
+    await page.locator('.grace-header a[href="/dashboard/christian-life"]').waitFor();
+    const graceEditor = page.getByRole('dialog', { name: 'New grace entry' });
+    const title = graceEditor.getByLabel('Title', { exact: true });
+    await title.and(page.locator(':focus')).waitFor();
+    assert.equal(await graceEditor.getByLabel('Pillar').inputValue(), 'christian_life');
+    await title.fill('A new moment');
+    await page.keyboard.press('Escape');
+    const confirmation = page.getByRole('alertdialog', { name: 'Unsaved changes' });
+    await confirmation.getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await title.inputValue(), 'A new moment');
+    await graceEditor.getByLabel('Short reflection').fill('A saved reflection.');
+    await graceEditor.getByLabel('Pillar').selectOption('health');
+    await graceEditor.getByText('Add testimony (optional)').click();
+    await graceEditor.getByLabel('Testimony', { exact: true }).fill('A private testimony.');
+    await graceEditor.getByRole('button', { name: 'Save entry' }).click();
+    await graceEditor.getByRole('alert').getByText(/Could not save your entry/).waitFor();
+    assert.equal(await graceEditor.getByLabel('Testimony', { exact: true }).inputValue(), 'A private testimony.');
+    failSave = false;
+    await graceEditor.getByRole('button', { name: 'Save entry' }).click();
+    const savedReader = page.getByRole('dialog', { name: 'A new moment' });
+    await savedReader.getByText('A saved reflection.').waitFor();
+    await page.waitForURL('**/dashboard/evidence-of-grace?pillar=health');
+    await savedReader.getByRole('button', { name: 'Close', exact: true }).click();
+    await archive.getByRole('button', { name: 'Read entry: A new moment' }).and(page.locator(':focus')).waitFor();
+    await archive.getByText('Entry saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'New entry', exact: true }).click();
+    await title.fill('Discard me');
+    await graceEditor.getByRole('button', { name: 'Cancel' }).click();
+    await confirmation.getByRole('button', { name: 'Continue' }).click();
+    await graceEditor.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'New entry', exact: true }).and(page.locator(':focus')).waitFor();
     await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
     await page.waitForURL('**/dashboard');
 

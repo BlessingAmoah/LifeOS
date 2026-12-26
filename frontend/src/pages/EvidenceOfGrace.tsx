@@ -5,8 +5,10 @@ import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
-import DetailPanel from '../components/DetailPanel';
+import RecordDialog from '../components/RecordDialog';
+import { useAuthStore } from '../context/AuthContext';
 import { useHistoryYear } from '../hooks/useHistoryYear';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import WritingFocus from '../components/WritingFocus';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
@@ -37,8 +39,21 @@ const entryKey = (pillar: string) => ['evidence-of-grace', pillar];
 const emptyDraft = (pillar: string): EntryDraft => ({ pillar, title: '', description: '', testimony: '' });
 const pillarOptions = pillars.map(({ value, label }) => <option key={value} value={value}>{label}</option>);
 const entryDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const layouts = ['list', 'grid'] as const;
+type Layout = typeof layouts[number];
+
+function EntryMetadata({ entry }: { entry: Entry }) {
+  return <div className="grace-meta">
+    <span className="grace-pillar">{pillars.find(pillar => pillar.value === entry.pillar)?.label ?? entry.pillar}</span>
+    <time dateTime={entry.created_at}>{entryDate.format(new Date(entry.created_at))}</time>
+    {entry.testimony && <span>Has testimony</span>}
+  </div>;
+}
 
 function EvidenceOfGrace() {
+  const userId = useAuthStore(state => state.user?.id);
+  const layoutKey = userId ? `lifeos-grace-log-layout:${userId}` : null;
+  const [layout, setLayout] = useState<Layout>(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const year = useHistoryYear()?.year ?? null;
   const [params, setParams] = useSearchParams();
   const { hash, pathname, search: locationSearch } = useLocation();
@@ -46,21 +61,16 @@ function EvidenceOfGrace() {
   const selectedPillar = pillars.find(pillar => pillar.value === params.get('pillar'))?.value ?? '';
   const queryClient = useQueryClient();
   const newEntry = useRef<HTMLButtonElement>(null);
-  const titleField = useRef<HTMLInputElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const savedScope = useRef<Entry | null>(null);
+  const readerReturn = useRef<Entry['id'] | null>(null);
   const [draft, setDraft] = useState<EntryDraft | null>(null);
+  const [reading, setReading] = useState<Entry | null>(null);
   const [search, setSearch] = useState('');
   const [validation, setValidation] = useState('');
   const [notice, setNotice] = useState('');
   const warning = draft && (draft.title || draft.description || draft.testimony)
     ? 'Discard this unsaved Grace Log entry?' : null;
-  const confirmDiscard = useConfirmDraftDiscard();
-  useDraftNavigationWarning(warning, () => setDraft(null), 'pillar');
-  useEffect(() => {
-    if (hash !== '#new-entry') return;
-    navigate({ pathname, search: locationSearch }, { replace: true });
-    setDraft(current => current ?? emptyDraft(selectedPillar));
-  }, [hash, navigate, pathname, locationSearch, selectedPillar]);
-
   const selectPillar = (pillar: string) => {
     const next = new URLSearchParams(params);
     if (pillar) next.set('pillar', pillar);
@@ -80,16 +90,49 @@ function EvidenceOfGrace() {
           previous ? [saved, ...previous.filter(entry => entry.id !== saved.id)] : previous);
       }
       void queryClient.invalidateQueries({ queryKey: ['evidence-of-grace'] });
-      if (selectedPillar && selectedPillar !== saved.pillar) selectPillar(saved.pillar);
       setSearch('');
       setNotice('Entry saved.');
-      closeEditor();
+      savedScope.current = saved;
+      readerReturn.current = saved.id;
+      setDraft(null);
+      setReading(saved);
     },
   });
+  const confirmDiscard = useConfirmDraftDiscard();
+  useDraftNavigationWarning(warning, () => setDraft(null), 'pillar', undefined, undefined, create.isPending);
 
-  function closeEditor() {
-    setDraft(null);
-    newEntry.current?.focus();
+  useEffect(() => {
+    if (hash !== '#new-entry') return;
+    navigate({ pathname, search: locationSearch }, { replace: true });
+    setDraft(current => current ?? emptyDraft(selectedPillar));
+  }, [hash, navigate, pathname, locationSearch, selectedPillar]);
+
+  useEffect(() => {
+    const saved = savedScope.current;
+    if (draft || !saved) return;
+    savedScope.current = null;
+    const next = new URLSearchParams(params);
+    if (selectedPillar && selectedPillar !== saved.pillar) next.set('pillar', saved.pillar);
+    if (year !== null && year !== saved.year) {
+      next.delete('year');
+      next.delete('previous');
+    }
+    if (next.toString() !== params.toString()) setParams(next, { replace: true });
+  }, [draft, params, selectedPillar, setParams, year]);
+
+  useEffect(() => {
+    const id = readerReturn.current;
+    if (reading || isLoading || id === null) return;
+    readerReturn.current = null;
+    (document.getElementById(`grace-read-${id}`) ?? newEntry.current)?.focus();
+  }, [reading, isLoading]);
+
+  function cancelEditor() {
+    if (create.isPending) return;
+    confirmDiscard(warning, () => {
+      setDraft(null);
+      requestAnimationFrame(() => newEntry.current?.focus());
+    });
   }
   const openEditor = () => {
     setNotice('');
@@ -109,126 +152,142 @@ function EvidenceOfGrace() {
     setValidation('');
     create.mutate({ pillar: draft.pillar, title, description, testimony: draft.testimony.trim() });
   };
-  const keyword = search.trim().toLowerCase();
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filtered = Boolean(selectedPillar || year !== null || terms.length);
+  const clearFilters = () => {
+    const next = new URLSearchParams(params);
+    next.delete('pillar');
+    next.delete('year');
+    next.delete('previous');
+    if (next.toString() !== params.toString()) setParams(next);
+    setSearch('');
+    searchField.current?.focus();
+  };
   const returnTo = selectedPillar === 'christian_life' ? { path: '/dashboard/christian-life', label: 'Christian Life' }
     : selectedPillar === 'personal_growth' ? { path: '/dashboard/personal', label: 'Personal Growth' }
     : { path: '/dashboard', label: 'Dashboard' };
-  const visible = (entries ?? []).filter(entry =>
-    (year === null || entry.year === year)
-    && [entry.title, entry.description, entry.testimony].some(value => value?.toLowerCase().includes(keyword)));
+  const visible = (entries ?? []).filter(entry => {
+    const text = [entry.title, entry.description, entry.testimony].join(' ').toLowerCase();
+    return (year === null || entry.year === year) && terms.every(term => text.includes(term));
+  }).sort((a, b) => b.year - a.year || b.quarter.localeCompare(a.quarter)
+    || Date.parse(b.created_at) - Date.parse(a.created_at));
+  const groups = new Map<string, Entry[]>();
+  for (const entry of visible) {
+    const key = `${entry.year} · ${entry.quarter}`;
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
 
   return (
     <div className="evidence-of-grace-page">
-      <header className="grace-header">
+      <header className="grace-header grace-panel">
         <div>
           <Link to={returnTo.path}>Back to {returnTo.label}</Link>
-          <div className="history-heading"><h1>Grace Log</h1><HistoryYearPicker /></div>
+          <h1>Grace Log</h1>
+          <p>Remember moments of grace and what they meant to you.</p>
         </div>
-        <button ref={newEntry} type="button" className="btn-primary" aria-expanded={!!draft}
-          onClick={() => { if (draft) titleField.current?.focus(); else openEditor(); }}>New entry</button>
+        <button ref={newEntry} type="button" className="btn-primary" aria-haspopup="dialog"
+          onClick={openEditor}>New entry</button>
       </header>
-      {notice && <p role="status">{notice}</p>}
 
       {draft && (
-        <form className="grace-panel grace-form" onSubmit={submit} aria-labelledby="grace-editor-title">
-          <h2 id="grace-editor-title">New grace entry</h2>
-          <WritingFocus>
-          <p>Destination: Grace Log · Pillar, title, and short reflection are required.</p>
-          <fieldset disabled={create.isPending}>
-            <label htmlFor="grace-title">Title</label>
-            <input ref={titleField} id="grace-title" required autoFocus value={draft.title} placeholder="Give this moment a short title"
-              onChange={event => setDraft({ ...draft, title: event.target.value })} />
-            <label htmlFor="grace-pillar">Pillar</label>
-            <select id="grace-pillar" required value={draft.pillar} onChange={event => setDraft({ ...draft, pillar: event.target.value })}>
-              <option value="">Choose a pillar</option>{pillarOptions}
-            </select>
-            <label htmlFor="grace-reflection">Short reflection</label>
-            <textarea id="grace-reflection" rows={3} required value={draft.description} placeholder="What happened, and where did you notice grace?"
-              onChange={event => setDraft({ ...draft, description: event.target.value })} />
-            <details>
-              <summary>Add testimony (optional)</summary>
-              <label htmlFor="grace-testimony">Testimony</label>
-              <textarea id="grace-testimony" rows={3} value={draft.testimony}
-                onChange={event => setDraft({ ...draft, testimony: event.target.value })} />
-            </details>
-          </fieldset>
-          {validation && <ErrorMessage message={validation} />}
-          {create.isError && <ErrorMessage message="Could not save your entry. Your reflection is still here; try again." />}
-          <div className="grace-actions">
-            <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Save entry'}</button>
-            <button type="button" className="btn-secondary" disabled={create.isPending}
-              onClick={() => confirmDiscard(warning, closeEditor)}>Cancel</button>
-          </div>
-          </WritingFocus>
-        </form>
+        <RecordDialog title="New grace entry" className="grace-dialog" close={cancelEditor}>
+          <form className="grace-form" onSubmit={submit}>
+            <p>Destination: Grace Log · Pillar, title, and short reflection are required.</p>
+            <WritingFocus actions={focusButton => <>
+              <fieldset disabled={create.isPending}>
+                <label htmlFor="grace-title">Title</label>
+                <input id="grace-title" required autoFocus value={draft.title} placeholder="Give this moment a short title"
+                  onChange={event => setDraft({ ...draft, title: event.target.value })} />
+                <label htmlFor="grace-pillar">Pillar</label>
+                <select id="grace-pillar" required value={draft.pillar} onChange={event => setDraft({ ...draft, pillar: event.target.value })}>
+                  <option value="">Choose a pillar</option>{pillarOptions}
+                </select>
+                <label htmlFor="grace-reflection">Short reflection</label>
+                <textarea id="grace-reflection" rows={4} required value={draft.description} placeholder="What happened, and where did you notice grace?"
+                  onChange={event => setDraft({ ...draft, description: event.target.value })} />
+                <details>
+                  <summary>Add testimony (optional)</summary>
+                  <label htmlFor="grace-testimony">Testimony</label>
+                  <textarea id="grace-testimony" rows={3} value={draft.testimony}
+                    onChange={event => setDraft({ ...draft, testimony: event.target.value })} />
+                </details>
+              </fieldset>
+              {validation && <ErrorMessage message={validation} />}
+              {create.isError && <ErrorMessage message="Could not save your entry. Your reflection is still here; try again." />}
+              <div className="grace-actions">
+                <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Save entry'}</button>
+                <button type="button" className="btn-secondary" disabled={create.isPending} onClick={cancelEditor}>Cancel</button>
+                {focusButton}
+              </div>
+            </>}>{null}</WritingFocus>
+          </form>
+        </RecordDialog>
       )}
 
-      <section aria-labelledby="grace-entries-title">
+      <section className="grace-panel grace-archive" aria-labelledby="grace-entries-title">
         <div className="grace-results-heading">
-          <h2 id="grace-entries-title">Recent entries</h2>
-          <DetailPanel title="Filter grace entries" trigger={selectedPillar || keyword ? 'Filters · Active' : 'Filters'}>
-            {close => <form className="grace-filters" onSubmit={event => {
-              event.preventDefault();
-              if (create.isPending) return;
-              const values = new FormData(event.currentTarget);
-              const pillar = values.get('pillar');
-              const term = values.get('search');
-              if (typeof pillar === 'string' && typeof term === 'string') {
-                if (pillar !== selectedPillar) selectPillar(pillar);
-                setSearch(term.trim());
-                close();
-              }
-            }}>
-              <label htmlFor="grace-filter">Filter by pillar
-                <select id="grace-filter" name="pillar" defaultValue={selectedPillar} disabled={create.isPending}>
-                  <option value="">All pillars</option>{pillarOptions}
-                </select>
-              </label>
-              <label htmlFor="grace-search">Search entries
-                <input id="grace-search" name="search" type="search" defaultValue={search} maxLength={200}
-                  placeholder="Search title, reflection, or testimony" />
-              </label>
-              <button type="submit" className="btn-primary" disabled={create.isPending}>Apply filters</button>
-            </form>}
-          </DetailPanel>
+          <h2 id="grace-entries-title">Entry archive</h2>
+          <div className="grace-actions" role="group" aria-label="Entry layout">
+            {layouts.map(mode => <button key={mode} type="button" className="btn-secondary" aria-pressed={layout === mode}
+              onClick={() => { setLayout(mode); writeLocalWorkspace(layoutKey, mode); }}>{mode === 'list' ? 'List' : 'Grid'}</button>)}
+          </div>
         </div>
-        <div className="grace-filter-scope">
-          <span>{pillars.find(pillar => pillar.value === selectedPillar)?.label ?? 'All pillars'}</span>
-          <span>{year ?? 'All years'}</span>
+        <div className="grace-filters">
+          <label htmlFor="grace-search">Search entries
+            <input ref={searchField} id="grace-search" type="search" value={search} maxLength={200}
+              onChange={event => setSearch(event.target.value)} placeholder="Title, reflection, or testimony" />
+          </label>
+          <label htmlFor="grace-filter">
+            <span id="grace-filter-label">Pillar</span>
+            <select id="grace-filter" aria-labelledby="grace-filter-label" value={selectedPillar} onChange={event => selectPillar(event.target.value)}>
+              <option value="">All pillars</option>{pillarOptions}
+            </select>
+          </label>
+          <HistoryYearPicker />
+        </div>
+        <div className="grace-results-heading grace-filter-scope">
           {entries && <span role="status">{visible.length} {visible.length === 1 ? 'entry' : 'entries'}</span>}
-          {keyword && <>
-            <span>Search: {search}</span>
-            <button type="button" className="btn-secondary" onClick={() => setSearch('')}>Clear search</button>
-          </>}
+          {notice && <span role="status">{notice}</span>}
+          {filtered && <button type="button" className="btn-secondary" onClick={clearFilters}>Clear filters</button>}
         </div>
         {isLoading && <LoadingSpinner message="Loading grace entries..." />}
         {error && <ErrorMessage message={visible.length
           ? 'Could not refresh grace entries. Showing previously loaded entries.'
           : 'Could not load grace entries.'} onRetry={() => void refetch()} />}
-        {visible.length > 0 ? (
-          <ul className="grace-list dashboard-card-list" role="list">
-            {visible.map(entry => (
-              <li key={entry.id} className="grace-panel">
-                <details>
-                  <summary>
-                    <strong>{entry.title}</strong>
-                    <span className="grace-meta">
-                      <span className="grace-pillar">{pillars.find(pillar => pillar.value === entry.pillar)?.label ?? entry.pillar}</span>
-                      <time dateTime={entry.created_at}>{entryDate.format(new Date(entry.created_at))}</time>
-                    </span>
-                  </summary>
-                  <p>{entry.description}</p>
-                  {entry.testimony && <div><strong>Testimony</strong><p>{entry.testimony}</p></div>}
-                  <small>{entry.quarter} {entry.year}</small>
-                </details>
-              </li>
-            ))}
-          </ul>
-        ) : !isLoading && !error && entries && (
-          <EmptyState icon="✨" title={keyword ? 'No matching entries' : selectedPillar ? 'No entries for this pillar' : 'No grace entries yet'}
-            message={keyword ? 'Try another search or choose a different pillar.' : 'Use New entry to record a moment you want to remember.'} />
+        {Array.from(groups, ([period, records]) => (
+          <section className="grace-quarter" key={period}>
+            <h3>{period} ({records.length})</h3>
+            <ul className={`grace-list grace-list-${layout} dashboard-card-list`} role="list">
+              {records.map(entry => (
+                <li key={entry.id} className="grace-panel grace-card">
+                  <h4>{entry.title}</h4>
+                  <EntryMetadata entry={entry} />
+                  <p className="grace-excerpt">{entry.description?.length > 180
+                    ? `${entry.description.slice(0, 180).trimEnd()}…` : entry.description}</p>
+                  <button type="button" className="btn-secondary" id={`grace-read-${entry.id}`}
+                    aria-label={`Read entry: ${entry.title}`} aria-haspopup="dialog"
+                    onClick={() => { readerReturn.current = entry.id; setReading(entry); }}>Read entry</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {!visible.length && !isLoading && !error && entries && (
+          <EmptyState icon="✨" title={filtered ? 'No matching entries' : 'No grace entries yet'}
+            message={filtered ? 'Try another search or clear the filters.' : 'Use New entry to record a moment you want to remember.'} />
         )}
       </section>
+      {reading && <RecordDialog title={reading.title} className="grace-dialog" close={() => setReading(null)} focusTitle>
+        <EntryMetadata entry={reading} />
+        <p className="grace-reading-copy">{reading.description}</p>
+        {reading.testimony && <details>
+          <summary>Read testimony</summary>
+          <p className="grace-reading-copy">{reading.testimony}</p>
+        </details>}
+        <button type="button" className="btn-secondary" onClick={() => setReading(null)}>Close</button>
+      </RecordDialog>}
       <details className="grace-scripture">
         <summary>Isaiah 43:19 (WEB)</summary>
         <p>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</p>

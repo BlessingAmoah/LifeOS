@@ -105,7 +105,7 @@ test('Immigration separates pending cases and shows active expirations through d
 test('the navbar profile destination renders the profile without ending the session', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
-  await t.test('Grace Log preserves the linked pillar and shows compact, labeled entries', async (t) => {
+  await t.test('Grace Log preserves the linked pillar and groups compact entries by their stored quarter', async (t) => {
     const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
     t.after(() => server.close());
     const { default: EvidenceOfGrace } = await server.ssrLoadModule('/src/pages/EvidenceOfGrace.tsx');
@@ -114,15 +114,20 @@ test('the navbar profile destination renders the profile without ending the sess
     client.setQueryData(['evidence-of-grace', 'christian_life'], [{
       id: 'grace-entry', pillar: 'christian_life', title: 'A timely call',
       description: 'A friend called to encourage me.', testimony: 'I felt less alone.',
-      quarter: 'Q4', year: 2026, created_at: '2026-11-29T18:00:00Z',
+      quarter: 'Q3', year: 2026, created_at: '2026-11-29T18:00:00Z',
+    }, {
+      id: 'later-quarter', pillar: 'christian_life', title: 'A quiet moment',
+      description: 'Time to pause.', testimony: null,
+      quarter: 'Q4', year: 2026, created_at: '2026-11-28T18:00:00Z',
     }]);
     const html = renderToString(React.createElement(QueryClientProvider, { client },
       React.createElement(MemoryRouter, { initialEntries: ['/dashboard/evidence-of-grace?pillar=christian_life'] },
         React.createElement(EvidenceOfGrace))
     )).replace(/<!--.*?-->/g, '');
     assert.match(html, /href="\/dashboard\/christian-life"[^>]*>Back to Christian Life/);
-    assert.match(html, /Filters · Active.*class="grace-filter-scope"><span>Christian Life<\/span>/);
-    assert.match(html, /<details><summary><strong>A timely call<\/strong>.*Christian Life.*<\/summary>.*I felt less alone/);
+    assert.match(html, /<option value="christian_life" selected="">Christian Life<\/option>/);
+    assert.match(html, /2026 · Q4 \(1\).*A quiet moment.*2026 · Q3 \(1\).*A timely call.*Has testimony/);
+    assert.doesNotMatch(html, /I felt less alone/);
   });
 
   await t.test('Quarterly Audit resumes saved progress, counts only completed pillars, and honors deep links', async (t) => {

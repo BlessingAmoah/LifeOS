@@ -1,18 +1,19 @@
 .evidence-of-grace-page {
-  max-width: 56rem;
+  display: grid;
+  gap: 1rem;
+  max-width: 65rem;
   margin: 0 auto;
-  padding: clamp(0rem, 3vw, 2rem);
+  overflow-wrap: anywhere;
 }
 
 .grace-header,
 .grace-actions,
 .grace-meta,
-.grace-results-heading,
-.grace-filter-scope {
+.grace-results-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1rem;
+  gap: 0.5rem 0.75rem;
 }
 
 .grace-header,
@@ -20,41 +21,41 @@
   justify-content: space-between;
 }
 
-.grace-results-heading h2 { margin: 0; }
-.grace-filter-scope {
-  color: var(--text-light);
-  overflow-wrap: anywhere;
-}
-
-.grace-results-heading { margin-top: .75rem; }
-.grace-filter-scope { margin-bottom: .65rem; }
-
-.grace-header p,
-.grace-meta {
-  color: var(--text-light);
-}
-
-.grace-scripture,
 .grace-panel {
-  border: 1px solid var(--border);
+  min-width: 0;
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   border-radius: 0.75rem;
-  padding: clamp(0.75rem, 2vw, 1.25rem);
-  overflow-wrap: anywhere;
+  padding: clamp(0.75rem, 2vw, 1.15rem);
 }
 
-.grace-scripture {
-  margin-block: 1rem;
-  border-inline-start: 3px solid var(--primary);
+.grace-header {
+  background: var(--positive-bg);
+  border-inline-start: 3px solid var(--positive);
 }
 
-.grace-scripture strong,
-.grace-meta {
-  font-size: 0.875rem;
+.grace-header :is(h1, p),
+.grace-archive :is(h2, h3, h4, p) { margin: 0; }
+.grace-header p, .grace-meta, .grace-filter-scope { color: var(--text-light); }
+.grace-archive, .grace-quarter { display: grid; gap: 0.65rem; min-width: 0; }
+.grace-archive .grace-actions button[aria-pressed='true'] {
+  border-color: var(--positive);
+  color: var(--positive);
+  background: var(--positive-bg);
 }
 
-.grace-form {
-  margin-bottom: 1.5rem;
+.grace-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.55rem 0.75rem;
+  align-items: end;
+}
+
+.grace-filters > :first-child { grid-column: 1 / -1; }
+
+@media (min-width: 60rem) {
+  .grace-filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+  .grace-filters > :first-child { grid-column: auto; }
 }
 
 .grace-form fieldset {
@@ -65,8 +66,11 @@
 }
 
 .grace-form label,
-.grace-filters label {
-  display: block;
+.grace-filters label,
+.grace-filters .history-year-picker {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
   font-weight: 600;
 }
 
@@ -75,48 +79,60 @@
   display: block;
   width: 100%;
   min-width: 0;
-  margin: 0.25rem 0 0.75rem;
-  padding: 0.65rem;
-  border: 1px solid var(--border);
+  min-height: 44px;
+  padding: 0.55rem;
+  border: 1px solid var(--border-strong);
   border-radius: 0.5rem;
   background: var(--surface);
   color: var(--text);
   font: inherit;
 }
 
-.grace-form textarea {
-  resize: vertical;
+.grace-form :is(input, textarea, select) { margin: 0.25rem 0 0.75rem; }
+.grace-form textarea { resize: vertical; }
+
+.grace-quarter h3 {
+  border-block-end: 1px solid var(--border-strong);
+  padding-block-end: 0.3rem;
+  color: var(--positive);
 }
 
-.grace-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.5rem 0.75rem;
-  margin-block: 0.75rem;
+.grace-archive .grace-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.grace-filters label {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-
-.grace-filters :is(input, select) {
-  margin-bottom: 0;
-}
-
-.grace-meta {
-  margin-inline-start: 1rem;
-}
-
+.grace-list-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
+.grace-card { display: grid; align-content: start; justify-items: start; gap: 0.4rem; }
+.grace-meta { font-size: 0.875rem; }
 .grace-pillar {
-  background: var(--background);
-  color: var(--text);
-  border-radius: 0.375rem;
-  padding-inline: 0.375rem;
+  background: var(--positive-bg);
+  color: var(--positive);
+  border: 1px solid var(--border-strong);
+  border-radius: 1rem;
+  padding: 0.05rem 0.45rem;
 }
 
-.grace-list details p {
-  margin-block: 0.75rem;
-  white-space: pre-wrap;
+.grace-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
+
+.grace-dialog.detail-panel-centered {
+  inset: 0;
+  margin: auto;
+  width: min(38rem, calc(100% - 1.5rem));
+  height: auto;
+  max-height: calc(100dvh - 1.5rem);
+  border: 1px solid var(--border-strong);
+  border-radius: 0.75rem;
+}
+
+.grace-dialog summary { cursor: pointer; min-height: 44px; padding-block: 0.65rem; }
+.grace-reading-copy { white-space: pre-wrap; }
+.grace-scripture { border-inline-start: 3px solid var(--primary); }
