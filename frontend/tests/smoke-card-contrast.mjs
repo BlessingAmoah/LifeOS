@@ -162,6 +162,7 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
     'investments', 'insurance', 'planning'].map(view => `finance?view=${view}`),
   'finance?view=reports&report=categories',
   'finance?view=reports&report=trends',
+  'finance?view=reports&report=needs',
   ...['planner', 'limits', 'start', 'cashflow', 'needs', 'debt', 'giving', 'savings', 'portfolio',
     'rent', 'car', 'tax', 'family', 'loans', 'investments', 'ghana']
     .map(view => `finance?view=budgets&budget=${view}`),
@@ -381,6 +382,11 @@ try {
           }
           if (target === 'finance?view=reports&report=trends') {
             selectors.push('.finance-trends :is(button, select):not(dialog *)');
+          }
+          if (target === 'finance?view=reports&report=needs') {
+            const groups = page.getByRole('region', { name: 'Needs, wants and debt' });
+            await groups.getByRole('button', { name: 'Grid', exact: true }).click();
+            selectors.push('.finance-spending-groups :is(button, input):not(dialog *)');
           }
           if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
           if (target === 'health?view=logs' || target === 'health?view=goals') {

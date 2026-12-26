@@ -1,15 +1,16 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
 import { useQuery } from '@tanstack/react-query';
-import { unclassifiedGroup, useBudgetCategoryGroup, useCreateSpendingGroup, useSpendingGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
+import type { SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import { budgetTrackerCategories as matching } from '../data/budgetCategories';
 import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies } from '../utils/finance';
 import FinanceCashFlow, { cashFlowDatePresets } from './FinanceCashFlow';
 import FinanceTrends from './FinanceTrends';
+import FinanceSpendingGroups from './FinanceSpendingGroups';
 import FinanceCategories, { type CategoryActivity, type CategoryChoice } from './FinanceCategories';
 import BudgetPlanner from './BudgetPlanner';
 import MonthlyBudgetSheet, { type BudgetSheetField } from './MonthlyBudgetSheet';
@@ -129,21 +130,6 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
     queryKey: ['budget-activity', filters],
     queryFn: async ({ signal }) => (await api.get<Activity[]>('/budgets/report', { params: filters, signal })).data,
   });
-  const classify = useBudgetCategoryGroup();
-  const createGroup = useCreateSpendingGroup();
-  const { groups, catalog } = useSpendingGroups(view === 'needs');
-  const [newGroup, setNewGroup] = useState<{ key: string; label: string } | null>(null);
-  const [groupName, setGroupName] = useState('');
-  const groupInput = useRef<HTMLInputElement>(null);
-  const groupTrigger = useRef<HTMLSelectElement | null>(null);
-  useLayoutEffect(() => {
-    if (newGroup) groupInput.current?.focus();
-    else if (!createGroup.isPending && groupTrigger.current) {
-      groupTrigger.current.focus();
-      groupTrigger.current = null;
-    }
-  }, [newGroup, createGroup.isPending]);
-  const closeNewGroup = () => setNewGroup(null);
   if (view === 'categories') return <FinanceCategories activity={analysis.data} filters={filters}
     pending={analysis.isPending} error={analysis.error} retry={() => void analysis.refetch()}
     renderTransactions={category => <Transactions category={category} filters={filters} />} />;
@@ -167,8 +153,9 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   const sum = (rows: CategoryTotal[]) => rows.reduce((total, category) => total + category.total, 0n);
   const income = entries.filter(row => row.type === 'income');
   const expense = entries.filter(row => row.type === 'expense');
-  const unresolvedGroups = [...new Set(expense.map(row => row.spending_group)
-    .filter(key => key !== null && !groups.some(group => group.key === key)))];
+  if (view === 'needs') return <FinanceSpendingGroups key={`${filters.start_date}:${filters.end_date}:${filters.currency}`}
+    entries={expense} filters={filters}
+    renderTransactions={category => <Transactions category={category} filters={filters} />} />;
   const detailButton = (row: CategoryChoice) => <button type="button" className="btn-secondary"
     aria-label={`View ${row.category} ${row.type} transactions`} onClick={() => setDetail(row)}>View transactions</button>;
   const breakdown = <div className="finance-report-breakdowns">
@@ -187,13 +174,13 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
       {breakdown}
       </>}
   </section>;
-  const tracker = view === 'needs' ? null : trackers[view];
-  const aliases = new Set<string>(tracker?.keys);
+  const tracker = trackers[view];
+  const aliases = new Set<string>(tracker.keys);
   const matchesAlias = (row: CategoryTotal) => aliases.has(original(row.type, row.category_key));
   const tracked = entries.filter(row => (view === 'loans' || row.type === 'expense') &&
     (matchesAlias(row) || row.category_key === customCategory));
   return <>
-    {tracker ? <section aria-label={tracker.title}>
+    <section aria-label={tracker.title}>
       <div className="section-help">
         <h3>{tracker.title}</h3>
         <ShortHelp term={`${tracker.title} calculations`}>{view === 'loans'
@@ -235,72 +222,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
           else openFinance(tracker.destination);
         }}>{view === 'investments' ? 'Open investment activity' : tracker.link}</button>
       </div>
-    </section> : <section aria-label="Needs, wants and debt">
-      <div className="section-help">
-        <h3>Needs, wants & debt</h3>
-        <ShortHelp term="spending groups">Classification applies across all dates and currencies. Unclassified activity counts in total spending.</ShortHelp>
-      </div>
-      <dl className="finance-metrics">
-        {[...groups.filter(group => ['needs', 'wants', 'debt'].includes(group.key) || expense.some(row => row.spending_group === group.key)),
-          ...unresolvedGroups.map(key => ({ key, label: 'Custom group' })), unclassifiedGroup]
-          .map(group => <div key={group.key ?? 'unclassified'}><dt>{group.label}</dt>
-          <dd>{money(sum(expense.filter(row => row.spending_group === group.key)))}</dd></div>)}
-        <div><dt>Total spending</dt><dd>{money(sum(expense))}</dd></div>
-      </dl>
-      {catalog.isError && <ErrorMessage message="Could not load custom spending groups." onRetry={() => void catalog.refetch()} />}
-      {!expense.length ? <p>No expenses in this range and currency.</p> :
-        <div className="budget-planner-scroll" role="region" aria-label="Expense categories" tabIndex={0}>
-          <table>
-            <thead><tr><th scope="col">Category</th><th scope="col">Net spending</th><th scope="col">Group</th><th scope="col">Details</th></tr></thead>
-            <tbody>{expense.map(row => <tr key={row.category_key}><th scope="row">{row.category}</th><td>{money(row.total)}</td>
-              <td>{row.category_key ? <select aria-label={`${row.category} spending group`} value={row.spending_group ?? ''}
-                disabled={classify.isPending || createGroup.isPending} onChange={event => {
-                  const selected = event.currentTarget.value;
-                  if (selected === 'add-new') {
-                    classify.reset();
-                    createGroup.reset();
-                    groupTrigger.current = event.currentTarget;
-                    setGroupName('');
-                    setNewGroup({ key: row.category_key, label: row.category });
-                  } else {
-                    const group = groups.find(group => group.key === selected);
-                    if (group || !selected) {
-                      createGroup.reset();
-                      groupTrigger.current = null;
-                      closeNewGroup();
-                      classify.mutate({ category: row.category, spending_group: group?.key ?? null });
-                    }
-                  }
-                }}>
-                {[...groups, unclassifiedGroup].map(group => <option key={group.key ?? 'unclassified'} value={group.key ?? ''}>{group.label}</option>)}
-                {row.spending_group && !groups.some(group => group.key === row.spending_group) &&
-                  <option value={row.spending_group}>Custom group</option>}
-                <option value="add-new">+ Add new group</option>
-              </select> : 'Unclassified'}</td><td>{detailButton(row)}</td></tr>)}</tbody>
-          </table>
-        </div>}
-      {classify.isError && <p role="alert">{financeErrorMessage(classify.error)}</p>}
-      {classify.isSuccess && <p role="status">Category group saved.</p>}
-      {createGroup.isSuccess && !newGroup && <p role="status">Spending group created and assigned.</p>}
-      {newGroup && expense.some(row => row.category_key === newGroup.key) && <form className="finance-report-new-group"
-        aria-label="Add new spending group" onSubmit={event => {
-          event.preventDefault();
-          if (!createGroup.isPending && groupName.trim()) createGroup.mutate({ category: newGroup.label, label: groupName },
-            { onSuccess: closeNewGroup });
-        }} onKeyDown={event => {
-          if (event.key === 'Escape' && !createGroup.isPending) { event.preventDefault(); closeNewGroup(); }
-        }}>
-        <p>New spending group for <strong>{newGroup.label}</strong></p>
-        <label>Group name <input ref={groupInput} required maxLength={60} value={groupName} disabled={createGroup.isPending}
-          onChange={event => setGroupName(event.target.value)} /></label>
-        <div className="finance-actions">
-          <button type="submit" className="btn-primary" disabled={!groupName.trim() || createGroup.isPending}>
-            {createGroup.isPending ? 'Saving...' : 'Create and assign'}</button>
-          <button type="button" className="btn-secondary" disabled={createGroup.isPending} onClick={closeNewGroup}>Cancel</button>
-        </div>
-        {createGroup.isError && <p role="alert">{financeErrorMessage(createGroup.error)}</p>}
-      </form>}
-    </section>}
+    </section>
     {detail && <Transactions category={detail} filters={filters} key={`${detail.type}:${detail.category_key}`} onClose={() => setDetail(null)} />}
   </>;
 }
@@ -337,7 +259,7 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
     end_date: params.get('report_to') ?? yearRange?.end_date ?? today,
     currency: financialCurrencies.find(code => code === params.get('report_currency')) ?? 'USD',
   };
-  const hasPresets = tab === 'cashflow' || tab === 'categories' || tab === 'trends';
+  const hasPresets = tab === 'cashflow' || tab === 'categories' || tab === 'trends' || tab === 'needs';
   const presets = hasPresets ? cashFlowDatePresets(today) : [];
   const preset = presets.find(item => item.start_date === range.start_date && item.end_date === range.end_date);
   return <section className="budget-planner finance-reports" aria-label="Finance reports">
