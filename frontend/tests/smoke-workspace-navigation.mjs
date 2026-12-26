@@ -54,6 +54,7 @@ try {
     ];
     const budgetWrites = [];
     const recurringLimits = [];
+    const customFinanceCategories = [];
     const bulkWrites = [];
     const sheetWrites = [];
     const sheetReads = [];
@@ -167,9 +168,17 @@ try {
         }
         return route.fulfill({ json: row });
       }
+      if (path === '/finance-categories') {
+        if (request.method() === 'POST') {
+          const row = { ...request.postDataJSON(), custom: true };
+          customFinanceCategories.push(row);
+          return route.fulfill({ status: 201, json: row });
+        }
+        return route.fulfill({ json: customFinanceCategories });
+      }
       if (path === '/budgets' && request.method() === 'POST') {
         const draft = request.postDataJSON();
-        assert.equal(draft.category, 'Groceries');
+        assert.equal(draft.category, 'Groceries & Food Essentials');
         assert.equal(Number(draft.budget_amount), 75);
         assert.equal(draft.period, 'weekly');
         const saved = { ...draft, id: 'limit', budget_amount: '75.00', spent: 0, remaining: 75, percentage_used: 0 };
@@ -892,7 +901,7 @@ try {
       await page.getByRole('dialog', { name: 'Add a budget plan' }).getByRole('button', { name: 'Plan income' }).click();
     };
     await planIncome();
-    await page.getByPlaceholder('Choose or type a category').fill('Salary');
+    await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Salary');
     await page.getByLabel('Salary planned income', { exact: true }).fill('100');
     await page.getByRole('button', { name: 'Save plan', exact: true }).click();
     await page.getByText('Salary: plan saved.', { exact: true }).waitFor();
@@ -907,7 +916,7 @@ try {
     await incomeGroup.click();
     await salaryRow.waitFor();
     await planIncome();
-    await page.getByPlaceholder('Choose or type a category').fill('salary');
+    await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Salary');
     await page.getByRole('button', { name: 'Edit Salary · $100.00' }).click();
     const salaryInput = page.getByRole('textbox', { name: 'Salary planned income', exact: true });
     assert.equal(await salaryInput.inputValue(), '100');
@@ -1197,7 +1206,12 @@ try {
     const originalCell = sheetFood.getByRole('button', { name: 'Food expense, Feb 2026, planned: Not planned' });
     await originalCell.focus();
     await sheet.getByRole('button', { name: 'Add category', exact: true }).click();
-    await sheet.getByRole('textbox', { name: 'Category', exact: true }).fill('New annual category');
+    await sheet.getByRole('button', { name: 'Create shared category' }).click();
+    const newAnnual = page.getByRole('dialog', { name: 'Add expense category' });
+    await newAnnual.getByLabel('Category name').fill('New annual category');
+    await newAnnual.getByRole('button', { name: 'Save category' }).click();
+    await newAnnual.waitFor({ state: 'hidden' });
+    await sheet.getByRole('combobox', { name: 'Category', exact: true }).selectOption('New annual category');
     await sheet.getByRole('textbox', { name: 'Target', exact: true }).fill('16.75');
     await sheet.getByRole('button', { name: 'Save category' }).click();
     await originalCell.and(page.locator(':focus')).waitFor();
@@ -1355,12 +1369,12 @@ try {
     await limitsRules.waitFor({ state: 'hidden' });
     await addLimit.click();
     const limitForm = page.getByRole('form', { name: 'New recurring limit' });
-    assert.deepEqual(await limitForm.locator('#finance-limit-categories option').evaluateAll(options => options.map(option => option.value)), [
+    assert.deepEqual(await limitForm.locator('#recurring-limit-category option').evaluateAll(options => options.slice(1, 19).map(option => option.value)), [
       'Housing & Utilities', 'Insurance', 'Transportation', 'Groceries & Food Essentials', 'Grooming & Hygiene Essentials',
       'Cleaning Supplies', 'Household Essentials', 'Faith-Based Giving', 'Debt payments', 'Family', 'Fees & Charges',
       'Health & Medication', 'Dining & Entertainment', 'Car Maintainance', 'Shopping', 'Personal care', 'Travel', 'Miscellaneous',
     ]);
-    await limitForm.getByLabel('Category').and(page.locator(':focus')).fill('Groceries');
+    await limitForm.getByLabel('Category').and(page.locator(':focus')).selectOption('Groceries & Food Essentials');
     await limitForm.getByLabel('Limit amount (USD)').fill('75');
     const resetFrequency = limitForm.getByLabel('Reset frequency');
     assert.equal(await resetFrequency.inputValue(), 'monthly');
@@ -2637,10 +2651,30 @@ try {
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    await open('finance?view=categories');
+    await page.getByRole('heading', { name: 'Category Catalog' }).waitFor();
+    await page.getByLabel('Category type').selectOption('savings');
+    await page.getByText('Rent Fund', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Housing & Utilities', { exact: true }).count(), 0);
+    await page.getByLabel('Category type').selectOption('expense');
+    await page.getByRole('button', { name: 'Add category', exact: true }).click();
+    const categoryEditor = page.getByRole('dialog', { name: 'Add expense category' });
+    await categoryEditor.getByLabel('Category name').fill('Household groceries');
+    await categoryEditor.getByRole('button', { name: 'Save category' }).click();
+    await page.getByText('Household groceries', { exact: true }).waitFor();
+    const catalogLayout = page.getByRole('button', { name: 'Grid view' });
+    await catalogLayout.click();
+    await page.reload();
+    await page.getByText('Household groceries', { exact: true }).waitFor();
+    assert.equal(await catalogLayout.getAttribute('aria-pressed'), 'true');
+    for (const width of [320, 1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }
     await open('finance?view=transactions');
     await page.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }).press('Enter');
     await page.getByRole('dialog', { name: 'Actions for Example grocery payment' }).getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByLabel('Category *', { exact: true }).fill('Household groceries');
+    await page.getByLabel('Category *', { exact: true }).selectOption('Household groceries');
     await page.getByRole('button', { name: 'Update Transaction', exact: true }).click();
     const ledger = page.getByRole('table', { name: 'Transaction ledger' });
     await ledger.getByRole('cell', { name: 'Household groceries', exact: true }).waitFor();

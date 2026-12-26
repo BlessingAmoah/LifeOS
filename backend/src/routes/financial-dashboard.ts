@@ -35,6 +35,7 @@ router.get(
             EXTRACT(YEAR FROM MAX(transaction_date))::int AS year
           FROM transactions
           WHERE user_id = $1 AND type IN ('income', 'expense') AND transaction_date <= $2::date
+            AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL
             AND ($3::date IS NULL OR transaction_date >= $3::date)`,
         [req.userId, monthEnd, year ? `${targetYear}-01-01` : null]);
         if (latest?.month && latest.year) {
@@ -60,6 +61,7 @@ router.get(
         FROM transactions
         WHERE user_id = $1
           AND type IN ('income', 'expense')
+          AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL
           AND transaction_date >= $2
           AND transaction_date <= $3
         GROUP BY currency ORDER BY currency`,
@@ -161,6 +163,7 @@ router.get(
           COALESCE(SUM(amount), 0) as total
         FROM transactions
         WHERE user_id = $1 AND type IN ('income', 'expense') AND currency = 'USD'
+          AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL
       `;
       const params: any[] = [req.userId];
       let paramIndex = 2;

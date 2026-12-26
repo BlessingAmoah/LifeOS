@@ -17,8 +17,9 @@ const datasets = {
     WHERE a.user_id = $1 ORDER BY b.account_id, b.balance_as_of, b.id`,
   transactions: `SELECT id, type, amount::text, currency, category, description, transaction_date,
     payment_method, tags, account, financial_account_id, destination_account_id, refund_of_id,
-    is_recurring, frequency, created_at, updated_at
+    allocation_kind, report_duplicate_of_id, is_recurring, frequency, created_at, updated_at
     FROM transactions WHERE user_id = $1 ORDER BY transaction_date, id`,
+  finance_custom_categories: `SELECT kind, label FROM finance_custom_categories WHERE user_id = $1 ORDER BY kind, category_key`,
   budgets: `SELECT id, category, budget_amount::text, period, start_date, end_date, description, created_at, updated_at
     FROM budgets WHERE user_id = $1 ORDER BY id`,
   budget_plans: `SELECT period, TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, currency, entry_type, category, planned::text

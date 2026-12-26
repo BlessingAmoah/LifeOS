@@ -49,7 +49,7 @@ try {
       if (path === previewPath) previewCalls++;
       if (path === '/api/transactions' && searchParams.has('account_id')) scope = Object.fromEntries(searchParams);
       if (path === '/api/transactions-import/account-import') {
-        assert.match(request.postData(), /name="category_overrides"\r\n\r\n\[\[7,"Reading"\]\]/);
+        assert.match(request.postData(), /name="category_overrides"\r\n\r\n\[\[7,"Shopping"\]\]/);
         if (++importCalls === 1) return route.fulfill({ status: 503, json: { error: 'Synthetic offline import' } });
         return route.fulfill({ status: 201, json: report });
       }
@@ -141,7 +141,7 @@ try {
     for (const line of [3, 4, 5]) assert.equal(await page.getByLabel(`Include line ${line}`).isChecked(), false);
     assert.equal(await page.getByLabel('Include line 7').isChecked(), true);
     for (const line of [3, 4, 5]) await page.getByLabel(`Include line ${line}`).check();
-    await page.getByLabel('Category for 7').fill('Reading');
+    await page.getByLabel('Category for 7').selectOption('Shopping');
     await button('Save review for later').click();
     await page.getByText(/Review saved for this tab only/).waitFor();
     const importUrl = page.url();
@@ -173,7 +173,7 @@ try {
     await page.getByText(/3 selections and 1 category edit restored.*1 changed row/).waitFor();
     assert.equal(await page.getByLabel('Include line 4').isChecked(), false);
     assert.equal(await page.getByLabel('Include line 7').isChecked(), true);
-    assert.equal(await page.getByLabel('Category for 7').inputValue(), 'Reading');
+    assert.equal(await page.getByLabel('Category for 7').inputValue(), 'Shopping');
     await page.getByText('Changed since your saved review.', { exact: true }).waitFor();
     await button('Review import').click();
     const confirm = page.getByLabel('Confirm statement import');

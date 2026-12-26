@@ -155,6 +155,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('045_add_statement_csv_templates.sql');
   await migrate('046_add_retirement_account_group.sql');
   await migrate('047_add_expense_refunds.sql');
+  await migrate('113_add_finance_category_catalog.sql');
   await migrate('067_add_paystub_imports.sql');
   await migrate('069_link_paystub_deposits.sql');
 
@@ -2957,7 +2958,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(Object.keys(datasets).sort(), [
     'accounts', 'balance_history', 'budget_category_groups', 'budget_category_renames', 'budget_plans', 'budget_spending_groups',
     'budget_workspace_cells', 'budget_workspace_columns', 'budget_workspace_entries', 'budget_workspace_hidden_rows',
-    'budget_workspace_rows', 'budget_workspace_views', 'budgets', 'goal_allocations', 'holdings',
+    'budget_workspace_rows', 'budget_workspace_views', 'budgets', 'finance_custom_categories', 'goal_allocations', 'holdings',
     'manual_financial_reviews', 'savings_goals', 'transactions',
   ]);
   for (const [name, table] of Object.entries({
@@ -3581,6 +3582,71 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.deepEqual(detail.rows.map(row => row.amount), ['-5.00', '15.00']);
   const classificationExport = await (await call(exportPath, 'GET', null, emptyOwner)).json();
   assert.deepEqual(classificationExport.datasets.budget_category_groups, [{ category_key: 'groceries', spending_group: 'needs' }]);
+  await t.test('typed categories merge aliases and exclude only explicitly confirmed duplicates from reports', async () => {
+    const owner = randomUUID();
+    const account = randomUUID();
+    await pg.query('INSERT INTO users VALUES ($1)', [owner]);
+    await pg.query(`INSERT INTO financial_accounts (id, user_id, account_type, currency, name)
+      VALUES ($1, $2, 'checking', 'USD', 'Testing')`, [account, owner]);
+    const request = (path, method, body) => call(path, method, body, owner);
+    const catalog = await (await request('/finance-categories')).json();
+    assert.deepEqual(Object.fromEntries(['expense', 'income', 'savings', 'investment']
+      .map(kind => [kind, catalog.filter(row => row.kind === kind).length])),
+    { expense: 18, income: 5, savings: 10, investment: 8 });
+    const add = (kind, label) => request('/finance-categories', 'POST', { kind, label });
+    assert.equal((await add('expense', ' Rent ')).status, 409);
+    assert.equal((await add('savings', ' Solar  fund ')).status, 201);
+    assert.equal((await add('savings', 'solar fund')).status, 409);
+    assert.equal((await add('investment', 'Solar fund')).status, 201);
+    assert.ok(!(await (await call('/finance-categories')).json()).some(row => row.label === 'Solar fund'));
+    assert.equal((await (await request('/finance-categories')).json()).filter(row => row.custom).length, 2);
+
+    const date = '2026-11-04';
+    const [rent, utilities, repeated, otherDay] = Array.from({ length: 4 }, () => randomUUID());
+    await pg.query(`INSERT INTO transactions
+      (id, user_id, type, amount, category, description, transaction_date, financial_account_id)
+      VALUES ($3, $1, 'expense', 55, 'Rent', 'Rent', $7, $2),
+        ($4, $1, 'expense', 55, 'Utilities', 'Utility payment', $7, $2),
+        ($5, $1, 'expense', 55, 'Housing  &  Utilities', 'Re-entered rent', $7, $2),
+        ($6, $1, 'expense', 55, 'Utilities', 'Other day', '2026-11-03', $2)`,
+      [owner, account, rent, utilities, repeated, otherDay, date]);
+    await pg.query(`INSERT INTO budget_category_groups (user_id, category_key, spending_group)
+      VALUES ($1, 'rent', 'needs'), ($1, 'utilities', 'wants')`, [owner]);
+    const range = `start_date=${date}&end_date=${date}&currency=USD`;
+    const totals = async () => (await (await request(`/budgets/report?${range}`)).json())[0];
+    const scoped = async (report = false) => (await (await request(`/transactions?view=page&${range}&type=expense&category_key=rent${report ? '&scope=report' : ''}`)).json());
+    const initial = await totals();
+    assert.deepEqual([initial.category, initial.amount, initial.transaction_count, initial.spending_group, initial.spending_group_conflict],
+      ['Housing & Utilities', '165.00', 3, null, true]);
+    assert.equal((await scoped(true)).total, 3);
+    assert.equal((await request(classifyPath, 'PUT', { category: 'Housing & Utilities', spending_group: 'needs' })).status, 204);
+    assert.equal((await totals()).spending_group, 'needs');
+    const candidatePath = `/transactions/${repeated}/report-duplicate`;
+    const candidates = await (await request(`${candidatePath}s`)).json();
+    assert.deepEqual(new Set(candidates.map(row => row.id)), new Set([rent, utilities]));
+    assert.equal((await request(candidatePath, 'PUT', { keep_id: otherDay, source_checked: true })).status, 409);
+    assert.equal((await request(candidatePath, 'PUT', { keep_id: rent, source_checked: false })).status, 400);
+    assert.equal((await call(candidatePath, 'PUT', { keep_id: rent, source_checked: true })).status, 409);
+    assert.equal((await request(candidatePath, 'PUT', { keep_id: rent, source_checked: true })).status, 204);
+    assert.equal((await totals()).amount, '110.00');
+    assert.equal((await scoped(true)).total, 2);
+    assert.equal((await scoped()).total, 3);
+    assert.equal((await request(`/transactions/${repeated}/refunds`, 'POST', { amount: '1', transaction_date: date })).status, 404);
+    assert.equal((await request(candidatePath, 'DELETE')).status, 204);
+    assert.equal((await totals()).amount, '165.00');
+
+    for (const [kind, category] of [['savings', 'Rent Fund'], ['investment', 'VTI']]) {
+      const response = await request('/transactions', 'POST', { type: 'expense', allocation_kind: kind,
+        category, amount: '100.00', financial_account_id: account, transaction_date: date });
+      assert.equal(response.status, 201);
+      assert.equal((await response.json()).allocation_kind, kind);
+      assert.equal((await (await request(`/transactions?view=page&${range}&type=${kind}`)).json()).total, 1);
+    }
+    assert.equal((await totals()).amount, '165.00');
+    const exported = (await (await request('/finance-export')).json()).datasets;
+    assert.equal(exported.finance_custom_categories.length, 2);
+    assert.equal(exported.transactions.filter(row => row.allocation_kind).length, 2);
+  });
   const groupedPlan = await call(planner('2026-11-05'), 'GET', null, emptyOwner);
   assert.equal(groupedPlan.status, 200);
   const groupedLines = await groupedPlan.json();

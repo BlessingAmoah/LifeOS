@@ -62,7 +62,9 @@ router.get('/reports', [
       })));
       const windowsCte = `WITH windows AS (SELECT * FROM jsonb_to_recordset($3::jsonb) AS
         b(id uuid, category text, start_date date, end_date date, budget_amount numeric))`;
-      const budgetJoin = `t.user_id = $1 AND t.type = 'expense' AND t.category = b.category
+      const budgetJoin = `t.user_id = $1 AND t.type = 'expense'
+        AND finance_category_alias_key('expense', t.category) = finance_category_alias_key('expense', b.category)
+        AND t.allocation_kind IS NULL AND t.report_duplicate_of_id IS NULL
         AND t.transaction_date BETWEEN b.start_date AND b.end_date`;
       const dates = await pool.query<{ date: string }>(
         `${windowsCte} SELECT DISTINCT TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS date
@@ -89,6 +91,7 @@ router.get('/reports', [
     const monthly = scope === 'cashflow';
     const defaultMonth = scope === 'month' && start_date === undefined;
     const filter = `t.user_id = $1 AND t.type IN ('income', 'expense')
+      AND t.allocation_kind IS NULL AND t.report_duplicate_of_id IS NULL
       AND ($3::date IS NULL OR t.transaction_date >= $3::date)
       AND ($4::date IS NULL OR t.transaction_date <= $4::date)
       AND (NOT $5::boolean OR t.transaction_date < $3::date + INTERVAL '1 month')`;

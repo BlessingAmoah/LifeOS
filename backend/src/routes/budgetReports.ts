@@ -18,8 +18,14 @@ const reservedNames = new Set([...Object.values(builtInGroups), 'Overview', 'Inc
   .map(label => label.toLowerCase()));
 const categoryField = () => body('category').isString().bail().trim().isLength({ min: 1, max: 100 });
 const saveClassification = `
+  , updated_aliases AS (
+    UPDATE budget_category_groups AS saved SET spending_group = chosen.group_key
+    FROM chosen_group AS chosen
+    WHERE saved.user_id = $1 AND saved.category_key <> finance_category_alias_key('expense', $2)
+      AND finance_category_alias_key('expense', saved.category_key) = finance_category_alias_key('expense', $2)
+  )
   INSERT INTO budget_category_groups (user_id, category_key, spending_group, category_label)
-  SELECT $1, LOWER(BTRIM($2)), group_key, $2 FROM chosen_group
+  SELECT $1, finance_category_alias_key('expense', $2), group_key, finance_category_label('expense', $2) FROM chosen_group
   ON CONFLICT (user_id, category_key) DO UPDATE SET spending_group = EXCLUDED.spending_group,
     category_label = EXCLUDED.category_label`;
 
@@ -38,21 +44,32 @@ router.get('/', [
     const { rows } = await pool.query(`
       WITH activity AS (
         SELECT TO_CHAR(transaction_date, 'YYYY-MM') AS month, type,
-          LOWER(BTRIM(category)) AS category_key, MIN(BTRIM(category)) AS category, SUM(amount)::text AS amount,
+          finance_category_alias_key(type, category) AS category_key,
+          MIN(finance_category_label(type, category)) AS category, SUM(amount)::text AS amount,
           COUNT(*)::int AS transaction_count,
           COALESCE(SUM(amount) FILTER (WHERE type = 'expense' AND amount > 0), 0)::text AS purchases,
           COALESCE(-SUM(amount) FILTER (WHERE type = 'expense' AND amount < 0), 0)::text AS refunds
         FROM transactions
         WHERE user_id = $1 AND currency = $2 AND type IN ('income', 'expense')
+          AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL
           AND transaction_date BETWEEN $3::date AND $4::date
-        GROUP BY 1, type, LOWER(BTRIM(category))
+        GROUP BY 1, type, 3
       )
-      SELECT activity.*, g.spending_group
-      FROM activity LEFT JOIN budget_category_groups g
-        ON activity.type = 'expense' AND g.user_id = $1 AND g.category_key = activity.category_key
+      SELECT activity.*, COALESCE(c.label, activity.category) AS category, g.spending_group,
+        COALESCE(g.conflict, false) AS spending_group_conflict
+      FROM activity
+      LEFT JOIN finance_custom_categories c ON c.user_id = $1 AND c.kind = activity.type
+        AND c.category_key = activity.category_key
+      LEFT JOIN LATERAL (
+        SELECT CASE WHEN COUNT(DISTINCT spending_group) = 1 THEN MIN(spending_group) END AS spending_group,
+          COUNT(DISTINCT spending_group) > 1 AS conflict
+        FROM budget_category_groups
+        WHERE user_id = $1 AND finance_category_alias_key('expense', category_key) = activity.category_key
+      ) g ON activity.type = 'expense'
       ORDER BY month, type, category_key`,
     [req.userId, currency, start, end]);
-    return res.json(rows);
+    return res.json(rows.map(({ spending_group_conflict, ...row }) =>
+      spending_group_conflict ? { ...row, spending_group_conflict } : row));
   } catch (error) {
     console.error('Get budget activity error:', error);
     return res.status(500).json({ error: 'Could not load spending and cash flow.' });
@@ -119,7 +136,8 @@ router.put('/classification', [
   const { category, spending_group } = req.body;
   try {
     if (spending_group === null) {
-      await pool.query('DELETE FROM budget_category_groups WHERE user_id = $1 AND category_key = LOWER(BTRIM($2))',
+      await pool.query(`DELETE FROM budget_category_groups WHERE user_id = $1
+        AND finance_category_alias_key('expense', category_key) = finance_category_alias_key('expense', $2)`,
         [req.userId, category]);
     } else {
       const { rowCount } = await pool.query(`WITH chosen_group AS (

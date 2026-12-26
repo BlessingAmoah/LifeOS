@@ -4,17 +4,19 @@ import { createTransaction } from '../api/transactions';
 import { journalApi, journalError } from '../api/journal';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
+import { useFinanceCategories } from '../hooks/useFinanceCategories';
 import api from '../services/api';
 import { financeErrorMessage, refreshFinance } from '../utils/finance';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import ErrorMessage from './ErrorMessage';
+import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import './DetailPanel.css';
 
 type Account = { id: string; name: string; currency: string };
 export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expense' | 'journal'; onClose: (message?: string) => void }) {
   const expense = type === 'expense';
-  const { presets } = useBudgetCategoryNames(expense);
+  const { labels } = useFinanceCategories(expense);
+  const [category, setCategory] = useState('');
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
@@ -77,8 +79,10 @@ export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expen
         {expense ? <>
           <label className="form-group">Amount ({accounts.data?.find(account => account.id === accountId)?.currency ?? 'USD'})
             <input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required autoFocus /></label>
-          <label className="form-group">Category<input name="category" required maxLength={100} list={`${id}-categories`} /></label>
-          <datalist id={`${id}-categories`}>{presets('expense').map(category => <option key={category} value={category} />)}</datalist>
+          <label className="form-group">Category<select name="category" required value={category} onChange={event => setCategory(event.target.value)}>
+            <FinanceCategoryOptions labels={labels('expense')} />
+          </select></label>
+          <AddFinanceCategory kind="expense" onAdded={label => { setCategory(label); setDirty(true); }} />
           <label className="form-group">Date<input name="date" type="date" required defaultValue={today} /></label>
           <label className="form-group">Linked account<select value={accountId} onChange={event => setAccountId(event.target.value)}
             disabled={!accounts.isSuccess && !accountId}>

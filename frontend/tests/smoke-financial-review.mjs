@@ -19,12 +19,21 @@ try {
     const writes = [];
     let ledgerReads = 0;
     let failSave = false;
+    const custom = [];
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
       const key = `${url.searchParams.get('period')}:${url.searchParams.get('date')}:${url.searchParams.get('currency')}`;
       if (request.method() === 'PUT') writes.push(path);
+      if (path === '/finance-categories') {
+        if (request.method() === 'POST') {
+          const row = { ...request.postDataJSON(), custom: true };
+          custom.push(row);
+          return route.fulfill({ status: 201, json: row });
+        }
+        return route.fulfill({ json: custom });
+      }
       if (path === '/budgets/review/manual') {
         if (failSave && request.method() === 'PUT') return route.fulfill({ status: 503, json: { error: 'Try later' } });
         if (request.method() === 'PUT') reports.set(key, { ...request.postDataJSON(), updated_at: '2026-11-05T12:00:00Z' });
@@ -50,7 +59,14 @@ try {
     const open = name => tabs.getByRole('button', { name: new RegExp(`^${name}`) }).click();
     const add = async () => {
       await manual.getByRole('button', { name: 'Add entry', exact: true }).click();
-      await manual.locator('input:focus').and(manual.getByLabel('Category', { exact: true })).waitFor();
+      await manual.locator('select:focus').and(manual.getByLabel('Category', { exact: true })).waitFor();
+    };
+    const addCategory = async (label, kind) => {
+      await manual.getByRole('button', { name: 'Add category', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: `Add ${kind} category` });
+      await dialog.getByLabel('Category name').fill(label);
+      await dialog.getByRole('button', { name: 'Save category' }).click();
+      await dialog.waitFor({ state: 'hidden' });
     };
     const entry = number => manual.getByRole('group', { name: `Entry ${number}`, exact: true });
     const save = manual.getByRole('button', { name: 'Save review' });
@@ -74,36 +90,36 @@ try {
     assert.deepEqual(await tabs.locator('button span').allTextContents(), ['Income', 'Needs', 'Wants', 'Debt', 'Savings', 'Investments', 'Other']);
     await add();
     assert.equal(await entry(1).getByLabel('Category').inputValue(), '');
-    assert.equal(await manual.locator('datalist option[value="Salary"]').count(), 1);
-    await entry(1).getByLabel('Category').fill('Uncategorized');
+    assert.equal(await manual.locator('select option').filter({ hasText: /^Salary$/ }).count(), 1);
     await entry(1).getByLabel('Amount (USD)').fill('100.00');
     await manual.getByLabel('Review notes').fill('Review from my statement');
     await open('Needs');
     await add();
-    assert.equal(await manual.locator('datalist option[value="Groceries & Food Essentials"]').count(), 1);
-    assert.equal(await manual.locator('datalist option[value="Salary"]').count(), 0);
+    assert.equal(await manual.locator('select option').filter({ hasText: /^Groceries & Food Essentials$/ }).count(), 1);
+    assert.equal(await manual.locator('select option').filter({ hasText: /^Salary$/ }).count(), 0);
     const groceries = entry(2);
-    await groceries.getByLabel('Category').fill('Groceries');
+    await addCategory('Groceries', 'expense');
+    await groceries.getByLabel('Category').selectOption('Groceries');
     await groceries.getByLabel('Amount (USD)').fill('8.00');
     await open('Wants');
     await add();
-    await entry(3).getByLabel('Category').fill(' groceries ');
+    await entry(3).getByLabel('Category').selectOption('Groceries');
     await manual.getByRole('button', { name: /Needs .*Duplicate/ }).click();
-    await groceries.locator('input:focus[aria-invalid=true]').waitFor();
+    await groceries.locator('select:focus[aria-invalid=true]').waitFor();
     await manual.getByRole('button', { name: /Wants .*Duplicate/ }).click();
     await entry(3).getByRole('button', { name: 'Actions for entry 3' }).click();
     await page.getByRole('dialog', { name: 'Actions for entry 3' }).getByRole('button', { name: 'Remove entry 3' }).click();
     await manual.getByRole('button', { name: 'Add entry' }).and(page.locator(':focus')).waitFor();
     await open('Savings');
     await add();
-    await entry(3).getByLabel('Category').fill('Weekly Savings');
+    await entry(3).getByLabel('Category').selectOption('Weekly Savings');
     await entry(3).getByLabel('Amount (USD)').fill('25.00');
     assert.equal(await entry(3).getByLabel('Activity type', { exact: true }).inputValue(), 'contribution');
     await save.click();
     await manual.getByRole('alert').getByText('Enter a specific category', { exact: false }).waitFor();
     assert.equal(await tabs.getByRole('button', { name: 'Income' }).getAttribute('aria-pressed'), 'true');
     assert.equal(writes.length, 0);
-    await entry(1).getByLabel('Category').fill('Salary');
+    await entry(1).getByLabel('Category').selectOption('Salary');
     assert.equal(await manual.getByLabel('Review notes').inputValue(), 'Review from my statement');
     failSave = true;
     await entry(1).getByLabel('Category').press('Control+s');
@@ -178,7 +194,7 @@ try {
     assert.equal(await tabs.getByRole('button', { name: 'Needs' }).getAttribute('aria-pressed'), 'true');
     await add();
     const extra = entry(2);
-    await extra.getByLabel('Category').fill('Car maintenance');
+    await extra.getByLabel('Category').selectOption('Car Maintainance');
     await extra.getByLabel('Amount (USD)').fill('13.50');
     await manual.getByLabel('Review notes').fill('Separate yearly report');
     await save.click();
@@ -186,7 +202,7 @@ try {
     await manual.getByText('Notes added').click();
     await manual.getByText('Separate yearly report').waitFor();
     assert.deepEqual(reports.get('yearly:2026-01-01:USD').entries.map(({ category, amount }) => [category, amount]),
-      [['Groceries', '22.00'], ['Car maintenance', '13.50']]);
+      [['Groceries', '22.00'], ['Car Maintainance', '13.50']]);
     assert.equal(ledgerReads, 0);
     assert.equal(await manual.getByRole('button', { name: /Automatic figures|Copy current Finance figures/ }).count(), 0);
     await page.goto(`${origin}/dashboard/finance?view=review&review_mode=worksheets&review_period=yearly`);
@@ -202,7 +218,8 @@ try {
     await start.click();
     await open('Needs');
     await add();
-    await entry(1).getByLabel('Category').fill('X'.repeat(100));
+    await addCategory('X'.repeat(100), 'expense');
+    await entry(1).getByLabel('Category').selectOption('X'.repeat(100));
     const amount = entry(1).getByLabel('Amount (GHS)');
     await amount.fill('0.001');
     await amount.press('Enter');
@@ -214,7 +231,7 @@ try {
     await tabs.getByRole('button', { name: /Debt — 0 entries/ }).waitFor();
     await amount.fill('9999999999999999.99');
     await add();
-    await entry(2).getByLabel('Category').fill('Rent');
+    await entry(2).getByLabel('Category').selectOption('Housing & Utilities');
     await entry(2).getByLabel('Amount (GHS)').fill('0.02');
     await page.setViewportSize({ width: 320, height: 844 });
     await checkReachable(save);
@@ -232,20 +249,21 @@ try {
     await entry(3).getByRole('button', { name: 'Actions for entry 3' }).click();
     await page.getByRole('dialog', { name: 'Actions for entry 3' }).getByLabel('Move entry to').selectOption('investments');
     assert.equal(await entry(3).getByLabel('Activity type', { exact: true }).inputValue(), 'contribution');
-    await entry(3).getByLabel('Category').fill('Index fund');
+    await addCategory('Index fund', 'investment');
+    await entry(3).getByLabel('Category').selectOption('Index fund');
     assert.deepEqual(await totals.locator('dd').allTextContents(), ['$80.00 surplus', '$0.00', '$25.00', '$55.00']);
     await open('Savings');
-    for (const [category, amount] of [['Emergency fund', '80'], ['Travel fund', '20']]) {
+    for (const [category, amount] of [['Emergency Fund', '80'], ['Annual Vacation', '20']]) {
       await add();
       const current = manual.locator('fieldset').last();
-      await current.getByLabel('Category').fill(category);
+      await current.getByLabel('Category').selectOption(category);
       await current.getByLabel('Amount (USD)').fill(amount);
     }
     assert.deepEqual(await totals.locator('dd').allTextContents(), ['$80.00 surplus', '$100.00', '$25.00', '$45.00']);
     await totals.getByText('Allocated above surplus').waitFor();
     await open('Investments');
     await add();
-    await entry(7).getByLabel('Category').fill('Index fund');
+    await entry(7).getByLabel('Category').selectOption('Index fund');
     await entry(7).getByLabel('Activity type', { exact: true }).selectOption('fee');
     await entry(7).getByLabel('Amount (USD)').fill('2.00');
     assert.deepEqual(await totals.locator('dd').allTextContents(), ['$80.00 surplus', '$100.00', '$23.00', '$45.00']);
@@ -258,7 +276,7 @@ try {
     await page.reload();
     await layout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await open('Savings');
-    await manual.getByRole('list').getByText('Travel fund').waitFor();
+    await manual.getByRole('list').getByText('Annual Vacation').waitFor();
     for (const [width, columns] of [[320, 1], [390, 2], [1280, 3]]) {
       await page.setViewportSize({ width, height: 844 });
       assert.equal(await manual.locator('.review-saved-entries').evaluate(list => getComputedStyle(list).gridTemplateColumns.split(' ').length),

@@ -20,6 +20,7 @@ import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import type { ReportFilters } from './BudgetWorkspace';
 import { unclassifiedGroup, useSpendingGroups, type SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 import ShortHelp from './ShortHelp';
+import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import './BudgetPlanner.css';
 
 type EntryType = 'income' | 'expense';
@@ -335,7 +336,7 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
 }) {
   const { currency, date, period } = selection;
   const client = useQueryClient();
-  const { presets, original } = useBudgetCategoryNames();
+  const { presets, original, catalogLabels } = useBudgetCategoryNames();
   const [category, setCategory] = useState('');
   const [entryType, setEntryType] = useState<EntryType>('expense');
   const [editor, setEditor] = useState<BudgetLine | 'new' | null>(() => {
@@ -596,10 +597,11 @@ function EditablePlan({ selection, data, onDirty, onBusy, displayOptions, compar
     {editor === 'new' && <form className="plan-card" onSubmit={submit}>
       <strong>Plan {entryType} · {periods[period]} · {date} · {currency}</strong>
       <label>Category
-        <input autoFocus required pattern=".*\S.*" maxLength={100} list="plan-options" placeholder="Choose or type a category"
-          disabled={save.isPending} value={category} onChange={event => setCategory(event.target.value)} />
-        <datalist id="plan-options">{presets(entryType).map(item => <option key={item} value={item} />)}</datalist>
+        <select autoFocus required disabled={save.isPending} value={category} onChange={event => setCategory(event.target.value)}>
+          <FinanceCategoryOptions labels={catalogLabels(entryType)} value={category} />
+        </select>
       </label>
+      <AddFinanceCategory kind={entryType} onAdded={setCategory} />
       {duplicate && existing ? <button type="button" className="btn-secondary" onClick={() => {
         setSearch('');
         discard();

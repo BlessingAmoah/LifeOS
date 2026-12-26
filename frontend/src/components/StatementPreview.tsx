@@ -6,6 +6,8 @@ import ErrorMessage from './ErrorMessage';
 import CardActions from './CardActions';
 import ConfirmButton from './ConfirmButton';
 import PaystubImport from './PaystubImport';
+import { useFinanceCategories } from '../hooks/useFinanceCategories';
+import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import TransactionMatchComparison from './TransactionMatchComparison';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
@@ -153,6 +155,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   accounts: Account[]; loading: boolean; onClose: () => void; onImported: () => void;
 }) {
   const ownerId = useAuthStore(state => state.user?.id);
+  const { labels: categoryLabels } = useFinanceCategories();
   const recoveryKey = ownerId ? `lifeos-statement-review:${ownerId}` : '';
   const [savedReviews, setSavedReviews] = useState<SavedReview[]>([]);
   const [selectedReviewId, setSelectedReviewId] = useState('');
@@ -827,13 +830,19 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
             <th scope="row" role="rowheader" className="statement-review-source">{sourceLabel({ line, page })}</th>
             <td role="cell" className="statement-review-date">{transaction?.date ?? previewActivity?.date ?? '—'}</td>
             <td role="cell" className="statement-review-description">{transaction?.description ?? previewActivity?.description ?? '—'}</td>
-            <td role="cell" className="statement-review-category">{transaction && !bankMatch ? <input type="text" maxLength={100} placeholder="Uncategorized"
+            <td role="cell" className="statement-review-category">{transaction && !bankMatch ? <><select
               aria-label={`Category for ${sourceLabel({ line, page })}`}
               value={categoryEdits[line] ?? transaction.category ?? ''} disabled={busy || confirming || Boolean(result.existingBatchId)}
               onChange={event => {
                 const value = event.target.value;
                 setCategoryEdits(previous => ({ ...previous, [line]: value }));
-              }} /> : '—'}</td><td role="cell" className="statement-review-type">{transaction?.type ?? (previewActivity?.code === 'CDEP' ? 'Wallet transfer' : previewActivity?.code) ?? '—'}</td>
+              }}>
+              <FinanceCategoryOptions labels={categoryLabels(transaction.type)}
+                value={categoryEdits[line] ?? transaction.category ?? ''} placeholder="Uncategorized" />
+            </select>
+            {!busy && !confirming && !result.existingBatchId && <AddFinanceCategory kind={transaction.type}
+              onAdded={label => setCategoryEdits(previous => ({ ...previous, [line]: label }))} />}
+            </> : '—'}</td><td role="cell" className="statement-review-type">{transaction?.type ?? (previewActivity?.code === 'CDEP' ? 'Wallet transfer' : previewActivity?.code) ?? '—'}</td>
             <td role="cell" className="statement-review-amount">{transaction ? financeMoney(result.account.currency, transaction.amount) : previewActivity ? financeMoney('USD', previewActivity.amount) : '—'}</td>
             <td role="cell" className="statement-review-result">{transaction ? <>
               {changedLines.has(line) && <p><strong>Changed since your saved review.</strong> Confirm this row again before importing.</p>}

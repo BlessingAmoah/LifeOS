@@ -9,7 +9,7 @@ import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import RecordDialog from './RecordDialog';
 
-type Entry = CategoryChoice & { total: bigint; spending_group: SpendingGroup | null };
+type Entry = CategoryChoice & { total: bigint; spending_group: SpendingGroup | null; spending_group_conflict?: boolean };
 const defaults: SpendingGroup[] = ['needs', 'wants', 'debt'];
 const newGroup = 'add-new';
 
@@ -118,7 +118,8 @@ export default function FinanceSpendingGroups({ entries, filters, renderTransact
       {visible.map(row => {
         const label = row.category || 'Uncategorized';
         return <article key={row.category_key} className="finance-category-card" aria-label={label}>
-          <div><h5>{label}</h5><strong>{money(row.total)}</strong><p className="finance-muted">{groupLabel(row.spending_group)}</p></div>
+          <div><h5>{label}</h5><strong>{money(row.total)}</strong><p className="finance-muted">
+            {row.spending_group_conflict ? 'Conflicting saved groups — choose a group' : groupLabel(row.spending_group)}</p></div>
           <div className="finance-cash-actions">
             {row.category_key && <button type="button" className="btn-secondary" aria-label={`Change group for ${label}`} aria-haspopup="dialog"
               onClick={event => {

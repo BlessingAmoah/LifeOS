@@ -35,7 +35,9 @@ export async function getBudgetSpending(userId: string | undefined, referenceDat
        SELECT COALESCE(SUM(t.amount), 0) AS spent
        FROM transactions t
        WHERE t.user_id = b.user_id AND t.type = 'expense' AND t.currency = 'USD'
-         AND t.category = b.category AND t.transaction_date BETWEEN spending_bounds.start_date AND spending_bounds.end_date
+         AND t.allocation_kind IS NULL AND t.report_duplicate_of_id IS NULL
+         AND finance_category_alias_key('expense', t.category) = finance_category_alias_key('expense', b.category)
+         AND t.transaction_date BETWEEN spending_bounds.start_date AND spending_bounds.end_date
      ) totals
      WHERE b.user_id = $1 AND b.start_date <= $2::date AND (b.end_date IS NULL OR b.end_date >= $2::date)
        AND ($3::text IS NULL OR b.period = $3)

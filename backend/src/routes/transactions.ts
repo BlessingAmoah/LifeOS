@@ -7,13 +7,21 @@ import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/f
 
 const router = express.Router();
 const transactionTypes = ['income', 'expense', 'transfer'];
+const categoryKind = 'COALESCE(allocation_kind, type)';
+const categoryKey = `finance_category_alias_key(${categoryKind}, category)`;
+const categoryLabel = (alias: string) => `COALESCE((
+  SELECT c.label FROM finance_custom_categories c WHERE c.user_id = ${alias}.user_id
+    AND c.kind = COALESCE(${alias}.allocation_kind, ${alias}.type)
+    AND c.category_key = finance_category_alias_key(c.kind, ${alias}.category)
+), finance_category_label(COALESCE(${alias}.allocation_kind, ${alias}.type), ${alias}.category))`;
 
 // Get all transactions
 router.get(
   '/',
   authenticate,
   [
-    query('type').optional().isIn(transactionTypes),
+    query('type').optional().isIn([...transactionTypes, 'savings', 'investment']),
+    query('scope').optional().isIn(['report']),
     query('category').optional().isString(),
     query('category_key').optional().isString().bail().isLength({ max: 100 }),
     query('currency').optional().isString().isIn(financialCurrencies),
@@ -34,7 +42,7 @@ router.get(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { type, category, category_key, currency, account, account_id, search, view, is_recurring, start_date, end_date, limit = 100, offset = 0 } = req.query;
+      const { type, category, category_key, currency, account, account_id, search, view, scope, is_recurring, start_date, end_date, limit = 100, offset = 0 } = req.query;
       if (view && typeof start_date === 'string' && typeof end_date === 'string' && start_date > end_date) {
         return res.status(400).json({ error: 'Start date must be on or before end date.' });
       }
@@ -42,9 +50,10 @@ router.get(
       const params: unknown[] = [req.userId];
       const bind = (value: unknown) => `$${params.push(value)}`;
       const filters = ['user_id = $1'];
-      if (type) filters.push(`type = ${bind(type)}`);
-      if (category) filters.push(`category = ${bind(category)}`);
-      if (typeof category_key === 'string') filters.push(`LOWER(BTRIM(category)) = LOWER(BTRIM(${bind(category_key)}))`);
+      if (type) filters.push(`${categoryKind} = ${bind(type)}`);
+      if (scope === 'report') filters.push("type IN ('income', 'expense') AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL");
+      if (category) filters.push(`${categoryKey} = finance_category_alias_key(${categoryKind}, ${bind(category)})`);
+      if (typeof category_key === 'string') filters.push(`${categoryKey} = finance_category_alias_key(${categoryKind}, ${bind(category_key)})`);
       if (currency) filters.push(`currency = ${bind(currency)}`);
       if (account) filters.push(`account = ${bind(account)}`);
       if (account_id) {
@@ -68,11 +77,16 @@ router.get(
       const dateSelect = "TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date";
       if (view === 'page') {
         const result = await pool.query(`
-          SELECT t.*, ${dateSelect}, metadata.matching_total, metadata.categories,
+          SELECT t.*, ${dateSelect}, ${categoryLabel('t')} AS category, metadata.matching_total, metadata.categories,
             EXISTS (SELECT 1 FROM transactions r WHERE r.user_id = t.user_id AND r.refund_of_id = t.id) AS has_refunds
           FROM (
             SELECT (SELECT count(*) FROM transactions WHERE ${where}) AS matching_total,
-              ARRAY(SELECT DISTINCT category FROM transactions WHERE user_id = $1 ORDER BY category) AS categories
+              ${scope === 'report' ? 'ARRAY[]::text[]' : `ARRAY(
+                SELECT DISTINCT label FROM (
+                  SELECT MIN(${categoryLabel('saved')}) AS label FROM transactions saved
+                  WHERE user_id = $1 GROUP BY ${categoryKind}, ${categoryKey}
+                ) labels ORDER BY label
+              )`} AS categories
           ) metadata
           LEFT JOIN LATERAL (
             SELECT * FROM transactions WHERE ${where} ORDER BY ${order} ${pagination}
@@ -83,7 +97,7 @@ router.get(
         return res.json({ rows, total: Number(matching_total), categories });
       }
       const result = await pool.query(`
-        SELECT t.*, ${dateSelect} FROM transactions t WHERE ${where}
+        SELECT t.*, ${dateSelect}${view === 'export' ? `, ${categoryLabel('t')} AS category` : ''} FROM transactions t WHERE ${where}
         ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC ${pagination}`, params);
       return res.json(result.rows);
     } catch (error: any) {
@@ -113,6 +127,7 @@ router.get('/summary', authenticate, [
         COUNT(*) as count
       FROM transactions
       WHERE user_id = $1 AND type IN ('income', 'expense') AND currency = 'USD'
+        AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL
     `;
     const params: any[] = [req.userId];
     let paramIndex = 2;
@@ -155,7 +170,8 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const result = await pool.query(
-      `SELECT t.*, EXISTS (SELECT 1 FROM transactions r WHERE r.user_id=t.user_id AND r.refund_of_id=t.id) AS has_refunds
+      `SELECT t.*, ${categoryLabel('t')} AS category,
+        EXISTS (SELECT 1 FROM transactions r WHERE r.user_id=t.user_id AND r.refund_of_id=t.id) AS has_refunds
        FROM transactions t WHERE t.id = $1 AND t.user_id = $2`,
       [id, req.userId]
     );
@@ -171,13 +187,14 @@ router.get('/:id', authenticate, async (req: AuthRequest, res) => {
 
 const transactionFields = [
   'type', 'amount', 'category', 'description', 'transaction_date', 'payment_method', 'tags',
-  'is_recurring', 'frequency', 'account', 'financial_account_id', 'destination_account_id', 'currency',
+  'is_recurring', 'frequency', 'account', 'financial_account_id', 'destination_account_id', 'currency', 'allocation_kind',
 ] as const;
 type TransactionField = typeof transactionFields[number];
 type TransactionData = Partial<Record<TransactionField, string | number | boolean | string[] | null>>;
 type StoredTransaction = TransactionData & { refund_of_id: string | null };
 
 const transactionValidators = [
+  body('allocation_kind').optional({ values: 'null' }).isIn(['savings', 'investment']),
   body('category').optional().isString().trim().isLength({ max: 100 }),
   body('description').optional().isString(),
   body('transaction_date').optional().isString().isISO8601({ strict: true }).bail()
@@ -238,6 +255,9 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
       if (existing.refund_of_id) return await reject(409, 'Remove and re-record this refund to correct it.');
       const linked = await client.query('SELECT 1 FROM transactions WHERE user_id = $1 AND refund_of_id = $2 LIMIT 1', [userId, id]);
       if (linked.rowCount) return await reject(409, 'Remove linked refunds before editing the original purchase.');
+      const duplicate = await client.query(`SELECT 1 FROM transactions WHERE user_id = $1
+        AND (report_duplicate_of_id = $2 OR (id = $2 AND report_duplicate_of_id IS NOT NULL)) LIMIT 1`, [userId, id]);
+      if (duplicate.rowCount) return await reject(409, 'Undo the reporting exclusion before editing either transaction.');
     }
 
     const data = { ...existing, ...input };
@@ -259,6 +279,9 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
       draftCurrency = draft.currency;
     }
     const transfer = data.type === 'transfer';
+    if (data.allocation_kind && (data.type !== 'expense' || receiptDraftId)) {
+      return await reject(400, 'Allocations must be standalone outflows.');
+    }
     const source = data.financial_account_id;
     const destination = transfer ? data.destination_account_id : input.destination_account_id;
     if (transfer && (!source || !destination || source === destination)) {
@@ -297,18 +320,20 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
       data.transaction_date ?? new Date().toISOString().slice(0, 10), transfer ? null : data.payment_method || null,
       data.tags ?? [], transfer ? false : data.is_recurring ?? false,
       transfer ? null : data.frequency || null, transfer ? null : data.account || null,
-      source ?? null, destination ?? null, currency,
+      source ?? null, destination ?? null, currency, data.allocation_kind ?? null,
     ];
-    const placeholders = transactionFields.map((_, index) => `$${index + 1}`);
+    const placeholders = transactionFields.map((field, index) => `$${index + 1}${field === 'type' ? '::text' : ''}`);
     const result = id
       ? await client.query(
-        `UPDATE transactions SET ${transactionFields.map((column, i) => `${column} = ${placeholders[i]}`).join(', ')},
-         updated_at = CURRENT_TIMESTAMP WHERE id = $14 AND user_id = $15 RETURNING *`,
+        `UPDATE transactions SET ${transactionFields.map((column, i) =>
+          `${column} = ${column === 'category' ? 'finance_category_label(COALESCE($14, $1::text), $3)' : placeholders[i]}`).join(', ')},
+         updated_at = CURRENT_TIMESTAMP WHERE id = $15 AND user_id = $16 RETURNING *`,
         [...values, id, userId]
       )
       : await client.query(
         `INSERT INTO transactions (${transactionFields.join(', ')}, user_id, id)
-         VALUES (${placeholders.join(', ')}, $14, COALESCE($15::uuid, gen_random_uuid())) ON CONFLICT (id) DO NOTHING RETURNING *`,
+         VALUES (${placeholders.map((value, index) => index === 2 ? 'finance_category_label(COALESCE($14, $1::text), $3)' : value).join(', ')},
+           $15, COALESCE($16::uuid, gen_random_uuid())) ON CONFLICT (id) DO NOTHING RETURNING *`,
         [...values, userId, captureId ?? null]
       );
     if (!result.rowCount) return await reject(409, 'This capture could not be saved. Close the form and try again.');
@@ -345,6 +370,73 @@ router.put('/:id', authenticate, [
   ...transactionValidators,
 ], saveTransaction);
 
+const duplicateMatch = `
+  d.user_id = $1 AND k.user_id = d.user_id AND d.id = $2 AND d.id <> k.id
+  AND d.type = k.type AND d.type IN ('income', 'expense')
+  AND d.allocation_kind IS NULL AND k.allocation_kind IS NULL
+  AND d.amount = k.amount AND d.amount > 0 AND d.currency = k.currency
+  AND d.transaction_date = k.transaction_date
+  AND d.financial_account_id IS NOT DISTINCT FROM k.financial_account_id
+  AND (d.financial_account_id IS NOT NULL OR (d.account IS NOT NULL AND d.account = k.account))
+  AND d.refund_of_id IS NULL AND k.refund_of_id IS NULL
+  AND d.report_duplicate_of_id IS NULL AND k.report_duplicate_of_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.user_id = d.user_id
+    AND (r.refund_of_id = d.id OR r.report_duplicate_of_id = d.id))
+  AND NOT (
+    EXISTS (SELECT 1 FROM statement_bank_ids WHERE user_id = d.user_id AND transaction_id = d.id)
+    AND EXISTS (SELECT 1 FROM statement_bank_ids WHERE user_id = k.user_id AND transaction_id = k.id)
+  )`;
+
+router.get('/:id/report-duplicates', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.sendStatus(400);
+  try {
+    const { rows } = await pool.query(`
+      SELECT k.id, k.description, finance_category_label(k.type, k.category) AS category,
+        k.amount::text, k.currency, k.transaction_date::text,
+        EXISTS (SELECT 1 FROM statement_bank_ids WHERE user_id = k.user_id AND transaction_id = k.id) AS bank_identified
+      FROM transactions d JOIN transactions k ON ${duplicateMatch}
+      ORDER BY bank_identified DESC, k.created_at, k.id LIMIT 50`, [req.userId, req.params.id]);
+    return res.set('Cache-Control', 'no-store').json(rows);
+  } catch {
+    return res.status(500).json({ error: 'Could not check for matching transactions.' });
+  }
+});
+
+router.put('/:id/report-duplicate', authenticate, [
+  param('id').isUUID(),
+  body('keep_id').isString().bail().isUUID(),
+  body('source_checked').custom(value => value === true),
+], async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Confirm that your source shows just one transaction.' });
+  let client: PoolClient | undefined;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const keys = [req.userId, req.params.id, req.body.keep_id];
+    await client.query(`SELECT id FROM transactions WHERE user_id = $1 AND id IN ($2, $3) ORDER BY id FOR UPDATE`, keys);
+    const { rowCount } = await client.query(`UPDATE transactions d SET report_duplicate_of_id = k.id
+      FROM transactions k WHERE ${duplicateMatch} AND k.id = $3`, keys);
+    await client.query('COMMIT');
+    return rowCount ? res.sendStatus(204) : res.status(409).json({ error: 'These transactions are no longer eligible for exclusion.' });
+  } catch {
+    await client?.query('ROLLBACK').catch(() => undefined);
+    return res.status(500).json({ error: 'Could not save the reporting exclusion.' });
+  } finally {
+    client?.release();
+  }
+});
+
+router.delete('/:id/report-duplicate', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.sendStatus(400);
+  try {
+    const { rowCount } = await pool.query(`UPDATE transactions SET report_duplicate_of_id = NULL
+      WHERE user_id = $1 AND id = $2 AND report_duplicate_of_id IS NOT NULL`, [req.userId, req.params.id]);
+    return res.sendStatus(rowCount ? 204 : 404);
+  } catch {
+    return res.status(500).json({ error: 'Could not restore the transaction to reports.' });
+  }
+});
+
 router.get('/:id/refunds', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid purchase ID.' });
   try {
@@ -354,6 +446,7 @@ router.get('/:id/refunds', authenticate, param('id').isUUID(), async (req: AuthR
           SELECT SUM(r.amount) FROM transactions r WHERE r.user_id = $1 AND r.refund_of_id = $2
         ), 0))::text END AS remaining_refundable
       FROM transactions t WHERE t.user_id = $1 AND t.type = 'expense'
+        AND t.allocation_kind IS NULL AND t.report_duplicate_of_id IS NULL
         AND ((t.id = $2 AND t.refund_of_id IS NULL) OR t.refund_of_id = $2)
       ORDER BY t.transaction_date DESC, t.id DESC`,
     [req.userId, req.params.id]);
@@ -384,7 +477,8 @@ router.post('/:id/refunds', authenticate, [
     const keys = [req.userId, req.params.id];
     const { rows: [purchase] } = await client.query<{ date: string }>(`
       SELECT TO_CHAR(transaction_date, 'YYYY-MM-DD') AS date FROM transactions
-      WHERE user_id = $1 AND id = $2 AND type = 'expense' AND refund_of_id IS NULL FOR UPDATE`, keys);
+      WHERE user_id = $1 AND id = $2 AND type = 'expense' AND refund_of_id IS NULL
+        AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL FOR UPDATE`, keys);
     if (!purchase || req.body.transaction_date < purchase.date) {
       await client.query('ROLLBACK');
       return purchase ? res.status(400).json({ error: 'The refund date cannot be before the purchase date.' })

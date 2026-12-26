@@ -160,6 +160,7 @@ router.get('/cash-activity', [
   try {
     const { rows } = await pool.query(`WITH activity AS (
       SELECT t.currency, t.amount, CASE
+        WHEN t.allocation_kind = 'investment' THEN 'contribution'
         WHEN t.type = 'transfer' AND source.account_type <> 'investment' AND destination.account_type = 'investment'
           THEN 'contribution'
         WHEN t.type = 'transfer' AND source.account_type = 'investment' AND destination.account_type <> 'investment'
@@ -168,10 +169,12 @@ router.get('/cash-activity', [
           AND LOWER(BTRIM(t.category)) IN ('dividend', 'dividends') THEN 'dividend'
       END AS kind
       FROM transactions t
-      JOIN financial_accounts source ON source.id = t.financial_account_id AND source.user_id = t.user_id AND source.currency = t.currency
+      LEFT JOIN financial_accounts source ON source.id = t.financial_account_id AND source.user_id = t.user_id AND source.currency = t.currency
       LEFT JOIN financial_accounts destination ON destination.id = t.destination_account_id
         AND destination.user_id = t.user_id AND destination.currency = t.currency
-      WHERE t.user_id = $1 AND t.transaction_date BETWEEN $2::date AND $3::date AND t.type IN ('income', 'transfer')
+      WHERE t.user_id = $1 AND t.transaction_date BETWEEN $2::date AND $3::date
+        AND (t.allocation_kind = 'investment' OR t.type IN ('income', 'transfer'))
+        AND t.report_duplicate_of_id IS NULL
         AND ($4::text IS NULL OR t.currency = $4)
     ), flows AS (
       SELECT currency,

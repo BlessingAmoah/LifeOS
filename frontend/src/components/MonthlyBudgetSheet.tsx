@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
+import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import api from '../services/api';
 import { budgetAmountPattern } from '../utils/budgetPlan';
 import { financeAverageCents, financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
@@ -31,7 +32,7 @@ export default function MonthlyBudgetSheet(props: { year: string; currency: stri
     onOpenMonth: (month: ComparisonMonth, trigger: HTMLButtonElement) => void }
 )) {
   const { year, currency, onDirty, onBusy, onOpenMonth, reviewField, columns = [] } = props;
-  const { presets } = useBudgetCategoryNames(!reviewField);
+  const { presets, catalogLabels } = useBudgetCategoryNames(!reviewField);
   const client = useQueryClient();
   const [search, setSearch] = useState('');
   const [showGrid, setShowGrid] = useState(false);
@@ -293,16 +294,22 @@ export default function MonthlyBudgetSheet(props: { year: string; currency: stri
           if (save.isPending) return;
           const name = category.trim();
           const rowKey = `${entryType}:${name.toLowerCase()}`;
-          if (!name || rows.has(rowKey)) { setError('Enter a new category name.'); return; }
-          if (!budgetAmountPattern.test(value)) { setError('Enter an amount with up to two decimals.'); return; }
           const date = `${year}-${categoryMonth}-01`;
+          if (!name || rows.get(rowKey)?.months.get(date)?.planned != null) { setError('Choose a category without a target for this month.'); return; }
+          if (!budgetAmountPattern.test(value)) { setError('Enter an amount with up to two decimals.'); return; }
           const returnTo = lastFocused ? `${lastFocused.rowKey}:${lastFocused.date}` : undefined;
           setError('');
           save.mutate({ planned: value, returnTo, cell: { key: `${rowKey}:${date}`, rowKey, date, type: entryType,
             category: name, context: name, previous: null } });
         }}>
-          <label>Category <input autoFocus required maxLength={100} value={category} onChange={event => setCategory(event.target.value)} /></label>
-          <label>Type <select value={entryType} onChange={event => setEntryType(event.target.value === 'income' ? 'income' : 'expense')}>
+          <label>Category <select autoFocus required value={category} onChange={event => setCategory(event.target.value)}>
+            <FinanceCategoryOptions labels={catalogLabels(entryType)} />
+          </select></label>
+          <AddFinanceCategory kind={entryType} onAdded={setCategory} trigger="Create shared category" />
+          <label>Type <select value={entryType} onChange={event => {
+            setEntryType(event.target.value === 'income' ? 'income' : 'expense');
+            setCategory('');
+          }}>
             <option value="expense">Expense</option><option value="income">Income</option>
           </select></label>
           <label>Month <select value={categoryMonth} onChange={event => setCategoryMonth(event.target.value)}>

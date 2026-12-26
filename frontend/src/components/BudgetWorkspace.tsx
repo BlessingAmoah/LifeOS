@@ -43,8 +43,9 @@ type Filters = ReportFilters;
 type Activity = CategoryActivity & {
   month: string;
   spending_group: SpendingGroup | null;
+  spending_group_conflict?: boolean;
 };
-type CategoryTotal = CategoryChoice & Pick<Activity, 'spending_group'> & { total: bigint };
+type CategoryTotal = CategoryChoice & Pick<Activity, 'spending_group' | 'spending_group_conflict'> & { total: bigint };
 
 const trackers = {
   debt: { title: 'Debt payments', keys: matching.debt, destination: 'accounts', link: 'Open debt accounts' },
@@ -64,7 +65,7 @@ const drilldownSize = 25;
 
 function Transactions({ category, filters, onClose }: { category: CategoryChoice; filters: Filters; onClose?: () => void }) {
   const [offset, setOffset] = useState(0);
-  const params = { ...filters, category_key: category.category_key, type: category.type, limit: drilldownSize, offset, view: 'page' };
+  const params = { ...filters, category_key: category.category_key, type: category.type, limit: drilldownSize, offset, view: 'page', scope: 'report' };
   const transactions = useQuery({
     queryKey: ['transactions', 'budget-detail', params],
     queryFn: async ({ signal }) => (await api.get<{
@@ -251,7 +252,7 @@ export function FinanceReports({ today, yearRange, params, onChange, onLegacy, o
       {reportTabs.map(([key, label]) => <button key={key} type="button" className="btn-secondary" aria-pressed={tab === key}
         onClick={() => onChange(key, range)}>{label}</button>)}
     </div>
-    <p className="finance-muted">{range.currency} transactions only · Refunds reduce expenses · Transfers and manual worksheets excluded</p>
+    <p className="finance-muted">{range.currency} transactions only · Refunds reduce expenses · Transfers, allocations, confirmed duplicates and manual worksheets excluded</p>
     {reportRangeValid(range) ? <>
       <div className="finance-report-content" data-report={tab}>
         <BudgetActivity key={tab} view={tab} filters={range} openFinance={openFinance} />

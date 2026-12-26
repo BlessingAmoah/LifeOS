@@ -216,7 +216,7 @@ export const exportHealthLogsToCSV = (logs: any[]) => {
 export const exportTransactionsToCSV = (transactions: any[]) => {
   const data = transactions.map(t => ({
     'Date': t.transaction_date || '',
-    'Type': t.refund_of_id ? 'refund' : t.type || '',
+    'Type': t.refund_of_id ? 'refund' : t.allocation_kind ?? t.type ?? '',
     'Amount': t.amount || '',
     'Currency': t.currency || 'USD',
     'Category': t.category || '',

@@ -72,7 +72,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     assert.deepEqual(await switches.getByRole('button').allTextContents(), ['Weekly', 'Monthly', 'Quarterly', 'Yearly']);
     const income = page.getByRole('region', { name: 'Income budget table' });
     const bonus = income.getByRole('row', { name: /^Bonus\b/ });
-    for (const label of ['Salary', 'Bonus', 'Relocation', 'RSU', 'Others', 'ESPP', 'HSA']) {
+    for (const label of ['Salary', 'Bonus', 'Relocation', 'RSU', 'Others']) {
       await income.getByRole('rowheader', { name: label, exact: true }).waitFor();
     }
     await switches.getByRole('button', { name: 'Monthly' }).click();
@@ -86,7 +86,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await page.getByRole('button', { name: '+ Record income' }).click();
     const receipt = page.getByRole('dialog', { name: 'Record income' });
     await receipt.getByLabel('Date', { exact: true }).fill('2026-05-19');
-    await receipt.getByLabel('Category').selectOption('Bonus');
+    await receipt.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Bonus');
     await receipt.getByLabel('Description').fill('Fixture bonus payment');
     await receipt.getByLabel('Amount (USD)').fill('175.00');
     const [posted] = await Promise.all([
@@ -151,7 +151,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await switches.getByRole('button', { name: 'Weekly' }).click();
     await page.getByRole('button', { name: '+ Add rows', exact: true }).click();
     const addRows = page.getByRole('dialog', { name: 'Manage Savings rows' });
-    await addRows.getByRole('combobox').selectOption('paste');
+    await addRows.getByRole('combobox', { name: 'Entry method' }).selectOption('paste');
     await addRows.getByRole('textbox').fill('Fixture blank row\tFixture account\nFixture no bank');
     await addRows.getByRole('button', { name: 'Save rows' }).click();
     await addRows.waitFor({ state: 'hidden' });
@@ -203,7 +203,12 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await switches.getByRole('button', { name: 'Weekly' }).click();
     await page.getByRole('button', { name: '+ Add row', exact: true }).click();
     const needs = page.getByRole('dialog', { name: 'Add Needs row' });
-    await needs.getByRole('textbox', { name: 'Category', exact: true }).fill('Fixture reusable groceries');
+    await needs.getByRole('button', { name: 'Create shared category' }).click();
+    const categoryDialog = page.getByRole('dialog', { name: 'Add expense category' });
+    await categoryDialog.getByLabel('Category name').fill('Fixture reusable groceries');
+    await categoryDialog.getByRole('button', { name: 'Save category' }).click();
+    await categoryDialog.waitFor({ state: 'hidden' });
+    await needs.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Fixture reusable groceries');
     await needs.getByRole('button', { name: 'Save category' }).click();
     await needs.waitFor({ state: 'hidden' });
     await switches.getByRole('button', { name: 'Yearly' }).click();

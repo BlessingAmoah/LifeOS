@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
+import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import { categoryKey, needsCategories, rowKey, wantsCategories, type PlanLine, type SavedBudgetView } from '../utils/budgetWorkspace';
 import { columnCells, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
@@ -71,10 +72,8 @@ export function SavedBudgetViewForm({ selection, existing, onSave, onDelete }: {
   const [name, setName] = useState(existing?.name ?? '');
   const [chosen, setChosen] = useState(existing?.categories ?? []);
   const [filter, setFilter] = useState('');
-  const [extra, setExtra] = useState('');
   const [extraType, setExtraType] = useState<'income' | 'expense'>('expense');
-  const [added, setAdded] = useState<PlanLine[]>([]);
-  const choices = new Map<string, PlanLine>([...presetRows(names), ...added, ...rows.values()].map(row => [rowKey(row), row]));
+  const choices = new Map<string, PlanLine>([...presetRows(names), ...rows.values()].map(row => [rowKey(row), row]));
   for (const key of chosen) if (!choices.has(key)) choices.set(key, fromKey(key, names));
   const mutation = useMutation({
     mutationFn: async (action: 'save' | 'delete') => {
@@ -110,17 +109,13 @@ export function SavedBudgetViewForm({ selection, existing, onSave, onDelete }: {
           {row.category} ({row.entry_type})</label>)}
     </fieldset>
     <div className="budget-tracker-actions">
-      <label>Other category<input maxLength={100} value={extra} onChange={event => setExtra(event.target.value)} /></label>
       <label>Type<select value={extraType} onChange={event => setExtraType(event.target.value === 'income' ? 'income' : 'expense')}>
         <option value="expense">Expense</option><option value="income">Income</option>
       </select></label>
-      <button type="button" className="btn-secondary" disabled={!extra.trim() || chosen.length >= 50} onClick={() => {
-        const row = { entry_type: extraType, category: extra.trim(), category_key: categoryKey(extra) };
-        const key = rowKey(row);
-        if (!choices.has(key)) setAdded([...added, row]);
-        if (!chosen.includes(key)) setChosen([...chosen, key]);
-        setExtra('');
-      }}>Select category</button>
+      <AddFinanceCategory kind={extraType} onAdded={label => {
+        const key = `${extraType}:${categoryKey(label)}`;
+        setChosen(current => current.length < 50 && !current.includes(key) ? [...current, key] : current);
+      }} />
     </div>
     <div className="budget-tracker-actions">
       <button className="btn-primary" disabled={!chosen.length || mutation.isPending}>Save tab</button>
@@ -172,7 +167,13 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
   }}>
     {initial ? <p>{initial.category}</p> : choices ? <label>Category<select value={key} onChange={event => setKey(event.target.value)}>
       {choices.map(row => <option key={rowKey(row)} value={rowKey(row)}>{row.category} ({row.entry_type})</option>)}
-    </select></label> : <label>Category<input required maxLength={100} value={label} onChange={event => setLabel(event.target.value)} /></label>}
+    </select></label> : <>
+      <label>Category<select required value={label} onChange={event => setLabel(event.target.value)}>
+        <FinanceCategoryOptions labels={[...new Set([...names.catalogLabels('expense'),
+          ...[...knownRows.values()].filter(row => row.entry_type === 'expense').map(row => row.category)])]} />
+      </select></label>
+      <AddFinanceCategory kind="expense" onAdded={setLabel} trigger="Create shared category" />
+    </>}
     <label>Planned amount ({selection.currency}){group && !initial ? ' (optional)' : ''}<input value={amount} required={!group || !!initial} inputMode="decimal" pattern={centsPattern}
       onChange={event => setAmount(event.target.value)} /></label>
     <button className="btn-primary" disabled={update.isPending}>{group && !initial && !amount ? 'Save category' : 'Save target'}</button>
@@ -223,7 +224,7 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
         </DetailPanel>}
         {incomeToday && !loading && !error && <DetailPanel title="Record income" trigger="+ Record income" triggerClassName="btn-primary">
           {close => <BudgetTransactionForm close={close} selection={selection} today={incomeToday}
-            capture={{ type: 'income', categories: available.map(row => row.category) }} />}
+            capture={{ type: 'income', categories: names.catalogLabels('income') }} />}
         </DetailPanel>}
       </div>
     </div>

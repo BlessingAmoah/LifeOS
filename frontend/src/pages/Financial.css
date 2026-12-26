@@ -1020,7 +1020,7 @@
     font-weight: 600;
   }
 
-  .statement-review-category input {
+  .statement-review-category select {
     width: 100%;
   }
 }
@@ -1571,6 +1571,16 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
 .finance-pill[data-kind='expense'] { background: var(--negative-bg); color: var(--negative); }
 .finance-pill[data-kind='refund'] { color: var(--link); }
 .finance-pill[data-kind='transfer'] { background: var(--muted-bg); }
+.finance-category-catalog > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: .75rem;
+}
+.finance-category-catalog[data-grid='true'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
 
 .transaction-ledger {
   width: 100%;

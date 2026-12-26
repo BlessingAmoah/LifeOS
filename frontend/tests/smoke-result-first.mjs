@@ -629,7 +629,7 @@ try {
       let transaction = null;
       let saveAttempts = 0;
       await page.route('**/api/transactions?*', route => route.fulfill({
-        json: { rows: transaction ? [transaction] : [], total: transaction ? 1 : 0, categories: ['Food'] },
+        json: { rows: transaction ? [transaction] : [], total: transaction ? 1 : 0, categories: ['Groceries & Food Essentials'] },
       }));
       await page.route('**/api/transactions', async route => {
         const request = route.request();
@@ -638,7 +638,7 @@ try {
         assert.equal(data.receipt_draft_id, receipts[0].id);
         assert.equal(data.keep_receipt_separate, true);
         assert.equal(data.description, 'North Market');
-        assert.equal(data.category, 'Food');
+        assert.equal(data.category, 'Groceries & Food Essentials');
         if (++saveAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Could not save expense.' } });
         transaction = { ...data, id: 'receipt-expense', currency: 'USD', transaction_date: receipts[0].receipt_date };
         receipts[0].transaction_id = transaction.id;
@@ -658,7 +658,7 @@ try {
       await page.getByText('Draft corrections saved. No transaction was created.').waitFor();
       assert.equal(saveAttempts, 0);
       await page.getByRole('button', { name: 'Review expense options' }).click();
-      await page.getByPlaceholder('e.g., Food, Salary, Rent').fill('Food');
+      await page.getByRole('combobox', { name: 'Category *', exact: true }).selectOption('Groceries & Food Essentials');
       const saveExpense = page.getByRole('button', { name: 'Save expense to Transactions' });
       await page.getByRole('checkbox', { name: 'Keep separate as a new expense' }).check();
       await saveExpense.click();

@@ -57,7 +57,7 @@ export function MonthTransactions({ filters, type, categoryKey }: {
   const size = 25;
   const [offset, setOffset] = useState(0);
   const heading = useId();
-  const params = { ...filters, type, category_key: categoryKey, limit: size, offset, view: 'page' };
+  const params = { ...filters, type, category_key: categoryKey, limit: size, offset, view: 'page', scope: 'report' };
   const transactions = useQuery({
     queryKey: ['transactions', 'cash-flow-detail', params],
     queryFn: async ({ signal }) => (await api.get<{

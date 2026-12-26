@@ -206,6 +206,7 @@ router.put(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), manualR
 
 const recordedActivity = `FROM transactions CROSS JOIN bounds
   WHERE user_id = $1 AND currency = $3 AND type IN ('income', 'expense')
+    AND allocation_kind IS NULL AND report_duplicate_of_id IS NULL
     AND transaction_date >= start_date AND transaction_date < start_date + duration`;
 const spendingGroupJoin = `LEFT JOIN (
   SELECT category_key AS group_key, spending_group FROM budget_category_groups WHERE user_id = $1

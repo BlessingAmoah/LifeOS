@@ -31,10 +31,10 @@ test('planner actuals preserve record precedence and longer targets stay separat
   await db.query(`CREATE TABLE users(id uuid PRIMARY KEY);
     CREATE TABLE transactions(id uuid DEFAULT gen_random_uuid(), user_id uuid, transaction_date date,
       currency varchar(3), type varchar(20), category varchar(100), amount numeric(12,2),
-      description text, statement_import_batch_id uuid, refund_of_id uuid)`);
+      description text, statement_import_batch_id uuid, refund_of_id uuid, UNIQUE (user_id, id))`);
   await db.query('INSERT INTO users VALUES ($1)', [user]);
   for (const migration of ['064_add_budget_plans', '065_add_budget_category_groups', '073_add_budget_manual_actuals',
-    '098_add_budget_workspace_tabs', '099_add_reusable_budget_rows']) {
+    '098_add_budget_workspace_tabs', '099_add_reusable_budget_rows', '113_add_finance_category_catalog']) {
     await db.query(readFileSync(resolve(__dirname, '../../database/migrations', `${migration}.sql`), 'utf8'));
   }
   for (const [path, exports] of [

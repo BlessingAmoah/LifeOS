@@ -16,6 +16,8 @@ import '../components/GroupedViews.css';
 import FinancialReview from '../components/FinancialReview';
 import FinancialAccounts from '../components/FinancialAccounts';
 import FinanceLayoutToggle from '../components/FinanceLayoutToggle';
+import FinanceCategoryCatalog, { AddFinanceCategory, FinanceCategoryOptions } from '../components/FinanceCategoryCatalog';
+import FinanceDuplicateReview from '../components/FinanceDuplicateReview';
 import FinanceRecordCard from '../components/FinanceRecordCard';
 import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
@@ -34,7 +36,7 @@ import { getNetWorthDisplay } from '../utils/netWorthDisplay';
 import { financeCents, financeErrorMessage, financeMoney, financeMoneyFromCents, financialCurrencies, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { useHistoryYear } from '../hooks/useHistoryYear';
-import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
+import { useFinanceCategories } from '../hooks/useFinanceCategories';
 import HistoryYearPicker from '../components/HistoryYearPicker';
 import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
@@ -71,6 +73,7 @@ const financeMore = [
   { label: 'Reports', items: [
     { id: 'reports', label: 'Reports' },
     { id: 'review', label: 'Manual Review' },
+    { id: 'categories', label: 'Category Catalog' },
   ] },
   { label: 'Imports & Receipts', items: [
     { id: 'transactions', label: 'Import statement', panel: 'import' },
@@ -160,6 +163,8 @@ interface SavingsGoalForm {
 interface Transaction {
   id: string;
   type: TransactionType;
+  allocation_kind?: 'savings' | 'investment' | null;
+  report_duplicate_of_id?: string | null;
   amount: string;
   category: string;
   description: string | null;
@@ -235,7 +240,7 @@ function OverviewTransactionSummary({ transaction }: { transaction: Transaction 
   const date = transaction.transaction_date.slice(0, 10);
   return <>
     <time dateTime={date}>{format(parseISO(date), 'MMM d')}</time>
-    <span className="finance-transaction-type">{transaction.refund_of_id ? 'Refund' : transaction.type}: </span>
+    <span className="finance-transaction-type">{transaction.refund_of_id ? 'Refund' : transaction.allocation_kind ?? transaction.type}: </span>
     <span className="finance-overview-transaction-amount" style={{ color: transactionColor(transaction) }}>{transactionAmount(transaction)}</span>
   </>;
 }
@@ -498,7 +503,7 @@ const Financial = () => {
     : requestedView === 'review' && searchParams.get('review_mode') === 'worksheets' ? 'budgets'
       : financeViews.find(view => view.id === requestedView)?.id ?? 'dashboard';
   const viewMode = activeFinanceView === 'receipts' ? 'transactions' : activeFinanceView;
-  const { presets: budgetCategoryPresets } = useBudgetCategoryNames(viewMode === 'budgets' || viewMode === 'transactions');
+  const { labels: budgetCategoryPresets } = useFinanceCategories(viewMode === 'budgets' || viewMode === 'transactions');
   const [writeNotices, setWriteNotices] = useState<Partial<Record<FinanceView, { message: string; error: boolean }>>>({});
   const notice = writeNotices[activeFinanceView];
   const setWriteNotice = (view: FinanceView, next?: { message: string; error: boolean }) => {
@@ -610,7 +615,8 @@ const Financial = () => {
   const [filterStorageFailed, setFilterStorageFailed] = useState(initialFilters.failed);
   const initialType = initialFilters.params.get('type');
   const [filterType, setFilterType] = useState<'all' | TransactionType>(
-    initialType === 'income' || initialType === 'expense' || initialType === 'transfer' ? initialType : 'all');
+    initialType === 'income' || initialType === 'expense' || initialType === 'transfer'
+      || initialType === 'savings' || initialType === 'investment' ? initialType : 'all');
   const [filterCategory, setFilterCategory] = useState(initialFilters.params.get('category') ?? '');
   const [filterAccount, setFilterAccount] = useState(initialFilters.params.get('account') ?? '');
   const storedDate = (key: string) => {
@@ -795,7 +801,7 @@ const Financial = () => {
       const { data } = await api.get<Transaction[]>('/transactions', { params: { ...filters, view: 'export' } });
       if (!data.length) throw new Error('No matching transactions remain to export.');
       if (format === 'csv') exportTransactionsToCSV(data);
-      else await exportToPDF('Transactions', data.map(row => ({ ...row, type: row.refund_of_id ? 'refund' : row.type })), [
+      else await exportToPDF('Transactions', data.map(row => ({ ...row, type: row.refund_of_id ? 'refund' : row.allocation_kind ?? row.type })), [
         { key: 'transaction_date', label: 'Date' },
         { key: 'type', label: 'Type' },
         { key: 'amount', label: 'Amount' },
@@ -869,6 +875,8 @@ const Financial = () => {
       <option value="all">All types</option>
       <option value="income">Income</option>
       <option value="expense">Expense</option>
+      <option value="savings">Savings contribution</option>
+      <option value="investment">Investment contribution</option>
       <option value="transfer">Transfer</option>
     </select>
     <select aria-label="Filter by transaction category" value={filterCategory}
@@ -1006,7 +1014,7 @@ const Financial = () => {
   });
 
   // Budget form
-  const { register: registerBudget, handleSubmit: handleBudgetSubmit, reset: resetBudget, setValue: setBudgetValue } = useForm<BudgetForm>({
+  const { register: registerBudget, handleSubmit: handleBudgetSubmit, reset: resetBudget, setValue: setBudgetValue, watch: watchBudget } = useForm<BudgetForm>({
     defaultValues: {
       category: '',
       budget_amount: 0,
@@ -1032,7 +1040,9 @@ const Financial = () => {
   });
 
   const watchTransactionIsRecurring = watchTransaction('is_recurring');
-  const isTransfer = watchTransaction('type') === 'transfer';
+  const transactionType = watchTransaction('type');
+  const savedTransactionCategory = watchTransaction('category');
+  const isTransfer = transactionType === 'transfer';
   const sourceAccount = findAccount(watchTransaction('financial_account_id'));
   const accountOptions = (currentId: string | null | undefined) => accounts.filter(account =>
     (!account.is_archived || account.id === currentId) &&
@@ -1362,7 +1372,7 @@ const Financial = () => {
     setSelectedTransaction(transaction);
     setIsEditing(true);
     setTransactionPanel('editor');
-    setTransactionValue('type', transaction.type);
+    setTransactionValue('type', transaction.allocation_kind ?? transaction.type);
     setTransactionValue('amount', transaction.amount);
     setTransactionValue('category', transaction.type === 'transfer' ? '' : transaction.category);
     setTransactionValue('description', transaction.description || '');
@@ -1518,7 +1528,8 @@ const Financial = () => {
     }
   };
 
-  const standardCategories = new Set([...budgetCategoryPresets('income'), ...budgetCategoryPresets('expense')].map(category => category.toLowerCase()));
+  const standardCategories = new Set(['transfer', ...(['income', 'expense', 'savings', 'investment'] as const)
+    .flatMap(budgetCategoryPresets).map(category => category.toLowerCase())]);
   const reviewCategories = categories.filter(category => category.trim() && !standardCategories.has(category.trim().toLowerCase()));
   const goalRows = [
     ...(savingsGoals ?? []).map(record => ({ kind: 'savings' as const, record, name: record.name, currency: record.currency || 'USD', type: record.is_emergency_fund ? 'Emergency fund' : 'Savings goal' })),
@@ -1615,7 +1626,7 @@ const Financial = () => {
         {linkedTransaction.data && <div>
           <h2>{linkedTransaction.data.description || linkedTransaction.data.category}</h2>
           <p>{transactionAmount(linkedTransaction.data)}</p>
-          <p>{linkedTransaction.data.transaction_date.slice(0, 10)} · {linkedTransaction.data.type} · {linkedTransaction.data.category}</p>
+          <p>{linkedTransaction.data.transaction_date.slice(0, 10)} · {linkedTransaction.data.allocation_kind ?? linkedTransaction.data.type} · {linkedTransaction.data.category}</p>
           {searchParams.has('budget_actual') && (linkedTransaction.data.refund_of_id || linkedTransaction.data.has_refunds) &&
             <DetailPanel title="Refund and original purchase" trigger={linkedTransaction.data.refund_of_id ? 'View original purchase' : 'View refund history'}>
               {() => <BudgetRefundSource transaction={linkedTransaction.data!} period={searchParams.get('actual_period')} />}
@@ -1662,10 +1673,12 @@ const Financial = () => {
                     }}>Import history</button>
                   {reviewCategories.length > 0 && <DetailPanel title="Saved categories to review" trigger="Review saved categories">
                     {() => <>
-                      <p>These names are already recorded but are not standard suggestions. No saved transactions or budget targets were renamed or merged.</p>
+                      <p>These saved names are not in the catalog. They stay separate until you recategorize them.</p>
                       <ul>{reviewCategories.map(category => <li key={category}>{category}</li>)}</ul>
                     </>}
                   </DetailPanel>}
+                  {!transactionPanel && <button type="button" className="btn-secondary"
+                    onClick={() => selectFinanceView('categories')}>Category Catalog</button>}
                   {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal &&
                     (['csv', 'pdf'] as const).map(format =>
                       <button key={format} type="button" className="btn-secondary" disabled={transactionExport.isPending}
@@ -1824,6 +1837,7 @@ const Financial = () => {
 
       {viewMode === 'accounts' && <FinancialAccounts showUsd={showUsd} reportingDate={reportingDate} />}
       {viewMode === 'review' && <FinancialReview initialDate={financialHistoryDate} />}
+      {viewMode === 'categories' && <FinanceCategoryCatalog key={ownerId} />}
       {viewMode === 'payroll' && <PaystubImport reportingDate={reportingDate} focusUpload={requestedPanel === 'upload'} />}
       {viewMode === 'insurance' && <InsurancePolicies />}
 
@@ -1984,9 +1998,12 @@ const Financial = () => {
               </>}
               <div className="form-group">
                 <label>Type *</label>
-                <select {...registerTransaction('type', { required: true })}>
+                <select {...registerTransaction('type', { required: true,
+                  onChange: () => setTransactionValue('category', '') })}>
                   {!receiptExpense && <option value="income">Income</option>}
                   <option value="expense">Expense</option>
+                  {!receiptExpense && <option value="savings">Savings contribution</option>}
+                  {!receiptExpense && <option value="investment">Investment contribution</option>}
                   {!receiptExpense && <option value="transfer">Transfer</option>}
                 </select>
               </div>
@@ -2001,20 +2018,15 @@ const Financial = () => {
                   {...registerTransaction('amount', { required: true, min: 0.01 })}
                 />
               </div>
-              {!isTransfer && <div className="form-group">
+              {transactionType !== 'transfer' && <div className="form-group">
                 <label htmlFor="finance-transaction-category">Category *</label>
-                <input
-                  id="finance-transaction-category"
-                  type="text"
-                  placeholder="e.g., Food, Salary, Rent"
-                  list="finance-transaction-categories"
-                  required
-                  {...registerTransaction('category', { required: !isTransfer })}
-                />
-                <datalist id="finance-transaction-categories">
-                  {budgetCategoryPresets(watchTransaction('type') === 'income' ? 'income' : 'expense')
-                    .map(category => <option key={category} value={category} />)}
-                </datalist>
+                <select id="finance-transaction-category" required value={savedTransactionCategory}
+                  {...registerTransaction('category', { required: true })}>
+                  <FinanceCategoryOptions labels={budgetCategoryPresets(transactionType)} value={savedTransactionCategory} />
+                </select>
+                <AddFinanceCategory kind={transactionType} onAdded={category => setTransactionValue('category', category)} />
+                {['savings', 'investment'].includes(transactionType) &&
+                  <small>Records an outflow, not an account transfer. It does not count as operating spending.</small>}
               </div>}
               <div className="form-group">
                 <label>Description</label>
@@ -2224,10 +2236,11 @@ const Financial = () => {
               {transactions.map(transaction => {
                 const title = transaction.description || transaction.category;
                 const date = transaction.transaction_date.slice(0, 10);
-                const kind = transaction.refund_of_id ? 'refund' : transaction.type;
+                const kind = transaction.refund_of_id ? 'refund' : transaction.allocation_kind ?? transaction.type;
                 const account = transactionAccount(transaction);
                 const currency = transaction.currency || 'USD';
-                const refundAction = (close: () => void) => transaction.type === 'expense' &&
+                const refundAction = (close: () => void) => kind !== 'savings' && kind !== 'investment'
+                  && !transaction.report_duplicate_of_id && transaction.type === 'expense' &&
                   <button type="button" className="btn-secondary"
                     onClick={() => { close(); openRefunds(transaction.refund_of_id ?? transaction.id); }}>
                     {transaction.refund_of_id ? 'View original purchase' : transaction.has_refunds ? 'View refunds' : 'Record refund'}
@@ -2253,12 +2266,16 @@ const Financial = () => {
                           {datedUsdEstimate(transactionRates, transaction.amount.replace(/^-/, ''), currency, transaction.transaction_date)}
                         </p>}
                         {refundAction(close)}
+                        {(kind === 'income' || kind === 'expense') && !transaction.has_refunds &&
+                          <FinanceDuplicateReview id={transaction.id} title={title} excluded={!!transaction.report_duplicate_of_id}
+                            onChange={() => { invalidateTransactionReports(); close(); }} />}
                       </>}
                     </DetailPanel>
                   </th>
                   <td role="cell" className="transaction-ledger-category">{transaction.category}</td>
                   <td role="cell" className="transaction-ledger-account">{account || 'Not recorded'}</td>
-                  <td role="cell" className="transaction-ledger-kind"><span className="finance-pill" data-kind={kind}>{kind}</span></td>
+                  <td role="cell" className="transaction-ledger-kind"><span className="finance-pill" data-kind={kind}>{kind}</span>
+                    {transaction.report_duplicate_of_id && <small>Excluded from reports</small>}</td>
                   <td role="cell" className="transaction-ledger-amount">
                     <strong style={{ color: transactionColor(transaction) }}>{transactionAmount(transaction)}</strong>
                     <small>{currency}</small>
@@ -2313,17 +2330,11 @@ const Financial = () => {
               <h3 id="recurring-limit-form-title">{isEditing ? 'Edit recurring limit' : 'New recurring limit'}</h3>
               <div className="form-group">
                 <label htmlFor="recurring-limit-category">Category *</label>
-                <input
-                  id="recurring-limit-category"
-                  type="text"
-                  autoFocus
-                  list="finance-limit-categories"
-                  placeholder="e.g., Food, Transportation, Entertainment"
-                  {...registerBudget('category', { required: true })}
-                />
-                <datalist id="finance-limit-categories">
-                  {budgetCategoryPresets('expense').map(category => <option key={category} value={category} />)}
-                </datalist>
+                <select id="recurring-limit-category" autoFocus required value={watchBudget('category')}
+                  {...registerBudget('category', { required: true })}>
+                  <FinanceCategoryOptions labels={budgetCategoryPresets('expense')} value={watchBudget('category')} />
+                </select>
+                <AddFinanceCategory kind="expense" onAdded={category => setBudgetValue('category', category)} />
               </div>
               <div className="form-group">
                 <label htmlFor="recurring-limit-amount">Limit amount (USD) *</label>

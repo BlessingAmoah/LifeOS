@@ -6,6 +6,8 @@ import { financeCents, financeErrorMessage, financeMoneyFromCents, refreshFinanc
 import { categoryKey, groupedContributions, trackerRowKey, workspaceBounds, type Entry, type PlanLine, type Tracker, type TrackerRow, type WorkspacePeriod } from '../utils/budgetWorkspace';
 import { budgetTrackerCategories } from '../data/budgetCategories';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
+import { useFinanceCategories } from '../hooks/useFinanceCategories';
+import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
@@ -18,6 +20,8 @@ const moneyPattern = '(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?';
 const titles = { savings: 'Savings', investments: 'Investments', debt: 'Debt', tithe: 'Tithe' };
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const amountValue = (value: string | undefined) => value !== undefined && new RegExp(`^${moneyPattern}$`).test(value);
+const allocationCategoryKind = (tracker: Tracker) => tracker === 'savings' ? 'savings'
+  : tracker === 'investments' ? 'investment' : null;
 
 function EntryForm({ tracker, selection, today, entry, target, close, initialDate, row }: {
   tracker: Tracker; selection: WorkspaceSelection; today: string; entry?: Entry; target: boolean; close: () => void; initialDate?: string;
@@ -34,6 +38,8 @@ function EntryForm({ tracker, selection, today, entry, target, close, initialDat
   const [paid, setPaid] = useState(entry?.paid ?? tracker !== 'tithe');
   const [kind, setKind] = useState<Entry['kind']>(entry?.kind ?? (target ? 'target' : tracker === 'savings' || tracker === 'investments' ? 'contribution' : 'payment'));
   const fixedRow = tracker !== 'tithe' && Boolean(row || entry);
+  const categoryKind = allocationCategoryKind(tracker);
+  const { labels } = useFinanceCategories(!!categoryKind);
   const client = useQueryClient();
   const path = `${workspaceApi}/entries/${tracker}`;
   const save = useMutation({
@@ -64,8 +70,11 @@ function EntryForm({ tracker, selection, today, entry, target, close, initialDat
       <option value="contribution">Contribution</option><option value="withdrawal">Withdrawal</option>
     </select></label>}
     {tracker !== 'debt' && <label>{tracker === 'tithe' ? 'Purpose or recipient' : 'Category'}
-      <input required readOnly={fixedRow} maxLength={100} value={category} onChange={event => setCategory(event.target.value)} />
+      {categoryKind && !fixedRow ? <select required value={category} onChange={event => setCategory(event.target.value)}>
+        <FinanceCategoryOptions labels={labels(categoryKind)} value={category} />
+      </select> : <input required readOnly={fixedRow} maxLength={100} value={category} onChange={event => setCategory(event.target.value)} />}
     </label>}
+    {categoryKind && !fixedRow && <AddFinanceCategory kind={categoryKind} onAdded={setCategory} />}
     {tracker !== 'tithe' && <label>{tracker === 'debt' ? 'Bank / lender' : 'Bank / account (optional)'}
       <input maxLength={100} readOnly={fixedRow} required={tracker === 'debt'} value={account} onChange={event => setAccount(event.target.value)} />
     </label>}
@@ -83,6 +92,8 @@ function EntryForm({ tracker, selection, today, entry, target, close, initialDat
 }
 
 function TrackerRowsForm({ tracker, close }: { tracker: Tracker; close: () => void }) {
+  const categoryKind = allocationCategoryKind(tracker);
+  const { labels } = useFinanceCategories(!!categoryKind);
   const client = useQueryClient();
   const [mode, setMode] = useState<'single' | 'paste'>('single');
   const [category, setCategory] = useState('');
@@ -110,8 +121,11 @@ function TrackerRowsForm({ tracker, close }: { tracker: Tracker; close: () => vo
       <option value="single">Add one row</option><option value="paste">Paste a list</option>
     </select></label>
     {mode === 'single' ? <>
-      <label>{tracker === 'debt' ? 'Bank / lender' : 'Category'}<input value={category} maxLength={100} required
-        onChange={event => setCategory(event.target.value)} /></label>
+      <label>{tracker === 'debt' ? 'Bank / lender' : 'Category'}{categoryKind
+        ? <select required value={category} onChange={event => setCategory(event.target.value)}>
+          <FinanceCategoryOptions labels={labels(categoryKind)} value={category} />
+        </select> : <input value={category} maxLength={100} required onChange={event => setCategory(event.target.value)} />}</label>
+      {categoryKind && <AddFinanceCategory kind={categoryKind} onAdded={setCategory} />}
       {tracker !== 'debt' && <label>Bank / account (optional)<input value={account} maxLength={100}
         onChange={event => setAccount(event.target.value)} /></label>}
     </> : <label>{tracker === 'debt' ? 'Paste one lender per line' : 'Paste one category per line, with an optional tab-separated bank or account'}
@@ -356,9 +370,12 @@ export function BudgetTransactionForm({ selection, today, close, capture }: {
     if ((!needsAccount || validAccount) && category && purpose.trim() && amountValue(amount) && financeCents(amount) > 0n) save.mutate();
   }}>
     <label>Date<input type="date" required min={bounds.from} max={bounds.to} value={date} onChange={event => setDate(event.target.value)} /></label>
-    {capture.type === 'income' && <label>Category<select value={category} required onChange={event => setCategory(event.target.value)}>
-      {capture.categories.map(label => <option key={label}>{label}</option>)}
-    </select></label>}
+    {capture.type === 'income' && <>
+      <label>Category<select value={category} required onChange={event => setCategory(event.target.value)}>
+        <FinanceCategoryOptions labels={capture.categories} value={category} />
+      </select></label>
+      <AddFinanceCategory kind="income" onAdded={setCategory} />
+    </>}
     {capture.type === 'income' && <label>Deposit account{!needsAccount && ' (optional)'}
       <select value={validAccount ? accountId : ''} required={needsAccount} onChange={event => setAccountId(event.target.value)}>
         <option value="">{needsAccount ? `Choose a ${selection.currency} account` : 'No linked account (USD)'}</option>

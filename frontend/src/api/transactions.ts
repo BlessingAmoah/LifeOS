@@ -1,6 +1,6 @@
 import api from '../services/api';
 
-export type TransactionType = 'income' | 'expense' | 'transfer';
+export type TransactionType = 'income' | 'expense' | 'transfer' | 'savings' | 'investment';
 export type TransactionForm = {
   type: TransactionType;
   amount: string;
@@ -18,8 +18,11 @@ export type TransactionForm = {
 
 export function transactionPayload(data: TransactionForm) {
   const transfer = data.type === 'transfer';
+  const allocation = data.type === 'savings' || data.type === 'investment' ? data.type : null;
   return {
     ...data,
+    type: allocation ? 'expense' : data.type,
+    allocation_kind: allocation,
     category: transfer ? 'Transfer' : data.category,
     tags: data.tags ? data.tags.split(',').map(tag => tag.trim()).filter(Boolean) : [],
     is_recurring: !transfer && data.is_recurring,

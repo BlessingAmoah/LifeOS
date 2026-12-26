@@ -663,7 +663,7 @@ try {
     const transaction = page.getByRole('dialog', { name: 'Log an expense' });
     const amount = transaction.getByLabel('Amount (USD)');
     await amount.fill('12.50');
-    await transaction.getByLabel('Category').fill('Food');
+    await transaction.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Groceries & Food Essentials');
     await page.waitForURL('**/dashboard/documents');
     await saveCapture(transaction, amount, '12.50', 'Expense saved.');
     await shortcut('Journal entry');

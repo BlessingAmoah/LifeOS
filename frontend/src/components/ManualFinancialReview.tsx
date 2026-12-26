@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
-import { budgetCategories } from '../data/budgetCategories';
+import { useFinanceCategories } from '../hooks/useFinanceCategories';
+import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
@@ -26,14 +27,13 @@ const amountPattern = `-?${unsignedAmountPattern}`;
 const validAmount = new RegExp(`^${amountPattern}$`);
 const reportLimit = 200;
 const sections = [
-  { key: 'income', label: 'Income', categories: [...budgetCategories.income, 'Extra income'] },
-  { key: 'needs', label: 'Needs', categories: ['Housing & Utilities', 'Groceries & Food Essentials', 'Rent', 'Utilities & Internet',
-    'Groceries', 'Transportation', 'Insurance', 'Medical', 'Car maintenance'] },
-  { key: 'wants', label: 'Wants', categories: ['Dining & Entertainment', 'Dining Out', 'Entertainment', 'Shopping', 'Travel', 'Clothing'] },
-  { key: 'debt', label: 'Debt', categories: ['Personal loan', 'Credit card payment', 'Loan payment', 'Interest'] },
-  { key: 'savings', label: 'Savings', categories: ['Savings', 'Weekly Savings', 'Emergency Savings', 'Health Savings Account (HSA)'] },
-  { key: 'investments', label: 'Investments', categories: ['Investment', 'Ghana Investment', 'Retirement contribution'] },
-  { key: 'other', label: 'Other', categories: ['Tithe', 'Offering', 'Family support', 'Tax Payments', 'Money Lent'] },
+  { key: 'income', label: 'Income' },
+  { key: 'needs', label: 'Needs' },
+  { key: 'wants', label: 'Wants' },
+  { key: 'debt', label: 'Debt' },
+  { key: 'savings', label: 'Savings' },
+  { key: 'investments', label: 'Investments' },
+  { key: 'other', label: 'Other' },
 ] as const;
 type ReviewSection = typeof sections[number]['key'];
 const entrySection = (entry: ManualEntry): ReviewSection => entry.type === 'income' ? 'income' : entry.group ?? 'other';
@@ -118,6 +118,9 @@ export default function ManualFinancialReview({ selection }: {
     };
   }, [dirty]);
   const section = sections.find(item => item.key === sectionKey) ?? sections[0];
+  const kind = section.key === 'income' || section.key === 'savings' ? section.key
+    : section.key === 'investments' ? 'investment' : 'expense';
+  const { labels: categoryLabels } = useFinanceCategories();
   const categoryId = useId();
   const save = useMutation({
     mutationFn: async (report: Report) => (await api.put<SavedReport>('/budgets/review/manual', report, { params: selection })).data,
@@ -310,16 +313,17 @@ export default function ManualFinancialReview({ selection }: {
           </div>)}
         </dl>}
       {draft ? <>
-        <datalist id={categoryId}>{section.categories.map(category =>
-          <option key={category} value={category} />)}</datalist>
+        <AddFinanceCategory kind={kind} />
         {sectionEntries.length > 0 && !isAllocation && layout === 'list' && <div className="review-entry-header" aria-hidden="true">
           <span>Category</span><span>Amount ({currency})</span><span />
         </div>}
         <div className="review-draft-entries" data-layout={layout} data-allocation={isAllocation}>
         {draft.entries.map((row, i) => entrySection(row) === section.key && <fieldset key={row.id} disabled={busy}>
           <legend>Entry {i + 1}</legend>
-          <label><span>Category</span><input {...fieldProps(row.id, 'category')} required maxLength={100} list={categoryId} value={row.category}
-            onChange={event => change(row.id, { category: event.target.value })} /></label>
+          <label><span>Category</span><select {...fieldProps(row.id, 'category')} aria-label="Category" required value={row.category}
+            onChange={event => change(row.id, { category: event.target.value })}>
+            <FinanceCategoryOptions labels={categoryLabels(kind)} value={row.category} />
+          </select></label>
           <label><span>Amount ({currency})</span><input {...fieldProps(row.id, 'amount')} required inputMode="decimal" pattern={row.activity ? unsignedAmountPattern : amountPattern} value={row.amount}
             onChange={event => change(row.id, { amount: event.target.value })} /></label>
           {isAllocation && <div className="review-entry-activity">

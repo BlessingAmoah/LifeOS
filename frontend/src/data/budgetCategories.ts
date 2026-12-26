@@ -6,10 +6,13 @@ export const householdExpenseCategories = [
 ];
 
 export const budgetCategories = {
-  income: ['Salary', 'Bonus', 'Relocation', 'RSU', 'Others', 'ESPP', 'HSA',
-    'RSU sale proceeds', 'Relocation stipend', 'Relocation reimbursement', 'Other income'],
+  income: ['Salary', 'Bonus', 'Relocation', 'RSU', 'Others'],
   expense: householdExpenseCategories,
 };
+
+export const financeCategoryLabels = { expense: 'Expense', income: 'Income', savings: 'Savings', investment: 'Investment' } as const;
+export type FinanceCategoryKind = keyof typeof financeCategoryLabels;
+export const financeCategoryKinds = Object.keys(financeCategoryLabels) as FinanceCategoryKind[];
 
 export const budgetTrackerCategories = {
   debt: ['debt', 'debt payment', 'loan payment', 'interest', 'credit card payment', 'debt payments', 'student loan', 'car loan', 'credit card'],

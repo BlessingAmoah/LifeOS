@@ -178,10 +178,12 @@ test('Statement imports show automatic matching without a toggle', async (t) => 
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
   const { default: StatementPreview } = await server.ssrLoadModule('/src/components/StatementPreview.tsx');
-  const html = renderToString(React.createElement(StatementPreview, {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const html = renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(StatementPreview, {
     accounts: [{ id: 'checking', name: 'Checking', currency: 'USD', is_archived: false }],
     loading: false, onClose() {}, onImported() {},
-  }));
+  })));
   assert.match(html, /automatically recognizes small changes to supported PDF headers and flags similar transaction descriptions/);
   assert.match(html, /href="\/lifeos-sample-statement\.csv" download="">Download sample CSV<\/a>/);
   assert.match(html, /type="checkbox"[^>]*\/> Combined statement \(match accounts by last four digits\)/);
