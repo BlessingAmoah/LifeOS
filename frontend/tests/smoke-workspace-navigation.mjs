@@ -180,6 +180,9 @@ try {
       if (path === '/budgets/report') return route.fulfill({ json: options.currency === 'USD' ? budgetReport
         : options.currency === 'CAD' ? [budgetReport[2]] : options.currency === 'EUR'
           ? [{ month: '2026-02', type: 'income', category_key: 'salary', category: 'Salary', amount: '50.00', transaction_count: 1 }]
+          : options.currency === 'GBP' ? ['Housing', 'Groceries', 'Dining', 'Clothing'].map((category, index) => ({
+            month: '2026-02', type: 'expense', category, category_key: category.toLowerCase(), amount: String(30 - index * 10), transaction_count: 1,
+          }))
           : [] });
       if (path === '/budgets/report/groups') {
         if (request.method() === 'GET') return route.fulfill({ json: customSpendingGroups });
@@ -1414,10 +1417,43 @@ try {
     await unifiedReports.getByLabel('Report currency').selectOption('USD');
     await period.selectOption('This year to date');
     await unifiedReports.getByRole('button', { name: 'Summary', exact: true }).click();
-    await unifiedReports.locator('dd').getByText('-$575.00', { exact: true }).waitFor();
-    assert.deepEqual(await unifiedReports.locator('dd').allTextContents(), ['$0.00', '$575.00', '-$575.00']);
-    const expenseBreakdown = unifiedReports.getByRole('table', { name: 'Expenses by category' });
-    await expenseBreakdown.getByRole('rowheader', { name: /Estimated Taxes/ }).waitFor();
+    const summary = unifiedReports.getByRole('region', { name: 'Income and spending summary' });
+    await summary.getByText('Spending exceeded income').waitFor();
+    assert.deepEqual(await summary.locator('dd').allTextContents(), ['-$575.00', '$0.00', '$575.00']);
+    const summaryBreakdown = summary.getByRole('region', { name: 'Summary category breakdown' });
+    const summaryLayout = summaryBreakdown.getByRole('group', { name: 'Category layout' });
+    await summaryLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    const refundSummary = summaryBreakdown.getByRole('button', { name: 'View Tax Payments spending transactions' });
+    await refundSummary.press('Enter');
+    const summaryDetail = page.getByRole('dialog', { name: 'Tax Payments transactions' });
+    await summaryDetail.getByText('Net spending: -$25.00', { exact: true }).waitFor();
+    await summaryDetail.getByText(/Refund ·/).waitFor();
+    await page.keyboard.press('Escape');
+    await refundSummary.and(page.locator(':focus')).waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('GBP');
+    const expandSummary = summaryBreakdown.getByRole('button', { name: 'Show all 4 categories' });
+    await expandSummary.waitFor();
+    assert.equal(await summaryBreakdown.getByRole('listitem').count(), 3);
+    await expandSummary.click();
+    await summaryLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    assert.equal(await summaryBreakdown.getByRole('listitem').count(), 4);
+    assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'GBP');
+    await page.reload();
+    await summaryLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    for (const [width, columns] of [[320, 1], [390, 2], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      const positions = await summaryBreakdown.getByRole('listitem').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+      assert.equal(positions.filter(top => top === positions[0]).length, columns, `Summary grid at ${width}px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize(reportViewport);
+    await unifiedReports.getByLabel('Report currency').selectOption('EUR');
+    await summaryBreakdown.getByText('No spending categories in this period and currency.').waitFor();
+    await summaryBreakdown.getByRole('button', { name: 'Income', exact: true }).click();
+    await summaryBreakdown.getByRole('button', { name: 'View Salary income transactions' }).waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('JPY');
+    await summary.getByText('No income or spending was recorded for this period and currency.').waitFor();
+    await unifiedReports.getByLabel('Report currency').selectOption('USD');
     await unifiedReports.getByRole('button', { name: 'Report display settings' }).click();
     const reportDisplay = page.getByRole('dialog', { name: 'Report display settings' });
     const reportEstimate = reportDisplay.getByLabel('Show separate estimated USD report');
@@ -1434,6 +1470,7 @@ try {
     await reportDisplay.waitFor({ state: 'hidden' });
     await unifiedReports.getByLabel('Report currency').selectOption('CAD');
     await unifiedReports.getByText('CAD 0.00', { exact: true }).first().waitFor();
+    await summary.getByText('Income and spending were equal').waitFor();
     await unifiedReports.getByRole('button', { name: 'Categories', exact: true }).click();
     assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'CAD');
     const categoriesReport = unifiedReports.getByRole('region', { name: 'Report categories' });

@@ -160,6 +160,7 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
     .map(view => `employment?view=${view}`),
   ...['dashboard', 'accounts', 'networth', 'transactions', 'payroll', 'receipts', 'cashflow', 'summary', 'review', 'goals',
     'investments', 'insurance', 'planning'].map(view => `finance?view=${view}`),
+  'finance?view=reports&report=summary',
   'finance?view=reports&report=categories',
   'finance?view=reports&report=trends',
   'finance?view=reports&report=needs',
@@ -379,6 +380,11 @@ try {
           ];
           if (target === 'finance?view=reports&report=categories') {
             selectors.push('.finance-categories :is(button, input, select, summary):not(dialog *)');
+          }
+          if (target === 'finance?view=reports&report=summary') {
+            const summary = page.getByRole('region', { name: 'Summary category breakdown' });
+            await summary.getByRole('button', { name: 'Grid', exact: true }).click();
+            selectors.push('.finance-summary button:not(dialog *)');
           }
           if (target === 'finance?view=reports&report=trends') {
             selectors.push('.finance-trends :is(button, select):not(dialog *)');
