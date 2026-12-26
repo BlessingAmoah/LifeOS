@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuthStore } from '../context/AuthContext';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { budgetCategories } from '../data/budgetCategories';
 import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
@@ -8,13 +10,19 @@ import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import CardActions from './CardActions';
 import ConfirmButton from './ConfirmButton';
+import DetailPanel from './DetailPanel';
+import ShortHelp from './ShortHelp';
 
-type ManualEntry = { type: 'income' | 'expense'; category: string; group: 'needs' | 'wants' | 'debt' | 'savings' | null; amount: string };
+const activities = { contribution: 'Contribution from income', income: 'Income', withdrawal: 'Withdrawal', fee: 'Fee or expense' } as const;
+type Activity = keyof typeof activities;
+type ManualEntry = { type: 'income' | 'expense'; category: string; group: 'needs' | 'wants' | 'debt' | 'savings' | 'investments' | null;
+  amount: string; activity?: Activity | null };
 type Report = { entries: ManualEntry[]; notes: string };
 type SavedReport = Report & { updated_at: string };
 type Draft = { entries: (ManualEntry & { id: string })[]; notes: string };
 type Rollup = { source_dates: string[]; entries: (ManualEntry & { group_conflict: boolean })[] };
-const amountPattern = '-?(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,2})?';
+const unsignedAmountPattern = '(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,2})?';
+const amountPattern = `-?${unsignedAmountPattern}`;
 const validAmount = new RegExp(`^${amountPattern}$`);
 const reportLimit = 200;
 const sections = [
@@ -23,17 +31,24 @@ const sections = [
     'Groceries', 'Transportation', 'Insurance', 'Medical', 'Car maintenance'] },
   { key: 'wants', label: 'Wants', categories: ['Dining & Entertainment', 'Dining Out', 'Entertainment', 'Shopping', 'Travel', 'Clothing'] },
   { key: 'debt', label: 'Debt', categories: ['Personal loan', 'Credit card payment', 'Loan payment', 'Interest'] },
-  { key: 'savings', label: 'Savings & Investments', categories: ['Savings', 'Weekly Savings', 'Emergency Savings',
-    'Health Savings Account (HSA)', 'Investment', 'Ghana Investment'] },
+  { key: 'savings', label: 'Savings', categories: ['Savings', 'Weekly Savings', 'Emergency Savings', 'Health Savings Account (HSA)'] },
+  { key: 'investments', label: 'Investments', categories: ['Investment', 'Ghana Investment', 'Retirement contribution'] },
   { key: 'other', label: 'Other', categories: ['Tithe', 'Offering', 'Family support', 'Tax Payments', 'Money Lent'] },
 ] as const;
 type ReviewSection = typeof sections[number]['key'];
 const entrySection = (entry: ManualEntry): ReviewSection => entry.type === 'income' ? 'income' : entry.group ?? 'other';
-const sectionFields = (key: ReviewSection): Pick<ManualEntry, 'type' | 'group'> => ({
+const allocation = (key: ReviewSection) => key === 'savings' || key === 'investments';
+const sectionFields = (key: ReviewSection, row?: ManualEntry): Pick<ManualEntry, 'type' | 'group' | 'activity'> => ({
   type: key === 'income' ? 'income' : 'expense',
   group: key === 'income' || key === 'other' ? null : key,
+  activity: allocation(key) ? row?.activity ?? (row?.amount.startsWith('-') ? 'withdrawal' : 'contribution') : null,
 });
-const categoryKey = (entry: ManualEntry) => `${entry.type}:${entry.category.trim().toLowerCase()}`;
+const categoryKey = (entry: ManualEntry) => {
+  const section = entrySection(entry);
+  return `${allocation(section) ? `${section}:${entry.activity ?? 'legacy'}` : entry.type}:${entry.category.trim().toLowerCase()}`;
+};
+const signedActivity = (row: ManualEntry, amount: bigint) => row.activity === 'withdrawal' || row.activity === 'fee' ? -amount : amount;
+const activityLabel = (row: ManualEntry) => row.activity ? activities[row.activity] : 'Needs classification';
 const makeDraft = (report: Report): Draft => ({
   ...report, entries: report.entries.map(entry => ({ ...entry, id: crypto.randomUUID() })),
 });
@@ -61,9 +76,11 @@ function validate(entries: Draft['entries']) {
     if (!category || category.length > 100 || category.toLowerCase() === 'uncategorized')
       issues.push({ row, index, field: 'category', message: 'Enter a specific category (1–100 characters).' });
     else if (counts.get(categoryKey(row))! > 1)
-      issues.push({ row, index, field: 'category', message: `Duplicate “${category}”. Combine or rename this ${row.type} category.` });
+      issues.push({ row, index, field: 'category', message: `Duplicate “${category}”. Combine or rename this category for the same activity.` });
     if (!validAmount.test(row.amount))
       issues.push({ row, index, field: 'amount', message: 'Use up to 16 digits and two decimal places, e.g. 12.50.' });
+    else if (row.activity && row.amount.startsWith('-'))
+      issues.push({ row, index, field: 'amount', message: 'Enter a nonnegative amount; the activity type sets the direction.' });
   });
   return issues;
 }
@@ -72,6 +89,9 @@ export default function ManualFinancialReview({ selection }: {
   selection: { period: string; date: string; currency: string };
 }) {
   const client = useQueryClient();
+  const ownerId = useAuthStore(state => state.user?.id);
+  const layoutKey = ownerId ? `lifeos-manual-review-layout:${ownerId}` : null;
+  const [layout, setLayout] = useState(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const queryKey = ['manual-financial-review', selection];
   const saved = useQuery({
     queryKey,
@@ -146,12 +166,15 @@ export default function ManualFinancialReview({ selection }: {
   const missing = coverage ? sourceDates(selection.date, period).filter(date => !coverage.dates.includes(date)) : [];
   const conflicts = draft?.entries.filter(row => coverage?.conflicts.includes(row.id) && entrySection(row) === 'other') ?? [];
   const { currency } = selection;
-  const totals = (matches: (row: ManualEntry) => boolean) => (report?.entries ?? [])
+  const totals = (matches: (row: ManualEntry) => boolean, sign = false) => (report?.entries ?? [])
     .filter(row => matches(row) && validAmount.test(row.amount))
-    .reduce((total, row) => total + financeCents(row.amount), 0n);
+    .reduce((total, row) => total + (sign ? signedActivity(row, financeCents(row.amount)) : financeCents(row.amount)), 0n);
   const income = totals(row => row.type === 'income');
-  const savings = totals(row => entrySection(row) === 'savings');
-  const spending = totals(row => row.type === 'expense' && row.group !== 'savings');
+  const spending = totals(row => row.type === 'expense' && !allocation(entrySection(row)));
+  const operating = income - spending;
+  const contributions = (key: 'savings' | 'investments') => totals(row => row.group === key && row.activity === 'contribution');
+  const remaining = operating < 0n ? 0n : operating - contributions('savings') - contributions('investments');
+  const unclassified = report?.entries.filter(row => row.group === 'savings' && !row.activity).length ?? 0;
   const money = (value: bigint) => financeMoneyFromCents(currency, value);
   const change = (id: string, patch: Partial<ManualEntry>) => {
     setDraft(previous => previous && ({
@@ -173,10 +196,13 @@ export default function ManualFinancialReview({ selection }: {
       focusRow(issues[0].row, issues[0].field);
       return;
     }
-    save.mutate({ notes: draft.notes, entries: draft.entries.map(({ id: _id, ...entry }) => ({ ...entry, category: entry.category.trim() })) });
+    save.mutate({ notes: draft.notes, entries: draft.entries.map(({ id: _id, ...entry }) => ({
+      ...entry, category: entry.category.trim(), activity: entry.activity ?? null,
+    })) });
   };
-  const cash = income - spending - savings;
   const full = draft?.entries.length === reportLimit;
+  const isAllocation = allocation(section.key);
+  const sectionEntries = (report?.entries ?? []).filter(row => entrySection(row) === section.key);
   const fieldProps = (id: string, field: Field) => {
     const invalid = visible.some(issue => issue.row.id === id && issue.field === field);
     return { id: `${id}-${field}`, 'aria-invalid': invalid, 'aria-describedby': invalid ? `${id}-${field}-error` : undefined };
@@ -216,11 +242,33 @@ export default function ManualFinancialReview({ selection }: {
           <span id={`${row.id}-${field}-error`}> {message}</span>
         </button>)}
       </div>}
+      <div className="review-actions">
+        <h3>Review totals</h3>
+        <DetailPanel centered title="How totals are calculated" trigger={<span aria-hidden="true">ⓘ</span>}
+          triggerLabel="How totals are calculated" triggerClassName="btn-secondary review-help">
+          {() => <>
+            <p>The operating result is income minus Needs, Wants, Debt and Other spending. Savings and Investment contributions come from income but are not operating expenses.</p>
+            <p>Each allocation tab shows contributions plus retained income, minus withdrawals and fees. Only contributions reduce income left to allocate. Amounts allocated above the operating surplus are shown separately, not as a deficit.</p>
+            <p>Use Move entry to correct a category or section. This updates the original entry without recording a transfer.</p>
+            <p>Older Savings &amp; Investments entries marked Needs classification remain outside operating spending. Choose their section and activity type to include them in allocation totals.</p>
+          </>}
+        </DetailPanel>
+      </div>
       {issues.length ? <p>Complete or correct entries to see totals.</p> : <dl className="review-equation" aria-label="Manual report totals">
-        <div><dt>Income</dt><dd>{money(income)}</dd></div>
-        <div><dt>− Spending</dt><dd>{money(spending)}</dd></div>
-        <div><dt>− Savings &amp; Investments</dt><dd>{money(savings)}</dd></div>
-        <div data-negative={cash < 0n}><dt>= Cash left</dt><dd>{money(cash)}{cash < 0n && ' (shortfall)'}</dd></div>
+        <div data-negative={operating === 0n ? undefined : operating < 0n}><dt>Operating result</dt>
+          <dd>{money(operating)} {operating < 0n ? 'deficit' : operating > 0n ? 'surplus' : 'balanced'}</dd>
+          <small>Income {money(income)} · Spending {money(spending)}</small>
+        </div>
+        {(['savings', 'investments'] as const).map(key => <div key={key}>
+          <dt>{key === 'savings' ? 'Savings' : 'Investments'}</dt>
+          <dd>{money(totals(row => row.group === key && !!row.activity, true))}</dd>
+          <small>Set aside from income: {money(contributions(key))}</small>
+        </div>)}
+        <div className="review-remaining">
+          <dt>{unclassified ? 'Income left after allocations' : operating < 0n ? 'Income left to allocate' :
+            remaining < 0n ? 'Allocated above surplus' : 'Income left after allocations'}</dt>
+          <dd>{unclassified ? 'Needs classification' : money(remaining < 0n ? -remaining : remaining)}</dd>
+        </div>
       </dl>}
       <div className="review-workspace">
       <nav className="review-cards" aria-label="Review sections">
@@ -231,7 +279,8 @@ export default function ManualFinancialReview({ selection }: {
           return <button key={item.key} type="button" aria-pressed={section.key === item.key}
             onClick={() => setSectionKey(item.key)}>
             <span>{item.label}</span>
-            <strong>{!count ? '—' : invalid ? 'Check entries' : money(totals(matches))}</strong>
+            <strong>{!count ? '—' : invalid ? 'Check entries' : money(totals(row => matches(row) &&
+              (!allocation(item.key) || !!row.activity), allocation(item.key)))}</strong>
             <small>{count} {count === 1 ? 'entry' : 'entries'}</small>
           </button>;
         })}
@@ -239,30 +288,55 @@ export default function ManualFinancialReview({ selection }: {
       <section className="review-sheet" aria-labelledby={`${categoryId}-section`}>
       <div className="review-actions">
         <h3 id={`${categoryId}-section`}>{section.label}</h3>
+        <div className="review-actions">
+        <div className="review-actions review-layout" role="group" aria-label="Entry layout">
+          {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary"
+            aria-pressed={layout === mode} onClick={() => { setLayout(mode); writeLocalWorkspace(layoutKey, mode); }}>
+            {mode === 'list' ? 'List' : 'Grid'}
+          </button>)}
+        </div>
         {draft && <button ref={addEntry} type="button" className="btn-primary" disabled={busy || full} onClick={() => {
           const row = { id: crypto.randomUUID(), ...sectionFields(section.key), category: '', amount: '' };
           setDraft({ ...draft, entries: [...draft.entries, row] });
           focusRow(row, 'category');
         }}>Add entry</button>}
+        </div>
       </div>
-      {!report.entries.some(row => entrySection(row) === section.key) && <p>No entries in this section.</p>}
+      {!sectionEntries.length && <p>No entries in this section.</p>}
+      {isAllocation && sectionEntries.length > 0 && !issues.some(issue => entrySection(issue.row) === section.key) &&
+        <dl className="review-activity-totals" aria-label={`${section.label} activity totals`}>
+          {(Object.keys(activities) as Activity[]).map(activity => <div key={activity}>
+            <dt>{activities[activity]}</dt><dd>{money(totals(row => row.group === section.key && row.activity === activity))}</dd>
+          </div>)}
+        </dl>}
       {draft ? <>
         <datalist id={categoryId}>{section.categories.map(category =>
           <option key={category} value={category} />)}</datalist>
-        {report.entries.some(row => entrySection(row) === section.key) && <div className="review-entry-header" aria-hidden="true">
+        {sectionEntries.length > 0 && !isAllocation && layout === 'list' && <div className="review-entry-header" aria-hidden="true">
           <span>Category</span><span>Amount ({currency})</span><span />
         </div>}
+        <div className="review-draft-entries" data-layout={layout} data-allocation={isAllocation}>
         {draft.entries.map((row, i) => entrySection(row) === section.key && <fieldset key={row.id} disabled={busy}>
           <legend>Entry {i + 1}</legend>
           <label><span>Category</span><input {...fieldProps(row.id, 'category')} required maxLength={100} list={categoryId} value={row.category}
             onChange={event => change(row.id, { category: event.target.value })} /></label>
-          <label><span>Amount ({currency})</span><input {...fieldProps(row.id, 'amount')} required inputMode="decimal" pattern={amountPattern} value={row.amount}
+          <label><span>Amount ({currency})</span><input {...fieldProps(row.id, 'amount')} required inputMode="decimal" pattern={row.activity ? unsignedAmountPattern : amountPattern} value={row.amount}
             onChange={event => change(row.id, { amount: event.target.value })} /></label>
+          {isAllocation && <div className="review-entry-activity">
+            <label><span id={`${row.id}-activity-label`}>Activity type</span>
+              <select aria-labelledby={`${row.id}-activity-label`} value={row.activity ?? ''} onChange={event => change(row.id, { activity: event.target.value as Activity })}>
+              {!row.activity && <option value="" disabled>Needs classification</option>}
+              {(Object.keys(activities) as Activity[]).map(activity => <option key={activity} value={activity}>{activity === 'contribution'
+                ? section.key === 'savings' ? 'Set money aside (contribution)' : 'Buy or fund an investment (contribution)'
+                : activities[activity]}</option>)}
+            </select></label>
+            <ShortHelp term="allocation activity">Money saved or invested is a contribution. Use Fee or expense only for a cost such as an account fee.</ShortHelp>
+          </div>}
           <CardActions name={`entry ${i + 1}`}>{close => <>
             <label>Move entry to <select value={section.key} disabled={busy} onChange={event => {
               const next = sections.find(item => item.key === event.target.value);
               if (next && next.key !== section.key) {
-                const fields = sectionFields(next.key);
+                const fields = sectionFields(next.key, row);
                 close();
                 change(row.id, fields);
                 focusRow({ ...row, ...fields }, 'category');
@@ -277,6 +351,7 @@ export default function ManualFinancialReview({ selection }: {
             }}>Remove entry {i + 1}</button>
           </>}</CardActions>
         </fieldset>)}
+        </div>
         <label className="review-notes-field">Review notes
           <textarea maxLength={5000} rows={3} disabled={busy}
             value={draft.notes} onChange={event => setDraft({ ...draft, notes: event.target.value })} />
@@ -285,8 +360,9 @@ export default function ManualFinancialReview({ selection }: {
         {source && <button type="button" className="btn-secondary" disabled={busy || full}
             onClick={() => rollup.mutate(draft)}>{rollup.isPending ? 'Loading saved reviews…' : 'Add missing categories from saved reviews'}</button>}
       </> : <>
-        {report.entries.some(entry => entrySection(entry) === section.key) && <ul className="review-saved-entries" role="list">
-          {report.entries.map((entry, index) => entrySection(entry) === section.key && <li key={index}><strong>{entry.category}</strong>
+        {sectionEntries.length > 0 && <ul className="review-saved-entries" data-layout={layout} role="list">
+          {sectionEntries.map(entry => <li key={categoryKey(entry)}><div><strong>{entry.category}</strong>
+            {isAllocation && <small>{activityLabel(entry)}</small>}</div>
             <span className="dashboard-card-value">{money(financeCents(entry.amount))}</span></li>)}
         </ul>}
         {!!report.notes && <details key="saved-notes"><summary>Notes added</summary><p className="financial-review-notes">{report.notes}</p></details>}
@@ -295,12 +371,13 @@ export default function ManualFinancialReview({ selection }: {
       </div>
     </>}
     {rollup.error && <ErrorMessage message={financeErrorMessage(rollup.error)} />}
-    <details className="review-method"><summary>How periods combine</summary>
+    <DetailPanel centered title="How periods combine" trigger={<span aria-hidden="true">ⓘ</span>}
+      triggerLabel="How periods combine" triggerClassName="btn-secondary review-help review-method">{() => <>
       <p>Only saved reviews in {currency} count. Weeks combine into months, months into quarters and quarters into years.
         A week belongs to the month containing its Monday. For example, the week starting Monday, Nov 30, 2026 counts toward November, not December.</p>
       {source && <p>Expected {source} starts: {sourceDates(selection.date, period).join(', ')}.
         Adding missing categories keeps your amounts, sections and notes.</p>}
       {draft && coverage && <p>Included starts: {coverage.dates.join(', ')}.</p>}
-    </details>
+    </>}</DetailPanel>
   </section>;
 }

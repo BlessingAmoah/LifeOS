@@ -3690,15 +3690,36 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
    assert.deepEqual(may.source_dates, ['2027-05-03', '2027-05-31']);
    assert.equal(may.entries.length, 1);
    assert.deepEqual({ ...may.entries[0], category: may.entries[0].category.toLowerCase() },
-     { type: 'expense', category: 'travel', amount: '0.20', group: null, group_conflict: true });
+     { type: 'expense', category: 'travel', amount: '0.20', group: null, group_conflict: true, activity: null });
    assert.deepEqual((await rollup('monthly', '2027-06-20')).source_dates, ['2027-06-07']);
    assert.deepEqual((await rollup('quarterly', '2027-06-20')).entries.map(row => row.amount), ['15.00']);
    assert.deepEqual((await rollup('yearly', '2027-06-20')).entries.map(row => row.amount), ['17.00']);
    assert.deepEqual(await rollup('monthly', '2027-07-20'), { entries: [], source_dates: [] });
    await save('weekly', '2027-12-07', '12.30', { category: 'Weekly Savings', group: 'savings' });
+   const allocation = (group, activity, amount, category = 'Ghana Investment') =>
+     ({ type: 'expense', group, activity, amount, category });
+   const weekly = path('weekly', '2027-12-14');
+   const entry = allocation('investments', 'contribution', '3.25');
+   const fee = allocation('investments', 'fee', '0.05');
+   const saving = allocation('savings', 'contribution', '1.25');
+   const legacy = { type: 'expense', group: 'savings', category: 'Ghana Investment', amount: '9.75' };
+   const ambiguous = { ...legacy, category: 'Unknown allocation', amount: '-1.00' };
+   const otherSpending = { type: 'expense', group: null, category: 'Unknown allocation', amount: '2.00' };
+   const write = entries => call(weekly, 'PUT', { entries, notes: '' }, emptyOwner);
+   assert.equal((await write([entry, legacy])).status, 400, 'A legacy contribution cannot duplicate a classified one.');
+   for (const invalid of [{ ...entry, amount: '-1.00' }, { ...entry, activity: 'transfer' },
+     { ...entry, activity: null }, { ...entry, type: 'income' }, { ...entry, group: 'needs' }]) {
+     assert.equal((await write([invalid])).status, 400);
+   }
+   assert.equal((await write([entry, fee, saving, ambiguous, otherSpending])).status, 200);
+   await save('weekly', '2027-12-21', legacy.amount, { category: legacy.category, group: legacy.group });
+   const oldReview = await (await call(path('weekly', '2027-12-21'), 'GET', null, emptyOwner)).json();
+   assert.deepEqual(oldReview.entries, [{ ...legacy, group: 'investments', activity: 'contribution' }]);
    const december = await rollup('monthly', '2027-12-07');
-   assert.deepEqual(december.entries, [{ type: 'expense', category: 'Weekly Savings', amount: '12.30',
-     group: 'savings', group_conflict: false }]);
+   assert.deepEqual(december.entries, [
+     { ...entry, amount: '13.00' }, fee, saving, { ...ambiguous, activity: null }, { ...otherSpending, activity: null },
+     allocation('savings', 'contribution', '12.30', 'Weekly Savings'),
+   ].map(row => ({ ...row, group_conflict: false })));
    assert.equal((await call(path('weekly', '2027-06-02', 'USD', '/rollup'), 'GET', null, emptyOwner)).status, 400);
    const savedMay = await (await call(path('monthly', '2027-05-20'), 'GET', null, emptyOwner)).json();
    assert.equal(savedMay.entries[0].amount, '7.00');

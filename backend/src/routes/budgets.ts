@@ -87,25 +87,54 @@ const plannerPeriod = (periods: string[]) => [
 ];
 
 const manualReviewPath = '/review/manual';
+const allocationActivities = ['contribution', 'income', 'withdrawal', 'fee'];
+const legacyInvestmentCategories = ['investment', 'ghana investment'];
+const legacySavingsCategories = ['savings', 'weekly savings', 'emergency savings', 'health savings account (hsa)'];
+const reviewCategoryLiterals = (categories: string[]) => categories.map(category => `'${category}'`).join(', ');
+const normalizedManualEntry = `CASE WHEN entry->>'group' = 'savings' AND NOT (entry ? 'activity')
+  AND (entry->>'amount')::numeric >= 0 THEN
+  CASE
+    WHEN LOWER(BTRIM(entry->>'category')) IN (${reviewCategoryLiterals(legacyInvestmentCategories)})
+      THEN entry || '{"group":"investments","activity":"contribution"}'::jsonb
+    WHEN LOWER(BTRIM(entry->>'category')) IN (${reviewCategoryLiterals(legacySavingsCategories)})
+      THEN entry || '{"activity":"contribution"}'::jsonb
+    ELSE entry
+  END ELSE entry END`;
 const manualReviewSelect = `
-  SELECT entries, notes, updated_at FROM manual_financial_reviews
+  SELECT (SELECT COALESCE(jsonb_agg(${normalizedManualEntry} ORDER BY position), '[]'::jsonb)
+    FROM jsonb_array_elements(entries) WITH ORDINALITY AS items(entry, position)) AS entries, notes, updated_at FROM manual_financial_reviews
   WHERE user_id = $1 AND period_start = (SELECT start_date FROM bounds) AND currency = $3 AND period = $4`;
 const manualReviewFields = [
   body('entries').isArray({ max: 200 }).withMessage('Use at most 200 review entries.').bail().custom(entries => {
     const categoryKeys = entries.flatMap((entry: unknown) => {
       if (typeof entry !== 'object' || entry === null || !('type' in entry) || !('category' in entry)
         || typeof entry.type !== 'string' || typeof entry.category !== 'string') return [];
-      return [`${entry.type}:${entry.category.trim().toLowerCase()}`];
+      const category = entry.category.trim().toLowerCase();
+      let group = 'group' in entry ? entry.group : null;
+      let activity = 'activity' in entry ? entry.activity : null;
+      if (group === 'savings' && !('activity' in entry) && 'amount' in entry &&
+        isDecimalAmount(entry.amount) && Number(entry.amount) >= 0) {
+        if (legacyInvestmentCategories.includes(category)) { group = 'investments'; activity = 'contribution'; }
+        else if (legacySavingsCategories.includes(category)) activity = 'contribution';
+      }
+      const section = group === 'savings' || group === 'investments' ? `${group}:${activity ?? 'legacy'}` : entry.type;
+      return [`${section}:${category}`];
     });
     return new Set(categoryKeys).size === categoryKeys.length;
-  }).withMessage('Combine duplicate categories within the same income or expense section.'),
+  }).withMessage('Combine duplicate categories within the same type of activity.'),
   body('entries.*').isObject().bail()
-    .custom(entry => Object.keys(entry).every(key => ['type', 'category', 'amount', 'group'].includes(key))
-      && (entry.type !== 'income' || entry.group === null)),
+    .custom(entry => {
+      if (!Object.keys(entry).every(key => ['type', 'category', 'amount', 'group', 'activity'].includes(key))) return false;
+      if (entry.group === 'savings' || entry.group === 'investments') {
+        return entry.type === 'expense' && (entry.activity == null ? entry.group === 'savings'
+          : allocationActivities.includes(entry.activity) && isDecimalAmount(entry.amount) && !entry.amount.startsWith('-'));
+      }
+      return entry.activity == null && (entry.type !== 'income' || entry.group === null);
+    }).withMessage('Choose a valid activity type and use a nonnegative amount for Savings and Investments.'),
   body('entries.*.type').isIn(['income', 'expense']),
   body('entries.*.category').isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('entries.*.amount').custom(isDecimalAmount),
-  body('entries.*.group').custom(value => value === null || ['needs', 'wants', 'debt', 'savings'].includes(value)),
+  body('entries.*.group').custom(value => value === null || ['needs', 'wants', 'debt', 'savings', 'investments'].includes(value)),
   body('notes').isString().isLength({ max: 5000 }),
 ];
 
@@ -132,17 +161,22 @@ router.get(`${manualReviewPath}/rollup`, authenticate, plannerPeriod(['monthly',
       WHERE user_id = $1 AND currency = $3
         AND period = CASE $4 WHEN 'monthly' THEN 'weekly' WHEN 'quarterly' THEN 'monthly' ELSE 'quarterly' END
         AND period_start >= start_date AND period_start < start_date + duration
+    ), classified AS (
+      SELECT ${normalizedManualEntry} AS entry
+      FROM reports CROSS JOIN LATERAL jsonb_array_elements(entries) AS items(entry)
     ), totals AS (
       SELECT entry->>'type' AS type, MIN(BTRIM(entry->>'category')) AS category,
         SUM((entry->>'amount')::numeric)::text AS amount,
         CASE WHEN COUNT(DISTINCT COALESCE(entry->>'group', '')) = 1 THEN MIN(entry->>'group') END AS "group",
-        COUNT(DISTINCT COALESCE(entry->>'group', '')) > 1 AS group_conflict
-      FROM reports CROSS JOIN LATERAL jsonb_array_elements(entries) AS items(entry)
-      GROUP BY entry->>'type', LOWER(BTRIM(entry->>'category'))
+        COUNT(DISTINCT COALESCE(entry->>'group', '')) > 1 AS group_conflict,
+        entry->>'activity' AS activity
+      FROM classified
+      GROUP BY entry->>'type', LOWER(BTRIM(entry->>'category')), entry->>'activity',
+        CASE WHEN entry->>'group' IN ('savings', 'investments') THEN entry->>'group' END
     )
     SELECT
       (SELECT COALESCE(jsonb_agg(TO_CHAR(period_start, 'YYYY-MM-DD') ORDER BY period_start), '[]'::jsonb) FROM reports) AS source_dates,
-      (SELECT COALESCE(jsonb_agg(totals ORDER BY type, category), '[]'::jsonb) FROM totals) AS entries`,
+      (SELECT COALESCE(jsonb_agg(totals ORDER BY type, category, "group", activity), '[]'::jsonb) FROM totals) AS entries`,
     [req.userId, req.query.date, req.query.currency, req.query.period]);
     return res.set('Cache-Control', 'no-store').json(rows[0]);
   } catch {

@@ -71,7 +71,7 @@ try {
       assert.equal(await tabs.count(), 0);
     }
     await start.tap();
-    assert.deepEqual(await tabs.locator('button span').allTextContents(), ['Income', 'Needs', 'Wants', 'Debt', 'Savings & Investments', 'Other']);
+    assert.deepEqual(await tabs.locator('button span').allTextContents(), ['Income', 'Needs', 'Wants', 'Debt', 'Savings', 'Investments', 'Other']);
     await add();
     assert.equal(await entry(1).getByLabel('Category').inputValue(), '');
     assert.equal(await manual.locator('datalist option[value="Salary"]').count(), 1);
@@ -94,10 +94,11 @@ try {
     await entry(3).getByRole('button', { name: 'Actions for entry 3' }).click();
     await page.getByRole('dialog', { name: 'Actions for entry 3' }).getByRole('button', { name: 'Remove entry 3' }).click();
     await manual.getByRole('button', { name: 'Add entry' }).and(page.locator(':focus')).waitFor();
-    await open('Savings & Investments');
+    await open('Savings');
     await add();
     await entry(3).getByLabel('Category').fill('Weekly Savings');
     await entry(3).getByLabel('Amount (USD)').fill('25.00');
+    assert.equal(await entry(3).getByLabel('Activity type', { exact: true }).inputValue(), 'contribution');
     await save.click();
     await manual.getByRole('alert').getByText('Enter a specific category', { exact: false }).waitFor();
     assert.equal(await tabs.getByRole('button', { name: 'Income' }).getAttribute('aria-pressed'), 'true');
@@ -119,7 +120,8 @@ try {
     await manual.getByText('Review from my statement').waitFor();
     await manual.getByRole('list').getByText('Salary').waitFor();
     const totals = manual.locator('dl[aria-label="Manual report totals"]');
-    assert.deepEqual(await totals.locator('dd').allTextContents(), ['$100.00', '$8.00', '$25.00', '$67.00']);
+    assert.deepEqual(await totals.locator('dt').allTextContents(), ['Operating result', 'Savings', 'Investments', 'Income left after allocations']);
+    assert.deepEqual(await totals.locator('dd').allTextContents(), ['$92.00 surplus', '$25.00', '$0.00', '$67.00']);
     await open('Needs');
     await manual.getByRole('list').getByText('$8.00', { exact: true }).waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual']);
@@ -220,9 +222,66 @@ try {
     await save.tap();
     await manual.getByText('Financial review saved.').waitFor();
     await page.reload();
-    await totals.getByText('-GHS 10,000,000,000,000,000.01 (shortfall)', { exact: true }).waitFor();
+    await totals.getByText('-GHS 10,000,000,000,000,000.01 deficit', { exact: true }).waitFor();
     await open('Needs');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await review.getByLabel('Review currency').selectOption('USD');
+    await review.getByLabel('Review period').selectOption('monthly');
+    await manual.getByRole('button', { name: 'Edit saved review' }).click();
+    await open('Savings');
+    await entry(3).getByRole('button', { name: 'Actions for entry 3' }).click();
+    await page.getByRole('dialog', { name: 'Actions for entry 3' }).getByLabel('Move entry to').selectOption('investments');
+    assert.equal(await entry(3).getByLabel('Activity type', { exact: true }).inputValue(), 'contribution');
+    await entry(3).getByLabel('Category').fill('Index fund');
+    assert.deepEqual(await totals.locator('dd').allTextContents(), ['$80.00 surplus', '$0.00', '$25.00', '$55.00']);
+    await open('Savings');
+    for (const [category, amount] of [['Emergency fund', '80'], ['Travel fund', '20']]) {
+      await add();
+      const current = manual.locator('fieldset').last();
+      await current.getByLabel('Category').fill(category);
+      await current.getByLabel('Amount (USD)').fill(amount);
+    }
+    assert.deepEqual(await totals.locator('dd').allTextContents(), ['$80.00 surplus', '$100.00', '$25.00', '$45.00']);
+    await totals.getByText('Allocated above surplus').waitFor();
+    await open('Investments');
+    await add();
+    await entry(7).getByLabel('Category').fill('Index fund');
+    await entry(7).getByLabel('Activity type', { exact: true }).selectOption('fee');
+    await entry(7).getByLabel('Amount (USD)').fill('2.00');
+    assert.deepEqual(await totals.locator('dd').allTextContents(), ['$80.00 surplus', '$100.00', '$23.00', '$45.00']);
+    const layout = manual.getByRole('group', { name: 'Entry layout' });
+    await layout.getByRole('button', { name: 'Grid', exact: true }).click();
+    await open('Savings');
+    await layout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await save.click();
+    await manual.getByRole('button', { name: 'Edit saved review' }).waitFor();
+    await page.reload();
+    await layout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await open('Savings');
+    await manual.getByRole('list').getByText('Travel fund').waitFor();
+    for (const [width, columns] of [[320, 1], [390, 2], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await manual.locator('.review-saved-entries').evaluate(list => getComputedStyle(list).gridTemplateColumns.split(' ').length),
+        columns, `Manual Financial Review Grid at ${width}px`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }
+    const help = manual.getByRole('button', { name: 'How totals are calculated' });
+    await help.press('Enter');
+    await page.getByRole('dialog', { name: 'How totals are calculated' }).waitFor();
+    await page.keyboard.press('Escape');
+    await help.and(page.locator(':focus')).waitFor();
+    reports.set('monthly:2026-11-01:CAD', { notes: '', updated_at: '2026-11-05T12:00:00Z', entries: [
+      { type: 'income', group: null, category: 'Salary', amount: '100.00' },
+      { type: 'expense', group: 'savings', category: 'Old allocation', amount: '80.00' },
+    ] });
+    await review.getByLabel('Review currency').selectOption('CAD');
+    await totals.getByText('CAD 100.00 surplus', { exact: true }).waitFor();
+    await totals.getByText('Needs classification', { exact: true }).waitFor();
+    await open('Savings');
+    await manual.getByRole('list').getByText('Needs classification', { exact: true }).waitFor();
+    await manual.getByRole('button', { name: 'Edit saved review' }).click();
+    await entry(2).getByLabel('Activity type', { exact: true }).selectOption('contribution');
+    assert.deepEqual(await totals.locator('dd').allTextContents(), ['CAD 100.00 surplus', 'CAD 80.00', 'CAD 0.00', 'CAD 20.00']);
     console.log('Financial review smoke passed: workbook sections, manual-only entry, editable rollups, and legacy budget links.');
   } finally {
     await browser.close();
