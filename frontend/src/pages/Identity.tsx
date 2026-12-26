@@ -5,11 +5,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
-import CardActions from '../components/CardActions';
 import LoadingSpinner from '../components/LoadingSpinner';
-import ReadingPreview from '../components/ReadingPreview';
+import RecordDialog from '../components/RecordDialog';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { useAuthStore } from '../context/AuthContext';
 import './Identity.css';
 
@@ -35,11 +35,13 @@ type Patch = Partial<Record<DetailSection['field'], Item[]>> & { identity_statem
 const periods = { current: 'Current', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' } as const;
 type View = keyof typeof periods;
 type Period = Exclude<View, 'current'>;
-const periodOptions = (Object.keys(periods) as View[]).map(field => ({ field, label: periods[field] }));
+const periodOptions = ['weekly', 'monthly', 'quarterly', 'yearly'] as const;
 type IdentityRecord = { id: string; period: Period; starts_on: string; snapshot: Profile };
 type Target = { period: Period; date: string; record?: IdentityRecord };
 type Draft = ({ kind: 'statement'; value?: string; original: string; notes?: string; originalNotes?: string }
   | { kind: 'item'; index: number; item: Item; original?: Item }) & { target?: Target };
+type Selection = { target?: Target; index?: number };
+type Layout = 'list' | 'grid';
 
 const recordsPath = '/profiles/identity-records';
 const emptySnapshot = { identity_statement: '', core_values: [], life_pillars: [], personal_rules: [], strengths: [], growth_areas: [] };
@@ -120,6 +122,8 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
   const { state, hash, search } = useLocation();
   const today = useLocalCalendarDate();
   const userId = useAuthStore(store => store.user?.id);
+  const layoutKey = userId ? `lifeos-core-identity-layout:${userId}` : null;
+  const [layout, setLayout] = useState<Layout>(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const recordsKey = ['core-identity-records', userId] as const;
   const profile = useQuery({
     queryKey: ['profile'],
@@ -135,13 +139,17 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
   const params = new URLSearchParams(search);
   const requestedPeriod = params.get('period');
   const requestedDate = params.get('date') ?? today;
-  const [view, setView] = useState<View>(() => !state?.editStatement
-    && (requestedPeriod === 'yearly' || requestedPeriod === 'quarterly') ? requestedPeriod : 'current');
+  const linkedPeriod = periodOptions.find(period => period === requestedPeriod);
+  const [view, setView] = useState<View>(() => state?.editStatement ? 'current' : linkedPeriod ?? 'current');
+  const [datedPeriod, setDatedPeriod] = useState<Period>(linkedPeriod ?? 'quarterly');
   const [date, setDate] = useState(() => view !== 'current' && periodStart(view, requestedDate) ? requestedDate : today);
   const [allDates, setAllDates] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(() => state?.editStatement ? { kind: 'statement', original: '' } : null);
+  const [reading, setReading] = useState<Selection | null>(null);
   const [notice, setNotice] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
+  const readerOrigin = useRef<HTMLButtonElement | null>(null);
+  const editorOrigin = useRef<HTMLElement | null>(null);
   const scope = view === 'current' ? '' : periodStart(view, date);
   const name = section.singular;
   const dates = new Map<string, IdentityRecord[]>();
@@ -171,13 +179,32 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
         void client.invalidateQueries({ queryKey: recordsKey });
         void client.invalidateQueries({ queryKey: ['dashboard-identity-statements', userId] });
       }
+      if (deleted) {
+        setReading(null);
+        requestAnimationFrame(() => heading.current?.focus());
+      } else if (draft) {
+        const target = saved.record ? targetFor(saved.record) : undefined;
+        const index = draft.kind === 'item' && section.field !== 'statement'
+          ? draft.index >= 0 ? draft.index : itemsOf(section, saved.record?.snapshot ?? saved.profile).length - 1
+          : undefined;
+        setReading({ target, index });
+      }
       setDraft(null);
       setNotice(deleted ? 'Entry deleted.' : 'Changes saved.');
-      heading.current?.focus();
     },
   });
   const reset = () => { save.reset(); setNotice(''); };
-  const closeEditor = () => { reset(); setDraft(null); heading.current?.focus(); };
+  const closeEditor = () => {
+    reset();
+    setDraft(null);
+    requestAnimationFrame(() => (editorOrigin.current?.isConnected ? editorOrigin.current : heading.current)?.focus());
+  };
+  const closeReader = () => {
+    if (save.isPending) return;
+    save.reset();
+    setReading(null);
+    requestAnimationFrame(() => (readerOrigin.current?.isConnected ? readerOrigin.current : heading.current)?.focus());
+  };
   const currentStatement = draft?.kind === 'statement' ? draft.value ?? statementOf(profile.data) : '';
   const currentNotes = draft?.kind === 'statement' ? draft.notes ?? notesOf(profile.data) : '';
   const dirty = draft?.kind === 'statement'
@@ -187,7 +214,8 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
       (draft.item[field] ?? '').trim() !== (draft.original?.[field] ?? '').trim());
   const warning = dirty ? 'Discard unsaved identity changes?' : null;
   const confirmDiscard = useConfirmDraftDiscard();
-  useDraftNavigationWarning(warning, closeEditor);
+  useDraftNavigationWarning(save.isPending ? 'Wait for your identity changes to finish saving.' : warning,
+    closeEditor, undefined, undefined, undefined, save.isPending);
   const disabled = !!draft || save.isPending;
   const submit = (patch: Patch, target?: Target, deleted = false) => {
     setNotice('');
@@ -201,10 +229,14 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
     return { period: view, date: scope, record };
   };
   const openStatement = (value: string, notes: string, target?: Target) => {
-    reset(); setDraft({ kind: 'statement', value, original: value, notes, originalNotes: notes, target });
+    reset();
+    editorOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDraft({ kind: 'statement', value, original: value, notes, originalNotes: notes, target });
   };
   const openItem = (index: number, item: Item, target?: Target) => {
-    reset(); setDraft({ kind: 'item', index, item, original: index >= 0 ? item : undefined, target });
+    reset();
+    editorOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDraft({ kind: 'item', index, item, original: index >= 0 ? item : undefined, target });
   };
   const saveDraft = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -223,88 +255,172 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
   if (profile.isLoading) return <LoadingSpinner message="Loading identity..." />;
   if (profile.error) return <ErrorMessage message="Could not load identity." onRetry={() => void profile.refetch()} />;
 
+  const openReader = (selection: Selection, origin: HTMLButtonElement) => {
+    reset();
+    readerOrigin.current = origin;
+    setReading(selection);
+  };
   const renderEntries = (source?: Profile, target?: Target) => {
+    const recordId = target?.record?.id ?? 'current';
     if (section.field === 'statement') {
       const statement = statementOf(source);
       const notes = notesOf(source).trim();
-      return statement ? <article className="identity-entry identity-statement dashboard-compact-card">
-        <ReadingPreview text={statement} title="Identity statement" action={notes ? 'Statement details' : 'Read full statement'} notes={notes} />
-        <CardActions name={target ? `${periodLabel(target.period, target.date)} identity statement` : 'Identity statement'}>{close => <>
-          <button type="button" className="btn-secondary" disabled={disabled}
-            onClick={() => { close(); openStatement(statement, notes, target); }}>Edit statement</button>
-          <ConfirmButton className="btn-secondary" disabled={disabled}
-            confirmationTitle="Delete this identity statement?"
-            consequence="Other identity sections and dates won’t change."
-            confirmLabel="Delete statement" onConfirm={() => { close(); submit({ identity_statement: '' }, target, true); }}>Delete statement</ConfirmButton>
-        </>}</CardActions>
-      </article> : null;
+      return statement ? [<article key={recordId} className="identity-entry">
+        <p className="identity-excerpt">{statement.length > 200 ? `${statement.slice(0, 200).trimEnd()}…` : statement}</p>
+        {notes && <small>Has statement notes</small>}
+        <button type="button" className="btn-secondary" aria-haspopup="dialog"
+          onClick={event => openReader({ target }, event.currentTarget)}>{notes ? 'Statement details' : 'Read full statement'}</button>
+      </article>] : [];
     }
-    const entries = itemsOf(section, source);
-    return entries.length ? <ul className="identity-items dashboard-card-list dashboard-compact-grid" role="list">
-      {entries.map((item, index) => <li className="identity-entry" key={index}>
+    return itemsOf(section, source).map((item, index) => (
+      <li className="identity-entry" key={`${recordId}:${index}`}>
         <strong>{item.title || item.value}</strong>
-        {item.title && item.title !== item.value && <p>{item.value}</p>}
-        {item.description && <p>{item.description}</p>}
-        <CardActions name={item.title || item.value}>{close => <>
-          <button type="button" className="btn-secondary" disabled={disabled} aria-label={`Edit ${item.title || item.value}`}
-            onClick={() => { close(); openItem(index, item, target); }}>Edit</button>
-          <ConfirmButton className="btn-secondary" disabled={disabled} aria-label={`Delete ${item.title || item.value}`}
-            confirmationTitle={`Delete "${item.title || item.value}"?`} consequence="Other entries, sections, and dates won’t change."
-            confirmLabel="Delete entry" onConfirm={() => { close(); submit({ [section.field]: entries.filter((_, position) => position !== index) }, target, true); }}>
-            Delete
-          </ConfirmButton>
-        </>}</CardActions>
-      </li>)}
-    </ul> : null;
+        {item.title && item.title !== item.value && <p className="identity-excerpt">{item.value}</p>}
+        {item.description && <p className="identity-excerpt">{item.description}</p>}
+        <button type="button" className="btn-secondary" aria-haspopup="dialog"
+          aria-label={`Read details: ${item.title || item.value}`}
+          onClick={event => openReader({ target, index }, event.currentTarget)}>Read details</button>
+      </li>
+    ));
   };
 
-  const currentEntries = view === 'current' ? renderEntries(profile.data) : null;
+  const currentEntries = view === 'current' ? renderEntries(profile.data) : [];
   const datedLabel = view !== 'current' && scope ? periodLabel(view, scope) : '';
+  const statementMode = section.field === 'statement';
+  const currentStatementExists = view === 'current' && statementMode && !!statementOf(profile.data);
+  const RecordCards = statementMode ? 'div' : 'ul';
+  const readingTarget = reading?.target?.record
+    ? targetFor(records.data?.find(record => record.id === reading.target?.record?.id) ?? reading.target.record)
+    : undefined;
+  const readingSource = readingTarget?.record?.snapshot ?? profile.data;
+  const readingEntries = statementMode ? [] : itemsOf(section, readingSource);
+  const readingItem = reading?.index === undefined ? undefined : readingEntries[reading.index];
+  const readerTitle = statementMode ? 'Identity statement' : readingItem?.title || readingItem?.value || '';
+  const editingExisting = draft?.kind === 'statement' ? !!draft.original || !!state?.editStatement : (draft?.index ?? -1) >= 0;
+  const cancelEditor = () => { if (!save.isPending) confirmDiscard(warning, closeEditor); };
+  const changeView = (next: View) => {
+    if (next === view) return;
+    reset();
+    setView(next);
+    setAllDates(false);
+    setDate(today);
+    if (next !== 'current') setDatedPeriod(next);
+  };
+  const entryCount = view === 'current' ? currentEntries.length : Array.from(dates.values()).flat().reduce((count, record) =>
+    count + (statementMode ? 1 : itemsOf(section, record.snapshot).length), 0);
   return <div className="identity-workspace">
-    <header>{embedded ? <h2>Core Identity</h2> : <h1>Core Identity</h1>}</header>
+    <header className="identity-header identity-panel">
+      {embedded ? <h2>Core Identity</h2> : <h1>Core Identity</h1>}
+      <p>Keep what guides you today separate from what you recorded for a particular season.</p>
+      <nav className="identity-actions" aria-label="Identity workspace">
+        <button type="button" className="btn-secondary" aria-current={view === 'current' ? 'page' : undefined}
+          disabled={disabled} onClick={() => changeView('current')}>Current identity</button>
+        <button type="button" className="btn-secondary" aria-current={view !== 'current' ? 'page' : undefined}
+          disabled={disabled} onClick={() => { if (view === 'current') changeView(datedPeriod); }}>Dated records</button>
+      </nav>
+    </header>
     <IdentityTabs id="identity-sections" label="Core Identity sections" options={sections} value={sectionKey} disabled={disabled}
       onSelect={key => { if (key !== sectionKey) { reset(); setSection(key); } }} />
     <div className="identity-view-panel" id="identity-sections-panel" role="tabpanel" aria-labelledby={`identity-sections-${sectionKey}`}>
-      <label className="identity-period">Period
-        <select value={view} disabled={disabled} aria-controls="identity-period-content" onChange={event => {
-          const next = periodOptions.find(option => option.field === event.currentTarget.value)?.field;
-          if (next && next !== view) { reset(); setView(next); setDate(today); setAllDates(false); }
-        }}>
-          {periodOptions.map(({ field, label }) => <option key={field} value={field}>{label}</option>)}
-        </select>
-      </label>
-      <div id="identity-period-content">
-        <section className="identity-panel" aria-labelledby={`identity-${sectionKey}`}>
+        <section className="identity-panel identity-records" aria-labelledby={`identity-${sectionKey}`}>
           <div className="identity-heading">
-            <h2 id={`identity-${sectionKey}`} ref={heading} tabIndex={-1}>{section.label}</h2>
-            {((view === 'current' && !(sectionKey === 'statement' && currentEntries)) || (view !== 'current' && scope && records.isSuccess)) &&
+            <div><h2 id={`identity-${sectionKey}`} ref={heading} tabIndex={-1}>{section.label}</h2>
+              <p>{view === 'current' ? 'Your current record, separate from dated reflections.'
+                : allDates ? `Browsing all ${periods[view].toLowerCase()} dates` : datedLabel || 'Choose a valid date'}</p></div>
+            {(view === 'current' || (scope && records.isSuccess)) &&
               <button type="button" className="btn-primary" disabled={disabled}
+                aria-haspopup="dialog"
                 onClick={() => {
+                  readerOrigin.current = null;
                   const target = addTarget();
-                  if (sectionKey === 'statement') openStatement('', '', target);
+                  if (currentStatementExists) openStatement(statementOf(profile.data), notesOf(profile.data));
+                  else if (statementMode) openStatement('', '', target);
                   else openItem(-1, { value: '' }, target);
-                }}>Add {name}{allDates && datedLabel ? ` for ${datedLabel}` : ''}</button>}
+                }}>{currentStatementExists ? 'Edit' : 'Add'} {name}{allDates && datedLabel ? ` for ${datedLabel}` : ''}</button>}
           </div>
           <div className="identity-feedback" role="status">{save.isPending ? 'Saving changes…' : notice}</div>
-          {save.isError && <ErrorMessage message={save.variables?.deleted ? 'Could not delete this entry.' : 'Could not save your identity changes.'}
-            onRetry={!draft ? () => { if (save.variables) save.mutate(save.variables); } : undefined} />}
           {view !== 'current' && <fieldset className="identity-fields" disabled={disabled}>
             <div className="identity-period-fields">
+              <label><span id="identity-period-label">Period</span>
+                <select aria-labelledby="identity-period-label" value={view} onChange={event => {
+                  const next = periodOptions.find(period => period === event.currentTarget.value);
+                  if (next) changeView(next);
+                }}>
+                  {periodOptions.map(period => <option key={period} value={period}>{periods[period]}</option>)}
+                </select>
+              </label>
               <PeriodPicker period={view} date={date} onChange={value => { reset(); setDate(value); setAllDates(false); }} />
             </div>
-            <label className="identity-all-dates"><input type="checkbox" checked={allDates}
-              onChange={event => { reset(); setAllDates(event.target.checked); }} /> Show all dates</label>
+            <div className="identity-actions" role="group" aria-label="Date scope">
+              <button type="button" className="btn-secondary" aria-pressed={!allDates} onClick={() => { reset(); setAllDates(false); }}>Selected period</button>
+              <button type="button" className="btn-secondary" aria-pressed={allDates} onClick={() => { reset(); setAllDates(true); }}>All dates</button>
+            </div>
           </fieldset>}
-          {draft && <form onSubmit={saveDraft} aria-label={`${draft.kind === 'statement' ? draft.original ? 'Edit' : 'Add' : draft.index >= 0 ? 'Edit' : 'Add'} ${name}`}>
+          <div className="identity-heading">
+            {(view === 'current' || records.isSuccess) && <span role="status">{entryCount} {entryCount === 1 ? 'record' : 'records'}</span>}
+            <div className="identity-actions" role="group" aria-label="Record layout">
+              {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary" aria-pressed={layout === mode}
+                onClick={() => { setLayout(mode); writeLocalWorkspace(layoutKey, mode); }}>{mode === 'list' ? 'List' : 'Grid'}</button>)}
+            </div>
+          </div>
+          {view === 'current' ? currentEntries.length
+            ? <RecordCards className={`identity-cards identity-cards-${layout}`} role={statementMode ? undefined : 'list'}>{currentEntries}</RecordCards>
+            : <p>No {name} saved yet.</p>
+            : records.isError ? <ErrorMessage message="Could not load Core Identity records." onRetry={() => void records.refetch()} />
+              : records.isLoading ? <p>Loading saved entries…</p>
+                : dates.size ? <div className="identity-date-groups">
+                  {[...dates].sort(([a], [b]) => b.localeCompare(a)).map(([start, entries]) =>
+                    <section className="identity-date-group" key={start}>
+                      <h3>{periodLabel(view, start)}</h3>
+                      <RecordCards className={`identity-cards identity-cards-${layout}`} role={statementMode ? undefined : 'list'}>
+                        {entries.flatMap(record => renderEntries(record.snapshot, targetFor(record)))}
+                      </RecordCards>
+                    </section>)}
+                </div>
+                  : <p>{scope || allDates ? `No saved entries for ${allDates ? 'any date' : datedLabel}.` : 'Choose a valid date to see entries.'}</p>}
+        </section>
+    </div>
+    {reading && (statementMode ? statementOf(readingSource) : readingItem) &&
+      <RecordDialog key={readerTitle} title={readerTitle} className="identity-dialog" close={closeReader}>
+        <p className="identity-destination">{readingTarget ? periodLabel(readingTarget.period, readingTarget.date) : 'Current identity'}</p>
+        <p className="identity-copy">{statementMode ? statementOf(readingSource) : readingItem?.value}</p>
+        {!statementMode && readingItem?.description && <p className="identity-copy">{readingItem.description}</p>}
+        {statementMode && notesOf(readingSource).trim() && <details>
+          <summary>Read statement notes</summary><p className="identity-copy">{notesOf(readingSource)}</p>
+        </details>}
+        {save.isError && save.variables?.deleted && <ErrorMessage message="Could not delete this entry."
+          onRetry={() => { if (save.variables) save.mutate(save.variables); }} />}
+        <div className="identity-actions">
+          <button type="button" className="btn-secondary" disabled={save.isPending} onClick={closeReader}>Close</button>
+          <button type="button" className="btn-secondary" disabled={save.isPending}
+            onClick={() => {
+              if (statementMode) openStatement(statementOf(readingSource), notesOf(readingSource), readingTarget);
+              else if (readingItem && reading.index !== undefined) openItem(reading.index, readingItem, readingTarget);
+            }}>{statementMode ? 'Edit statement' : 'Edit'}</button>
+          <ConfirmButton className="btn-secondary" disabled={save.isPending}
+            confirmationTitle={statementMode ? 'Delete this identity statement?' : `Delete "${readerTitle}"?`}
+            consequence="Other entries, sections, and dates won’t change."
+            confirmLabel={statementMode ? 'Delete statement' : 'Delete entry'}
+            onConfirm={() => {
+              if (section.field === 'statement') submit({ identity_statement: '', identity_statement_notes: '' }, readingTarget, true);
+              else submit({ [section.field]: readingEntries.filter((_, position) => position !== reading.index) }, readingTarget, true);
+            }}>{statementMode ? 'Delete statement' : 'Delete'}</ConfirmButton>
+        </div>
+      </RecordDialog>}
+    {draft && <RecordDialog title={`${editingExisting ? 'Edit' : 'Add'} ${name}`}
+      className="identity-dialog" close={cancelEditor}>
+          <p className="identity-destination">Save to: {draft.target ? periodLabel(draft.target.period, draft.target.date) : 'Current identity'}</p>
+          <form onSubmit={saveDraft}>
             <fieldset disabled={save.isPending} className="identity-fields">
-              {draft.target && <strong>{periodLabel(draft.target.period, draft.target.date)}</strong>}
               {draft.kind === 'statement' ? <>
                 <label>Statement <textarea autoFocus required rows={4} value={currentStatement}
                   onChange={event => setDraft({ ...draft, original: draft.value === undefined ? currentStatement : draft.original, value: event.target.value })} /></label>
-                <label>Notes (optional) <textarea rows={3} maxLength={5000} value={currentNotes}
-                  onChange={event => setDraft({ ...draft, notes: event.target.value, originalNotes: draft.originalNotes ?? currentNotes })} />
+                <details>
+                  <summary>Statement notes (optional)</summary>
+                  <label>Notes <textarea rows={3} maxLength={5000} value={currentNotes}
+                    onChange={event => setDraft({ ...draft, notes: event.target.value, originalNotes: draft.originalNotes ?? currentNotes })} /></label>
                   <small>Shown in statement details only, not on Home.</small>
-                </label>
+                </details>
               </>
                 : <>
                   <label>Name <input autoFocus required value={draft.item.value}
@@ -316,26 +432,12 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
                 </>}
               <div className="identity-actions">
                 <button type="submit" className="btn-primary"
-                  disabled={!(draft.kind === 'statement' ? currentStatement : draft.item.value).trim()}>Save {name}</button>
-                <button type="button" className="btn-secondary" onClick={() => confirmDiscard(warning, closeEditor)}>Cancel</button>
+                  disabled={!(draft.kind === 'statement' ? currentStatement : draft.item.value).trim()}>{save.isPending ? 'Saving…' : `Save ${name}`}</button>
+                <button type="button" className="btn-secondary" onClick={cancelEditor}>Cancel</button>
               </div>
             </fieldset>
-          </form>}
-          {view === 'current' ? currentEntries
-            ? sectionKey === 'statement' ? <div className="dashboard-compact-grid">{currentEntries}</div> : currentEntries
-            : !draft && <p>No {name} saved yet.</p>
-            : records.isError ? <ErrorMessage message="Could not load Core Identity records." onRetry={() => void records.refetch()} />
-              : records.isLoading ? <p>Loading saved entries…</p>
-                : dates.size ? <div className={sectionKey === 'statement' ? 'dashboard-compact-grid identity-statement-grid' : 'identity-date-groups'}>
-                  {[...dates].sort(([a], [b]) => b.localeCompare(a)).map(([start, entries]) =>
-                    <div className="identity-date-group" key={start}>
-                      <h3>{periodLabel(view, start)}</h3>
-                      {entries.map(record => <div key={record.id}>{renderEntries(record.snapshot, targetFor(record))}</div>)}
-                    </div>)}
-                </div>
-                  : !draft && <p>{scope || allDates ? `No saved entries for ${allDates ? 'any date' : datedLabel}.` : 'Choose a valid date to see entries.'}</p>}
-        </section>
-      </div>
-    </div>
+            {save.isError && <ErrorMessage message="Could not save your identity changes." />}
+          </form>
+        </RecordDialog>}
   </div>;
 }

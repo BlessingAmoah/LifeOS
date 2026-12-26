@@ -892,6 +892,9 @@ try {
     await page.getByRole('button', { name: 'Add statement', exact: true }).click();
     await page.getByRole('textbox', { name: 'Statement', exact: true }).fill('Make steady progress');
     await page.getByRole('button', { name: 'Save statement' }).click();
+    const savedStatement = page.getByRole('dialog', { name: 'Identity statement', exact: true });
+    await savedStatement.getByText('Make steady progress', { exact: true }).waitFor();
+    await savedStatement.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByText('Changes saved.').waitFor();
     await page.getByText('Make steady progress', { exact: true }).waitFor();
     await page.goBack();

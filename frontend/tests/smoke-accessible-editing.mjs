@@ -782,8 +782,11 @@ try {
     const identity = page.getByRole('region', { name: 'Identity Statement' });
     const tabs = page.getByRole('tablist', { name: 'Core Identity sections' });
     const period = page.getByRole('combobox', { name: 'Period', exact: true });
-    await period.waitFor();
-    assert.equal(await period.inputValue(), 'current');
+    const identityButton = name => page.getByRole('button', { name, exact: true });
+    const currentIdentity = identityButton('Current identity');
+    const datedIdentity = identityButton('Dated records');
+    await currentIdentity.and(page.locator('[aria-current=page]')).waitFor();
+    assert.equal(await period.count(), 0);
     assert.deepEqual(await tabs.getByRole('tab').allTextContents(),
       ['Identity Statement', 'Core Values', 'Life Pillars', 'Rules & Principles', 'Strengths', 'Growth Areas']);
     for (const [width, columns] of [[320, 2], [390, 2], [700, 3], [1280, 6]]) {
@@ -805,12 +808,25 @@ try {
       }
       await noOverflow();
     }
-    assert.deepEqual(await period.getByRole('option').allTextContents(), ['Current', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
-    const selectView = label => period.selectOption({ label });
+    await datedIdentity.click();
+    assert.deepEqual(await period.getByRole('option').allTextContents(), ['Weekly', 'Monthly', 'Quarterly', 'Yearly']);
+    await currentIdentity.click();
+    const selectView = async label => {
+      if (label === 'Current') await currentIdentity.click();
+      else {
+        if (!await period.count()) await datedIdentity.click();
+        await period.selectOption({ label });
+      }
+    };
     const selectSection = name => tabs.getByRole('tab', { name, exact: true }).click();
     const values = page.getByRole('region', { name: 'Core Values' });
     await selectSection('Core Values');
     const valueCards = values.getByRole('listitem').filter({ hasText: /Patience|Courage/ });
+    const identityGrid = page.getByRole('group', { name: 'Record layout' }).getByRole('button', { name: 'Grid' });
+    await identityGrid.click();
+    await page.reload();
+    await identityGrid.and(page.locator('[aria-pressed=true]')).waitFor();
+    await selectSection('Core Values');
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await valueCards.last().waitFor();
@@ -825,23 +841,30 @@ try {
     }
     const valueCardWidth = (await valueCards.first().boundingBox()).width;
     await selectSection('Identity Statement');
-    const saveStatement = identity.getByRole('button', { name: 'Save statement' });
-    const statement = identity.getByRole('textbox', { name: 'Statement', exact: true });
-    const notes = identity.getByRole('textbox', { name: /^Notes \(optional\)/ });
+    const statementReader = page.getByRole('dialog', { name: 'Identity statement', exact: true });
+    const statementEditor = page.getByRole('dialog', { name: /^(Edit|Add) statement$/ });
+    const saveStatement = statementEditor.getByRole('button', { name: 'Save statement' });
+    const statement = statementEditor.getByRole('textbox', { name: 'Statement', exact: true });
+    const notes = statementEditor.getByRole('textbox', { name: 'Notes', exact: true });
+    const revealEditorNotes = () => statementEditor.getByText('Statement notes (optional)', { exact: true }).click();
+    const closeReader = reader => reader.getByRole('button', { name: 'Close', exact: true }).click();
     await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
-    assert.equal(await period.isDisabled(), true);
+    await statement.and(page.locator(':focus')).waitFor();
     await statement.fill('Be present');
+    await revealEditorNotes();
     await notes.fill('A private note for the current statement');
     await saveStatement.click();
-    const currentStatementActions = identity.getByRole('button', { name: 'Actions for Identity statement', exact: true });
-    await currentStatementActions.waitFor();
+    await statementReader.waitFor();
+    assert.equal(await statementReader.getByText('A private note for the current statement', { exact: true }).isVisible(), false);
+    await statementReader.getByText('Read statement notes', { exact: true }).click();
+    await statementReader.getByText('A private note for the current statement', { exact: true }).waitFor();
+    await closeReader(statementReader);
     const currentDetails = identity.getByRole('button', { name: 'Statement details' });
     assert.equal(await identity.getByText('A private note for the current statement', { exact: true }).count(), 0);
     await currentDetails.click();
-    await identity.getByRole('dialog', { name: 'Identity statement' }).getByText('A private note for the current statement').waitFor();
     await page.keyboard.press('Escape');
     await currentDetails.and(page.locator(':focus')).waitFor();
-    assert.equal(await identity.getByRole('button', { name: 'Edit statement' }).count(), 0);
+    await identity.getByRole('button', { name: 'Edit statement' }).waitFor();
     const statementBox = await identity.getByRole('article').boundingBox();
     assert.ok(statementBox && Math.abs(statementBox.width - valueCardWidth) < 1,
       'A single Current statement should use the same grid width as a Core Values card');
@@ -853,29 +876,33 @@ try {
     await identity.getByText('Week starts Monday, Dec 28, 2026').waitFor();
     await identity.getByRole('button', { name: 'Add statement', exact: true }).click();
     await statement.fill('Show up for others');
+    await revealEditorNotes();
     await notes.fill('An example dated note');
     await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/profiles/identity-records')
         && response.request().method() === 'POST' && response.ok()),
       saveStatement.click(),
     ]);
-    await identity.getByText('Show up for others', { exact: true }).waitFor();
-    await identity.getByRole('button', { name: 'Statement details' }).click();
-    await identity.getByRole('dialog', { name: 'Identity statement' }).getByText('An example dated note').waitFor();
-    await page.keyboard.press('Escape');
+    await statementReader.getByText('Show up for others', { exact: true }).waitFor();
+    await statementReader.getByText('Read statement notes', { exact: true }).click();
+    await statementReader.getByText('An example dated note').waitFor();
+    await closeReader(statementReader);
     assert.equal(identityRecords[0].starts_on, '2026-12-28');
     await selectSection('Core Values');
     assert.equal(await page.getByText('Show up for others', { exact: true }).count(), 0);
     await values.getByRole('button', { name: 'Add value' }).click();
-    await values.getByRole('textbox', { name: 'Name', exact: true }).fill('Kindness');
-    await values.getByRole('button', { name: 'Save value' }).click();
+    const valueEditor = page.getByRole('dialog', { name: /^(Edit|Add) value$/ });
+    await valueEditor.getByRole('textbox', { name: 'Name', exact: true }).fill('Kindness');
+    await valueEditor.getByRole('button', { name: 'Save value' }).click();
+    await closeReader(page.getByRole('dialog', { name: 'Kindness', exact: true }));
     await values.getByText('Kindness', { exact: true }).waitFor();
     assert.equal(identityRecords.length, 1);
     assert.equal(identityRecords[0].snapshot.identity_statement, 'Show up for others');
-    await values.getByRole('button', { name: 'Actions for Kindness', exact: true }).click();
-    await values.getByRole('button', { name: 'Edit Kindness' }).click();
-    await values.getByRole('textbox', { name: 'Name', exact: true }).fill('Generosity');
-    await values.getByRole('button', { name: 'Save value' }).click();
+    await values.getByRole('button', { name: 'Read details: Kindness', exact: true }).click();
+    await identityButton('Edit').click();
+    await valueEditor.getByRole('textbox', { name: 'Name', exact: true }).fill('Generosity');
+    await valueEditor.getByRole('button', { name: 'Save value' }).click();
+    await closeReader(page.getByRole('dialog', { name: 'Generosity', exact: true }));
     await values.getByText('Generosity', { exact: true }).waitFor();
     await selectSection('Identity Statement');
     await selectView('Monthly');
@@ -897,7 +924,8 @@ try {
         && response.request().method() === 'POST' && response.ok()),
       saveStatement.click(),
     ]);
-    await page.getByText('Serve consistently', { exact: true }).waitFor();
+    await statementReader.getByText('Serve consistently', { exact: true }).waitFor();
+    await closeReader(statementReader);
     assert.deepEqual(identityRecords.map(({ period, snapshot }) => [period, snapshot.identity_statement]),
       [['yearly', 'Serve consistently'], ['weekly', 'Show up for others']]);
     assert.equal(identityRecords[0].starts_on, '2027-01-01');
@@ -913,21 +941,22 @@ try {
     const singleYearly = await yearlyCards.boundingBox();
     assert.ok(singleYearly && Math.abs(singleYearly.width - valueCardWidth) < 1,
       'A single dated statement should also use the Core Identity grid width');
-    await identity.getByRole('checkbox', { name: 'Show all dates' }).check();
+    await identityButton('All dates').click();
     await yearlyCards.getByText('Make time to reflect', { exact: true }).waitFor();
     const [newer, older] = await yearlyCards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-    assert.ok(newer.y === older.y && newer.right < older.left && Math.abs(newer.width - singleYearly.width) < 1);
+    assert.ok(newer.y < older.y && Math.abs(newer.width - singleYearly.width) < 1,
+      'Dated history should group and sort newest first without stretching single cards');
     identityRecords.pop();
     await page.setViewportSize({ width: 320, height: 844 });
     await page.reload();
     await selectView('Weekly');
     await week.fill('2027-01-04');
-    await identity.getByRole('checkbox', { name: 'Show all dates' }).check();
+    await identityButton('All dates').click();
     await identity.getByRole('heading', { name: 'Week of Dec 28, 2026' }).waitFor();
     await identity.getByText('Show up for others', { exact: true }).waitFor();
-    const weeklyStatementActions = identity.getByRole('article').getByRole('button', { name: /^Actions for/ });
-    await weeklyStatementActions.click();
-    await identity.getByRole('button', { name: 'Edit statement' }).click();
+    await identity.getByRole('button', { name: 'Statement details' }).click();
+    await statementReader.getByRole('button', { name: 'Edit statement' }).click();
+    await revealEditorNotes();
     assert.equal(await notes.inputValue(), 'An example dated note');
     await statement.fill('Be present and listen');
     failSave = true;
@@ -936,30 +965,27 @@ try {
     assert.equal(await statement.inputValue(), 'Be present and listen');
     failSave = false;
     await saveStatement.click();
-    await identity.getByText('Be present and listen', { exact: true }).waitFor();
-    await weeklyStatementActions.click();
-    await identity.getByRole('button', { name: 'Delete statement' }).click();
+    await statementReader.getByText('Be present and listen', { exact: true }).waitFor();
+    await statementReader.getByRole('button', { name: 'Delete statement' }).click();
     await page.keyboard.press('Escape');
-    await identity.getByText('Be present and listen', { exact: true }).waitFor();
-    await identity.getByRole('button', { name: 'Delete statement' }).click();
+    await statementReader.getByText('Be present and listen', { exact: true }).waitFor();
+    await statementReader.getByRole('button', { name: 'Delete statement' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete statement' }).click();
     await identity.getByText('No saved entries for any date.').waitFor();
     await selectSection('Core Values');
-    await values.getByRole('button', { name: 'Actions for Generosity', exact: true }).click();
-    await values.getByRole('button', { name: 'Delete Generosity' }).click();
+    await values.getByRole('button', { name: 'Read details: Generosity', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Generosity', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete entry' }).click();
     await values.getByText('No saved entries for any date.').waitFor();
     await selectSection('Identity Statement');
     await noOverflow();
     await selectView('Current');
-    assert.equal(await identity.getByRole('checkbox', { name: 'Show all dates' }).count(), 0);
-    await currentStatementActions.click();
-    await page.getByRole('button', { name: 'Edit statement' }).click();
+    assert.equal(await identityButton('All dates').count(), 0);
+    await identity.getByRole('button', { name: 'Edit statement' }).click();
     await statement.fill('Be curious');
-    await identity.getByRole('button', { name: 'Save statement' }).click();
-    await identity.getByText('Be curious', { exact: true }).waitFor();
-    await currentStatementActions.click();
-    await identity.getByRole('button', { name: 'Delete statement' }).click();
+    await saveStatement.click();
+    await statementReader.getByText('Be curious', { exact: true }).waitFor();
+    await statementReader.getByRole('button', { name: 'Delete statement' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete statement' }).click();
     await identity.getByText('No statement saved yet.').waitFor();
     assert.equal(identityRecords[0].snapshot.identity_statement, 'Serve consistently');
