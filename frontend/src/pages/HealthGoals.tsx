@@ -51,6 +51,7 @@ const valueAsNumber = (value: string | number) => value === '' ? undefined : Num
 const storedNumber = (value: number | string | null | undefined) => value == null ? undefined : Number(value);
 const dayLimits: Record<HealthGoalPeriod, number> = { daily: 1, weekly: 7, monthly: 31, quarterly: 92, yearly: 366 };
 const durationOptions = [10, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120];
+const formatProgress = new Intl.NumberFormat(undefined, { style: 'percent' });
 const waterGoal = (row: WaterGoal): HealthGoal => ({
   id: `water-${row.period}`, title: `${healthGoalPeriods[row.period]} water intake`, period: row.period, metric: 'water',
   target_value: row.target_liters, current_value: row.logged_liters, unit: 'L', status: 'active',
@@ -266,25 +267,33 @@ function GoalItem({ goal, busy, onEdit, onRemove }: {
   const target = storedNumber(goal.target_value);
   const unit = goal.unit ? ` ${goal.unit}` : '';
   const hasProgress = target !== undefined && target > 0 && current !== undefined;
+  const ratio = hasProgress ? current / target : undefined;
+  const reached = goal.status === 'active' && goal.period != null && goal.period !== 'one_time' && ratio !== undefined && ratio >= 1;
   const values = target !== undefined ? `${current ?? 'Not logged'} / ${target}${unit}`
     : current !== undefined && current !== 0 ? `${current}${unit} · No target set` : 'No numeric target set';
   return <li id={goalId(goal.id)} tabIndex={-1} className="health-goal">
-    <div className="health-goal-heading">
-      <div><h3>{goal.title}</h3>
-        <span className="health-goal-status" data-status={goal.status}>{statuses[goal.status]}</span>
-      </div>
+    <div className="health-card-heading">
+      <h3>{goal.title}</h3>
+      <span className="health-goal-status" data-status={reached ? 'reached' : goal.status}>
+        {reached ? 'Target met' : statuses[goal.status]}
+      </span>
     </div>
-    {goal.description && <p>{goal.description}</p>}
-    <p>{goalPeriods[goal.period ?? 'one_time']} goal{goal.metric && ` · ${goalSources[goal.metric]} from daily logs`}</p>
-    {goal.minimum_minutes != null && <p>At least {goal.minimum_minutes} minutes per day</p>}
-    {goal.minimum_meals_rating != null && <p>At least {goal.minimum_meals_rating}/5 per day</p>}
-    <div><strong>{values}</strong>
+    <p className="health-goal-meta">{goalPeriods[goal.period ?? 'one_time']} · {goalSources[goal.metric ?? 'manual']}</p>
+    <div className="health-goal-reading">
+      <strong>{values}</strong>
+      {ratio !== undefined && <span>{formatProgress.format(ratio)}</span>}
       {hasProgress && <progress max={target} value={Math.max(0, Math.min(current, target))}
         aria-label={`Progress for ${goal.title}`} aria-valuetext={values} />}
     </div>
-    {goal.target_date && <p>Target date: <time dateTime={goal.target_date.slice(0, 10)}>
-      {format(parseISO(goal.target_date.slice(0, 10)), 'PP')}
-    </time></p>}
+    {goal.minimum_minutes != null && <p className="health-goal-rule">At least {goal.minimum_minutes} minutes per day</p>}
+    {goal.minimum_meals_rating != null && <p className="health-goal-rule">At least {goal.minimum_meals_rating}/5 per day</p>}
+    {(goal.description || goal.target_date) && <details className="health-goal-details">
+      <summary>Goal details</summary>
+      {goal.description && <p>{goal.description}</p>}
+      {goal.target_date && <p>Target date: <time dateTime={goal.target_date.slice(0, 10)}>
+        {format(parseISO(goal.target_date.slice(0, 10)), 'PP')}
+      </time></p>}
+    </details>}
     <div className="health-card-actions">
       <HealthAction id={actionId(goal.id)} icon="edit" label={`Edit ${goal.title}`} disabled={busy} onClick={() => onEdit('edit')} />
       {goal.metric ? <Link to="/dashboard/health?view=today#log-today" className="btn-secondary health-icon-action"
@@ -409,7 +418,7 @@ export default function HealthGoals() {
       {isError && <ErrorMessage message="Could not load health goals." onRetry={() => { void refetch(); }} retrying={isFetching} />}
       {water.isError && <ErrorMessage message="Could not load water targets." onRetry={() => { void water.refetch(); }} retrying={water.isFetching} />}
       {remove.isError && <ErrorMessage message="Could not delete the health goal." />}
-      {items.length ? <ul className={`health-goals-list${layout === 'grid' ? ' health-goals-list-grid' : ''}`}>
+      {items.length ? <ul className={`health-goals-list${layout === 'grid' ? ' health-card-grid' : ''}`} role="list">
         {items.map(goal => <GoalItem key={goal.id} goal={goal} busy={remove.isPending}
           onEdit={mode => open({ mode, goal, date: today })} onRemove={() => { setMessage(''); setToDelete(goal); }} />)}
       </ul> : goals && water.data && <p className="health-goals-empty">{allGoals.length ? `No ${filter} goals.` : 'No health goals yet. Add a goal to get started.'}</p>}

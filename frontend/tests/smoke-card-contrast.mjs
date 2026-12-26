@@ -68,7 +68,8 @@ const fixtures = {
     calendarDataWithStatus: [['2026-12-18', 'completed'], ['2026-12-19', 'not_completed'], ['2026-12-20', 'partial'],
       ['2026-12-21', 'not_today']].map(([date, status]) => ({ date, status })) }],
   '/health': [{ id: 'ht', logged_on: today, sleep_hours: '7.5', energy_level: 7, mood: '😌', water_liters: '1.50',
-    updated_at: `${today}T12:00:00Z` }, { id: 'hp', logged_on: '2026-12-21', sleep_hours: 6, energy_level: 5 }],
+    updated_at: `${today}T12:00:00Z` }, { id: 'hp', logged_on: '2026-12-21', sleep_hours: 6, energy_level: 5 },
+  { id: 'he', logged_on: '2026-12-20', sleep_hours: '5.28', steps: 0 }],
   '/health/water-goal': { target_liters: '2.00' },
   '/health/water-goals': [{ period: 'daily', target_liters: '2.00', logged_liters: '1.50' }],
   '/health-goals': [{ id: 'hg1', title: 'Sleep 7 hours', goal_type: 'sleep', target_value: 7, current_value: 6, unit: 'hours',
@@ -363,19 +364,30 @@ try {
             '.financial .btn-retry',
           ];
           if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
-          if (target === 'health?view=logs') {
-            const history = page.getByRole('region', { name: 'Health logs', exact: true });
-            const views = history.getByRole('group', { name: 'Health log layout' });
-            const entries = history.getByRole('listitem');
-            await entries.nth(1).waitFor();
+          if (target === 'health?view=logs' || target === 'health?view=goals') {
+            const history = target.endsWith('logs');
+            const panel = page.getByRole('region', { name: history ? 'Health logs' : 'Health goals', exact: true });
+            const views = panel.getByRole('group', { name: history ? 'Health log layout' : 'Goal layout' });
+            const entries = panel.getByRole('listitem');
+            await entries.nth(2).waitFor();
             await views.getByRole('button', { name: 'List', exact: true }).click();
             const first = await entries.first().boundingBox();
             assert.ok((await entries.nth(1).boundingBox()).y >= first.y + first.height);
             await views.getByRole('button', { name: 'Grid', exact: true }).click();
-            const [a, b] = await Promise.all([entries.first().boundingBox(), entries.nth(1).boundingBox()]);
-            assert.ok(width === 1280 ? b.x >= a.x + a.width && b.y === a.y : b.y >= a.y + a.height,
-              `Health History grid should adapt at ${width}px`);
-            selectors.push('.health-history button', '.health-history input', '.health-history select');
+            const [a, b, c] = await Promise.all([entries.first().boundingBox(), entries.nth(1).boundingBox(), entries.nth(2).boundingBox()]);
+            const beside = (left, right) => right.x >= left.x + left.width && right.y === left.y;
+            const below = (upper, lower) => lower.x === upper.x && lower.y >= upper.y + upper.height;
+            assert.ok(width === 1280 ? beside(a, b) && beside(b, c) :
+              width === 390 ? beside(a, b) && below(a, c) : below(a, b) && below(b, c),
+            `${target} grid should adapt at ${width}px`);
+            const rows = await entries.evaluateAll(cards => cards.map(card => [...card.querySelectorAll('.health-icon-action')]
+              .map(control => control.getBoundingClientRect().toJSON())));
+            for (const row of rows) {
+              assert.equal(row.length, 3);
+              assert.ok(row.every(({ y, width, height }) => y === row[0].y && width >= 44 && height >= 44),
+                `${target} actions should fit on one row at ${width}px`);
+            }
+            if (history) selectors.push('.health-history button', '.health-history input', '.health-history select');
           }
           if (target === 'habits?view=calendar' && width === 1280) {
             await page.locator('.habit-calendar-entry').first().waitFor();

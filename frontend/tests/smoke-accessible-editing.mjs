@@ -34,7 +34,7 @@ try {
     const goalWrites = [];
     const healthGoals = [
       { id: 'walk', title: 'Walk regularly', current_value: '2', target_value: '5', unit: 'walks', status: 'active' },
-      { id: 'stretch', title: 'Stretch after work', status: 'paused' },
+      { id: 'stretch', title: 'Stretch after work', status: 'paused', description: 'Leave time for a cool-down.' },
     ];
     let rejectProgress = true;
     const habitLogs = [];
@@ -490,6 +490,12 @@ try {
     await noOverflow();
     await page.reload();
     await logLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    const logCard = healthHistory.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^View log for Sunday, December 20/ }) });
+    await logCard.getByText('0 h', { exact: true }).waitFor();
+    assert.deepEqual(await logCard.locator('dt').allTextContents(), ['Sleep', 'Steps', 'Water', 'Healthy meals']);
+    await logCard.getByText('Not rated', { exact: true }).waitFor();
+    assert.equal(await logCard.getByText('Sample meal', { exact: true }).count(), 0);
+    assert.equal(await healthLog.textContent(), '');
     await healthLog.click();
     const healthDetails = page.getByRole('dialog', { name: 'Sunday, December 20th, 2026', exact: true });
     await healthDetails.getByText('0 h', { exact: true }).waitFor();
@@ -541,13 +547,21 @@ try {
     const editWalk = goals.getByRole('button', { name: 'Edit Walk regularly', exact: true });
     const deleteWalk = goals.getByRole('button', { name: 'Delete Walk regularly', exact: true });
     await goals.getByRole('heading', { name: 'Walk regularly' }).waitFor();
+    await goalLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    await goals.getByRole('listitem').filter({ hasText: 'Walk regularly' }).getByText('40%', { exact: true }).waitFor();
+    const goalDetails = goals.getByText('Goal details', { exact: true });
+    const goalNote = goals.getByText('Leave time for a cool-down.', { exact: true });
+    assert.equal(await goalNote.isVisible(), false);
+    await goalDetails.press('Enter');
+    await goalNote.waitFor();
+    await goalDetails.press('Enter');
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       for (const name of ['List', 'Grid']) {
         await goalLayout.getByRole('button', { name, exact: true }).click();
         const [walk, stretch] = await goals.getByRole('listitem').evaluateAll(cards =>
           cards.map(card => card.getBoundingClientRect().top));
-        if (width === 1280 && name === 'Grid') assert.equal(walk, stretch);
+        if (width >= 390 && name === 'Grid') assert.equal(walk, stretch);
         else assert.ok(stretch > walk, `${name} should stack cards at ${width}px`);
         await noOverflow();
       }
@@ -601,7 +615,7 @@ try {
     assert.equal(await goals.getByLabel('Target date').count(), 0);
     await goals.getByRole('button', { name: 'Create Goal' }).click();
     const recurringGoal = goals.getByRole('listitem').filter({ hasText: 'Strength sessions' });
-    await recurringGoal.getByText('Weekly goal').waitFor();
+    await recurringGoal.getByText('Weekly · Manual progress', { exact: true }).waitFor();
     await recurringGoal.getByRole('button', { name: 'Update progress for Strength sessions' }).click();
     await goals.getByText(/weekly period that includes/).waitFor();
     await goals.getByLabel('Current value (sessions)').fill('2');
@@ -814,6 +828,8 @@ try {
     await page.getByLabel('Metric', { exact: true }).selectOption('weight');
     await page.getByRole('region', { name: 'Weight', exact: true }).getByText('72', { exact: true }).first().waitFor();
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
+    await goalItem('Daily water intake').getByText('Target met', { exact: true }).waitFor();
+    await goalItem('Daily water intake').getByRole('progressbar', { name: 'Progress for Daily water intake' }).waitFor();
     await addWater('weekly', '14');
     await addWater('yearly', '730');
     await noOverflow();
@@ -832,6 +848,7 @@ try {
     await page.getByText('2 L', { exact: true }).waitFor();
     assert.equal(todayWater.water_liters, 2);
     await page.getByRole('button', { name: 'History', exact: true }).click();
+    await logLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await page.getByRole('button', { name: /View log for Monday, December 21/ }).click();
     const waterHistory = page.getByRole('dialog', { name: /Monday, December 21/ });
     await waterHistory.getByText('2 L', { exact: true }).waitFor();

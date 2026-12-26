@@ -26,10 +26,10 @@ export const healthMetrics = (log: HealthLog) => [
   ].filter(Boolean).join(', ') || null },
 ];
 
-export function HealthMetrics({ log, recordedOnly = false }: { log: HealthLog; recordedOnly?: boolean }) {
+export function HealthMetrics({ log }: { log: HealthLog }) {
   return <dl className="health-today-metrics">
     <div className="health-mood-summary"><dt>Mood</dt><dd>{healthMood(log.mood) || 'Not recorded'}</dd></div>
-    {healthMetrics(log).filter(({ label, value }) => label !== 'Mood' && (!recordedOnly || value !== null)).map(({ label, value }) => <div key={label}>
+    {healthMetrics(log).filter(({ label }) => label !== 'Mood').map(({ label, value }) => <div key={label}>
       <dt>{label}</dt><dd>{value ?? 'Not recorded'}</dd>
     </div>)}
   </dl>;

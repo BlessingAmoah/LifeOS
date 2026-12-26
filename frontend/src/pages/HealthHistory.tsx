@@ -12,12 +12,13 @@ import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePr
 import api from '../services/api';
 import { exportHealthLogsToCSV, exportToPDF } from '../utils/exportUtils';
 import type { HealthLog } from './Health';
-import { healthDate, healthMetrics, healthMood, HealthLogDetails, HealthMetrics } from './HealthLogDetails';
+import { healthDate, healthMetrics, healthMood, HealthLogDetails } from './HealthLogDetails';
 
 type Layout = 'list' | 'grid';
 export const healthHistoryAddId = 'health-history-add';
 export const healthHistoryTriggerId = (id: string) => `health-history-view-${id}`;
 const healthHistoryEditId = (id: string) => `health-history-edit-${id}`;
+const historyReadings = ['Sleep', 'Steps', 'Water', 'Healthy meals'] as const;
 
 export default function HealthHistory({ logs, year, ready, editing, saved, onOpen }: {
   logs: HealthLog[];
@@ -124,15 +125,29 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
       {remove.isError && <ErrorMessage message="Could not delete the health log. Try again." />}
       {Array.from(months, ([month, entries]) => <div className="health-history-month" key={month}>
         <h3 id={`health-history-${month}`}>{format(parseISO(`${month}-01`), 'MMMM yyyy')}</h3>
-        <ul className={`health-history-list health-history-list-${layout}`} aria-labelledby={`health-history-${month}`}>
+        <ul className={`health-history-list health-history-list-${layout}${layout === 'grid' ? ' health-card-grid' : ''}`}
+          role="list" aria-labelledby={`health-history-${month}`}>
           {entries.map(log => {
             const date = healthDate(log);
             const label = format(parseISO(date), 'PPPP');
+            const mood = healthMood(log.mood);
+            const readings = new Map(healthMetrics(log).map(({ label, value }) => [label, value]));
             return <li key={log.id} className="health-history-row">
-              <time dateTime={date}>{format(parseISO(date), 'EEE, MMM d')}</time>
-              <HealthMetrics log={log} recordedOnly />
+              <div className="health-card-heading">
+                <time dateTime={date}>{format(parseISO(date), 'EEE, MMM d')}</time>
+                {mood && <span className="health-history-mood"><span className="health-mood-label">Mood: </span>{mood}</span>}
+              </div>
+              <dl className="health-history-readings">
+                {historyReadings.map(metric => {
+                  const reading = readings.get(metric);
+                  return <div key={metric}><dt>{metric}</dt><dd data-missing={reading == null || undefined}>
+                    {reading ?? (metric === 'Healthy meals' ? 'Not rated' : 'Not logged')}
+                  </dd></div>;
+                })}
+              </dl>
               <div className="health-card-actions">
-                <DetailPanel centered title={label} trigger="View log" triggerLabel={`View log for ${label}`}
+                <DetailPanel centered title={label} trigger={<HealthActionIcon icon="view" />} triggerLabel={`View log for ${label}`}
+                  triggerClassName="btn-secondary health-icon-action"
                   triggerId={healthHistoryTriggerId(log.id)}>
                   {close => <>
                     <HealthLogDetails log={log} />
