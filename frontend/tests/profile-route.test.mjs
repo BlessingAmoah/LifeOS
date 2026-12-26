@@ -161,11 +161,15 @@ test('the navbar profile destination renders the profile without ending the sess
       { id: 'now', title: 'Submit form', deadline_date: `${calendarDate(-1)}T23:00:00Z`, deadline_calendar_date: calendarDate(0), deadline_type: 'Filing' },
       { id: 'late', title: 'Book appointment', deadline_date: calendarDate(-2), deadline_type: 'Appointment' },
     ]);
-    const html = renderToString(React.createElement(QueryClientProvider, { client },
-      React.createElement(MemoryRouter, { initialEntries: ['/dashboard/immigration'] }, React.createElement(Immigration))
+    const render = path => renderToString(React.createElement(QueryClientProvider, { client },
+      React.createElement(MemoryRouter, { initialEntries: [path] }, React.createElement(Immigration))
     )).replace(/<!--.*?-->/g, '');
-    assert.match(html, /Overdue \(1\).*Book appointment.*Upcoming deadlines.*Submit form.*Today<\/time>.*Renew permit/);
-    assert.match(html, /<details[^>]+class="deadline-group completed-deadlines"><summary>Completed \(1\).*Paid fee/);
+    const html = render('/dashboard/immigration');
+    assert.match(html, /Overdue \(1\).*Book appointment.*Upcoming deadlines.*Today \(1\).*Submit form.*Today<\/time>.*Next 7 days \(1\).*Renew permit/);
+    assert.doesNotMatch(html, /Paid fee/);
+    const completed = render('/dashboard/immigration?view=deadlines&deadline=done');
+    assert.match(completed, /Completed \(1\).*data-highlighted="true".*Paid fee/);
+    assert.doesNotMatch(completed, /Renew permit/);
   });
 
   await t.test('Employment overview surfaces the oldest open application without treating closed entries as follow-ups', async (t) => {

@@ -14,10 +14,10 @@ import CardActions from '../components/CardActions';
 import ImmigrationAppointments, { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../components/ImmigrationAppointments';
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
+import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/ImmigrationDeadlineQueue';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import DetailPanel from '../components/DetailPanel';
-import ShortHelp from '../components/ShortHelp';
-import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, pendingCaseStatuses, statusDate, statusExpirationWindow, type ImmigrationExpiration } from '../utils/immigrationStatus';
+import { expirationRecordKey, getImmigrationExpirations, getImmigrationStatus, pendingCaseStatuses, statusDate, type ImmigrationExpiration } from '../utils/immigrationStatus';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
@@ -236,11 +236,11 @@ const Immigration = () => {
     queryFn: () => api.get('/deadlines-reminders').then(res => res.data),
     enabled: viewMode === 'deadlines' || viewMode === 'dashboard',
   });
-  const { data: allDeadlines, isPending: deadlinesLoading, error: deadlinesError } = deadlinesQuery;
+  const { data: allDeadlines, isPending: deadlinesLoading } = deadlinesQuery;
   const caseSteps = useQuery<CaseStep[]>({
     queryKey: ['immigration-case-steps'],
     queryFn: async () => (await api.get<CaseStep[]>('/status-timeline/case-steps')).data,
-    enabled: showNextUp || !!attachItem,
+    enabled: showNextUp || viewMode === 'deadlines' || !!attachItem,
     refetchOnWindowFocus: !!attachItem,
   });
   const [sharedEdit, setSharedEdit] = useState<{ location: string; cases: string[]; title: string; apply: () => void }>();
@@ -462,8 +462,13 @@ const Immigration = () => {
 
   const updateDeadlineMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<DeadlineForm & { completed?: boolean; completed_date?: string }> }) => api.put(`/deadlines-reminders/${id}`, data),
-    onSuccess: () => {
+    onSuccess: (_, { data }) => {
       queryClient.invalidateQueries({ queryKey: ['deadlines-reminders'] });
+      if (data.completed) {
+        setNotice('deadlines', { error: false, message: 'Deadline completed. Find it under Completed.' });
+        if (locationRef.current === attachmentLocation) document.getElementById('deadline-queue-title')?.focus();
+        return;
+      }
       resetDeadline();
       setShowDeadlineForm(false);
       setIsEditing(false);
@@ -734,9 +739,11 @@ const Immigration = () => {
       upcoming: ordered.filter(deadline => !deadline.completed && deadlineDate(deadline) >= today),
       overdue: ordered.filter(deadline => !deadline.completed && deadlineDate(deadline) < today),
       completed: ordered.filter(deadline => deadline.completed
-        && isInHistoryYear(year, deadline.completed_date ?? deadlineDate(deadline))).reverse(),
+        && (isInHistoryYear(year, deadline.completed_date ?? deadlineDate(deadline))
+          || (viewMode === 'deadlines' && deadline.id === highlightedDeadline)))
+        .sort((a, b) => statusDate(b.completed_date ?? deadlineDate(b)).localeCompare(statusDate(a.completed_date ?? deadlineDate(a)))),
     };
-  }, [allDeadlines, today, year]);
+  }, [allDeadlines, highlightedDeadline, today, viewMode, year]);
   const upcoming = [
     ...deadlineGroups.upcoming.map(deadline => ({
       source: 'manual' as const, id: `deadline-${deadline.id}`, date: deadlineDate(deadline), title: deadline.title,
@@ -864,37 +871,44 @@ const Immigration = () => {
   const renderExpiration = (expiration: ImmigrationExpiration) => {
     const { id, date, title, source, recordId } = expiration;
     const status = source === 'status' ? statusTimeline?.find(item => item.id === recordId) : undefined;
-      const sourceLabel = source === 'status' ? 'Status Timeline' : 'Documents';
+    const sourceLabel = source === 'status' ? 'Status expiration' : source === 'documents' ? 'Checklist expiration' : 'Upload expiration';
     return (
     <article key={id} className="deadline-card critical">
       <header className="deadline-header">
         <div><h3>{title}</h3>
-          <p className="deadline-meta">From {sourceLabel} · <time dateTime={date}>{date === today ? 'Today' : calendarLabel(date)}</time></p>
+          <p className="deadline-meta">{sourceLabel} · <time dateTime={date}>{date === today ? 'Today' : calendarLabel(date)}</time></p>
         </div>
-        <span className="deadline-critical-label">{source === 'status' ? 'Status expiration' : 'Document expiration'}</span>
+        <span className="deadline-critical-label">Critical</span>
       </header>
       <div className="daily-actions deadline-actions">
-        {status ? <CardActions name={expiration.title}>{close => <button type="button" className="btn-secondary"
-          onClick={() => { close(); handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>}</CardActions>
-          : <Link className="btn-secondary" to={expirationLink(expiration)}>View source document</Link>}
+        <Link className="btn-secondary" to={expirationLink(expiration)}>{source === 'status' ? 'View source status' : 'View source document'}</Link>
+        {status && <CardActions name={expiration.title}>{close => <button type="button" className="btn-secondary"
+          onClick={() => { close(); handleEditStatus(status); setViewMode('status'); }}>Edit source status</button>}</CardActions>}
       </div>
     </article>
     );
   };
 
   const renderDeadline = (deadline: Deadline) => (
-    <article key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : ''}`}
+    <article key={deadline.id} className={`deadline-card ${deadline.is_critical ? 'critical' : ''} ${deadline.completed ? 'completed' : deadlineDate(deadline) < today ? 'overdue' : ''}`}
       data-highlighted={deadline.id === highlightedDeadline || undefined}
       tabIndex={deadline.id === highlightedDeadline ? -1 : undefined}
       ref={deadline.id === highlightedDeadline ? focusHighlighted : undefined}>
       <header className="deadline-header">
         <div>
           <h3>{deadline.title}</h3>
-          <p className="deadline-meta">{deadline.deadline_type} · <time dateTime={deadlineDate(deadline)}>
+          <p className="deadline-meta">Manual deadline · {deadline.deadline_type} · <time dateTime={deadlineDate(deadline)}>
             {!deadline.completed && deadlineDate(deadline) === today ? 'Today' : deadlineLabel(deadline)}
           </time></p>
+          {deadline.completed_date && deadline.completed && <p className="deadline-meta">
+            Completed <time dateTime={statusDate(deadline.completed_date)}>{calendarLabel(statusDate(deadline.completed_date))}</time>
+          </p>}
         </div>
-        {deadline.is_critical && <span className="deadline-critical-label">Critical</span>}
+        <div className="deadline-badges">
+          {deadline.is_critical && <span className="deadline-critical-label">Critical</span>}
+          {caseSteps.data && new Set(caseSteps.data.filter(link => link.kind === 'deadline' && link.record_id === deadline.id)
+            .map(link => link.case_id)).size > 1 && <span className="deadline-shared-label">Shared step</span>}
+        </div>
       </header>
       {deadline.description && <p>{deadline.description}</p>}
       {deadline.notes && <p className="deadline-meta">{deadline.notes}</p>}
@@ -907,6 +921,17 @@ const Immigration = () => {
       </div>
     </article>
   );
+  const manualQueueItem = (deadline: Deadline, status: DeadlineQueueItem['status']): DeadlineQueueItem => ({
+    date: deadlineDate(deadline), status, source: 'manual', critical: deadline.is_critical,
+    searchText: `${deadline.title} ${deadline.deadline_type}`, content: renderDeadline(deadline),
+  });
+  const queueItems = viewMode === 'deadlines' ? [
+    ...deadlineGroups.overdue.map(item => manualQueueItem(item, 'overdue')),
+    ...upcoming.map((item): DeadlineQueueItem => item.source === 'manual' ? manualQueueItem(item.deadline, 'upcoming') : ({
+      date: item.date, status: 'upcoming', source: item.source, critical: true, searchText: item.title, content: renderExpiration(item),
+    })),
+    ...deadlineGroups.completed.map(item => manualQueueItem(item, 'completed')),
+  ] : [];
 
   const attachedDocuments = documents?.filter(doc => doc.document_id || doc.uploaded_document_id).length ?? 0;
   const highlightedItem = highlightedChecklist ?? documents?.find(doc => highlightedUpload && doc.uploaded_document_id === highlightedUpload)?.id;
@@ -917,7 +942,11 @@ const Immigration = () => {
   return (
     <div className="immigration">
       <div className="page-header">
-        <h1>Immigration</h1>
+        <div><h1>Immigration</h1>
+          {viewMode === 'deadlines' && <p className="deadline-meta">See what needs attention and where each due date comes from.</p>}
+        </div>
+        {viewMode === 'deadlines' && !deadlinesQuery.isError && !deadlinesQuery.failureCount &&
+          <button type="button" onClick={startDeadline} className="btn-primary deadline-add">Add deadline</button>}
       </div>
       {checkSharedEdit.isPending && <p role="status">Checking linked cases…</p>}
       {sharedEdit?.location === attachmentLocation && <ConfirmationDialog title={`Continue with ${sharedEdit.title}?`}
@@ -929,7 +958,6 @@ const Immigration = () => {
       <div className="daily-actions">
           {viewMode === 'status' && !!visibleStatuses?.length && !statusQuery.isError && !statusQuery.failureCount && <button onClick={() => { setShowStatusForm(true); setIsEditing(false); setSelectedStatus(null); resetStatus(); }} className="btn-primary">+ Add Status</button>}
           {viewMode === 'documents' && !!documents?.length && !checklistQuery.isError && !checklistQuery.failureCount && <button onClick={() => { setShowDocumentForm(true); setIsEditing(false); setSelectedDocument(null); resetDocument(); }} className="btn-primary">Add checklist item</button>}
-          {viewMode === 'deadlines' && !deadlinesQuery.isError && !deadlinesQuery.failureCount && <button onClick={startDeadline} className="btn-primary">Add deadline</button>}
           {viewMode === 'notes' && !!visibleNotes?.length && !notesQuery.isError && !notesQuery.failureCount && <button onClick={() => { setShowNoteForm(true); setIsEditing(false); setSelectedNote(null); resetNote(); }} className="btn-primary">+ Add Note</button>}
           {viewMode === 'milestones' && !!visibleMilestones?.length && !milestonesQuery.isError && !milestonesQuery.failureCount && <button onClick={() => { setShowMilestoneForm(true); setIsEditing(false); setSelectedMilestone(null); resetMilestone(); }} className="btn-primary">+ Add Milestone</button>}
       </div>
@@ -1270,7 +1298,7 @@ const Immigration = () => {
               <div className="deadline-form-grid">
                 <div className="form-group">
                   <label htmlFor="deadline-type">Deadline type *</label>
-                  <input id="deadline-type" type="text" required {...registerDeadline('deadline_type', { required: true })} placeholder="e.g., Filing Deadline, Biometrics, Renewal" />
+                  <input id="deadline-type" type="text" required autoFocus {...registerDeadline('deadline_type', { required: true })} placeholder="e.g., Filing Deadline, Biometrics, Renewal" />
                 </div>
                 <div className="form-group">
                   <label htmlFor="deadline-date">Deadline date *</label>
@@ -1308,31 +1336,9 @@ const Immigration = () => {
           {readError(uploadsQuery, 'uploaded document expirations')}
           {(deadlinesLoading || statusLoading || (documentsLoading && !checklistQuery.failureCount) ||
             (uploadsLoading && !uploadsQuery.failureCount)) && <LoadingSpinner message="Loading deadlines..." size="small" />}
-          <>
-              {deadlineGroups.overdue.length > 0 && (
-                <section className="deadline-group" aria-labelledby="overdue-deadlines">
-                  <h2 id="overdue-deadlines">Overdue ({deadlineGroups.overdue.length})</h2>
-                  <div className="deadlines-list">{deadlineGroups.overdue.map(renderDeadline)}</div>
-                </section>
-              )}
-              <section className="deadline-group" aria-labelledby="upcoming-deadlines">
-                <div className="section-help">
-                  <h2 id="upcoming-deadlines">Upcoming deadlines</h2>
-                  <ShortHelp term="which deadlines appear here">{`Active status and saved document expirations appear automatically within ${statusExpirationWindow} calendar days, including today. Add other deadlines manually.`}</ShortHelp>
-                </div>
-                {upcoming.length > 0
-                  ? <div className="deadlines-list">{upcoming.map(item =>
-                    item.source === 'manual' ? renderDeadline(item.deadline) : renderExpiration(item))}</div>
-                  : !deadlinesLoading && !statusLoading && !deadlinesError && !statusError
-                    && checklistQuery.isSuccess && uploadsQuery.isSuccess && <p>No upcoming deadlines.</p>}
-              </section>
-              {deadlineGroups.completed.length > 0 && (
-                <details className="deadline-group completed-deadlines">
-                  <summary>Completed ({deadlineGroups.completed.length})</summary>
-                  <div className="deadlines-list">{deadlineGroups.completed.map(renderDeadline)}</div>
-                </details>
-              )}
-          </>
+          <ImmigrationDeadlineQueue key={highlightedDeadline ?? 'queue'} items={queueItems} today={today}
+            ready={[deadlinesQuery, statusQuery, checklistQuery, uploadsQuery].every(query => query.isSuccess && !query.failureCount)}
+            linkedCompleted={deadlineGroups.completed.some(item => item.id === highlightedDeadline)} />
         </>
       )}
 

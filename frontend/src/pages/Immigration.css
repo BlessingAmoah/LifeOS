@@ -141,32 +141,69 @@
   flex-wrap: wrap;
 }
 .immigration summary { cursor: pointer; padding-block: .4rem; }
-.immigration .deadline-card.critical {
-  border-left: 4px solid #b91c1c;
-}
+.immigration .deadline-card.overdue { border-inline-start: 4px solid var(--negative); }
 
-.deadline-card.completed {
-  background: var(--surface);
-}
-
-.deadline-group {
-  margin-bottom: 1.5rem;
-}
-
-.deadline-group h2,
-.completed-deadlines summary {
-  font-size: 1.125rem;
-  font-weight: 600;
-  margin-bottom: 0.75rem;
-}
-
-.completed-deadlines summary,
-.immigration-text-button {
-  cursor: pointer;
-}
-
-.deadline-card {
+.immigration-deadline-workspace { display: grid; gap: .75rem; }
+.deadline-shortcuts { display: grid; gap: .5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.deadline-shortcuts button {
+  display: grid;
+  gap: .15rem;
+  min-width: 0;
   overflow-wrap: anywhere;
+  text-align: start;
+  padding: .5rem;
+}
+.deadline-shortcuts strong { font-size: 1.25rem; }
+.immigration-deadline-workspace [aria-pressed='true'] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.deadline-add, .immigration-deadline-workspace :is(button, input, select, .deadline-actions a) { min-height: 44px; }
+.deadline-queue {
+  display: grid;
+  gap: .75rem;
+  padding: clamp(.65rem, 2vw, 1rem);
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.deadline-queue-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.deadline-queue > header, .deadline-result-row { justify-content: space-between; }
+.deadline-result-row { color: var(--text-light); }
+.deadline-queue h2 { font-size: 1.2rem; }
+.deadline-queue .section-help .short-help > [role='tooltip'] { width: min(18rem, 100%); }
+.deadline-filters { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.deadline-filters label { display: grid; gap: .2rem; min-width: 0; color: var(--text-light); }
+.deadline-filters :is(input, select) { width: 100%; padding: .45rem; border: 1px solid var(--border); border-radius: .4rem; }
+.deadline-group, .deadline-subgroup { display: grid; gap: .45rem; }
+.deadline-group h3 { margin: 0; font-size: 1.05rem; }
+.deadline-subgroup h4 { margin: .25rem 0 0; font-size: .9rem; color: var(--text-light); }
+.immigration .deadline-queue .deadline-card { max-width: none; }
+.immigration .immigration-deadline-workspace[data-layout='grid'] .deadlines-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  align-items: stretch;
+}
+.immigration .immigration-deadline-workspace[data-layout='list'] .deadlines-list { grid-template-columns: minmax(0, 1fr); }
+
+@media (min-width: 769px) {
+  .immigration-deadline-workspace[data-layout='list'] .deadline-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: .75rem;
+  }
+  .immigration-deadline-workspace[data-layout='list'] .deadline-card > :not(.deadline-actions) { grid-column: 1; }
+  .immigration-deadline-workspace[data-layout='list'] .deadline-card > .deadline-actions {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+    margin: 0;
+  }
+}
+
+@media (max-width: 620px) {
+  .deadline-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .deadline-filters label:first-child { grid-column: 1 / -1; }
 }
 
 .deadline-header {
@@ -174,14 +211,16 @@
   gap: 0.5rem;
 }
 
-.deadline-meta,
-.deadline-critical-label {
+.deadline-meta { color: var(--text-light); font-size: .875rem; }
+.deadline-badges { display: flex; gap: .25rem; }
+.deadline-critical-label, .deadline-shared-label {
   color: var(--negative);
   background: var(--negative-bg);
   padding: 0.25rem 0.5rem;
   border-radius: 0.375rem;
   font-size: 0.75rem;
 }
+.deadline-shared-label { color: var(--text); background: var(--info-bg); }
 
 .deadline-actions {
   margin: 0.75rem 0 0;

@@ -80,6 +80,20 @@ try {
         deadlines = deadlines.filter(deadline => deadline.id !== overdue.id);
         return route.fulfill({ status: 204 });
       }
+      if (path === '/deadlines-reminders' && request.method() === 'POST') {
+        const data = request.postDataJSON();
+        assert.equal(data.deadline_date, '2026-12-21');
+        const saved = { ...data, id: 'new-manual', completed: false };
+        deadlines.push(saved);
+        return route.fulfill({ status: 201, json: saved });
+      }
+      if (path === '/deadlines-reminders/new-manual' && request.method() === 'PUT') {
+        const data = request.postDataJSON();
+        assert.deepEqual(data, { completed: true, completed_date: '2026-12-21' });
+        const saved = deadlines.find(deadline => deadline.id === 'new-manual');
+        Object.assign(saved, data);
+        return route.fulfill({ json: saved });
+      }
       if (failures.has(path)) {
         await route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
         return;
@@ -282,16 +296,53 @@ try {
     await attach.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(attachmentWrites, 0);
     caseSteps.length = fixtureStepCount;
+    const previousDeadline = { ...overdue, id: 'previous', title: 'Paid filing fee', completed: true, completed_date: '2025-11-30' };
+    deadlines.push(previousDeadline);
     await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     const selected = page.getByRole('region', { name: /^Overdue/ }).locator('.deadline-card').filter({ hasText: overdue.title });
     await selected.getByRole('heading', { name: overdue.title }).waitFor();
     const upcomingGroup = page.getByRole('region', { name: 'Upcoming deadlines' });
-    const deadlinesHelp = upcomingGroup.getByRole('button', { name: 'About which deadlines appear here' });
+    const queue = page.getByRole('region', { name: 'Deadline queue' });
+    const deadlinesHelp = queue.getByRole('button', { name: 'About automatic expirations' });
     await upcomingGroup.getByText('Example status expires', { exact: true }).waitFor();
+    assert.equal(await queue.getByRole('tooltip').count(), 0);
     await deadlinesHelp.focus();
-    await upcomingGroup.getByRole('tooltip').getByText(/within 60 calendar days, including today/).waitFor();
+    await queue.getByRole('tooltip').getByText(/within 60 calendar days, including today/).waitFor();
     await deadlinesHelp.press('Escape');
-    await upcomingGroup.getByRole('tooltip').waitFor({ state: 'hidden' });
+    await queue.getByRole('tooltip').waitFor({ state: 'hidden' });
+    const layout = queue.getByRole('group', { name: 'Deadline layout' });
+    const grid = layout.getByRole('button', { name: 'Grid' });
+    const source = queue.getByRole('combobox', { name: 'Source' });
+    const priority = queue.getByRole('combobox', { name: 'Priority' });
+    await source.selectOption('status');
+    await priority.selectOption('critical');
+    await grid.click();
+    assert.equal(await source.inputValue(), 'status');
+    assert.equal(await priority.inputValue(), 'critical');
+    await queue.getByText('1 deadline shown').waitFor();
+    assert.match(await queue.getByRole('link', { name: 'View source status' }).getAttribute('href'), /view=status&status=status$/);
+    const originalViewport = page.viewportSize();
+    for (const appearance of ['light', 'dark']) {
+      await page.evaluate(value => { document.documentElement.dataset.appearance = value; }, appearance);
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        assert.equal(await queue.locator('.deadlines-list').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length > 1), width === 1280);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    if (originalViewport) await page.setViewportSize(originalViewport);
+    await queue.getByLabel('Search deadlines').fill('no matching item');
+    await queue.getByText('No deadlines match these filters.').waitFor();
+    await queue.getByRole('button', { name: 'Clear filters' }).click();
+    const shortcuts = queue.getByRole('group', { name: 'Deadline shortcuts' });
+    await shortcuts.getByRole('button', { name: 'Completed (1)' }).click();
+    await queue.getByRole('heading', { name: previousDeadline.title }).waitFor();
+    assert.equal(await upcomingGroup.count(), 0);
+    await page.goto(`${origin}/dashboard/immigration?view=deadlines&deadline=previous&year=2026`);
+    await queue.locator('.deadline-card[data-highlighted=true]:focus').getByRole('heading', { name: previousDeadline.title }).waitFor();
+    await grid.and(page.locator('[aria-pressed=true]')).waitFor();
+    await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
+    await queue.getByRole('button', { name: 'List', exact: true }).click();
     assert.ok(await selected.getByRole('heading', { name: overdue.title }).isVisible());
     const actions = selected.getByRole('button', { name: `Actions for ${overdue.title}`, exact: true });
     const remove = page.getByRole('dialog', { name: `Actions for ${overdue.title}` }).getByRole('button', { name: 'Delete', exact: true });
@@ -312,6 +363,19 @@ try {
     }
     await selected.waitFor({ state: 'detached' });
     assert.equal(await page.getByText('Could not remove this deadline.').count(), 0);
+
+    await page.getByRole('button', { name: 'Add deadline', exact: true }).click();
+    const form = page.locator('.immigration-form');
+    await form.getByLabel('Deadline type *', { exact: true }).fill('Filing');
+    await form.getByLabel('Deadline date *', { exact: true }).fill('2026-12-21');
+    await form.getByLabel('Title *', { exact: true }).fill('File evidence packet');
+    await form.getByRole('button', { name: 'Add Deadline', exact: true }).click();
+    const manual = queue.locator('.deadline-card').filter({ hasText: 'File evidence packet' });
+    await manual.getByRole('button', { name: 'Mark complete' }).click();
+    await page.getByText('Deadline completed. Find it under Completed.', { exact: true }).waitFor();
+    await queue.getByRole('heading', { name: 'Deadline queue' }).and(page.locator(':focus')).waitFor();
+    await shortcuts.getByRole('button', { name: 'Completed (2)' }).click();
+    await manual.getByText('Completed Dec 21, 2026').waitFor();
 
     deadlines = [{ ...overdue, completed: true }];
     statuses[0].end_date = '2026-12-21';
