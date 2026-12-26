@@ -13,11 +13,17 @@ test('concurrent statement retries and late deposits do not duplicate money', as
   const bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim();
   const dir = mkdtempSync(resolve('.statement-'));
   const pool = new Pool({ host: dir, database: 'postgres', user: 'postgres', port: 5432, ssl: false, max: 3 });
+  const connectionsClosed = [];
+  pool.on('connect', client => {
+    connectionsClosed.push(new Promise(resolve => client.once('end', resolve)));
+  });
   let started = false;
   let server;
   t.after(async () => {
     if (server) await new Promise(resolve => server.close(resolve));
     await pool.end();
+    // The pool can finish ending before its client sockets have closed.
+    await Promise.all(connectionsClosed);
     if (started) execFileSync(resolve(bin, 'pg_ctl'), ['-D', dir, '-m', 'fast', 'stop']);
     rmSync(dir, { recursive: true });
   });
