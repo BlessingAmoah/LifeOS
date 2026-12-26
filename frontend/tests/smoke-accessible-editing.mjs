@@ -19,8 +19,11 @@ try {
     let profile = { fullName: 'Saved profile', email: 'example@example.test' };
     const identityRecords = [];
     let failSave = true;
-    const growth = { content: { book_archive: 'Keep this book' }, field_edit_times: {} };
-    const faith = { content: { scripture_anchors: 'Keep this anchor' }, field_edit_times: {} };
+    const makeEntry = (field, body, date = null, id = field) => ({ id, version: 'v1', field, body, created_at: date, updated_at: date });
+    const growth = [makeEntry('book_archive', 'Keep this book'), makeEntry('learning_themes', 'An earlier theme', '2026-09-15T12:00:00Z', 'earlier')];
+    const faith = [makeEntry('scripture_anchors', 'Keep this anchor')];
+    const currentGrowth = () => growth.find(entry => entry.id === 'learning_themes');
+    let reflectionSerial = 1;
     let resetRequests = 0;
     let resetConfirmations = 0;
     let emailConfirmations = 0;
@@ -111,22 +114,25 @@ try {
         await route.fulfill({ json: {} });
         return;
       }
-      if (request.method() === 'PATCH' && /^\/stewardship\/growth\/(personal_growth|christian_life)\//.test(path)) {
-        const record = path.includes('/christian_life/') ? faith : growth;
-        const key = path.split('/').at(-1);
-        const { value, previous, previousEdit } = request.postDataJSON();
+      if (/^\/stewardship\/growth\/(personal_growth|christian_life)\/reflections(?:\/|$)/.test(path)) {
+        const entries = path.includes('/christian_life/') ? faith : growth;
+        const method = request.method();
+        if (method === 'GET') return route.fulfill({ json: entries });
+        const change = request.postDataJSON();
         if (failSave) return route.fulfill({ status: 503, json: {} });
-        if (previous !== (record.content[key] ?? null) || previousEdit !== (record.field_edit_times[key] ?? null)) {
-          return route.fulfill({ status: 409, json: {} });
+        if (method === 'POST') {
+          const entry = makeEntry(change.field, change.body, '2026-12-21T10:00:00.000Z');
+          entries.push(entry);
+          return route.fulfill({ status: 201, json: entry });
         }
-        if (value === null) {
-          delete record.content[key];
-          delete record.field_edit_times[key];
-        } else {
-          record.content[key] = value;
-          record.field_edit_times[key] = new Date().toISOString();
+        const index = entries.findIndex(entry => entry.id === path.split('/').at(-1) && entry.version === change.version);
+        if (index < 0) return route.fulfill({ status: 409, json: {} });
+        if (method === 'DELETE') {
+          entries.splice(index, 1);
+          return route.fulfill({ status: 204 });
         }
-        return route.fulfill({ json: record });
+        Object.assign(entries[index], { body: change.body, version: `updated-${++reflectionSerial}`, updated_at: '2026-12-22T10:00:00Z' });
+        return route.fulfill({ json: entries[index] });
       }
       if (request.method() === 'PUT') {
         writes.push([path, request.postDataJSON()]);
@@ -166,8 +172,6 @@ try {
         '/documents/remote-file/access': { access_url: `${origin}/example.pdf`, previewable: true },
         '/search': { total_results: 1, results: { documents: [{ ...document, name: document.file_name, type: 'document' }] } },
         '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
-        '/stewardship/growth/personal_growth': growth,
-        '/stewardship/growth/christian_life': faith,
       };
       await route.fulfill({ json: path.startsWith('/stewardship/quarterly-audit/') ? null : fixtures[path] ?? [] });
     });
@@ -567,7 +571,7 @@ try {
     assert.equal(await historyEmpty.count(), 0);
 
     await open('personal');
-    await page.getByRole('button', { name: 'Write reflection: Learning Themes' }).click();
+    await page.getByRole('button', { name: 'Write new: Learning Themes' }).click();
     const reflection = page.getByRole('textbox', { name: 'Learning Themes', exact: true });
     await reflection.fill('Remember this reflection');
     await confirm(() => page.keyboard.press('Escape'), false, /unsaved reflections/);
@@ -579,61 +583,72 @@ try {
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     failSave = false;
     await saveReflection.click();
-    await page.getByText('Reflection saved.').waitFor();
+    await page.getByText('New reflection saved. Earlier entries were kept.').waitFor();
     await page.reload();
+    await page.getByText('Remember this reflection', { exact: true }).waitFor();
+    assert.equal(await page.getByText('An earlier theme', { exact: true }).count(), 0);
+    const reflectionPeriod = page.getByRole('combobox', { name: 'View entries' });
+    await reflectionPeriod.selectOption('all');
+    await page.getByText('An earlier theme', { exact: true }).waitFor();
+    for (const filter of ['weekly', 'monthly', 'quarterly', 'yearly']) {
+      await reflectionPeriod.selectOption(filter);
+      await page.getByLabel('Choose a date in the period').fill('2026-09-15');
+      await page.getByText('An earlier theme', { exact: true }).waitFor();
+      assert.equal(await page.getByText('Remember this reflection', { exact: true }).count(), filter === 'yearly' ? 1 : 0);
+      assert.equal(await page.getByText('Keep this book', { exact: true }).count(), 0);
+    }
+    await reflectionPeriod.selectOption('current');
     const learningReader = page.getByRole('dialog', { name: 'Learning Themes reflection' });
     await page.getByRole('button', { name: 'Read reflection: Learning Themes' }).click();
     await learningReader.getByRole('button', { name: 'Edit reflection' }).click();
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     await reflection.fill('Updated reflection');
-    growth.content.learning_themes = 'Edited elsewhere';
-    growth.field_edit_times.learning_themes = '2026-12-21T11:00:00.000Z';
+    Object.assign(currentGrowth(), { body: 'Edited elsewhere', version: 'remote-1' });
     await saveReflection.click();
     await page.getByText(/This reflection changed in another tab/).waitFor();
     assert.equal(await reflection.inputValue(), 'Updated reflection');
     await page.getByRole('button', { name: 'Review latest saved version' }).click();
     await page.getByText(/Latest saved version:.*Edited elsewhere/).waitFor();
-    assert.equal(growth.content.learning_themes, 'Edited elsewhere');
+    assert.equal(currentGrowth().body, 'Edited elsewhere');
     await page.getByRole('button', { name: 'Keep editing my draft' }).click();
     assert.equal(await reflection.inputValue(), 'Updated reflection');
     await saveReflection.click();
-    await page.getByText('Reflection saved.').waitFor();
-    assert.equal(growth.content.learning_themes, 'Updated reflection');
+    await page.getByText('Reflection updated.').waitFor();
+    assert.equal(currentGrowth().body, 'Updated reflection');
+    assert.equal(await learningReader.locator('time').first().getAttribute('datetime'), '2026-12-21T10:00:00.000Z');
     await learningReader.getByRole('button', { name: 'Edit reflection' }).click();
     await reflection.fill('Draft to review before discarding');
-    growth.content.learning_themes = 'First remote version';
-    growth.field_edit_times.learning_themes = '2026-12-21T11:01:00.000Z';
+    Object.assign(currentGrowth(), { body: 'First remote version', version: 'remote-2' });
     await saveReflection.click();
     await page.getByRole('button', { name: 'Review latest saved version' }).click();
     await page.getByText(/Latest saved version:.*First remote version/).waitFor();
-    const useLatest = page.getByRole('button', { name: 'Use latest saved version' });
-    await confirm(() => useLatest.click(), false, /discard your draft/i);
-    growth.content.learning_themes = 'Updated reflection';
-    growth.field_edit_times.learning_themes = '2026-12-21T11:02:00.000Z';
-    await confirm(() => useLatest.click(), true, /discard your draft/i);
+    const discardDraft = page.getByRole('button', { name: 'Discard my draft' });
+    await confirm(() => discardDraft.click(), false, /unsaved reflections/);
+    Object.assign(currentGrowth(), { body: 'Updated reflection', version: 'remote-3' });
+    await page.getByRole('button', { name: 'Review latest saved version' }).click();
     await page.getByText(/Latest saved version:.*Updated reflection/).waitFor();
     assert.equal(await reflection.inputValue(), 'Draft to review before discarding');
-    await confirm(() => useLatest.click(), true, /discard your draft/i);
+    await confirm(() => discardDraft.click(), true, /unsaved reflections/);
     await reflection.waitFor({ state: 'hidden' });
     await learningReader.getByText('Updated reflection', { exact: true }).waitFor();
     const remove = learningReader.getByRole('button', { name: 'Delete reflection' });
-    const removeReflection = page.getByRole('alertdialog', { name: 'Delete the saved Learning Themes reflection?' });
+    const removeReflection = page.getByRole('dialog', { name: 'Delete this reflection?' });
     await remove.click();
     await removeReflection.getByRole('button', { name: 'Keep reflection' }).click();
-    assert.equal(growth.content.learning_themes, 'Updated reflection');
+    assert.equal(currentGrowth().body, 'Updated reflection');
     await remove.click();
     await removeReflection.getByRole('button', { name: 'Delete reflection' }).click();
     await page.getByText('Reflection deleted.').waitFor();
-    assert.deepEqual(growth.content, { book_archive: 'Keep this book' });
+    assert.deepEqual(growth.map(entry => entry.body), ['Keep this book', 'An earlier theme']);
 
     await page.setViewportSize({ width: 1280, height: 844 });
     await open('christian-life');
     await page.getByRole('link', { name: 'Personal Growth', exact: true }).click();
-    await page.getByRole('button', { name: 'Write reflection: Character Formation Notes' }).click();
+    await page.getByRole('button', { name: 'Write new: Character Formation Notes' }).click();
     await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A draft for Personal Growth only');
     await confirm(() => page.evaluate(() => history.back()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Christian Life', exact: true }).waitFor();
-    const writeUpward = page.getByRole('button', { name: 'Write reflection: Upward' });
+    const writeUpward = page.getByRole('button', { name: 'Write new: Upward' });
     await writeUpward.click();
     const upward = page.getByRole('textbox', { name: 'Upward' });
     assert.equal(await upward.inputValue(), '');
@@ -643,21 +658,21 @@ try {
     await saveReflection.click();
     const upwardReader = page.getByRole('dialog', { name: 'Upward reflection' });
     await upwardReader.getByText('A reflection for Christian Life only').waitFor();
-    assert.equal(faith.content.upward, 'A reflection for Christian Life only');
+    assert.equal(faith.find(entry => entry.field === 'upward').body, 'A reflection for Christian Life only');
     await upwardReader.getByRole('button', { name: 'Delete reflection' }).click();
-    const deleteUpward = page.getByRole('alertdialog', { name: 'Delete the saved Upward reflection?' });
+    const deleteUpward = page.getByRole('dialog', { name: 'Delete this reflection?' });
     await deleteUpward.getByRole('button', { name: 'Keep reflection' }).click();
-    assert.equal(faith.content.upward, 'A reflection for Christian Life only');
+    assert.equal(faith.find(entry => entry.field === 'upward').body, 'A reflection for Christian Life only');
     await upwardReader.getByRole('button', { name: 'Delete reflection' }).click();
     await deleteUpward.getByRole('button', { name: 'Delete reflection' }).click();
     await writeUpward.and(page.locator(':focus')).waitFor();
-    assert.deepEqual(faith.content, { scripture_anchors: 'Keep this anchor' });
+    assert.deepEqual(faith.map(entry => entry.body), ['Keep this anchor']);
     await writeUpward.click();
     await upward.fill('A draft for Christian Life only');
     await confirm(() => page.evaluate(() => history.forward()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Personal Growth', exact: true }).waitFor();
     await page.getByRole('combobox', { name: 'Growth section' }).selectOption('reflections');
-    await page.getByRole('button', { name: 'Write reflection: Character Formation Notes' }).click();
+    await page.getByRole('button', { name: 'Write new: Character Formation Notes' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Character Formation Notes' }).inputValue(), '');
     await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A saved note for this section');
     await saveReflection.click();

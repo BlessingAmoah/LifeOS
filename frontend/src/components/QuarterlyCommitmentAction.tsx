@@ -13,7 +13,7 @@ const destinations = {
 } as const;
 type Destination = keyof typeof destinations;
 export type CommitmentAction = {
-  id: string; pillar: string; commitment: string; destination: Destination; record_id: string;
+  id: string; pillar: string; pillar_name?: string | null; commitment: string; destination: Destination; record_id: string;
   title: string | null; progress: string | null; task_period: string | null; task_date: string | null; frequency: string | null;
   currency: string | null; current_amount: string | null; target_amount: string | null;
 };

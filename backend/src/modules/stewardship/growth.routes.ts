@@ -2,24 +2,29 @@ import express from 'express';
 import { body, param, validationResult } from 'express-validator';
 import db from '../../config/db';
 import { AuthRequest } from '../../middleware/auth.middleware';
+import growthReflections, { growthFields as fields } from './growth-reflections.routes';
 
 const router = express.Router();
-const fields: Record<string, string[]> = {
-  christian_life: [
-    'upward', 'inward', 'withward', 'outward', 'scripture_anchors',
-    'intercession_legacy', 'work_altar',
-  ],
-  personal_growth: [
-    'learning_themes', 'book_archive', 'relational_reflections', 'character_notes',
-  ],
-};
 const pillarValidation = param('pillar').isIn(Object.keys(fields));
+
+router.use('/:pillar/reflections', pillarValidation, (req, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Invalid growth pillar' });
+  return next();
+}, growthReflections);
 
 router.get('/:pillar', pillarValidation, async (req: AuthRequest, res) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json({ error: 'Invalid growth pillar' });
   }
   try {
+    if (req.query.summary === '1') {
+      const { rows: [summary] } = await db.query(`SELECT (
+        (SELECT count(*) FROM growth_reflections WHERE user_id = $1 AND pillar = $2) +
+        (SELECT count(*) FROM growth_content, jsonb_each_text(content) AS entry
+          WHERE user_id = $1 AND pillar = $2 AND entry.key = ANY($3::text[]) AND btrim(entry.value) <> '')
+        )::integer AS reflection_count`, [req.userId, req.params.pillar, fields[req.params.pillar]]);
+      return res.json(summary);
+    }
     const result = await db.query(
       'SELECT content, latest_section, field_edit_times, updated_at FROM growth_content WHERE user_id = $1 AND pillar = $2',
       [req.userId, req.params.pillar]

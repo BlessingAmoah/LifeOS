@@ -265,12 +265,11 @@ test('the navbar profile destination renders the profile without ending the sess
     ['/dashboard/christian-life', 'christian_life', 'Rule of Life'],
     ['/dashboard/personal', 'personal_growth', 'Learning Themes'],
   ]) {
-    client.setQueryData(['growth-content', pillar, 'editor', 'test-user'], {
-      content: { [pillar === 'christian_life' ? 'upward' : 'learning_themes']: 'Saved reflection',
-        [pillar === 'christian_life' ? 'scripture_anchors' : 'character_notes']: 'Featured reflection' },
-      latest_section: pillar === 'christian_life' ? 'scripture_anchors' : 'character_notes',
-      updated_at: '2026-01-01T10:00:00Z',
-    });
+    const record = (field, body, hour) => ({ id: field, field, body, created_at: `2026-01-01T${hour}:00:00Z` });
+    client.setQueryData(['growth-reflections', pillar, 'test-user'], [
+      record(pillar === 'christian_life' ? 'upward' : 'learning_themes', 'Saved reflection', '08'),
+      record(pillar === 'christian_life' ? 'scripture_anchors' : 'character_notes', 'Featured reflection', '10'),
+    ]);
     globalThis.window.location.pathname = path;
     const page = await renderApp(path);
     assert.ok(page.includes(heading), `${path} must render the intended page`);
@@ -283,25 +282,21 @@ test('the navbar profile destination renders the profile without ending the sess
     if (pillar === 'christian_life') {
       const clean = page.replace(/<!--.*?-->/g, '');
       assert.match(clean, /Isaiah 43:19 \(WEB\)<\/h2><blockquote>Behold, I will do a new thing\. It springs out now\. Don&#x27;t you know it\? I will even make a way in the wilderness, and rivers in the desert\.<\/blockquote>/);
-      assert.match(clean, /Last reflection.*Faith Notes · Scripture Anchors.*Resume reflection.*Reflection workspace/);
-      assert.ok(page.includes('aria-label="Read reflection: Upward"'));
-      assert.ok(page.includes('aria-label="Write reflection: Inward"'));
+      assert.match(clean, /Last reflection.*Faith Notes · Scripture Anchors.*Read latest reflection.*Reflection archive/);
+      assert.ok(page.includes('aria-label="Read reflection: Upward,'));
+      assert.ok(page.includes('aria-label="Write new: Inward"'));
     } else {
-      assert.match(page.replace(/<!--.*?-->/g, ''), /Last reflection.*Reflections · Character Formation Notes.*Open Core Identity.*Growth workspace/);
-      assert.ok(page.includes('aria-label="Read reflection: Learning Themes"'));
-      assert.ok(page.includes('aria-label="Write reflection: Book Archive"'));
+      assert.match(page.replace(/<!--.*?-->/g, ''), /Last reflection.*Reflections · Character Formation Notes.*Open Core Identity.*Reflection archive/);
+      assert.ok(page.includes('aria-label="Read reflection: Learning Themes,'));
+      assert.ok(page.includes('aria-label="Write new: Book Archive"'));
       assert.doesNotMatch(page, /Isaiah 43:19/);
-      client.setQueryData(['growth-content', pillar, 'editor', 'test-user'], {
-        content: { learning_themes: 'Recent lesson', relational_reflections: 'Older note', character_notes: 'Most recent reflection here' },
-        latest_section: 'learning_themes',
-        field_edit_times: {
-          relational_reflections: '2026-01-01T09:00:00Z',
-          character_notes: '2026-01-01T10:00:00Z',
-          learning_themes: '2026-01-01T11:00:00Z',
-        },
-      });
+      client.setQueryData(['growth-reflections', pillar, 'test-user'], [
+        record('learning_themes', 'Recent lesson', '11'),
+        record('relational_reflections', 'Older note', '09'),
+        record('character_notes', 'Most recent reflection here', '10'),
+      ]);
       const scoped = (await renderApp(`${path}?section=reflections`)).replace(/<!--.*?-->/g, '');
-      assert.match(scoped, /Last reflection.*Reflections · Character Formation Notes.*Resume reflection/);
+      assert.match(scoped, /Last reflection.*Reflections · Character Formation Notes.*Read latest reflection/);
       assert.match(scoped, /Older note.*Most recent reflection here/);
       assert.doesNotMatch(scoped, /Recent lesson|Featured reflection|Book Archive|Open Core Identity/);
     }

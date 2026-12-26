@@ -91,8 +91,8 @@ try {
             { id: 'other', status: 'missing' },
           ],
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
-          '/stewardship/growth/christian_life': { content: {} },
-          '/stewardship/growth/personal_growth': { content: {} },
+          '/stewardship/growth/christian_life/reflections': [],
+          '/stewardship/growth/personal_growth/reflections': [],
         };
         await route.fulfill({ json: fixtures[path] ?? [] });
       });
@@ -363,7 +363,7 @@ try {
       await open('christian-life');
       const verse = page.getByRole('region', { name: 'Isaiah 43:19 (WEB)' });
       await verse.getByText(/Behold, I will do a new thing.*rivers in the desert/).waitFor();
-      const faithWorkspace = page.getByRole('region', { name: 'Reflection workspace' });
+      const faithWorkspace = page.getByRole('region', { name: 'Reflection archive' });
       assert.ok((await verse.boundingBox()).y < (await faithWorkspace.boundingBox()).y);
       const collection = faithWorkspace.getByRole('group', { name: 'Reflection collection' });
       await collection.getByRole('button', { name: 'Faith Notes' }).click();
@@ -383,7 +383,7 @@ try {
         ['Work-Altar Note (Avodah)', /wrote a checklist/],
       ];
       for (const [title, example] of faithExamples) {
-        await page.getByRole('button', { name: `Write reflection: ${title}`, exact: true }).click();
+        await page.getByRole('button', { name: `Write new: ${title}`, exact: true }).click();
         await page.getByRole('textbox', { name: title, exact: true }).and(page.locator(':focus')).waitFor();
         await checkPanel(page.getByRole('button', { name: 'See an example' }), `Example: ${title}`, async panel => {
           await panel.getByText('Fictional example', { exact: true }).waitFor();
@@ -418,7 +418,7 @@ try {
         ['Learning Themes', /ask clearer questions/], ['Book Archive', /The Quiet Morning/],
         ['Relational Pattern Reflections', /before I commit/], ['Character Formation Notes', /practicing patience/],
       ]) {
-        await page.getByRole('button', { name: `Write reflection: ${title}`, exact: true }).click();
+        await page.getByRole('button', { name: `Write new: ${title}`, exact: true }).click();
         const reflection = page.getByRole('textbox', { name: title, exact: true });
         await reflection.fill('Keep this draft');
         await checkPanel(page.getByRole('button', { name: 'See an example' }), `Example: ${title}`, async panel => {

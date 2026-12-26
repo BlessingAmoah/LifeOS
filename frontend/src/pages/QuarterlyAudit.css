@@ -104,7 +104,7 @@
   font-weight: 400;
 }
 
-.audit-editor fieldset, .audit-action-form fieldset {
+.audit-editor fieldset, .audit-action-form fieldset, .audit-pillar-dialog fieldset {
   min-width: 0;
   border: 0;
   padding: 0;
@@ -118,6 +118,8 @@
 }
 
 .audit-fields textarea { display: block; resize: vertical; }
+.audit-pillar-dialog .audit-fields { grid-template-columns: minmax(0, 1fr); }
+.audit-pillar-dialog small { color: var(--text-light); }
 .audit-save {
   position: sticky;
   bottom: 0;

@@ -4,6 +4,7 @@ import db from '../../config/db';
 import { AuthRequest } from '../../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate } from '../../utils/financeValidation';
 import { getCurrentQuarter } from '../../utils/quarterly';
+import { auditPillarKey } from './custom-audit-pillars.routes';
 
 const router = express.Router();
 const destinations = {
@@ -16,7 +17,6 @@ type Destination = keyof typeof destinations;
 const frequencies = ['daily', 'weekdays', 'weekly', 'monthly', 'quarterly', 'yearly'];
 const destinationValues = Object.keys(destinations);
 const period = [param('quarter').isIn(['Q1', 'Q2', 'Q3', 'Q4']), param('year').isInt({ min: 1900, max: 9998 })];
-const pillars = ['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth'];
 
 router.get('/options', query('destination').isIn(destinationValues), async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a destination.' });
@@ -37,7 +37,7 @@ router.get('/:quarter/:year', period, async (req: AuthRequest, res, next) => {
   const followUpStart = quarter === 4 ? `${year + 1}-01-01` : `${year}-${String(quarter * 3 + 1).padStart(2, '0')}-01`;
   try {
     const result = await db.query(
-      `SELECT a.id, q.pillar, a.commitment, a.destination, a.record_id,
+      `SELECT a.id, q.pillar, custom.name AS pillar_name, a.commitment, a.destination, a.record_id,
         COALESCE(t.title, h.name, c.title, s.name) AS title,
         t.period AS task_period, t.starts_on::text AS task_date, h.frequency,
         CASE WHEN t.id IS NOT NULL THEN CASE WHEN t.completed_at IS NULL THEN 'Open' ELSE 'Complete' END
@@ -47,6 +47,7 @@ router.get('/:quarter/:year', period, async (req: AuthRequest, res, next) => {
              ELSE COALESCE(c.status, s.status) END AS progress,
         s.current_amount, s.target_amount, s.currency
       FROM quarterly_commitment_actions a JOIN quarterly_audits q ON q.id = a.audit_id
+      LEFT JOIN custom_audit_pillars custom ON q.pillar = 'custom-' || custom.id AND custom.user_id = q.user_id
       LEFT JOIN planner_tasks t ON a.destination = 'task' AND a.record_id = t.id AND t.user_id = q.user_id AND t.converted_at IS NULL
       LEFT JOIN habits h ON a.destination = 'habit' AND a.record_id = h.id AND h.user_id = q.user_id
       LEFT JOIN career_goals c ON a.destination = 'career_goal' AND a.record_id = c.id AND c.user_id = q.user_id
@@ -59,7 +60,7 @@ router.get('/:quarter/:year', period, async (req: AuthRequest, res, next) => {
 });
 
 router.post('/:quarter/:year/:pillar', [
-  ...period, param('pillar').isIn(pillars),
+  ...period, param('pillar').custom(auditPillarKey),
   body('commitment').isString().bail().trim().custom(value => value.length > 0 && Buffer.byteLength(value) <= 2000),
   body('destination').isIn(destinationValues),
   body('record_id').optional().isUUID(),

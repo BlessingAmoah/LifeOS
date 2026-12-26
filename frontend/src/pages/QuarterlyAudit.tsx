@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { isAxiosError } from 'axios';
+import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import RecordDialog from '../components/RecordDialog';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
@@ -13,7 +15,7 @@ import QuarterlyCommitmentAction, { CommitmentResult, commitmentPath, type Commi
 import { formatQuarter, type Quarter } from '../utils/quarterly';
 import './QuarterlyAudit.css';
 
-const pillars = [
+const builtInPillars = [
   { value: 'identity', label: 'Identity' },
   { value: 'employment', label: 'Employment' },
   { value: 'finance', label: 'Finance' },
@@ -36,7 +38,10 @@ const actionFields = [
   ['nextCommitments', 'next_commitments', 'Next-quarter commitments', 'Choose one to three concrete actions.'],
 ] as const;
 
-type Pillar = typeof pillars[number]['value'];
+type BuiltInPillar = typeof builtInPillars[number]['value'];
+type CustomPillar = { value: `custom-${string}`; label: string; purpose: string; carry_forward: boolean; quarter: Quarter; year: number };
+type Pillar = BuiltInPillar | CustomPillar['value'];
+type PillarDraft = { name: string; purpose: string; carryForward: boolean };
 type TextField = typeof reflectionFields[number][0];
 type ActionField = typeof actionFields[number][0];
 type FormFields = Record<TextField | ActionField, string>;
@@ -77,7 +82,7 @@ function periodScope(search: URLSearchParams) {
   return params.toString();
 }
 
-const pillarPages: Record<Pillar, string> = {
+const pillarPages: Record<BuiltInPillar, string> = {
   identity: '/dashboard/identity', employment: '/dashboard/employment', finance: '/dashboard/finance',
   immigration: '/dashboard/immigration', health: '/dashboard/health',
   christian_life: '/dashboard/christian-life', personal_growth: '/dashboard/personal',
@@ -118,16 +123,17 @@ function QuarterlyAudit() {
   return <>
     <div hidden={!showLive}>
       <AuditWorkspace key={`${period.quarter}-${period.year}`} quarter={period.quarter} year={period.year}
-        readOnly={period.isLocked}
+        readOnly={period.isLocked} visible={showLive}
         periodControls={showLive ? periodControls : undefined} />
     </div>
     {!showLive && year !== null && <AuditWorkspace key={`${quarter}-${year}`} quarter={quarter} year={year} readOnly
+      upcoming={year > period.year || (year === period.year && quarter > period.quarter)}
       periodControls={periodControls} />}
   </>;
 }
 
-function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
-  quarter: Quarter; year: number; readOnly?: boolean; periodControls?: ReactNode;
+function AuditWorkspace({ quarter, year, readOnly = false, upcoming = false, visible = true, periodControls }: {
+  quarter: Quarter; year: number; readOnly?: boolean; upcoming?: boolean; visible?: boolean; periodControls?: ReactNode;
 }) {
   const headingId = useId();
   const workspace = useRef<HTMLDivElement>(null);
@@ -140,6 +146,11 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const { key: locationKey, pathname } = useLocation();
   const navigationType = useNavigationType();
   const period = `${quarter}/${year}`;
+  const customPath = `/stewardship/audit-pillars/${period}`;
+  const customKey = ['custom-audit-pillars', userId, period];
+  const custom = useQuery({ queryKey: customKey,
+    queryFn: ({ signal }) => api.get<CustomPillar[]>(customPath, { signal }).then(response => response.data) });
+  const pillars = [...builtInPillars, ...(custom.data ?? [])];
   const matchingReturn = navigationType === 'POP' && auditReturn?.userId === userId &&
     auditReturn?.key === locationKey && auditReturn.period === period ? auditReturn : undefined;
   const [restoring, setRestoring] = useState(matchingReturn);
@@ -153,6 +164,9 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const [prompt, setPrompt] = useState('');
   const [commitmentScope, setCommitmentScope] = useState<CommitmentScope>(matchingReturn?.commitmentScope ?? 'current');
   const [editingAction, setEditingAction] = useState<{ pillar: Pillar; text: string }>();
+  const [pillarDraft, setPillarDraft] = useState<PillarDraft | null>(null);
+  const addPillarButton = useRef<HTMLButtonElement>(null);
+  const confirmDiscard = useConfirmDraftDiscard();
   const actionTriggers = useRef(new Map<string, HTMLButtonElement>());
   const path = (pillar: Pillar) => `/stewardship/quarterly-audit/${pillar}/${quarter}/${year}`;
   const key = (pillar: Pillar) => ['quarterly-audit', pillar, quarter, year] as const;
@@ -162,18 +176,19 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
       queryFn: () => api.get<Audit | null>(path(value)).then(response => response.data),
     })),
   });
-  const loading = audits.some(query => query.isPending);
+  const loading = audits.some(query => query.isPending) || (!!searchParams.get('pillar')?.startsWith('custom-') && custom.isPending);
   const unknownCount = audits.filter(query => query.isError).length;
   const inProgress = audits.findIndex(query => !query.isError && query.data && !query.data.completed_at);
   const unstarted = audits.findIndex(query => !query.isError && query.data === null);
   const requested = pillars.findIndex(pillar => pillar.value === searchParams.get('pillar'));
   const view = views.find(([value]) => value === searchParams.get('auditView'))?.[0]
-    ?? (requested >= 0 ? 'review' : 'overview');
+    ?? (requested >= 0 || searchParams.get('pillar')?.startsWith('custom-') ? 'review' : 'overview');
   const [initialPillar] = useState(matchingReturn?.pillar);
-  const index = requested >= 0 ? requested : initialPillar ? pillars.findIndex(item => item.value === initialPillar)
-    : Math.max(0, inProgress >= 0 ? inProgress : unstarted);
+  const restoredIndex = initialPillar ? pillars.findIndex(item => item.value === initialPillar) : -1;
+  const index = [requested, restoredIndex, inProgress, unstarted, 0].find(position => position >= 0) ?? 0;
   const pillar = pillars[index];
-  const showSaveBar = !loading && !readOnly && !audits[index].isError;
+  const missingPillar = !!searchParams.get('pillar')?.startsWith('custom-') && requested < 0;
+  const showSaveBar = !loading && !readOnly && !missingPillar && !audits[index].isError;
   const previous = quarter === 'Q1' ? `Q4/${year - 1}` : `Q${Number(quarter.slice(1)) - 1}/${year}`;
   const currentActions = useQuery({
     queryKey: ['commitment-actions', period],
@@ -214,11 +229,9 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const dirty = drafts[pillar.value] !== undefined;
   const fields = drafts[pillar.value] ?? formFromAudit(audit);
   const section = sections[pillar.value] ?? (actionFields.some(([, key]) => audit?.[key]?.length) ? 'Plan' : 'Reflect');
-  const hasDrafts = pillars.some(({ value }) => drafts[value] !== undefined);
-  useDraftNavigationWarning(hasDrafts ? 'Discard unsaved quarterly review changes?' : null, () => setDrafts({}), undefined,
-    next => (next.pathname === pathname && periodScope(new URLSearchParams(next.search)) === periodScope(searchParams))
-      || (!!auditReturn && next.state?.auditReturnKey === locationKey &&
-      `${next.pathname}${next.search}${next.hash}` === auditReturn.destination));
+  const hasDrafts = Object.values(drafts).some(Boolean);
+  const pillarWarning = pillarDraft && (pillarDraft.name.trim() || pillarDraft.purpose.trim() || pillarDraft.carryForward)
+    ? 'Discard this unsaved custom pillar?' : null;
   const openLinked = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!userId || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const { pathname, search, hash, id } = event.currentTarget;
@@ -241,6 +254,33 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
     params.set('pillar', value);
     setSearchParams(params, { replace });
   };
+  const addPillar = useMutation({
+    mutationFn: (record: PillarDraft) => api.post<CustomPillar>(customPath, record).then(response => response.data),
+    onSuccess: async created => {
+      await queryClient.cancelQueries({ queryKey: customKey });
+      queryClient.setQueryData<CustomPillar[]>(customKey, previous => [...(previous ?? []), created]);
+      queryClient.setQueryData(key(created.value), null);
+      void queryClient.invalidateQueries({ queryKey: ['custom-audit-pillars', userId] });
+      setPillarDraft(null);
+      selectView('review', created.value);
+      setNotice(`${created.label} added. You can start its review now.`);
+    },
+  });
+  const cancelPillar = () => {
+    if (addPillar.isPending) return;
+    confirmDiscard(pillarWarning, () => {
+      setPillarDraft(null);
+      requestAnimationFrame(() => addPillarButton.current?.focus());
+    });
+  };
+  useDraftNavigationWarning(addPillar.isPending ? 'Wait for the pillar to finish saving.'
+    : hasDrafts || pillarWarning ? 'Discard unsaved quarterly review changes?' : null, () => {
+    setDrafts({});
+    setPillarDraft(null);
+  }, undefined,
+  next => (next.pathname === pathname && periodScope(new URLSearchParams(next.search)) === periodScope(searchParams))
+    || (!!auditReturn && next.state?.auditReturnKey === locationKey &&
+    `${next.pathname}${next.search}${next.hash}` === auditReturn.destination), undefined, addPillar.isPending);
   const save = useMutation({
     mutationFn: async ({ value, form, intent }: { value: Pillar; form: FormFields; intent: SaveIntent }) => {
       const { stopItems, startItems, continueItems, nextCommitments, ...reflection } = form;
@@ -301,27 +341,32 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
   const actionQuery = commitmentScope === 'current' ? currentActions : previousActions;
   const resume = pillars.find(({ value }, position) => drafts[value] && !audits[position].data?.completed_at)
     ?? (inProgress >= 0 ? pillars[inProgress] : unstarted >= 0 ? pillars[unstarted] : undefined);
+  const backPage = requested >= 0 && !('carry_forward' in pillar) ? pillarPages[pillar.value] : null;
+  const duplicate = !!pillarDraft && pillars.some(item => item.label.toLowerCase() ===
+    pillarDraft.name.trim().replace(/\s+/g, ' ').toLowerCase());
+  const addPillarError = isAxiosError<{ error?: string }>(addPillar.error) ? addPillar.error.response?.data?.error : undefined;
 
   if (loading) return <LoadingSpinner message="Loading quarterly audit..." size="large" />;
 
   return (
     <div className="quarterly-audit-page" data-audit-view={view} ref={workspace}>
       <header className="audit-header">
-        <Link to={requested >= 0 ? pillarPages[pillar.value] : '/dashboard'}>
-          Back to {requested >= 0 ? pillar.label : 'Dashboard'}
+        <Link to={backPage ?? '/dashboard'}>
+          Back to {backPage ? pillar.label : 'Dashboard'}
         </Link>
         <h1>Quarterly Audit</h1>
         <p>Reflect on the quarter, choose what changes, and follow through.</p>
         <div className="audit-summary">
           <div className="audit-progress">
-            <p><strong>{formatQuarter(quarter, year)}</strong>{readOnly && ' · Saved audit, read-only.'}</p>
-            <span>{completed} of {pillars.length} pillars completed</span>
+            <p><strong>{formatQuarter(quarter, year)}</strong>{upcoming ? ' · Upcoming audit, read-only.' : readOnly && ' · Saved audit, read-only.'}</p>
+            <span>{custom.isPending || custom.isError ? 'Showing built-in pillars. ' : ''}{completed} of {pillars.length} pillars completed</span>
             <progress aria-label="Pillars completed" value={completed} max={pillars.length} />
           </div>
           {periodControls}
         </div>
         {unknownCount > 0 && <ErrorMessage message="Some pillar statuses could not load."
           onRetry={() => audits.forEach(query => { if (query.isError) void query.refetch(); })} />}
+        {custom.isError && <ErrorMessage message="Custom pillars could not load." onRetry={() => void custom.refetch()} />}
       </header>
 
       <nav className="audit-actions audit-views" aria-label="Audit views">
@@ -334,9 +379,13 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
       {view === 'overview' && <section className="audit-panel audit-section" aria-labelledby={`${headingId}-overview`}>
         <div className="audit-editor-heading">
           <div><h2 id={`${headingId}-overview`} ref={viewHeadings} tabIndex={-1}>Pillar progress</h2>
-            <p>{readOnly ? 'Choose a pillar to read its saved review.' : 'Pick any pillar, or resume where you left off.'}</p></div>
-          {!readOnly && resume && <button className="btn-primary" type="button"
-            onClick={() => selectView('review', resume.value)}>Resume review</button>}
+            <p>{upcoming ? 'Preview the pillars planned for this quarter.' : readOnly ? 'Choose a pillar to read its saved review.' : 'Pick any pillar, or resume where you left off.'}</p></div>
+          {!readOnly && <div className="audit-actions">
+            {resume && <button className="btn-primary" type="button"
+              onClick={() => selectView('review', resume.value)}>Resume review</button>}
+            <button type="button" className="btn-secondary" ref={addPillarButton} disabled={!custom.isSuccess}
+              onClick={() => { addPillar.reset(); setPillarDraft({ name: '', purpose: '', carryForward: false }); }}>Add pillar</button>
+          </div>}
         </div>
         <ul className="audit-card-grid" role="list">
           {pillars.map((item, position) => {
@@ -344,6 +393,10 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
             const verb = readOnly || state === 'Complete' || state === 'Unavailable' ? 'View' : state === 'Not started' ? 'Start' : 'Continue';
             return <li key={item.value} className="audit-card">
               <div className="audit-editor-heading"><h3>{item.label}</h3><span className="audit-status" data-status={state}>{state}</span></div>
+              {'carry_forward' in item && <>
+                <small>Custom · {item.carry_forward ? 'Carries forward' : 'This quarter only'}</small>
+                {item.purpose && <p>{item.purpose}</p>}
+              </>}
               <button type="button" className="btn-secondary" aria-label={`${verb} ${item.label}`}
                 onClick={() => selectView('review', item.value)}>{verb}</button>
             </li>;
@@ -353,20 +406,22 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
       {view === 'review' && (
         <section ref={editorRef} className="audit-panel audit-editor" aria-labelledby={headingId}>
           <div className="audit-editor-heading">
-            <div><h2 id={headingId} ref={viewHeadings} tabIndex={-1}>{pillar.label}</h2>
-              <span className="audit-status" data-status={status(pillar.value, index)}>{status(pillar.value, index)}</span></div>
+            <div><h2 id={headingId} ref={viewHeadings} tabIndex={-1}>{missingPillar ? 'Pillar unavailable' : pillar.label}</h2>
+              {!missingPillar && <span className="audit-status" data-status={status(pillar.value, index)}>{status(pillar.value, index)}</span>}
+              {!missingPillar && 'carry_forward' in pillar && pillar.purpose && <p>{pillar.purpose}</p>}</div>
             <label className="audit-picker"><span id={`${headingId}-pillar`}>Current pillar</span>
-              <select aria-labelledby={`${headingId}-pillar`} value={pillar.value} disabled={save.isPending} onChange={event => {
+              <select aria-labelledby={`${headingId}-pillar`} value={missingPillar ? '' : pillar.value} disabled={save.isPending} onChange={event => {
                 save.reset();
                 setNotice('');
                 selectPillar(event.target.value as Pillar);
               }}>
+                {missingPillar && <option value="" disabled>Choose a pillar</option>}
                 {pillars.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </label>
           </div>
           {readOnly && <p className="audit-note">This audit is read-only.</p>}
-          {!audits[index].isError && <div className="audit-actions audit-steps" role="group" aria-label="Pillar review section">
+          {!missingPillar && !audits[index].isError && <div className="audit-actions audit-steps" role="group" aria-label="Pillar review section">
               {(['Reflect', 'Plan'] as const).map(name => (
                 <button key={name} type="button" className={section === name ? 'btn-primary' : 'btn-secondary'}
                   aria-pressed={section === name} onClick={() => { setPrompt(''); setSections({ ...sections, [pillar.value]: name }); }}>
@@ -374,7 +429,8 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
                 </button>
               ))}
           </div>}
-          {audits[index].isError ? <p>This pillar’s review isn’t available. Retry above before editing it.</p> : (
+          {missingPillar ? <p>This pillar is not available in the selected audit. Choose another pillar to continue.</p>
+            : audits[index].isError ? <p>This pillar’s review isn’t available. Retry above before editing it.</p> : (
             <>
               <fieldset aria-label="Reflect" hidden={section !== 'Reflect'} disabled={save.isPending} key={pillar.value}>
                 <div className="audit-fields">{reflectionFields.map(([field, , label, prompt]) => (
@@ -432,7 +488,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
           onRetry={() => void actionQuery.refetch()} />}
         {commitmentScope === 'previous' ? (
           actionQuery.data?.length ? <ul className="audit-card-grid" role="list">{actionQuery.data.map(action => <li className="audit-card" key={action.id}>
-            <small>{pillars.find(item => item.value === action.pillar)?.label}</small><h3>{action.commitment}</h3>
+            <small>{action.pillar_name ?? pillars.find(item => item.value === action.pillar)?.label}</small><h3>{action.commitment}</h3>
             <CommitmentResult action={action} progress onOpen={openLinked} returnKey={locationKey} />
           </li>)}</ul> : actionQuery.isSuccess && <p>No linked commitments from the previous quarter.</p>
         ) : (
@@ -453,7 +509,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
           })}</ul> : <p>No saved commitments yet.</p>
         )}
         {notice && <p role="status">{notice}</p>}
-        {editingAction && <QuarterlyCommitmentAction commitment={editingAction.text} pillar={editingAction.pillar} period={period}
+        {visible && editingAction && <QuarterlyCommitmentAction commitment={editingAction.text} pillar={editingAction.pillar} period={period}
           done={saved => {
             const { pillar, text } = editingAction;
             setEditingAction(undefined);
@@ -466,6 +522,39 @@ function AuditWorkspace({ quarter, year, readOnly = false, periodControls }: {
             });
           }} />}
       </section>}
+      {visible && !readOnly && view === 'overview' && pillarDraft && <RecordDialog title="Add a custom pillar" close={cancelPillar} className="audit-pillar-dialog">
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (pillarDraft.name.trim() && !duplicate && !addPillar.isPending) addPillar.mutate(pillarDraft);
+        }}>
+          <fieldset disabled={addPillar.isPending} className="audit-fields">
+            <label>Pillar name
+              <input required maxLength={60} value={pillarDraft.name} aria-invalid={duplicate || undefined}
+                onChange={event => { addPillar.reset(); setPillarDraft({ ...pillarDraft, name: event.target.value }); }} />
+            </label>
+            <label>Focus (optional)
+              <textarea rows={2} maxLength={160} value={pillarDraft.purpose}
+                onChange={event => setPillarDraft({ ...pillarDraft, purpose: event.target.value })} />
+            </label>
+            <label>Include in
+              <select value={pillarDraft.carryForward ? 'future' : 'current'}
+                onChange={event => setPillarDraft({ ...pillarDraft, carryForward: event.target.value === 'future' })}>
+                <option value="current">This quarter only</option>
+                <option value="future">This and future quarters</option>
+              </select>
+            </label>
+            <small>Past audits won’t change. Carried-forward pillars start with a blank review each quarter.</small>
+          </fieldset>
+          {duplicate && <ErrorMessage message="A pillar with this name is already in this audit." />}
+          {addPillar.isError && <ErrorMessage message={addPillarError ?? 'Could not add this pillar. Try again.'} />}
+          <div className="audit-actions">
+            <button type="button" className="btn-secondary" disabled={addPillar.isPending} onClick={cancelPillar}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={!pillarDraft.name.trim() || duplicate || addPillar.isPending}>
+              {addPillar.isPending ? 'Adding…' : 'Add pillar'}
+            </button>
+          </div>
+        </form>
+      </RecordDialog>}
     </div>
   );
 }

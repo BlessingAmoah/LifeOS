@@ -108,7 +108,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       logged_on date NOT NULL
     );
-    CREATE TABLE quarterly_audits (id serial PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE);
+    CREATE TABLE profiles (user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE);
     CREATE FUNCTION update_updated_at_column() RETURNS trigger LANGUAGE plpgsql
       AS $$ BEGIN NEW.updated_at = CURRENT_TIMESTAMP; RETURN NEW; END; $$;
   `);
@@ -116,7 +116,9 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('015_add_financial_module.sql');
   await migrate('017_add_investments_networth.sql');
   await migrate('018_add_financial_enhancements.sql');
+  await migrate('019_add_career_module.sql');
   await migrate('020_add_career_enhancements.sql');
+  await migrate('030_add_quarterly_stewardship_schema.sql');
   await migrate('070_add_planner_tasks.sql');
   await migrate('075_add_planner_todos.sql');
   await migrate('082_add_recurring_planner_tasks.sql');
@@ -147,6 +149,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await pg.query(`INSERT INTO budgets (user_id, category, budget_amount, period, start_date)
     VALUES ($1, 'Food', 100, 'monthly', '2020-01-01')`, [user]);
   await migrate('034_link_transactions_to_accounts.sql');
+  await migrate('035_add_savings_goal_allocations.sql');
   await migrate('043_add_statement_import_batches.sql');
   await migrate('044_add_statement_import_undo.sql');
   await migrate('045_add_statement_csv_templates.sql');
@@ -213,6 +216,81 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal((await patch('learning_themes', 'Foreign edit', current, other)).status, 409);
     assert.equal((await patch('upward', 'Wrong pillar')).status, 400);
     assert.deepEqual((await (await call(path, 'GET', null, other)).json()).content, {});
+  });
+  await migrate('105_add_growth_reflections_and_custom_audit_pillars.sql');
+  await t.test('reflection history preserves separate dated entries, including undated legacy notes', async () => {
+    const root = '/stewardship/growth/christian_life';
+    const archive = `${root}/reflections`;
+    await pg.query(`INSERT INTO growth_content (user_id, pillar, content)
+      VALUES ($1, 'christian_life', '{"upward":"Undated note","inward":"Keep this note"}')`, [user]);
+    const list = async () => {
+      const response = await call(archive);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const legacy = (await list()).find(entry => entry.field === 'upward');
+    assert.equal(legacy.created_at, null);
+    const create = async body => {
+      const response = await call(archive, 'POST', { field: 'upward', body });
+      assert.equal(response.status, 201);
+      return response.json();
+    };
+    const first = await create('First entry');
+    const second = await create('Second entry');
+    assert.notEqual(first.id, second.id);
+    assert.ok(Date.parse(first.created_at));
+    assert.equal(first.created_at, first.updated_at);
+    assert.deepEqual((await list()).filter(entry => entry.field === 'upward').map(entry => entry.id), [second.id, first.id, legacy.id]);
+    const edit = (entry, body, owner) => call(`${archive}/${entry.id}`, 'PATCH', { body, version: entry.version }, owner);
+    assert.equal((await edit(second, 'Not your entry', other)).status, 409);
+    assert.equal((await call(archive, 'POST', { field: 'book_archive', body: 'Wrong workspace' })).status, 400);
+    const changed = await edit(first, 'Revised first entry');
+    assert.equal(changed.status, 200);
+    assert.equal((await changed.json()).created_at, first.created_at);
+    assert.equal((await edit(first, 'Stale write')).status, 409);
+    const promoted = await edit(legacy, 'Revised undated note');
+    assert.equal(promoted.status, 200);
+    assert.equal((await promoted.json()).created_at, null);
+    assert.equal((await call(`${archive}/${second.id}`, 'DELETE', { version: second.version })).status, 204);
+    assert.deepEqual((await list()).map(entry => entry.body).sort(), ['Keep this note', 'Revised first entry', 'Revised undated note']);
+    assert.deepEqual(await (await call(`${root}?summary=1`)).json(), { reflection_count: 3 });
+    assert.deepEqual(await (await call(archive, 'GET', null, other)).json(), []);
+  });
+  await t.test('custom audit pillars carry their roster forward without copying reviews or changing history', async t => {
+    t.after(() => pg.query("DELETE FROM planner_tasks WHERE user_id = $1 AND title = 'Volunteer'", [user]));
+    const roster = '/stewardship/audit-pillars';
+    const create = (name, carryForward, period = 'Q4/2026') => call(`${roster}/${period}`, 'POST', { name, carryForward });
+    assert.equal((await create('Finance', false)).status, 409);
+    assert.equal((await create('Not current', false, 'Q3/2026')).status, 409);
+    const responses = await Promise.all([create('Community', true), create(' community ', true)]);
+    assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+    const carried = await responses.find(response => response.status === 201).json();
+    const oneTime = await create('Travel', false);
+    assert.equal(oneTime.status, 201);
+    const travel = await oneTime.json();
+    const audit = `/stewardship/quarterly-audit/${carried.value}`;
+    assert.equal((await call(`${audit}/Q4/2026`, 'GET', null, other)).status, 404);
+    const saved = await call(`${audit}/Q4/2026`, 'POST', { vision: 'Help locally', nextCommitments: ['Volunteer'] });
+    assert.equal(saved.status, 200);
+    assert.equal((await call(`${audit}/Q4/2026/complete`, 'POST', {})).status, 200);
+    assert.ok((await (await call(`${audit}/Q4/2026`)).json()).completed_at);
+    const action = await call(`/stewardship/commitment-actions/Q4/2026/${carried.value}`, 'POST',
+      { commitment: 'Volunteer', destination: 'task', title: 'Volunteer' });
+    assert.equal(action.status, 201);
+    const linkedResponse = await call('/stewardship/commitment-actions/Q4/2026');
+    assert.equal(linkedResponse.status, 200);
+    const linked = await linkedResponse.json();
+    assert.equal(linked.find(entry => entry.pillar === carried.value)?.pillar_name, carried.label);
+    assert.deepEqual((await (await call(`${roster}/Q4/2026`)).json()).map(pillar => pillar.value), [carried.value, travel.value]);
+    assert.deepEqual(await (await call(`${roster}/Q3/2026`)).json(), []);
+    assert.deepEqual((await (await call(`${roster}/Q1/2027`)).json()).map(pillar => pillar.value), [carried.value]);
+    assert.equal(await (await call(`${audit}/Q1/2027`)).json(), null);
+    assert.equal((await call(`${audit}/Q1/2027`, 'POST', {})).status, 409);
+    assert.deepEqual(await (await call(`${roster}/Q4/2026`, 'GET', null, other)).json(), []);
+    await pg.query(`INSERT INTO quarterly_lock_status (user_id, current_quarter, current_year, is_locked) VALUES ($1, 'Q4', 2026, true)`, [user]);
+    assert.equal((await create('Locked', false)).status, 409);
+    assert.equal((await call(`${audit}/Q4/2026`, 'POST', {})).status, 404);
+    await pg.query('DELETE FROM quarterly_lock_status WHERE user_id = $1', [user]);
   });
   await t.test('Core Identity records preserve period snapshots and stay private to their owner', async () => {
     const url = '/profiles/identity-records';
@@ -795,7 +873,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       ($1,'Morning devotion','daily',true,$2), ($1,'Send renewal','daily',false,$2),
       ($1,'Morning exercise','weekly',true,$2), ($1,'Write reflection','daily',true,$2),
       ($1,'Review calendar','weekly',true,$2) RETURNING id`, [user, day]);
-    const { rows: [audit] } = await pg.query('INSERT INTO quarterly_audits (user_id) VALUES ($1) RETURNING id', [user]);
+    const { rows: [audit] } = await pg.query("INSERT INTO quarterly_audits (user_id, pillar, quarter, year) VALUES ($1, 'identity', 'Q4', 2026) RETURNING id", [user]);
     await pg.query(`INSERT INTO quarterly_commitment_actions (audit_id, commitment, destination, record_id)
       VALUES ($1,'Submit the renewal','habit',$2)`, [audit.id, linkedHabit.id]);
     const { rows: [series, conflictSeries] } = await pg.query(`
@@ -1115,7 +1193,6 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   const { rows: [{ id: legacyGoal }] } = await pg.query(
     "INSERT INTO savings_goals (user_id, name, target_amount, current_amount) VALUES ($1, 'Emergency fund', 2000, 100) RETURNING id", [user]
   );
-  await migrate('035_add_savings_goal_allocations.sql');
   const migratedGoal = await (await call(`/savings-goals/${legacyGoal}`)).json();
   assert.equal(migratedGoal.currency, 'USD');
   assert.equal(migratedGoal.current_amount, '100.00');
@@ -2619,7 +2696,6 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     }
   });
   await t.test('Employment follow-up changes preserve the schedule and interview outcome', async () => {
-    await migrate('019_add_career_module.sql');
     await migrate('091_schedule_employment_follow_up.sql');
     await migrate('094_track_employment_follow_up_history.sql');
     const path = '/interview-prep';

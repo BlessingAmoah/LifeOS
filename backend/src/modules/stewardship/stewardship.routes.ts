@@ -6,6 +6,7 @@ import { StewardshipService } from './stewardship.service';
 import db from '../../config/db';
 import growthRoutes from './growth.routes';
 import commitmentActionRoutes from './commitment-actions.routes';
+import customAuditPillars, { auditAccess, auditPillarKey } from './custom-audit-pillars.routes';
 
 const router = express.Router();
 const stewardshipService = new StewardshipService(db);
@@ -15,6 +16,7 @@ const stewardshipController = new StewardshipController(stewardshipService);
 router.use(authenticate);
 router.use('/growth', growthRoutes);
 router.use('/commitment-actions', commitmentActionRoutes);
+router.use('/audit-pillars', customAuditPillars);
 
 // Current quarter info
 router.get('/current-quarter', (req, res) => stewardshipController.getCurrentQuarter(req, res));
@@ -55,31 +57,31 @@ router.post(
 router.get(
   '/quarterly-audit/:pillar/:quarter/:year',
   [
-    param('pillar').isIn(['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth']),
+    param('pillar').custom(auditPillarKey),
     param('quarter').isIn(['Q1', 'Q2', 'Q3', 'Q4']),
     param('year').isInt(),
   ],
-  (req, res) => stewardshipController.getQuarterlyAudit(req, res)
+  auditAccess(), (req, res) => stewardshipController.getQuarterlyAudit(req, res)
 );
 
 router.post(
   '/quarterly-audit/:pillar/:quarter/:year',
   [
-    param('pillar').isIn(['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth']),
+    param('pillar').custom(auditPillarKey),
     param('quarter').isIn(['Q1', 'Q2', 'Q3', 'Q4']),
     param('year').isInt(),
   ],
-  (req, res) => stewardshipController.saveQuarterlyAudit(req, res)
+  auditAccess(true), (req, res) => stewardshipController.saveQuarterlyAudit(req, res)
 );
 
 router.post(
   '/quarterly-audit/:pillar/:quarter/:year/complete',
   [
-    param('pillar').isIn(['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth']),
+    param('pillar').custom(auditPillarKey),
     param('quarter').isIn(['Q1', 'Q2', 'Q3', 'Q4']),
     param('year').isInt(),
   ],
-  (req, res) => stewardshipController.completeQuarterlyAudit(req, res)
+  auditAccess(true), (req, res) => stewardshipController.completeQuarterlyAudit(req, res)
 );
 
 export default router;

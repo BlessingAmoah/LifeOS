@@ -304,7 +304,7 @@ try {
     let plansUnavailable = true;
     let journalSearchMissing = false;
     let growthWrites = 0;
-    const growth = { content: {}, field_edit_times: {}, latest_section: null };
+    const growth = [];
     const goalsRequests = [];
     let savedAmount = '25';
     const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
@@ -328,18 +328,18 @@ try {
         });
         return route.fulfill({ status: 503, json: { error: 'Synthetic offline write' } });
       }
-      if (path === '/stewardship/growth/personal_growth/book_archive' && request.method() === 'PATCH') {
+      if (path === '/stewardship/growth/personal_growth/reflections' && request.method() === 'POST') {
         growthWrites++;
-        const value = request.postDataJSON().value;
-        growth.content.book_archive = value;
-        growth.field_edit_times.book_archive = '2026-12-24T12:00:00Z';
-        growth.latest_section = 'book_archive';
-        return route.fulfill({ json: growth });
+        const entry = { ...request.postDataJSON(), id: 'book', version: 'v1', created_at: '2026-12-24T12:00:00Z' };
+        growth.push(entry);
+        return route.fulfill({ json: entry });
       }
       const entries = {
         '/profiles': {},
-        '/stewardship/growth/personal_growth': growth,
-        '/stewardship/growth/christian_life': { content: { upward: 'Saved Christian Life reflection' }, latest_section: 'upward' },
+        '/stewardship/growth/personal_growth': { reflection_count: growth.length },
+        '/stewardship/growth/personal_growth/reflections': growth,
+        '/stewardship/growth/christian_life': { reflection_count: 1 },
+        '/stewardship/growth/christian_life/reflections': [{ id: 'upward', field: 'upward', body: 'Saved Christian Life reflection', created_at: null }],
         '/journal/entries/search': { entries: [record], hasMore: false },
         [`/journal/entries/${created}`]: record,
         [`/journal/entries/${secondEntry}`]: { ...record, id: secondEntry, title: 'Other entry' },
@@ -537,18 +537,19 @@ try {
     await go('personal');
     await page.getByRole('button', { name: 'Open Core Identity' }).click();
     await page.getByRole('heading', { name: 'Core Identity' }).waitFor();
-    assert.equal(await page.getByRole('region', { name: 'Growth workspace' }).count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Reflection archive' }).count(), 0);
     await page.getByRole('combobox', { name: 'Growth section' }).selectOption('books');
-    await page.getByRole('button', { name: 'Write reflection: Book Archive' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Write reflection: Learning Themes' }).count(), 0);
-    await page.getByRole('button', { name: 'Write reflection: Book Archive' }).click();
+    await page.getByRole('button', { name: 'Write new: Book Archive' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Write new: Learning Themes' }).count(), 0);
+    await page.getByRole('button', { name: 'Write new: Book Archive' }).click();
     await page.getByRole('textbox', { name: 'Book Archive' }).fill('A saved book reflection');
     await page.getByRole('button', { name: 'Save reflection' }).click();
     await page.getByRole('dialog', { name: 'Book Archive reflection' }).getByRole('button', { name: 'Close reflection' }).click();
-    const resumeBook = page.getByRole('button', { name: 'Resume reflection' });
+    const resumeBook = page.getByRole('button', { name: 'Read latest reflection' });
     await resumeBook.waitFor();
     assert.equal(new URL(page.url()).searchParams.get('section'), 'books');
     await resumeBook.click();
+    await page.getByRole('dialog', { name: 'Book Archive reflection' }).getByRole('button', { name: 'Edit reflection' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Book Archive' }).inputValue(), 'A saved book reflection');
     await page.getByRole('textbox', { name: 'Book Archive' }).fill('Private unsaved book draft');
     await page.evaluate(() => history.back());
@@ -556,11 +557,12 @@ try {
     assert.equal(await page.getByRole('textbox', { name: 'Book Archive' }).inputValue(), 'Private unsaved book draft');
     await page.keyboard.press('Escape');
     await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Book Archive reflection' }).getByRole('button', { name: 'Close reflection' }).click();
     await page.setViewportSize(desktop);
     await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Christian Life', exact: true }).click();
     const lastReflection = page.getByRole('region', { name: 'Last reflection' });
     await lastReflection.getByText('Rule of Life · Upward').waitFor();
-    await lastReflection.getByRole('button', { name: 'Resume reflection' }).waitFor();
+    await lastReflection.getByRole('button', { name: 'Read latest reflection' }).waitFor();
     assert.equal(await page.getByText('Private unsaved book draft').count(), 0);
     assert.equal(growthWrites, 1);
     await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();

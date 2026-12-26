@@ -36,7 +36,7 @@ type DashboardProfile = { identityStatement?: string | null; identity_statement?
 type PeriodStatements = { yearly: string | null; quarterly: string | null };
 type DashboardCareerGoal = { title: string };
 type DashboardHealthLog = { logged_on: string };
-type DashboardGrowthContent = { content: Record<string, string> };
+type DashboardGrowthContent = { reflection_count?: number; content?: Record<string, string> };
 type PillarSummary = {
   key: readonly string[];
   load: (signal: AbortSignal) => Promise<string | null>;
@@ -93,8 +93,8 @@ function growthSummary(pillar: 'christian_life' | 'personal_growth', label: stri
   return {
     key: ['growth-content', pillar, 'dashboard'],
     load: async signal => {
-      const { data } = await api.get<DashboardGrowthContent>(`/stewardship/growth/${pillar}`, { signal });
-      const count = Object.values(data.content).filter(text => text.trim()).length;
+      const { data } = await api.get<DashboardGrowthContent>(`/stewardship/growth/${pillar}`, { signal, params: { summary: '1' } });
+      const count = data.reflection_count ?? Object.values(data.content ?? {}).filter(text => text.trim()).length;
       return count ? `${count} saved ${count === 1 ? 'reflection' : 'reflections'}` : null;
     },
     loading: `Loading ${label} reflections…`,

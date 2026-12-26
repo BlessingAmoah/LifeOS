@@ -34,6 +34,7 @@ try {
     let actionWrites = 0;
     let linked = [];
     const auditRows = new Map();
+    const customPillars = [];
     const posts = [];
     const documentCreates = [];
     const file = { id: 'remote', file_name: `Outside${'VeryLongFilename'.repeat(10)}.pdf`, created_at: '2026-12-01',
@@ -100,6 +101,19 @@ try {
       }
       if (path === '/profiles' && req.method() === 'PUT' && !attempts++) return route.fulfill({ status: 503, json: {} });
       if (path === '/stewardship/current-quarter' && quarterUnavailable) return route.fulfill({ status: 503, json: {} });
+      if (path.startsWith('/stewardship/audit-pillars/')) {
+        const period = path.split('/').slice(-2).join('/');
+        if (req.method() === 'POST') {
+          assert.equal(period, 'Q4/2026');
+          const draft = req.postDataJSON();
+          const record = { value: `custom-${customPillars.length + 1}`, label: draft.name, purpose: draft.purpose,
+            carry_forward: draft.carryForward, quarter: 'Q4', year: 2026 };
+          customPillars.push(record);
+          return route.fulfill({ status: 201, json: record });
+        }
+        return route.fulfill({ json: period === 'Q4/2026' ? customPillars
+          : period === 'Q1/2027' ? customPillars.filter(record => record.carry_forward) : [] });
+      }
       if (path.startsWith('/stewardship/quarterly-audit/')) {
         auditRequests++;
         if (path === '/stewardship/quarterly-audit/identity/Q3/2026') {
@@ -329,6 +343,45 @@ try {
     assert.equal(await historicalVision.inputValue(), 'A prior plan');
     assert.equal(await historicalVision.isEditable(), false);
     assert.equal(await button('Save progress').count(), 0);
+
+    await open('quarterly-audit');
+    await button('Add pillar').click();
+    const addDialog = page.getByRole('dialog', { name: 'Add a custom pillar' });
+    const pillarName = addDialog.getByRole('textbox', { name: 'Pillar name' });
+    await pillarName.fill('finance');
+    await addDialog.getByText('A pillar with this name is already in this audit.').waitFor();
+    assert.equal(await addDialog.getByRole('button', { name: 'Add pillar' }).isEnabled(), false);
+    await pillarName.fill('Travel');
+    await addDialog.getByRole('button', { name: 'Add pillar' }).click();
+    await page.getByRole('heading', { name: 'Travel', level: 2 }).waitFor();
+    await page.getByText('1 of 8 pillars completed').first().waitFor();
+    await button('Overview').click();
+    await button('Add pillar').click();
+    await pillarName.fill('Community');
+    await addDialog.getByRole('textbox', { name: 'Focus (optional)' }).fill('Help locally');
+    await addDialog.getByLabel('Include in').selectOption('future');
+    await addDialog.getByRole('button', { name: 'Add pillar' }).click();
+    await page.getByRole('heading', { name: 'Community', level: 2 }).and(page.locator(':focus')).waitFor();
+    await vision.fill('Find a way to serve');
+    await button('Go to Plan').click();
+    await commitment.fill('Volunteer');
+    await button('Mark pillar complete').click();
+    await page.getByText('2 of 9 pillars completed').first().waitFor();
+    await button('Commitments').click();
+    await button('Set up action: Volunteer').waitFor();
+    await open('quarterly-audit?auditQuarter=Q1&year=2027');
+    await page.getByText(/Q1 2027.*Upcoming audit/).waitFor();
+    await page.getByText('0 of 8 pillars completed').first().waitFor();
+    await button('View Community').waitFor();
+    assert.equal(await button('View Travel').count(), 0);
+    assert.equal(await button('Add pillar').count(), 0);
+    await button('View Community').click();
+    const futureVision = page.getByRole('textbox', { name: 'Vision', exact: true });
+    assert.equal(await futureVision.inputValue(), '');
+    assert.equal(await futureVision.isEditable(), false);
+    await open('quarterly-audit?auditQuarter=Q3&year=2026');
+    await page.getByText('1 of 7 pillars completed').first().waitFor();
+    assert.equal(await button('View Community').count(), 0);
 
     await open('documents');
     assert.equal(await page.locator('html').getAttribute('data-appearance'), appearance);
