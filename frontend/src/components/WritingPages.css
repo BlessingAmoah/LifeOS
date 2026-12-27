@@ -2,24 +2,36 @@
   position: relative;
 }
 
-.writing-page-marker {
-  position: absolute;
-  pointer-events: none;
-  block-size: 1em;
-  border-inline-start: 2px solid var(--link);
+.writing-page-rail {
+  padding-inline-end: 4.5rem;
+  background: var(--surface);
 }
 
-.writing-page-marker span {
-  position: absolute;
-  inset-inline-start: 0;
-  inset-block-end: 100%;
-  padding-inline: .3em;
-  border-radius: .25em;
-  background: var(--info-bg);
-  color: var(--link);
+.writing-page-footer {
+  border-block-start: 1px solid var(--border);
+  color: var(--text-light);
   font-size: .75rem;
-  line-height: 1;
-  transform: translateX(-50%);
+  line-height: 1.2;
+  padding: .35rem .5rem;
+  text-align: end;
+  pointer-events: none;
+}
+
+.writing-page-footer-break {
+  position: absolute;
+  inset-inline: .65rem;
+  transform: translateY(-100%);
+}
+
+.writing-page-footer-rail {
+  position: absolute;
+  inset-inline-end: 0;
+  inline-size: 4.5rem;
+  transform: translateY(-100%);
+}
+
+.writing-page-footer-last {
+  background: var(--surface);
 }
 
 .writing-page-navigation,

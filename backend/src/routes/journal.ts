@@ -17,7 +17,7 @@ const kinds = ['diary', 'note', 'reflection', 'meditation'];
 const summary = 'id, folder_id, kind, title, subtitle, revision, created_at, updated_at, trashed_at';
 const detail = `${summary}, content`;
 const pageSize = 50;
-const blocks = ['paragraph', 'heading', 'bulletList', 'orderedList', 'table'];
+const blocks = ['paragraph', 'heading', 'bulletList', 'orderedList', 'table', 'writingImage'];
 const allowedChildren: Record<string, string[]> = {
   doc: blocks,
   paragraph: ['text', 'hardBreak'],
@@ -31,6 +31,7 @@ const allowedChildren: Record<string, string[]> = {
   tableHeader: blocks,
   text: [],
   hardBreak: [],
+  writingImage: [],
 };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -44,12 +45,30 @@ const journalColors = [
 const relatedModules = ['identity', 'personal', 'christian-life', 'employment', 'finance', 'health', 'immigration', 'evidence-of-grace'];
 const validColor = (value: unknown): boolean => typeof value === 'string' && journalColors.includes(value);
 const journalFonts = ['arial', 'helvetica', 'times', 'courier', 'georgia', 'verdana', 'comic'];
+const writingSizes = [8, 10, 12, 14, 18, 24, 36];
+
+function validWritingLink(value: unknown) {
+  if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x20\x7f]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password && url.href === value;
+  } catch { return false; }
+}
+
+function validWritingImage(attrs: Record<string, unknown>) {
+  const { src, alt, size } = attrs;
+  return Object.keys(attrs).length === 3 && ['small', 'medium', 'large'].some(value => value === size)
+    && typeof alt === 'string' && alt.length <= 500 && !alt.includes('\0')
+    && typeof src === 'string' && src.length <= 8_000_000 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(src);
+}
 
 function validMark(mark: unknown) {
   if (!isRecord(mark)) return false;
   if (mark.type === 'bold' || mark.type === 'italic' || mark.type === 'strike') return Object.keys(mark).length === 1;
   if (Object.keys(mark).length !== 2 || !isRecord(mark.attrs) || Object.keys(mark.attrs).length !== 1) return false;
   if (mark.type === 'fontFamily') return typeof mark.attrs.font === 'string' && journalFonts.includes(mark.attrs.font);
+  if (mark.type === 'fontSize') return typeof mark.attrs.points === 'number' && writingSizes.includes(mark.attrs.points);
+  if (mark.type === 'writingLink') return validWritingLink(mark.attrs.href);
   return (mark.type === 'ink' || mark.type === 'highlight') && validColor(mark.attrs.color);
 }
 
@@ -69,8 +88,8 @@ function extractText(document: unknown) {
       || !types.includes(node.type)) return false;
     const { type, content, marks, attrs } = node;
     if (marks !== undefined && (!['text', 'hardBreak'].includes(type) || !Array.isArray(marks)
-      || marks.length > 6 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
-    if (attrs !== undefined || type === 'heading') {
+      || marks.length > 8 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
+    if (attrs !== undefined || type === 'heading' || type === 'writingImage') {
       if (!isRecord(attrs)) return false;
       if (type === 'heading') {
         if (Object.keys(attrs).length !== 1 || !boundedInteger(attrs.level, 1, 6)) return false;
@@ -81,6 +100,9 @@ function extractText(document: unknown) {
           || (attrs.type != null && !['1', 'A', 'a', 'I', 'i'].includes(String(attrs.type)))) return false;
       } else if (type === 'tableCell' || type === 'tableHeader') {
         if (!validCellAttributes(attrs)) return false;
+      } else if (type === 'writingImage') {
+        if (!validWritingImage(attrs)) return false;
+        text.push(' ', attrs.alt as string, ' ');
       } else if (type === 'doc') {
         if (!Object.keys(attrs).length || !Object.entries(attrs).every(([key, value]) =>
           key === 'paper' ? validColor(value) : key === 'related' && typeof value === 'string' && relatedModules.includes(value))) return false;

@@ -310,6 +310,25 @@
 .journal-fields label { display: grid; gap: .2rem; }
 .journal :is(input, select) { width: 100%; min-width: 0; min-height: 44px; padding: .4rem; color: var(--text); background: var(--background); border: 1px solid var(--border-strong); border-radius: .4rem; font: inherit; }
 .journal-toolbar select { width: auto; max-width: 100%; }
+@media (max-width: 480px) {
+  .journal-editor-writing .journal-toolbar {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: .125rem;
+    padding-inline: .125rem;
+  }
+  .journal-toolbar > select { width: 100%; min-width: 0; padding-inline: .2rem; font-size: .82rem; }
+  .journal-toolbar > .journal-font-picker { width: 100%; }
+  .journal-toolbar > .journal-symbol-picker { min-width: 0; }
+  .journal-toolbar > .journal-dropdown { margin-inline-start: 0; }
+  .journal .journal-toolbar .journal-dropdown > summary,
+  .journal-toolbar > .writing-insert-button { padding-inline: .15rem; font-size: .72rem; }
+  .journal-toolbar .journal-dropdown > summary::after { display: none; }
+  .journal-toolbar > .journal-table-controls { grid-column: 1 / -1; }
+}
+@media (max-width: 310px) {
+  .journal-editor-writing .journal-toolbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 .journal-body { margin-block: .65rem; }
 .journal-version-grid {
   display: grid;

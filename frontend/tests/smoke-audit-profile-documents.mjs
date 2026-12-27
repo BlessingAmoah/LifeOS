@@ -493,13 +493,38 @@ try {
       window.getSelection().selectAllChildren(element);
       window.getSelection().collapseToEnd();
     });
-    await page.keyboard.press('Enter');
-    await page.keyboard.insertText('extra '.repeat(510));
+    for (let index = 0; index < 10; index++) {
+      await page.keyboard.press('Enter');
+      await page.keyboard.insertText(`Section ${index + 1} ${'extra '.repeat(51)}`);
+    }
     const notePages = page.getByRole('navigation', { name: 'Writing pages' });
     await notePages.getByText('Page 2 of 2', { exact: true }).waitFor();
+    const noteFooter = page.locator('.writing-page-footer-break');
+    assert.equal(await noteFooter.textContent(), 'Page 1');
+    assert.equal(await page.locator('.writing-page-footer-last').textContent(), 'Page 2');
+    const [preceding, footer, following] = await Promise.all([
+      noteBody.getByText(/^Section 8 extra/).first().boundingBox(),
+      noteFooter.boundingBox(),
+      noteBody.getByText(/^Section 9 extra/).first().boundingBox(),
+    ]);
+    assert.ok(preceding.y + preceding.height <= footer.y && footer.y + footer.height <= following.y + 1,
+      'The page number sits in its own footer between paragraphs, not over a word');
     await notePages.getByRole('button', { name: 'Previous' }).click();
     await notePages.getByText('Page 1 of 2', { exact: true }).waitFor();
     await noteBody.locator('font[face="Georgia"]').getByText('Selected passage', { exact: true }).waitFor();
+    await noteToolbar.getByRole('button', { name: 'Link', exact: true }).click();
+    const noteLink = page.getByRole('dialog', { name: 'Insert a link' });
+    await noteLink.getByLabel('Text to display').fill('Trail guide');
+    await noteLink.getByLabel('Web address').fill('https://example.com/trail');
+    await noteLink.getByRole('button', { name: 'Insert link' }).click();
+    assert.equal(await noteBody.getByRole('link', { name: 'Trail guide' }).getAttribute('href'), 'https://example.com/trail');
+    await noteToolbar.getByRole('button', { name: 'Picture', exact: true }).click();
+    const notePicture = page.getByRole('dialog', { name: 'Insert a picture' });
+    await notePicture.getByLabel('Choose an image').setInputFiles({ name: 'trail.png', mimeType: 'image/png', buffer: png });
+    await notePicture.getByLabel('Display size').selectOption('large');
+    await notePicture.getByLabel('Image description').fill('A trail picture');
+    await notePicture.getByRole('button', { name: 'Insert picture' }).click();
+    assert.equal(await noteBody.getByRole('img', { name: 'A trail picture' }).getAttribute('data-writing-image'), 'large');
     await button('Create Document').click();
     await page.getByPlaceholder('Document title').waitFor({ state: 'hidden' });
     const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), button('Upload file').click()]);

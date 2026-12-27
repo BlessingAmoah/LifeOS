@@ -3,6 +3,9 @@ import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react'
 import { Selection } from '@tiptap/pm/state';
 import WritingPages from '../components/WritingPages';
 import { isWritingFont, writingFonts } from '../components/writingFonts';
+import WritingInserts from '../components/WritingInserts';
+import { journalWritingTools } from '../components/JournalWritingTools';
+import { isWritingSize, writingSizes } from '../components/writingMedia';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { isAxiosError } from 'axios';
@@ -73,7 +76,7 @@ const extensions = [StarterKit.configure({
   heading: { levels: [1, 2, 3, 4, 5, 6] },
   blockquote: false, code: false, codeBlock: false, horizontalRule: false,
   link: false, underline: false,
-}), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark'), fontMark];
+}), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark'), fontMark, ...journalWritingTools];
 const symbols = ['%', '$', '¢', '€', '£', '₵', '₦', '¥', '₹', '₩', '₽', '₱', '₫', '₺', '₴', '₿'];
 const prompts = {
   diary: 'What happened today, and how did it feel?',
@@ -326,6 +329,15 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         <option value="default">Default font</option>
         {Object.entries(writingFonts).map(([font, label]) => <option key={font} value={font}>{label}</option>)}
       </select>
+      <select aria-label="Font size" title="Font size" value="" disabled={changingTrash}
+        onChange={event => {
+          const points = Number(event.target.value);
+          if (event.target.value === 'default') formatting().unsetMark('fontSize').run();
+          else if (isWritingSize(points)) formatting().setMark('fontSize', { points }).run();
+        }}>
+        <option value="">Size</option><option value="default">Default size</option>
+        {writingSizes.map(size => <option key={size} value={size}>{size} pt</option>)}
+      </select>
       {[
         { label: 'Bold', icon: <b>B</b>, active: editor.isActive('bold'), apply: () => formatting().toggleBold().run() },
         { label: 'Italic', icon: <i>I</i>, active: editor.isActive('italic'), apply: () => formatting().toggleItalic().run() },
@@ -367,6 +379,19 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
             </optgroup>)}
           </select></label>)}
       </div>}</JournalDropdown>
+      <WritingInserts disabled={changingTrash}
+        remember={() => editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, ' ')}
+        insertMedia={media => {
+          const { $to } = editor.state.selection;
+          const boundary = $to.depth ? $to.after(1) : $to.pos;
+          formatting().insertContentAt(boundary, [{ type: 'writingImage', attrs: media }, { type: 'paragraph' }]).run();
+        }}
+        insertLink={({ href, label }) => {
+          const { from, to } = editor.state.selection;
+          if (from !== to && editor.state.doc.textBetween(from, to, ' ') === label) {
+            formatting().setMark('writingLink', { href }).run();
+          } else formatting().insertContent({ type: 'text', text: label, marks: [{ type: 'writingLink', attrs: { href } }] }).run();
+        }} />
       {!editor.isActive('table') ? <button className="btn-secondary journal-format-icon" type="button"
         aria-label="Insert table" title="Insert table" disabled={changingTrash}
         onClick={() => formatting().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run()}>

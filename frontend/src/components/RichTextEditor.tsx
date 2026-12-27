@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from 'react';
 import WritingPages from './WritingPages';
 import { writingFonts } from './writingFonts';
+import WritingInserts from './WritingInserts';
 import './RichTextEditor.css';
 
 interface RichTextEditorProps {
@@ -250,6 +251,30 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
           >
             ➡
           </button>
+        </div>
+        <div className="toolbar-group">
+          <WritingInserts remember={() => selectionRef.current?.toString() ?? ''}
+            insertMedia={({ src, alt, size }) => {
+              const image = document.createElement('img');
+              image.src = src;
+              image.alt = alt;
+              image.dataset.writingImage = size;
+              selectionRef.current?.collapse(false);
+              execCommand('insertHTML', image.outerHTML);
+            }}
+            insertLink={({ href, label }) => {
+              const link = document.createElement('a');
+              link.href = href;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              link.textContent = label;
+              const selected = selectionRef.current?.toString();
+              if (selected && selected === label && !selectionRef.current?.cloneContents().querySelector('a')) {
+                const range = selectionRef.current;
+                if (range) link.replaceChildren(range.cloneContents());
+              }
+              execCommand('insertHTML', link.outerHTML);
+            }} />
         </div>
       </div>
 

@@ -1,23 +1,37 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import './WritingPages.css';
 
 const wordsPerPage = 500;
 const blocks = /^(ADDRESS|ARTICLE|BLOCKQUOTE|DIV|H[1-6]|LI|OL|P|PRE|SECTION|TD|TH|TR|UL)$/;
 type Point = { node: Node; offset: number };
+type PageStart = Point & { block?: HTMLElement };
 
-function pageStarts(root: HTMLElement): Point[] {
-  const pages: Point[] = [{ node: root, offset: 0 }];
+function isShortBlock(block: HTMLElement) {
+  let count = 0;
+  for (const _ of (block.textContent ?? '').matchAll(/\S+/g)) {
+    if (++count === 80) return false;
+  }
+  return true;
+}
+
+function pageStarts(root: HTMLElement): PageStart[] {
+  const pages: PageStart[] = [{ node: root, offset: 0 }];
   let words = 0;
   let continuing = false;
+  let block: HTMLElement | undefined;
+  let keepTogether = false;
+  let firstWord = true;
+  const startPage = (point: Point) => {
+    pages.push({ ...point, block: firstWord ? block : undefined });
+    words = 0;
+  };
   const visit = (node: Node, table?: HTMLElement) => {
     if (node instanceof Text) {
       for (const match of node.data.matchAll(/\S+/g)) {
         if (match.index !== 0 || !continuing) {
-          if (!table && words >= wordsPerPage) {
-            pages.push({ node, offset: match.index });
-            words = 0;
-          }
+          if (!table && words >= wordsPerPage && (!keepTogether || firstWord)) startPage({ node, offset: match.index });
           words++;
+          firstWord = false;
         }
       }
       if (node.length) continuing = /\S$/.test(node.data);
@@ -28,9 +42,9 @@ function pageStarts(root: HTMLElement): Point[] {
         node.childNodes.forEach(child => visit(child, node));
         const count = words - before;
         if (before > 0 && words > wordsPerPage) {
-          const first = node.querySelector('td, th');
+          const first = node.querySelector('td, th')?.firstElementChild ?? node.querySelector('td, th');
           if (first) {
-            pages.push({ node: first, offset: 0 });
+            pages.push({ node: first, offset: 0, block });
             words = count;
           }
         }
@@ -43,7 +57,12 @@ function pageStarts(root: HTMLElement): Point[] {
       if (boundary) continuing = false;
     }
   };
-  root.childNodes.forEach(node => visit(node));
+  root.childNodes.forEach(node => {
+    block = node instanceof HTMLElement && (blocks.test(node.tagName) || node.tagName === 'TABLE') ? node : undefined;
+    firstWord = Boolean(block);
+    keepTogether = Boolean(block && isShortBlock(block));
+    visit(node);
+  });
   return pages;
 }
 
@@ -78,10 +97,12 @@ export default function WritingPages({ children, selector, placeCaret }: {
   placeCaret?: (node: Node, offset: number) => void;
 }) {
   const surface = useRef<HTMLDivElement>(null);
-  const starts = useRef<Point[]>([]);
+  const spacing = useRef<HTMLStyleElement>(null);
+  const scope = useId();
+  const starts = useRef<PageStart[]>([]);
   const current = useRef(0);
   const [page, setPage] = useState(0);
-  const [markers, setMarkers] = useState<{ top: number; left: number }[]>([]);
+  const [footers, setFooters] = useState<{ top: number; betweenBlocks: boolean }[]>([]);
   const [destination, setDestination] = useState('');
 
   useEffect(() => {
@@ -103,13 +124,22 @@ export default function WritingPages({ children, selector, placeCaret }: {
         dirty = true;
       }
       if (!root || composing) return;
-      if (dirty) starts.current = pageStarts(root);
+      if (dirty) {
+        const pages = pageStarts(root);
+        starts.current = pages;
+        const blockPositions = new Map(Array.from(root.children, (child, index) => [child, index + 1]));
+        const gutter = pages.slice(1).some(point => !point.block);
+        canvas.classList.toggle('writing-page-rail', gutter);
+        const prefix = `#${CSS.escape(scope)} ${selector}`;
+        if (spacing.current) spacing.current.textContent = pages.flatMap(({ block }) =>
+          block ? [`${prefix} > :nth-child(${blockPositions.get(block)}) { margin-block-start: 3rem; }`] : []).join('\n');
+      }
       dirty = false;
 
       const origin = canvas.getBoundingClientRect();
-      setMarkers(starts.current.slice(1).map(point => {
-        const box = pointBox(point);
-        return { top: box.top - origin.top, left: box.left - origin.left };
+      setFooters(starts.current.slice(1).map(({ node, offset, block }) => {
+        const box = block?.getBoundingClientRect() ?? pointBox({ node, offset });
+        return { top: (block ? box.top : box.bottom) - origin.top, betweenBlocks: Boolean(block) };
       }));
       trackSelection();
     };
@@ -158,7 +188,7 @@ export default function WritingPages({ children, selector, placeCaret }: {
       document.removeEventListener('selectionchange', trackSelection);
       window.removeEventListener('resize', schedule);
     };
-  }, [selector]);
+  }, [scope, selector]);
 
   const go = (index: number) => {
     const root = surface.current?.querySelector<HTMLElement>(selector);
@@ -181,13 +211,16 @@ export default function WritingPages({ children, selector, placeCaret }: {
     setPage(index);
   };
 
-  const total = markers.length + 1;
+  const total = footers.length + 1;
   const target = Number(destination);
   return <div className="writing-pages">
     <div className="writing-page-surface">
-      <div ref={surface}>{children}</div>
-      {markers.map(({ top, left }, index) => <div className="writing-page-marker" key={index}
-        style={{ top, left }} aria-hidden="true"><span>{index + 2}</span></div>)}
+      <div ref={surface} id={scope}>{children}</div>
+      <style ref={spacing} />
+      {footers.map(({ top, betweenBlocks }, index) => <div
+        className={`writing-page-footer${betweenBlocks ? ' writing-page-footer-break' : ' writing-page-footer-rail'}`}
+        key={index} style={{ top }} aria-hidden="true">Page {index + 1}</div>)}
+      <div className="writing-page-footer writing-page-footer-last" aria-hidden="true">Page {total}</div>
     </div>
     <nav className="writing-page-navigation" aria-label="Writing pages">
       <button type="button" onClick={() => go(page - 1)} disabled={page === 0}>Previous</button>
