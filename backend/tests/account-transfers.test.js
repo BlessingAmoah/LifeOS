@@ -2909,6 +2909,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('065_add_budget_category_groups.sql');
   await migrate('071_add_debt_budget_category_group.sql');
   await migrate('072_add_manual_financial_reviews.sql');
+  await migrate('116_add_manual_financial_review_tabs.sql');
   await migrate('073_add_budget_manual_actuals.sql');
   await migrate('074_add_statement_bank_ids.sql');
   await migrate('077_add_quarterly_yearly_budget_plans.sql');
@@ -2971,7 +2972,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     'accounts', 'balance_history', 'budget_category_groups', 'budget_category_renames', 'budget_plans', 'budget_spending_groups',
     'budget_workspace_cells', 'budget_workspace_columns', 'budget_workspace_entries', 'budget_workspace_hidden_rows',
     'budget_workspace_rows', 'budget_workspace_views', 'budgets', 'finance_custom_categories', 'goal_allocations', 'holdings',
-    'manual_financial_reviews', 'payment_schedules', 'receipt_routing_rules', 'savings_goals', 'transactions',
+    'manual_financial_review_tabs', 'manual_financial_reviews', 'payment_schedules', 'receipt_routing_rules', 'savings_goals', 'transactions',
   ]);
   for (const [name, table] of Object.entries({
     accounts: 'financial_accounts', transactions: 'transactions', budgets: 'budgets',
@@ -3905,6 +3906,40 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(await readAutomatic(), actualByPeriod.get('weekly'));
     const exportResult = await (await call(exportPath, 'GET', null, emptyOwner)).json();
     assert.equal(exportResult.datasets.manual_financial_reviews[0].notes, report.notes);
+  });
+
+  await t.test('manual review Family and reusable custom tabs preserve spending groups across reviews and rollups', async () => {
+    const reviewer = randomUUID();
+    await pg.query('INSERT INTO users VALUES ($1)', [reviewer]);
+    const tabs = '/budgets/review/manual/tabs';
+    const postTab = label => call(tabs, 'POST', { label }, reviewer);
+    assert.equal((await postTab(' Family ')).status, 400);
+    const created = await postTab(' Home   Projects ');
+    assert.equal(created.status, 201);
+    const tab = await created.json();
+    assert.equal(tab.label, 'Home Projects');
+    assert.equal((await postTab('home projects')).status, 409);
+    assert.deepEqual(await (await call(tabs, 'GET', null, reviewer)).json(), [tab]);
+    assert.deepEqual(await (await call(tabs, 'GET', null, other)).json(), []);
+    const path = (period, date, currency, suffix = '') =>
+      `/budgets/review/manual${suffix}?period=${period}&date=${date}&currency=${currency}`;
+    const entries = [
+      { type: 'expense', category: 'Family support', amount: '30.00', group: 'family' },
+      { type: 'expense', category: 'Tools', amount: '10.00', group: `custom:${tab.id}` },
+    ];
+    for (const [date, currency] of [['2026-11-02', 'USD'], ['2026-11-09', 'USD'], ['2026-11-02', 'GHS']]) {
+      const weekly = path('weekly', date, currency);
+      const report = { entries, notes: '' };
+      assert.equal((await call(weekly, 'PUT', report, reviewer)).status, 200);
+      assert.deepEqual((await (await call(weekly, 'GET', null, reviewer)).json()).entries, entries);
+      assert.equal((await call(weekly, 'PUT', report, other)).status, 400);
+    }
+    const monthly = await (await call(path('monthly', '2026-11-01', 'USD', '/rollup'), 'GET', null, reviewer)).json();
+    assert.deepEqual(monthly.entries.map(({ group, amount, group_conflict }) => [group, amount, group_conflict]),
+      [['family', '60.00', false], [`custom:${tab.id}`, '20.00', false]]);
+    const exported = (await (await call(exportPath, 'GET', null, reviewer)).json()).datasets;
+    assert.deepEqual(exported.manual_financial_review_tabs, [tab]);
+    assert.deepEqual(exported.transactions, []);
   });
 
  await t.test('manual review rollups use only saved child periods, with weeks assigned by Monday', async () => {

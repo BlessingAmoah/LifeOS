@@ -16,7 +16,9 @@ import ShortHelp from './ShortHelp';
 
 const activities = { contribution: 'Contribution from income', income: 'Income', withdrawal: 'Withdrawal', fee: 'Fee or expense' } as const;
 type Activity = keyof typeof activities;
-type ManualEntry = { type: 'income' | 'expense'; category: string; group: 'needs' | 'wants' | 'debt' | 'savings' | 'investments' | null;
+type CustomTabKey = `custom:${string}`;
+type CustomTab = { id: string; label: string };
+type ManualEntry = { type: 'income' | 'expense'; category: string; group: 'needs' | 'wants' | 'debt' | 'savings' | 'investments' | 'family' | CustomTabKey | null;
   amount: string; activity?: Activity | null };
 type Report = { entries: ManualEntry[]; notes: string };
 type SavedReport = Report & { updated_at: string };
@@ -26,16 +28,17 @@ const unsignedAmountPattern = '(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,2})?';
 const amountPattern = `-?${unsignedAmountPattern}`;
 const validAmount = new RegExp(`^${amountPattern}$`);
 const reportLimit = 200;
-const sections = [
+const builtInSections = [
   { key: 'income', label: 'Income' },
   { key: 'needs', label: 'Needs' },
   { key: 'wants', label: 'Wants' },
   { key: 'debt', label: 'Debt' },
   { key: 'savings', label: 'Savings' },
   { key: 'investments', label: 'Investments' },
+  { key: 'family', label: 'Family' },
   { key: 'other', label: 'Other' },
 ] as const;
-type ReviewSection = typeof sections[number]['key'];
+type ReviewSection = typeof builtInSections[number]['key'] | CustomTabKey;
 const entrySection = (entry: ManualEntry): ReviewSection => entry.type === 'income' ? 'income' : entry.group ?? 'other';
 const allocation = (key: ReviewSection) => key === 'savings' || key === 'investments';
 const sectionFields = (key: ReviewSection, row?: ManualEntry): Pick<ManualEntry, 'type' | 'group' | 'activity'> => ({
@@ -97,6 +100,22 @@ export default function ManualFinancialReview({ selection }: {
     queryKey,
     queryFn: async ({ signal }) => (await api.get<SavedReport | null>('/budgets/review/manual', { params: selection, signal })).data,
   });
+  const tabsPath = '/budgets/review/manual/tabs';
+  const tabsKey = ['manual-financial-review-tabs', ownerId];
+  const tabs = useQuery({
+    queryKey: tabsKey,
+    queryFn: async ({ signal }) => (await api.get<CustomTab[]>(tabsPath, { signal })).data,
+  });
+  const [tabLabel, setTabLabel] = useState('');
+  const addTab = useMutation({
+    mutationFn: async (label: string) => (await api.post<CustomTab>(tabsPath, { label })).data,
+    onSuccess: tab => {
+      client.setQueryData<CustomTab[]>(tabsKey, previous =>
+        [...(previous ?? []).filter(item => item.id !== tab.id), tab].sort((a, b) => a.label.localeCompare(b.label)));
+      setSectionKey(`custom:${tab.id}`);
+      void client.invalidateQueries({ queryKey: tabsKey });
+    },
+  });
   const [draft, setDraft] = useState<Draft | null>(null);
   const dirty = draft !== null;
   const [sectionKey, setSectionKey] = useState<ReviewSection>('income');
@@ -117,7 +136,15 @@ export default function ManualFinancialReview({ selection }: {
       viewport.removeEventListener('resize', adjust);
     };
   }, [dirty]);
-  const section = sections.find(item => item.key === sectionKey) ?? sections[0];
+  const report = draft ?? saved.data;
+  const customSections = new Map<ReviewSection, string>((tabs.data ?? []).map(({ id, label }) => [`custom:${id}`, label]));
+  for (const entry of report?.entries ?? []) {
+    if (entry.group?.startsWith('custom:') && !customSections.has(entry.group)) customSections.set(entry.group, 'Custom tab');
+  }
+  const sections: { key: ReviewSection; label: string }[] = [
+    ...builtInSections, ...Array.from(customSections, ([key, label]) => ({ key, label })),
+  ];
+  const section = sections.find(item => item.key === sectionKey) ?? builtInSections[0];
   const kind = section.key === 'income' || section.key === 'savings' ? section.key
     : section.key === 'investments' ? 'investment' : 'expense';
   const { labels: categoryLabels } = useFinanceCategories();
@@ -163,7 +190,6 @@ export default function ManualFinancialReview({ selection }: {
   useDraftNavigationWarning(dirty ? 'Discard this unsaved financial review?' : null, resetDraft);
   if (saved.isLoading) return <LoadingSpinner message="Loading manual financial review..." />;
   if (saved.error && !saved.data && !draft) return <ErrorMessage message={financeErrorMessage(saved.error)} onRetry={() => void saved.refetch()} />;
-  const report = draft ?? saved.data;
   const issues = validate(draft?.entries ?? []);
   const visible = issues.filter(issue => submitted || issue.row[issue.field] !== '');
   const missing = coverage ? sourceDates(selection.date, period).filter(date => !coverage.dates.includes(date)) : [];
@@ -250,7 +276,7 @@ export default function ManualFinancialReview({ selection }: {
         <DetailPanel centered title="How totals are calculated" trigger={<span aria-hidden="true">ⓘ</span>}
           triggerLabel="How totals are calculated" triggerClassName="btn-secondary review-help">
           {() => <>
-            <p>The operating result is income minus Needs, Wants, Debt and Other spending. Savings and Investment contributions come from income but are not operating expenses.</p>
+            <p>The operating result is income minus Needs, Wants, Debt, Family, Other, and custom-tab spending. Savings and Investment contributions come from income but are not operating expenses.</p>
             <p>Each allocation tab shows contributions plus retained income, minus withdrawals and fees. Only contributions reduce income left to allocate. Amounts allocated above the operating surplus are shown separately, not as a deficit.</p>
             <p>Use Move entry to correct a category or section. This updates the original entry without recording a transfer.</p>
             <p>Older Savings &amp; Investments entries marked Needs classification remain outside operating spending. Choose their section and activity type to include them in allocation totals.</p>
@@ -287,6 +313,23 @@ export default function ManualFinancialReview({ selection }: {
             <small>{count} {count === 1 ? 'entry' : 'entries'}</small>
           </button>;
         })}
+        <DetailPanel centered title="Add custom review tab" trigger="+ Add tab" triggerClassName="btn-secondary review-add-tab"
+          onOpen={() => { setTabLabel(''); addTab.reset(); }}>
+          {close => <form className="review-tab-form" onSubmit={event => {
+            event.preventDefault();
+            if (tabLabel.trim() && !addTab.isPending) addTab.mutate(tabLabel, { onSuccess: close });
+          }}>
+            <p>Use this spending tab in any Manual Review period and currency.</p>
+            <label className="form-group">Tab name
+              <input value={tabLabel} required maxLength={40} onChange={event => setTabLabel(event.target.value)} />
+            </label>
+            {addTab.isError && <p role="alert">{financeErrorMessage(addTab.error)}</p>}
+            <button type="submit" className="btn-primary" disabled={!tabLabel.trim() || addTab.isPending}>
+              {addTab.isPending ? 'Adding…' : 'Add tab'}
+            </button>
+          </form>}
+        </DetailPanel>
+        {tabs.isError && <p role="status">Could not load custom tabs. <button type="button" onClick={() => void tabs.refetch()}>Retry</button></p>}
       </nav>
       <section className="review-sheet" aria-labelledby={`${categoryId}-section`}>
       <div className="review-actions">

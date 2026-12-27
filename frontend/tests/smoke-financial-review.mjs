@@ -20,6 +20,7 @@ try {
     let ledgerReads = 0;
     let failSave = false;
     const custom = [];
+    const customTabs = [];
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -38,6 +39,14 @@ try {
         if (failSave && request.method() === 'PUT') return route.fulfill({ status: 503, json: { error: 'Try later' } });
         if (request.method() === 'PUT') reports.set(key, { ...request.postDataJSON(), updated_at: '2026-11-05T12:00:00Z' });
         return route.fulfill({ json: reports.get(key) ?? null });
+      }
+      if (path === '/budgets/review/manual/tabs') {
+        if (request.method() === 'POST') {
+          const tab = { id: 'a61706d0-e146-4aee-afd1-7fee5abcfd33', ...request.postDataJSON() };
+          customTabs.push(tab);
+          return route.fulfill({ status: 201, json: tab });
+        }
+        return route.fulfill({ json: customTabs });
       }
       if (path === '/budgets/review/manual/rollup') {
         const entry = (category, amount, group = null, group_conflict = false) => ({ type: 'expense', category, amount, group, group_conflict });
@@ -87,7 +96,7 @@ try {
       assert.equal(await tabs.count(), 0);
     }
     await start.tap();
-    assert.deepEqual(await tabs.locator('button span').allTextContents(), ['Income', 'Needs', 'Wants', 'Debt', 'Savings', 'Investments', 'Other']);
+    assert.deepEqual(await tabs.locator('button span').allTextContents(), ['Income', 'Needs', 'Wants', 'Debt', 'Savings', 'Investments', 'Family', 'Other']);
     await add();
     assert.equal(await entry(1).getByLabel('Category').inputValue(), '');
     assert.equal(await manual.locator('select option').filter({ hasText: /^Salary$/ }).count(), 1);
@@ -300,6 +309,33 @@ try {
     await manual.getByRole('button', { name: 'Edit saved review' }).click();
     await entry(2).getByLabel('Activity type', { exact: true }).selectOption('contribution');
     assert.deepEqual(await totals.locator('dd').allTextContents(), ['CAD 100.00 surplus', 'CAD 80.00', 'CAD 0.00', 'CAD 20.00']);
+    await open('Family');
+    await add();
+    await entry(3).getByLabel('Category').selectOption('Family');
+    await entry(3).getByLabel('Amount (CAD)').fill('6.00');
+    await tabs.getByRole('button', { name: '+ Add tab', exact: true }).click();
+    const tabDialog = page.getByRole('dialog', { name: 'Add custom review tab' });
+    await tabDialog.getByLabel('Tab name').fill('Home Projects');
+    await tabDialog.getByRole('button', { name: 'Add tab', exact: true }).click();
+    await manual.getByRole('heading', { name: 'Home Projects', exact: true }).waitFor();
+    await add();
+    await entry(4).getByLabel('Category').selectOption('Shopping');
+    await entry(4).getByLabel('Amount (CAD)').fill('4.00');
+    await totals.getByText('CAD 90.00 surplus', { exact: true }).waitFor();
+    await save.click();
+    await manual.getByRole('status').getByText('Financial review saved.').waitFor();
+    await page.reload();
+    await open('Family');
+    await manual.getByRole('list').getByText('CAD 6.00').waitFor();
+    await open('Home Projects');
+    await manual.getByRole('list').getByText('CAD 4.00').waitFor();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }
+    await review.getByLabel('Review currency').selectOption('USD');
+    await open('Home Projects');
+    await manual.getByText('No entries in this section.').waitFor();
     console.log('Financial review smoke passed: workbook sections, manual-only entry, editable rollups, and legacy budget links.');
   } finally {
     await browser.close();

@@ -87,6 +87,8 @@ const plannerPeriod = (periods: string[]) => [
 ];
 
 const manualReviewPath = '/review/manual';
+const reviewSpendingGroups = ['needs', 'wants', 'debt', 'savings', 'investments', 'family'];
+const customReviewGroup = /^custom:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const allocationActivities = ['contribution', 'income', 'withdrawal', 'fee'];
 const legacyInvestmentCategories = ['investment', 'ghana investment'];
 const legacySavingsCategories = ['savings', 'weekly savings', 'emergency savings', 'health savings account (hsa)'];
@@ -134,9 +136,37 @@ const manualReviewFields = [
   body('entries.*.type').isIn(['income', 'expense']),
   body('entries.*.category').isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('entries.*.amount').custom(isDecimalAmount),
-  body('entries.*.group').custom(value => value === null || ['needs', 'wants', 'debt', 'savings', 'investments'].includes(value)),
+  body('entries.*.group').custom(value => value === null || (typeof value === 'string' &&
+    (reviewSpendingGroups.includes(value) || customReviewGroup.test(value)))),
   body('notes').isString().isLength({ max: 5000 }),
 ];
+
+router.get(`${manualReviewPath}/tabs`, authenticate, async (req: AuthRequest, res) => {
+  try {
+    const { rows } = await pool.query('SELECT id, label FROM manual_financial_review_tabs WHERE user_id = $1 ORDER BY lower(label), id', [req.userId]);
+    return res.set('Cache-Control', 'no-store').json(rows);
+  } catch {
+    return res.status(500).json({ error: 'Could not load custom review tabs.' });
+  }
+});
+
+router.post(`${manualReviewPath}/tabs`, authenticate, [
+  body('label').isString().bail().customSanitizer(value => value.trim().replace(/\s+/g, ' '))
+    .isLength({ min: 1, max: 40 }).withMessage('Enter a tab name (1–40 characters).').bail()
+    .custom(value => ![...reviewSpendingGroups, 'income', 'other', 'add tab'].includes(value.toLowerCase()))
+    .withMessage('Choose a name that is different from a built-in tab.'),
+], async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array().map(error => ({ msg: error.msg })) });
+  try {
+    const { rows } = await pool.query(`INSERT INTO manual_financial_review_tabs (user_id, label)
+      VALUES ($1, $2) ON CONFLICT (user_id, lower(label)) DO NOTHING RETURNING id, label`, [req.userId, req.body.label]);
+    if (!rows.length) return res.status(409).json({ error: 'You already have a tab with that name.' });
+    return res.status(201).json(rows[0]);
+  } catch {
+    return res.status(500).json({ error: 'Could not add the custom review tab.' });
+  }
+});
 
 router.get(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), async (req: AuthRequest, res) => {
   const errors = validationResult(req);
@@ -190,6 +220,13 @@ router.put(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), manualR
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array().map(error => ({ msg: error.msg })) });
   const { entries, notes } = req.body;
   try {
+    const customIds = [...new Set((entries as { group: string | null }[]).flatMap(({ group }) =>
+      group && customReviewGroup.test(group) ? [group.slice('custom:'.length)] : []))];
+    if (customIds.length) {
+      const { rows } = await pool.query('SELECT id FROM manual_financial_review_tabs WHERE user_id = $1 AND id = ANY($2::uuid[])',
+        [req.userId, customIds]);
+      if (rows.length !== customIds.length) return res.status(400).json({ error: 'One or more custom review tabs are unavailable.' });
+    }
     const { rows } = await pool.query(`WITH bounds AS (${budgetPeriodBounds})
       INSERT INTO manual_financial_reviews (user_id, period_start, currency, period, entries, notes)
       SELECT $1, start_date, $3, $4, $5::jsonb, $6 FROM bounds

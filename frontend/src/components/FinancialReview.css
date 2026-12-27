@@ -55,7 +55,7 @@
   background: var(--surface);
 }
 .review-cards { padding: .55rem; }
-.review-cards button {
+.review-cards > button {
   display: grid;
   gap: .1rem;
   padding: .5rem;
@@ -67,9 +67,10 @@
   font-size: .9rem;
   cursor: pointer;
 }
-.review-cards button:hover { border-color: var(--border-strong); }
-.review-cards [aria-pressed="true"] { background: var(--info-bg); border-color: var(--link); box-shadow: inset 3px 0 var(--link); }
+.review-cards > button:hover { border-color: var(--border-strong); }
+.review-cards > [aria-pressed="true"] { background: var(--info-bg); border-color: var(--link); box-shadow: inset 3px 0 var(--link); }
 .review-cards small { color: var(--text-light); }
+.review-cards .review-add-tab { border-color: var(--border); }
 .review-sheet {
   container: review-sheet / inline-size;
   min-width: 0;

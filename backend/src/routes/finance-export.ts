@@ -44,6 +44,7 @@ const datasets = {
     WHERE user_id = $1 ORDER BY scope, row_key`,
   budget_category_renames: `SELECT entry_type, original_key, category FROM budget_category_renames
     WHERE user_id = $1 ORDER BY entry_type, original_key`,
+  manual_financial_review_tabs: `SELECT id, label FROM manual_financial_review_tabs WHERE user_id = $1 ORDER BY id`,
   manual_financial_reviews: `SELECT period, TO_CHAR(period_start, 'YYYY-MM-DD') AS period_start, currency, entries, notes, updated_at
     FROM manual_financial_reviews WHERE user_id = $1 ORDER BY period_start, period, currency`,
   savings_goals: `SELECT id, name, target_amount::text, current_amount::text, target_date, description,
