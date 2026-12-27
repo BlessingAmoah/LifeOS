@@ -18,8 +18,12 @@ const activities = { contribution: 'Contribution from income', income: 'Income',
 type Activity = keyof typeof activities;
 type CustomTabKey = `custom:${string}`;
 type CustomTab = { id: string; label: string };
+type ReviewBankAccount = {
+  id: string; name: string; institution_name: string | null; account_suffix: string | null;
+  currency: string; account_type: string; is_archived: boolean;
+};
 type ManualEntry = { type: 'income' | 'expense'; category: string; group: 'needs' | 'wants' | 'debt' | 'savings' | 'investments' | 'family' | CustomTabKey | null;
-  amount: string; activity?: Activity | null };
+  amount: string; activity?: Activity | null; savings_account_id?: string };
 type Report = { entries: ManualEntry[]; notes: string };
 type SavedReport = Report & { updated_at: string };
 type Draft = { entries: (ManualEntry & { id: string })[]; notes: string };
@@ -41,15 +45,21 @@ const builtInSections = [
 type ReviewSection = typeof builtInSections[number]['key'] | CustomTabKey;
 const entrySection = (entry: ManualEntry): ReviewSection => entry.type === 'income' ? 'income' : entry.group ?? 'other';
 const allocation = (key: ReviewSection) => key === 'savings' || key === 'investments';
-const sectionFields = (key: ReviewSection, row?: ManualEntry): Pick<ManualEntry, 'type' | 'group' | 'activity'> => ({
+const sectionFields = (key: ReviewSection, row?: ManualEntry): Pick<ManualEntry, 'type' | 'group' | 'activity' | 'savings_account_id'> => ({
   type: key === 'income' ? 'income' : 'expense',
   group: key === 'income' || key === 'other' ? null : key,
   activity: allocation(key) ? row?.activity ?? (row?.amount.startsWith('-') ? 'withdrawal' : 'contribution') : null,
+  savings_account_id: key === 'savings' ? row?.savings_account_id : undefined,
 });
 const categoryKey = (entry: ManualEntry) => {
   const section = entrySection(entry);
-  return `${allocation(section) ? `${section}:${entry.activity ?? 'legacy'}` : entry.type}:${entry.category.trim().toLowerCase()}`;
+  return JSON.stringify([allocation(section) ? `${section}:${entry.activity ?? 'legacy'}` : entry.type,
+    entry.category.trim().toLowerCase(), section === 'savings' ? entry.savings_account_id ?? null : null]);
 };
+const bankLabel = (account: ReviewBankAccount) => [
+  account.institution_name, `${account.name}${account.account_suffix ? ` •${account.account_suffix}` : ''}`,
+  account.is_archived ? 'Archived' : null,
+].filter(Boolean).join(' · ');
 const signedActivity = (row: ManualEntry, amount: bigint) => row.activity === 'withdrawal' || row.activity === 'fee' ? -amount : amount;
 const activityLabel = (row: ManualEntry) => row.activity ? activities[row.activity] : 'Needs classification';
 const makeDraft = (report: Report): Draft => ({
@@ -79,7 +89,7 @@ function validate(entries: Draft['entries']) {
     if (!category || category.length > 100 || category.toLowerCase() === 'uncategorized')
       issues.push({ row, index, field: 'category', message: 'Enter a specific category (1–100 characters).' });
     else if (counts.get(categoryKey(row))! > 1)
-      issues.push({ row, index, field: 'category', message: `Duplicate “${category}”. Combine or rename this category for the same activity.` });
+      issues.push({ row, index, field: 'category', message: `Duplicate “${category}”. Combine or rename this category for the same activity${row.group === 'savings' ? ' and bank account' : ''}.` });
     if (!validAmount.test(row.amount))
       issues.push({ row, index, field: 'amount', message: 'Use up to 16 digits and two decimal places, e.g. 12.50.' });
     else if (row.activity && row.amount.startsWith('-'))
@@ -145,6 +155,20 @@ export default function ManualFinancialReview({ selection }: {
     ...builtInSections, ...Array.from(customSections, ([key, label]) => ({ key, label })),
   ];
   const section = sections.find(item => item.key === sectionKey) ?? builtInSections[0];
+  const bankAccounts = useQuery({
+    queryKey: ['financial-accounts', 'manual-review', ownerId],
+    enabled: Boolean(ownerId) && section.key === 'savings',
+    queryFn: async ({ signal }) => (await api.get<ReviewBankAccount[]>('/financial-accounts', {
+      params: { include_archived: true }, signal,
+    })).data,
+  });
+  const accountById = new Map((bankAccounts.data ?? []).map(account => [account.id, account]));
+  const linkedBankLabel = (id: string) => {
+    const account = accountById.get(id);
+    return account ? bankLabel(account) : bankAccounts.isPending ? 'Loading bank account…' : 'Linked account unavailable';
+  };
+  const includeBank = (account: ReviewBankAccount) => account.currency === selection.currency && ['checking', 'savings'].includes(account.account_type);
+  const activeBanks = (bankAccounts.data ?? []).filter(account => includeBank(account) && !account.is_archived);
   const kind = section.key === 'income' || section.key === 'savings' ? section.key
     : section.key === 'investments' ? 'investment' : 'expense';
   const { labels: categoryLabels } = useFinanceCategories();
@@ -349,6 +373,12 @@ export default function ManualFinancialReview({ selection }: {
         </div>
       </div>
       {!sectionEntries.length && <p>No entries in this section.</p>}
+      {section.key === 'savings' && <>
+        <p className="review-bank-note">Linking a bank account shows where the savings are held. It does not create a transaction or change a balance.</p>
+        {draft && bankAccounts.isSuccess && activeBanks.length === 0 &&
+          <p>No active {currency} checking or savings accounts. You can add one under Finance → Accounts, or leave the link blank.</p>}
+        {bankAccounts.isError && <p role="status">Could not load bank accounts. <button type="button" onClick={() => void bankAccounts.refetch()}>Retry</button></p>}
+      </>}
       {isAllocation && sectionEntries.length > 0 && !issues.some(issue => entrySection(issue.row) === section.key) &&
         <dl className="review-activity-totals" aria-label={`${section.label} activity totals`}>
           {(Object.keys(activities) as Activity[]).map(activity => <div key={activity}>
@@ -379,6 +409,14 @@ export default function ManualFinancialReview({ selection }: {
             </select></label>
             <ShortHelp term="allocation activity">Money saved or invested is a contribution. Use Fee or expense only for a cost such as an account fee.</ShortHelp>
           </div>}
+          {section.key === 'savings' && <label className="review-entry-bank"><span>Bank account (optional)</span>
+            <select aria-label="Bank account (optional)" value={row.savings_account_id ?? ''} disabled={!row.activity || bankAccounts.isPending}
+              onChange={event => change(row.id, { savings_account_id: event.target.value || undefined })}>
+              <option value="">{row.activity ? 'No bank account linked' : 'Choose an activity type first'}</option>
+              {activeBanks.map(account => <option key={account.id} value={account.id}>{bankLabel(account)}</option>)}
+              {row.savings_account_id && !activeBanks.some(account => account.id === row.savings_account_id) &&
+                <option value={row.savings_account_id}>{linkedBankLabel(row.savings_account_id)}</option>}
+            </select></label>}
           <CardActions name={`entry ${i + 1}`}>{close => <>
             <label>Move entry to <select value={section.key} disabled={busy} onChange={event => {
               const next = sections.find(item => item.key === event.target.value);
@@ -409,7 +447,9 @@ export default function ManualFinancialReview({ selection }: {
       </> : <>
         {sectionEntries.length > 0 && <ul className="review-saved-entries" data-layout={layout} role="list">
           {sectionEntries.map(entry => <li key={categoryKey(entry)}><div><strong>{entry.category}</strong>
-            {isAllocation && <small>{activityLabel(entry)}</small>}</div>
+            {isAllocation && <small>{activityLabel(entry)}</small>}
+            {section.key === 'savings' && <small className="review-entry-bank-label">
+              {entry.savings_account_id ? linkedBankLabel(entry.savings_account_id) : 'No bank account linked'}</small>}</div>
             <span className="dashboard-card-value">{money(financeCents(entry.amount))}</span></li>)}
         </ul>}
         {!!report.notes && <details key="saved-notes"><summary>Notes added</summary><p className="financial-review-notes">{report.notes}</p></details>}

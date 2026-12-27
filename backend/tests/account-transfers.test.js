@@ -3942,6 +3942,43 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual(exported.transactions, []);
   });
 
+  await t.test('manual Savings links persist and roll up by bank account without recording transactions', async () => {
+    const reviewer = randomUUID();
+    const [savings, checking, wrongCurrency, brokerage, notOwned] = Array.from({ length: 5 }, () => randomUUID());
+    await pg.query('INSERT INTO users VALUES ($1)', [reviewer]);
+    await pg.query(`INSERT INTO financial_accounts (id, user_id, name, account_type, currency) VALUES
+      ($1, $6, 'Savings', 'savings', 'USD'), ($2, $6, 'Checking', 'checking', 'USD'),
+      ($3, $6, 'Canadian savings', 'savings', 'CAD'), ($4, $6, 'Brokerage', 'investment', 'USD'),
+      ($5, $7, 'Other savings', 'savings', 'USD')`,
+    [savings, checking, wrongCurrency, brokerage, notOwned, reviewer, other]);
+    const path = (date, monthly = false) =>
+      `/budgets/review/manual${monthly ? '/rollup?period=monthly' : '?period=weekly'}&date=${date}&currency=USD`;
+    const entry = (id, amount = '10.00') => ({
+      type: 'expense', group: 'savings', activity: 'contribution', category: 'Emergency Fund', amount,
+      ...(id ? { savings_account_id: id } : {}),
+    });
+    const write = (entries, date = '2026-11-02') => call(path(date), 'PUT', { entries, notes: '' }, reviewer);
+    for (const invalid of [wrongCurrency, brokerage, notOwned, randomUUID(), 'not-an-id']) {
+      assert.equal((await write([entry(invalid)])).status, 400);
+    }
+    assert.equal((await write([{ ...entry(savings), group: 'investments' }])).status, 400);
+    assert.equal((await write([{ ...entry(savings), activity: null }])).status, 400);
+    assert.equal((await write([entry(savings), entry(savings.toUpperCase())])).status, 400);
+    const initial = [entry(savings), entry(checking, '8.00'), entry(null, '2.00')];
+    assert.equal((await write(initial)).status, 200);
+    assert.equal((await write([entry(savings, '5.00')], '2026-11-09')).status, 200);
+    await pg.query('UPDATE financial_accounts SET is_archived = true WHERE id = $1', [savings]);
+    assert.deepEqual((await (await call(path('2026-11-02'), 'GET', null, reviewer)).json()).entries, initial);
+    assert.equal((await write(initial)).status, 200, 'A saved report can still be edited after an account is archived.');
+    const rolledUp = await (await call(path('2026-11-01', true), 'GET', null, reviewer)).json();
+    assert.deepEqual(Object.fromEntries(rolledUp.entries.map(row => [row.savings_account_id ?? 'unlinked', row.amount])),
+      { [savings]: '15.00', [checking]: '8.00', unlinked: '2.00' });
+    const exported = (await (await call(exportPath, 'GET', null, reviewer)).json()).datasets;
+    assert.deepEqual(exported.manual_financial_reviews[0].entries, initial);
+    assert.deepEqual(exported.transactions, []);
+    assert.deepEqual(exported.balance_history, []);
+  });
+
  await t.test('manual review rollups use only saved child periods, with weeks assigned by Monday', async () => {
    const path = (period, date, currency = 'USD', suffix = '') =>
      `/budgets/review/manual${suffix}?period=${period}&date=${date}&currency=${currency}`;

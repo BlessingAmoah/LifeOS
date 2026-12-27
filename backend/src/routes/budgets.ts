@@ -120,24 +120,29 @@ const manualReviewFields = [
         else if (legacySavingsCategories.includes(category)) activity = 'contribution';
       }
       const section = group === 'savings' || group === 'investments' ? `${group}:${activity ?? 'legacy'}` : entry.type;
-      return [`${section}:${category}`];
+      const account = group === 'savings' && 'savings_account_id' in entry && typeof entry.savings_account_id === 'string'
+        ? entry.savings_account_id.toLowerCase() : null;
+      return [JSON.stringify([section, category, account])];
     });
     return new Set(categoryKeys).size === categoryKeys.length;
   }).withMessage('Combine duplicate categories within the same type of activity.'),
   body('entries.*').isObject().bail()
     .custom(entry => {
-      if (!Object.keys(entry).every(key => ['type', 'category', 'amount', 'group', 'activity'].includes(key))) return false;
+      if (!Object.keys(entry).every(key => ['type', 'category', 'amount', 'group', 'activity', 'savings_account_id'].includes(key))) return false;
       if (entry.group === 'savings' || entry.group === 'investments') {
         return entry.type === 'expense' && (entry.activity == null ? entry.group === 'savings'
           : allocationActivities.includes(entry.activity) && isDecimalAmount(entry.amount) && !entry.amount.startsWith('-'));
       }
       return entry.activity == null && (entry.type !== 'income' || entry.group === null);
-    }).withMessage('Choose a valid activity type and use a nonnegative amount for Savings and Investments.'),
+    }).withMessage('Choose a valid activity type and use a nonnegative amount for Savings and Investments.')
+    .custom(entry => entry.savings_account_id == null || (entry.group === 'savings' && allocationActivities.includes(entry.activity)))
+    .withMessage('Only classified Savings entries can be linked to a bank account.'),
   body('entries.*.type').isIn(['income', 'expense']),
   body('entries.*.category').isString().bail().trim().isLength({ min: 1, max: 100 }),
   body('entries.*.amount').custom(isDecimalAmount),
   body('entries.*.group').custom(value => value === null || (typeof value === 'string' &&
     (reviewSpendingGroups.includes(value) || customReviewGroup.test(value)))),
+  body('entries.*.savings_account_id').optional({ values: 'null' }).isUUID().withMessage('Choose a valid bank account.').bail().toLowerCase(),
   body('notes').isString().isLength({ max: 5000 }),
 ];
 
@@ -199,14 +204,17 @@ router.get(`${manualReviewPath}/rollup`, authenticate, plannerPeriod(['monthly',
         SUM((entry->>'amount')::numeric)::text AS amount,
         CASE WHEN COUNT(DISTINCT COALESCE(entry->>'group', '')) = 1 THEN MIN(entry->>'group') END AS "group",
         COUNT(DISTINCT COALESCE(entry->>'group', '')) > 1 AS group_conflict,
-        entry->>'activity' AS activity
+        entry->>'activity' AS activity, MIN(entry->>'savings_account_id') AS savings_account_id
       FROM classified
       GROUP BY entry->>'type', LOWER(BTRIM(entry->>'category')), entry->>'activity',
-        CASE WHEN entry->>'group' IN ('savings', 'investments') THEN entry->>'group' END
+        CASE WHEN entry->>'group' IN ('savings', 'investments') THEN entry->>'group' END,
+        CASE WHEN entry->>'group' = 'savings' THEN entry->>'savings_account_id' END
     )
     SELECT
       (SELECT COALESCE(jsonb_agg(TO_CHAR(period_start, 'YYYY-MM-DD') ORDER BY period_start), '[]'::jsonb) FROM reports) AS source_dates,
-      (SELECT COALESCE(jsonb_agg(totals ORDER BY type, category, "group", activity), '[]'::jsonb) FROM totals) AS entries`,
+      (SELECT COALESCE(jsonb_agg(
+        CASE WHEN savings_account_id IS NULL THEN to_jsonb(totals) - 'savings_account_id' ELSE to_jsonb(totals) END
+        ORDER BY type, category, "group", activity, savings_account_id), '[]'::jsonb) FROM totals) AS entries`,
     [req.userId, req.query.date, req.query.currency, req.query.period]);
     return res.set('Cache-Control', 'no-store').json(rows[0]);
   } catch {
@@ -226,6 +234,14 @@ router.put(manualReviewPath, authenticate, plannerPeriod(budgetPeriods), manualR
       const { rows } = await pool.query('SELECT id FROM manual_financial_review_tabs WHERE user_id = $1 AND id = ANY($2::uuid[])',
         [req.userId, customIds]);
       if (rows.length !== customIds.length) return res.status(400).json({ error: 'One or more custom review tabs are unavailable.' });
+    }
+    const accountIds = [...new Set((entries as { savings_account_id?: string | null }[])
+      .flatMap(entry => entry.savings_account_id ? [entry.savings_account_id] : []))];
+    if (accountIds.length) {
+      const { rows } = await pool.query(`SELECT id FROM financial_accounts
+        WHERE user_id = $1 AND id = ANY($2::uuid[]) AND currency = $3 AND account_type IN ('checking', 'savings')`,
+      [req.userId, accountIds, req.query.currency]);
+      if (rows.length !== accountIds.length) return res.status(400).json({ error: 'Choose a checking or savings account in this review’s currency.' });
     }
     const { rows } = await pool.query(`WITH bounds AS (${budgetPeriodBounds})
       INSERT INTO manual_financial_reviews (user_id, period_start, currency, period, entries, notes)

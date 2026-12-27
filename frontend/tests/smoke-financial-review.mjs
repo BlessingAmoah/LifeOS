@@ -21,12 +21,20 @@ try {
     let failSave = false;
     const custom = [];
     const customTabs = [];
+    const banks = [
+      { id: 'd5d18ee9-7414-4eb8-865a-a980ddbf5476', name: 'Emergency Fund', institution_name: 'Harbor Bank',
+        account_suffix: '0142', currency: 'USD', account_type: 'savings', is_archived: false },
+      { id: '8d8de6f9-cbe9-496d-9449-d35bcddfbd3e', name: 'Everyday Savings',
+        currency: 'CAD', account_type: 'savings', is_archived: false },
+      { id: 'f05225f2-4239-4155-837d-f875bc06fef9', name: 'Brokerage', currency: 'USD', account_type: 'investment', is_archived: false },
+    ];
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname.replace(/^\/api/, '');
       const key = `${url.searchParams.get('period')}:${url.searchParams.get('date')}:${url.searchParams.get('currency')}`;
       if (request.method() === 'PUT') writes.push(path);
+      if (path === '/financial-accounts') return route.fulfill({ json: banks });
       if (path === '/finance-categories') {
         if (request.method() === 'POST') {
           const row = { ...request.postDataJSON(), custom: true };
@@ -124,6 +132,10 @@ try {
     await entry(3).getByLabel('Category').selectOption('Weekly Savings');
     await entry(3).getByLabel('Amount (USD)').fill('25.00');
     assert.equal(await entry(3).getByLabel('Activity type', { exact: true }).inputValue(), 'contribution');
+    const bank = number => entry(number).getByLabel('Bank account (optional)', { exact: true });
+    await bank(3).locator('option').filter({ hasText: /^Harbor Bank · Emergency Fund •0142$/ }).waitFor({ state: 'attached' });
+    assert.deepEqual(await bank(3).locator('option').evaluateAll(options => options.map(option => option.value)), ['', banks[0].id]);
+    await bank(3).selectOption(banks[0].id);
     await save.click();
     await manual.getByRole('alert').getByText('Enter a specific category', { exact: false }).waitFor();
     assert.equal(await tabs.getByRole('button', { name: 'Income' }).getAttribute('aria-pressed'), 'true');
@@ -140,6 +152,8 @@ try {
     failSave = false;
     await save.tap();
     await manual.getByText('Financial review saved.').waitFor();
+    assert.equal(reports.get('monthly:2026-11-01:USD').entries[2].savings_account_id, banks[0].id);
+    banks[0].is_archived = true;
     await page.reload();
     await manual.getByText('Notes added').click();
     await manual.getByText('Review from my statement').waitFor();
@@ -147,6 +161,8 @@ try {
     const totals = manual.locator('dl[aria-label="Manual report totals"]');
     assert.deepEqual(await totals.locator('dt').allTextContents(), ['Operating result', 'Savings', 'Investments', 'Income left after allocations']);
     assert.deepEqual(await totals.locator('dd').allTextContents(), ['$92.00 surplus', '$25.00', '$0.00', '$67.00']);
+    await open('Savings');
+    await manual.getByRole('list').getByText('Harbor Bank · Emergency Fund •0142 · Archived', { exact: true }).waitFor();
     await open('Needs');
     await manual.getByRole('list').getByText('$8.00', { exact: true }).waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual']);
@@ -255,6 +271,7 @@ try {
     await review.getByLabel('Review period').selectOption('monthly');
     await manual.getByRole('button', { name: 'Edit saved review' }).click();
     await open('Savings');
+    assert.equal(await bank(3).inputValue(), banks[0].id);
     await entry(3).getByRole('button', { name: 'Actions for entry 3' }).click();
     await page.getByRole('dialog', { name: 'Actions for entry 3' }).getByLabel('Move entry to').selectOption('investments');
     assert.equal(await entry(3).getByLabel('Activity type', { exact: true }).inputValue(), 'contribution');
@@ -267,6 +284,8 @@ try {
       const current = manual.locator('fieldset').last();
       await current.getByLabel('Category').selectOption(category);
       await current.getByLabel('Amount (USD)').fill(amount);
+      assert.deepEqual(await current.getByLabel('Bank account (optional)').locator('option')
+        .evaluateAll(options => options.map(option => option.value)), ['']);
     }
     assert.deepEqual(await totals.locator('dd').allTextContents(), ['$80.00 surplus', '$100.00', '$25.00', '$45.00']);
     await totals.getByText('Allocated above surplus').waitFor();
@@ -282,6 +301,7 @@ try {
     await layout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await save.click();
     await manual.getByRole('button', { name: 'Edit saved review' }).waitFor();
+    assert.equal('savings_account_id' in reports.get('monthly:2026-11-01:USD').entries[2], false);
     await page.reload();
     await layout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await open('Savings');
