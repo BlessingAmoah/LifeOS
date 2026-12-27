@@ -247,6 +247,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const status = readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
     : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry';
   const words = editor?.getText({ blockSeparator: '\n' }).match(/\S+/g)?.length ?? 0;
+  const formatting = editor && (() => editor.chain().focus(undefined, { scrollIntoView: false }));
 
   return <WritingFocus actions={focusButton => <header className="journal-panel journal-editor-header">
     <div>
@@ -290,34 +291,34 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       </DetailPanel>}
     </div>
     {!readOnly && <span className="visually-hidden" id={tabHelpId}>Press Escape, then Tab or Shift+Tab, to leave the editor.</span>}
-    {!readOnly && editor && <div className="journal-toolbar" role="group" aria-label="Text formatting">
+    {!readOnly && editor && formatting && <div className="journal-toolbar" role="group" aria-label="Text formatting">
       <select aria-label="Heading style" value={headingStyles.find(([level]) => level !== 0 && editor.isActive('heading', { level }))?.[0] ?? 0}
         disabled={changingTrash || (!editor.can().setHeading({ level: 1 }) && !editor.isActive('heading'))} onChange={event => {
           const style = headingStyles.find(([level]) => String(level) === event.target.value);
           if (!style) return;
-          const chain = editor.chain().focus();
+          const chain = formatting();
           if (style[0] === 0) chain.setParagraph().run();
           else chain.setHeading({ level: style[0] }).run();
         }}>
         {headingStyles.map(([level, label]) => <option key={level} value={level}>{label}</option>)}
       </select>
       {[
-        { label: 'Bold', icon: <b>B</b>, active: editor.isActive('bold'), apply: () => editor.chain().focus().toggleBold().run() },
-        { label: 'Italic', icon: <i>I</i>, active: editor.isActive('italic'), apply: () => editor.chain().focus().toggleItalic().run() },
+        { label: 'Bold', icon: <b>B</b>, active: editor.isActive('bold'), apply: () => formatting().toggleBold().run() },
+        { label: 'Italic', icon: <i>I</i>, active: editor.isActive('italic'), apply: () => formatting().toggleItalic().run() },
         { label: 'Strikethrough', icon: <s>S</s>, active: editor.isActive('strike'), disabled: editor.state.selection.empty || !editor.can().toggleStrike(),
-          apply: () => editor.chain().focus().toggleStrike().run() },
-        { label: 'Bullets', icon: '•≡', active: editor.isActive('bulletList'), apply: () => editor.chain().focus().toggleBulletList().run() },
-        { label: 'Numbering', icon: '1≡', active: editor.isActive('orderedList'), apply: () => editor.chain().focus().toggleOrderedList().run() },
-        { label: 'Indent list item', icon: '⇥', disabled: !editor.can().sinkListItem('listItem'), apply: () => editor.chain().focus().sinkListItem('listItem').run() },
-        { label: 'Outdent list item', icon: '⇤', disabled: !editor.can().liftListItem('listItem'), apply: () => editor.chain().focus().liftListItem('listItem').run() },
-        { label: 'Undo', icon: '↶', disabled: !editor.can().undo(), apply: () => editor.chain().focus().undo().run() },
-        { label: 'Redo', icon: '↷', disabled: !editor.can().redo(), apply: () => editor.chain().focus().redo().run() },
+          apply: () => formatting().toggleStrike().run() },
+        { label: 'Bullets', icon: '•≡', active: editor.isActive('bulletList'), apply: () => formatting().toggleBulletList().run() },
+        { label: 'Numbering', icon: '1≡', active: editor.isActive('orderedList'), apply: () => formatting().toggleOrderedList().run() },
+        { label: 'Indent list item', icon: '⇥', disabled: !editor.can().sinkListItem('listItem'), apply: () => formatting().sinkListItem('listItem').run() },
+        { label: 'Outdent list item', icon: '⇤', disabled: !editor.can().liftListItem('listItem'), apply: () => formatting().liftListItem('listItem').run() },
+        { label: 'Undo', icon: '↶', disabled: !editor.can().undo(), apply: () => formatting().undo().run() },
+        { label: 'Redo', icon: '↷', disabled: !editor.can().redo(), apply: () => formatting().redo().run() },
       ].map(({ label, icon, active, apply, disabled }) => <button key={label} type="button" className="btn-secondary journal-format-icon"
         aria-label={label} title={label} aria-pressed={active} disabled={disabled || changingTrash} onClick={apply}>
         <span aria-hidden="true">{icon}</span>
       </button>)}
       <select className="journal-symbol-picker" aria-label="Insert symbol" title="Insert symbol" value="" disabled={changingTrash} onChange={event => {
-        if (event.target.value) editor.chain().focus().insertContent({ type: 'text', text: event.target.value }).run();
+        if (event.target.value) formatting().insertContent({ type: 'text', text: event.target.value }).run();
       }}>
         <option value="">Ω</option>
         {symbols.map(symbol => <option key={symbol}>{symbol}</option>)}
@@ -331,7 +332,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
               if (type === 'paper') setDraft(current => ({ ...current, content: withMetadata(current.content, { ...current.content.attrs, paper: color }) }));
               else {
                 close();
-                const chain = editor.chain().focus();
+                const chain = formatting();
                 if (color) chain.setMark(type, { color }).run();
                 else chain.unsetMark(type).run();
               }
@@ -344,15 +345,15 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       </div>}</JournalDropdown>
       {!editor.isActive('table') ? <button className="btn-secondary journal-format-icon" type="button"
         aria-label="Insert table" title="Insert table" disabled={changingTrash}
-        onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run()}>
+        onClick={() => formatting().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run()}>
         <span aria-hidden="true">▦</span>
       </button>
         : <div className="journal-table-controls" role="group" aria-label="Table controls">{[
-          { label: 'Add row', can: editor.can().addRowAfter(), apply: () => editor.chain().focus().addRowAfter().run() },
-          { label: 'Add column', can: editor.can().addColumnAfter(), apply: () => editor.chain().focus().addColumnAfter().run() },
-          { label: 'Delete row', can: editor.can().deleteRow(), apply: () => editor.chain().focus().deleteRow().run() },
-          { label: 'Delete column', can: editor.can().deleteColumn(), apply: () => editor.chain().focus().deleteColumn().run() },
-          { label: 'Delete table', can: editor.can().deleteTable(), apply: () => editor.chain().focus().deleteTable().run() },
+          { label: 'Add row', can: editor.can().addRowAfter(), apply: () => formatting().addRowAfter().run() },
+          { label: 'Add column', can: editor.can().addColumnAfter(), apply: () => formatting().addColumnAfter().run() },
+          { label: 'Delete row', can: editor.can().deleteRow(), apply: () => formatting().deleteRow().run() },
+          { label: 'Delete column', can: editor.can().deleteColumn(), apply: () => formatting().deleteColumn().run() },
+          { label: 'Delete table', can: editor.can().deleteTable(), apply: () => formatting().deleteTable().run() },
         ].map(({ label, can, apply }) => <button key={label} type="button" className="btn-secondary"
           disabled={!can || changingTrash} onClick={apply}>{label}</button>)}</div>}
     </div>}

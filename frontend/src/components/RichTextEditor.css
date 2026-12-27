@@ -2,10 +2,14 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
-  overflow: hidden;
 }
 
 .editor-toolbar {
+  position: sticky;
+  inset-block-start: var(--dashboard-header-height, 0px);
+  z-index: 2;
+  border-start-start-radius: 7px;
+  border-start-end-radius: 7px;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -68,6 +72,8 @@
 }
 
 .editor-content {
+  border-end-start-radius: 7px;
+  border-end-end-radius: 7px;
   min-height: 300px;
   max-height: 600px;
   overflow-y: auto;

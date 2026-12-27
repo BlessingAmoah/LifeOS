@@ -464,6 +464,30 @@ try {
     await newMenu.click();
     await button('New text note').click();
     await page.getByPlaceholder('Document title').fill('Note inside Records');
+    const noteToolbar = page.getByRole('group', { name: 'Text formatting' });
+    const noteBody = page.locator('.rich-text-editor [contenteditable]');
+    await noteBody.fill([...Array.from({ length: 42 }, (_, index) => `Sample line ${index + 1}`), 'Selected passage'].join('\n'));
+    const target = noteBody.getByText('Selected passage', { exact: true });
+    await target.evaluate(node => {
+      node.closest('[contenteditable]').scrollTop = node.closest('[contenteditable]').scrollHeight;
+      const toolbar = document.querySelector('.editor-toolbar');
+      const header = document.querySelector('.layout-header');
+      window.scrollBy(0, toolbar.getBoundingClientRect().top - header.getBoundingClientRect().bottom + 18);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await page.waitForFunction(() => getSelection()?.toString() === 'Selected passage');
+    const noteHeader = await page.locator('.layout-header').boundingBox();
+    assert.ok(Math.abs((await noteToolbar.boundingBox()).y - noteHeader.y - noteHeader.height) < 2);
+    const noteScroll = await page.evaluate(() => window.scrollY);
+    const font = noteToolbar.getByTitle('Font Family', { exact: true });
+    await font.focus();
+    await font.selectOption('Georgia');
+    await noteBody.locator('font[face="Georgia"]').getByText('Selected passage', { exact: true }).waitFor();
+    assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - noteScroll) < 2);
     await button('Create Document').click();
     await page.getByPlaceholder('Document title').waitFor({ state: 'hidden' });
     const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), button('Upload file').click()]);
@@ -472,6 +496,7 @@ try {
     assert.deepEqual(documentCreates.map(([path]) => path), ['/documents/folders', '/documents/text', '/documents']);
     assert.equal(documentCreates[0][1].parent_folder_id, 'records');
     assert.equal(documentCreates[1][1].folder_id, 'records');
+    assert.match(documentCreates[1][1].content, /<font face="Georgia">Selected passage<\/font>/);
     assert.match(documentCreates[2][1], /name="folder_id"\r\n\r\nrecords\r\n/);
     assert.equal(await button('Records').getAttribute('aria-current'), 'location');
     await button('Local note').click();

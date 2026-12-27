@@ -353,6 +353,9 @@
 .journal-editor-metadata input { font-size: clamp(1.05rem, 2.5vw, 1.5rem); font-weight: 650; }
 .journal-editor-metadata > button { min-width: 44px; min-height: 44px; }
 .journal-editor-writing .journal-toolbar {
+  position: sticky;
+  inset-block-start: var(--dashboard-header-height, 0px);
+  z-index: 2;
   margin: 0;
   padding: .35rem clamp(.35rem, 1.5vw, .75rem);
   border-block: 1px solid var(--border-strong);

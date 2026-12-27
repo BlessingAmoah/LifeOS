@@ -492,6 +492,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
     assert.ok(sizes.every((size, index) => index === 0 || size < sizes[index - 1]), 'Each heading level has a distinct size');
     await editor.getByText('Selected paragraph', { exact: true }).evaluate(node => {
+      node.scrollIntoView({ block: 'center' });
       const range = document.createRange();
       range.selectNodeContents(node);
       const selection = window.getSelection();
@@ -499,10 +500,17 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       selection.addRange(range);
     });
     await page.waitForFunction(() => getSelection()?.toString() === 'Selected paragraph');
-    assert.equal(await page.evaluate(() => getSelection().toString()), 'Selected paragraph');
+    const header = await page.locator('.layout-header').boundingBox();
+    const pinned = await toolbar.boundingBox();
+    assert.ok(await page.evaluate(() => window.scrollY > 0));
+    assert.ok(Math.abs(pinned.y - (header.y + header.height)) < 2, 'Formatting stays below the dashboard header');
     const style = page.getByRole('combobox', { name: 'Heading style' });
+    const selectedScroll = await page.evaluate(() => window.scrollY);
+    await style.focus();
     await style.selectOption({ label: 'Subheading 5' });
     await editor.getByRole('heading', { name: 'Selected paragraph', level: 6 }).waitFor();
+    assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - selectedScroll) < 2,
+      'Formatting selected text should not scroll back to the toolbar’s original position');
     await style.selectOption({ label: 'Main heading' });
     await editor.getByRole('heading', { name: 'Selected paragraph', level: 1 }).waitFor();
     await style.selectOption({ label: 'Paragraph' });

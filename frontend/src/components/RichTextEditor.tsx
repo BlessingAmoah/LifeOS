@@ -9,13 +9,28 @@ interface RichTextEditorProps {
 
 const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: RichTextEditorProps) => {
   const editorRef = useRef<HTMLDivElement>(null);
+  const selectionRef = useRef<Range | null>(null);
   const [isFocused, setIsFocused] = useState(false);
 
   useEffect(() => {
     if (editorRef.current && editorRef.current.innerHTML !== value) {
+      selectionRef.current = null;
       editorRef.current.innerHTML = value;
     }
   }, [value]);
+
+  useEffect(() => {
+    const rememberSelection = () => {
+      const editor = editorRef.current;
+      const selection = window.getSelection();
+      if (editor && document.activeElement === editor && selection?.rangeCount) {
+        const range = selection.getRangeAt(0);
+        selectionRef.current = editor.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
+      }
+    };
+    document.addEventListener('selectionchange', rememberSelection);
+    return () => document.removeEventListener('selectionchange', rememberSelection);
+  }, []);
 
   const handleInput = () => {
     if (editorRef.current) {
@@ -24,8 +39,16 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
   };
 
   const execCommand = (command: string, value?: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    const range = selectionRef.current;
+    if (range && selection && editor.contains(range.commonAncestorContainer)) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
     document.execCommand(command, false, value);
-    editorRef.current?.focus();
     handleInput();
   };
 
@@ -52,7 +75,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
 
   return (
     <div className="rich-text-editor">
-      <div className="editor-toolbar">
+      <div className="editor-toolbar" role="group" aria-label="Text formatting">
         <div className="toolbar-group">
           <select
             onChange={(e) => {
