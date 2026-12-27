@@ -817,23 +817,40 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       await guide.waitFor({ state: 'hidden' });
       await guideButton.and(page.locator(':focus')).waitFor();
       await page.getByRole('button', { name: 'Open review write-up' }).click();
-      await reviewBody.getByRole('heading', { name: heading, exact: true }).waitFor();
+      await reviewBody.locator('h2').filter({ hasText: heading }).waitFor();
       await page.getByText(`Folder: ${reviewFolderName}`, { exact: true }).waitFor();
       if (!reviewFolderId) assert.deepEqual(await foldersFor(auth), []);
       assert.equal(await reviewBody.getByText(/A 3 is a solid baseline|Record evidence from work|In 1–3 lines/).count(), 0);
-      if (period !== 'yearly') await reviewBody.getByRole('cell', { name: 'Environment & Order' }).waitFor();
-      const done = reviewBody.getByText('Done on date:', { exact: true });
-      await done.click();
-      await page.keyboard.press('End');
-      await page.keyboard.insertText(date);
-      if (period === 'daily') await page.keyboard.press('Tab');
+      const marked = period === 'daily' || period === 'weekly';
+      if (period !== 'yearly') {
+        assert.deepEqual(await reviewBody.getByRole('columnheader').allTextContents(),
+          ['Life area', marked ? 'Mark' : 'Score (1–5)']);
+        assert.equal(await reviewBody.getByRole('combobox').count(), 8);
+      } else assert.equal(await reviewBody.getByRole('table').count(), 0);
+      if (period === 'daily') {
+        const prompt = reviewBody.getByRole('button', { name: 'Writing prompt: Daily reflection' });
+        await prompt.press('Enter');
+        await page.getByRole('dialog', { name: 'Daily reflection' }).getByText(/In 1–3 lines/).waitFor();
+        await page.keyboard.press('Escape');
+        await prompt.and(page.locator(':focus')).waitFor();
+      }
+      const completedOn = period === 'daily' ? '2026-01-16' : date;
+      const done = reviewBody.getByLabel('Done on date:', { exact: true });
+      await done.fill(completedOn);
       const link = page.getByRole('link', { name: 'Open this write-up in Journal' });
       await link.waitFor();
+      if (period === 'daily') {
+        const mark = reviewBody.getByRole('combobox', { name: 'Spiritual Life mark' });
+        assert.deepEqual(await mark.locator('option').evaluateAll(options => options.map(option => option.value)), ['', '⚠️', '✔️', '❌']);
+        await mark.selectOption('✔️');
+        await page.getByText('Saved', { exact: true }).waitFor();
+      }
       if (period === 'monthly') {
-        const mark = reviewBody.getByRole('row').filter({ hasText: 'Spiritual Life' }).getByRole('cell').nth(1);
-        await mark.locator('p').click();
-        await page.keyboard.insertText('4');
-        await mark.getByText('4', { exact: true }).waitFor();
+        const score = reviewBody.getByRole('combobox', { name: 'Spiritual Life score' });
+        assert.deepEqual(await score.locator('option').evaluateAll(options => options.map(option => option.value)), ['', '1', '2', '3', '4', '5']);
+        await score.focus();
+        await score.selectOption('4');
+        await score.and(page.locator(':focus')).waitFor();
         await page.getByText('Saved', { exact: true }).waitFor();
       }
       const id = new URL(await link.getAttribute('href'), frontend).searchParams.get('entry');
@@ -841,9 +858,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       reviewFolderId ??= stored.folder_id;
       assert.ok(reviewFolderId);
       assert.equal(stored.folder_id, reviewFolderId);
-      assert.match(JSON.stringify(stored.content), new RegExp(`Done on date: ${date}`));
-      if (period === 'daily') assert.equal(stored.content.content[0].content[0].text, `\tDone on date: ${date}`);
-      assert.equal(stored.revision, period === 'monthly' ? 2 : 1);
+      assert.match(JSON.stringify(stored.content), new RegExp(`Done on date: ${completedOn}`));
+      if (period === 'daily') assert.match(JSON.stringify(stored.content), /✔️/u);
+      assert.equal(stored.revision, period === 'monthly' || period === 'daily' ? 2 : 1);
       savedReviews.push({ period, date, id, title: stored.title });
     }
     assert.equal(new Set(savedReviews.map(row => row.id)).size, 6);
@@ -863,12 +880,14 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.reload();
     await page.getByText('Review records for this cadence').click();
     await page.getByRole('link', { name: january.title }).click();
-    await reviewBody.getByText('Done on date: 2026-01-15', { exact: true }).waitFor();
-    await reviewBody.getByRole('cell', { name: '4', exact: true }).waitFor();
+    await reviewBody.getByLabel('Done on date:', { exact: true }).waitFor();
+    assert.equal(await reviewBody.getByLabel('Done on date:', { exact: true }).inputValue(), '2026-01-15');
+    assert.equal(await reviewBody.getByRole('combobox', { name: 'Spiritual Life score' }).inputValue(), '4');
     const tableWidth = await reviewBody.locator('.tableWrapper').evaluate(el => [el.clientWidth, el.scrollWidth]);
     assert.ok(tableWidth[0] <= 320);
     await page.getByRole('link', { name: 'Open this write-up in Journal' }).click();
-    await reviewBody.getByText('Done on date: 2026-01-15', { exact: true }).waitFor();
+    await reviewBody.getByLabel('Done on date:', { exact: true }).waitFor();
+    assert.equal(await reviewBody.getByLabel('Done on date:', { exact: true }).inputValue(), '2026-01-15');
     await page.getByRole('button', { name: 'How to do the monthly review' }).click();
     const monthlyGuide = page.getByRole('dialog', { name: 'Monthly Life Performance Review guide' });
     await monthlyGuide.getByText(/A 3 is a solid baseline/).waitFor();
@@ -879,7 +898,31 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('textbox', { name: 'Title', exact: true }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'January review updated in Journal');
     const reviewEndpoint = `/entries/${january.id}`;
+    const legacy = await (await request(auth, reviewEndpoint)).json();
+    const legacyTable = legacy.content.content.find(node => node.type === 'table');
+    legacyTable.content.forEach((row, index) => row.content.push({
+      type: index === 0 ? 'tableHeader' : 'tableCell', content: [{
+        type: 'paragraph', ...(index < 2 && { content: [{
+          type: 'text', text: index === 0 ? 'Evidence / notes' : 'Existing formatted note',
+          ...(index === 1 && { marks: [{ type: 'bold' }] }),
+        }] }),
+      }],
+    }));
+    const injected = await request(auth, reviewEndpoint, 'PUT', legacy);
+    assert.equal(injected.status, 200);
+    const legacyRevision = (await injected.json()).revision;
+    await page.reload();
+    const oldNotes = reviewBody.getByRole('heading', { name: 'Earlier scorecard notes', exact: true });
+    await oldNotes.waitFor();
+    await reviewBody.locator('strong').getByText('Existing formatted note', { exact: true }).waitFor();
+    assert.deepEqual(await reviewBody.getByRole('table').first().getByRole('columnheader').allTextContents(),
+      ['Life area', 'Score (1–5)']);
+    assert.equal((await (await request(auth, reviewEndpoint)).json()).revision, legacyRevision);
+    await reviewBody.getByRole('combobox', { name: 'Spiritual Life score' }).selectOption('5');
+    await page.getByText('Saved', { exact: true }).waitFor();
     const beforeMove = await (await request(auth, reviewEndpoint)).json();
+    assert.equal(beforeMove.revision, legacyRevision + 1);
+    assert.match(JSON.stringify(beforeMove.content), /Earlier scorecard notes.*Existing formatted note/);
     const movedReview = await request(auth, `${reviewEndpoint}/folder`, 'PATCH', { revision: beforeMove.revision, folder_id: null });
     assert.equal(movedReview.status, 200);
     const { revision } = await movedReview.json();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
@@ -18,7 +18,8 @@ import WritingFocus from '../components/WritingFocus';
 import { useRecentRecord } from '../hooks/useWorkspacePreferences';
 import { pasteJournalList } from '../utils/journalListPaste';
 import { indentJournalText } from '../utils/journalIndent';
-import { reviewWriteupPeriod } from '../utils/reviewWriteup';
+import { reviewWriteupPeriod, separateEarlierScorecardNotes } from '../utils/reviewWriteup';
+import { journalReviewControls } from '../components/JournalReviewControls';
 
 const colorGroups = {
   Warm: {
@@ -136,8 +137,12 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   onRecovery?: (id: string, value: JournalRecovery | null) => void;
   closeNavigates?: boolean;
 }) {
-  const [record, setRecord] = useState(initial);
-  const [draft, setDraft] = useState(() => recovery?.draft ?? asDraft(initial));
+  const reviewPeriod = reviewWriteupPeriod(initial.id);
+  const editorExtensions = useMemo(() => reviewPeriod ? [...extensions, journalReviewControls(reviewPeriod)] : extensions, [reviewPeriod]);
+  const [record, setRecord] = useState(() => reviewPeriod
+    ? { ...initial, content: separateEarlierScorecardNotes(reviewPeriod, initial.content) } : initial);
+  const [draft, setDraft] = useState(() => !recovery ? asDraft(record)
+    : reviewPeriod ? { ...recovery.draft, content: separateEarlierScorecardNotes(reviewPeriod, recovery.draft.content) } : recovery.draft);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<{ message: string; conflict: boolean } | null>(null);
   const [actionError, setActionError] = useState('');
@@ -157,7 +162,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const confirmDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning, undefined, undefined, undefined, undefined, saving);
   const editor = useEditor({
-    extensions, content: withMetadata(draft.content), editable: !readOnly,
+    extensions: editorExtensions, content: withMetadata(draft.content), editable: !readOnly,
     shouldRerenderOnTransaction: true,
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true',
@@ -237,7 +242,6 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const field = <K extends keyof JournalDraft>(key: K, value: JournalDraft[K]) =>
     setDraft(current => ({ ...current, [key]: value }));
   const related = relatedModule(draft.content.attrs?.related);
-  const reviewPeriod = reviewWriteupPeriod(record.id);
   const folderName = folders.find(folder => folder.id === draft.folder_id)?.name ??
     (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled');
   const status = readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'

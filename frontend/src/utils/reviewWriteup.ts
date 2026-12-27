@@ -84,7 +84,7 @@ const table = (columns: string[], rows: string[][]): JSONContent => ({
 
 export function reviewGuide(period: ReviewPeriod) {
   const legend = period === 'daily'
-    ? '✔ Intentional presence · □ Neutral (not failure) · ✕ Signal to adjust the system'
+    ? '✔ Intentional presence · ⚠ Neutral or partial (not failure) · ✕ Signal to adjust the system'
     : period === 'weekly'
       ? '✔ Intentional presence at least 3–4 days · ⚠ Inconsistent presence · ✕ Neglected. No daily details needed.'
       : period === 'yearly' ? null
@@ -92,13 +92,41 @@ export function reviewGuide(period: ReviewPeriod) {
   return { ...periods[period], legend, criteria: period === 'daily' ? domains : [] };
 }
 
+export const reviewScorecardTitle = (period: ReviewPeriod) => period === 'quarterly' ? 'Pillar-by-pillar audit' : 'Life areas scorecard';
+export const reviewScorecardColumn = (period: ReviewPeriod) => period === 'daily' || period === 'weekly' ? 'Mark' : 'Score (1–5)';
+
 function scorecard(period: ReviewPeriod): JSONContent[] {
   if (period === 'yearly') return [];
-  const scored = period === 'monthly' || period === 'quarterly';
-  const columns = period === 'quarterly' ? ['Life area', 'Score (1–5)', 'Vision & reality', 'Gap & root cause', 'Evidence of grace']
-    : ['Life area', scored ? 'Score (1–5)' : 'Mark', ...(period === 'daily' ? [] : ['Evidence / notes'])];
-  return [heading(period === 'quarterly' ? 'Pillar-by-pillar audit' : 'Life areas scorecard'),
-    table(columns, domains.map(([domain]) => [domain, ...columns.slice(1).map(() => '')]))];
+  return [heading(reviewScorecardTitle(period)), table(['Life area', reviewScorecardColumn(period)], domains.map(([domain]) => [domain, '']))];
+}
+
+const nodeText = (node: JSONContent | undefined): string =>
+  node?.text ?? node?.content?.map(nodeText).join('') ?? '';
+
+export function separateEarlierScorecardNotes(period: ReviewPeriod, doc: JSONContent): JSONContent {
+  const legacyColumns = period === 'quarterly' ? ['Vision & reality', 'Gap & root cause', 'Evidence of grace']
+    : period === 'weekly' || period === 'monthly' ? ['Evidence / notes'] : [];
+  if (!legacyColumns.length || !doc.content) return doc;
+  const expected = ['Life area', reviewScorecardColumn(period), ...legacyColumns];
+  const index = doc.content.findIndex((node, index, blocks) => node.type === 'table'
+    && blocks[index - 1]?.type === 'heading' && nodeText(blocks[index - 1]) === reviewScorecardTitle(period)
+    && node.content?.[0]?.content?.length === expected.length
+    && node.content[0].content.every((cell, column) => cell.type === 'tableHeader' && nodeText(cell) === expected[column]));
+  if (index === -1) return doc;
+  const source = doc.content[index];
+  const rows = source.content!;
+  if (!rows.every((row, rowIndex) => row.content?.length === expected.length && row.content.every(cell =>
+    cell.type === (rowIndex === 0 ? 'tableHeader' : 'tableCell')
+    && (cell.attrs?.rowspan ?? 1) === 1 && (cell.attrs?.colspan ?? 1) === 1))) return doc;
+
+  const notes = rows.slice(1).filter(row => row.content!.slice(2).some(cell =>
+    cell.content?.some(block => block.type !== 'paragraph' || block.content?.length)));
+  const ratingTable = { ...source, content: rows.map(row => ({ ...row, content: row.content!.slice(0, 2) })) };
+  const content = doc.content.map((node, position) => position === index ? ratingTable : node);
+  if (notes.length) content.push(heading('Earlier scorecard notes'), {
+    ...source, content: [rows[0], ...notes].map(row => ({ ...row, content: [row.content![0], ...row.content!.slice(2)] })),
+  });
+  return { ...doc, content };
 }
 
 const reviewCodes = { daily: 1, weekly: 2, monthly: 3, quarterly: 4, yearly: 5 };

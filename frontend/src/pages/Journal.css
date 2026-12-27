@@ -431,4 +431,18 @@
 .journal-body :is(th, td) { min-width: 5rem; border: 1px solid var(--border-strong); padding: .35rem; vertical-align: top; }
 .journal-body th, .journal-body .selectedCell { background: var(--muted-bg); }
 .journal-body :is(th, td) > :last-child { margin-bottom: 0; }
+.journal-body .journal-review-value { display: none; }
+.journal-body .journal-review-date { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.journal .journal-review-date input { width: auto; max-width: 100%; }
+.journal .journal-review-rating { min-width: 8rem; }
+.journal button.journal-review-prompt {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin-inline-start: .25rem;
+  vertical-align: middle;
+  font-size: 1rem;
+}
 .journal button { white-space: normal; max-width: 100%; }
