@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { json, Router, urlencoded, type Request, type Response } from 'express';
 import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
@@ -9,6 +9,8 @@ router.use(authenticate, (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+router.put('/entries/:id', json({ limit: '5mb' }));
+router.use(json(), urlencoded({ extended: true }));
 
 const kinds = ['diary', 'note', 'reflection', 'meditation'];
 const summary = 'id, folder_id, kind, title, subtitle, revision, created_at, updated_at, trashed_at';
@@ -97,7 +99,7 @@ function extractText(document: unknown) {
     if (type !== 'doc') text.push(' ');
     return content.every(child => visit(child, children, depth + 1));
   };
-  if (!visit(document, ['doc'], 0) || Buffer.byteLength(JSON.stringify(document)) > 80_000) return null;
+  if (!visit(document, ['doc'], 0)) return null;
   return text.join('').replace(/\s+/g, ' ').trim();
 }
 

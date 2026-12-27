@@ -88,6 +88,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cors());
+app.use('/api/journal', journalRoutes);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -170,7 +171,6 @@ app.use('/api/profiles', usersRoutes);
 app.use('/api/habits', habitRoutes);
 app.use('/api/planner-tasks', plannerTaskRoutes);
 app.use('/api/planner-activities', plannerActivityRoutes);
-app.use('/api/journal', journalRoutes);
 app.use('/api/health', healthRoutes);
     app.use('/api/health-goals', healthGoalsRoutes);
     app.use('/api/vision-boards', visionBoardsRoutes);

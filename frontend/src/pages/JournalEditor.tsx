@@ -65,7 +65,6 @@ const prompts = {
   meditation: 'What did I notice during my practice today?',
 };
 const draftWarning = 'Leave this entry without saving the latest changes?';
-const contentSize = (draft: JournalDraft) => new TextEncoder().encode(JSON.stringify(draft.content)).length;
 const asDraft = ({ folder_id, kind, title, subtitle, content }: JournalEntry): JournalDraft =>
   ({ folder_id, kind, title, subtitle, content });
 const relatedModules = {
@@ -187,14 +186,10 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     editor?.setEditable(!readOnly && !changingTrash, false);
   }, [editor, readOnly, changingTrash]);
   useEffect(() => {
-    if (dirty && !readOnly && contentSize(draft) <= 80_000) onRecovery?.(record.id, { record, draft });
+    if (dirty && !readOnly) onRecovery?.(record.id, { record, draft });
   }, [dirty, readOnly, draft, record, onRecovery]);
 
   const save = useCallback(async () => {
-    if (contentSize(draft) > 80_000) {
-      setFailure({ message: 'This entry is too long to save. Shorten it or split it into smaller entries.', conflict: false });
-      return;
-    }
     setSaving(true);
     try {
       const saved = await journalApi.save(record.id, record.revision, draft);
@@ -204,8 +199,11 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       setFailure(null);
       onSaved(saved);
     } catch (error) {
-      const conflict = isAxiosError<{ code?: string }>(error) && error.response?.data?.code === 'JOURNAL_REVISION_CONFLICT';
-      setFailure({ conflict, message: journalError(error, 'Could not save your entry. Your draft is still open.') });
+      const response = isAxiosError<{ code?: string }>(error) ? error.response : undefined;
+      const conflict = response?.data?.code === 'JOURNAL_REVISION_CONFLICT';
+      const message = response?.status === 413 ? 'This draft exceeds the server’s upload size limit. Your draft is still open.'
+        : journalError(error, 'Could not save your entry. Your draft is still open.');
+      setFailure({ conflict, message });
     } finally { setSaving(false); }
   }, [draft, record.id, record.revision, onSaved, onRecovery]);
 

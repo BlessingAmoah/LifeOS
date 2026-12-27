@@ -949,7 +949,22 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     for (const saved of saves) assert.equal((await saved.json()).folder_id, peerReviewFolder.id);
     assert.notEqual(peerReviewFolder.id, reviewFolderId);
     assert.deepEqual(await foldersFor(other), [peerReviewFolder]);
+
+    await page.goto(`${frontend}/dashboard/journal`);
+    await page.getByRole('button', { name: /^Blank file/ }).click();
+    const longBody = 'This paragraph captures a longer Journal reflection. '.repeat(2500).trim();
+    const longSave = page.waitForResponse(response => response.request().method() === 'PUT' &&
+      /\/api\/journal\/entries\/[\da-f-]+$/.test(response.url()));
+    await editor.fill(longBody);
+    const longResponse = await longSave;
+    assert.equal(longResponse.status(), 201);
+    const { id: longId } = await longResponse.json();
+    await page.getByRole('status').getByText('Saved', { exact: true }).waitFor();
+    await page.goto(`${frontend}/dashboard/journal?entry=${longId}`);
+    await editor.getByText(/^This paragraph captures a longer Journal reflection/).waitFor();
+    assert.equal(await editor.textContent(), longBody);
+
     console.log('Planner write-ups verified: separate persisted records for all five cadences, history, scores, and edits shared with Journal.');
-    console.log('Journal verified: responsive editor, formatting, autosave retry, account isolation, conflicts, search, moves, Trash, and deletion.');
+    console.log('Journal verified: responsive editor, formatting, long-entry autosave, retry, account isolation, conflicts, search, moves, Trash, and deletion.');
   } finally { await browser.close(); }
 }
