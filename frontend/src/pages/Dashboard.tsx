@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -9,7 +9,7 @@ import DashboardModules, { useDashboardModuleSettings } from '../components/Dash
 import HomeDailyShortcuts from '../components/HomeDailyShortcuts';
 import HomeMergeNotice from '../components/HomeMergeNotice';
 import DashboardReminders, { type DashboardReminder } from '../components/DashboardReminders';
-import DashboardGrace, { type GraceEntry } from '../components/DashboardGrace';
+import type { GraceEntry } from '../components/DashboardGrace';
 import { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import { useAuthStore } from '../context/AuthContext';
@@ -28,6 +28,8 @@ import { getReportingDate, subscribeToReportingDate } from '../utils/reportingPe
 import { formatQuarter, getCalendarQuarter } from '../utils/quarterly';
 import { expirationRecordKey, getImmigrationExpirations, type ImmigrationExpiration, type TimelineDates } from '../utils/immigrationStatus';
 import './Dashboard.css';
+
+const DashboardGrace = lazy(() => import('../components/DashboardGrace'));
 
 type DashboardDeadline = {
   id: string;
@@ -282,14 +284,16 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
 
 function DashboardHome({ userId }: { userId: string | undefined }) {
   const { state, search, key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
+  const home = useRef<HTMLDivElement>(null);
   const snoozes = useReminderSnoozes(userId);
   const moduleSettings = useDashboardModuleSettings(userId);
   const [pinnedTarget, setPinnedTarget] = useState<HTMLDivElement | null>(null);
   const financeVisibility = useDashboardVisibility<HTMLElement>();
-  const graceVisibility = useDashboardVisibility();
+  const graceVisibility = useDashboardVisibility<HTMLElement>();
   const showFinance = !moduleSettings.preferences.find(item => item.id === 'finance')?.hidden;
   const showHealth = !moduleSettings.preferences.find(item => item.id === 'health')?.hidden;
-  const { preferences } = useWorkspacePreferences();
+  const { preferences, homeFavorites, homeRecents, navigationControls, rememberHome, homeReturn } = useWorkspacePreferences();
   const [revealedOn, setRevealedOn] = useState<string>();
   const reveal = revealedOn === locationKey;
   useEffect(() => { setRevealedOn(undefined); }, [locationKey]);
@@ -368,6 +372,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   const graceSearch = new URLSearchParams(search);
   for (const key of [...graceSearch.keys()]) if (key !== 'year' && key !== 'previous') graceSearch.delete(key);
   const gracePath = { pathname: '/dashboard/evidence-of-grace', search: graceSearch.toString() };
+  const graceHeading = <h2 id="dashboard-grace-title">Grace Log{historyYear === null ? '' : ` · ${historyYear}`}</h2>;
   const grace = useQuery({
     queryKey: ['evidence-of-grace', 'dashboard-recent', historyYear, userId],
     queryFn: ({ signal }) => api.get<GraceEntry[]>('/stewardship/evidence-of-grace', {
@@ -431,6 +436,22 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   useEffect(() => {
     if (!profileLoading && !profileError && retained.length !== snoozes.entries.length && !snoozes.error) snoozes.save(retained);
   });
+  useLayoutEffect(() => {
+    const root = home.current;
+    const snapshot = navigationType === 'POP' && homeReturn?.(locationKey);
+    if (!root || !snapshot) return;
+    const scope = snapshot.scope ? root.querySelector(`[aria-labelledby="${CSS.escape(snapshot.scope)}"]`) : root;
+    const target = snapshot.trigger ? document.getElementById(snapshot.trigger) :
+      [...scope?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []].find(link => link.getAttribute('href') === snapshot.href);
+    for (let ancestor = target?.parentElement; ancestor && ancestor !== root; ancestor = ancestor.parentElement) {
+      if (ancestor instanceof HTMLDetailsElement) ancestor.open = true;
+    }
+    const frame = requestAnimationFrame(() => {
+      (target?.isConnected ? target : document.getElementById('dashboard-quarter-title'))?.focus({ preventScroll: true });
+      window.scrollTo({ top: snapshot.scroll, behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [homeReturn, locationKey, navigationType, profileLoading]);
   if (profileLoading) return <LoadingSpinner message="Loading dashboard..." size="large" />;
   if (profileError) return <ErrorMessage
     message={profileError instanceof Error ? profileError.message : 'Failed to load dashboard'}
@@ -540,6 +561,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
         })}
       </div>}
     <div className="dashboard-quarter-progress">
+      <h2 className="dashboard-progress-label">Quarter progress</h2>
       <div>
         <span>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</span>
         <strong>{quarter.progress}%</strong>
@@ -547,19 +569,26 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
     </div>
   </section>;
+  const recentDestinations = homeRecents.filter(item => !homeFavorites.some(favorite => favorite.path === item.path));
+  const captureReturn = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href]');
+    if (!link || !event.currentTarget.contains(link) || link.target || link.hasAttribute('download')
+      || link.origin !== window.location.origin || !link.pathname.startsWith('/dashboard/')) return;
+    const scope = link.closest('section[aria-labelledby]')?.getAttribute('aria-labelledby') ?? undefined;
+    rememberHome?.(locationKey, {
+      href: link.getAttribute('href')!, scope, scroll: window.scrollY,
+      trigger: link.closest('dialog')?.querySelector('.workspace-section-finder') ? 'home-section-finder' : undefined,
+    });
+  };
 
   return (
-    <div className="stewardship-dashboard">
+    <div className="stewardship-dashboard" ref={home} onClickCapture={captureReturn}>
       <header className="dashboard-quarter">
         <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time className="dashboard-eyebrow" dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
-        <p>See what needs your attention today.</p>
+        <p>See what needs attention, finish something, or jump back in.</p>
       </header>
-      {themes}
-      <div className="dashboard-day-layout">
-        <div className="dashboard-day-main">
-          <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions} />
-        </div>
-        <aside className="dashboard-day-sidebar">
+      <div className="dashboard-attention">
         {profile && <DashboardReminders key={today} items={dueToday} snoozed={snoozed} allowSnooze={!!userId}
           error={snoozes.error} ready={reminderSources.every(({ query }) => query.isSuccess && !query.failureCount)}
           save={entry => snoozes.save([...retained, entry])}
@@ -570,7 +599,31 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
             <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>Retry {label}</button>
           </p> : null)}
         </DashboardReminders>}
-        </aside>
+      </div>
+      {themes}
+      <div className="dashboard-day-layout">
+        <div className="dashboard-day-main">
+          <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions} />
+        </div>
+        <section className="dashboard-jump" aria-labelledby="dashboard-jump-title">
+          <div className="dashboard-jump-heading">
+            <h2 id="dashboard-jump-title">Jump back in</h2>
+            <div className="dashboard-jump-controls">{navigationControls}</div>
+          </div>
+          {homeFavorites.length > 0 && <>
+            <h3>Favorites</h3>
+            <ul aria-label="Favorites">
+              {homeFavorites.map(({ path, label }) => <li key={path}><Link to={path}>{label}</Link></li>)}
+            </ul>
+          </>}
+          {recentDestinations.length > 0 && <>
+            <h3>Recently opened</h3>
+            <ul aria-label="Recently opened">
+              {recentDestinations.map(({ path, label }) => <li key={path}><Link to={path}>{label}</Link></li>)}
+            </ul>
+          </>}
+          {homeFavorites.length === 0 && recentDestinations.length === 0 && <p>Pin a favorite or find a section to reopen later.</p>}
+        </section>
         <div className="dashboard-pinned-slot" ref={setPinnedTarget} />
       </div>
 
@@ -590,7 +643,17 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
       {!onboarded && !completedStarter && (Boolean(state?.gettingStarted) || daily.ready) &&
         <GettingStarted userId={userId} openOnArrival={Boolean(state?.gettingStarted)} planPath={planPath} showFinance={showFinance} />}
 
-      <div ref={graceVisibility.ref}><DashboardGrace key={userId} entries={grace} year={historyYear} userId={userId} path={gracePath} /></div>
+      <section ref={graceVisibility.ref} className="recent-evidence dashboard-grace-panel" aria-labelledby="dashboard-grace-title">
+        <Suspense fallback={<>{graceHeading}<p role="status">Loading Grace Log…</p></>}>
+          {graceVisibility.visible
+            ? <DashboardGrace key={userId} entries={grace} year={historyYear} userId={userId} path={gracePath} heading={graceHeading} />
+            : graceHeading}
+        </Suspense>
+        <div className="dashboard-grace-actions">
+          <Link to={{ ...gracePath, hash: '#new-entry' }}>Add a Grace Log entry</Link>
+          <Link to={gracePath}>View full history</Link>
+        </div>
+      </section>
     </div>
   );
 }

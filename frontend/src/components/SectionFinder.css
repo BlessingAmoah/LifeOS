@@ -1,0 +1,26 @@
+.workspace-section-finder { display: grid; gap: .35rem; margin-block: .4rem; }
+.workspace-section-finder input {
+  width: 100%;
+  min-height: 44px;
+  padding: .45rem .65rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.workspace-section-finder :is(p, ul) { margin: 0; }
+.workspace-section-finder ul { display: grid; gap: .2rem; padding: 0; list-style: none; }
+.workspace-section-finder a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: .65rem;
+  min-height: 44px;
+  padding: .35rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  overflow-wrap: anywhere;
+}
+.workspace-section-finder small { color: var(--text-light); }

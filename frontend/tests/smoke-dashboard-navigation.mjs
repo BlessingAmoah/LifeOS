@@ -77,6 +77,13 @@ try {
         await sheet.getByRole('button', { name: 'Close', exact: true }).click();
         if (width === 390) {
           await sectionToggle.click();
+          const sectionSearch = sheet.getByRole('searchbox', { name: 'Search sections and views' });
+          await sectionSearch.fill('planner calendar');
+          const result = sheet.getByRole('link', { name: /^Planner Calendar/ });
+          await result.click();
+          await page.waitForURL('**/dashboard/planner/calendar');
+          await sheet.waitFor({ state: 'hidden' });
+          await sectionToggle.click();
           await sheet.getByRole('link', { name: 'Health', exact: true }).click();
           await page.waitForURL('**/dashboard/health');
           await sectionToggle.click();
@@ -92,6 +99,17 @@ try {
         getComputedStyle(node).textDecorationLine.includes('underline')));
       if (mobile) assert.equal(await sectionToggle.getAttribute('aria-expanded'), 'false');
       else {
+        const find = sections.getByRole('button', { name: 'Find a section' });
+        await find.press('Enter');
+        const finder = page.getByRole('dialog', { name: 'Find a section' });
+        const field = finder.getByRole('searchbox', { name: 'Search sections and views' });
+        await field.and(page.locator(':focus')).waitFor();
+        await field.fill('unknown synthetic section');
+        await finder.getByText('No matching sections or views.').waitFor();
+        await field.fill('finance manual review');
+        assert.equal(await finder.getByRole('link', { name: /^Manual Review/ }).getAttribute('href'), '/dashboard/finance?view=review');
+        await field.press('Escape');
+        await find.and(page.locator(':focus')).waitFor();
         assert.deepEqual(await sections.getByRole('link').allTextContents().then(labels => labels.map(label => label.replace(/^[^\p{L}]+/u, ''))),
           ['Dashboard', 'Planner', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth', 'Settings']);
         for (const [group, count] of [['Daily', 3], ['Management', 4], ['Growth', 3]]) {
@@ -277,7 +295,7 @@ try {
       await page.waitForURL(url => url.pathname === '/dashboard');
       assert.equal(await history.count(), 0);
       await openSection('Planner');
-      await back.click();
+      await history.getByRole('button', { name: 'Back to Home', exact: true }).click();
       await page.waitForURL(url => url.pathname === '/dashboard');
       assert.equal(await history.count(), 0);
       await page.close();

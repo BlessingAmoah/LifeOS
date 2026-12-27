@@ -1,0 +1,16 @@
+.sidebar-favorite-settings form { display: grid; gap: .35rem; padding: .15rem 0 .45rem; }
+.sidebar-favorite-settings select {
+  width: 100%;
+  min-height: 44px;
+  padding: .25rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  font: inherit;
+}
+.sidebar-favorite-settings ol { padding: 0 0 0 1.25rem; margin: .25rem 0; }
+.sidebar-favorite-settings li + li { margin-top: .35rem; }
+.sidebar-favorite-buttons { display: flex; flex-wrap: wrap; gap: .15rem; }
+.sidebar-favorite-buttons .btn-secondary { width: 44px; min-height: 44px; padding: 0; }
+.sidebar-favorite-buttons [aria-disabled="true"] { opacity: .6; cursor: default; }

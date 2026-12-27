@@ -339,7 +339,7 @@ try {
     ];
     await page.goto(`${origin}/dashboard`);
     await page.getByText('No other items due today.').waitFor();
-    assert.equal(await page.getByRole('region', { name: 'Today’s reminders' }).getByText(/Send paperwork|Renew paperwork/).count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Needs attention' }).getByText(/Send paperwork|Renew paperwork/).count(), 0);
     await pillar.getByText('Renew paperwork · In 3 days').waitFor();
     assert.doesNotMatch(await page.innerText('main'), /Example status expires|Later active case|Expired case|Example renewal/);
     await pillar.getByRole('link', { name: 'View deadlines' }).click();
@@ -584,7 +584,7 @@ try {
     statuses[0].end_date = '2026-12-21';
     failures.add('/deadlines-reminders');
     await page.goto(`${origin}/dashboard`);
-    const expirations = page.getByRole('region', { name: 'Today’s reminders' });
+    const expirations = page.getByRole('region', { name: 'Needs attention' });
     const statusExpiration = expirations.getByRole('link', { name: 'Example status expires', exact: true });
     await statusExpiration.waitFor();
     await page.getByText('Could not load deadlines.', { exact: false }).waitFor();

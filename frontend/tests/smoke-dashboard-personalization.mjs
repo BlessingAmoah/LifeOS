@@ -85,14 +85,14 @@ try {
       await page.getByText('Q4 2026 · Last day').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
       await page.getByRole('region', { name: 'Themes and quarter progress' }).getByText('100%', { exact: true }).waitFor();
-      const otherToday = page.getByRole('region', { name: 'Today’s reminders', exact: true });
+      const otherToday = page.getByRole('region', { name: 'Needs attention', exact: true });
       const dueDate = date => otherToday.locator(`time[datetime="${date}"]`);
       await dueDate('2026-12-31').waitFor();
       assert.equal(await dueDate('2026-12-31').textContent(), 'Today');
       assert.equal(await dueDate('2027-01-01').count(), 0);
       assert.ok(!calls.some(([path]) => ['/financial-dashboard', '/net-worth/live', '/stewardship/evidence-of-grace'].includes(path)),
         'Reminders should be available before offscreen finance and Grace requests start');
-      await page.getByRole('region', { name: 'Your modules' }).getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
+      await page.getByRole('region', { name: 'Workspace overview' }).getByRole('heading', { name: 'Finance', exact: true }).scrollIntoViewIfNeeded();
       await page.getByText('Loading savings rate…', { exact: true }).waitFor({ state: 'hidden' });
       assert.ok(calls.some(([path, query]) => path === '/financial-dashboard' && query.month === beforeFinanceMonth));
       await otherToday.getByRole('button', { name: 'Snooze Deadline 2026-12-31', exact: true }).click();
@@ -281,7 +281,7 @@ try {
     await drink.evaluate(control => { control.click(); control.click(); });
     await completionToday.getByText('All done for today.').waitFor();
     assert.equal(writesOfLog, 1);
-    assert.equal(await completion.page.getByRole('region', { name: /^Needs attention/ }).count(), 0);
+    assert.equal(await completion.page.getByRole('group', { name: 'Critical reminders' }).count(), 0);
     await completionToday.getByRole('button', { name: 'Dismiss' }).click();
     await completionToday.getByText('Completed (1)', { exact: true }).click();
     await completionToday.getByRole('checkbox', { name: 'Reopen Drink water' }).click();
@@ -419,7 +419,7 @@ try {
     await layout.page.goto(`${origin}/dashboard`);
     const home = layout.page.locator('.stewardship-dashboard');
     const banner = home.getByRole('heading', { name: /^Home/, level: 1 });
-    const grid = home.getByRole('region', { name: 'Your modules' });
+    const grid = home.getByRole('region', { name: 'Workspace overview' });
     const todayActions = home.getByRole('region', { name: 'Today' });
     const task = todayActions.getByRole('link', { name: 'Task for 2027-01-02', exact: true });
     const checkIn = todayActions.getByRole('link', { name: 'Read', exact: true });
@@ -432,9 +432,14 @@ try {
     await banner.waitFor();
     const focus = home.getByRole('region', { name: 'Themes and quarter progress' });
     await focus.getByRole('link', { name: 'Open quarter theme' }).waitFor();
-    assert.deepEqual(await focus.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme']);
+    for (const [label, period] of [['year', 'yearly'], ['quarter', 'quarterly']]) {
+      assert.equal(await focus.getByRole('link', { name: `Open ${label} theme` }).getAttribute('href'),
+        `/dashboard/identity?period=${period}&date=2027-01-02`);
+    }
+    assert.deepEqual(await focus.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme', 'Quarter progress']);
     assert.equal(await focus.getByText(/Make room for steady progress|Edit current/).count(), 0);
-    const reminderPanel = home.getByRole('region', { name: 'Today’s reminders' });
+    const reminderPanel = home.getByRole('region', { name: 'Needs attention' });
+    const jump = home.getByRole('region', { name: 'Jump back in' });
     const quickActions = todayActions.getByRole('navigation', { name: 'Quick actions' });
     await grid.getByRole('button', { name: 'Grid', exact: true }).click();
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
@@ -450,13 +455,14 @@ try {
         const reminders = await reminderPanel.boundingBox();
         const currentFocus = await focus.boundingBox();
         const quick = await quickActions.boundingBox();
-        assert.ok(quick.y > agenda.y && currentFocus.y + currentFocus.height <= agenda.y);
+        assert.ok(reminders.y + reminders.height <= currentFocus.y && currentFocus.y + currentFocus.height <= agenda.y);
+        const shortcuts = await jump.boundingBox();
+        if (width === 1280) assert.ok(shortcuts.x > agenda.x + agenda.width);
+        else assert.ok(shortcuts.y >= quick.y + quick.height);
         for (const label of ['Year theme', 'Quarter theme']) {
           const theme = await focus.getByRole('region', { name: label }).boundingBox();
           assert.ok(theme && theme.y >= 0 && theme.y + theme.height < 568, `${label} is visible without scrolling at ${width}px`);
         }
-        if (width === 1280) assert.ok(reminders.x > agenda.x + agenda.width && reminders.y < agenda.y);
-        else assert.ok(reminders.y >= quick.y + quick.height);
         const customize = await grid.getByRole('button', { name: 'Customize modules', exact: true }).boundingBox();
         for (const link of [task, checkIn, expense, journal]) {
           const box = await link.boundingBox();
@@ -472,12 +478,42 @@ try {
         }
       }
     }
-    await task.click();
+    await task.scrollIntoViewIfNeeded();
+    const beforeTask = await layout.page.evaluate(() => window.scrollY);
+    await task.press('Enter');
     await layout.page.getByText(/^Selected task · Daily task/).waitFor();
-    await layout.page.goBack();
+    await layout.page.getByRole('button', { name: 'Back to Home', exact: true }).click();
+    await task.and(layout.page.locator(':focus')).waitFor();
+    assert.ok(Math.abs(await layout.page.evaluate(() => window.scrollY) - beforeTask) <= 2);
     await checkIn.click();
     await layout.page.waitForURL(url => url.searchParams.get('record') === 'read');
     await layout.page.goBack();
+    await checkIn.and(layout.page.locator(':focus')).waitFor();
+    assert.equal(await jump.getByRole('list', { name: 'Recently opened' }).getByRole('link', { name: 'Planner Habits' }).getAttribute('href'),
+      '/dashboard/planner/habits');
+    const manageFavorites = jump.getByRole('button', { name: 'Manage favorites' });
+    await manageFavorites.click();
+    const favoritesDialog = layout.page.getByRole('dialog', { name: 'Manage favorites' });
+    for (const path of ['finance', 'planner/calendar']) {
+      await favoritesDialog.getByLabel('Section to pin').selectOption(path);
+      await favoritesDialog.getByRole('button', { name: 'Pin favorite' }).click();
+    }
+    const moveCalendar = favoritesDialog.getByRole('button', { name: 'Move Planner Calendar up' });
+    await moveCalendar.press('Enter');
+    await moveCalendar.and(layout.page.locator(':focus')).waitFor();
+    await favoritesDialog.getByRole('button', { name: 'Close details' }).click();
+    await manageFavorites.and(layout.page.locator(':focus')).waitFor();
+    const favorites = jump.getByRole('list', { name: 'Favorites' });
+    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner Calendar', 'Finance']);
+    const findSection = jump.getByRole('button', { name: 'Find a section' });
+    await findSection.click();
+    const homeFinder = layout.page.getByRole('dialog', { name: 'Find a section' });
+    await homeFinder.getByRole('searchbox').fill('quarterly audit');
+    await homeFinder.getByRole('link', { name: /^Quarterly Audit/ }).click();
+    await layout.page.waitForURL('**/dashboard/quarterly-audit');
+    await layout.page.goBack();
+    await findSection.and(layout.page.locator(':focus')).waitFor();
+    await jump.getByRole('list', { name: 'Recently opened' }).getByRole('link', { name: 'Quarterly Audit' }).waitFor();
     await expense.click();
     const expenseForm = layout.page.getByRole('dialog', { name: 'Log an expense' });
     await expenseForm.getByLabel('Amount (USD)').and(layout.page.locator(':focus')).waitFor();
@@ -500,6 +536,11 @@ try {
     await actionSettings.getByRole('button', { name: 'Close details' }).click();
     await layout.page.reload();
     await allActions.waitFor();
+    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner Calendar', 'Finance']);
+    await manageFavorites.click();
+    await favoritesDialog.getByRole('button', { name: 'Unpin Finance' }).click();
+    await favoritesDialog.getByRole('button', { name: 'Close details' }).click();
+    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner Calendar']);
     const pinned = todayActions.getByRole('group', { name: 'Pinned shortcuts' }).locator(':scope > :is(a, button)');
     assert.deepEqual(await pinned.allTextContents(), ['New journal entry', 'New task', 'Health check-in']);
     await allActions.press('Enter');
@@ -547,10 +588,10 @@ try {
     await dst.page.goto(`${origin}/dashboard`);
     const appointment = dst.page.getByRole('link', { name: 'DST deadline', exact: true });
     await appointment.waitFor();
-    const priority = dst.page.getByRole('group', { name: 'Needs attention' });
+    const priority = dst.page.getByRole('group', { name: 'Critical reminders' });
     await priority.getByRole('link', { name: 'Critical deadline' }).waitFor();
     assert.equal(await priority.getByRole('button', { name: /Snooze/ }).count(), 0);
-    const reminderRegion = dst.page.getByRole('region', { name: 'Today’s reminders' });
+    const reminderRegion = dst.page.getByRole('region', { name: 'Needs attention' });
     const moreReminders = reminderRegion.getByText('Show 1 more', { exact: true });
     await moreReminders.click();
     const snoozeOverflow = reminderRegion.getByRole('button', { name: 'Snooze Third deadline' });
@@ -619,7 +660,7 @@ try {
       [christPath]: { json: { content: { upward: 'Private prayer note', inward: '   ' } } },
       [personalPath]: { json: { content: { learning_themes: 'Private learning note', book_archive: 'Book notes' } } },
     });
-    const liveModules = live.page.getByRole('region', { name: 'Your modules' });
+    const liveModules = live.page.getByRole('region', { name: 'Workspace overview' });
     const health = tile(live.page, 'Health');
     try {
       await live.page.goto(`${origin}/dashboard`);
@@ -667,7 +708,7 @@ try {
       [personalPath]: growthFixture,
     });
     await alternate.page.goto(`${origin}/dashboard`);
-    const partial = alternate.page.getByRole('region', { name: 'Today’s reminders', exact: true });
+    const partial = alternate.page.getByRole('region', { name: 'Needs attention', exact: true });
     await partial.getByRole('link', { name: 'Deadline 2026-12-31', exact: true }).waitFor();
     const retryPayments = alternate.page.getByRole('button', { name: 'Retry payments', exact: true });
     await retryPayments.waitFor();
@@ -800,7 +841,7 @@ try {
 
     const { page, calls } = await setup('America/Los_Angeles', '2026-10-19T06:59:40Z',
       { id: 'visit', title: 'Synthetic appointment', appointment_date: '2026-10-19', status: 'scheduled' });
-    const nextAppointment = page.getByRole('region', { name: 'Today’s reminders' }).getByRole('link', { name: 'Synthetic appointment' });
+    const nextAppointment = page.getByRole('region', { name: 'Needs attention' }).getByRole('link', { name: 'Synthetic appointment' });
     await page.goto(`${origin}/dashboard`);
     await page.getByText('No other items due today.', { exact: true }).waitFor();
     assert.equal(await nextAppointment.count(), 0);
@@ -954,7 +995,7 @@ try {
     await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
     await page.waitForURL('**/dashboard');
 
-    const modules = page.getByRole('region', { name: 'Your modules' });
+    const modules = page.getByRole('region', { name: 'Workspace overview' });
     const tiles = modules.locator('.pillar-tile h3');
     const customizeModules = modules.getByRole('button', { name: 'Customize modules', exact: true });
     const moduleSettings = page.getByRole('dialog', { name: 'Customize modules', exact: true });
@@ -963,9 +1004,11 @@ try {
     await page.setViewportSize({ width: 320, height: 844 });
     await moduleGrid.click();
     await customizeModules.press('Enter');
+    const pinHealth = moduleSettings.getByRole('button', { name: 'Pin Health', exact: true });
+    await pinHealth.waitFor();
     const dialogContent = moduleSettings.locator('.detail-panel-content');
     assert.ok(await dialogContent.evaluate(el => el.scrollWidth <= el.clientWidth));
-    await moduleSettings.getByRole('button', { name: 'Pin Health', exact: true }).click();
+    await pinHealth.click();
     await moduleSettings.getByRole('button', { name: 'Hide Finance', exact: true }).click();
     await page.keyboard.press('Escape');
     await customizeModules.and(page.locator(':focus')).waitFor();

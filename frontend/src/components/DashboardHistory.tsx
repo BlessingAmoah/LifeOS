@@ -6,6 +6,8 @@ type Entry = { index: number; sameDocument: boolean; url: string | null };
 type BrowserNavigation = { currentEntry: Entry | null; entries: () => Entry[] };
 type Bounds = { first: number; current: number; last: number };
 
+const isHome = (pathname: string) => /^\/dashboard\/*$/i.test(pathname);
+
 function isDashboardEntry(entry: Entry | undefined) {
   if (!entry?.sameDocument || !entry.url) return false;
   const { pathname } = new URL(entry.url);
@@ -17,14 +19,17 @@ export default function DashboardHistory() {
   const action = useNavigationType();
   const navigate = useNavigate();
   const bounds = useRef<Bounds | null>(null);
-  const [available, setAvailable] = useState({ back: false, forward: false });
+  const homeEntries = useRef(new Set<number>());
+  const [available, setAvailable] = useState({ back: false, forward: false, backHome: false });
 
   useLayoutEffect(() => {
     const navigation = (window as Window & { navigation?: BrowserNavigation }).navigation;
     if (navigation?.currentEntry) {
       const { index } = navigation.currentEntry;
       const entries = navigation.entries();
-      setAvailable({ back: isDashboardEntry(entries[index - 1]), forward: isDashboardEntry(entries[index + 1]) });
+      const previous = entries[index - 1];
+      setAvailable({ back: isDashboardEntry(previous), forward: isDashboardEntry(entries[index + 1]),
+        backHome: !!previous?.url && isHome(new URL(previous.url).pathname) });
       return;
     }
 
@@ -33,7 +38,8 @@ export default function DashboardHistory() {
     const previous = bounds.current;
     if (typeof index !== 'number') {
       bounds.current = null;
-      setAvailable({ back: false, forward: false });
+      homeEntries.current.clear();
+      setAvailable({ back: false, forward: false, backHome: false });
       return;
     }
     const next = action === 'PUSH' && previous && index === previous.current + 1
@@ -42,13 +48,19 @@ export default function DashboardHistory() {
         ? { ...previous, current: index }
         : { first: index, current: index, last: index };
     bounds.current = next;
-    setAvailable({ back: index > next.first, forward: index < next.last });
+    for (const homeIndex of homeEntries.current) {
+      if (homeIndex < next.first || homeIndex > next.last) homeEntries.current.delete(homeIndex);
+    }
+    if (isHome(location.pathname)) homeEntries.current.add(index);
+    else homeEntries.current.delete(index);
+    setAvailable({ back: index > next.first, forward: index < next.last, backHome: homeEntries.current.has(index - 1) });
   }, [action, location]);
 
-  if (/^\/dashboard\/*$/i.test(location.pathname) || (!available.back && !available.forward)) return null;
+  if (isHome(location.pathname) || (!available.back && !available.forward)) return null;
 
+  const backLabel = available.backHome ? 'Back to Home' : 'Go back';
   return <div className="navbar-history" role="group" aria-label="Dashboard history">
-    {available.back && <button className="navigation-arrow" type="button" aria-label="Go back" title="Go back"
+    {available.back && <button className="navigation-arrow" type="button" aria-label={backLabel} title={backLabel}
       onClick={() => navigate(-1)}>
       <NavigationArrow />
     </button>}

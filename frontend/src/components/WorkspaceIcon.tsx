@@ -16,6 +16,7 @@ const paths: Record<string, string> = {
   settings: 'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4',
   goal: 'M21 12a9 9 0 1 0-9 9M17 12a5 5 0 1 0-5 5M12 12l8-8M16 20l2 2 4-5',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  search: 'M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0ZM15 15l6 6',
 };
 
 export default function WorkspaceIcon({ name }: { name: string }) {

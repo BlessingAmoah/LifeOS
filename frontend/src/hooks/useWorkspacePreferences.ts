@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 
 export type WorkspaceLink = { path: string; label: string };
+export type HomeReturn = { href: string; scope?: string; scroll: number; trigger?: string };
 export type WorkspacePreferences = { density: 'compact' | 'comfortable'; recoverDrafts: boolean; hideHomeBalances: boolean };
 export const defaultWorkspacePreferences: WorkspacePreferences = { density: 'comfortable', recoverDrafts: false, hideHomeBalances: false };
 export const WorkspaceContext = createContext<{
@@ -10,9 +11,14 @@ export const WorkspaceContext = createContext<{
   pin: (link: WorkspaceLink) => void;
   isPinned: (path: string) => boolean;
   pinnedFolders: WorkspaceLink[];
+  homeFavorites: WorkspaceLink[];
+  homeRecents: WorkspaceLink[];
+  navigationControls?: ReactNode;
+  rememberHome?: (key: string, entry: HomeReturn) => void;
+  homeReturn?: (key: string) => HomeReturn | undefined;
 }>({
   preferences: defaultWorkspacePreferences, savePreferences: () => {},
-  remember: () => {}, pin: () => {}, isPinned: () => false, pinnedFolders: [],
+  remember: () => {}, pin: () => {}, isPinned: () => false, pinnedFolders: [], homeFavorites: [], homeRecents: [],
 });
 export const useWorkspacePreferences = () => useContext(WorkspaceContext);
 

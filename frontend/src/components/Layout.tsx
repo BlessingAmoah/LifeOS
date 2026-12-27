@@ -1,15 +1,20 @@
-import { Suspense, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { HistoryYearContext } from '../hooks/useHistoryYear';
 import { useAuthStore } from '../context/AuthContext';
-import { WorkspaceContext, defaultWorkspacePreferences, readLocalWorkspace, validWorkspacePath, writeLocalWorkspace, type WorkspaceLink } from '../hooks/useWorkspacePreferences';
+import { WorkspaceContext, defaultWorkspacePreferences, readLocalWorkspace, validWorkspacePath, writeLocalWorkspace, type HomeReturn, type WorkspaceLink } from '../hooks/useWorkspacePreferences';
 import { WorkspaceCaptureProvider } from './WorkspaceCapture';
 import { DailyActivityProvider } from './DailyActivityFeedback';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import WorkspaceIcon from './WorkspaceIcon';
+import DetailPanel from './DetailPanel';
+import type { SearchableSection } from './SectionFinder';
 import './Layout.css';
 import './DashboardCards.css';
+
+const FavoriteSettings = lazy(() => import('./FavoriteSettings'));
+const SectionFinder = lazy(() => import('./SectionFinder'));
 
 const dashboard = { path: '', label: 'Dashboard', icon: 'home' };
 const legacyPlannerFavorites = [
@@ -45,8 +50,28 @@ const viewFavorites = [
   { path: 'finance?view=budgets', label: 'Budget', icon: 'finance' },
   { path: 'planner?view=goals', label: 'My Goals', icon: 'goal' },
   { path: 'health?view=insights', label: 'Health Insights', icon: 'health' },
+  { path: 'planner/calendar', label: 'Planner Calendar', icon: 'calendar' },
+  { path: 'planner/tasks', label: 'Planner Tasks', icon: 'check' },
+  { path: 'planner/habits', label: 'Planner Habits', icon: 'check' },
+  { path: 'finance?view=accounts', label: 'Finance Accounts', icon: 'finance' },
+  { path: 'finance?view=transactions', label: 'Finance Transactions', icon: 'finance' },
+  { path: 'finance?view=review', label: 'Manual Review', icon: 'finance' },
+  { path: 'immigration?view=deadlines', label: 'Immigration Deadlines', icon: 'immigration' },
+  { path: 'immigration?view=appointments', label: 'Immigration Appointments', icon: 'immigration' },
 ];
 const destinationByPath = new Map([...destinations, ...legacyPlannerFavorites, ...viewFavorites].map(item => [item.path, item]));
+const workspacePath = (path: string) => path ? `/dashboard/${path}` : '/dashboard';
+const favoritePath = (path: string) => legacyPlannerFavorites.some(item => item.path === path) ? `planner/${path}` : path;
+const searchableSections: SearchableSection[] = [
+  { path: '/dashboard', label: 'Home', group: 'Workspace', keywords: 'dashboard' },
+  ...[...sectionGroups, review].flatMap(({ label: group, items }) =>
+    items.map(({ path, label }) => ({ path: workspacePath(path), label, group, keywords: path === 'planner' ? 'today' : undefined }))),
+  { path: workspacePath(settings.path), label: settings.label, group: 'Workspace', keywords: 'profile' },
+  ...viewFavorites.map(({ path, label }) => ({
+    path: workspacePath(path), label, group: destinationByPath.get(path.split(/[/?]/u)[0])!.label,
+  })),
+];
+const searchablePaths = new Map(searchableSections.map(item => [item.path, item]));
 const plannerDestinationLabels: Record<string, string> = { tasks: 'Planner · Tasks', habits: 'Planner · Habits', calendar: 'Planner · Calendar' };
 type SidebarPreferences = { collapsed: boolean; favorites: string[] };
 
@@ -82,10 +107,12 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     setParams(updated);
   };
   const [openLocationKey, setOpenLocationKey] = useState<string | null>(null);
+  const [mobileFiltering, setMobileFiltering] = useState(false);
   const sidebarKey = userId ? `lifeos-sidebar:${userId}` : null;
   const workspaceKey = userId ? `lifeos-workspace:${userId}` : null;
   const folderKey = userId ? `lifeos-folder-favorites:${userId}` : null;
   const recentKey = userId ? `lifeos-recent-records:${userId}` : null;
+  const recentDestinationKey = userId ? `lifeos-recent-destinations:${userId}` : null;
   const [folderFavorites, setFolderFavorites] = useState(() => readLocalWorkspace<WorkspaceLink[]>(folderKey, [])
     .filter(item => typeof item?.path === 'string' && typeof item.label === 'string' && validWorkspacePath(item.path)));
   const known = new Map([...destinationByPath, ...folderFavorites.map(item =>
@@ -96,6 +123,19 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   }));
   const [recents, setRecents] = useState(() => readLocalWorkspace<WorkspaceLink[]>(recentKey, [])
     .filter(item => typeof item?.path === 'string' && typeof item.label === 'string' && validWorkspacePath(item.path)));
+  const [recentDestinations, setRecentDestinations] = useState(() => {
+    const saved = readLocalWorkspace<unknown>(recentDestinationKey, []);
+    return Array.isArray(saved) ? [...new Set(saved.filter((path): path is string =>
+      typeof path === 'string' && path !== '/dashboard' && searchablePaths.has(path)))].slice(0, 5) : [];
+  });
+  const homeReturns = useRef(new Map<string, HomeReturn>());
+  const rememberHome = useCallback((key: string, snapshot: HomeReturn) => {
+    const entries = homeReturns.current;
+    entries.delete(key);
+    entries.set(key, snapshot);
+    if (entries.size > 12) entries.delete(entries.keys().next().value!);
+  }, []);
+  const homeReturn = useCallback((key: string) => homeReturns.current.get(key), []);
   const [reviewOpen, setReviewOpen] = useState(() => readLocalWorkspace(sidebarKey && `${sidebarKey}:review`, false));
   const remember = useCallback((item: WorkspaceLink) => {
     if (!recentKey || !validWorkspacePath(item.path)) return;
@@ -106,7 +146,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   }, [recentKey]);
   useLayoutEffect(() => { writeLocalWorkspace(recentKey, recents); }, [recentKey, recents]);
   const [sidebarNotice, setSidebarNotice] = useState('');
-  const [favoriteChoice, setFavoriteChoice] = useState('');
+  const [favoriteSettingsRequested, setFavoriteSettingsRequested] = useState(false);
   const manageFavorites = useRef<HTMLElement>(null);
   const movedFavoriteButton = useRef<HTMLButtonElement | null>(null);
   const saveSidebar = (preferences: SidebarPreferences, message = '') => {
@@ -183,11 +223,19 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   const [, , section = '', plannerView] = location.pathname.split('/');
   const legacyView = legacyPlannerFavorites.some(item => item.path === section);
   const activePath = legacyView ? 'planner' : section === 'financial' ? 'finance' : section === 'career' ? 'employment' : section;
-  const activeView = viewFavorites.find(item => item.path === `${activePath}?view=${params.get('view')}`);
-  const currentDestination = activeView?.label ?? (activePath === 'planner'
-    ? (plannerDestinationLabels[legacyView ? section : plannerView] ?? 'Planner')
-    : activePath === '' ? 'Home' : activePath === settings.path ? settings.label : known.get(activePath)?.label);
-  const availableFavorites = [...destinations, ...viewFavorites].filter(item => !favorites.includes(item.path));
+  const plannerSubView = activePath === 'planner' && (legacyView ? section : plannerView);
+  const viewedPath = plannerSubView ? `planner/${plannerSubView}` : `${activePath}?view=${params.get('view')}`;
+  const activeView = viewFavorites.find(item => item.path === viewedPath);
+  const visitedPath = activePath ? workspacePath(activeView?.path ?? activePath) : '';
+  useEffect(() => {
+    if (!recentDestinationKey || !searchablePaths.has(visitedPath)) return;
+    setRecentDestinations(previous => previous[0] === visitedPath ? previous :
+      [visitedPath, ...previous.filter(path => path !== visitedPath)].slice(0, 5));
+  }, [recentDestinationKey, visitedPath]);
+  useEffect(() => { writeLocalWorkspace(recentDestinationKey, recentDestinations); }, [recentDestinationKey, recentDestinations]);
+  const currentDestination = (plannerSubView && plannerDestinationLabels[plannerSubView]) || activeView?.label
+    || (activePath === '' ? 'Home' : activePath === settings.path ? settings.label : known.get(activePath)?.label);
+  const availableFavorites = [...destinations, ...viewFavorites].filter(item => !favorites.some(path => favoritePath(path) === item.path));
   const closeSections = () => {
     mobileSections.current?.close();
     setOpenLocationKey(null);
@@ -201,14 +249,14 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     const mobile = placement === 'mobile';
     const legacyFavorite = placement !== 'desktop' && legacyPlannerFavorites.some(saved => saved.path === item.path);
     const isActive = legacyFavorite ? item.path === (legacyView ? section : activePath === 'planner' ? plannerView : null)
-      : item.path.includes('?') ? item.path === `${activePath}${location.search}` : item.path === activePath;
+      : item.path.includes('?') || item.path.includes('/') ? item.path === viewedPath || item.path === `${activePath}${location.search}` : item.path === activePath;
     const showLabel = (element: HTMLAnchorElement) => {
       if (!mobile && sidebarCollapsed) showSectionLabel(element, item.label);
     };
     return (
       <Link
         key={item.path || 'dashboard'}
-        to={legacyFavorite ? `planner/${item.path}` : item.path}
+        to={legacyFavorite ? favoritePath(item.path) : item.path}
         className={`nav-item ${isActive ? 'active' : ''}`}
         aria-current={isActive && placement !== 'favorite' ? 'page' : undefined}
         aria-label={!mobile && sidebarCollapsed ? item.label : undefined}
@@ -234,12 +282,43 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     <ul>{recents.map(item => <li key={item.path}><Link to={item.path} onClick={menuOpen ? closeSections : undefined}>{item.label}</Link></li>)}</ul>
     <button className="btn-secondary" type="button" onClick={() => setRecents([])}>Clear recent records</button>
   </details>;
+  const favoriteItems = favorites.map(path => known.get(path)!);
+  const favoriteSettings = (restoreFocus?: () => void) => <Suspense fallback={<p role="status">Loading favorites…</p>}>
+    <FavoriteSettings available={availableFavorites}
+    favorites={favoriteItems} restoreFocus={restoreFocus} move={moveFavorite}
+    pin={path => saveSidebar({ collapsed: sidebarCollapsed, favorites: [...favorites, path] }, `${known.get(path)!.label} pinned.`)}
+    unpin={path => {
+      const folderPath = workspacePath(path);
+      if (folderFavorites.some(item => item.path === folderPath)) {
+        const next = folderFavorites.filter(item => item.path !== folderPath);
+        setFolderFavorites(next);
+        writeLocalWorkspace(folderKey, next);
+      }
+      saveSidebar({ collapsed: sidebarCollapsed, favorites: favorites.filter(item => item !== path) }, `${known.get(path)!.label} unpinned.`);
+    }} />
+  </Suspense>;
+  const findSections = (close: () => void, mobile = false) => <Suspense fallback={<p role="status">Loading sections…</p>}>
+    <SectionFinder sections={searchableSections} close={close} autoFocus={!mobile}
+      onFilter={mobile ? setMobileFiltering : undefined} />
+  </Suspense>;
+  const sectionFinder = (id: string, iconOnly = false) => <DetailPanel title="Find a section" triggerLabel="Find a section"
+    trigger={iconOnly ? <WorkspaceIcon name="search" /> : 'Find a section'} triggerId={id} centered>
+    {close => findSections(close)}
+  </DetailPanel>;
+  const favoriteManager = <DetailPanel title="Manage favorites" trigger="Manage favorites" centered>
+    {() => <div className="sidebar-favorite-settings">{favoriteSettings()}<p role="status">{sidebarNotice}</p></div>}
+  </DetailPanel>;
   return (
     <WorkspaceContext.Provider value={{ preferences, savePreferences: value => {
       setPreferences(value);
       if (!writeLocalWorkspace(workspaceKey, value)) setSidebarNotice('Workspace settings could not be saved on this browser.');
     }, remember, pin, isPinned: path => favorites.includes(path.slice('/dashboard/'.length)),
-    pinnedFolders: folderFavorites.filter(folder => favorites.includes(folder.path.slice('/dashboard/'.length))) }}>
+    pinnedFolders: folderFavorites.filter(folder => favorites.includes(folder.path.slice('/dashboard/'.length))),
+    homeFavorites: favoriteItems.map(({ path, label }) => ({
+      path: workspacePath(favoritePath(path)), label,
+    })),
+    homeRecents: recentDestinations.map(path => searchablePaths.get(path)!),
+    navigationControls: <>{sectionFinder('home-section-finder')}{favoriteManager}</>, rememberHome, homeReturn }}>
     <WorkspaceCaptureProvider>
     <DailyActivityProvider>
     <div className="layout" data-density={preferences.density} data-keyboard-open={keyboardOpen || undefined}>
@@ -251,7 +330,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
         <button ref={menuToggle} type="button" className="nav-item"
           aria-controls="dashboard-sections" aria-haspopup="dialog" aria-expanded={menuOpen}
           aria-current={!primaryMobile.some(item => item.path === activePath) ? 'location' : undefined}
-          onClick={() => setOpenLocationKey(location.key)}><WorkspaceIcon name="menu" /><span className="nav-label">More</span></button>
+          onClick={() => { setMobileFiltering(false); setOpenLocationKey(location.key); }}><WorkspaceIcon name="menu" /><span className="nav-label">More</span></button>
       </nav>
       <dialog ref={mobileSections} id="dashboard-sections" className="workspace-mobile-sheet"
         aria-labelledby="workspace-more-title" onCancel={event => { event.preventDefault(); closeSections(); }}
@@ -260,13 +339,16 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
           <header><h2 id="workspace-more-title">More sections</h2>
             <button type="button" className="btn-secondary" onClick={closeSections} autoFocus>Close</button></header>
           {currentDestination && <p className="workspace-current-location">Current: <strong>{currentDestination}</strong></p>}
-          {favorites.length > 0 && <section><h3>Favorites</h3>{favorites.map(path => sectionLink(known.get(path)!, 'mobile'))}</section>}
-          {recentList}
-          {[...sectionGroups, review].map(group => <section key={group.label}>
-            <h3>{group.label}</h3>
-            {group.items.filter(item => !primaryMobile.some(primary => primary.path === item.path)).map(item => sectionLink(item, 'mobile'))}
-          </section>)}
-          {sectionLink(settings, 'mobile')}
+          {menuOpen && findSections(closeSections, true)}
+          {!mobileFiltering && <>
+            {favorites.length > 0 && <section><h3>Favorites</h3>{favorites.map(path => sectionLink(known.get(path)!, 'mobile'))}</section>}
+            {recentList}
+            {[...sectionGroups, review].map(group => <section key={group.label}>
+              <h3>{group.label}</h3>
+              {group.items.filter(item => !primaryMobile.some(primary => primary.path === item.path)).map(item => sectionLink(item, 'mobile'))}
+            </section>)}
+            {sectionLink(settings, 'mobile')}
+          </>}
         </div>
       </dialog>
       <div className="layout-body">
@@ -288,47 +370,14 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
           </button>
           <nav id="desktop-dashboard-sections" className="sidebar-nav" aria-label="Dashboard sections">
             {sectionLink(dashboard)}
+            <div className="sidebar-section-finder">{sectionFinder('sidebar-section-finder', sidebarCollapsed)}</div>
             {(favorites.length > 0 || !sidebarCollapsed) && <div className="sidebar-group" role="group" aria-label="Favorites">
               <p aria-hidden="true" className="sidebar-group-label">Favorites</p>
               {favorites.map(path => sectionLink(known.get(path)!, 'favorite'))}
-              {!sidebarCollapsed && <details className="sidebar-favorite-settings">
+              {!sidebarCollapsed && <details className="sidebar-favorite-settings"
+                onToggle={event => { if (event.currentTarget.open) setFavoriteSettingsRequested(true); }}>
                 <summary ref={manageFavorites}>Manage favorites</summary>
-                <form onSubmit={event => {
-                  event.preventDefault();
-                  const item = destinationByPath.get(favoriteChoice);
-                  if (!item || favorites.includes(item.path)) return;
-                  saveSidebar({ collapsed: sidebarCollapsed, favorites: [...favorites, item.path] }, `${item.label} pinned.`);
-                  setFavoriteChoice('');
-                  manageFavorites.current?.focus();
-                }}>
-                  <label htmlFor="sidebar-favorite-choice">Section to pin</label>
-                  <select id="sidebar-favorite-choice" value={favoriteChoice} onChange={event => setFavoriteChoice(event.target.value)}
-                    disabled={availableFavorites.length === 0}>
-                    <option value="">{availableFavorites.length === 0 ? 'All sections pinned' : 'Choose a section'}</option>
-                    {availableFavorites.map(item =>
-                      <option key={item.path} value={item.path}>{item.label}</option>)}
-                  </select>
-                  <button type="submit" className="btn-secondary" disabled={!favoriteChoice}>Pin favorite</button>
-                </form>
-                {favorites.length > 0 && <ol aria-label="Favorite order">
-                  {favorites.map((path, index) => {
-                    const { label } = known.get(path)!;
-                    return <li key={path}>
-                      {label}
-                      <div className="sidebar-favorite-buttons">
-                        <button type="button" className="btn-secondary" aria-label={`Move ${label} up`}
-                          aria-disabled={index === 0} onClick={event => moveFavorite(index, -1, event.currentTarget)}>&#8593;</button>
-                        <button type="button" className="btn-secondary" aria-label={`Move ${label} down`}
-                          aria-disabled={index === favorites.length - 1}
-                          onClick={event => moveFavorite(index, 1, event.currentTarget)}>&#8595;</button>
-                        <button type="button" className="btn-secondary" aria-label={`Unpin ${label}`} onClick={() => {
-                          saveSidebar({ collapsed: sidebarCollapsed, favorites: favorites.filter(item => item !== path) }, `${label} unpinned.`);
-                          manageFavorites.current?.focus();
-                        }}>&#215;</button>
-                      </div>
-                    </li>;
-                  })}
-                </ol>}
+                {favoriteSettingsRequested && favoriteSettings(() => manageFavorites.current?.focus())}
               </details>}
             </div>}
             <p className="sidebar-notice" role="status">{sidebarNotice}</p>

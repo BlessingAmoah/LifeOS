@@ -324,7 +324,7 @@ try {
     assert.equal(await viewer.locator(`time[datetime="${LIFEOS_SMOKE_LINKED_EXPIRY}"]`).count(), 0);
     await open('/dashboard');
     await page.reload();
-    const reminders = page.getByRole('region', { name: 'Today’s reminders' });
+    const reminders = page.getByRole('region', { name: 'Needs attention' });
     const expiry = page.getByRole('link', { name: 'Passport expires', exact: true });
     await reminders.getByRole('listitem').filter({ has: expiry }).locator(`time[datetime="${today}"]`).waitFor();
     assert.equal(await reminders.getByRole('link', { name: 'Passport expires', exact: true }).count(), 1);
