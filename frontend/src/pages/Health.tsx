@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { format, parseISO } from 'date-fns';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import { useForm, useWatch } from 'react-hook-form';
@@ -78,6 +79,21 @@ const activityTotals = [
   { field: 'stand_hours', max: 24 },
   { field: 'steps', max: 999999999 },
 ] as const;
+const movementFields = [...activityFields, ...activityTotals.map(({ field }) => field),
+  'walking_minutes', 'gym_minutes', 'exercise'] as const;
+const mealAndNoteFields = ['healthy_meals_rating', 'nutrition_notes', 'notes'] as const;
+const wellbeingFields = ['weight', 'blood_pressure_systolic', 'blood_pressure_diastolic', 'heart_rate',
+  'mental_health_score', 'stress_level', 'mental_health_notes'] as const;
+const hasLogFields = (log: HealthLogForm | undefined, fields: readonly HealthField[]) =>
+  fields.some(field => normalizedLogField(log?.[field]) !== null);
+
+function CheckInGroup({ enabled, always = false, open, title, children }: {
+  enabled: boolean; always?: boolean; open: boolean; title: string; children: ReactNode;
+}) {
+  return enabled || always ? <details className={`daily-health-details${enabled ? ' health-check-in-group' : ''}`} open={enabled && open}>
+    <summary>{title}</summary>{enabled ? <div className="health-check-in-fields">{children}</div> : children}
+  </details> : <>{children}</>;
+}
 const conflictValue = (field: HealthField, value: LogValue) =>
   field === 'walked' || field === 'gym' || field === 'mobility' ? value === true ? 'Checked' : 'Not checked' : value ?? 'Not logged';
 type LogChanges = Partial<Record<HealthField, { before: LogValue; after: LogValue }>>;
@@ -103,6 +119,7 @@ const Health = () => {
   const historyAction = useRef<string>();
   const previousFormView = useRef<typeof formView>(null);
   const [savedLog, setSavedLog] = useState(false);
+  const [emptyCheckIn, setEmptyCheckIn] = useState(false);
   const [requestedView, setViewMode] = useUrlView(healthViews, 'today');
   const viewMode = requestedView === 'trends' || requestedView === 'summary' ? 'insights' : requestedView;
   const queryClient = useQueryClient();
@@ -171,6 +188,11 @@ const Health = () => {
       const after = normalizedLogField(data[field]);
       if (before !== after) changes[field] = { before, after };
     }
+    if (editingToday && !editingLog && Object.keys(changes).length === 0) {
+      setEmptyCheckIn(true);
+      return;
+    }
+    setEmptyCheckIn(false);
     saveMutation.mutate({ date: data.logged_on, log_id: editingLog, changes });
   });
   const allConflictsResolved = conflict?.conflicts.every(({ field }) => choices[field]);
@@ -185,6 +207,7 @@ const Health = () => {
   const openLog = (view: 'today' | 'logs', log?: HealthLog, triggerId?: string) => {
     saveMutation.reset();
     setSavedLog(false);
+    setEmptyCheckIn(false);
     setConflict(undefined);
     setEditingLog(log?.id);
     historyAction.current = triggerId;
@@ -210,6 +233,12 @@ const Health = () => {
   };
 
   const logView = viewMode === 'today' || viewMode === 'logs';
+  const renderWeightField = () => <div className="form-group">
+    <label htmlFor="health-log-weight">Weight</label>
+    <input id="health-log-weight" type="number" step="0.01" min="0" max="999.99" inputMode="decimal"
+      aria-describedby="health-weight-unit" {...register('weight', { valueAsNumber: true })} />
+    <small id="health-weight-unit">Use the same unit each time. This log does not store a weight unit.</small>
+  </div>;
   useEffect(() => {
     if (hash !== '#log-today' || viewMode !== 'today' || !healthLogs || error || isLoading) return;
     navigate({ pathname, search }, { replace: true });
@@ -248,23 +277,34 @@ const Health = () => {
             event.preventDefault();
             if (!saveMutation.isPending) saveResolvedDraft();
           } else void saveDraft(event);
-        }} className="health-form">
+        }} className="health-form" onChange={emptyCheckIn ? () => setEmptyCheckIn(false) : undefined}
+          onInvalid={editingToday ? event => {
+            if (event.target instanceof HTMLElement) {
+              const group = event.target.closest('details');
+              if (group) group.open = true;
+            }
+          } : undefined}>
           <h2 ref={formTitle} tabIndex={-1}>
-            {editingToday ? (editingLog ? 'Edit today’s log' : 'Log today') : (editingLog ? 'Edit health log' : 'Add past log')}
+            {editingToday ? 'Quick check-in' : (editingLog ? 'Edit health log' : 'Add past log')}
           </h2>
-          {editingToday && <p className="health-log-hint">Log only what you want to track.</p>}
+          {editingToday && <>
+            <p className="health-log-hint"><time dateTime={initialLog.current?.logged_on ?? today}>
+              {format(parseISO(initialLog.current?.logged_on ?? today), 'EEEE, MMMM d')}
+            </time></p>
+            <p className="health-log-hint">Save what you want to track. You can update it later.</p>
+          </>}
           <fieldset className="health-log-fields" disabled={saveMutation.isPending || !!conflict} hidden={!!conflict}>
-          <div className="form-group">
+          {editingToday ? <input type="hidden" {...register('logged_on')} /> : <div className="form-group">
             <label htmlFor="health-log-date">Date</label>
             <input
               id="health-log-date"
               type="date"
               max={today}
               required
-              readOnly={formView === 'today' || !!editingLog}
+              readOnly={!!editingLog}
               {...register('logged_on', { required: true })}
             />
-          </div>
+          </div>}
           <div className="form-group health-mood-field">
             <label htmlFor="health-log-mood">Mood</label>
             <select id="health-log-mood" {...register('mood')}>
@@ -309,13 +349,9 @@ const Health = () => {
               <input id="health-log-water" type="number" step="0.01" min="0" max="99.99" inputMode="decimal"
                 placeholder="Daily total, e.g. 1.5" {...register('water_liters', { valueAsNumber: true })} />
             </div>
-            <div className="form-group">
-              <label htmlFor="health-log-weight">Weight</label>
-              <input id="health-log-weight" type="number" step="0.01" min="0" max="999.99" inputMode="decimal"
-                aria-describedby="health-weight-unit" {...register('weight', { valueAsNumber: true })} />
-              <small id="health-weight-unit">Use the same unit each time. This log does not store a weight unit.</small>
-            </div>
+            {!editingToday && renderWeightField()}
           </div>
+          <CheckInGroup enabled={editingToday} title="Movement" open={hasLogFields(initialLog.current, movementFields)}>
           <fieldset className="health-activity-checks" aria-describedby="health-activity-help">
             <legend>Daily activity</legend>
             <div className="form-row">
@@ -347,6 +383,8 @@ const Health = () => {
             <label htmlFor="health-log-exercise">Exercise notes</label>
             <textarea id="health-log-exercise" rows={2} placeholder="What exercise did you do?" {...register('exercise')} />
           </div>}
+          </CheckInGroup>
+          <CheckInGroup enabled={editingToday} title="Meals and notes" open={hasLogFields(initialLog.current, mealAndNoteFields)}>
           <div className="form-group">
             <label htmlFor="health-log-notes">Notes</label>
             <textarea
@@ -380,12 +418,12 @@ const Health = () => {
               </div>
             </div>
           </fieldset>
-          <details className="daily-health-details">
-            <summary>Vitals and wellbeing</summary>
-
+          </CheckInGroup>
+          <CheckInGroup enabled={editingToday} always title="Vitals and wellbeing" open={hasLogFields(initialLog.current, wellbeingFields)}>
           <div style={{ borderTop: '2px solid var(--border)', paddingTop: '1rem', marginTop: '1rem' }}>
             <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Vitals</h4>
             <div className="form-row">
+              {editingToday && renderWeightField()}
               <div className="form-group">
                 <label htmlFor="health-log-systolic">Systolic blood pressure (mmHg)</label>
                 <input
@@ -460,8 +498,9 @@ const Health = () => {
             </div>
           </div>
 
-          </details>
+          </CheckInGroup>
           </fieldset>
+          {emptyCheckIn && <p className="health-check-in-error" role="alert">Add at least one item before saving your check-in.</p>}
           {conflict && (
             <section aria-labelledby="health-conflict-title" className="health-log-conflict">
               <h3 id="health-conflict-title" tabIndex={-1} ref={conflictTitle}>Which values do you want to keep?</h3>
@@ -485,9 +524,12 @@ const Health = () => {
               ? 'This health log no longer exists. Your entries are still here.'
               : 'Could not save your health log. Your entries are still here; try again.'} />}
           <div className="daily-actions">
-            <HealthAction type="submit" className="btn-primary" icon="save"
+            {editingToday ? <button type="submit" className="btn-primary"
+              disabled={saveMutation.isPending || (!!conflict && !allConflictsResolved)}>
+              {saveMutation.isPending ? 'Saving...' : conflict ? 'Save choices' : 'Save check-in'}
+            </button> : <HealthAction type="submit" className="btn-primary" icon="save"
               label={saveMutation.isPending ? 'Saving...' : conflict ? 'Save choices' : editingLog ? 'Update log' : 'Save log'}
-              disabled={saveMutation.isPending || (!!conflict && !allConflictsResolved)} />
+              disabled={saveMutation.isPending || (!!conflict && !allConflictsResolved)} />}
             {conflict && <button type="button" className="btn-secondary" disabled={saveMutation.isPending}
               onClick={() => { setConflict(undefined); saveMutation.reset(); }}>Back to editing</button>}
             <button type="button" className="btn-secondary" disabled={saveMutation.isPending}

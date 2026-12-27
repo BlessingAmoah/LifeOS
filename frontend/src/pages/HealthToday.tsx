@@ -1,9 +1,8 @@
 import { format, parseISO } from 'date-fns';
 import type { Ref } from 'react';
 import DetailPanel from '../components/DetailPanel';
-import { HealthActionIcon } from '../components/HealthAction';
 import type { HealthLog } from './Health';
-import { healthDate, healthMetrics, HealthMetrics } from './HealthLogDetails';
+import { healthDate, healthMetrics, HealthLogDetails, HealthMetrics, quickCheckInLabels, RecordedHealthMetrics } from './HealthLogDetails';
 
 export function HealthTodaySummary({ today, log, onOpen, actionRef, saved }: {
   today: string;
@@ -12,6 +11,11 @@ export function HealthTodaySummary({ today, log, onOpen, actionRef, saved }: {
   actionRef: Ref<HTMLButtonElement>;
   saved: boolean;
 }) {
+  const metrics = log ? healthMetrics(log) : [];
+  const quick = quickCheckInLabels.flatMap(label => {
+    const metric = metrics.find(item => item.label === label);
+    return metric && metric.value !== null ? [metric] : [];
+  });
   return <section className="health-today-panel" aria-labelledby="health-today-title">
     <div className="health-today-heading">
       <div>
@@ -20,11 +24,13 @@ export function HealthTodaySummary({ today, log, onOpen, actionRef, saved }: {
       </div>
       <span className="health-today-status" data-logged={!!log}>{log ? 'Logged today' : 'Not logged yet'}</span>
     </div>
-    {log ? <button ref={actionRef} type="button" className="btn-primary health-icon-action" onClick={onOpen}
-      aria-label="Update today’s log" title="Update today’s log"><HealthActionIcon icon="edit" /></button>
-      : <button ref={actionRef} type="button" className="btn-primary" onClick={onOpen}>Log today</button>}
-    {log ? <HealthMetrics log={log} />
-      : <p>Start with sleep, energy, or how you feel. Log only what you want to track.</p>}
+    {log ? <>
+      <RecordedHealthMetrics items={quick} />
+      <HealthLogDetails log={log} additionalOnly expand={quick.length === 0} />
+    </> : <p>Start with whatever you want to record.</p>}
+    <button ref={actionRef} type="button" className="btn-primary" onClick={onOpen}>
+      {log ? 'Update today’s log' : 'Log today'}
+    </button>
     {log?.updated_at && <p>Last saved <time dateTime={log.updated_at}>
       {format(parseISO(log.updated_at), 'MMM d, p')}
     </time></p>}

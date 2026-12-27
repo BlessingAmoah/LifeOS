@@ -692,7 +692,7 @@ try {
     await saveCapture(thought, thoughtBody, 'A thought worth keeping.', 'Journal entry saved.');
     assert.equal(captures.size, 3);
     await shortcut('Health log');
-    await page.getByRole('heading', { name: 'Log today', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Quick check-in', exact: true }).waitFor();
     await shortcut('Writing destinations');
     await page.getByRole('button', { name: 'Prayer', exact: true }).click();
     await checkEntryTitle('Prayer');

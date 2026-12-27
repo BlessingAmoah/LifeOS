@@ -132,6 +132,15 @@
 .health-recent-row time { font-weight: 650; }
 .health-recent-row span { color: var(--text-light); font-size: .88rem; }
 .health-today-workspace .form-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.health-today-workspace .health-log-hint + .health-log-hint { margin-block: .35rem .8rem; }
+.health-check-in-group { min-width: 0; border: 1px solid var(--border-strong); border-radius: .55rem; }
+.health-log-fields > .health-check-in-group + .health-check-in-group { margin-top: .45rem; }
+.health-check-in-group > summary { min-height: 44px; padding: .55rem .7rem; }
+.health-check-in-fields { padding: .15rem .7rem .7rem; }
+.health-check-in-fields > .health-activity-checks { margin-block: .35rem .65rem; }
+.health-today-metrics.health-check-in-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.health-check-in-metrics > .health-mood-summary { grid-column: auto; display: block; }
+.health-check-in-error { color: var(--negative); margin-block: .65rem 0; }
 
 .health-history, .health-history-panel, .health-history-month, .health-history-details { display: grid; gap: .65rem; }
 .health-history { margin-block-end: .75rem; }

@@ -66,14 +66,24 @@ test('Health asks which values to keep and saves the choices with disjoint edits
   };
   const first = await openForm();
   const second = await openForm();
+  await first.getByRole('button', { name: 'Save check-in' }).click();
+  await first.getByRole('alert').getByText('Add at least one item before saving your check-in.').waitFor();
+  assert.equal(saves.length, 0);
+  for (const page of [first, second]) {
+    const meals = page.getByText('Meals and notes', { exact: true });
+    assert.equal(await page.getByLabel('Notes', { exact: true }).isVisible(), false);
+    assert.equal(await page.getByLabel('Steps for the day').isVisible(), false);
+    assert.equal(await page.getByLabel('Weight', { exact: true }).isVisible(), false);
+    await meals.press('Enter');
+  }
   await first.getByLabel('Sleep (hours)').fill('7.5');
   await first.getByLabel('Notes', { exact: true }).fill('Walked');
   await second.getByLabel('Sleep (hours)').fill('8');
   await second.getByLabel('Energy (1–10)').fill('7');
   await second.getByLabel('Notes', { exact: true }).fill('Stretched');
-  await first.getByRole('button', { name: 'Save log' }).click();
+  await first.getByRole('button', { name: 'Save check-in' }).click();
   await first.getByRole('region', { name: 'Today’s check-in' }).getByText('7.5 h', { exact: true }).waitFor();
-  await second.getByRole('button', { name: 'Save log' }).click();
+  await second.getByRole('button', { name: 'Save check-in' }).click();
   const panel = second.getByRole('region', { name: 'Which values do you want to keep?' });
   await panel.waitFor();
   assert.equal(await panel.getByRole('heading').evaluate(el => el === document.activeElement), true);
@@ -87,6 +97,15 @@ test('Health asks which values to keep and saves the choices with disjoint edits
   await saved.getByText('Logged today', { exact: true }).waitFor();
   await saved.getByText('7.5 h', { exact: true }).waitFor();
   await saved.getByText('7/10', { exact: true }).waitFor();
+  assert.equal(await saved.getByText('Not recorded', { exact: true }).count(), 0);
+  const savedNotes = saved.getByText(/Notes: Stretched/);
+  assert.equal(await savedNotes.isVisible(), false);
+  await saved.getByText('More recorded details', { exact: true }).click();
+  await savedNotes.waitFor();
+  await saved.getByRole('button', { name: 'Update today’s log' }).click();
+  assert.equal(await second.getByLabel('Notes', { exact: true }).inputValue(), 'Stretched');
+  assert.equal(await second.getByLabel('Notes', { exact: true }).isVisible(), true);
+  await second.getByRole('button', { name: 'Cancel', exact: true }).click();
   await saved.getByRole('button', { name: 'Update today’s log' }).and(second.locator(':focus')).waitFor();
   assert.equal(await second.getByRole('listitem').filter({ has: second.getByRole('button', { name: /^View check-in for/ }) }).count(), 1);
   assert.deepEqual(saves, [

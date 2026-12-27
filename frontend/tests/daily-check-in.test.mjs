@@ -135,5 +135,7 @@ test('Health Today offers a new log or an edit based on the local calendar date'
   client.setQueryData(['health'], [{ id: 'past', logged_on: format(yesterday, 'yyyy-MM-dd'), sleep_hours: 5 }]);
   assert.match(render(), /Not logged yet.*>Log today<\/button>/);
   client.setQueryData(['health'], [{ id: 'today', logged_on: `${format(new Date(), 'yyyy-MM-dd')}T00:00:00.000Z`, sleep_hours: '7.5', energy_level: 6 }]);
-  assert.match(render(), /aria-label="Update today’s log".*<dt>Sleep<\/dt><dd>7\.5 h<\/dd>.*<dt>Energy<\/dt><dd>6\/10<\/dd>/);
+  const saved = render().match(/<section[^>]*health-today-title[^>]*>.*?<\/section>/)?.[0] ?? '';
+  assert.match(saved, /<dt>Sleep<\/dt><dd>7\.5 h<\/dd>.*<dt>Energy<\/dt><dd>6\/10<\/dd>.*>Update today’s log<\/button>/);
+  assert.doesNotMatch(saved, /Not recorded|More recorded details/);
 });
