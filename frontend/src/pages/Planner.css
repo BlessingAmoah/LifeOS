@@ -413,6 +413,30 @@
 .planner-calendar-items a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 .planner-calendar .planner-calendar-items a { min-inline-size: 44px; }
 .planner-calendar-meta { display: flex; flex-wrap: wrap; gap: .15rem .65rem; color: var(--text-light); font-size: .875rem; }
+.planner-calendar-agenda { display: grid; gap: .65rem; align-items: start; }
+.planner-calendar-agenda-day {
+  min-width: 0;
+  padding: .65rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+}
+.planner-calendar-agenda-day h4 { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; margin: 0; }
+.planner-calendar .planner-calendar-items[data-grid] { gap: .65rem; }
+.planner-calendar .planner-calendar-items[data-grid] > li {
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+}
+@container (min-width: 34rem) {
+  .planner-calendar-agenda[data-grid], .planner-calendar .planner-calendar-items[data-grid] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 49rem) {
+  .planner-calendar-agenda[data-grid], .planner-calendar .planner-calendar-items[data-grid] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .planner-calendar-controls label { min-width: 0; }
 .planner-calendar-controls select { max-inline-size: 15rem; }
 .planner-month-grid {

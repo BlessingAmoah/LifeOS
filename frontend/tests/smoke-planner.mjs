@@ -178,6 +178,7 @@ try {
           ...daily.map(item => ({ ...item, period: 'daily', starts_on: today })),
           ...todos.map(item => ({ ...item, period: 'todo', starts_on: null })),
           { ...weekly, period: 'weekly', starts_on: '2026-12-21' },
+          { id: 'new-year-task', title: 'Plan January errands', period: 'daily', starts_on: '2027-01-02' },
         ].filter(item => {
           const date = item.due_on ?? item.starts_on;
           return date && date >= from && date <= to;
@@ -536,6 +537,40 @@ try {
     await views.getByRole('link', { name: 'Calendar', exact: true }).click();
     const calendarView = page.getByRole('group', { name: 'Calendar view' });
     const calendarMode = (name, pressed) => calendarView.getByRole('button', { name, exact: true, pressed });
+    await calendarMode('Next 7 days', true).waitFor();
+    const agendaLayout = page.getByRole('group', { name: 'Agenda layout' });
+    const agenda = page.locator('.planner-calendar-agenda');
+    const daysInAgenda = agenda.getByRole('heading', { level: 4 });
+    await agenda.getByRole('link', { name: 'File paperwork', exact: true }).waitFor();
+    await agenda.getByRole('link', { name: 'Renew membership', exact: true }).waitFor();
+    const datesInList = await daysInAgenda.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime));
+    assert.deepEqual(datesInList, [...datesInList].sort());
+    assert.ok(datesInList.includes(today) && datesInList.includes(tomorrow));
+    await agendaLayout.getByRole('button', { name: 'Grid', exact: true }).press('Enter');
+    assert.deepEqual(await daysInAgenda.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)), datesInList);
+    for (const [width, columns] of [[390, 1], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await agenda.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), columns);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    const typeFilter = page.getByRole('combobox', { name: 'Activity type' });
+    await typeFilter.selectOption('appointments');
+    const agendaAppointment = agenda.getByRole('link', { name: 'Immigration interview', exact: true });
+    await agendaAppointment.click();
+    await page.waitForURL(url => url.pathname === '/dashboard/immigration');
+    await page.goBack();
+    await agendaAppointment.and(page.locator(':focus')).waitFor();
+    assert.equal(await typeFilter.inputValue(), 'appointments');
+    await typeFilter.selectOption('all');
+    await page.getByLabel('Start date', { exact: true }).fill('2026-12-28');
+    await page.getByRole('heading', { name: 'Dec 28, 2026 – Jan 3, 2027', exact: true }).waitFor();
+    await agenda.getByRole('link', { name: 'Plan January errands', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Go forward 7 days', exact: true }).click();
+    await agenda.getByRole('link', { name: 'Plan January errands', exact: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Previous 7 days', exact: true }).click();
+    await agenda.getByRole('link', { name: 'Plan January errands', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    await calendarMode('Month').click();
     const monthGrid = page.getByRole('region', { name: 'December 2026', exact: true });
     await monthGrid.getByRole('button', { name: /Wednesday, December 23, 2026/ }).and(page.locator('[aria-pressed="true"]')).waitFor();
     await calendarMode('Month', true).waitFor();
@@ -555,6 +590,15 @@ try {
     assert.equal(await page.getByRole('link', { name: 'Monthly check-in', exact: true }).count(), 0);
     await page.getByRole('link', { name: 'Starts tomorrow', exact: true }).waitFor();
     const activityType = page.getByRole('combobox', { name: 'Activity type' });
+    await activityType.selectOption('all');
+    const dayLayout = page.getByRole('group', { name: 'Day layout' });
+    await dayLayout.getByRole('button', { name: 'List', exact: true, pressed: true }).waitFor();
+    await dayLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    await page.locator('.planner-calendar-items[data-grid]').getByRole('link', { name: 'File paperwork' }).waitFor();
+    await page.reload();
+    await dayLayout.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    await calendarMode('Next 7 days').click();
+    await agendaLayout.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
     await calendarMode('Month').click();
     await activityType.selectOption('all');
     const thursday = monthGrid.getByRole('button', { name: /Thursday, December 24, 2026/ });
@@ -637,6 +681,12 @@ try {
     await historyRow.getByText('Weekly practice · Completed').waitFor();
     assert.equal(await historyRow.locator('time').nth(0).getAttribute('datetime'), '2026-12-22');
     assert.equal(await historyRow.locator('time').nth(1).getAttribute('datetime'), '2026-12-21');
+    const habitHistoryLayout = page.getByRole('group', { name: 'Habit history layout' });
+    await habitHistoryLayout.getByRole('button', { name: 'List', exact: true, pressed: true }).waitFor();
+    await habitHistoryLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    await page.reload();
+    await habitHistoryLayout.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
+    await page.locator('.planner-calendar-items[data-grid]').getByText('Weekly practice · Completed').waitFor();
     const manageHabits = page.getByRole('link', { name: 'Manage habit check-ins' });
     await manageHabits.click();
     await page.waitForURL(url => url.pathname === '/dashboard/habits');
