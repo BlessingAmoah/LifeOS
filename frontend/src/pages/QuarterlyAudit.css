@@ -65,6 +65,12 @@
 
 .audit-card { display: grid; align-content: start; gap: .5rem; }
 .audit-card button { justify-self: start; }
+.audit-card.audit-next {
+  display: flex;
+  background: var(--positive-bg);
+  border-inline-start: .25rem solid var(--positive);
+}
+.audit-next-label { font-size: .85rem; font-weight: 700; }
 .audit-status {
   display: inline-block;
   font-size: .85rem;

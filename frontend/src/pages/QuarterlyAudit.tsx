@@ -339,8 +339,13 @@ function AuditWorkspace({ quarter, year, readOnly = false, upcoming = false, vis
       ...(currentActions.data ?? []).filter(link => link.pillar === item.value).map(link => link.commitment)])]
       .map(action => ({ item, action, linked: currentActions.data?.find(link => link.pillar === item.value && link.commitment === action) })));
   const actionQuery = commitmentScope === 'current' ? currentActions : previousActions;
-  const resume = pillars.find(({ value }, position) => drafts[value] && !audits[position].data?.completed_at)
+  const draftPillar = pillars.find(({ value }, position) => drafts[value] && !audits[position].data?.completed_at);
+  const resume = draftPillar
     ?? (inProgress >= 0 ? pillars[inProgress] : unstarted >= 0 ? pillars[unstarted] : undefined);
+  const resumeAction = draftPillar ? 'Resume' : inProgress >= 0 ? 'Continue' : 'Start';
+  const resumeReason = draftPillar ? 'Unsaved changes. Pick up your draft.'
+    : inProgress >= 0 ? 'In progress. Continue your saved review.' : 'Not started. Start the next pillar in order.';
+  const allComplete = custom.isSuccess && unknownCount === 0 && completed === pillars.length;
   const backPage = requested >= 0 && !('carry_forward' in pillar) ? pillarPages[pillar.value] : null;
   const duplicate = !!pillarDraft && pillars.some(item => item.label.toLowerCase() ===
     pillarDraft.name.trim().replace(/\s+/g, ' ').toLowerCase());
@@ -379,14 +384,22 @@ function AuditWorkspace({ quarter, year, readOnly = false, upcoming = false, vis
       {view === 'overview' && <section className="audit-panel audit-section" aria-labelledby={`${headingId}-overview`}>
         <div className="audit-editor-heading">
           <div><h2 id={`${headingId}-overview`} ref={viewHeadings} tabIndex={-1}>Pillar progress</h2>
-            <p>{upcoming ? 'Preview the pillars planned for this quarter.' : readOnly ? 'Choose a pillar to read its saved review.' : 'Pick any pillar, or resume where you left off.'}</p></div>
+            <p>{upcoming ? 'Preview the pillars planned for this quarter.' : readOnly ? 'Choose a pillar to read its saved review.' : 'Choose any pillar to review.'}</p></div>
           {!readOnly && <div className="audit-actions">
-            {resume && <button className="btn-primary" type="button"
-              onClick={() => selectView('review', resume.value)}>Resume review</button>}
             <button type="button" className="btn-secondary" ref={addPillarButton} disabled={!custom.isSuccess}
               onClick={() => { addPillar.reset(); setPillarDraft({ name: '', purpose: '', carryForward: false }); }}>Add pillar</button>
           </div>}
         </div>
+        {!readOnly && (resume || allComplete) && <section className="audit-card audit-next audit-editor-heading"
+          aria-labelledby={`${headingId}-next`}>
+          <div>
+            <p className="audit-next-label" id={`${headingId}-next`}>Next up</p>
+            <h3>{resume?.label ?? 'All pillars complete'}</h3>
+            <p>{resume ? resumeReason : 'Review any pillar or see your commitments.'}</p>
+          </div>
+          {resume && <button className="btn-primary" type="button"
+            onClick={() => selectView('review', resume.value)}>{resumeAction} {resume.label}</button>}
+        </section>}
         <ul className="audit-card-grid" role="list">
           {pillars.map((item, position) => {
             const state = status(item.value, position);

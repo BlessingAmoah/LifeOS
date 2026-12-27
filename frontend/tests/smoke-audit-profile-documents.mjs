@@ -31,6 +31,8 @@ try {
     let attempts = 0;
     let documentDeletes = 0;
     let quarterUnavailable = true;
+    let completedAudit = false;
+    let pillarUnavailable = false;
     let auditRequests = 0;
     let actionWrites = 0;
     let linked = [];
@@ -135,6 +137,10 @@ try {
           const saved = { vision: draft.vision, start_items: draft.startItems, next_commitments: draft.nextCommitments };
           auditRows.set(path, saved);
           return route.fulfill({ json: saved });
+        }
+        if (completedAudit && path.endsWith('/Q4/2026')) {
+          if (pillarUnavailable && path.endsWith('/finance/Q4/2026')) return route.fulfill({ status: 503, json: {} });
+          return route.fulfill({ json: { completed_at: '2026-12-10T12:00:00Z' } });
         }
         return route.fulfill({ json: auditRows.get(path) ?? null });
       }
@@ -328,11 +334,20 @@ try {
 
     await open('quarterly-audit');
     const overview = page.getByRole('region', { name: 'Pillar progress' });
+    const nextUp = overview.getByRole('region', { name: 'Next up' });
     await overview.getByRole('heading', { name: 'Identity' }).waitFor();
-    assert.equal(await overview.getByRole('heading', { level: 3 }).count(), 7);
-    await button('Resume review').click();
-    assert.notEqual(await page.locator('.audit-editor h2').innerText(), 'Identity');
+    assert.equal(await overview.getByRole('listitem').count(), 7);
+    const suggestion = nextUp.getByRole('button', { name: width < 768 ? 'Continue Employment' : 'Start Employment' });
+    await fits(suggestion);
+    await nextUp.getByText(width < 768 ? 'In progress. Continue your saved review.' : 'Not started. Start the next pillar in order.').waitFor();
+    await suggestion.press('Enter');
+    await page.getByRole('heading', { name: 'Employment', level: 2 }).and(page.locator(':focus')).waitFor();
+    await page.getByRole('combobox', { name: 'Current pillar' }).selectOption('finance');
     await vision.fill('Unsaved draft before changing periods');
+    await button('Overview').click();
+    await nextUp.getByText('Unsaved changes. Pick up your draft.').waitFor();
+    await nextUp.getByRole('button', { name: 'Resume Finance' }).click();
+    assert.equal(await vision.inputValue(), 'Unsaved draft before changing periods');
     const auditYear = page.getByLabel('Audit year', { exact: true });
     await auditYear.selectOption('2025');
     const draftWarning = page.getByRole('alertdialog', { name: 'Unsaved changes' });
@@ -345,6 +360,7 @@ try {
     await page.getByLabel('Audit quarter', { exact: true }).selectOption('Q3');
     await page.getByText(/Q3 2026.*read-only/).waitFor();
     await button('Overview').click();
+    assert.equal(await nextUp.count(), 0);
     await button('View Identity').click();
     await button('Reflect').click();
     const historicalVision = page.getByRole('textbox', { name: 'Vision', exact: true });
@@ -381,6 +397,7 @@ try {
     await page.getByText(/Q1 2027.*Upcoming audit/).waitFor();
     await page.getByText('0 of 8 pillars completed').first().waitFor();
     await button('View Community').waitFor();
+    assert.equal(await nextUp.count(), 0);
     assert.equal(await button('View Travel').count(), 0);
     assert.equal(await button('Add pillar').count(), 0);
     await button('View Community').click();
@@ -390,6 +407,15 @@ try {
     await open('quarterly-audit?auditQuarter=Q3&year=2026');
     await page.getByText('1 of 7 pillars completed').first().waitFor();
     assert.equal(await button('View Community').count(), 0);
+
+    completedAudit = pillarUnavailable = true;
+    await open('quarterly-audit');
+    await page.getByText('Some pillar statuses could not load.').waitFor();
+    assert.equal(await nextUp.count(), 0);
+    pillarUnavailable = false;
+    await button('Retry').click();
+    await nextUp.getByRole('heading', { name: 'All pillars complete' }).waitFor();
+    assert.equal(await nextUp.getByRole('button').count(), 0);
 
     await open('documents');
     const recent = page.getByRole('region', { name: 'Continue reading' });
