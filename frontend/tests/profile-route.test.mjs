@@ -192,7 +192,7 @@ test('the navbar profile destination renders the profile without ending the sess
     const { careerApplicationsQuery } = await server.ssrLoadModule('/src/pages/CareerApplications.tsx');
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     t.after(() => client.clear());
-    client.setQueryData(['interview-prep', 'next-schedule', Intl.DateTimeFormat().resolvedOptions().timeZone], null);
+    client.setQueryData(['interview-prep', 'schedule-queue', Intl.DateTimeFormat().resolvedOptions().timeZone], []);
     client.setQueryData(careerApplicationsQuery(null).queryKey, [
       { id: 'later', company: 'Later Company', role: 'Developer', stage: 'applied', application_date: '2026-03-01' },
       { id: 'closed', company: 'Closed Company', role: 'Developer', stage: 'withdrawn', application_date: '2026-01-01' },

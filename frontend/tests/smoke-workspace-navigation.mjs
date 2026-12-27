@@ -105,13 +105,14 @@ try {
       if (path === '/interview-prep/next-schedule') {
         if (scheduleUnavailable) return route.fulfill({ status: 503, json: { error: 'Schedule unavailable' } });
         assert.ok(url.searchParams.has('zone'));
+        assert.equal(options.mode, 'queue');
         assert.ok(!url.searchParams.has('start_date'));
         const record = employmentRecords['/interview-prep']?.[0];
         if (!record) return route.fulfill({ json: [] });
         const followUp = record.follow_up_at && !record.follow_up_completed_at;
-        return route.fulfill({ json: [{ interview: record, kind: followUp ? 'follow-up' : 'interview',
-          date: followUp ? record.follow_up_at : record.interview_date.slice(0, 10),
-          zone: followUp ? record.follow_up_time_zone : null }] });
+        const items = [{ interview: record, kind: 'interview', date: record.interview_date.slice(0, 10), zone: null }];
+        if (followUp) items.push({ interview: record, kind: 'follow-up', date: record.follow_up_at, zone: record.follow_up_time_zone });
+        return route.fulfill({ json: items });
       }
       if (path === '/interview-prep/long-record' && request.method() === 'GET') {
         return route.fulfill({ json: employmentRecords['/interview-prep'][0] });
@@ -1774,7 +1775,7 @@ try {
           path === 'identity' ? width === 1280 ? 6 : 2 : width === 1280 ? 2 : 1, `${path} at ${width}`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} overflow at ${width}`);
         if (path === 'employment') {
-          await page.getByRole('region', { name: 'Up next' }).getByText('No interviews or follow-ups scheduled.').waitFor();
+          await page.getByRole('region', { name: 'Action queue' }).getByText('No interviews or follow-ups scheduled.').waitFor();
           const main = page.locator('main');
           assert.equal(await main.locator('.btn-primary').count(), 1);
           await inFirstScreen(main.getByRole('button', { name: 'Add application' }));
@@ -1952,7 +1953,7 @@ try {
       await focus.getByText('Status: Interviewing', { exact: true }).waitFor();
       assert.equal(roleWrites[0].status, 'interviewing');
       assert.ok(!('requirements' in roleWrites[0]));
-      const scheduleError = page.getByRole('region', { name: 'Up next' });
+      const scheduleError = page.getByRole('region', { name: 'Action queue' });
       await scheduleError.getByText('Could not load schedule.').waitFor();
       assert.equal(await page.getByRole('link', { name: 'Open application' }).count(), 0);
       scheduleUnavailable = false;
@@ -2078,28 +2079,37 @@ try {
       date_achieved: '2025-11-30', impact_type: 'achievement', description: 'Made rollout steps easier to find.' });
     await page.setViewportSize({ width: 390, height: 568 });
     await open('employment');
-    const interview = page.getByRole('link', { name: 'Open interview' });
+    const queue = page.getByRole('region', { name: 'Action queue' });
+    const interview = queue.getByRole('link', { name: 'Open interview prep' });
     await page.getByText('Time not set', { exact: false }).waitFor();
     await interview.click();
-    await page.getByRole('heading', { name: new RegExp(longTitle) }).and(page.locator(':focus')).waitFor();
-    employmentRecords['/interview-prep'][0].follow_up_at = '2027-01-02T14:00:00.000Z';
+    const workspace = page.getByRole('dialog', { name: new RegExp(longTitle) });
+    await workspace.getByRole('heading', { name: 'Prep notes' }).waitFor();
+    await workspace.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('#career-interview-title-long-record').and(page.locator(':focus')).waitFor();
+    employmentRecords['/interview-prep'][0].follow_up_at = '2026-12-20T14:00:00.000Z';
     employmentRecords['/interview-prep'][0].follow_up_time_zone = 'America/New_York';
     await open('employment?year=2027');
-    await page.getByRole('heading', { name: 'Next follow-up', exact: true }).waitFor();
+    await queue.getByRole('heading', { name: 'Overdue follow-up', exact: true }).waitFor();
+    assert.deepEqual(await queue.getByRole('heading', { level: 3 }).allTextContents(), ['Overdue follow-up', 'Next interview']);
     await page.getByText(/9:00 AM \(America\/New_York\)/).waitFor();
-    await page.getByRole('link', { name: 'Open follow-up' }).click();
-    await page.getByRole('heading', { name: new RegExp(longTitle) }).and(page.locator(':focus')).waitFor();
+    await queue.getByRole('link', { name: 'Open follow-up' }).click();
+    await workspace.getByRole('heading', { name: 'Debrief', exact: true }).waitFor();
     await open('employment?year=2027');
-    await page.getByRole('button', { name: 'Reschedule follow-up' }).click();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await queue.getByRole('button', { name: 'Reschedule follow-up' }).click();
     const reschedule = page.getByRole('dialog', { name: 'Reschedule follow-up' });
     await reschedule.getByLabel('New follow-up date and time').fill('2027-01-02T11:00');
     await reschedule.getByRole('button', { name: 'Save new time' }).click();
     await page.getByText(/11:00 AM \(America\/New_York\)/).waitFor();
-    await page.getByRole('button', { name: 'Mark follow-up complete' }).click();
+    assert.deepEqual(await queue.getByRole('heading', { level: 3 }).allTextContents(), ['Next interview', 'Next follow-up']);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await queue.getByRole('button', { name: 'Mark follow-up complete' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Mark complete' }).click();
     await page.getByText('Follow-up completed.', { exact: true }).waitFor();
-    await page.getByRole('heading', { name: 'Next interview', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Reschedule interview' }).click();
+    assert.deepEqual(await queue.getByRole('heading', { level: 3 }).allTextContents(), ['Next interview']);
+    await page.setViewportSize({ width: 390, height: 568 });
+    await queue.getByRole('button', { name: 'Reschedule interview' }).click();
     const overviewInterviewEdit = page.getByRole('dialog', { name: 'Edit interview' });
     await overviewInterviewEdit.waitFor();
     assert.equal(await overviewInterviewEdit.getByLabel('Interview date').inputValue(), recordDate);

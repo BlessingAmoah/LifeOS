@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { format, parseISO } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useUrlView } from '../hooks/useUrlView';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -66,11 +65,20 @@ interface CareerProfile {
 }
 
 const Career = () => {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const resultId = params.get('record');
+  const interviewPanel = params.get('interviewPanel');
   const year = useHistoryYear()?.year ?? null;
   const today = useLocalCalendarDate();
-  const [viewMode, setViewMode] = useUrlView(employmentViews, 'dashboard');
+  const viewMode = employmentViews.find(view => view.id === params.get('view'))?.id ?? 'dashboard';
+  const setViewMode = (view: EmploymentView) => {
+    if (view === viewMode) return;
+    const next = new URLSearchParams(params);
+    next.set('view', view);
+    next.delete('record');
+    next.delete('interviewPanel');
+    setParams(next);
+  };
   const [notices, setNotices] = useState<Partial<Record<EmploymentView, MutationNotice>>>({});
   const setNotice = (view: EmploymentView, notice?: MutationNotice) => {
     setNotices(previous => ({ ...previous, [view]: notice }));
@@ -103,6 +111,7 @@ const Career = () => {
   const [quickRoleStatus, setQuickRoleStatus] = useState('');
   const [overviewRoleDraft, setOverviewRoleDraft] = useState<RoleDraft | null>(null);
   const [overviewInterviewEdit, setOverviewInterviewEdit] = useState<InterviewPrep | null>(null);
+  const actionQueueTitle = useRef<HTMLHeadingElement>(null);
   const queryClient = useQueryClient();
 
   // Queries
@@ -115,12 +124,12 @@ const Career = () => {
 
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const schedule = useQuery({
-    queryKey: ['interview-prep', 'next-schedule', zone],
+    queryKey: ['interview-prep', 'schedule-queue', zone],
     enabled: viewMode === 'dashboard',
     refetchInterval: 60_000,
     queryFn: async ({ signal }) => (await api.get<{
       interview: InterviewPrep; kind: 'interview' | 'follow-up'; date: string; zone: string | null;
-    }[]>('/interview-prep/next-schedule', { signal, params: { zone } })).data[0] ?? null,
+    }[]>('/interview-prep/next-schedule', { signal, params: { zone, mode: 'queue' } })).data,
   });
 
   const { data: milestones, isLoading: milestonesLoading, error: milestonesError } = useQuery({
@@ -194,6 +203,7 @@ const Career = () => {
     onSuccess: async (_response, { schedule }) => {
       await queryClient.invalidateQueries({ queryKey: ['interview-prep'] });
       setNotice('dashboard', { error: false, message: schedule ? 'Follow-up rescheduled.' : 'Follow-up completed.' });
+      if (!schedule && document.activeElement === document.body) actionQueueTitle.current?.focus({ preventScroll: true });
     },
     ...mutationFeedback('Failed to update follow-up'),
   });
@@ -214,8 +224,11 @@ const Career = () => {
     .sort((a, b) => a.application_date.localeCompare(b.application_date) || a.id.localeCompare(b.id)) : [];
   const oldestOpenApplication = openApplications[0];
   const recentApplications = openApplications.slice(-3).reverse();
-  const nextSchedule = schedule.data;
-  const overdueFollowUp = nextSchedule?.kind === 'follow-up' && Date.parse(nextSchedule.date) < Date.now();
+  const nextInterview = schedule.data?.find(item => item.kind === 'interview');
+  const nextFollowUp = schedule.data?.find(item => item.kind === 'follow-up');
+  const overdueFollowUp = !!nextFollowUp && Date.parse(nextFollowUp.date) < Date.now();
+  const actionQueue = overdueFollowUp ? [nextFollowUp, nextInterview] : [nextInterview, nextFollowUp];
+  const hasSchedule = !!(nextInterview || nextFollowUp);
   const currentRole = dashboardRoles?.find(role => isActiveCurrentRole(role, today));
   const overviewSkill = dashboardSkills?.find(needsSkillDevelopment) ?? dashboardSkills?.[0];
   const overviewGoal = goals?.find(goal => goal.status === 'active');
@@ -225,11 +238,13 @@ const Career = () => {
     setProfileValue('current_focus', profile?.current_focus || '');
     setShowProfileForm(true);
   };
-  const overviewSearch = (view: EmploymentView, record?: string) => {
+  const overviewSearch = (view: EmploymentView, record?: string, panel?: 'prep' | 'followup') => {
     const search = new URLSearchParams(params);
     search.set('view', view);
     if (record) search.set('record', record);
     else search.delete('record');
+    if (panel) search.set('interviewPanel', panel);
+    else search.delete('interviewPanel');
     return `?${search}`;
   };
   const notice = notices[viewMode];
@@ -281,21 +296,55 @@ const Career = () => {
       {overview && (
         <>
           <section className="dashboard-section career-follow-up" aria-labelledby="career-follow-up-title">
-            <h2 id="career-follow-up-title">Up next</h2>
-            <div className="career-priority">
-              {schedule.isPending && <p role="status">Checking scheduled follow-ups…</p>}
-              {schedule.isError && <ErrorMessage message={nextSchedule ? 'Could not refresh the schedule. Showing the last loaded item.' : 'Could not load schedule.'}
-                onRetry={() => void schedule.refetch()} />}
-              {nextSchedule && <>
-                <h3 className="career-overview-badge" data-overdue={overdueFollowUp || undefined}>
-                  {overdueFollowUp ? 'Overdue follow-up' : `Next ${nextSchedule.kind}`}
-                </h3>
-                <p><strong>{nextSchedule.interview.role} at {nextSchedule.interview.company}</strong></p>
-                <p><CareerScheduleTime date={nextSchedule.date} zone={nextSchedule.zone} />
-                  {!nextSchedule.zone && ' · Time not set'}</p>
-              </>}
-              {!nextSchedule && schedule.isSuccess && oldestOpenApplication && (
-                <>
+            <h2 id="career-follow-up-title" ref={actionQueueTitle} tabIndex={-1}>Action queue</h2>
+            {schedule.isPending && <p role="status">Checking interviews and follow-ups…</p>}
+            {schedule.isError && <ErrorMessage message={hasSchedule ? 'Could not refresh the schedule. Showing the last loaded items.' : 'Could not load schedule.'}
+              onRetry={() => void schedule.refetch()} />}
+            {hasSchedule && <ul className="career-action-queue" role="list">
+              {actionQueue.map(item => {
+                if (!item) return null;
+                const { interview, kind, date, zone } = item;
+                const followUp = kind === 'follow-up';
+                const overdue = followUp && overdueFollowUp;
+                return <li key={kind} className="career-priority" data-overdue={overdue || undefined}>
+                  <h3 className="career-overview-badge" data-overdue={overdue || undefined}>
+                    {overdue ? 'Overdue follow-up' : `Next ${kind}`}
+                  </h3>
+                  <p><strong>{interview.role} at {interview.company}</strong></p>
+                  <p className="career-overview-muted"><CareerScheduleTime date={date} zone={zone} />
+                    {!zone && ' · Time not set'}{!followUp && interview.stage && ` · ${interview.stage}`}</p>
+                  <div className="career-overview-actions">
+                    <Link className="btn-primary" to={{ search: overviewSearch('interviews', interview.id, followUp ? 'followup' : 'prep') }}>
+                      {followUp ? 'Open follow-up' : 'Open interview prep'}
+                    </Link>
+                    {followUp ? <>
+                      <ConfirmButton className="btn-secondary" disabled={followUpMutation.isPending}
+                        confirmationTitle="Mark this follow-up complete?" consequence="The original schedule and interview outcome will be kept."
+                        confirmLabel="Mark complete" onConfirm={() => followUpMutation.mutate({ interview })}>
+                        Mark follow-up complete
+                      </ConfirmButton>
+                      <DetailPanel key={interview.id} title="Reschedule follow-up" trigger="Reschedule follow-up">{close => <form onSubmit={event => {
+                        event.preventDefault();
+                        const data = new FormData(event.currentTarget);
+                        followUpMutation.mutate({ interview, schedule: { local: String(data.get('date')), zone: String(data.get('zone')).trim() } }, { onSuccess: close });
+                      }}>
+                        <label>New follow-up date and time <input name="date" type="datetime-local" required defaultValue={scheduleInput(date, zone)} /></label>
+                        <label>Time zone (for example America/New_York) <input name="zone" required
+                          defaultValue={zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} /></label>
+                        {followUpMutation.isError && followUpMutation.variables.schedule &&
+                          <ErrorMessage message={notices.dashboard?.message ?? 'Could not reschedule this follow-up.'} />}
+                        <button type="submit" className="btn-primary" disabled={followUpMutation.isPending}>Save new time</button>
+                      </form>}</DetailPanel>
+                    </> : <button type="button" className="btn-secondary" onClick={() => {
+                      setOverviewInterviewEdit(interview);
+                      setViewMode('interviews');
+                    }}>Reschedule interview</button>}
+                  </div>
+                </li>;
+              })}
+            </ul>}
+            {!hasSchedule && schedule.isSuccess && (oldestOpenApplication
+              ? <div className="career-priority">
                   <h3 className="career-overview-badge">Application follow-up</h3>
                   <p><strong>{oldestOpenApplication.role} at {oldestOpenApplication.company}</strong></p>
                   <p>Oldest open application · {pipelineStages[oldestOpenApplication.stage]} · Applied{' '}
@@ -303,44 +352,9 @@ const Career = () => {
                       {format(parseISO(oldestOpenApplication.application_date.slice(0, 10)), 'MMM d')}
                     </time>
                   </p>
-                </>
-              )}
-              {schedule.isSuccess && !nextSchedule && !oldestOpenApplication &&
-                <p>{applicationsLoading ? 'Checking open applications…' : applicationsError ? 'Open applications are unavailable.' : 'No interviews or follow-ups scheduled.'}</p>}
-            </div>
-            {(nextSchedule || (schedule.isSuccess && oldestOpenApplication)) && <div className="career-overview-actions">
-              {nextSchedule ? <Link className="btn-primary" to={{ search: overviewSearch('interviews', nextSchedule.interview.id) }}>
-                Open {nextSchedule.kind}
-              </Link> : <Link className="btn-primary" to={{ search: overviewSearch('applications', oldestOpenApplication?.id) }}>
-                Open application
-              </Link>}
-              {nextSchedule?.kind === 'follow-up' && <>
-                <ConfirmButton className="btn-secondary" disabled={followUpMutation.isPending}
-                  confirmationTitle="Mark this follow-up complete?" consequence="The original schedule and interview outcome will be kept."
-                  confirmLabel="Mark complete" onConfirm={() => followUpMutation.mutate({ interview: nextSchedule.interview })}>
-                  Mark follow-up complete
-                </ConfirmButton>
-                <DetailPanel key={nextSchedule.interview.id} title="Reschedule follow-up" trigger="Reschedule follow-up">{close => <form onSubmit={event => {
-                  event.preventDefault();
-                  const data = new FormData(event.currentTarget);
-                  followUpMutation.mutate({ interview: nextSchedule.interview,
-                    schedule: { local: String(data.get('date')), zone: String(data.get('zone')).trim() },
-                  }, { onSuccess: close });
-                }}>
-                  <label>New follow-up date and time <input name="date" type="datetime-local" required
-                    defaultValue={scheduleInput(nextSchedule.date, nextSchedule.zone)} /></label>
-                  <label>Time zone (for example America/New_York) <input name="zone" required
-                    defaultValue={nextSchedule.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} /></label>
-                  {followUpMutation.isError && followUpMutation.variables.schedule &&
-                    <ErrorMessage message={notices.dashboard?.message ?? 'Could not reschedule this follow-up.'} />}
-                  <button type="submit" className="btn-primary" disabled={followUpMutation.isPending}>Save new time</button>
-                </form>}</DetailPanel>
-              </>}
-              {nextSchedule?.kind === 'interview' && <button type="button" className="btn-secondary" onClick={() => {
-                setOverviewInterviewEdit(nextSchedule.interview);
-                setViewMode('interviews');
-              }}>Reschedule interview</button>}
-            </div>}
+                  <Link className="btn-primary" to={{ search: overviewSearch('applications', oldestOpenApplication.id) }}>Open application</Link>
+                </div>
+              : <p>{applicationsLoading ? 'Checking open applications…' : applicationsError ? 'Open applications are unavailable.' : 'No interviews or follow-ups scheduled.'}</p>)}
           </section>
           <div className="career-dashboard">
             <section className="dashboard-section" aria-labelledby="career-pipeline-title">
@@ -553,7 +567,7 @@ const Career = () => {
       {viewMode === 'resumes' && <CareerResumes linkedId={resultId} adding={showResumeForm}
         onCloseAdd={() => setShowResumeForm(false)} addButton={addResumeButton} />}
 
-      {viewMode === 'interviews' && <CareerInterviews linkedId={resultId} adding={showInterviewForm}
+      {viewMode === 'interviews' && <CareerInterviews linkedId={resultId} linkedPanel={interviewPanel === 'prep' || interviewPanel === 'followup' ? interviewPanel : undefined} adding={showInterviewForm}
         onCloseAdd={() => setShowInterviewForm(false)} addButton={addInterviewButton}
         editFromOverview={overviewInterviewEdit} onCloseOverviewEdit={() => setOverviewInterviewEdit(null)} />}
 

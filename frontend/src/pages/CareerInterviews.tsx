@@ -218,8 +218,8 @@ function InterviewWorkspace({ row, panel, onPanel, onClose, onEdit, complete, bu
   </InterviewDialog>;
 }
 
-export default function CareerInterviews({ linkedId, adding, onCloseAdd, addButton, editFromOverview, onCloseOverviewEdit }: {
-  linkedId: string | null; adding: boolean; onCloseAdd: () => void; addButton: RefObject<HTMLButtonElement | null>;
+export default function CareerInterviews({ linkedId, linkedPanel, adding, onCloseAdd, addButton, editFromOverview, onCloseOverviewEdit }: {
+  linkedId: string | null; linkedPanel?: Panel; adding: boolean; onCloseAdd: () => void; addButton: RefObject<HTMLButtonElement | null>;
   editFromOverview: InterviewPrep | null; onCloseOverviewEdit: () => void;
 }) {
   const account = useAuthStore(state => state.user?.id);
@@ -303,6 +303,7 @@ export default function CareerInterviews({ linkedId, adding, onCloseAdd, addButt
     onSuccess: row => { putInCache(row); setWorkspace(current => current?.row.id === row.id ? { ...current, row } : current); },
     onError: () => { void cache.invalidateQueries({ queryKey: key }); },
   });
+  const resetCompletion = complete.reset;
   const workspaceRow = workspace && (rows?.find(row => row.id === workspace.row.id) ?? workspace.row);
   const closeEditor = () => {
     if (!workspace) setFocus(editor ? actionId(editor.id) : 'add');
@@ -325,15 +326,19 @@ export default function CareerInterviews({ linkedId, adding, onCloseAdd, addButt
   }, [focus, workspace, editor, adding, deleting, addButton]);
   useEffect(() => {
     if (!linkedId) handledLink.current = null;
-    if (!linkedId || handledLink.current === linkedId || workspace || editor || adding || !rows) return;
+    const linkKey = `${linkedId}:${linkedPanel ?? ''}`;
+    if (!linkedId || handledLink.current === linkKey || workspace || editor || adding || !rows) return;
     const row = rows.find(row => row.id === linkedId);
     if (!row) return;
     if (!isInHistoryYear(year, row.interview_date)) { scope?.selectYear(null); return; }
     const target = document.getElementById(titleId(linkedId));
     if (!target) { setView('all'); setType(''); setSearch(''); return; }
-    handledLink.current = linkedId;
-    target.focus();
-  }, [linkedId, rows, workspace, editor, adding, year, scope, view, type, text]);
+    handledLink.current = linkKey;
+    if (linkedPanel) {
+      resetCompletion();
+      setWorkspace({ row, panel: linkedPanel, trigger: titleId(linkedId) });
+    } else target.focus();
+  }, [linkedId, linkedPanel, rows, workspace, editor, adding, year, scope, view, type, text, resetCompletion]);
 
   return <>
     <section className="career-interview-panel" aria-labelledby="career-interview-priorities">

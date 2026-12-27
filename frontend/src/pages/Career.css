@@ -175,6 +175,14 @@
 }
 .career-overview-actions { justify-content: start; }
 .career-priority { display: grid; justify-items: start; gap: .3rem; min-width: 0; }
+.career-action-queue { display: grid; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+.career-action-queue > li {
+  padding: .55rem .65rem;
+  border: 1px solid var(--border);
+  border-inline-start: .25rem solid var(--positive);
+  border-radius: .5rem;
+}
+.career-action-queue > li[data-overdue] { border-inline-start-color: var(--caution); background: var(--caution-bg); }
 .career-overview-badge {
   display: inline-block;
   padding: .1rem .5rem;

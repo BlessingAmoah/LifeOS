@@ -524,7 +524,7 @@ try {
       interview_time: '02:30', interview_time_zone: 'America/New_York' };
     assert.equal((await request('/interview-prep', 'POST', interview)).status, 400, 'Reject a nonexistent DST wall time');
     const scheduled = await request('/interview-prep', 'POST', { ...interview, interview_time: '03:30',
-      follow_up_local: '2027-03-15T09:00', follow_up_time_zone: 'Europe/London' });
+      follow_up_local: '2027-03-15T09:00', follow_up_time_zone: 'Europe/London', outcome: 'passed' });
     assert.equal(scheduled.status, 201);
     assert.equal(scheduled.data.interview_at, '2027-03-14T07:30:00.000Z');
     assert.equal(scheduled.data.follow_up_at, '2027-03-15T09:00:00.000Z');
@@ -532,6 +532,27 @@ try {
     assert.equal(edited.status, 200);
     assert.equal(edited.data.follow_up_time_zone, 'Europe/London');
     assert.equal(edited.data.follow_up_at, scheduled.data.follow_up_at);
+    const upcomingDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const upcoming = await request('/interview-prep', 'POST', { company: 'Upcoming employer', role: 'Engineer', interview_date: upcomingDate });
+    const overdue = await request('/interview-prep', 'POST', { company: 'Follow-up employer', role: 'Analyst', outcome: 'passed',
+      follow_up_local: '2020-01-01T09:00', follow_up_time_zone: 'UTC' });
+    const secondFollowUp = await request('/interview-prep', 'POST', { company: 'Another employer', role: 'Analyst', outcome: 'passed',
+      follow_up_local: '2020-01-02T09:00', follow_up_time_zone: 'UTC' });
+    assert.deepEqual([upcoming.status, overdue.status, secondFollowUp.status], [201, 201, 201]);
+    const schedulePath = '/interview-prep/next-schedule?zone=UTC';
+    const queuePath = `${schedulePath}&mode=queue`;
+    const summarizeSchedule = ({ data }) => data.map(item => [item.kind, item.interview.id, item.date, item.zone]);
+    const first = ['follow-up', overdue.data.id, '2020-01-01T09:00:00.000Z', 'UTC'];
+    const next = ['interview', upcoming.data.id, upcomingDate, null];
+    assert.deepEqual(summarizeSchedule(await request(schedulePath)), [first], 'Default endpoint still returns the earliest single event');
+    assert.deepEqual(summarizeSchedule(await request(queuePath)), [first, next], 'The second overdue follow-up cannot hide the next interview');
+    assert.deepEqual((await peer(queuePath)).data, []);
+    assert.equal((await request(`/interview-prep/${overdue.data.id}/follow-up`, 'PATCH', {
+      action: 'complete', scheduled_at: overdue.data.follow_up_at, scheduled_zone: overdue.data.follow_up_time_zone,
+    })).status, 200);
+    assert.deepEqual(summarizeSchedule(await request(queuePath)), [
+      ['follow-up', secondFollowUp.data.id, '2020-01-02T09:00:00.000Z', 'UTC'], next,
+    ]);
     console.log('Verified partial health updates, receipt link retries and single expense totals, and time-zone-aware employment scheduling.');
   } finally { await trackerDb.end(); }
   browserServer = await preview({
