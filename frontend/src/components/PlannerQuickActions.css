@@ -1,0 +1,14 @@
+.planner-quick-button { min-height: 44px; }
+.planner-quick-form, .planner-quick-form label { display: grid; gap: .55rem; }
+.planner-quick-form button { justify-self: start; }
+.planner-quick-form :is(input, select), .planner-today-controls :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: .35rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+}

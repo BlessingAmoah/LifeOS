@@ -153,6 +153,16 @@ try {
         [...daily, ...todos].find(item => item.id === completion[1]).completed_at = request.postDataJSON().completed ? `${today}T20:00:00Z` : null;
         return route.fulfill({ json: {} });
       }
+      const reschedule = pathname.match(/\/planner-tasks\/([^/]+)\/reschedule$/);
+      if (reschedule) {
+        assert.equal(request.method(), 'PATCH');
+        const item = todos.find(task => task.id === reschedule[1]);
+        const { from, to } = request.postDataJSON();
+        assert.equal(item.due_on, from);
+        assert.ok(to > from);
+        item.due_on = to;
+        return route.fulfill({ status: 204 });
+      }
       const habitLog = pathname.match(/\/habits\/([^/]+)\/logs$/);
       if (habitLog) {
         const { status, completed_on: date } = request.postDataJSON();
@@ -1084,6 +1094,61 @@ try {
       assert.ok(link.height >= 44 && link.x + link.width <= card.x + card.width,
         `${width}px: linked record button should fit and be easy to tap`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+
+    await page.clock.setSystemTime(new Date(`${today}T20:00:00Z`));
+    todos.push(task('quick-renew', 'Review membership renewal', today));
+    daily.push({ ...task('repeat-quick-check', 'Repeat schedule check', null), repeat_rule: 'daily' });
+    habits.push(habit('quick-reading', 'Read for ten minutes', 'daily', null, 'completed'));
+    const plan = `${origin}/dashboard/planner`;
+    await page.goto(`${plan}?date=${today}&filter=open`);
+    const show = page.getByRole('combobox', { name: 'Show', exact: true });
+    const renewDetail = page.getByRole('button', { name: 'Review membership renewal', exact: true });
+    await progress.waitFor();
+    const beforeQuickChange = await progress.getAttribute('value');
+    await page.getByRole('button', { name: 'Repeat schedule check', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Reschedule Repeat schedule check', exact: true }).count(), 0);
+    await renewDetail.press('Enter');
+    await page.getByRole('link', { name: 'Open in Tasks', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to plan' }).press('Enter');
+    await renewDetail.and(page.locator(':focus')).waitFor();
+    assert.equal(await page.getByLabel('Plan date').inputValue(), today);
+    assert.equal(await show.inputValue(), 'open');
+    assert.equal(await progress.getAttribute('value'), beforeQuickChange);
+
+    await page.getByRole('button', { name: 'Reschedule Review membership renewal', exact: true }).press('Enter');
+    const rescheduleDialog = page.getByRole('dialog', { name: 'Reschedule Review membership renewal' });
+    assert.equal(await rescheduleDialog.getByLabel('New date').inputValue(), tomorrow);
+    await rescheduleDialog.getByRole('button', { name: 'Save new date' }).click();
+    await page.getByRole('status').getByText('Rescheduled Review membership renewal to Dec 24, 2026.').waitFor();
+    await renewDetail.waitFor({ state: 'detached' });
+    await page.getByLabel('Plan date').fill(tomorrow);
+    await renewDetail.waitFor();
+
+    await page.getByLabel('Plan date').fill(today);
+    await show.selectOption('habits');
+    const readingDetail = page.getByRole('button', { name: 'Read for ten minutes', exact: true });
+    await readingDetail.press('Enter');
+    await page.getByRole('dialog', { name: 'Read for ten minutes' }).getByRole('link', { name: 'Open in Habits' }).click();
+    await page.getByRole('link', { name: 'Back to plan' }).click();
+    await readingDetail.and(page.locator(':focus')).waitFor();
+    assert.equal(await show.inputValue(), 'habits');
+    await page.getByRole('button', { name: 'Log check-in for Read for ten minutes' }).press('Enter');
+    const logDialog = page.getByRole('dialog', { name: 'Log check-in: Read for ten minutes' });
+    await logDialog.getByRole('combobox', { name: 'Status' }).selectOption('partial');
+    await logDialog.getByRole('button', { name: 'Save check-in' }).click();
+    await page.getByRole('status').getByText('Saved: Read for ten minutes').waitFor();
+    assert.equal(habits.find(habit => habit.id === 'quick-reading').calendarDataWithStatus.find(log => log.date === today)?.status, 'partial');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Reopen Read for ten minutes' }).waitFor();
+
+    for (const [path, kind] of [['/tasks', 'tasks'], ['/habits', 'habits']]) {
+      await page.goto(`${origin}/dashboard${path}`);
+      const display = page.getByRole('group', { name: `Standalone ${kind} layout` });
+      await display.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+      await display.getByRole('button', { name: 'List', exact: true }).click();
+      await page.reload();
+      await display.getByRole('button', { name: 'List', pressed: true }).waitFor();
     }
 
     dataAvailable = false;

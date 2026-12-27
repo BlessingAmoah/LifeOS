@@ -217,6 +217,13 @@
   gap: .25rem .5rem;
 }
 .planner-today-card-heading { flex-wrap: wrap; }
+.planner-today-controls, .planner-today-controls label:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  align-items: center;
+}
+.planner-today-controls { margin-top: .5rem; }
 :is(.planner-today-count, .planner-task-overview-count) {
   padding: .1rem .5rem;
   border-radius: 999px;
@@ -291,6 +298,8 @@
   border-block-end: 1px solid var(--border);
   border-radius: 0;
 }
+:is(.planner-today, .planner-task-overview) .planner-rows > li { flex-wrap: wrap; }
+:is(.planner-today, .planner-task-overview) .planner-rows > li .planner-quick-button { font-size: .85rem; }
 .planner [data-activity-layout='grid'] :is(.planner-rows, .planner-habit-cards) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
@@ -315,6 +324,20 @@
 .planner [data-activity-layout='grid'] :is(.planner-rows, .planner-habit-card) .card-actions-trigger {
   grid-column: -2;
   justify-self: end;
+}
+.planner [data-activity-layout='grid'] .planner-rows > li > .planner-quick-button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+@media (max-width: 600px) {
+  .planner [data-activity-layout='list'] .planner-rows > li:has(> .planner-quick-button) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+  .planner [data-activity-layout='list'] .planner-rows > li > .planner-quick-button {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
 }
 .planner-rows.planner-overlap-pairs > li,
 .planner-rows.planner-auto-merge-list > li {

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import PlannerLayoutOptions from '../components/PlannerLayoutOptions';
+import PlannerReturnLink from '../components/PlannerReturnLink';
+import { TaskReschedule } from '../components/PlannerQuickActions';
+import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, addWeeks, addYears, endOfWeek, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
 import api from '../services/api';
@@ -94,6 +98,10 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   }, [hash, key, inPlanner]);
   const selectedDate = params.get('date') ?? '';
   const taskId = params.get('task');
+  const layout = usePlannerLayout(inPlanner ? 'task-plan' : 'standalone-tasks', 'grid');
+  const [rescheduleNotice, setRescheduleNotice] = useState('');
+  const rescheduleStatus = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (rescheduleNotice) rescheduleStatus.current?.focus({ preventScroll: true }); }, [rescheduleNotice]);
   const planDisclosure = useRef<HTMLDetailsElement>(null);
   const planToggle = useRef<HTMLElement>(null);
   const focusTask = useCallback((element: HTMLLIElement | null) => { element?.focus(); }, []);
@@ -103,7 +111,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const [now, setNow] = useState(Date.now);
   const [editor, setEditor] = useState<{ mode: 'edit' | 'move'; id: string; title: string; notes: string; period: Period;
     date: string; due_on?: string | null; scope?: 'this' | 'future'; repeat_ended?: boolean }>();
-  useEffect(() => { setEditor(undefined); }, [view, selectedDate, year]);
+  useEffect(() => { setEditor(undefined); setRescheduleNotice(''); }, [view, selectedDate, year]);
   useEffect(() => {
     const refresh = () => setNow(Date.now());
     const timer = window.setInterval(refresh, 30_000);
@@ -323,6 +331,9 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
         <small>Done <time dateTime={task.completed_at}>{format(parseISO(task.completed_at), 'MMM d, yyyy')}</time></small>}
       {task.notes && <details open={taskId === task.id || undefined}><summary>Notes</summary><p>{task.notes}</p></details>}
       {editor?.id === task.id && editorForm(editor)}
+      {(taskPeriod === 'daily' || taskPeriod === 'todo') && (taskPeriod === 'daily' || task.due_on) && <TaskReschedule
+        task={task} date={taskPeriod === 'daily' ? date : task.due_on!} disabled={busy || Boolean(editor)}
+        onSaved={setRescheduleNotice} />}
     </li>)}
   </ul>;
 
@@ -340,8 +351,10 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
   const selectedDueToday = dueToday.find(task => task.id === taskId);
   const plannerPlan = inPlanner && !overdueView && !todo && period !== 'daily';
 
-  return <div className={`tasks-page${plannerPlan ? ' planner-period-plan planner-view-stack' : ''}`}>
+  return <div className={`tasks-page${plannerPlan ? ' planner-period-plan planner-view-stack' : ''}`}
+    data-task-layout={layout.layout}>
     {!inPlanner && <header><h1>Tasks</h1></header>}
+    <PlannerReturnLink />
     {!inPlanner && <nav className="daily-views task-periods" aria-label="Task views">
       <button type="button" disabled={busy} aria-pressed={isToday}
         onClick={() => selectView('daily')}>Today</button>
@@ -364,6 +377,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
         </div>
       </details>
     </nav>}
+    <PlannerLayoutOptions label={inPlanner ? 'Tasks layout' : 'Standalone tasks layout'} {...layout} />
     {!todo && todoList.isError && <ErrorMessage message="Could not load upcoming to-dos." onRetry={() => void todoList.refetch()} />}
     {!isToday && !plannerPlan && upcomingSection}
     {overdueView || todo ? null
@@ -403,6 +417,7 @@ export default function Tasks({ inPlanner = false }: { inPlanner?: boolean }) {
     {update.isError && <ErrorMessage message={financeErrorMessage(update.error)} />}
     {manage.isError && (manage.variables.kind === 'delete' || !original)
       && <ErrorMessage message={taskActionError} />}
+    <div role="status" tabIndex={-1} ref={rescheduleStatus} hidden={!rescheduleNotice}>{rescheduleNotice}</div>
     <div role="status">{moved && destination ? <>Moved to {moved.period === 'resolution' ? 'Resolutions' :
       periodLabel(moved.period, periodDate(moved.period, parseISO(moved.date)))}.{' '}
       <Link to={{ search: destination.toString() }} onClick={() => manage.reset()}>Open plan</Link></>

@@ -12,6 +12,8 @@ import { HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
 import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
 import PlannerConversionButton from '../components/PlannerConversionButton';
 import PlannerLayoutOptions from '../components/PlannerLayoutOptions';
+import PlannerReturnLink from '../components/PlannerReturnLink';
+import { HabitQuickCheckIn } from '../components/PlannerQuickActions';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import ExportButtons from '../components/ExportButtons';
@@ -59,7 +61,7 @@ export function PlannerHabits() {
 
 const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDailyActivityActions> }) => {
   const inPlanner = Boolean(plannerActions);
-  const activityLayout = usePlannerLayout('habits');
+  const activityLayout = usePlannerLayout(inPlanner ? 'habits' : 'standalone-habits', inPlanner ? 'list' : 'grid');
   const [params, setParams] = useSearchParams();
   const { hash, key } = useLocation();
   const resultId = params.get('record');
@@ -215,6 +217,9 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
         </button>}
         <HabitActions name={habit.name} onEdit={trigger => openForm(habit, trigger)}
           onDelete={() => deleteMutation.mutate(habit)} isDeleting={deleteMutation.isPending} />
+        {state && <HabitQuickCheckIn name={habit.name} date={state.log?.date ?? today} status={state.log?.status}
+          disabled={logMutation.isPending}
+          onSave={status => logMutation.mutate({ habitId: habit.id, status, completedOn: state.log?.date ?? today })} />}
       </div>
     </li>
   );
@@ -235,10 +240,10 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
       checkIn={status}
       currentStatus={description}
       calendarSearch={calendarSearch(habit.id)}
-      onLog={(status, date = today) => {
+      onLog={(status, date = today, replaceStatus) => {
         if (plannerActions) {
           if (status !== 'partial') plannerHeading.current?.focus({ preventScroll: true });
-          plannerActions.changeHabit(habit, date, status);
+          plannerActions.changeHabit(habit, date, status, replaceStatus);
         } else logMutation.mutate({ habitId: habit.id, status, completedOn: date });
       }}
       onEdit={trigger => openForm(habit, trigger)}
@@ -268,13 +273,14 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
     </section>;
 
   return (
-    <div className={inPlanner ? 'habits planner-habits' : 'habits'} data-activity-layout={inPlanner ? activityLayout.layout : undefined}>
+    <div className={inPlanner ? 'habits planner-habits' : 'habits'} data-activity-layout={activityLayout.layout}>
       <div className={inPlanner ? 'planner-habits-panel planner-habits-intro' : undefined}>
       <div className="page-header history-heading">
         {inPlanner ? <h2 ref={plannerHeading} tabIndex={-1} id="planner-habits-heading">Habits</h2> : <h1>Habits</h1>}
         {inPlanner && <time dateTime={today}>{format(localToday, 'EEEE, MMM d')}</time>}
         {(viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
       </div>
+      <PlannerReturnLink />
       {inPlanner && <p>Check in on what is due and review your routines in one place.</p>}
       {!inPlanner && <nav className="daily-views" aria-label="Habit views">
         {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
@@ -327,7 +333,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
         {viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
           <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} today={today} inPlanner={inPlanner} />}
       </div>
-      {inPlanner && <PlannerLayoutOptions label="Habits layout" {...activityLayout} />}
+      {viewMode !== 'calendar' && <PlannerLayoutOptions label={inPlanner ? 'Habits layout' : 'Standalone habits layout'} {...activityLayout} />}
       </div>
       {plannerActions && <DailyUndo actions={plannerActions} />}
 
@@ -751,7 +757,7 @@ const HabitCard = ({
   calendarSearch,
 }: {
   habit: Habit;
-  onLog: (status: HabitStatus, date?: string) => void;
+  onLog: (status: HabitStatus, date?: string, replaceStatus?: boolean) => void;
   onEdit: (trigger: HTMLButtonElement | null) => void;
   onMove?: (trigger: HTMLButtonElement | null) => void;
   onDelete: () => void;
@@ -842,6 +848,8 @@ const HabitCard = ({
       <span>{habitGroup(habit).label} · {currentStatus ?? 'No check-in due today.'}</span>
       {streak !== null && <span>Streak: {streak}</span>}
     </div>
+    {checkIn && <HabitQuickCheckIn name={habit.name} date={checkIn.log?.date ?? today} status={checkIn.log?.status}
+      disabled={isLogging} onSave={status => onLog(status, checkIn.log?.date ?? today, true)} />}
   </article>;
 
   return (

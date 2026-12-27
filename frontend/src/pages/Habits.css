@@ -392,3 +392,7 @@
   margin: 0;
   color: var(--text);
 }
+.habits:not(.planner-habits)[data-activity-layout='list'] :is(.habits-list, .daily-panel .dashboard-compact-grid) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.planner-habit-card > .planner-quick-button { justify-self: start; width: fit-content; }

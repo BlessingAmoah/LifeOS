@@ -66,7 +66,7 @@ export function useDailyActivityController() {
         const { habit, date, status } = change;
         const previous = habit.calendarDataWithStatus?.find(log => log.date === date);
         const { data } = await habitPost(habit.id, date, status);
-        if ((status === 'completed' || status === 'not_today') && (previous || data?.id)) {
+        if (status !== 'not_completed' && (previous || data?.id)) {
           entry = { key, title: habit.name, reverse: () => previous
             ? habitPost(habit.id, date, previous.status, data?.version)
             : api.delete(`/habits/${habit.id}/logs/${data.id}`, { params: { expected_version: data.version } }) };
@@ -105,9 +105,9 @@ export function useDailyActivityController() {
     busy: mutation.isPending, error, notice, dismiss: () => setNotice(undefined),
     undo: (key: string) => { const entry = undoable[key]; if (entry) run({ undo: entry }); },
     changeTask: (task: Task, completed: boolean) => run({ change: { kind: 'task', task, completed } }),
-    changeHabit: (habit: Habit, date: string, status: HabitLog['status']) => {
+    changeHabit: (habit: Habit, date: string, status: HabitLog['status'], replaceStatus = false) => {
       const entry = undoable[habitUndoKey(habit.id, date)];
-      if (status === 'not_completed' && entry) run({ undo: entry });
+      if (status === 'not_completed' && entry && !replaceStatus) run({ undo: entry });
       else run({ change: { kind: 'habit', habit, date, status } });
     },
   };

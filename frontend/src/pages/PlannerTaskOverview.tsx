@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import ErrorMessage from '../components/ErrorMessage';
 import CardActions from '../components/CardActions';
 import { MoveTaskButton } from '../components/PlannerConversionButton';
 import PlannerLayoutOptions from '../components/PlannerLayoutOptions';
+import { TaskReschedule } from '../components/PlannerQuickActions';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { taskRepeatRules, useTaskCompletion, useTaskOverview, type OverviewTask } from '../hooks/usePlannerTasks';
@@ -38,6 +39,7 @@ export default function PlannerTaskOverview() {
   const completion = useTaskCompletion();
   const activityLayout = usePlannerLayout('tasks');
   const heading = useRef<HTMLHeadingElement>(null);
+  const [rescheduleNotice, setRescheduleNotice] = useState('');
   const undo = useRef<HTMLButtonElement>(null);
   const selected = params.get('task');
   const focus = useCallback((element: HTMLLIElement | null) => { element?.focus(); }, []);
@@ -90,6 +92,11 @@ export default function PlannerTaskOverview() {
         {!task.repeat_ended && <CardActions name={task.title}>
           {close => <MoveTaskButton task={task} closeActions={close} />}
         </CardActions>}
+        {date && (task.period === 'daily' || task.period === 'todo') && <TaskReschedule task={task} date={date}
+          disabled={completion.isPending} onSaved={message => {
+            setRescheduleNotice(message);
+            heading.current?.focus({ preventScroll: true });
+          }} />}
       </li>;
     })}
   </ul>;
@@ -103,13 +110,17 @@ export default function PlannerTaskOverview() {
       <p>Review open work across your plans and to-dos.</p>
       <div className="planner-task-filter" role="group" aria-label="Show tasks">
         {filters.map(({ id, label }) => <button key={id} type="button" className="btn-secondary"
-          aria-pressed={filter.id === id} onClick={() => setParams(id === 'all' ? {} : { view: id })}>{label}</button>)}
+          aria-pressed={filter.id === id} onClick={() => {
+            setRescheduleNotice('');
+            setParams(id === 'all' ? {} : { view: id });
+          }}>{label}</button>)}
       </div>
       <PlannerLayoutOptions label="Tasks layout" {...activityLayout} />
     </header>
     {tasks.isPending && <p role="status">Loading tasks…</p>}
     {tasks.isError && <ErrorMessage message="Could not load tasks." onRetry={() => void tasks.refetch()} />}
     {completion.isError && <ErrorMessage message="Could not update the task. Try again." />}
+    {rescheduleNotice && <p className="daily-undo" role="status">{rescheduleNotice}</p>}
     {completion.isSuccess && <div className="planner-task-overview-feedback">
       <p role="status">{completion.variables.completed ? 'Marked complete.' : 'Reopened.'}</p>
       {completion.variables.completed && <button type="button" className="btn-secondary" ref={undo}

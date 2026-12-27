@@ -2,6 +2,10 @@
   display: grid;
   gap: 0.65rem;
 }
+.tasks-page[data-task-layout='list'] .task-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.task-list > li > .planner-quick-button { justify-self: start; width: fit-content; }
 
 .tasks-page :is(h1, h2, p) {
   margin: 0 0 0.4rem;

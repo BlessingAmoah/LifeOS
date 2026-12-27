@@ -14,8 +14,8 @@ export function useDailyActivityActions() {
   return actions;
 }
 
-export function DailyProgress({ daily, compact, showPercentage }: {
-  daily: ReturnType<typeof useDailyActivity>; compact?: boolean; showPercentage?: boolean;
+export function DailyProgress({ daily, compact, showPercentage, selectedDay }: {
+  daily: ReturnType<typeof useDailyActivity>; compact?: boolean; showPercentage?: boolean; selectedDay?: boolean;
 }) {
   const count = daily.todayTasks.length + daily.habitsDue;
   const done = daily.tasksDone + daily.habitsDone;
@@ -24,11 +24,13 @@ export function DailyProgress({ daily, compact, showPercentage }: {
       {' · '}Tasks {daily.tasksDone}/{daily.todayTasks.length} · Habits {daily.habitsDone}/{daily.habitsDue}
       {daily.checkIns.some(item => item.skipped) && ` · ${daily.checkIns.filter(item => item.skipped).length} skipped`}
     </>}{showPercentage && <span>{Math.round(done * 100 / count)}%</span>}</p>
-    {done === count && !daily.tasks.isFetching && !daily.todos.isFetching && !daily.habits.isFetching && <p role="status">All done for today.</p>}
-    <progress aria-label="Today’s progress" value={done} max={count} />
+    {done === count && !daily.tasks.isFetching && !daily.todos.isFetching && !daily.habits.isFetching && <p role="status">
+      {selectedDay ? 'All done for this date.' : 'All done for today.'}</p>}
+    <progress aria-label={selectedDay ? 'Selected date progress' : 'Today’s progress'} value={done} max={count} />
   </> : <p>{daily.ready ? daily.checkIns.some(item => item.skipped) ? `${daily.checkIns.filter(item => item.skipped).length} skipped. Nothing else scheduled.`
     : 'Nothing scheduled.' : daily.tasks.isError || daily.todos.isError || daily.habits.isError
-    ? 'Today’s progress is incomplete.' : 'Checking today’s plan…'}</p>;
+    ? selectedDay ? 'This date’s progress is incomplete.' : 'Today’s progress is incomplete.'
+    : selectedDay ? 'Loading this date’s plan…' : 'Checking today’s plan…'}</p>;
 }
 
 export function DailyUndo({ actions }: { actions: DailyActions }) {
