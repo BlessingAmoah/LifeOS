@@ -145,6 +145,21 @@
 .documents-pin > :first-child { overflow-wrap: anywhere; min-width: 0; }
 .documents-pin button { min-height: 44px; }
 .documents-pin > :last-child { min-width: 44px; }
+.documents-shortcuts { display: grid; align-items: start; gap: .75rem; margin-block: 1.25rem; }
+.documents-shortcuts .documents-pins { margin: 0; }
+@media (min-width: 900px) {
+  .documents-shortcuts:has(.documents-pins) { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+}
+.documents-recent { display: grid; gap: .6rem; min-width: 0; padding: .75rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.documents-recent h2 { font-size: 1.1rem; }
+.documents-recent :is(p, small) { color: var(--text-light); }
+.documents-recent ul { display: grid; gap: .375rem; padding: 0; margin: 0; list-style: none; }
+.documents-recent .documents-recent-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem;
+  width: 100%; min-height: 52px; text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+.documents-recent-row :is(strong, small) { display: block; }
+.documents-recent-icon { display: grid; place-items: center; min-width: 2rem; min-height: 2rem; border-radius: .45rem; background: var(--positive-bg); }
 
 .documents-breadcrumb {
   display: flex;

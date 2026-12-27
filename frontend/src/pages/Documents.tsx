@@ -45,10 +45,26 @@ type DocumentHit = Pick<Document, 'id' | 'document_type' | 'folder_id'> & {
 };
 type DocumentPage = { rows: Document[]; next_cursor: string | null };
 type DocumentCard = Pick<Document, 'id' | 'file_name' | 'document_type'> & { folder_name?: string | null; created_at?: string };
+type RecentDocument = Pick<Document, 'id' | 'file_name' | 'document_type' | 'folder_id'> & { folderName?: string };
+const recentLimit = 3;
+
+function loadRecentDocuments(key: string | null): RecentDocument[] {
+  const saved = readLocalWorkspace<unknown>(key, []);
+  if (!Array.isArray(saved)) return [];
+  return saved.filter((item): item is RecentDocument => !!item && typeof item.id === 'string'
+    && typeof item.file_name === 'string' && (item.document_type === 'file' || item.document_type === 'text')
+    && (item.folder_id === null || typeof item.folder_id === 'string')
+    && (item.folderName === undefined || typeof item.folderName === 'string'))
+    .filter((item, index, items) => items.findIndex(other => other.id === item.id) === index).slice(0, recentLimit)
+    .map(({ id, file_name, document_type, folder_id, folderName }) => ({ id, file_name, document_type, folder_id, folderName }));
+}
 
 const focusTitle = (element: HTMLHeadingElement | null) => { element?.focus(); };
 const folderLink = (id: string) => `/dashboard/documents?folder=${encodeURIComponent(id)}`;
 const fileButtonId = (id: string) => `document-open-${id}`;
+const fetchFolderPath = (id: string, signal: AbortSignal) =>
+  api.get<Folder[]>(`/documents/folders/${encodeURIComponent(id)}/path`, { signal }).then(response => response.data);
+const documentNotFound = (error: unknown) => isAxiosError(error) && error.response?.status === 404;
 function DocumentName({ name }: { name: string }) {
   const dot = name.lastIndexOf('.');
   const hasExtension = dot > 0 && dot < name.length - 1;
@@ -83,6 +99,8 @@ const Documents = () => {
   const [sort, setSort] = useState<'newest' | 'name'>('newest');
   const [params, setParams] = useSearchParams();
   const userId = useAuthStore(auth => auth.user?.id);
+  const recentKey = userId ? `lifeos-documents-recent:${userId}` : null;
+  const [recentDocuments, setRecentDocuments] = useState(() => loadRecentDocuments(recentKey));
   const layoutKey = userId ? `lifeos-documents-layout:${userId}` : null;
   const [layout, setLayout] = useState(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const selectedFolder = params.get('folder');
@@ -94,8 +112,7 @@ const Documents = () => {
   });
   const folderTrail = useQuery({
     queryKey: ['folder-path', userId, selectedFolder],
-    queryFn: selectedFolder ? ({ signal }) => api.get<Folder[]>(`/documents/folders/${encodeURIComponent(selectedFolder)}/path`, { signal })
-      .then(response => response.data) : skipToken,
+    queryFn: selectedFolder ? ({ signal }) => fetchFolderPath(selectedFolder, signal) : skipToken,
     retry: false,
   });
   const folderPath = folderTrail.data ?? [];
@@ -155,8 +172,17 @@ const Documents = () => {
     queryKey: ['documents', 'detail', userId, documentId],
     queryFn: documentId && localDocument?.document_type !== 'text' ? ({ signal }) => api.get<Document>(`/documents/${encodeURIComponent(documentId)}`, { signal })
       .then(response => response.data) : skipToken,
+    retry: (failureCount, error) => !documentNotFound(error) && failureCount < 1,
   });
   const selectedDocument = localDocument ?? linkedDocument.data;
+  const unavailableDocument = documentNotFound(linkedDocument.error);
+  useEffect(() => {
+    writeLocalWorkspace(recentKey, recentDocuments.length ? recentDocuments : null);
+  }, [recentDocuments, recentKey]);
+  useEffect(() => {
+    if (documentId && unavailableDocument) setRecentDocuments(previous => previous.some(item => item.id === documentId)
+      ? previous.filter(item => item.id !== documentId) : previous);
+  }, [documentId, unavailableDocument]);
   useRecentRecord(selectedDocument ? `/dashboard/documents?document=${encodeURIComponent(selectedDocument.id)}` : undefined,
     selectedDocument?.file_name);
   const selectedFile = selectedDocument?.document_type === 'file' ? selectedDocument : null;
@@ -193,7 +219,8 @@ const Documents = () => {
   const updateTextDocMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: { file_name: string; content: string } }) =>
       api.put(`/documents/text/${id}`, { ...data, content_format: 'rich' }),
-    onSuccess: () => {
+    onSuccess: (_, { id, data }) => {
+      setRecentDocuments(previous => previous.map(item => item.id === id ? { ...item, file_name: data.file_name } : item));
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       setEditingDocument(null);
       clearPreview();
@@ -203,6 +230,7 @@ const Documents = () => {
   const deleteFolderMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/documents/folders/${id}`),
     onSuccess: (_, id) => {
+      setRecentDocuments(previous => previous.filter(item => item.folder_id !== id));
       const path = folderLink(id);
       if (isPinned(path)) {
         const label = folders?.find(folder => folder.id === id)?.name ?? 'Folder';
@@ -217,6 +245,7 @@ const Documents = () => {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/documents/${id}`),
     onSuccess: (_, id) => {
+      setRecentDocuments(previous => previous.filter(item => item.id !== id));
       setLocatedFile(file => file?.id === id ? null : file);
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       if (id === documentId) clearPreview();
@@ -284,6 +313,13 @@ const Documents = () => {
     if (!viewerTrigger.current) searchInput.current?.focus();
     clearPreview();
   };
+  const openDocument = (id: string, trigger: HTMLButtonElement) => {
+    viewerTrigger.current = trigger;
+    setLastSelected(id);
+    const next = new URLSearchParams(params);
+    next.set('document', id);
+    setParams(next, { replace: !!documentId });
+  };
 
   const navigateToFolder = (id: string | null, path?: Folder[]) => {
     const next = new URLSearchParams(params);
@@ -348,6 +384,30 @@ const Documents = () => {
   const loading = activeDocumentList.isLoading || (!searchAll && (foldersLoading || (!!selectedFolder && folderTrail.isPending)));
   const failed = activeDocumentList.isError && !activeDocumentList.isFetchNextPageError || (!searchAll && foldersError);
   const filtersActive = !!(searchAll || keyword || documentType !== 'all' || year !== null);
+  const showRecentDocuments = !selectedFolder && !filtersActive && recentDocuments.length > 0;
+  const openedFolderId = selectedDocument?.folder_id;
+  const knownFolderName = openedFolderId ? folderPath.find(folder => folder.id === openedFolderId)?.name
+    ?? visibleDocuments.find(item => item.id === documentId)?.folder_name
+    ?? documentPins.find(item => item.id === openedFolderId)?.label
+    ?? recentDocuments.find(item => item.id === documentId && item.folder_id === openedFolderId)?.folderName : undefined;
+  const recentFolderPath = useQuery({
+    queryKey: ['folder-path', userId, openedFolderId],
+    queryFn: recentKey && openedFolderId && !knownFolderName && !unavailableDocument
+      ? ({ signal }) => fetchFolderPath(openedFolderId, signal) : skipToken,
+    retry: false,
+  });
+  const openedFolderName = knownFolderName ?? recentFolderPath.data?.find(folder => folder.id === openedFolderId)?.name;
+  useEffect(() => {
+    if (!recentKey || !selectedDocument || selectedDocument.id !== documentId || unavailableDocument) return;
+    const { id, file_name, document_type, folder_id } = selectedDocument;
+    const entry = { id, file_name, document_type, folder_id: folder_id ?? null, folderName: openedFolderName };
+    setRecentDocuments(previous => {
+      const first = previous[0];
+      if (first?.id === id && first.file_name === file_name && first.document_type === document_type
+        && first.folder_id === entry.folder_id && first.folderName === openedFolderName) return previous;
+      return [entry, ...previous.filter(item => item.id !== id)].slice(0, recentLimit);
+    });
+  }, [recentKey, selectedDocument, documentId, unavailableDocument, openedFolderName]);
   const empty = !visibleDocuments.length && !visibleFolders.length;
   const locatedOutsidePage = !missingFolder && !filtersActive && locatedFile?.folder_id === selectedFolder
     && !visibleDocuments.some(doc => doc.id === locatedFile.id) ? locatedFile : null;
@@ -382,13 +442,8 @@ const Documents = () => {
     <div key={doc.id} className="document-tile">
       <button type="button" className="document-card document-name" id={fileButtonId(doc.id)}
         aria-label={doc.file_name} title={doc.file_name} aria-describedby={`document-meta-${doc.id}`}
-        aria-current={(documentId ?? lastSelected) === doc.id || undefined} onClick={event => {
-          viewerTrigger.current = event.currentTarget;
-          setLastSelected(doc.id);
-          const next = new URLSearchParams(params);
-          next.set('document', doc.id);
-          setParams(next, { replace: !!documentId });
-        }}>
+        aria-current={(documentId ?? lastSelected) === doc.id || undefined}
+        onClick={event => openDocument(doc.id, event.currentTarget)}>
         <span className="document-file-icon" aria-hidden="true">{doc.document_type === 'text' ? '📝' : '📄'}</span>
         <DocumentName name={doc.file_name} />
       </button>
@@ -443,6 +498,22 @@ const Documents = () => {
           : <p role="status">{uploadFeedback.message}</p>)}
       </div>
 
+      <div className={showRecentDocuments ? 'documents-shortcuts' : undefined}>
+      {showRecentDocuments && <section className="documents-recent" aria-labelledby="documents-recent-title">
+        <div><h2 id="documents-recent-title">Continue reading</h2><p>The last three documents you opened.</p></div>
+        <ul>
+          {recentDocuments.map(item => <li key={item.id}>
+            <button type="button" className="btn-secondary documents-recent-row" aria-label={`Reopen ${item.file_name}`}
+              aria-describedby={`document-recent-meta-${item.id}`} onClick={event => openDocument(item.id, event.currentTarget)}>
+              <span className="documents-recent-icon" aria-hidden="true">{item.document_type === 'text' ? '📝' : '📄'}</span>
+              <span><strong>{item.file_name}</strong><small id={`document-recent-meta-${item.id}`}>
+                {item.document_type === 'text' ? 'Text note' : 'File'} · {item.folderName ?? (item.folder_id ? 'Saved folder' : 'Library root')}
+              </small></span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </li>)}
+        </ul>
+      </section>}
       {documentPins.length > 0 && <section className="documents-pins" aria-labelledby="documents-pins-title">
         <h2 id="documents-pins-title">Pinned folders</h2>
         <div className="documents-toolbar">
@@ -455,6 +526,7 @@ const Documents = () => {
           </div>)}
         </div>
       </section>}
+      </div>
       <header className="documents-library-header">
         <h2 tabIndex={-1} ref={libraryHeading}>Document library</h2>
         <div className="documents-layout" role="group" aria-label="Library layout">

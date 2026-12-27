@@ -23,7 +23,8 @@ try {
     await page.addInitScript(mode => {
       localStorage.setItem('lifeos-appearance', mode);
       localStorage.setItem('lifeos-auth', JSON.stringify({
-        state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
+        state: { isAuthenticated: true, token: 'fixture',
+          user: { id: sessionStorage.getItem('documents-fixture-account') || 'fixture', is_verified: true },
           lastActivityAt: Date.now() }, version: 0,
       }));
     }, appearance);
@@ -56,7 +57,9 @@ try {
     let searchAttempts = 0;
     const searchSorts = [];
     let folderPageAttempts = 0;
-    const note = { id: 'note', file_name: 'Local note', document_type: 'text', created_at: file.created_at };
+    const note = { id: 'note', file_name: 'Local note', document_type: 'text', created_at: file.created_at, folder_id: 'records' };
+    const older = { ...note, id: 'older', file_name: 'Older note' };
+    let olderAvailable = true;
     await page.route('**/api/**', route => {
       const req = route.request();
       const url = new URL(req.url());
@@ -70,7 +73,7 @@ try {
         assert.equal(url.searchParams.get('page'), 'true');
         if (url.searchParams.get('cursor') === 'fixture-next-page') {
           if (++folderPageAttempts <= 2) return route.fulfill({ status: 503, json: {} });
-          return route.fulfill({ json: { rows: [{ ...note, id: 'older', file_name: 'Older note' }], next_cursor: null } });
+          return route.fulfill({ json: { rows: [older], next_cursor: null } });
         }
         const inFolder = url.searchParams.get('folder_id') === 'records';
         return route.fulfill({ json: { rows: inFolder ? [note, image, { ...file, id: 'lease', file_name: 'Lease.pdf' }]
@@ -96,6 +99,7 @@ try {
           : route.fulfill({ status: 204 });
       }
       if (path === '/documents/folders/missing/path') return route.fulfill({ status: 404, json: {} });
+      if (path === '/documents/older' && !olderAvailable) return route.fulfill({ status: 404, json: {} });
       if (['/documents/remote/preview', '/documents/newer/preview'].includes(path)) {
         return route.fulfill({ contentType: 'application/pdf', body: pdfBytes });
       }
@@ -160,6 +164,7 @@ try {
           { id: 'archive', name: 'Archive', parent_folder_id: 'records' },
         ],
         '/documents/note': { ...note, content: 'Saved text' },
+        '/documents/older': { ...older, content: 'Saved content from the second page.' },
         '/documents/remote': file,
         '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
         '/documents/image': image,
@@ -387,6 +392,8 @@ try {
     assert.equal(await button('View Community').count(), 0);
 
     await open('documents');
+    const recent = page.getByRole('region', { name: 'Continue reading' });
+    await recent.waitFor({ state: 'hidden' });
     assert.equal(await page.locator('html').getAttribute('data-appearance'), appearance);
     const root = button('Library root');
     assert.ok((await root.boundingBox()).height >= 44);
@@ -462,6 +469,10 @@ try {
     await folderMore.click();
     await button('Older note').waitFor();
     assert.equal(await button('Local note').count(), 1);
+    await button(older.file_name).click();
+    await page.getByText('Saved content from the second page.').waitFor();
+    await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
+    await recent.waitFor({ state: 'hidden' });
     await page.getByLabel('Year', { exact: true }).selectOption('2026');
     await sort.selectOption('name');
     await search.fill('Outside');
@@ -571,6 +582,40 @@ try {
     assert.ok(await button('Upload file').isDisabled());
     await root.click();
     await rootTile.waitFor();
+    await recent.getByRole('button', { name: `Reopen ${rootFile.file_name}` }).waitFor();
+    assert.deepEqual(await recent.locator('strong').allTextContents(), [rootFile.file_name, older.file_name, image.file_name]);
+    await recent.getByText('Text note · Records', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.reload();
+    const reopenOlder = recent.getByRole('button', { name: `Reopen ${older.file_name}` });
+    await reopenOlder.press('Enter');
+    await page.getByRole('heading', { name: older.file_name, exact: true }).and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await reopenOlder.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(await recent.locator('strong').allTextContents(), [older.file_name, rootFile.file_name, image.file_name]);
+    await reopenOlder.click();
+    await page.locator('.document-viewer').getByRole('button', { name: 'Show in folder' }).click();
+    await page.waitForURL(url => url.searchParams.get('folder') === 'records' && !url.searchParams.has('document'));
+    await button(older.file_name).and(page.locator(':focus')).waitFor();
+    await recent.waitFor({ state: 'hidden' });
+    await root.click();
+    await search.fill('Outside');
+    await recent.waitFor({ state: 'hidden' });
+    await search.clear();
+    await recent.waitFor();
+    olderAvailable = false;
+    await page.reload();
+    await reopenOlder.click();
+    await page.getByText('Could not open this document.', { exact: true }).waitFor();
+    await reopenOlder.waitFor({ state: 'detached' });
+    await button('Close').click();
+    await search.and(page.locator(':focus')).waitFor();
+    if (width === 390) {
+      await page.evaluate(() => sessionStorage.setItem('documents-fixture-account', 'other-fixture'));
+      await open('documents');
+      await rootTile.waitFor();
+      await recent.waitFor({ state: 'hidden' });
+    }
     await page.close();
     console.log(`Passed at ${width}px (${appearance})`);
   }
