@@ -266,7 +266,8 @@ try {
         } else await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name, exact: true }).click();
       };
       await openSection('Journal');
-      const newJournal = page.locator('.journal-heading summary').getByText('New entry', { exact: true });
+      const startWriting = page.getByRole('region', { name: 'Start writing' });
+      const blankFile = startWriting.getByRole('button', { name: /^Blank file/ });
       await page.getByRole('link', { name: 'Trash', exact: true }).click();
       await page.waitForURL('**/dashboard/journal?view=trash');
       const folders = page.getByRole('link', { name: 'Back to folders', exact: true });
@@ -276,8 +277,20 @@ try {
       await openSection('Planner');
       await back.click();
       await page.waitForURL('**/dashboard/journal');
-      await newJournal.click();
-      await page.getByRole('button', { name: 'File', exact: true }).click();
+      for (const [kind, prompt] of [
+        ['Diary', 'What happened today, and how did it feel?'],
+        ['Reflection', 'What did I learn, and what would I do differently?'],
+        ['Meditation', 'What did I notice during my practice today?'],
+      ]) {
+        const start = startWriting.getByRole('button', { name: new RegExp(`^${kind}`) });
+        await start.press('Enter');
+        const editor = page.getByRole('region', { name: 'Entry editor' });
+        await editor.getByText(`Optional prompt: ${prompt}`, { exact: true }).waitFor();
+        await editor.getByRole('button', { name: 'Back to folders' }).click();
+        await start.and(page.locator(':focus')).waitFor();
+      }
+      await blankFile.click();
+      assert.equal(await page.getByText(/^Optional prompt:/).count(), 0);
       const title = page.getByRole('textbox', { name: 'Title', exact: true });
       await title.fill('Unsaved navigation test');
       const confirmation = page.getByRole('alertdialog', { name: 'Unsaved changes' });

@@ -23,6 +23,12 @@ const collectionLinkId = (id: string) => `journal-collection-${id}`;
 const emptyFilters = { kind: '' as JournalKind | '', search: '', query: '', page: 0, expanded: false };
 const foldersPerPage = 6;
 const recentEntryLimit = 3;
+const writingStarts: { kind: JournalKind; hint: string }[] = [
+  { kind: 'note', hint: 'An empty page' },
+  { kind: 'diary', hint: 'Remember the day' },
+  { kind: 'reflection', hint: 'Make sense of an experience' },
+  { kind: 'meditation', hint: 'Record your practice' },
+];
 
 function JournalLayoutOptions({ label, layout, onChange }: { label: string; layout: Layout; onChange: (layout: Layout) => void }) {
   return <div className="journal-row journal-layout-options" role="group" aria-label={label}>
@@ -436,26 +442,42 @@ function JournalWorkspace({ userId }: { userId: string }) {
             {isFolderView && <p>{view === 'unfiled' ? 'Entries without a folder' : 'Journal folder'}</p>}
             {inTrash && <p>Restore an entry to its original folder, or permanently delete it. If the folder no longer exists, the entry goes to Unfiled.</p>}
           </div>
-          {!inTrash && <div className="journal-heading-actions">
-            <JournalDropdown label={isHome ? 'New entry' : 'New entry here'} primary>{close => <>
+          {!isHome && !inTrash && <div className="journal-heading-actions">
+            <JournalDropdown label="New entry here" primary>{close => <>
               {collectionAvailable && Object.entries(journalKinds).map(([type, label]) =>
                 <button key={type} type="button" disabled={busy || !folders.isSuccess || (view !== null && entries.isError)}
                   onClick={() => openNew(type as JournalKind, close())}>{label}</button>)}
               <Link to={{ pathname: journalHome, search: locationSearch, hash: '#choose-writing' }}
                 onClick={() => close()}>More writing destinations</Link>
-              {!isHome && !folder && <button type="button" disabled={busy || !folders.isSuccess}
+              {!folder && <button type="button" disabled={busy || !folders.isSuccess}
                 onClick={() => openFolderForm(close())}>Folder</button>}
-              {!isHome && <button type="button" disabled={busy} onClick={() => {
+              <button type="button" disabled={busy} onClick={() => {
                 close();
                 beforeCollectionChange();
                 navigate(collectionPath('trash'));
-              }}>Trash</button>}
+              }}>Trash</button>
             </>}</JournalDropdown>
             {folder && <button type="button" className="btn-secondary" disabled={busy || !folders.isSuccess}
               onClick={event => openFolderForm(event.currentTarget, undefined, folder.id)}>New subfolder</button>}
             {view === 'unfiled' ? unfiledActions(true) : folder && folderActions(folder, isFolderView)}
           </div>}
         </header>
+        {isHome && <section className="journal-panel journal-start" aria-labelledby="journal-start-title">
+          <div>
+            <h2 id="journal-start-title">Start writing</h2>
+            <p>Start with a blank file, or choose an entry type with an optional prompt.</p>
+          </div>
+          <div className="journal-start-options">
+            {writingStarts.map(({ kind, hint }) => <button key={kind} type="button"
+              className={kind === 'note' ? 'btn-primary' : 'btn-secondary'} disabled={busy || !folders.isSuccess}
+              onClick={event => openNew(kind, event.currentTarget)}>
+              <strong>{kind === 'note' ? 'Blank file' : journalKinds[kind]}</strong><small>{hint}</small>
+            </button>)}
+          </div>
+          <Link className="btn-secondary" to={{ pathname: journalHome, search: locationSearch, hash: '#choose-writing' }}>
+            More writing destinations
+          </Link>
+        </section>}
         {!inTrash && hash === '#choose-writing' && <WorkspaceWriting startJournal={(title, reflection) =>
           openNew(reflection ? 'reflection' : 'note', document.activeElement as HTMLElement, title === 'Journal note' ? '' : title)} />}
         {!inTrash && preferences.recoverDrafts && recovery && <div className={`journal-row${isHome ? ' journal-panel journal-home-draft' : ''}`}>
