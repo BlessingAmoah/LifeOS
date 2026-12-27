@@ -75,8 +75,7 @@
   border-end-start-radius: 7px;
   border-end-end-radius: 7px;
   min-height: 300px;
-  max-height: 600px;
-  overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: 1rem;
   font-size: 1rem;
   line-height: 1.6;

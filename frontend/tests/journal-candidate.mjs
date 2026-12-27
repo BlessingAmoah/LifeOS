@@ -34,6 +34,34 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
   assert.deepEqual((await folderPathResponse.json()).map(folder => folder.id), [root.id, child.id]);
   assert.equal((await workspaceRequest(other, `/documents/folders/${child.id}/path`)).status, 404);
   assert.equal((await fetch(`${backend}/api/journal/folders`)).status, 401);
+  const upload = randomUUID();
+  const rich = `<p><strong>${'Text worth preserving. '.repeat(9000)}</strong></p>`;
+  const serialized = JSON.stringify(rich);
+  const slices = Array.from({ length: Math.ceil(serialized.length / 24000) }, (_, index) => serialized.slice(index * 24000, (index + 1) * 24000));
+  const textDraft = { writing_upload: { id: upload, parts: slices.length }, file_name: 'Long text note', folder_id: child.id, content_format: 'rich' };
+  const send = (session, index, data) => workspaceRequest(session, `/writing-uploads/${upload}/${index}`, 'PUT', { data });
+  assert.equal((await send(auth, 0, slices[0])).status, 204);
+  assert.equal((await send(auth, 0, slices[0])).status, 204);
+  assert.equal((await send(auth, 0, 'different')).status, 409);
+  assert.equal((await workspaceRequest(auth, '/documents/text', 'POST', textDraft)).status, 422);
+  assert.equal((await send(other, 0, 'independent')).status, 204);
+  for (let index = 1; index < slices.length; index++) assert.equal((await send(auth, index, slices[index])).status, 204);
+  assert.equal((await workspaceRequest(other, '/documents/text', 'POST', { ...textDraft, folder_id: undefined })).status, 422);
+  for (let retry = 0; retry < 2; retry++) {
+    const saved = await workspaceRequest(auth, '/documents/text', 'POST', textDraft);
+    assert.equal(saved.status, 201);
+    const record = await saved.json();
+    assert.equal(record.id, upload);
+    assert.equal(record.content, rich);
+  }
+  assert.equal((await workspaceRequest(auth, `/documents/text/${upload}`, 'PUT', { content: 'Short revision' })).status, 200);
+  const updatedText = await workspaceRequest(auth, `/documents/text/${upload}`, 'PUT', textDraft);
+  assert.equal(updatedText.status, 200);
+  assert.equal((await updatedText.json()).folder_id, child.id);
+  const openedText = await (await workspaceRequest(auth, `/documents/${upload}`)).json();
+  assert.equal(openedText.content, rich);
+  assert.equal((await workspaceRequest(other, `/documents/text/${upload}`, 'PUT', { content: 'cannot edit' })).status, 404);
+  assert.equal((await workspaceRequest(auth, `/writing-uploads/${upload}`, 'DELETE')).status, 204);
   for (const name of ['Archive', 'Daily notes', 'Gratitude', 'Meditation', 'Work and personal plans for the next year']) {
     assert.equal((await request(auth, '/folders', 'POST', { name })).status, 201);
   }
@@ -400,7 +428,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
       await page.setViewportSize({ width, height });
       await page.evaluate(() => window.scrollTo(0, 0));
       for (const name of formatButtons) await toolbar.getByRole('button', { name, exact: true }).waitFor();
-      for (const name of ['Heading style', 'Insert symbol']) await toolbar.getByRole('combobox', { name }).waitFor();
+      for (const name of ['Heading style', 'Font family', 'Insert symbol']) await toolbar.getByRole('combobox', { name }).waitFor();
       await toolbar.getByText('Colors', { exact: true }).waitFor();
       const firstLine = await editor.locator('p').first().boundingBox();
       const formatting = await toolbar.boundingBox();
@@ -556,6 +584,13 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('combobox', { name: 'Text highlight', exact: true }).selectOption({ label: 'Peach' });
     await waitForEditorFocus();
     assert.equal(await editor.locator('mark[data-journal-highlight="peach"]').first().textContent({ timeout: 3000 }), 'Quiet walk');
+    const fontFamily = toolbar.getByRole('combobox', { name: 'Font family' });
+    await fontFamily.selectOption({ label: 'Times New Roman' });
+    await editor.locator('[data-journal-font="times"]').getByText('Quiet walk', { exact: true }).waitFor();
+    await fontFamily.selectOption({ label: 'Default font' });
+    assert.equal(await editor.locator('[data-journal-font]').count(), 0);
+    await fontFamily.selectOption({ label: 'Georgia' });
+    assert.match(await editor.locator('[data-journal-font="georgia"]').evaluate(node => getComputedStyle(node).fontFamily), /Georgia/);
     await colors.click();
     await page.getByRole('combobox', { name: 'Page background', exact: true }).selectOption({ label: 'Mint' });
     await page.keyboard.press('Escape');
@@ -613,6 +648,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(saved.content.content[0].content[0].marks[0].type, 'bold');
     assert.deepEqual(saved.content.content[0].content[0].marks.slice(1), [
       { type: 'ink', attrs: { color: 'navy' } }, { type: 'highlight', attrs: { color: 'peach' } },
+      { type: 'fontFamily', attrs: { font: 'georgia' } },
     ]);
     assert.equal(saved.content.attrs.paper, 'mint');
     assert.equal(saved.content.content[1].type, 'orderedList');
@@ -638,6 +674,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidPaper })).status, 400);
     const invalidMark = structuredClone(saved.content);
     invalidMark.content[0].content[0].marks[1].attrs.color = '#fff';
+    assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidMark })).status, 400);
+    invalidMark.content[0].content[0].marks[1].attrs.color = 'navy';
+    invalidMark.content[0].content[0].marks.at(-1).attrs.font = 'unknown';
     assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidMark })).status, 400);
 
     const remote = { ...saved, title: 'Edited on another device', content: structuredClone(saved.content) };
@@ -684,6 +723,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.match(await editor.innerText(), /Quiet walk/);
     assert.equal(await table.locator('tr').count(), 3);
     await editor.locator('[data-journal-ink="red"]').waitFor();
+    await editor.locator('[data-journal-font="georgia"]').getByText('Quiet walk', { exact: true }).waitFor();
     await editor.locator('[data-journal-highlight="peach"]').waitFor();
     assert.equal(await strikeTarget.locator('s').textContent(), 'Imported');
     assert.equal(await page.locator('.journal-body').getAttribute('data-journal-paper'), 'mint');
@@ -943,18 +983,43 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const dailyEndpoint = `/entries/${savedReviews[0].id}`;
     const original = await (await request(auth, dailyEndpoint)).json();
     const peerReviewFolder = await (await request(other, '/folders', 'POST', { name: reviewFolderName })).json();
-    const creation = { ...original, revision: 0, folder_id: null };
+    const { content: originalContent, ...reviewMetadata } = original;
+    const reviewContent = { ...originalContent, content: [...originalContent.content,
+      ...Array.from({ length: 2600 }, () => ({ type: 'paragraph', content: [
+        { type: 'text', text: 'These formatted review notes remain in the same document.', marks: [{ type: 'bold' }] },
+      ] }))] };
+    const reviewUpload = randomUUID();
+    const reviewJson = JSON.stringify(reviewContent);
+    const reviewParts = Math.ceil(reviewJson.length / 24000);
+    for (let index = 0; index < reviewParts; index++) {
+      assert.equal((await workspaceRequest(other, `/writing-uploads/${reviewUpload}/${index}`, 'PUT', {
+        data: reviewJson.slice(index * 24000, (index + 1) * 24000),
+      })).status, 204);
+    }
+    const creation = { ...reviewMetadata, revision: 0, folder_id: null, writing_upload: { id: reviewUpload, parts: reviewParts } };
     const saves = await Promise.all([1, 2].map(() => request(other, dailyEndpoint, 'PUT', creation)));
     assert.deepEqual(saves.map(saved => saved.status).sort(), [200, 201]);
     for (const saved of saves) assert.equal((await saved.json()).folder_id, peerReviewFolder.id);
+    assert.deepEqual((await (await request(other, dailyEndpoint)).json()).content, reviewContent);
     assert.notEqual(peerReviewFolder.id, reviewFolderId);
     assert.deepEqual(await foldersFor(other), [peerReviewFolder]);
 
     await page.goto(`${frontend}/dashboard/journal`);
     await page.getByRole('button', { name: /^Blank file/ }).click();
-    const longBody = 'This paragraph captures a longer Journal reflection. '.repeat(2500).trim();
+    const writingPages = page.getByRole('navigation', { name: 'Writing pages' });
+    const firstPage = 'word '.repeat(500);
+    await editor.fill(firstPage);
+    await writingPages.getByText('Page 1 of 1', { exact: true }).waitFor();
+    await page.keyboard.insertText('next');
+    await writingPages.getByText('Page 2 of 2', { exact: true }).waitFor();
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await writingPages.getByText('Page 1 of 1', { exact: true }).waitFor();
+    const longBody = 'This paragraph captures a longer Journal reflection. '.repeat(3600).trim();
     const longSave = page.waitForResponse(response => response.request().method() === 'PUT' &&
-      /\/api\/journal\/entries\/[\da-f-]+$/.test(response.url()));
+      /\/api\/journal\/entries\/[\da-f-]+$/.test(response.url()) && response.request().postDataJSON()?.writing_upload);
     await editor.fill(longBody);
     const longResponse = await longSave;
     assert.equal(longResponse.status(), 201);
@@ -963,6 +1028,11 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.goto(`${frontend}/dashboard/journal?entry=${longId}`);
     await editor.getByText(/^This paragraph captures a longer Journal reflection/).waitFor();
     assert.equal(await editor.textContent(), longBody);
+    await writingPages.getByText('Page 1 of 51', { exact: true }).waitFor();
+    await writingPages.getByRole('textbox', { name: 'Page number' }).fill('51');
+    await writingPages.getByRole('button', { name: 'Go to page' }).click();
+    await writingPages.getByText('Page 51 of 51', { exact: true }).waitFor();
+    assert.ok(await editor.evaluate(element => element.contains(window.getSelection().focusNode)));
 
     console.log('Planner write-ups verified: separate persisted records for all five cadences, history, scores, and edits shared with Journal.');
     console.log('Journal verified: responsive editor, formatting, long-entry autosave, retry, account isolation, conflicts, search, moves, Trash, and deletion.');

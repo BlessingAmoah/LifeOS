@@ -16,6 +16,7 @@ import plannerActivityRoutes from './routes/planner-activities';
 import healthRoutes from './routes/health';
 import documentRoutes from './routes/documents';
 import journalRoutes from './routes/journal';
+import writingUploads from './routes/writingUploads';
 import healthGoalsRoutes from './routes/health-goals';
 import visionBoardsRoutes from './routes/vision-boards';
 import transactionsRoutes from './routes/transactions';
@@ -89,6 +90,7 @@ app.use((req, res, next) => {
 });
 app.use(cors());
 app.use('/api/journal', journalRoutes);
+app.use('/api/writing-uploads', writingUploads);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

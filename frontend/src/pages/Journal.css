@@ -294,6 +294,14 @@
 .journal-toolbar { position: relative; gap: .25rem; }
 .journal .journal-toolbar .journal-format-icon { min-width: 44px; min-height: 44px; padding-inline: .3rem; }
 .journal-toolbar .journal-symbol-picker { min-width: 48px; }
+.journal-toolbar .journal-font-picker { width: 5.5rem; }
+.journal-body [data-journal-font='arial'] { font-family: Arial, sans-serif; }
+.journal-body [data-journal-font='helvetica'] { font-family: Helvetica, Arial, sans-serif; }
+.journal-body [data-journal-font='times'] { font-family: 'Times New Roman', Times, serif; }
+.journal-body [data-journal-font='courier'] { font-family: 'Courier New', Courier, monospace; }
+.journal-body [data-journal-font='georgia'] { font-family: Georgia, serif; }
+.journal-body [data-journal-font='verdana'] { font-family: Verdana, sans-serif; }
+.journal-body [data-journal-font='comic'] { font-family: 'Comic Sans MS', cursive; }
 .journal-toolbar > .journal-dropdown { position: static; }
 .journal-table-controls { display: flex; flex-wrap: wrap; gap: .4rem; }
 .journal-entry span { font-size: .8rem; font-weight: 400; color: var(--text-light); }

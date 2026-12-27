@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios';
 import type { JSONContent } from '@tiptap/react';
 import api from '../services/api';
+import { saveWriting } from './writingUpload';
 
 export const journalKinds = { diary: 'Diary', note: 'File', reflection: 'Reflection', meditation: 'Meditation' } as const;
 export type JournalKind = keyof typeof journalKinds;
@@ -36,8 +37,9 @@ export const journalApi = {
   reviewHistory: async (period: string, page: number, signal: AbortSignal) =>
     (await api.get<{ rows: Pick<JournalSummary, 'id' | 'title' | 'updated_at'>[]; more: boolean }>(
       '/journal/review-history', { params: { period, page }, signal })).data,
-  save: async (id: string, revision: number, draft: JournalDraft) =>
-    (await api.put<JournalSummary>(`/journal/entries/${id}`, { ...draft, revision })).data,
+  save: async (id: string, revision: number, { content, ...metadata }: JournalDraft) =>
+    saveWriting(content, async body =>
+      (await api.put<JournalSummary>(`/journal/entries/${id}`, { ...metadata, ...body, revision })).data),
   move: (entry: JournalSummary, folder: string | null) =>
     api.patch(`/journal/entries/${entry.id}/folder`, { revision: entry.revision, folder_id: folder }),
   saveFolder: async (name: string, id?: string, parentId: string | null = null) => id

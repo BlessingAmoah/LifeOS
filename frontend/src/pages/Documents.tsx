@@ -9,6 +9,7 @@ import api from '../services/api';
 import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
 import RichTextEditor from '../components/RichTextEditor';
+import { saveWriting } from '../api/writingUpload';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
@@ -91,6 +92,7 @@ const Documents = () => {
   const [uploadFeedback, setUploadFeedback] = useState<{ failed: boolean; message: string } | null>(null);
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [showTextEditor, setShowTextEditor] = useState(false);
+  const pendingTextCreate = useRef<{ id: string; title: string; content: string; folder: string | null } | null>(null);
   const [search, setSearch] = useState('');
   const [searchAll, setSearchAll] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -206,9 +208,10 @@ const Documents = () => {
   });
 
   const createTextDocMutation = useMutation({
-    mutationFn: (data: { file_name: string; content: string; folder_id?: string | null }) =>
-      api.post('/documents/text', { ...data, content_format: 'rich' }),
+    mutationFn: ({ content, uploadId, ...data }: { file_name: string; content: string; folder_id?: string; uploadId: string }) =>
+      saveWriting(content, body => api.post('/documents/text', { ...data, ...body, content_format: 'rich' }), uploadId),
     onSuccess: () => {
+      pendingTextCreate.current = null;
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       resetDoc();
       setShowTextEditor(false);
@@ -217,12 +220,14 @@ const Documents = () => {
   });
 
   const updateTextDocMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { file_name: string; content: string } }) =>
-      api.put(`/documents/text/${id}`, { ...data, content_format: 'rich' }),
+    mutationFn: ({ id, data: { content, ...data } }: { id: string; data: { file_name: string; content: string; folder_id?: string } }) =>
+      saveWriting(content, body => api.put(`/documents/text/${id}`, { ...data, ...body, content_format: 'rich' })),
     onSuccess: (_, { id, data }) => {
       setRecentDocuments(previous => previous.map(item => item.id === id ? { ...item, file_name: data.file_name } : item));
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       setEditingDocument(null);
+      setShowTextEditor(false);
+      resetDoc();
       clearPreview();
     },
   });
@@ -289,12 +294,16 @@ const Documents = () => {
   };
 
   const handleCreateTextDoc = (data: { file_name: string; content: string }) => {
-    createTextDocMutation.mutate({ ...data, folder_id: selectedFolder });
+    const pending = pendingTextCreate.current;
+    const uploadId = pending && pending.title === data.file_name && pending.content === data.content && pending.folder === selectedFolder
+      ? pending.id : crypto.randomUUID();
+    pendingTextCreate.current = { id: uploadId, title: data.file_name, content: data.content, folder: selectedFolder };
+    createTextDocMutation.mutate({ ...data, folder_id: selectedFolder ?? undefined, uploadId });
   };
 
   const handleUpdateTextDoc = (data: { file_name: string; content: string }) => {
     if (editingDocument) {
-      updateTextDocMutation.mutate({ id: editingDocument.id, data });
+      updateTextDocMutation.mutate({ id: editingDocument.id, data: { ...data, folder_id: editingDocument.folder_id ?? undefined } });
     }
   };
 
@@ -486,7 +495,7 @@ const Documents = () => {
                 closeNewMenu(); setShowFolderForm(true);
               }}>New folder</button>
               <button type="button" className="btn-secondary" disabled={missingFolder} onClick={() => {
-                closeNewMenu(); setShowTextEditor(true); setEditingDocument(null); resetDoc();
+                closeNewMenu(); pendingTextCreate.current = null; setShowTextEditor(true); setEditingDocument(null); resetDoc();
               }}>New text note</button>
             </div>
           </details>
@@ -651,6 +660,7 @@ const Documents = () => {
             <button
               type="button"
               onClick={() => {
+                pendingTextCreate.current = null;
                 setShowTextEditor(false);
                 setEditingDocument(null);
                 resetDoc();

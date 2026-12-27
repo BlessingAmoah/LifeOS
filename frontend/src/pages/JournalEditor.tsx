@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react';
+import { Selection } from '@tiptap/pm/state';
+import WritingPages from '../components/WritingPages';
+import { isWritingFont, writingFonts } from '../components/writingFonts';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { isAxiosError } from 'axios';
@@ -49,6 +52,19 @@ const colorMark = (name: 'ink' | 'highlight', tag: 'span' | 'mark') => {
     renderHTML: ({ HTMLAttributes }) => [tag, HTMLAttributes, 0],
   });
 };
+const fontMark = Mark.create({
+  name: 'fontFamily',
+  addAttributes: () => ({ font: {
+    default: null,
+    parseHTML: (element: HTMLElement) => element.getAttribute('data-journal-font'),
+    renderHTML: ({ font }) => isWritingFont(font) ? { 'data-journal-font': font } : {},
+  } }),
+  parseHTML: () => [{
+    tag: 'span[data-journal-font]',
+    getAttrs: node => isWritingFont(node.getAttribute('data-journal-font')) ? null : false,
+  }],
+  renderHTML: ({ HTMLAttributes }) => ['span', HTMLAttributes, 0],
+});
 const headingStyles = [
   [0, 'Paragraph'], [1, 'Main heading'], [2, 'Subheading 1'], [3, 'Subheading 2'],
   [4, 'Subheading 3'], [5, 'Subheading 4'], [6, 'Subheading 5'],
@@ -57,7 +73,7 @@ const extensions = [StarterKit.configure({
   heading: { levels: [1, 2, 3, 4, 5, 6] },
   blockquote: false, code: false, codeBlock: false, horizontalRule: false,
   link: false, underline: false,
-}), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark')];
+}), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark'), fontMark];
 const symbols = ['%', '$', '¢', '€', '£', '₵', '₦', '¥', '₹', '₩', '₽', '₱', '₫', '₺', '₴', '₿'];
 const prompts = {
   diary: 'What happened today, and how did it feel?',
@@ -300,6 +316,16 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         }}>
         {headingStyles.map(([level, label]) => <option key={level} value={level}>{label}</option>)}
       </select>
+      <select className="journal-font-picker" aria-label="Font family" title="Font family" value="" disabled={changingTrash}
+        onChange={event => {
+          const font = event.target.value;
+          if (font === 'default') formatting().unsetMark('fontFamily').run();
+          else if (isWritingFont(font)) formatting().setMark('fontFamily', { font }).run();
+        }}>
+        <option value="">Font</option>
+        <option value="default">Default font</option>
+        {Object.entries(writingFonts).map(([font, label]) => <option key={font} value={font}>{label}</option>)}
+      </select>
       {[
         { label: 'Bold', icon: <b>B</b>, active: editor.isActive('bold'), apply: () => formatting().toggleBold().run() },
         { label: 'Italic', icon: <i>I</i>, active: editor.isActive('italic'), apply: () => formatting().toggleItalic().run() },
@@ -355,7 +381,14 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         ].map(({ label, can, apply }) => <button key={label} type="button" className="btn-secondary"
           disabled={!can || changingTrash} onClick={apply}>{label}</button>)}</div>}
     </div>}
-    <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
+    <WritingPages selector=".tiptap" placeCaret={(node, offset) => {
+      if (!editor) return;
+      const position = editor.view.posAtDOM(node, offset);
+      editor.view.dispatch(editor.state.tr.setSelection(Selection.near(editor.state.doc.resolve(position))));
+      editor.view.focus();
+    }}>
+      <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
+    </WritingPages>
     <div className="journal-editor-footer">
       <span role="status">{status}</span>
       <span>{words} {words === 1 ? 'word' : 'words'}</span>

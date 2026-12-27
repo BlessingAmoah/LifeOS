@@ -6,6 +6,7 @@ import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { getContainerClient } from '../config/azure';
 import { randomUUID } from 'node:crypto';
 import { storedFilePreview } from './stored-file-preview';
+import { readWritingUpload, writingUploadField } from '../services/writingUpload';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -337,6 +338,7 @@ router.post(
     body('content_format').optional().isIn(['plain', 'rich']),
     body('folder_id').optional().isUUID(),
     body('type').optional().isIn(['immigration', 'journal_attachment']),
+    writingUploadField,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -345,7 +347,9 @@ router.post(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { file_name, content = '', content_format = 'rich', folder_id, type = 'immigration' } = req.body;
+      const { file_name, content_format = 'rich', folder_id, type = 'immigration', writing_upload } = req.body;
+      const content = await textContent(req);
+      if (content === null) return res.status(422).json({ error: 'The writing upload is incomplete or invalid.' });
 
       // For text documents, we don't need a blob_url, but we'll create a placeholder
       const placeholderUrl = `text://${req.userId}/${randomUUID()}`;
@@ -356,12 +360,22 @@ router.post(
         : null;
 
       const result = await pool.query(
-        `INSERT INTO documents (user_id, type, file_name, blob_url, document_type, content, content_format, folder_id)
-         VALUES ($1, $2, $3, $4, 'text', $5, $6, $7)
+        `INSERT INTO documents (user_id, type, file_name, blob_url, document_type, content, content_format, folder_id, id)
+         VALUES ($1, $2, $3, $4, 'text', $5, $6, $7, COALESCE($8, gen_random_uuid()))
+         ON CONFLICT (id) DO NOTHING
          RETURNING *`,
-        [req.userId, type, file_name, placeholderUrl, content, content_format, folderId]
+        [req.userId, type, file_name, placeholderUrl, content ?? '', content_format, folderId, writing_upload?.id]
       );
 
+      if (!result.rowCount) {
+        const existing = await pool.query(
+          `SELECT * FROM documents WHERE id = $1 AND user_id = $2 AND document_type = 'text'
+           AND type = $3 AND file_name = $4 AND content = $5 AND content_format = $6
+           AND folder_id IS NOT DISTINCT FROM $7::uuid`,
+          [writing_upload?.id, req.userId, type, file_name, content, content_format, folderId]);
+        if (!existing.rowCount) return res.status(409).json({ error: 'Could not retry this document creation.' });
+        return res.status(201).json(existing.rows[0]);
+      }
       res.status(201).json(result.rows[0]);
     } catch (error: any) {
       console.error('Create text document error:', error);
@@ -379,6 +393,7 @@ router.put(
     body('content').optional().isString(),
     body('content_format').optional().isIn(['plain', 'rich']),
     body('folder_id').optional().isUUID(),
+    writingUploadField,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -387,7 +402,9 @@ router.put(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { file_name, content, content_format, folder_id } = req.body;
+      const { file_name, content_format, folder_id } = req.body;
+      const content = await textContent(req);
+      if (content === null) return res.status(422).json({ error: 'The writing upload is incomplete or invalid.' });
 
       // Convert string "null" to actual null for folder_id
       const folderId = (folder_id !== undefined && folder_id !== null && folder_id !== 'null' && folder_id !== 'undefined' && folder_id !== '') 
@@ -399,8 +416,7 @@ router.put(
          SET file_name = COALESCE($1, file_name),
              content = COALESCE($2, content),
              content_format = COALESCE($3, content_format),
-             folder_id = $4,
-             updated_at = NOW()
+             folder_id = $4
          WHERE id = $5 AND user_id = $6 AND document_type = 'text'
          RETURNING *`,
         [file_name, content, content_format, folderId, req.params.id, req.userId]
@@ -417,6 +433,17 @@ router.put(
     }
   }
 );
+
+async function textContent(req: AuthRequest): Promise<string | null | undefined> {
+  const { writing_upload, content } = req.body;
+  if (!writing_upload) return content;
+  const parts = await readWritingUpload(req.userId, writing_upload.id, writing_upload.parts);
+  if (parts === null) return null;
+  try {
+    const text: unknown = JSON.parse(parts);
+    return typeof text === 'string' && !text.includes('\0') ? text : null;
+  } catch { return null; }
+}
 
 // Delete document
 router.delete('/:id', authenticate, async (req: AuthRequest, res) => {

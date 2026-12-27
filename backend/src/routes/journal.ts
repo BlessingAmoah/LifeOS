@@ -3,6 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import { readWritingUpload, writingUploadField } from '../services/writingUpload';
 
 const router = Router();
 router.use(authenticate, (_req, res, next) => {
@@ -42,12 +43,14 @@ const journalColors = [
 ];
 const relatedModules = ['identity', 'personal', 'christian-life', 'employment', 'finance', 'health', 'immigration', 'evidence-of-grace'];
 const validColor = (value: unknown): boolean => typeof value === 'string' && journalColors.includes(value);
+const journalFonts = ['arial', 'helvetica', 'times', 'courier', 'georgia', 'verdana', 'comic'];
 
 function validMark(mark: unknown) {
   if (!isRecord(mark)) return false;
   if (mark.type === 'bold' || mark.type === 'italic' || mark.type === 'strike') return Object.keys(mark).length === 1;
-  return (mark.type === 'ink' || mark.type === 'highlight') && Object.keys(mark).length === 2
-    && isRecord(mark.attrs) && Object.keys(mark.attrs).length === 1 && validColor(mark.attrs.color);
+  if (Object.keys(mark).length !== 2 || !isRecord(mark.attrs) || Object.keys(mark.attrs).length !== 1) return false;
+  if (mark.type === 'fontFamily') return typeof mark.attrs.font === 'string' && journalFonts.includes(mark.attrs.font);
+  return (mark.type === 'ink' || mark.type === 'highlight') && validColor(mark.attrs.color);
 }
 
 function validCellAttributes(attrs: Record<string, unknown>) {
@@ -61,13 +64,12 @@ function validCellAttributes(attrs: Record<string, unknown>) {
 
 function extractText(document: unknown) {
   const text: string[] = [];
-  let count = 0;
   const visit = (node: unknown, types: string[], depth: number): boolean => {
-    if (++count > 5000 || depth > 16 || !isRecord(node) || typeof node.type !== 'string'
+    if (depth > 16 || !isRecord(node) || typeof node.type !== 'string'
       || !types.includes(node.type)) return false;
     const { type, content, marks, attrs } = node;
     if (marks !== undefined && (!['text', 'hardBreak'].includes(type) || !Array.isArray(marks)
-      || marks.length > 5 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
+      || marks.length > 6 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
     if (attrs !== undefined || type === 'heading') {
       if (!isRecord(attrs)) return false;
       if (type === 'heading') {
@@ -281,14 +283,22 @@ router.put('/entries/:id', [
   body('title').isString().bail().isLength({ max: 160 }).not().contains('\0'),
   body('subtitle').isString().bail().isLength({ max: 240 }).not().contains('\0'),
   body('folder_id').optional({ values: 'null' }).isString().bail().isUUID(),
+  writingUploadField,
 ], async (req: AuthRequest, res) => {
   if (!valid(req, res)) return;
-  const { kind, title, subtitle, content, folder_id, revision: previous } = req.body;
-  const plainText = extractText(content);
-  if (plainText === null || folder_id === undefined) return res.status(400).json({ error: 'Unsupported journal content or missing folder.' });
-  const values: EntryValues = [req.userId, req.params.id, folder_id, kind, title, subtitle, JSON.stringify(content), plainText];
-  const autoFileReview = previous === 0 && isReviewWriteupId(req.params.id);
+  const { kind, title, subtitle, writing_upload, folder_id, revision: previous } = req.body;
   try {
+    let content: unknown = req.body.content;
+    if (writing_upload) {
+      const serialized = await readWritingUpload(req.userId, writing_upload.id, writing_upload.parts);
+      if (serialized === null) return res.status(422).json({ error: 'The writing upload is incomplete.' });
+      try { content = JSON.parse(serialized); }
+      catch { return res.status(400).json({ error: 'Unsupported journal content.' }); }
+    }
+    const plainText = extractText(content);
+    if (plainText === null || folder_id === undefined) return res.status(400).json({ error: 'Unsupported journal content or missing folder.' });
+    const values: EntryValues = [req.userId, req.params.id, folder_id, kind, title, subtitle, JSON.stringify(content), plainText];
+    const autoFileReview = previous === 0 && isReviewWriteupId(req.params.id);
     const result = previous === 0
       ? await (autoFileReview ? insertReviewInFolder(values) : pool.query(insertEntry, values))
       : await pool.query(`UPDATE journal_workspace_entries SET folder_id = $3, kind = $4, title = $5, subtitle = $6,

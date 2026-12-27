@@ -4,6 +4,7 @@ import { config } from './config/env';
 import pool from './config/db';
 import { stopReadiness } from './config/readiness';
 import { cleanupUnverifiedUsers } from './jobs/cleanupUnverifiedUsers';
+import { cleanExpiredWritingUploads } from './services/writingUpload';
 import { generateNotifications } from './jobs/generateNotifications';
 import { massiveKey, syncUsMarketPrices } from './jobs/usMarketPrices';
 import { runScheduledGmailReceiptSync } from './routes/gmail-receipts';
@@ -60,6 +61,7 @@ server.listen(port, process.env.HOST || '0.0.0.0', () => {
   console.log(JSON.stringify({ event: 'server_listening', port: typeof address === 'object' ? address?.port : port }));
   if (config.database.url.trim()) {
     schedule('unverified_user_cleanup', 2 * 60_000, cleanupUnverifiedUsers);
+    schedule('writing_upload_cleanup', 15 * 60_000, cleanExpiredWritingUploads);
     // Dashboard reminders read source records directly. Only legacy inbox clients need this job.
     if (process.env.ENABLE_LEGACY_NOTIFICATION_JOB === 'true') {
       schedule('notification_generation', 60 * 60_000, generateNotifications);

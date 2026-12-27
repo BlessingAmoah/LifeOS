@@ -488,6 +488,18 @@ try {
     await font.selectOption('Georgia');
     await noteBody.locator('font[face="Georgia"]').getByText('Selected passage', { exact: true }).waitFor();
     assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - noteScroll) < 2);
+    await noteBody.evaluate(element => {
+      element.focus();
+      window.getSelection().selectAllChildren(element);
+      window.getSelection().collapseToEnd();
+    });
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('extra '.repeat(510));
+    const notePages = page.getByRole('navigation', { name: 'Writing pages' });
+    await notePages.getByText('Page 2 of 2', { exact: true }).waitFor();
+    await notePages.getByRole('button', { name: 'Previous' }).click();
+    await notePages.getByText('Page 1 of 2', { exact: true }).waitFor();
+    await noteBody.locator('font[face="Georgia"]').getByText('Selected passage', { exact: true }).waitFor();
     await button('Create Document').click();
     await page.getByPlaceholder('Document title').waitFor({ state: 'hidden' });
     const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), button('Upload file').click()]);

@@ -1,0 +1,64 @@
+.writing-page-surface {
+  position: relative;
+}
+
+.writing-page-marker {
+  position: absolute;
+  pointer-events: none;
+  block-size: 1em;
+  border-inline-start: 2px solid var(--link);
+}
+
+.writing-page-marker span {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 100%;
+  padding-inline: .3em;
+  border-radius: .25em;
+  background: var(--info-bg);
+  color: var(--link);
+  font-size: .75rem;
+  line-height: 1;
+  transform: translateX(-50%);
+}
+
+.writing-page-navigation,
+.writing-page-jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.writing-page-navigation {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  padding: .45rem .65rem;
+  border-block: 1px solid var(--border);
+  background: var(--background);
+  font-size: .85rem;
+}
+
+@media (max-width: 768px) {
+  .layout:not([data-keyboard-open]) .writing-page-navigation:not(.writing-focus-active *) {
+    inset-block-end: calc(55px + env(safe-area-inset-bottom));
+  }
+}
+
+.writing-page-navigation button,
+.writing-page-navigation input {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: .35rem;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+  padding: .25rem .4rem;
+}
+
+.writing-page-navigation .writing-page-jump input {
+  inline-size: 4.5rem;
+  width: 4.5rem;
+}

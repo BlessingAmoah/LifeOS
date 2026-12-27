@@ -1,4 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
+import WritingPages from './WritingPages';
+import { writingFonts } from './writingFonts';
 import './RichTextEditor.css';
 
 interface RichTextEditorProps {
@@ -183,13 +185,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
             title="Font Family"
           >
             <option value="">Font</option>
-            <option value="Arial">Arial</option>
-            <option value="Helvetica">Helvetica</option>
-            <option value="Times New Roman">Times New Roman</option>
-            <option value="Courier New">Courier New</option>
-            <option value="Georgia">Georgia</option>
-            <option value="Verdana">Verdana</option>
-            <option value="Comic Sans MS">Comic Sans MS</option>
+            {Object.values(writingFonts).map(font => <option key={font} value={font}>{font}</option>)}
           </select>
         </div>
 
@@ -257,7 +253,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
         </div>
       </div>
 
-      <div
+      <WritingPages selector=".editor-content"><div
         ref={editorRef}
         contentEditable
         className={`editor-content ${isFocused ? 'focused' : ''}`}
@@ -266,7 +262,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
         onBlur={() => setIsFocused(false)}
         data-placeholder={placeholder}
         suppressContentEditableWarning
-      />
+      /></WritingPages>
     </div>
   );
 };
