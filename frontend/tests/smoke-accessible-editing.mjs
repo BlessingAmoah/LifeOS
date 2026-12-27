@@ -891,9 +891,15 @@ try {
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await goalItem('Meals on plan').getByText('0 / 3 days').waitFor();
 
-    await open('personal');
-    await page.getByRole('button', { name: 'Write new: Learning Themes' }).click();
+    await open('personal?section=learning');
+    const writeAnother = page.getByRole('button', { name: 'Write another', exact: true });
+    await writeAnother.press('Enter');
     const reflection = page.getByRole('textbox', { name: 'Learning Themes', exact: true });
+    await reflection.and(page.locator(':focus')).waitFor();
+    assert.equal(await reflection.inputValue(), '');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await writeAnother.and(page.locator(':focus')).waitFor();
+    await writeAnother.click();
     await reflection.fill('Remember this reflection');
     await confirm(() => page.keyboard.press('Escape'), false, /unsaved reflections/);
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
@@ -911,6 +917,7 @@ try {
     const reflectionPeriod = page.getByRole('combobox', { name: 'View entries' });
     await reflectionPeriod.selectOption('all');
     await page.getByText('An earlier theme', { exact: true }).waitFor();
+    assert.equal(await writeAnother.count(), 0);
     for (const filter of ['weekly', 'monthly', 'quarterly', 'yearly']) {
       await reflectionPeriod.selectOption(filter);
       await page.getByLabel('Choose a date in the period').fill('2026-09-15');

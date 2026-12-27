@@ -639,6 +639,14 @@ try {
     const lastReflection = page.getByRole('region', { name: 'Last reflection' });
     await lastReflection.getByText('Rule of Life · Upward').waitFor();
     await lastReflection.getByRole('button', { name: 'Read latest reflection' }).waitFor();
+    const writeFollowup = lastReflection.getByRole('button', { name: 'Write another', exact: true });
+    await writeFollowup.click();
+    const upwardDraft = page.getByRole('dialog', { name: 'Write: Upward' });
+    assert.equal(await upwardDraft.getByRole('textbox', { name: 'Upward' }).inputValue(), '');
+    await upwardDraft.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await writeFollowup.and(page.locator(':focus')).waitFor();
+    await page.getByRole('button', { name: 'Faith Notes', exact: true }).click();
+    assert.equal(await writeFollowup.count(), 0);
     assert.equal(await page.getByText('Private unsaved book draft').count(), 0);
     assert.equal(growthWrites, 1);
     await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();

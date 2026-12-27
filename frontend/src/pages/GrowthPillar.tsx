@@ -204,6 +204,10 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     setReviewed(undefined);
     setEditor({ field, original, body: original?.body ?? '' });
   }
+  function writeNew(field: string, trigger: HTMLButtonElement) {
+    origin.current = trigger;
+    openEditor(field);
+  }
   function cancelEditor() {
     if (!editor || save.isPending) return;
     confirmDiscard(warning, () => {
@@ -243,12 +247,18 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
       {!identityOnly && layoutControl}
     </div>}
     {!identityOnly && period === 'current' && latestCard && knownLatest && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
-      <div><h2 id="growth-latest">Last reflection</h2><p>{latestCard.group} · {latestCard.title}</p><small>{dateLabel(knownLatest)}</small></div>
-      <button type="button" className="btn-primary" aria-haspopup="dialog" disabled={save.isPending} onClick={event => {
-        origin.current = event.currentTarget;
-        save.reset();
-        setReadingId(knownLatest.id);
-      }}>Read latest reflection</button>
+      <div><h2 id="growth-latest">Last reflection</h2><p id="growth-latest-category">{latestCard.group} · {latestCard.title}</p>
+        <small>{dateLabel(knownLatest)}</small>
+        <p className="reflection-hint">A new entry in this category keeps earlier reflections unchanged.</p></div>
+      <div className="growth-actions">
+        <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={save.isPending} onClick={event => {
+          origin.current = event.currentTarget;
+          save.reset();
+          setReadingId(knownLatest.id);
+        }}>Read latest reflection</button>
+        <button type="button" className="btn-primary" aria-haspopup="dialog" aria-describedby="growth-latest-category"
+          disabled={save.isPending} onClick={event => writeNew(latestCard.key, event.currentTarget)}>Write another</button>
+      </div>
     </section>}
     {!christian && !section && <section className="reflection-panel reflection-toolbar" aria-labelledby="growth-identity">
       <div><h2 id="growth-identity">Core Identity</h2><p className="reflection-hint">Your statement, values, pillars, principles, strengths, and growth areas.</p></div>
@@ -302,7 +312,7 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
               <DetailPanel title={`Prompt: ${card.title}`} trigger="ⓘ" triggerLabel={`Prompt for ${card.title}`} centered>{() => <p>{card.prompt}</p>}</DetailPanel>
               <button type="button" id={`reflection-${card.key}`} className="btn-primary" aria-haspopup="dialog"
                 aria-label={`Write new: ${card.title}`} disabled={save.isPending}
-                onClick={event => { origin.current = event.currentTarget; openEditor(card.key); }}>Write new</button>
+                onClick={event => writeNew(card.key, event.currentTarget)}>Write new</button>
             </div>
           </div>
           <p className="reflection-hint">{shown.length} shown · {all.length} saved</p>
