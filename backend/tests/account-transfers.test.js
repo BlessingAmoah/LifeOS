@@ -1716,6 +1716,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       ($1, 'Cedi holding', 'stock', 1, 10, 5, '2026-10-11', '2026-11-05', 'GHS', $3),
       ($1, 'Unpriced', 'stock', 1, 10, NULL, '2026-10-12', NULL, 'USD', NULL),
       ($1, 'Loss', 'stock', 1, 10, 0, '2026-10-13', '2026-11-05', 'USD', NULL)`, [owner, archived, ghana]);
+    await pg.query(`UPDATE investments SET valuation_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date -
+      CASE WHEN name = 'Highest USD' THEN 40 ELSE 0 END WHERE user_id=$1 AND current_price IS NOT NULL`, [owner]);
     const page = async (qs = '', userId = owner) => {
       const response = await call(`/investments/page?${qs}`, 'GET', null, userId);
       assert.equal(response.status, 200);
@@ -1744,6 +1746,14 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.deepEqual((await page('account=unlinked&sort=largest_loss')).holdings.map(row => row.name), ['Loss', 'Unpriced']);
     assert.deepEqual((await page('sort=largest_loss')).holdings.slice(0, 2).map(row => row.name), ['Cedi holding', 'Loss']);
     assert.deepEqual((await page('sort=gain_loss')).holdings.slice(0, 2).map(row => row.name), ['Cedi holding', 'Highest USD']);
+    const review = await page('price_status=needs_review&sort=market_value&limit=1');
+    assert.deepEqual([review.total, review.all_total, review.review_total, review.holdings[0].name], [2, 101, 2, 'Unpriced']);
+    assert.equal((await page('price_status=needs_review&limit=1&offset=1')).holdings[0].name, 'Highest USD');
+    assert.deepEqual((await page('sort=price_review')).holdings.slice(0, 2).map(row => row.name), ['Unpriced', 'Highest USD']);
+    assert.equal((await page('price_status=needs_review&currency=GHS')).total, 0);
+    assert.equal((await page('price_status=needs_review', other)).review_total, 0);
+    const usdSummary = summary.find(row => row.currency === 'USD');
+    assert.deepEqual([usdSummary.missing_valuations, usdSummary.stale_valuations, usdSummary.gain_loss, usdSummary.known_gain_loss], [1, 1, null, '480.00']);
     assert.equal((await call('/investments/page?sort=unknown')).status, 400);
     const ids = first.holdings.map(row => row.id);
     for (const offset of [25, 50, 75, 100]) {

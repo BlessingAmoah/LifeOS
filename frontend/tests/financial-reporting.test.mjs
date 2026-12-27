@@ -432,7 +432,7 @@ test('Holdings group by manual account and distinguish missing, stale and dated 
   assert.match(html, /Manual brokerage \(GHS\)/);
   assert.match(html, /<tr[^>]*>(?:(?!<\/tr>).)*<strong>Cedi ETF<\/strong>(?:(?!<\/tr>).)*GHS 500\.00(?:(?!<\/tr>).)*Stale manual price/s);
   assert.match(html, /Holdings without an account/);
-  assert.match(html, /<tr[^>]*>(?:(?!<\/tr>).)*<strong>Legacy holding<\/strong>(?:(?!<\/tr>).)*<strong>—<\/strong>(?:(?!<\/tr>).)*Awaiting price/s);
+  assert.match(html, /<tr[^>]*>(?:(?!<\/tr>).)*<strong>Legacy holding<\/strong>(?:(?!<\/tr>).)*<strong>—<\/strong>(?:(?!<\/tr>).)*Missing price/s);
   assert.doesNotMatch(html, /Unrealized:|Purchase date:|Saved price:/);
   assert.match(html, /Known value<\/dt><dd>GHS 500\.00/);
   assert.match(html, /1 holding is waiting for a price/);

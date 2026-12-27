@@ -60,6 +60,7 @@ const holdings = (extra = '') => `SELECT i.*, ${dates}${extra}, a.name AS accoun
   ${effectivePricing}`;
 const holdingOrders = {
   account: 'LOWER(p.account_name) NULLS LAST, p.financial_account_id NULLS LAST',
+  price_review: 'p.price_priority, LOWER(p.account_name) NULLS LAST, p.financial_account_id NULLS LAST',
   market_value: 'p.currency, p.market_value::numeric DESC NULLS LAST',
   gain_loss: 'p.currency, p.gain_loss::numeric DESC NULLS LAST',
   largest_loss: 'p.currency, p.gain_loss::numeric ASC NULLS LAST',
@@ -90,38 +91,44 @@ router.get('/page', [
   query('account').optional().isString().bail().custom(value =>
     value === 'unlinked' || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)),
   query('sort').optional().isString().bail().custom(isHoldingOrder),
+  query('price_status').optional().isString().bail().isIn(['needs_review']),
   query('limit').optional().isString().bail().isInt({ min: 1, max: 100 }),
   query('offset').optional().isString().bail().isInt({ min: 0, max: 2147483647 }),
 ], validate, async (req: AuthRequest, res) => {
   try {
-    const { type = null, account = null, currency = null, sort = 'account', limit = 25, offset = 0 } = req.query;
-    const order = `${typeof sort === 'string' && isHoldingOrder(sort) ? holdingOrders[sort] : holdingOrders.account},
+    const { type = null, account = null, currency = null, sort = 'account', limit = 25, offset = 0, price_status = null } = req.query;
+    const order = `${price_status === 'needs_review' && sort !== 'price_review' ? 'p.price_priority, ' : ''}${typeof sort === 'string' && isHoldingOrder(sort) ? holdingOrders[sort] : holdingOrders.account},
       p.purchase_order DESC, p.created_at DESC, p.id`;
     const { rows } = await pool.query(`WITH portfolio AS (
       SELECT id, financial_account_id FROM investments WHERE user_id = $1 AND ($3::text IS NULL OR type = $3)
         AND ($7::text IS NULL OR currency = $7)
-    ), filtered AS (
+    ), scoped AS (
       SELECT id FROM portfolio WHERE $6::text IS NULL
         OR ($6 = 'unlinked' AND financial_account_id IS NULL)
         OR financial_account_id = NULLIF($6, 'unlinked')::uuid
+    ), priced AS (
+      ${holdings(`, i.purchase_date AS purchase_order,
+        CASE WHEN valuation.price IS NULL THEN 0 WHEN ${stale} THEN 1 ELSE 2 END AS price_priority`)}
+      WHERE i.user_id = $1 AND i.id IN (SELECT id FROM scoped)
     ), choices AS (
       SELECT DISTINCT COALESCE(a.id::text, 'unlinked') AS id, a.name, a.currency, a.is_archived
       FROM portfolio p LEFT JOIN financial_accounts a ON a.id = p.financial_account_id AND a.user_id = $1
     )
-    SELECT page.*, stats.total, bounds.page_offset, options.accounts
-    FROM (SELECT COUNT(*)::int AS total FROM filtered) stats
+    SELECT page.*, stats.total, stats.all_total, stats.review_total, bounds.page_offset, options.accounts
+    FROM (SELECT COUNT(*) FILTER (WHERE $8::text IS NULL OR price_priority < 2)::int AS total,
+      COUNT(*)::int AS all_total, COUNT(*) FILTER (WHERE price_priority < 2)::int AS review_total FROM priced) stats
     CROSS JOIN LATERAL (SELECT LEAST($5::int, GREATEST(stats.total - 1, 0) / $4::int * $4::int) AS page_offset) bounds
     CROSS JOIN (SELECT COALESCE(json_agg(choices ORDER BY LOWER(name), id), '[]'::json) AS accounts FROM choices) options
     LEFT JOIN LATERAL (
       SELECT p.*, ROW_NUMBER() OVER (ORDER BY ${order}) AS position
-      FROM (${holdings(', i.purchase_date AS purchase_order')} WHERE i.user_id = $1 AND i.id IN (SELECT id FROM filtered)) p
+      FROM priced p WHERE $8::text IS NULL OR p.price_priority < 2
       ORDER BY position LIMIT $4 OFFSET bounds.page_offset
     ) page ON TRUE
-    ORDER BY page.position`, [req.userId, marketDate(), type, limit, offset, account, currency]);
-    const { total, page_offset, accounts } = rows[0];
+    ORDER BY page.position`, [req.userId, marketDate(), type, limit, offset, account, currency, price_status]);
+    const { total, all_total, review_total, page_offset, accounts } = rows[0];
     res.json({
-      total, offset: page_offset, accounts,
-      holdings: rows.flatMap(({ id, total, page_offset, accounts, position, purchase_order, ...holding }) =>
+      total, all_total, review_total, offset: page_offset, accounts,
+      holdings: rows.flatMap(({ id, total, all_total, review_total, page_offset, accounts, position, purchase_order, price_priority, ...holding }) =>
         id === null ? [] : [{ id, ...holding }]),
     });
   } catch (error) {
@@ -135,6 +142,7 @@ router.get('/summary', async (req: AuthRequest, res) => {
     const result = await pool.query(`SELECT i.currency, COUNT(*)::int AS total_investments,
       ROUND(SUM(${marketValue}), 2)::text AS market_value, ROUND(SUM(${costBasis}), 2)::text AS cost_basis,
       CASE WHEN COUNT(${gainLoss}) = COUNT(*) THEN ROUND(SUM(${gainLoss}), 2)::text END AS gain_loss,
+      ROUND(SUM(${gainLoss}), 2)::text AS known_gain_loss,
       COUNT(*) FILTER (WHERE valuation.price IS NULL)::int AS missing_valuations,
       COUNT(*) FILTER (WHERE i.purchase_price IS NULL)::int AS missing_cost_basis,
       COUNT(*) FILTER (WHERE ${stale})::int AS stale_valuations,

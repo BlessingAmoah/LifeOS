@@ -1,11 +1,10 @@
 import { useId, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
-import { financialCurrencies, financeErrorMessage, financeMoney as money } from '../utils/finance';
+import { financeErrorMessage, financeMoney as money } from '../utils/finance';
 import EmptyState from './EmptyState';
 import ErrorMessage from './ErrorMessage';
 import CardActions from './CardActions';
-import FinanceLayoutToggle from './FinanceLayoutToggle';
 import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
@@ -42,6 +41,7 @@ export interface InvestmentTotals {
   market_value: string | null;
   cost_basis: string | null;
   gain_loss: string | null;
+  known_gain_loss?: string | null;
   missing_valuations: number;
   missing_cost_basis: number;
   stale_valuations: number;
@@ -118,7 +118,9 @@ export function InvestmentSummary({ totals }: { totals: InvestmentTotals[] }) {
           <dd>{money(total.currency, total.market_value, 'Awaiting prices')}</dd></div>
         <div><dt>{total.missing_cost_basis && total.cost_basis !== null ? 'Known purchase cost' : 'Purchase cost'}</dt>
           <dd>{money(total.currency, total.cost_basis, 'Not recorded')}</dd></div>
-        <div><dt>Unrealized gain / loss</dt><dd><GainLossAmount currency={total.currency} value={total.gain_loss} fallback="Not available" /></dd></div>
+        <div><dt>{total.gain_loss === null && total.known_gain_loss != null ? 'Known unrealized gain / loss' : 'Unrealized gain / loss'}</dt>
+          <dd><GainLossAmount currency={total.currency} value={total.gain_loss ?? total.known_gain_loss ?? null} fallback="Not available" /></dd></div>
+        <div><dt>Valued holdings</dt><dd>{total.total_investments - (total.missing_valuations ?? 0)} of {total.total_investments}</dd></div>
       </dl>
       {total.missing_valuations > 0 && <p className="investment-data-warning">
         {total.missing_valuations === 1 ? '1 holding is' : `${total.missing_valuations} holdings are`} waiting for a price.
@@ -143,12 +145,19 @@ interface InvestmentCashReport {
 export function InvestmentCashActivity({ reportingDate, ownerId, scope, currency }: {
   reportingDate: string; ownerId?: string; scope?: { start_date: string; end_date: string }; currency?: string;
 }) {
+  const [period, setPeriod] = useState('month');
+  const range = scope ?? { start_date: period === 'month' ? `${reportingDate.slice(0, 7)}-01` : `${reportingDate.slice(0, 4)}-01-01`,
+    end_date: reportingDate };
   const report = useQuery({
-    queryKey: ['investment-cash-activity', reportingDate, ownerId, scope, currency],
-    queryFn: async ({ signal }) => (await api.get<InvestmentCashReport>('/investments/cash-activity', { signal, params: { ...scope, currency } })).data,
+    queryKey: ['investment-cash-activity', ownerId, range, currency],
+    queryFn: async ({ signal }) => (await api.get<InvestmentCashReport>('/investments/cash-activity', { signal, params: { ...range, currency } })).data,
   });
   return <section className="finance-panel finance-panel-compact investment-cash-activity" aria-labelledby="investment-activity-title">
     <h3 id="investment-activity-title">Investment cash activity</h3>
+    {!scope && <label className="investment-cash-period">Cash activity period <select value={period} onChange={event => setPeriod(event.target.value)}>
+      <option value="month">This month</option>
+      <option value="year">Year to date</option>
+    </select></label>}
     <div className="section-help">
       <h3>Recorded cash movements</h3>
       <ShortHelp term="investment cash activity">Contributions and withdrawals are recorded transfers between an investment account and a non-investment account. Dividends are income categorized as Dividend or Dividends in an investment account. Transfers between investment accounts and preview-only trades are excluded.</ShortHelp>
@@ -156,7 +165,7 @@ export function InvestmentCashActivity({ reportingDate, ownerId, scope, currency
     {report.isPending ? <LoadingSpinner message="Loading investment cash activity..." />
       : report.isError ? <ErrorMessage message={financeErrorMessage(report.error)} onRetry={() => void report.refetch()} />
       : <>
-        <p className="finance-muted">{scope ? 'Selected period' : 'Year to date'}: {report.data.start_date} – {report.data.end_date} (UTC){currency && ` · ${currency}`}</p>
+        <p className="finance-muted">{scope ? 'Selected period' : period === 'month' ? 'This month' : 'Year to date'}: {report.data.start_date} – {report.data.end_date} (UTC){currency && ` · ${currency}`}</p>
         {report.data.flows.length ? <div className="finance-tile-grid investment-currency-grid">
           {report.data.flows.map(flow => <section key={flow.currency} className="finance-source-row" aria-label={`${flow.currency} investment cash activity`}>
             <h3>{flow.currency}</h3>
@@ -184,6 +193,7 @@ export function InvestmentCashActivity({ reportingDate, ownerId, scope, currency
 }
 
 const holdingSortOptions = [
+  { value: 'price_review', label: 'Prices needing review first' },
   { value: 'account', label: 'Account name' },
   { value: 'market_value', label: 'Market value (highest first)' },
   { value: 'gain_loss', label: 'Unrealized gain / loss (highest first)' },
@@ -201,6 +211,8 @@ const holdingsPerPage = 25;
 interface InvestmentPage {
   holdings: Investment[];
   total: number;
+  all_total: number;
+  review_total: number;
   offset: number;
   accounts: { id: string; name: string | null; currency: string | null; is_archived: boolean | null }[];
 }
@@ -254,19 +266,21 @@ function HoldingPriceHistory({ id, symbol }: { id: string; symbol: string }) {
   </details>;
 }
 
-export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit, renderDelete, grid, onToggleLayout }: HoldingActions & {
-  reportingDate: string; currency: string; onCurrency: (currency: string) => void; grid: boolean; onToggleLayout: () => void;
+export function InvestmentBrowser({ reportingDate, currency, onEdit, renderDelete, grid, onLayout, review, onReview }: HoldingActions & {
+  reportingDate: string; currency: string; grid: boolean; onLayout: (grid: boolean) => void;
+  review: boolean; onReview: (review: boolean) => void;
 }) {
   const [type, setType] = useState<typeof holdingTypes[number]['value']>('all');
   const [account, setAccount] = useState('all');
-  const [sort, setSort] = useState<HoldingSort>('account');
+  const [sort, setSort] = useState<HoldingSort>('price_review');
   const [offset, setOffset] = useState(0);
   const page = useQuery<InvestmentPage>({
-    queryKey: ['investments', type, account, sort, offset, reportingDate, currency],
+    queryKey: ['investments', type, account, sort, offset, reportingDate, currency, review],
     queryFn: ({ signal }) => api.get<InvestmentPage>('/investments/page', {
       signal,
       params: { type: type === 'all' ? undefined : type, account: account === 'all' ? undefined : account,
-        currency: currency === 'all' ? undefined : currency, sort, offset, limit: holdingsPerPage },
+        currency: currency === 'all' ? undefined : currency, price_status: review ? 'needs_review' : undefined,
+        sort, offset, limit: holdingsPerPage },
     }).then(response => response.data),
     placeholderData: keepPreviousData,
     refetchInterval: 5 * 60 * 1000,
@@ -278,13 +292,18 @@ export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit,
   return <section className="finance-holdings" aria-labelledby="investment-holdings-heading">
     <div className="investment-holdings-heading">
       <h2 id="investment-holdings-heading">{currency === 'all' ? 'Holdings' : `${currency} holdings`}</h2>
-      <FinanceLayoutToggle grid={grid} onToggle={onToggleLayout} />
+      <div className="finance-actions finance-receipt-groups" role="group" aria-label="Holdings layout">
+        <button type="button" aria-pressed={!grid} onClick={() => onLayout(false)}>List</button>
+        <button type="button" aria-pressed={grid} onClick={() => onLayout(true)}>Grid</button>
+      </div>
+    </div>
+    <div className="finance-actions finance-receipt-groups investment-price-filters" role="group" aria-label="Price status filter">
+      <button type="button" aria-pressed={!review} onClick={() => { onReview(false); setOffset(0); }}>
+        All holdings{!loading && data?.all_total !== undefined ? ` (${data.all_total})` : ''}</button>
+      <button type="button" aria-pressed={review} onClick={() => { onReview(true); setOffset(0); }}>
+        Needs price review{!loading && data?.review_total !== undefined ? ` (${data.review_total})` : ''}</button>
     </div>
     <div className="investment-holding-controls">
-      <label>Holding currency <select value={currency} onChange={event => onCurrency(event.target.value)}>
-        <option value="all">All currencies</option>
-        {financialCurrencies.map(code => <option key={code}>{code}</option>)}
-      </select></label>
       <div>
         <label htmlFor="investment-type-filter">Show</label>
         <select id="investment-type-filter" value={type} onChange={event => {
@@ -318,7 +337,7 @@ export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit,
       {(type !== 'all' || account !== 'all') &&
         <button type="button" className="btn-secondary" onClick={clearFilters}>Clear filters</button>}
     </div>
-    {sort !== 'account' && <p className="finance-muted">Amounts are sorted within each currency, without conversion.</p>}
+    {sort !== 'account' && sort !== 'price_review' && <p className="finance-muted">Amounts are sorted within each currency, without conversion.</p>}
     {page.isError && <ErrorMessage message={data
       ? 'Could not refresh investment holdings. Showing the last loaded results.' : 'Could not load investment holdings.'}
       onRetry={() => void page.refetch()} retrying={page.isFetching} />}
@@ -335,7 +354,8 @@ export function InvestmentBrowser({ reportingDate, currency, onCurrency, onEdit,
     </div>}
     {loading ? <LoadingSpinner message="Loading investments..." size="large" />
       : data && data.total > 0 ? <InvestmentHoldings grid={grid} investments={data.holdings} onEdit={onEdit} renderDelete={renderDelete} />
-      : page.isSuccess && (type !== 'all' || account !== 'all' || currency !== 'all'
+      : page.isSuccess && (review ? <p role="status">No prices to review for these filters.</p>
+        : type !== 'all' || account !== 'all' || currency !== 'all'
         ? <p role="status">No holdings match these filters.</p>
         : <EmptyState icon="📈" title="No investments yet" message="Start tracking your investment portfolio." />)}
   </section>;
@@ -353,7 +373,7 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete, grid = f
       <tbody role="rowgroup">{investments.map(holding => {
         const closeDate = holding.automatic_pricing ? holding.automatic_price_date : null;
         const valueDate = closeDate ?? holding.valuation_date;
-        const priceStatus = holding.market_value == null ? 'Awaiting price'
+        const priceStatus = holding.market_value == null ? 'Missing price'
           : closeDate ? holding.automatic_price_stale ? 'Older close' : 'Daily close'
             : holding.valuation_stale ? 'Stale manual price' : 'Manual price';
         return <tr key={holding.id} role="row">
@@ -362,7 +382,7 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete, grid = f
               triggerClassName="investment-holding-trigger" trigger={<>
                 <strong>{holding.name}</strong>
                 <small>{[holding.symbol, holdingTypes.find(({ value }) => holding.type === value)?.label].filter(Boolean).join(' · ')}</small>
-              </>}>{() => <HoldingDetails holding={holding} />}</DetailPanel>
+              </>}>{close => <HoldingDetails holding={holding} onEdit={() => { close(); onEdit(holding); }} />}</DetailPanel>
           </th>
           <td role="cell" className="investment-ledger-account">
             {grid && <small aria-hidden="true">Account</small>}{holdingAccountLabel(holding)}</td>
@@ -390,8 +410,9 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete, grid = f
   </>;
 }
 
-function HoldingDetails({ holding }: { holding: Investment }) {
+function HoldingDetails({ holding, onEdit }: { holding: Investment; onEdit: () => void }) {
   const closeDate = holding.automatic_pricing ? holding.automatic_price_date : null;
+  const older = closeDate ? holding.automatic_price_stale : holding.valuation_stale;
   return <article className="investment-card">
     <div className="finance-panel-heading">
       <div>
@@ -415,6 +436,16 @@ function HoldingDetails({ holding }: { holding: Investment }) {
         ? holding.automatic_price_missing ? `No close found for ${holding.symbol}. Check the U.S. ticker.` : 'Checking for the latest U.S. close.'
         : 'Add a dated price to calculate this holding’s value.'}
       {holding.current_price !== null && ` Saved price: ${money(holding.currency, holding.current_price)} (add a date to use it).`}</p>}
+    {(holding.market_value == null || older) && <div>
+      <p className="finance-muted">{holding.market_value == null
+        ? holding.automatic_pricing
+          ? 'Verify the U.S. ticker or add a dated manual price while waiting for a daily close.'
+          : 'Add a dated manual price to include this holding in portfolio value.'
+        : closeDate ? 'The last recorded close is still included. Check the scheduled price status for a newer close.'
+          : 'The older price is still included. Record a more recent price when you have one.'}</p>
+      <button type="button" className="btn-secondary" onClick={onEdit}>
+        {holding.automatic_pricing ? 'Review ticker or manual price' : 'Record a dated price'}</button>
+    </div>}
     {holding.automatic_pricing && holding.symbol && <HoldingPriceHistory id={holding.id} symbol={holding.symbol} />}
     <div className="finance-card-footer">
       <h4>Holding details</h4>

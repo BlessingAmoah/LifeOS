@@ -8,6 +8,7 @@ try {
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5000);
+    await page.clock.setFixedTime(new Date('2026-12-26T12:00:00Z'));
     await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
       state: { isAuthenticated: true, token: 'fixture', user: { id: 'fixture', is_verified: true },
         lastActivityAt: Date.now() },
@@ -22,11 +23,15 @@ try {
       financial_account_id: account.id, account_name: account.name, account_archived: true };
     let holdings = [...Array.from({ length: 100 }, (_, index) => ({
       ...base, id: `regular-${index + 1}`, name: `Regular holding ${index + 1}`,
+      ...(index === 97 ? { market_value: null, current_price: null, valuation_date: null } : {}),
+      ...(index === 98 ? { valuation_stale: true } : {}),
     })), largest];
+    const priority = holding => holding.market_value === null ? 0 : holding.valuation_stale ? 1 : 2;
     let deleteAttempts = 0;
     let cashUnavailable = true;
     let historyRequests = 0;
     let priceReport = null;
+    let cashScope;
     await page.route('**/api/**', async route => {
       const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/investments/page') {
@@ -34,16 +39,21 @@ try {
         const accountId = searchParams.get('account');
         const currency = searchParams.get('currency');
         const portfolio = holdings.filter(holding => (!type || holding.type === type) && (!currency || holding.currency === currency));
-        const matching = portfolio.filter(holding => !accountId || (holding.financial_account_id ?? 'unlinked') === accountId);
+        const scoped = portfolio.filter(holding => !accountId || (holding.financial_account_id ?? 'unlinked') === accountId);
+        const reviewing = searchParams.get('price_status') === 'needs_review';
+        const matching = reviewing ? scoped.filter(holding => priority(holding) < 2) : scoped;
         const limit = Number(searchParams.get('limit'));
         const offset = Math.min(Number(searchParams.get('offset')), Math.floor(Math.max(matching.length - 1, 0) / limit) * limit);
-        const sorted = searchParams.get('sort') === 'market_value' && matching.includes(largest)
-          ? [largest, ...matching.filter(holding => holding !== largest)] : matching;
+        const sorted = reviewing || searchParams.get('sort') === 'price_review'
+          ? [...matching].sort((a, b) => priority(a) - priority(b))
+          : searchParams.get('sort') === 'market_value' && matching.includes(largest)
+            ? [largest, ...matching.filter(holding => holding !== largest)] : matching;
         const accounts = [
           ...(portfolio.includes(largest) ? [account] : []),
           ...(portfolio.some(holding => !holding.financial_account_id) ? [{ id: 'unlinked' }] : []),
         ];
-        await route.fulfill({ json: { holdings: sorted.slice(offset, offset + limit), total: matching.length, offset, accounts } });
+        await route.fulfill({ json: { holdings: sorted.slice(offset, offset + limit), total: matching.length,
+          all_total: scoped.length, review_total: scoped.filter(holding => priority(holding) < 2).length, offset, accounts } });
       } else if (pathname.startsWith('/api/investments/') && route.request().method() === 'DELETE') {
         if (++deleteAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Holding could not be removed.' } });
         holdings = holdings.filter(holding => holding.id !== pathname.split('/').at(-1));
@@ -54,10 +64,11 @@ try {
       } else if (pathname === '/api/investments/price-check') {
         await route.fulfill({ json: priceReport });
       } else if (pathname === '/api/investments/cash-activity') {
+        cashScope = Object.fromEntries(searchParams);
         await route.fulfill(cashUnavailable
           ? { status: 503, json: { error: 'Could not load investment cash activity.' } }
           : { json: {
-            start_date: '2026-01-01', end_date: '2026-11-05',
+            start_date: cashScope.start_date, end_date: cashScope.end_date,
             flows: [{ currency: 'USD', contributions: '120.00', withdrawals: null, dividends: '7.00' }],
             brokerage_cash: [{ id: 'cash', name: 'Cash account', currency: 'USD', balance: '0.00', balance_date: '2026-11-04' }],
           } });
@@ -78,6 +89,23 @@ try {
     await page.getByText('Missing purchase cost: 101 of 101 holdings.').waitFor();
     await page.getByRole('region', { name: 'Portfolio overview' }).getByText('Not available', { exact: true }).waitFor();
     await page.getByText('Unrealized gain / loss', { exact: true }).waitFor();
+    const reviewPrices = page.getByRole('button', { name: 'Needs price review (2)', exact: true });
+    await reviewPrices.click();
+    await range(1, 2, 2).waitFor();
+    const priceRows = page.getByRole('table', { name: 'Investment holdings' }).getByRole('row').filter({ has: page.getByRole('rowheader') });
+    assert.match(await priceRows.nth(0).innerText(), /Regular holding 98.*Missing price/s);
+    assert.match(await priceRows.nth(1).innerText(), /Regular holding 99.*Stale manual price/s);
+    await page.getByRole('heading', { name: /101 holdings/ }).waitFor();
+    const missing = page.getByRole('button', { name: /^Regular holding 98\b/ });
+    await missing.click();
+    const missingDetails = page.getByRole('dialog', { name: 'Regular holding 98' });
+    await missingDetails.getByText('Add a dated manual price to include this holding in portfolio value.').waitFor();
+    await missingDetails.getByRole('button', { name: 'Record a dated price' }).click();
+    await page.getByLabel('Name *', { exact: true }).and(page.locator(':focus')).waitFor();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await range(1, 2, 2).waitFor();
+    await page.getByRole('button', { name: 'All holdings (101)', exact: true }).click();
+    await range(1, 25, 101).waitFor();
     const checkPriceStatus = page.getByRole('button', { name: 'Check price status' });
     await checkPriceStatus.click();
     const priceStatus = page.getByRole('dialog', { name: 'Investment price status' });
@@ -96,9 +124,9 @@ try {
     assert.equal(await page.getByText(priceSummary).filter({ visible: true }).count(), 0,
       'The price check summary should only appear in the dialog');
     const activity = page.getByRole('region', { name: 'Investment cash activity', exact: true });
-    await page.getByRole('button', { name: 'Investment cash activity', exact: true }).click();
+    await page.getByRole('button', { name: 'Cash activity', exact: true }).click();
     assert.equal(new URL(page.url()).searchParams.get('investment_tab'), 'activity');
-    await page.getByRole('table', { name: 'Investment holdings' }).waitFor();
+    await page.getByRole('table', { name: 'Investment holdings' }).waitFor({ state: 'hidden' });
     await activity.getByRole('alert').getByText('Could not load investment cash activity.').waitFor();
     cashUnavailable = false;
     await activity.getByRole('button', { name: /retry/i }).click();
@@ -106,6 +134,9 @@ try {
     await activity.getByText('$7.00', { exact: true }).waitFor();
     await activity.getByText('Not recorded', { exact: true }).waitFor();
     await activity.getByText('$0.00 · as of 2026-11-04', { exact: true }).waitFor();
+    assert.equal(cashScope.start_date, '2026-12-01');
+    await activity.getByLabel('Cash activity period').selectOption('year');
+    await activity.getByText(/^Year to date: 2026-01-01/).waitFor();
     await activity.getByRole('button', { name: 'About brokerage cash' }).focus();
     await activity.getByRole('tooltip').filter({ hasText: 'last recorded cash balance' }).waitFor();
     await page.keyboard.press('Escape');
@@ -115,14 +146,17 @@ try {
       assert.ok(await activity.evaluate(node => node.scrollWidth <= node.clientWidth), `Cash activity overflows at ${width}px`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'Hide cash activity', exact: true }).click();
+    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
     await activity.waitFor({ state: 'hidden' });
-    await page.getByLabel('Holding currency').selectOption('GHS');
+    await reviewPrices.click();
+    await page.getByLabel('Currency', { exact: true }).selectOption('GHS');
     await page.getByRole('heading', { name: 'GHS holdings' }).waitFor();
+    await page.getByText('No prices to review for these filters.').waitFor();
+    await page.getByRole('button', { name: 'All holdings (0)', exact: true }).click();
     await page.getByText('No holdings match these filters.').waitFor();
     await page.reload();
     await page.getByRole('heading', { name: 'GHS holdings' }).waitFor();
-    await page.getByLabel('Holding currency').selectOption('all');
+    await page.getByLabel('Currency', { exact: true }).selectOption('all');
     const accountFilter = page.getByLabel('Account', { exact: true });
     const largestCard = page.getByRole('button', { name: /^Largest holding\b/ });
     assert.equal(await largestCard.count(), 0);
@@ -148,7 +182,7 @@ try {
       assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `Holding actions are too small at ${width}px`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    const gridToggle = page.getByRole('button', { name: 'Grid view', exact: true });
+    const gridToggle = page.getByRole('button', { name: 'Grid', exact: true });
     await gridToggle.click();
     const grid = page.locator('.investment-ledger[data-grid]');
     await grid.waitFor();
@@ -185,7 +219,7 @@ try {
       await range(start, end, 101).waitFor();
     }
     assert.equal(await gridToggle.getAttribute('aria-pressed'), 'true');
-    await gridToggle.press('Enter');
+    await page.getByRole('button', { name: 'List', exact: true }).press('Enter');
     assert.equal(await gridToggle.getAttribute('aria-pressed'), 'false');
     await range(101, 101, 101).waitFor();
     assert.ok(await next.isDisabled());
@@ -210,6 +244,20 @@ try {
     await page.getByRole('heading', { name: /100 holdings/ }).waitFor();
     await pages.getByRole('button', { name: 'Previous', exact: true }).click();
     await range(51, 75, 100).waitFor();
+    await gridToggle.click();
+    await page.reload();
+    await page.locator('.investment-ledger[data-grid]').waitFor();
+    const scoped = new URL(page.url());
+    scoped.searchParams.set('investment_tab', 'activity');
+    scoped.searchParams.set('activity_from', '2026-02-01');
+    scoped.searchParams.set('activity_to', '2026-02-28');
+    await page.goto(scoped.href);
+    await activity.getByText(/^Selected period: 2026-02-01/).waitFor();
+    await page.getByLabel('Currency', { exact: true }).selectOption('GHS');
+    await activity.getByText(/2026-02-28 \(UTC\) · GHS/).waitFor();
+    assert.equal(cashScope.currency, 'GHS');
+    await page.getByRole('button', { name: 'Portfolio', exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.has('activity_from'), false);
     console.log('Investment pages verified: portfolio-wide controls, empty filters, ranges, and last-page deletion.');
   } finally {
     await browser.close();

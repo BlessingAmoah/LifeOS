@@ -676,10 +676,8 @@ const Financial = () => {
   const investmentStart = searchParams.get('activity_from');
   const investmentEnd = searchParams.get('activity_to');
   const investmentRange = investmentStart && investmentEnd ? { start_date: investmentStart, end_date: investmentEnd } : undefined;
-  const showInvestmentPortfolio = !investmentActivity || !investmentRange;
-  const investmentActivityLabel = !investmentActivity ? 'Investment cash activity'
-    : showInvestmentPortfolio ? 'Hide cash activity' : 'Back to portfolio';
-  const openInvestment = (currency = 'all', activity = false, range?: ReportFilters) => {
+  const showInvestmentPortfolio = !investmentActivity;
+  const openInvestment = (currency = 'all', activity = false, range?: Pick<ReportFilters, 'start_date' | 'end_date'>) => {
     const next = new URLSearchParams(searchParams);
     next.set('view', 'investments');
     next.delete('budget');
@@ -690,6 +688,9 @@ const Financial = () => {
     if (range) {
       next.set('activity_from', range.start_date);
       next.set('activity_to', range.end_date);
+    } else {
+      next.delete('activity_from');
+      next.delete('activity_to');
     }
     setSearchParams(next);
   };
@@ -739,7 +740,15 @@ const Financial = () => {
   const [refundAmount, setRefundAmount] = useState('');
   const [refundDate, setRefundDate] = useState('');
   const [showUsd, setShowUsd] = useState(false);
-  const [holdingsGrid, setHoldingsGrid] = useState(false);
+  const holdingsLayoutKey = ownerId ? `lifeos-finance-holdings-layout:${ownerId}` : null;
+  const [holdingsLayout, setHoldingsLayout] = useState<{ key: string | null; grid: boolean }>();
+  const holdingsGrid = holdingsLayout?.key === holdingsLayoutKey ? holdingsLayout.grid
+    : readLocalWorkspace<string>(holdingsLayoutKey, 'list') === 'grid';
+  const changeHoldingsLayout = (grid: boolean) => {
+    setHoldingsLayout({ key: holdingsLayoutKey, grid });
+    writeLocalWorkspace(holdingsLayoutKey, grid ? 'grid' : 'list');
+  };
+  const [holdingPriceReview, setHoldingPriceReview] = useState(false);
   const [transactionsGrid, setTransactionsGrid] = useState(false);
   const supportsUsd = viewMode === 'transactions' ? transactionPanel === null
     : ['dashboard', 'budgets', 'summary', 'cashflow', 'accounts'].includes(viewMode);
@@ -2694,7 +2703,7 @@ const Financial = () => {
               <h2>Investments</h2>
               <p className="finance-muted">Track holdings, recorded prices, and cash activity.</p>
             </div>
-            {!showInvestmentForm && <div className="finance-actions">
+            {!showInvestmentForm && showInvestmentPortfolio && <div className="finance-actions">
               <DetailPanel title="Investment price status" trigger="Check price status" onOpen={() => { void priceCheck.refetch(); }}>
                 {() => <>
                   <p className="finance-muted">Shows the latest scheduled closing-price check. This does not request live quotes.</p>
@@ -2709,6 +2718,24 @@ const Financial = () => {
             </div>}
           </div>
           {historyYear !== null && <p className="finance-muted">Holdings and prices are current, not a {historyYear} portfolio snapshot.</p>}
+          {!showInvestmentForm && <div className="investment-view-controls finance-actions">
+            <div className="finance-actions finance-receipt-groups" role="group" aria-label="Investment view">
+              <button type="button" aria-pressed={showInvestmentPortfolio} onClick={() => {
+                if (investmentActivity) openInvestment(holdingsCurrency);
+              }}>Portfolio</button>
+              <button type="button" aria-pressed={investmentActivity} onClick={() => {
+                if (!investmentActivity) openInvestment(holdingsCurrency, true);
+              }}>Cash activity</button>
+            </div>
+            <div className="investment-currency-filter">
+              <label htmlFor="investment-currency">Currency</label>
+              <select id="investment-currency" value={holdingsCurrency} onChange={event =>
+                openInvestment(event.target.value, investmentActivity, investmentActivity ? investmentRange : undefined)}>
+                <option value="all">All currencies</option>
+                {financialCurrencies.map(currency => <option key={currency}>{currency}</option>)}
+              </select>
+            </div>
+          </div>}
           {showInvestmentForm && (
             <form onSubmit={handleInvestmentSubmit(onInvestmentSubmit)} className="financial-form">
               <h3>{isEditing ? 'Edit Investment' : 'Add Investment'}</h3>
@@ -2788,31 +2815,23 @@ const Financial = () => {
             </form>
           )}
 
-          {showInvestmentPortfolio && (investmentSummaryLoading ? (
+          {!showInvestmentForm && showInvestmentPortfolio && (investmentSummaryLoading ? (
             <LoadingSpinner message="Loading investment summary..." size="medium" />
           ) : investmentSummaryError ? (
             <ErrorMessage
               message={investmentSummaryError instanceof Error ? investmentSummaryError.message : 'Failed to load investment summary'}
               onRetry={() => queryClient.invalidateQueries({ queryKey: ['investment-summary'] })}
             />
-          ) : investmentSummary && <InvestmentSummary totals={investmentSummary.filter(total => holdingsCurrency === 'all' || total.currency === holdingsCurrency)} />)}
+          ) : investmentSummary && (investmentSummary.some(total => holdingsCurrency === 'all' || total.currency === holdingsCurrency)
+            ? <InvestmentSummary totals={investmentSummary.filter(total => holdingsCurrency === 'all' || total.currency === holdingsCurrency)} />
+            : <p className="finance-muted">No portfolio value recorded for this currency.</p>))}
 
-          {showInvestmentPortfolio && <InvestmentBrowser key={holdingsCurrency} reportingDate={reportingDate} currency={holdingsCurrency}
-              grid={holdingsGrid} onToggleLayout={() => setHoldingsGrid(value => !value)}
-              onCurrency={currency => openInvestment(currency, investmentActivity)} onEdit={handleEditInvestment}
-              renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} />}
-          <button type="button" className="investment-activity-trigger" aria-expanded={investmentActivity}
-            aria-label={investmentActivityLabel}
-            aria-controls="finance-investment-activity"
-            onClick={() => openInvestment(holdingsCurrency, !investmentActivity)}>
-            <span><strong>{investmentActivityLabel}</strong>
-              {!investmentActivity && <small>Contributions, withdrawals, dividends, and brokerage cash</small>}</span>
-            <span aria-hidden="true">{investmentActivity ? '▴' : '▾'}</span>
-          </button>
-          <div id="finance-investment-activity" hidden={!investmentActivity}>
-            {investmentActivity && <InvestmentCashActivity reportingDate={reportingDate} ownerId={ownerId} scope={investmentRange}
-              currency={holdingsCurrency === 'all' ? undefined : holdingsCurrency} />}
-          </div>
+          {showInvestmentPortfolio && <div hidden={showInvestmentForm}><InvestmentBrowser key={holdingsCurrency} reportingDate={reportingDate} currency={holdingsCurrency}
+              grid={holdingsGrid} onLayout={changeHoldingsLayout} onEdit={handleEditInvestment}
+              review={holdingPriceReview} onReview={setHoldingPriceReview}
+              renderDelete={holding => deleteRecord(holding, 'holding', holding.name, deleteInvestmentMutation)} /></div>}
+          {!showInvestmentForm && investmentActivity && <InvestmentCashActivity reportingDate={reportingDate} ownerId={ownerId} scope={investmentRange}
+            currency={holdingsCurrency === 'all' ? undefined : holdingsCurrency} />}
         </>
       )}
 
