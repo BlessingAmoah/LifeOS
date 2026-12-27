@@ -52,6 +52,40 @@
   margin-block: .65rem;
 }
 
+.immigration-case-focus { container-type: inline-size; }
+.immigration-case-picker { display: grid; gap: .25rem; }
+.immigration-case-picker select { min-height: 44px; max-width: 100%; }
+.immigration-case-focus .immigration-overview-bar > div { min-width: 0; }
+.immigration-case-focus-cards { display: grid; gap: .65rem; align-items: start; }
+.immigration-case-focus-cards > section {
+  min-width: 0;
+  padding: .65rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  overflow-wrap: anywhere;
+}
+.immigration-case-focus-cards h4 { margin-block: .65rem .25rem; color: var(--negative); }
+.immigration-case-focus details { margin-top: .65rem; }
+.immigration-case-focus summary, .immigration-unlinked-steps summary {
+  min-height: 44px;
+  padding-block: .6rem;
+  cursor: pointer;
+  font-weight: 650;
+}
+.immigration-case-focus :is(button, .immigration-event-list a),
+.immigration-unlinked-steps .immigration-event-list a { min-height: 44px; }
+.immigration-case-focus .immigration-event-list a, .immigration-unlinked-steps .immigration-event-list a {
+  display: inline-flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 33rem) {
+  .immigration-case-focus-cards[data-layout='grid'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 49rem) {
+  .immigration-case-focus-cards[data-layout='grid'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .immigration-status-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));

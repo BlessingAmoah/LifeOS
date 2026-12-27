@@ -176,6 +176,8 @@ const Immigration = () => {
   const [documentFilter, setDocumentFilter] = useState<DocumentFilter>('all');
   const [documentSearch, setDocumentSearch] = useState({ checklist: '', private: '' });
   const userId = useAuthStore(auth => auth.user?.id);
+  const caseLayoutKey = userId ? `lifeos-immigration-case-focus-layout:${userId}` : null;
+  const [caseLayout, setCaseLayout] = useState(() => readLocalWorkspace<string>(caseLayoutKey, 'grid') === 'list' ? 'list' : 'grid');
   const documentLayoutKey = userId ? `lifeos-immigration-documents-layout:${userId}` : null;
   const [documentLayout, setDocumentLayout] = useState(() => readLocalWorkspace<string>(documentLayoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const [attachItem, setAttachItem] = useState<string | null>(null);
@@ -661,15 +663,21 @@ const Immigration = () => {
     ...(appointments.data ?? []).map(item => ({
       id: item.id, kind: 'appointment' as const, title: item.title, date: item.appointment_date,
       time: formatAppointmentTime(item), orderTime: item.appointment_time ?? '', open: isUpcomingAppointment(item, today),
+      needsFile: false, status: item.status === 'scheduled' ? (item.appointment_date < today ? 'Past appointment' : 'Scheduled')
+        : item.status === 'completed' ? 'Completed' : 'Cancelled',
       to: viewSearch('appointments', { key: 'appointment', id: item.id }),
     })),
     ...(allDeadlines ?? []).map(item => ({
       id: item.id, kind: 'deadline' as const, title: item.title, date: deadlineDate(item),
+      needsFile: false, status: item.completed ? 'Completed' : deadlineDate(item) < today ? 'Overdue' : item.is_critical ? 'Critical' : 'Upcoming',
       time: '', orderTime: '', open: !item.completed, to: viewSearch('deadlines', { key: 'deadline', id: item.id }),
     })),
     ...(documents ?? []).map(item => ({
       id: item.id, kind: 'document' as const, title: item.document_name?.trim() || 'Checklist item', date: null,
       time: '', orderTime: '', open: !item.approved && item.status !== 'submitted',
+      needsFile: item.status === 'missing' && !item.approved && !isAttached(item),
+      status: item.approved ? 'Approved' : item.status === 'submitted' ? 'Submitted'
+        : isAttached(item) || item.status === 'uploaded' ? 'File attached' : 'Needs a file',
       to: viewSearch('documents', { key: expirationRecordKey.documents, id: item.id }),
     })),
   ].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
@@ -865,6 +873,35 @@ const Immigration = () => {
     ...(caseFilter === 'pending' ? [] : active.map(status => renderOverviewCase(status, true))),
     ...(caseFilter === 'active' ? [] : pending.map(status => renderOverviewCase(status, false))),
   ] : [];
+  const openCases = [...new Map([...active, ...pending].map(item => [item.id, item])).values()];
+  const selectedCase = openCases.find(item => item.id === searchParams.get('case')) ?? openCases[0];
+  const stepKey = (step: { kind: CaseStepKind; id: string }) => `${step.kind}:${step.id}`;
+  const caseLinks = new Set((caseSteps.data ?? []).filter(step => step.case_id === selectedCase?.id)
+    .map(step => `${step.kind}:${step.record_id}`));
+  const allLinks = new Set((caseSteps.data ?? []).map(step => `${step.kind}:${step.record_id}`));
+  const caseRecords = availableSteps.filter(item => caseLinks.has(stepKey(item)));
+  const caseDeadline = caseRecords.find(item => item.kind === 'deadline' && item.open && item.date >= today);
+  const caseOverdue = caseRecords.filter(item => item.kind === 'deadline' && item.open && item.date < today);
+  const caseAppointment = caseRecords.find(item => item.kind === 'appointment' && item.open);
+  const caseMissing = caseRecords.filter(item => item.needsFile);
+  const unlinked = availableSteps.filter(item => !allLinks.has(stepKey(item)) &&
+    (item.kind === 'document' ? item.needsFile : item.open));
+  const focusQueries = [[caseSteps, 'case step links'], [deadlinesQuery, 'deadlines'],
+    [appointments, 'appointments'], [checklistQuery, 'checklist items']] as const;
+  const focusReady = focusQueries.every(([query]) => query.isSuccess && !query.failureCount);
+  const focusLoading = focusQueries.some(([query]) => query.isPending && !query.failureCount);
+  const renderFocusRecords = (records: typeof availableSteps) => (
+    <ul className="dashboard-card-list immigration-event-list" role="list">
+      {records.map(item => <li key={stepKey(item)} className={item.status === 'Overdue' ? 'immigration-overview-overdue' : undefined}>
+        <Link to={item.to}>{item.title}</Link>
+        <p className="deadline-meta">
+          {item.date && <><time dateTime={item.date}>{calendarLabel(item.date)}</time> · </>}
+          {item.time && `${item.time} · `}
+          {item.status}{sharedSteps.has(stepKey(item)) && ' · Shared with another case'}
+        </p>
+      </li>)}
+    </ul>
+  );
   const overdueQueue = searchParams.get('queue') === 'overdue';
   const renderOverviewEvents = (events: typeof upcomingEvents, overdue = false) => (
     <ol className="dashboard-card-list immigration-event-list" role="list">
@@ -950,7 +987,59 @@ const Immigration = () => {
               <Link className="btn-secondary" to={viewSearch('documents')}>Open document tracker</Link>
             </section>
           </div>
-
+          {selectedCase && <section className="dashboard-section immigration-case-focus" aria-labelledby="immigration-case-focus">
+            <div className="immigration-overview-bar">
+              <div>
+                <h2 id="immigration-case-focus">Case focus</h2>
+                <label className="immigration-case-picker">Selected case
+                  <select value={selectedCase.id} onChange={event => setSearchParams(previous => {
+                    const next = new URLSearchParams(previous);
+                    next.set('case', event.target.value);
+                    return next;
+                  })}>
+                    {openCases.map(item => <option key={item.id} value={item.id}>{item.case_type}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="daily-actions" role="group" aria-label="Case layout">
+                {(['list', 'grid'] as const).map(mode => <button type="button" key={mode} aria-pressed={caseLayout === mode}
+                  className={caseLayout === mode ? 'btn-primary' : 'btn-secondary'}
+                  onClick={() => { setCaseLayout(mode); writeLocalWorkspace(caseLayoutKey, mode); }}>
+                  {mode === 'list' ? 'List' : 'Grid'}
+                </button>)}
+              </div>
+            </div>
+            <p className="deadline-meta">Status: {selectedCase.current_status}. Only items linked to this case appear here.</p>
+            {focusQueries.filter(([query]) => query.isError || query.failureCount > 0).map(([query, label]) =>
+              <ErrorMessage key={label} message={`Could not verify ${label} for this case.`}
+                onRetry={() => void query.refetch()} retrying={query.isFetching} />)}
+            {focusLoading && <LoadingSpinner message="Loading linked case records..." size="small" />}
+            {focusReady && <>
+              <div className="immigration-case-focus-cards" data-layout={caseLayout}>
+                <section aria-labelledby="case-next-deadline">
+                  <h3 id="case-next-deadline">Next deadline</h3>
+                  {caseDeadline ? renderFocusRecords([caseDeadline]) : <p>No upcoming deadline linked to this case.</p>}
+                  {caseOverdue.length > 0 && <><h4>Overdue ({caseOverdue.length})</h4>{renderFocusRecords(caseOverdue)}</>}
+                </section>
+                <section aria-labelledby="case-next-appointment">
+                  <h3 id="case-next-appointment">Next appointment</h3>
+                  {caseAppointment ? renderFocusRecords([caseAppointment]) : <p>No upcoming appointment linked to this case.</p>}
+                </section>
+                <section aria-labelledby="case-missing-documents">
+                  <h3 id="case-missing-documents">Missing documents ({caseMissing.length})</h3>
+                  {caseMissing.length ? renderFocusRecords(caseMissing) : <p>No missing documents linked to this case.</p>}
+                </section>
+              </div>
+              <details key={selectedCase.id}><summary>All linked steps ({caseRecords.length})</summary>
+                {caseRecords.length ? renderFocusRecords(caseRecords) : <p>No records linked to this case yet.</p>}
+              </details>
+            </>}
+          </section>}
+          {focusReady && openCases.length > 0 && <details className="dashboard-section immigration-unlinked-steps">
+            <summary>Unlinked items ({unlinked.length})</summary>
+            <p className="deadline-meta">These open records are not linked to any case.</p>
+            {unlinked.length > 0 ? renderFocusRecords(unlinked) : <p>No unlinked items need attention.</p>}
+          </details>}
           <section className="dashboard-section" aria-labelledby="immigration-overview">
             <div className="immigration-overview-bar">
               <h2 id="immigration-overview">Cases and status</h2>

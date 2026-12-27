@@ -408,6 +408,65 @@ try {
     await currentStatus.getByText('No open steps linked to this case.').waitFor();
     await pendingCases.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).waitFor();
     await nextUp.getByRole('link', { name: upcoming.title, exact: true }).waitFor();
+    const missing = { id: 'focus-passport', document_name: 'Passport copy for case focus', status: 'missing' };
+    const fulfilled = { id: 'focus-completed', document_name: 'Evidence already submitted', status: 'submitted' };
+    const unlinked = { id: 'unlinked-focus', title: 'Unlinked case reminder', deadline_calendar_date: '2026-12-27', completed: false };
+    checklist.push(missing, fulfilled);
+    deadlines.push(unlinked);
+    const originalFocusLinks = caseSteps.length;
+    caseSteps.push(
+      { case_id: 'pending', kind: 'deadline', record_id: overdue.id },
+      { case_id: 'pending', kind: 'document', record_id: missing.id },
+      { case_id: 'status', kind: 'document', record_id: missing.id },
+      { case_id: 'pending', kind: 'document', record_id: fulfilled.id },
+    );
+    await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
+    const caseFocus = page.getByRole('region', { name: 'Case focus', exact: true });
+    const casePicker = caseFocus.getByLabel('Selected case');
+    const caseLayout = caseFocus.getByRole('group', { name: 'Case layout' });
+    const caseGrid = caseFocus.locator('.immigration-case-focus-cards');
+    const nextCaseDeadline = caseFocus.getByRole('region', { name: 'Next deadline' });
+    const nextCaseAppointment = caseFocus.getByRole('region', { name: 'Next appointment' });
+    await casePicker.selectOption('pending');
+    await nextCaseDeadline.getByRole('link', { name: upcoming.title }).waitFor();
+    await nextCaseDeadline.getByRole('link', { name: overdue.title }).waitFor();
+    await nextCaseAppointment.getByRole('link', { name: 'Open case appointment' }).waitFor();
+    const missingCard = caseFocus.getByRole('region', { name: 'Missing documents (1)' });
+    await missingCard.getByRole('link', { name: missing.document_name }).waitFor();
+    await missingCard.getByText(/Shared with another case/).waitFor();
+    assert.equal(await caseGrid.getByRole('link', { name: fulfilled.document_name }).count(), 0);
+    assert.equal(await caseGrid.getByRole('link', { name: unlinked.title }).count(), 0);
+    const unlinkedPanel = page.locator('details').filter({ hasText: /^Unlinked items/ });
+    await unlinkedPanel.locator('summary').click();
+    await unlinkedPanel.getByRole('link', { name: unlinked.title }).waitFor();
+    await caseFocus.getByText('All linked steps (5)', { exact: true }).press('Enter');
+    await caseFocus.getByRole('link', { name: fulfilled.document_name }).waitFor();
+    await caseLayout.getByRole('button', { name: 'List', exact: true }).press('Enter');
+    assert.equal(await casePicker.inputValue(), 'pending');
+    await caseFocus.getByRole('link', { name: fulfilled.document_name }).waitFor();
+    await page.reload();
+    await caseLayout.getByRole('button', { name: 'List', exact: true, pressed: true }).waitFor();
+    assert.equal(await casePicker.inputValue(), 'pending');
+    await caseLayout.getByRole('button', { name: 'Grid', exact: true }).click();
+    const focusViewport = page.viewportSize();
+    for (const [width, columns] of [[390, 1], [1280, 3]]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await caseGrid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), columns);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize(focusViewport);
+    await nextCaseDeadline.getByRole('link', { name: upcoming.title }).click();
+    await page.locator('.deadline-card[data-highlighted="true"]').getByRole('heading', { name: upcoming.title }).waitFor();
+    await page.goBack();
+    await nextCaseDeadline.getByRole('link', { name: upcoming.title }).waitFor();
+    assert.equal(await casePicker.inputValue(), 'pending');
+    await casePicker.selectOption('status');
+    await nextCaseAppointment.getByText('No upcoming appointment linked to this case.').waitFor();
+    assert.equal(await nextCaseDeadline.getByRole('link', { name: upcoming.title }).count(), 0);
+    await missingCard.getByRole('link', { name: missing.document_name }).waitFor();
+    caseSteps.splice(originalFocusLinks);
+    checklist = checklist.filter(item => item !== missing && item !== fulfilled);
+    deadlines = deadlines.filter(item => item !== unlinked);
     const fixtureStepCount = caseSteps.length;
     caseSteps.push({ case_id: 'status', kind: 'appointment', record_id: 'case-appointment' });
     for (const case_id of ['status', 'pending']) caseSteps.push({ case_id, kind: 'document', record_id: 'doc' });
