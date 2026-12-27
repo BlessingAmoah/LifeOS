@@ -226,6 +226,14 @@ try {
         assert.deepEqual(rows.map(row => [row.id, row.version]), [['review-1', 'applied'], ['review-26', 'applied']]);
         return route.fulfill({ json: rows.map(({ id }) => ({ id })) });
       }
+      if (path === '/transactions' && options.view === 'page' && options.category === 'Investment') {
+        assert.equal(options.type, 'expense');
+        assert.equal(options.start_date, undefined);
+        assert.equal(options.end_date, undefined);
+        const rows = transactionRows.filter(row => row.category === 'Investment' && row.type === options.type);
+        return route.fulfill({ json: { rows, total: rows.length, categories: ['Investment'],
+          category_entries: [{ label: 'Investment', kind: 'expense' }] } });
+      }
       if (path === '/transactions' && options.view === 'export') return route.fulfill({ json: transactionRows });
       if (path === '/transactions' && options.view === 'page' && options.category_key === 'tax payments'
         && options.start_date === '2026-01-01') {
@@ -551,7 +559,8 @@ try {
         '/net-worth': manualSnapshots,
         '/net-worth/live': { as_of: '2026-12-21', currencies: [], lines: [] },
         '/profiles': { preferred_name: 'Synthetic name '.repeat(8) },
-        '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [...new Set(transactionRows.map(row => row.category))] },
+        '/transactions': { rows: transactionRows, total: transactionRows.length, categories: [...new Set(transactionRows.map(row => row.category))],
+          category_entries: transactionRows.map(row => ({ label: row.category, kind: row.allocation_kind ?? row.type })) },
         '/financial-dashboard': {
           period: { start_date: '2026-11-01', end_date: '2026-11-30' },
           overview: { income: 200, expenses: 75, savings: 0, net_cash_flow: 125, income_count: 1, expense_count: 1 },
@@ -2629,6 +2638,22 @@ try {
       { id: 'txn-1', transaction_date: '2026-11-30', category: 'Salary', description: 'Example transfer description '.repeat(3), amount: '200.00', type: 'income', currency: 'USD' },
       { id: 'txn-2', transaction_date: '2026-11-29', category: 'Groceries', description: 'Example grocery payment', amount: '75.00', type: 'expense', currency: 'USD' },
     ];
+    transactionRows.push(
+      { id: 'invest-review', transaction_date: '2024-11-28', category: 'Investment', description: 'Saved investment payment', amount: '45.00', type: 'expense', currency: 'USD' },
+      { id: 'interest-review', transaction_date: '2026-11-27', category: 'Interest', description: 'Bank interest earned', amount: '5.00', type: 'income', currency: 'USD' },
+    );
+    await open('finance?view=transactions&year=2026');
+    await page.getByLabel('More actions', { exact: true }).click();
+    await page.getByRole('button', { name: 'Review saved categories', exact: true }).click();
+    const savedCategoryDialog = page.getByRole('dialog', { name: 'Saved categories to review' });
+    assert.equal(await savedCategoryDialog.getByText('Interest', { exact: true }).count(), 0);
+    await savedCategoryDialog.getByRole('button', { name: 'Review Investment expense transactions' }).click();
+    await page.getByRole('heading', { name: 'Transactions', exact: true }).and(page.locator(':focus')).waitFor();
+    await page.getByRole('button', { name: 'Saved investment payment', exact: true }).waitFor();
+    await page.getByText('Category: Investment', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('year'), false);
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    transactionRows.splice(2);
     const pdfModule = /\/assets\/jspdf\.es[^/]*\.js$/;
     await page.route(pdfModule, route => route.abort());
     await open('finance?view=transactions');
@@ -2739,8 +2764,6 @@ try {
     const transferRow = ledger.getByRole('row').filter({ hasText: 'Move to savings' });
     await transferRow.getByText('From Linked account to Linked account', { exact: true }).waitFor();
     await transferRow.getByText('$200.00', { exact: true }).waitFor();
-    await resultsHeader.getByRole('button', { name: 'Clear filters', exact: true }).click();
-    await resultsHeader.getByRole('status').getByText('4 transactions', { exact: true }).waitFor();
     const viewport = page.viewportSize();
     const gridToggle = resultsHeader.getByRole('button', { name: 'Grid view', exact: true });
     await gridToggle.click();

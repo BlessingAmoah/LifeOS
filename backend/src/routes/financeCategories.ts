@@ -15,7 +15,9 @@ router.get('/', async (req: AuthRequest, res) => {
         FROM unnest($2::text[]) AS kinds(kind)
         CROSS JOIN LATERAL finance_builtin_categories(kinds.kind) WITH ORDINALITY AS categories(label, position)
         UNION ALL
-        SELECT kind, label, true, 0 FROM finance_custom_categories WHERE user_id = $1
+        SELECT c.kind, c.label, true, 0 FROM finance_custom_categories c WHERE c.user_id = $1
+          AND NOT EXISTS (SELECT 1 FROM finance_builtin_categories(c.kind) AS categories(name)
+            WHERE finance_category_key(name) = finance_category_alias_key(c.kind, c.label))
       ) catalog ORDER BY array_position($2::text[], kind), custom, position, label`, [req.userId, kinds]);
     return res.set('Cache-Control', 'no-store').json(rows);
   } catch {

@@ -156,6 +156,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('046_add_retirement_account_group.sql');
   await migrate('047_add_expense_refunds.sql');
   await migrate('113_add_finance_category_catalog.sql');
+  await migrate('115_add_interest_and_savings_hsa_alias.sql');
   await migrate('067_add_paystub_imports.sql');
   await migrate('069_link_paystub_deposits.sql');
 
@@ -1132,7 +1133,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   assert.equal((await call('/transactions?view=page&start_date=2026-11-31')).status, 400);
   assert.equal((await call('/transactions?view=export&start_date=2026-11-06&end_date=2026-11-05')).status, 400);
   const otherPage = await call(`/transactions?view=page&${savingsTransfers}`, 'GET', null, other);
-  assert.deepEqual(await otherPage.json(), { rows: [], total: 0, categories: [] });
+  assert.deepEqual(await otherPage.json(), { rows: [], total: 0, categories: [], category_entries: [] });
 
   const summary = await (await call('/transactions/summary')).json();
   assert.deepEqual(summary, { income: 500, expense: 50, net: 450, income_count: 1, expense_count: 1 });
@@ -3657,7 +3658,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const catalog = await (await request('/finance-categories')).json();
     assert.deepEqual(Object.fromEntries(['expense', 'income', 'savings', 'investment']
       .map(kind => [kind, catalog.filter(row => row.kind === kind).length])),
-    { expense: 18, income: 5, savings: 10, investment: 8 });
+    { expense: 18, income: 6, savings: 10, investment: 8 });
     const add = (kind, label) => request('/finance-categories', 'POST', { kind, label });
     assert.equal((await add('expense', ' Rent ')).status, 409);
     assert.equal((await add('savings', ' Solar  fund ')).status, 201);
@@ -3711,6 +3712,39 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const exported = (await (await request('/finance-export')).json()).datasets;
     assert.equal(exported.finance_custom_categories.length, 2);
     assert.equal(exported.transactions.filter(row => row.allocation_kind).length, 2);
+  });
+  await t.test('Interest is an income category and HSA aliases apply only to recorded savings contributions', async () => {
+    const owner = randomUUID();
+    await pg.query('INSERT INTO users VALUES ($1)', [owner]);
+    const request = (path, method, body) => call(path, method, body, owner);
+    await pg.query(`INSERT INTO finance_custom_categories(user_id, kind, label)
+      VALUES ($1, 'income', 'interest'), ($1, 'savings', 'HSA')`, [owner]);
+    const catalog = await (await request('/finance-categories')).json();
+    assert.deepEqual(catalog.filter(row => /interest|hsa/i.test(row.label)), [
+      { kind: 'income', label: 'Interest', custom: false },
+      { kind: 'savings', label: 'Health Savings Account (HSA)', custom: false },
+    ]);
+    assert.equal((await request('/finance-categories', 'POST', { kind: 'savings', label: 'Health Savings Account' })).status, 409);
+    await pg.query(`INSERT INTO transactions(user_id, type, allocation_kind, amount, category, description) VALUES
+      ($1, 'expense', 'savings', 25, 'HSA', 'Confirmed savings contribution'),
+      ($1, 'expense', NULL, 25, 'HSA', 'Unverified HSA expense'),
+      ($1, 'income', NULL, 25, 'HSA', 'HSA reimbursement'),
+      ($1, 'income', NULL, 5, 'Interest', 'Interest earned'),
+      ($1, 'expense', NULL, 5, 'Interest', 'Interest charge'),
+      ($1, 'expense', NULL, 5, 'Investment', 'Legacy investment payment')`, [owner]);
+    const page = async query => (await (await request(`/transactions?view=page${query}`)).json());
+    const savings = await page('&type=savings&category=Health%20Savings%20Account%20(HSA)');
+    assert.deepEqual(savings.rows.map(row => [row.category, row.allocation_kind, row.type, row.amount]), [
+      ['Health Savings Account (HSA)', 'savings', 'expense', '25.00'],
+    ]);
+    assert.ok(savings.category_entries.some(row => row.kind === 'expense' && row.label === 'HSA'));
+    assert.ok(savings.category_entries.some(row => row.kind === 'income' && row.label === 'HSA'));
+    assert.ok(savings.category_entries.some(row => row.kind === 'expense' && row.label === 'Interest'));
+    const investment = await page('&type=expense&category=Investment');
+    assert.deepEqual(investment.rows.map(row => [row.description, row.allocation_kind]), [['Legacy investment payment', null]]);
+    assert.equal((await page('&type=investment&category=Investment')).total, 0);
+    assert.deepEqual((await pg.query("SELECT category, allocation_kind FROM transactions WHERE user_id=$1 AND allocation_kind='savings'", [owner])).rows,
+      [{ category: 'HSA', allocation_kind: 'savings' }]);
   });
   await t.test('category review scans all dates and accounts and applies only selected uncategorized records', async () => {
     const [owner, savings, checking, foreign, foreignOwner] = Array.from({ length: 5 }, () => randomUUID());

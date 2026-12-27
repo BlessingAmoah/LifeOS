@@ -79,24 +79,25 @@ router.get(
       const dateSelect = "TO_CHAR(t.transaction_date, 'YYYY-MM-DD') AS transaction_date";
       if (view === 'page') {
         const result = await pool.query(`
-          SELECT t.*, ${dateSelect}, ${categoryLabel('t')} AS category, metadata.matching_total, metadata.categories,
+          SELECT t.*, ${dateSelect}, ${categoryLabel('t')} AS category, stats.matching_total, metadata.categories, metadata.category_entries,
             EXISTS (SELECT 1 FROM transactions r WHERE r.user_id = t.user_id AND r.refund_of_id = t.id) AS has_refunds
-          FROM (
-            SELECT (SELECT count(*) FROM transactions WHERE ${where}) AS matching_total,
-              ${scope === 'report' ? 'ARRAY[]::text[]' : `ARRAY(
-                SELECT DISTINCT label FROM (
-                  SELECT MIN(${categoryLabel('saved')}) AS label FROM transactions saved
-                  WHERE user_id = $1 GROUP BY ${categoryKind}, ${categoryKey}
-                ) labels ORDER BY label
-              )`} AS categories
+          FROM (SELECT count(*) AS matching_total FROM transactions WHERE ${where}) stats
+          CROSS JOIN (
+            ${scope === 'report' ? "SELECT ARRAY[]::text[] AS categories, '[]'::json AS category_entries" : `
+              SELECT COALESCE(array_agg(DISTINCT label ORDER BY label), ARRAY[]::text[]) AS categories,
+                COALESCE(json_agg(json_build_object('kind', kind, 'label', label) ORDER BY label, kind), '[]'::json) AS category_entries
+              FROM (
+                SELECT ${categoryKind} AS kind, MIN(${categoryLabel('saved')}) AS label FROM transactions saved
+                WHERE user_id = $1 GROUP BY ${categoryKind}, ${categoryKey}
+              ) labels`}
           ) metadata
           LEFT JOIN LATERAL (
             SELECT * FROM transactions WHERE ${where} ORDER BY ${order} ${pagination}
           ) t ON true
           ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC`, params);
-        const { matching_total, categories } = result.rows[0];
-        const rows = result.rows.filter(row => row.id !== null).map(({ matching_total, categories, ...row }) => row);
-        return res.json({ rows, total: Number(matching_total), categories });
+        const { matching_total, categories, category_entries } = result.rows[0];
+        const rows = result.rows.filter(row => row.id !== null).map(({ matching_total, categories, category_entries, ...row }) => row);
+        return res.json({ rows, total: Number(matching_total), categories, category_entries });
       }
       const result = await pool.query(`
         SELECT t.*, ${dateSelect}${view === 'export' ? `, ${categoryLabel('t')} AS category` : ''} FROM transactions t WHERE ${where}

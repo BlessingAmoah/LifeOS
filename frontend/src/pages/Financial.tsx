@@ -46,6 +46,7 @@ import { fetchHistory, historyDateRange } from '../utils/history';
 import './Financial.css';
 
 import { createTransaction, transactionPayload, type TransactionForm, type TransactionType } from '../api/transactions';
+import { financeCategoryLabels } from '../data/budgetCategories';
 
 function SavingsProgress({ name, current, target }: { name: string; current: string | number | null; target: string | number }) {
   const targetCents = Number(financeCents(String(target)));
@@ -725,6 +726,7 @@ const Financial = () => {
   const keepReceiptSeparate = !!receiptMatchVersion && receiptAcknowledgment === receiptMatchVersion;
   const importStatementRef = useRef<HTMLButtonElement>(null);
   const moreTransactionActionsRef = useRef<HTMLElement>(null);
+  const transactionListHeading = useRef<HTMLHeadingElement>(null);
   const previousPanel = useRef(routedPanel);
   useEffect(() => {
     if (!routedPanel && activeFinanceView === 'transactions') {
@@ -808,7 +810,8 @@ const Financial = () => {
   const transactionOffset = transactionPage * transactionPageSize;
   const transactionQuery = useQuery({
     queryKey: ['transactions', transactionFilters, transactionPage],
-    queryFn: ({ signal }) => api.get<{ rows: Transaction[]; total: number; categories: string[] }>('/transactions', {
+    queryFn: ({ signal }) => api.get<{ rows: Transaction[]; total: number; categories: string[];
+      category_entries?: { kind: TransactionType; label: string }[] }>('/transactions', {
       params: { ...transactionFilters, view: 'page', limit: transactionPageSize, offset: transactionOffset },
       signal,
     }).then(res => res.data),
@@ -850,6 +853,14 @@ const Financial = () => {
     setDescriptionInput('');
     setFilterDescription('');
     resetTransactionPage();
+  };
+  const reviewSavedCategory = (kind: TransactionType, label: string) => {
+    clearTransactionFilters();
+    setFilterType(kind);
+    setFilterCategory(label);
+    const next = new URLSearchParams(searchParams);
+    ['year', 'previous', 'transaction', 'statement_account', 'statement_currency', 'statement_from', 'statement_to'].forEach(key => next.delete(key));
+    if (next.toString() !== searchParams.toString()) setSearchParams(next);
   };
   const refundQuery = useQuery({
     queryKey: ['transactions', 'refunds', refundPurchaseId],
@@ -1556,9 +1567,11 @@ const Financial = () => {
     }
   };
 
-  const standardCategories = new Set(['transfer', ...(['income', 'expense', 'savings', 'investment'] as const)
-    .flatMap(budgetCategoryPresets).map(category => category.toLowerCase())]);
-  const reviewCategories = categories.filter(category => category.trim() && !standardCategories.has(category.trim().toLowerCase()));
+  const reviewCategories = (transactionData?.category_entries ?? []).filter(({ kind, label }) => {
+    const key = label.trim().toLowerCase();
+    return key && key !== 'uncategorized' &&
+      !(kind === 'transfer' ? key === 'transfer' : budgetCategoryPresets(kind).some(category => category.toLowerCase() === key));
+  });
   const goalRows = [
     ...(savingsGoals ?? []).map(record => ({ kind: 'savings' as const, record, name: record.name, currency: record.currency || 'USD', type: record.is_emergency_fund ? 'Emergency fund' : 'Savings goal' })),
     ...(financialPlans ?? []).map(record => ({ kind: 'plan' as const, record, name: record.title, currency: 'USD', type: record.plan_type.replace(/_/g, ' ') })),
@@ -1693,7 +1706,7 @@ const Financial = () => {
         <div className="finance-budget-display">{budgetDisplaySettings}</div>}
       <div className={`grouped-view-actions${viewMode === 'transactions' && !transactionPanel ? ' transaction-page-heading' : ''}`}>
           {viewMode === 'transactions' && !transactionPanel && <div>
-            <h2 id="transaction-list-title">Transactions</h2>
+            <h2 id="transaction-list-title" tabIndex={-1} ref={transactionListHeading}>Transactions</h2>
             <p className="finance-muted">Review and manage your recorded activity.</p>
           </div>}
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
@@ -1715,10 +1728,21 @@ const Financial = () => {
                       if (details) details.open = false;
                       selectFinanceView('transactions', routedPanel === 'history' ? undefined : 'history');
                     }}>Import history</button>
-                  {reviewCategories.length > 0 && <DetailPanel title="Saved categories to review" trigger="Review saved categories">
-                    {() => <>
-                      <p>These saved names are not in the catalog. They stay separate until you recategorize them.</p>
-                      <ul>{reviewCategories.map(category => <li key={category}>{category}</li>)}</ul>
+                  {!transactionPanel && reviewCategories.length > 0 && <DetailPanel title="Saved categories to review" trigger="Review saved categories">
+                    {close => <>
+                      <p>These names are not in the catalog for the recorded type. Open a category to review its transactions across all dates. Nothing changes until you save an edit.</p>
+                      <ul className="saved-category-review-list">{reviewCategories.map(({ kind, label }) =>
+                        <li key={`${kind}:${label}`}>
+                          <span><strong>{label}</strong> · {kind === 'transfer' ? 'Transfer' : financeCategoryLabels[kind]}</span>
+                          <button type="button" className="btn-secondary"
+                            aria-label={`Review ${label} ${kind} transactions`} onClick={event => {
+                              close();
+                              const details = event.currentTarget.closest('details');
+                              if (details) details.open = false;
+                              reviewSavedCategory(kind, label);
+                              transactionListHeading.current?.focus();
+                            }}>Review transactions</button>
+                        </li>)}</ul>
                     </>}
                   </DetailPanel>}
                   {!transactionPanel && <button type="button" className="btn-secondary"

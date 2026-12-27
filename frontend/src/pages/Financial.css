@@ -1832,6 +1832,22 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
   margin-block: 1rem;
 }
 
+.saved-category-review-list {
+  display: grid;
+  gap: .65rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.saved-category-review-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .4rem;
+  overflow-wrap: anywhere;
+}
+
 .transaction-category-review .finance-panel-heading {
   flex-wrap: wrap;
 }
