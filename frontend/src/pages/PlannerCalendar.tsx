@@ -1,4 +1,4 @@
-import { addDays, addMonths, eachDayOfInterval, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
+import { addDays, addMonths, differenceInCalendarDays, eachDayOfInterval, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, type MouseEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
@@ -16,23 +16,31 @@ import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { useCalendarTasks } from '../hooks/usePlannerTasks';
 import api from '../services/api';
 import { habitOccurrence, habitOccurrenceLog, type HabitLog } from '../utils/habitSchedule';
+import { financeMoney } from '../utils/finance';
 import { isPlannerCalendarDate, plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
 
 const categories = [
-  { id: 'tasks', label: 'Tasks' }, { id: 'habits', label: 'Habits' }, { id: 'payments', label: 'Payments' },
-  { id: 'appointments', label: 'Appointments' }, { id: 'deadlines', label: 'Deadlines' },
+  { id: 'tasks', label: 'Tasks', single: 'Task' }, { id: 'habits', label: 'Habits', single: 'Habit' },
+  { id: 'payments', label: 'Payments', single: 'Payment' }, { id: 'appointments', label: 'Appointments', single: 'Appointment' },
+  { id: 'deadlines', label: 'Deadlines', single: 'Deadline' },
 ] as const;
 type Category = typeof categories[number]['id'];
-type CalendarItem = { id: string; title: string; date: string; to: string; detail?: string; logged?: HabitLog };
+type CalendarItem = { id: string; title: string; date: string; to: string; detail?: string; logged?: HabitLog; habitId?: string };
 type Deadline = { id: string; title: string; deadline_calendar_date: string; completed: boolean };
 type HistoryItem = { habit: Habit; log: HabitLog; scheduled: string | null };
 const modes = ['agenda', 'month', 'day', 'history'] as const;
-const modeLabels = { agenda: 'Next 7 days', month: 'Month', day: 'Day', history: 'Habit history' };
+const modeLabels = { agenda: ['7 days', 'Next 7 days'], month: ['Month'], day: ['Day'], history: ['History', 'Habit history'] };
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const habitStatus = { completed: 'Completed', partial: 'Partial', not_today: 'Skipped', not_completed: 'Not completed' };
 const dateKey = (date: Date) => format(date, 'yyyy-MM-dd');
 const shortDate = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const calendarMax = '9998-12-31';
+const dayMonthMax = 3;
+const count = (total: number, one: string, many = `${one}s`) => `${total} ${total === 1 ? one : many}`;
+function weekLabel(start: Date, end: Date) {
+  if (start.getFullYear() !== end.getFullYear()) return `${format(start, 'MMM d, yyyy')} – ${format(end, 'MMM d, yyyy')}`;
+  return `${format(start, 'MMM d')} – ${format(end, start.getMonth() === end.getMonth() ? 'd' : 'MMM d')}`;
+}
 type CalendarReturn = { date: string; scroll: number; link: string };
 const calendarReturns = new Map<string, CalendarReturn>();
 useAuthStore.subscribe((state, previous) => {
@@ -56,7 +64,8 @@ function scheduledHabits(habits: Habit[] | undefined, days: Date[], today: strin
     if (!occurrence || occurrence.dueOn !== date) return [];
     const logged = habitOccurrenceLog(habit.calendarDataWithStatus ?? [], occurrence, today);
     const history = plannerHabitHistoryLink(habit.id, date);
-    return [{ id: `${habit.id}:${date}`, title: habit.name, date, to: `${history.pathname}?${history.search}`, logged }];
+    return [{ id: `${habit.id}:${date}`, title: habit.name, date, to: `${history.pathname}?${history.search}`, logged, habitId: habit.id,
+      detail: logged ? `Checked in${logged.date === date ? '' : ` ${shortDate(logged.date)}`} · ${habitStatus[logged.status]}` : undefined }];
   }));
 }
 
@@ -133,7 +142,9 @@ export default function PlannerCalendar() {
     payments: (payments.data ?? []).map(payment => ({
       id: payment.id, title: payment.name, date: payment.payment_due_date,
       to: `/dashboard/finance?${new URLSearchParams({ reminder: payment.id })}`,
-      detail: payment.account_type === 'savings' || payment.account_type === 'investment' ? 'Contribution due' : 'Payment due',
+      detail: (({ contribution, amount }) => [amount && financeMoney(payment.currency, amount), contribution ? 'Contribution due' : 'Payment due']
+        .filter(Boolean).join(' · '))(payment.account_type === 'savings' || payment.account_type === 'investment'
+        ? { contribution: true, amount: payment.contribution_amount } : { contribution: false, amount: payment.payment_reminder_amount }),
     })),
     appointments: (appointments.data ?? []).map(appointment => ({
       id: appointment.id, title: appointment.title, date: appointment.appointment_date,
@@ -147,8 +158,8 @@ export default function PlannerCalendar() {
     })),
   };
   const visibleCategories = categories.filter(({ id }) => visible(id));
-  const calendarItems = visibleCategories.flatMap(({ id, label }) => items[id]
-    .map(item => ({ ...item, category: label, categoryId: id })));
+  const calendarItems = visibleCategories.flatMap(({ id, single }) => items[id]
+    .map(item => ({ ...item, category: single, categoryId: id })));
   const byDate = new Map<string, typeof calendarItems>();
   for (const item of calendarItems) {
     const existing = byDate.get(item.date);
@@ -159,6 +170,20 @@ export default function PlannerCalendar() {
   const agendaDays = week.map(value => ({ date: dateKey(value), items: byDate.get(dateKey(value)) ?? [] }))
     .filter(group => group.items.length > 0);
   const agendaCount = agendaDays.reduce((total, group) => total + group.items.length, 0);
+  const agendaGroups: { start: string; end: string; items: typeof calendarItems; habits: typeof calendarItems }[] = [];
+  const habitSet = (rows: typeof calendarItems) => rows.map(item => item.habitId).sort().join('|');
+  for (const group of agendaDays) {
+    const habitItems = group.items.filter(item => item.categoryId === 'habits');
+    const others = group.items.filter(item => item.categoryId !== 'habits');
+    const previous = agendaGroups[agendaGroups.length - 1];
+    if (previous && !others.length && !previous.items.length && previous.start !== today
+      && ![...habitItems, ...previous.habits].some(item => item.logged) && habitSet(previous.habits) === habitSet(habitItems)
+      && differenceInCalendarDays(parseISO(group.date), parseISO(previous.end)) === 1) previous.end = group.date;
+    else agendaGroups.push({ start: group.date, end: group.date, items: others, habits: habitItems });
+  }
+  const agendaTotals = visibleCategories.map(({ id, single }) => ({ id, single, total: agendaDays
+    .reduce((total, group) => total + group.items.filter(item => item.categoryId === id).length, 0) }))
+    .filter(item => item.total > 0);
   const pending = visibleCategories.some(({ id }) => queries[id].isPending);
   const failed = visibleCategories.filter(({ id }) => queries[id].isError);
   useLayoutEffect(() => {
@@ -190,86 +215,120 @@ export default function PlannerCalendar() {
     })).sort((a, b) => b.log.date.localeCompare(a.log.date) || a.habit.name.localeCompare(b.habit.name)) : [];
   const historyParams = new URLSearchParams({ view: 'calendar', date, ...(record ? { record } : {}) });
   const missingHabit = Boolean(record && habits.isSuccess && !habits.data.some(habit => habit.id === record));
+  const itemLink = (item: typeof calendarItems[number]) =>
+    <Link id={`planner-calendar-link-${item.categoryId}-${item.id}-${item.date}`} to={item.to} onClick={remember}>{item.title}</Link>;
   const activityList = (rows: typeof calendarItems, grid = false) =>
     <ul className="planner-calendar-items" role="list" data-grid={grid || undefined}>
-      {rows.map(item => <li key={`${item.categoryId}:${item.id}:${item.date}`}>
-        <Link id={`planner-calendar-link-${item.categoryId}-${item.id}-${item.date}`} to={item.to} onClick={remember}>{item.title}</Link>
-        <div className="planner-calendar-meta">
-          <span>{item.category}{item.detail ? ` · ${item.detail}` : ''}</span>
-          {item.categoryId === 'habits' && <span>Scheduled: <time dateTime={item.date}>{shortDate(item.date)}</time></span>}
-          {item.logged && <span>Check-in: <time dateTime={item.logged.date}>{shortDate(item.logged.date)}</time> · {habitStatus[item.logged.status]}</span>}
-        </div>
+      {rows.map(item => <li key={`${item.categoryId}:${item.id}:${item.date}`} className={`planner-calendar-item planner-tone-${item.categoryId}`}>
+        {itemLink(item)}
+        <span className="planner-calendar-type">{item.category}</span>
+        {item.detail && <p className="planner-calendar-meta">{item.detail}</p>}
       </li>)}
     </ul>;
+  const habitLine = (rows: typeof calendarItems, range: boolean) =>
+    <p className="planner-calendar-habits planner-tone-habits">
+      <span>{range ? 'Habits each day:' : 'Habits:'}</span>
+      {rows.map((item, index) => <span key={item.id}>
+        {itemLink(item)}
+        {item.logged && (item.logged.status === 'completed'
+          ? <span className="planner-calendar-done"><span aria-hidden="true"> ✓</span><span className="planner-visually-hidden"> Completed</span></span>
+          : <span className="planner-calendar-done"> ({habitStatus[item.logged.status]})</span>)}
+        {index < rows.length - 1 && <span aria-hidden="true">, </span>}
+      </span>)}
+    </p>;
+  const periodLabel = agenda ? weekLabel(day, parseISO(weekEnd)) : daily ? format(day, 'EEE, MMM d, yyyy') : month;
+  const openPicker = (event: MouseEvent<HTMLInputElement>) => {
+    try { event.currentTarget.showPicker?.(); } catch { /* Browsers without picker support keep the native input. */ }
+  };
 
   return <section className="planner-calendar planner-view-stack" aria-labelledby="planner-calendar">
-    <header className="planner-panel">
-    <h2 id="planner-calendar">{history ? 'Habit history' : 'Calendar'}</h2>
-    <p>{history ? 'Find saved check-ins by month and habit.' : agenda ? 'See upcoming activity across your workspaces.' : 'Pick a date to see its activity without leaving Calendar.'}</p>
-    <div className="planner-calendar-controls">
-      <div className="planner-add-actions planner-calendar-modes" role="group" aria-label="Calendar view">
-        {modes.map(item => <button key={item} type="button" className="btn-secondary"
+    <header className="planner-panel planner-calendar-toolbar">
+      <div className="planner-calendar-title">
+        <h2 id="planner-calendar">{history ? 'Habit history' : 'Calendar'}</h2>
+        <p>{history ? 'Saved check-ins by month and habit' : agenda ? 'Upcoming activity across your workspaces' : 'Pick a date to see its activity'}</p>
+      </div>
+      <div className="planner-calendar-modes" role="group" aria-label="Calendar view">
+        {modes.map(item => <button key={item} type="button" className="btn-secondary" aria-label={modeLabels[item][1]}
           aria-pressed={mode === item} onClick={() => update('mode', item)}>
-          {modeLabels[item]}
+          {modeLabels[item][0]}
         </button>)}
       </div>
-      {history ? <label>Habit <select value={record} onChange={event => update('record', event.currentTarget.value)}>
-        <option value="">All habits</option>
-        {record && !habits.data?.some(habit => habit.id === record) && <option value={record}>Selected habit</option>}
-        {(habits.data ?? []).map(habit => <option key={habit.id} value={habit.id}>{habit.name}</option>)}
-      </select></label> : <label>Activity type <select value={filter}
-        onChange={event => update('view', event.currentTarget.value === 'all' ? '' : event.currentTarget.value)}>
-        <option value="all">All activities</option>
-        {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-      </select></label>}
-      {agenda && <PlannerLayoutOptions label="Agenda layout" {...agendaLayout} />}
-      {daily && <PlannerLayoutOptions label="Day layout" {...dayLayout} />}
-      {history && <PlannerLayoutOptions label="Habit history layout" {...historyLayout} />}
-    </div>
+      <div className="planner-calendar-controls">
+        <div className="planner-calendar-nav">
+          <button type="button" className="btn-secondary" aria-label={`Previous ${unit}`}
+            disabled={!isPlannerCalendarDate(step(-1))} onClick={() => selectDate(step(-1))}>‹</button>
+          <div className="planner-calendar-period">
+            <span aria-hidden="true">{periodLabel}</span>
+            <label><span className="planner-visually-hidden">{agenda ? 'Start date' : daily ? 'Go to date' : 'Go to month'}</span>
+            {dateInput ? <input type="date" min="1900-01-01" max={calendarMax} value={date} onClick={openPicker}
+              onChange={event => selectDate(event.currentTarget.value)} />
+              : <input type="month" min="1900-01" max="9998-12" value={date.slice(0, 7)} onClick={openPicker}
+                onChange={event => selectDate(`${event.currentTarget.value}-01`)} />}
+            </label>
+          </div>
+          <button type="button" className="btn-secondary" aria-label={agenda ? 'Go forward 7 days' : `Next ${unit}`}
+            disabled={!isPlannerCalendarDate(step(1))} onClick={() => selectDate(step(1))}>›</button>
+        </div>
+        <div className="planner-calendar-filters">
+          <button type="button" className="btn-secondary" onClick={() => selectDate(today)}>Today</button>
+          {history ? <label><span className="planner-visually-hidden">Habit</span>
+            <select value={record} onChange={event => update('record', event.currentTarget.value)}>
+              <option value="">All habits</option>
+              {record && !habits.data?.some(habit => habit.id === record) && <option value={record}>Selected habit</option>}
+              {(habits.data ?? []).map(habit => <option key={habit.id} value={habit.id}>{habit.name}</option>)}
+            </select></label> : <label><span className="planner-visually-hidden">Activity type</span>
+            <select value={filter} onChange={event => update('view', event.currentTarget.value === 'all' ? '' : event.currentTarget.value)}>
+              <option value="all">All activities</option>
+              {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select></label>}
+          {agenda && <PlannerLayoutOptions label="Agenda layout" {...agendaLayout} />}
+          {daily && <PlannerLayoutOptions label="Day layout" {...dayLayout} />}
+          {history && <PlannerLayoutOptions label="Habit history layout" {...historyLayout} />}
+        </div>
+      </div>
     </header>
-    <div className="planner-panel planner-calendar-controls">
-      <button type="button" className="btn-secondary" aria-label={`Previous ${unit}`}
-        disabled={!isPlannerCalendarDate(step(-1))} onClick={() => selectDate(step(-1))}>‹</button>
-      <label>{agenda ? 'Start date' : daily ? 'Go to date' : 'Go to month'}
-        {dateInput ? <input type="date" min="1900-01-01" max={calendarMax} value={date}
-          onChange={event => selectDate(event.currentTarget.value)} />
-          : <input type="month" min="1900-01" max="9998-12" value={date.slice(0, 7)}
-            onChange={event => selectDate(`${event.currentTarget.value}-01`)} />}
-      </label>
-      <button type="button" className="btn-secondary" aria-label={agenda ? 'Go forward 7 days' : `Next ${unit}`}
-        disabled={!isPlannerCalendarDate(step(1))} onClick={() => selectDate(step(1))}>›</button>
-      <button type="button" className="btn-secondary" onClick={() => selectDate(today)}>Today</button>
-    </div>
     <div className={mode === 'month' ? 'planner-calendar-layout' : undefined}>
     {mode === 'month' && <section className="planner-month planner-panel" aria-labelledby="planner-month-title">
-      <h3 id="planner-month-title">{month}</h3>
+      <h3 id="planner-month-title" className="planner-visually-hidden">{month}</h3>
       <div className="planner-month-grid">
-        {weekdays.map(name => <span key={name} title={name} aria-hidden="true">{name.slice(0, 2)}</span>)}
-        {Array.from({ length: (monthStart.getDay() + 6) % 7 }, (_, index) => <span key={index} aria-hidden="true" />)}
+        {weekdays.map(name => <span key={name} className="planner-month-weekname" title={name} aria-hidden="true">{name.slice(0, 3)}</span>)}
+        {Array.from({ length: (monthStart.getDay() + 6) % 7 }, (_, index) => <span key={index} className="planner-month-blank" aria-hidden="true" />)}
         {days.map(value => {
           const key = dateKey(value);
-          const count = byDate.get(key)?.length ?? 0;
+          const entries = byDate.get(key) ?? [];
           return <button type="button" className="btn-secondary" key={key} aria-pressed={key === date}
-            aria-current={key === today ? 'date' : undefined} onClick={() => selectDate(key)}
-            aria-label={`${format(value, 'EEEE, MMMM d, yyyy')}, ${count} ${count === 1 ? 'activity' : 'activities'}`}>
-            {value.getDate()}{count > 0 && <small aria-hidden="true">{count}</small>}
+            aria-current={key === today ? 'date' : undefined} data-past={key < today || undefined} onClick={() => selectDate(key)}
+            aria-label={`${format(value, 'EEEE, MMMM d, yyyy')}, ${count(entries.length, 'activity', 'activities')}`}>
+            <span className="planner-month-day">{value.getDate()}</span>
+            <span className="planner-month-weekday" aria-hidden="true">{format(value, 'EEE')}</span>
+            {entries.length > 0 && <span className="planner-month-dots" aria-hidden="true">
+              {entries.slice(0, dayMonthMax).map(item => <i key={`${item.categoryId}:${item.id}`} className={`planner-tone-${item.categoryId}`} />)}
+              {entries.length > dayMonthMax && <small>+{entries.length - dayMonthMax}</small>}
+            </span>}
           </button>;
         })}
       </div>
+      <p className="planner-calendar-legend">
+        {visibleCategories.map(({ id, label }) => <span key={id} className={`planner-tone-${id}`}><i aria-hidden="true" />{label}</span>)}
+      </p>
     </section>}
-    <section className={`planner-panel${history || agenda ? '' : ' planner-panel-accent'}`}
-      aria-labelledby={history ? 'planner-habit-history' : 'planner-calendar-date'}>
-      {agenda ? <div className="planner-panel-heading">
-        <h3 id="planner-calendar-date"><time dateTime={date}>{shortDate(date)}</time> – <time dateTime={weekEnd}>{shortDate(weekEnd)}</time></h3>
-        {!pending && !failed.length && <span className="planner-count" role="status">
-          {agendaCount} {agendaCount === 1 ? 'activity' : 'activities'} across {agendaDays.length} {agendaDays.length === 1 ? 'day' : 'days'}
-        </span>}
-      </div> : history
+    <section className="planner-panel" aria-labelledby={history ? 'planner-habit-history' : 'planner-calendar-date'}>
+      {agenda ? <>
+        <h3 id="planner-calendar-date" className="planner-visually-hidden">
+          <time dateTime={date}>{shortDate(date)}</time> – <time dateTime={weekEnd}>{shortDate(weekEnd)}</time>
+        </h3>
+        {!pending && !failed.length && agendaCount > 0 && <p className="planner-calendar-summary" role="status">
+          <span><b>{agendaCount}</b> {agendaCount === 1 ? 'activity' : 'activities'}<span className="planner-visually-hidden">
+            {` across ${count(agendaDays.length, 'day')}`}</span></span>
+          {agendaTotals.map(({ id, single, total }) => <span key={id} className={`planner-tone-${id}`}><i aria-hidden="true" />
+            {id === 'habits' ? count(total, 'habit check-in') : count(total, single.toLowerCase())}</span>)}
+        </p>}
+      </> : history
         ? <h3 id="planner-habit-history">Habit history · {month}</h3>
         : <div className="planner-panel-heading">
           <h3 id="planner-calendar-date"><time dateTime={date}>{format(day, 'EEEE, MMMM d, yyyy')}</time></h3>
           {!pending && !failed.length && <span className="planner-count" role="status">
-            {dayItems.length} {dayItems.length === 1 ? 'activity' : 'activities'}
+            {count(dayItems.length, 'activity', 'activities')}
           </span>}
         </div>}
       {failed.map(({ id, label }) => <ErrorMessage key={id} message={`Could not load ${label.toLowerCase()}.`}
@@ -279,7 +338,7 @@ export default function PlannerCalendar() {
       {missingHabit ? <p>This habit is no longer available.</p>
         : !pending && !failed.length && !historyItems.length ? <p>No check-ins recorded this month.</p> : null}
       {historyItems.length > 0 && <ul className="planner-calendar-items" role="list" data-grid={historyLayout.layout === 'grid' || undefined}>
-        {historyItems.map(({ habit, log, scheduled }) => <li key={`${habit.id}:${log.date}`}>
+        {historyItems.map(({ habit, log, scheduled }) => <li key={`${habit.id}:${log.date}`} className="planner-calendar-item planner-tone-habits">
           <strong>{habit.name} · {habitStatus[log.status]}</strong>
           <div className="planner-calendar-meta">
             <span>Check-in: <time dateTime={log.date}>{shortDate(log.date)}</time></span>
@@ -296,11 +355,14 @@ export default function PlannerCalendar() {
     </> : agenda ?
       <>
         {!pending && !failed.length && !agendaDays.length && <p>No matching activities in this range.</p>}
-        {agendaDays.length > 0 && <div className="planner-calendar-agenda" data-grid={agendaLayout.layout === 'grid' || undefined}>
-          {agendaDays.map(group => <section key={group.date} className="planner-calendar-agenda-day" aria-labelledby={`agenda-${group.date}`}>
-            <h4 id={`agenda-${group.date}`}><time dateTime={group.date}>{format(parseISO(group.date), 'EEE, MMM d')}</time>
-              {group.date === today && <span className="planner-count">Today</span>}</h4>
-            {activityList(group.items)}
+        {agendaGroups.length > 0 && <div className="planner-calendar-agenda" data-grid={agendaLayout.layout === 'grid' || undefined}>
+          {agendaGroups.map(group => <section key={group.start} className="planner-calendar-agenda-day" aria-labelledby={`agenda-${group.start}`}>
+            <h4 id={`agenda-${group.start}`}><span>
+              <time dateTime={group.start}>{format(parseISO(group.start), 'EEE, MMM d')}</time>
+              {group.end !== group.start && <> – <time dateTime={group.end}>{format(parseISO(group.end), 'EEE, MMM d')}</time></>}
+            </span>{group.start === today && <span className="planner-count">Today</span>}</h4>
+            {group.items.length > 0 && activityList(group.items)}
+            {group.habits.length > 0 && habitLine(group.habits, group.end !== group.start)}
           </section>)}
         </div>}
       </> :

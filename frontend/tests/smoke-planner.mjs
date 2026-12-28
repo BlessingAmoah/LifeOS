@@ -622,7 +622,9 @@ try {
       await link.waitFor();
       assert.equal(await link.getAttribute('href'), href);
     }
-    await page.getByText('Appointments · 10:30 AM PT', { exact: true }).waitFor();
+    const interviewRow = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Immigration interview', exact: true }) });
+    await interviewRow.getByText('10:30 AM PT', { exact: true }).waitFor();
+    await interviewRow.getByText('Appointment', { exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 640 });
     for (const [title, destination] of [
       ['Immigration interview', '/dashboard/immigration'],
@@ -945,7 +947,7 @@ try {
     await dashboardToday.getByRole('heading', { name: 'Habits · 2/3', exact: true }).waitFor();
     await page.goto(`${origin}/dashboard/planner/calendar?mode=day&date=${acceptanceDay}`);
     const monthlyCard = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Due monthly habit', exact: true }) });
-    await monthlyCard.getByText(/Check-in:.*Completed/).waitFor();
+    await monthlyCard.getByText(/^Checked in.* · Completed$/).waitFor();
     await page.getByRole('link', { name: 'Still due today', exact: true }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Missed repeating task', exact: true }).count(), 0);
 

@@ -151,7 +151,7 @@ const pages = ['', 'identity', 'christian-life', 'personal', 'evidence-of-grace'
   'planner', 'planner?view=conversions', 'planner?view=overlaps', 'planner?view=goals', 'planner?view=review&period=weekly',
   'planner/tasks', 'planner/tasks?view=todo', 'planner/habits', 'planner/calendar',
   ...['weekly', 'monthly', 'quarterly', 'yearly', 'resolution'].map(view => `planner/tasks?view=${view}`),
-  'planner/calendar?mode=day&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
+  'planner/calendar?mode=month&date=2026-12-23', 'planner/calendar?mode=day&date=2026-12-23', 'planner/calendar?mode=history&date=2026-12-23',
   ...['daily', 'todo', 'overdue', ...(responsiveAudit ? ['weekly', 'monthly', 'quarterly', 'yearly'] : []), 'resolution']
     .map(view => `tasks?view=${view}`),
   ...['today', 'weekly', 'list', 'calendar'].map(view => `habits?view=${view}`),
@@ -434,6 +434,26 @@ try {
                 assert.ok(row.every(({ y, width, height }) => y === row[0].y && width >= 44 && height >= 44),
                   `${target} actions should fit on one row at ${width}px`);
               }
+            }
+          }
+          if (target.startsWith('planner/calendar') && !target.includes('mode=day') && !target.includes('mode=history')) {
+            const modes = await page.getByRole('group', { name: 'Calendar view' }).getByRole('button').evaluateAll(buttons =>
+              buttons.map(button => button.getBoundingClientRect().toJSON()));
+            assert.ok(modes.length === 4 && modes.every(mode => mode.y === modes[0].y && mode.height >= 44),
+              `${target} calendar modes should share one row at ${width}px`);
+            if (target === 'planner/calendar') {
+              await page.getByRole('status').filter({ hasText: '9 activities across 7 days' }).waitFor();
+              const merged = page.getByRole('heading', { name: 'Thu, Dec 24 – Sun, Dec 27', level: 4 });
+              assert.deepEqual(await merged.locator('time').evaluateAll(times => times.map(time => time.dateTime)), ['2026-12-24', '2026-12-27']);
+              const habitsLine = page.getByRole('region', { name: 'Thu, Dec 24 – Sun, Dec 27' }).locator('.planner-calendar-habits');
+              assert.equal(await habitsLine.getByRole('link', { name: 'Morning prayer', exact: true }).count(), 1);
+            } else {
+              const cells = await page.locator('.planner-month-grid > button').evaluateAll(days => days.map(day => ({
+                ...day.getBoundingClientRect().toJSON(), dots: day.querySelectorAll('.planner-month-dots i').length })));
+              const week = cells.filter(cell => cell.y === cells[7].y);
+              assert.equal(week.length, width === 320 ? 4 : 7, `${target} month columns at ${width}px`);
+              assert.ok(cells.every(cell => cell.width >= 44 && cell.height >= 44), `${target} days should be 44px targets at ${width}px`);
+              assert.equal(cells[27].dots, 2, 'Dec 28 shows a dot for each activity');
             }
           }
           if (target === 'habits?view=calendar' && width === 1280) {
