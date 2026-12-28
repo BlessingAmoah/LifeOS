@@ -96,7 +96,8 @@ try {
             { id: 'other', status: 'missing' },
           ],
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 },
-          '/stewardship/growth/christian_life/reflections': [],
+          '/stewardship/growth/christian_life/reflections': [{ id: 'faith-1', field: 'upward', body: 'Kept the morning Psalm before messages.',
+            created_at: '2026-12-21T08:00:00Z', updated_at: '2026-12-21T08:00:00Z', version: '1', legacy: false }],
           '/stewardship/growth/personal_growth/reflections': [],
         };
         await route.fulfill({ json: fixtures[path] ?? [] });
@@ -404,6 +405,26 @@ try {
       const faithWorkspace = page.getByRole('region', { name: 'Reflection archive' });
       assert.ok((await verse.boundingBox()).y < (await faithWorkspace.boundingBox()).y);
       const collection = faithWorkspace.getByRole('group', { name: 'Reflection collection' });
+      const allSections = collection.getByRole('button', { name: 'All sections', exact: true });
+      const readLatest = page.getByRole('button', { name: 'Read latest reflection', exact: true });
+      const entry = faithWorkspace.getByRole('button', { name: /^Read reflection: Upward,/ });
+      const entryItem = faithWorkspace.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Read reflection: Upward,/ }) });
+      const emptyCard = faithWorkspace.getByRole('article', { name: 'Withward' });
+      if (width <= 600) {
+        for (const button of [allSections, readLatest]) {
+          assert.ok((await button.locator('.growth-label-extra').boundingBox()).width <= 1, `Phone labels stay short at ${width}px`);
+        }
+        const [entryBox, itemBox, emptyBox] = await Promise.all([entry.boundingBox(), entryItem.boundingBox(), emptyCard.boundingBox()]);
+        assert.ok(Math.abs(entryBox.width - itemBox.width) <= 1 && entryBox.height >= 44,
+          `The whole entry row should open the reflection at ${width}px`);
+        assert.equal(await emptyCard.getByText('No entries in this view.').isVisible(), false);
+        await emptyCard.getByText('No entries yet', { exact: true }).waitFor();
+        assert.ok(emptyBox.height <= 70, `Empty cards should take one row at ${width}px; got ${emptyBox.height}px`);
+      } else {
+        assert.deepEqual(await Promise.all([allSections, readLatest].map(async button => (await button.innerText()).replace(/\n/g, ''))),
+          ['All sections', 'Read latest reflection'], `Labels keep their spaces at ${width}px`);
+        await emptyCard.getByText('No entries in this view.').waitFor();
+      }
       await collection.getByRole('button', { name: 'Faith Notes' }).click();
       assert.equal(await faithWorkspace.getByRole('heading', { name: 'Upward' }).count(), 0);
       await collection.getByRole('button', { name: 'All sections' }).click();

@@ -2761,7 +2761,14 @@ try {
               page.locator('.transaction-search').getByRole('button', { name: 'Search', exact: true }).boundingBox(),
               page.getByRole('button', { name: /^Filter transactions/ }).boundingBox()]);
             assert.ok(Math.abs(search.y - filter.y) < 1 && search.width >= 44, `Search and Filter should share one row at ${width}px`);
-          } else assert.equal(await lineCount(), 1, `Expense must stay on one line at ${width}px`);
+          } else {
+            assert.equal(await lineCount(), 1, `Expense must stay on one line at ${width}px`);
+            // Flex buttons put a newline between items in innerText; the space must survive inside the label.
+            assert.deepEqual(await Promise.all([page.getByRole('button', { name: /New Transaction/ }),
+              page.getByRole('button', { name: /^Filter transactions/ })].map(async button => (await button.innerText()).replace(/\n/g, ''))),
+            ['+ New Transaction', 'Filter transactions'],
+            `Toolbar labels keep their spaces at ${width}px`);
+          }
           const actionBounds = await actions.boundingBox();
           assert.ok(actionBounds.width >= 44 && actionBounds.height >= 44);
           if (width === 1280) {

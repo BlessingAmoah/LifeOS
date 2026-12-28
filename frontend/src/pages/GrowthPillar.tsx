@@ -249,13 +249,14 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     {!identityOnly && period === 'current' && latestCard && knownLatest && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
       <div><h2 id="growth-latest">Last reflection</h2><p id="growth-latest-category">{latestCard.group} · {latestCard.title}</p>
         <small>{dateLabel(knownLatest)}</small>
-        <p className="reflection-hint">A new entry in this category keeps earlier reflections unchanged.</p></div>
+        <p className="reflection-hint reflection-note">A new entry in this category keeps earlier reflections unchanged.</p></div>
       <div className="growth-actions">
-        <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={save.isPending} onClick={event => {
-          origin.current = event.currentTarget;
-          save.reset();
-          setReadingId(knownLatest.id);
-        }}>Read latest reflection</button>
+        <button type="button" className="btn-secondary" aria-haspopup="dialog" aria-label="Read latest reflection"
+          disabled={save.isPending} onClick={event => {
+            origin.current = event.currentTarget;
+            save.reset();
+            setReadingId(knownLatest.id);
+          }}>Read<span className="growth-label-extra"> latest reflection</span></button>
         <button type="button" className="btn-primary" aria-haspopup="dialog" aria-describedby="growth-latest-category"
           disabled={save.isPending} onClick={event => writeNew(latestCard.key, event.currentTarget)}>Write another</button>
       </div>
@@ -274,12 +275,11 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
         <div className="growth-actions" role="group" aria-label="Reflection collection">
           {faithCollections.map(([key, label]) => <button key={key} type="button"
             className={key === collection ? 'btn-primary' : 'btn-secondary'} aria-pressed={key === collection}
-            onClick={() => setCollection(key)}>{label}</button>)}
+            onClick={() => setCollection(key)}>{key === 'all' ? <>All<span className="growth-label-extra"> sections</span></> : label}</button>)}
         </div>
-        {layoutControl}
       </div>}
       <div className="reflection-filters">
-        <div className="reflection-picker"><label htmlFor="reflection-period">View entries</label>
+        <div className="reflection-picker"><label className="reflection-period-label" htmlFor="reflection-period">View entries</label>
           <select id="reflection-period" value={period} onChange={event => {
             setNotice('');
             setPeriod(event.target.value as Period);
@@ -289,8 +289,11 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
           <input id="reflection-date" type="date" min="1900-01-01" max="9998-12-31" value={date ?? today}
             onChange={event => { setDate(event.target.value); setNotice(''); }} />
         </div>}
+        {christian && layoutControl}
       </div>
-      <p className="reflection-hint" role="status">{period === 'current' ? 'Current shows the latest saved entry on each card. Choose All dates or a period for earlier entries.'
+      <p className="reflection-hint reflection-period-hint" role="status">{period === 'current' ? <>
+        <span className="reflection-hint-full">Current shows the latest saved entry on each card. Choose All dates or a period for earlier entries.</span>
+        <span className="reflection-hint-short">Latest entry on each card. Pick All dates or a period for earlier ones.</span></>
         : period === 'all' ? 'All dates · newest first' : range ? `${periods[period]} · ${range.label}` : 'Choose a valid date.'}</p>
       {notice && <p role="status">{notice}</p>}
       {query.isLoading && <LoadingSpinner message="Loading reflections…" />}
@@ -315,7 +318,8 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
                 onClick={event => writeNew(card.key, event.currentTarget)}>Write new</button>
             </div>
           </div>
-          <p className="reflection-hint">{shown.length} shown · {all.length} saved</p>
+          <p className="reflection-hint reflection-count"><span className="reflection-count-full">{shown.length} shown · {all.length} saved</span>
+            {period === 'current' && <span className="reflection-count-short">{all.length ? `${all.length} saved` : 'No entries yet'}</span>}</p>
           {shown.length ? <ul className="growth-grid reflection-grid reflection-history" data-layout={layout} role="list">
             {shown.map(record => <li className="growth-card" key={record.id}>
               <ReflectionDate record={record} />
@@ -324,7 +328,7 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
                 aria-haspopup="dialog" aria-label={`Read reflection: ${card.title}, ${dateLabel(record)}`}
                 onClick={event => { origin.current = event.currentTarget; save.reset(); setReadingId(record.id); }}>Read reflection</button></div>
             </li>)}
-          </ul> : <p className="reflection-hint">No entries in this view.</p>}
+          </ul> : <p className="reflection-hint reflection-empty">No entries in this view.</p>}
         </article>;
         })}
         </div>
