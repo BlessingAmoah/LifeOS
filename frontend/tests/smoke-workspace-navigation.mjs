@@ -3188,7 +3188,7 @@ try {
     }
 
     await section('Weekly').getByRole('link', { name: 'Weekly review' }).click();
-    const habitPicker = page.getByLabel('Select Habit:');
+    const habitPicker = page.getByLabel('Habit', { exact: true });
     const habitCalendar = page.getByRole('region', { name: 'Habit calendar dates' });
     assert.equal(await habitPicker.inputValue(), 'weekly');
     await page.getByRole('button', { name: 'Previous month' }).click();

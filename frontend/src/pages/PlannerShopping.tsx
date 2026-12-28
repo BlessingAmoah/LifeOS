@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { addDays, format, parseISO } from 'date-fns';
@@ -109,6 +109,7 @@ export default function PlannerShopping() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [readingImport, setReadingImport] = useState(false);
+  const [restockFocus, setRestockFocus] = useState<string | null>(null);
   const focusReturn = useRef<HTMLElement | null>(null);
   const resultCount = useRef<HTMLParagraphElement>(null);
   const importAttempt = useRef(0);
@@ -150,10 +151,15 @@ export default function PlannerShopping() {
       });
     } catch (failure) { setError(requestError(failure)); }
     finally {
-      if (action.type === 'restock') requestAnimationFrame(() =>
-        (document.getElementById(restockId(action.id)) ?? document.getElementById('shopping-restock-count'))?.focus());
+      if (action.type === 'restock') setRestockFocus(action.id);
     }
   };
+  // Focus after React commits the settled mutation; the button is disabled and may move lists until then.
+  useEffect(() => {
+    if (!restockFocus || mutation.isPending) return;
+    (document.getElementById(restockId(restockFocus)) ?? document.getElementById('shopping-restock-count'))?.focus();
+    setRestockFocus(null);
+  }, [restockFocus, mutation.isPending]);
   const changeDraft = (draft: Draft) => setDialog(current => current?.type === 'edit' ? { ...current, draft } : current);
   const openEdit = (item: Item, dismiss: () => void) => {
     dismiss();

@@ -1061,11 +1061,11 @@ try {
     await page.getByRole('button', { name: 'Calendar', exact: true }).click();
     await historyYear.waitFor();
     const calendar = page.getByRole('region', { name: 'Habit calendar dates' });
-    const picker = page.getByLabel('Select Habit:');
+    const picker = page.getByLabel('Habit', { exact: true });
     const legend = page.getByRole('list', { name: 'Calendar status legend' });
     const legendHelp = page.getByRole('button', { name: 'About calendar statuses' });
     await legend.waitFor();
-    assert.deepEqual(await legend.getByRole('listitem').allTextContents(), ['Yes', 'No', 'Part', 'Skip', '— Not logged']);
+    assert.deepEqual(await legend.getByRole('listitem').allTextContents(), ['✓Done', '✕Missed', '◐Partial', 'SSkipped', 'Not logged', 'Not scheduled']);
     assert.equal(await picker.inputValue(), 'habit');
     assert.equal(await calendar.getByRole('button', { name: /^Review goals/ }).count(), 0);
     for (const width of [320, 390]) {
@@ -1082,7 +1082,7 @@ try {
       await noOverflow();
     }
     await legendHelp.tap();
-    await page.getByRole('tooltip').getByText(/Plain dates have no scheduled check-in/).waitFor();
+    await page.getByRole('tooltip').getByText(/Dashed dates and dots have no scheduled check-in/).waitFor();
     await noOverflow();
     await legendHelp.press('Escape');
     await page.getByRole('tooltip').waitFor({ state: 'hidden' });

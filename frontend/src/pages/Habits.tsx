@@ -456,6 +456,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
             return next;
           }, { replace: true })}
           onLogHabit={(habitId: string, status: string, completedOn?: string) => logMutation.mutate({ habitId, status, completedOn })}
+          habitSearch={calendarSearch}
         />
       )}
     </div>
@@ -463,8 +464,9 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
 };
 
 // Calendar View Component
-const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelectHabit, onLogHabit }: {
+const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelectHabit, onLogHabit, habitSearch }: {
   year: number | null;
+  habitSearch: (id: string) => string;
   initialDate?: string;
   habits: Habit[];
   selectedHabit: string | null;
@@ -511,13 +513,10 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
     if (days.length >= 42) break; // 6 weeks max
   }
 
-  const statusLegend = (['completed', 'not_completed', 'partial', 'not_today', null] as const).map(habitStatusDisplay);
-
   const isCurrentMonth = (date: Date) => {
     return date.getMonth() === currentMonth.getMonth() && date.getFullYear() === currentMonth.getFullYear();
   };
 
-  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const activeHabit = habits.find(habit => habit.id === selectedHabit) ?? (compact ? habits[0] : null);
   const displayHabits = activeHabit ? [activeHabit] : habits;
@@ -532,6 +531,34 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
     event.currentTarget.focus({ preventScroll: true });
     setCheckIn({ habit, dueOn, logDate: log?.date ?? dueOn });
   };
+  const scheduled = (habit: Habit, date: Date) => {
+    const dateKey = format(date, 'yyyy-MM-dd');
+    const occurrence = habitOccurrence(habit, date);
+    if (occurrence?.dueOn !== dateKey) return null;
+    const log = habitOccurrenceLog(habit.calendarDataWithStatus ?? [], occurrence);
+    return { dateKey, log, status: log?.status ?? null };
+  };
+  const markOf = (status: HabitStatus | null, dateKey: string) =>
+    status ? statusMarks[status] : dateKey > today ? statusMarks.future : statusMarks.open;
+  const monthDays = days.filter(isCurrentMonth);
+  const tally = (habit: Habit) => {
+    const counts = { completed: 0, not_completed: 0, partial: 0, not_today: 0, open: 0, due: 0 };
+    for (const date of monthDays) {
+      const entry = scheduled(habit, date);
+      if (!entry || entry.dateKey > today) continue;
+      counts.due++;
+      counts[entry.status ?? 'open']++;
+    }
+    return counts;
+  };
+  const totals = displayHabits.map(tally).reduce((sum, counts) => {
+    for (const key of Object.keys(sum) as (keyof typeof sum)[]) sum[key] += counts[key];
+    return sum;
+  });
+  const countedDays = monthDays.filter(date => format(date, 'yyyy-MM-dd') <= today);
+  const lastCounted = countedDays[countedDays.length - 1];
+  const showThisMonth = !today.startsWith(monthPrefix) && (year === null || today.startsWith(`${year}-`));
+  const halves = [monthDays.slice(0, 16), monthDays.slice(16)];
 
   const prevMonth = () => {
     setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1));
@@ -543,113 +570,102 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
 
   return (
     <div className="habits-calendar">
-      <div className="calendar-header">
-        <button onClick={prevMonth} disabled={year !== null && currentMonth.getMonth() === 0} className="btn-secondary" aria-label="Previous month">← Prev</button>
-        <h2 aria-live="polite">{monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}</h2>
-        <button onClick={nextMonth} disabled={year !== null && currentMonth.getMonth() === 11} className="btn-secondary" aria-label="Next month">Next →</button>
-      </div>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <label htmlFor="calendar-habit" style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600 }}>Select Habit:</label>
-        <select
-          id="calendar-habit"
-          value={activeHabit?.id ?? ''}
-          onChange={(e) => onSelectHabit(e.target.value || null)}
-          style={{ padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border)', width: '100%', maxWidth: '300px' }}
-        >
-          {!compact && <option value="">All Habits</option>}
-          {habits.map(habit => (
-            <option key={habit.id} value={habit.id}>{habit.name}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className="section-help habit-calendar-help">
-        <ul className="habit-calendar-legend" role="list" aria-label="Calendar status legend">
-          {statusLegend.map(({ bg, color, code, meaning }) => <li key={code} aria-label={`${code}: ${meaning}`}
-            style={{ backgroundColor: bg, color }}>{code === '—' ? '— Not logged' : code}</li>)}
-        </ul>
-        <ShortHelp term="calendar statuses">{`${statusLegend.map(({ code, meaning }) => `${code} = ${meaning}`).join(', ')}. Select a scheduled date to check in. Plain dates have no scheduled check-in. Saved check-ins below the grid show the original dates.`}</ShortHelp>
-      </div>
-
-      <div className={compact ? 'habit-calendar-compact' : 'habit-calendar-scroll'}
-        role="region" aria-label="Habit calendar dates" tabIndex={compact ? undefined : 0}>
-      <div className="calendar-grid">
-        {dayNames.map(day => (
-          <div key={day} className="habit-calendar-weekday">
-            {day}
+      <div className="habit-calendar-toolbar">
+        <div className="habit-calendar-bar">
+          <button onClick={prevMonth} disabled={year !== null && currentMonth.getMonth() === 0} className="btn-secondary habit-calendar-arrow" aria-label="Previous month">‹</button>
+          <h2 aria-live="polite">{format(currentMonth, 'MMMM yyyy')}</h2>
+          <button onClick={nextMonth} disabled={year !== null && currentMonth.getMonth() === 11} className="btn-secondary habit-calendar-arrow" aria-label="Next month">›</button>
+          {showThisMonth && <button type="button" className="btn-secondary habit-calendar-this-month"
+            onClick={() => setCurrentMonth(parseISO(today))}>This month</button>}
+          <div className="habit-calendar-picker">
+            <label htmlFor="calendar-habit">Habit</label>
+            <select id="calendar-habit" value={activeHabit?.id ?? ''} onChange={(e) => onSelectHabit(e.target.value || null)}>
+              {!compact && <option value="">All habits</option>}
+              {habits.map(habit => (
+                <option key={habit.id} value={habit.id}>{habit.name}</option>
+              ))}
+            </select>
           </div>
-        ))}
-        {days.map(date => {
-          const dateKey = format(date, 'yyyy-MM-dd');
-          const isCurrentMonthDay = isCurrentMonth(date);
-          const isTodayDate = dateKey === today;
-          if (compact && activeHabit) {
-            if (!isCurrentMonthDay) return <div key={dateKey} aria-hidden="true" />;
-            const occurrence = habitOccurrence(activeHabit, date);
-            if (occurrence?.dueOn !== dateKey) return <div key={dateKey} className="habit-calendar-day habit-calendar-unscheduled"
-              aria-current={isTodayDate ? 'date' : undefined}>{date.getDate()}</div>;
-            const log = habitOccurrenceLog(activeHabit.calendarDataWithStatus ?? [], occurrence);
-            const status = log?.status ?? null;
-            const colors = habitStatusDisplay(status);
-            return <button key={dateKey} type="button" className="habit-calendar-day"
-              aria-current={isTodayDate ? 'date' : undefined} aria-haspopup="dialog"
-              aria-label={entryLabel(activeHabit, date, status)}
-              onClick={event => openLog(event, activeHabit, dateKey, log)}>
-              <span>{date.getDate()}</span>
-              <strong aria-hidden="true" style={{ color: colors.color, background: colors.bg }}>{colors.code}</strong>
-            </button>;
-          }
-
-          return (
-            <div
-              key={dateKey}
-              style={{
-                minHeight: '80px',
-                padding: '0.5rem',
-                border: '1px solid var(--border)',
-                borderRadius: '4px',
-                background: isCurrentMonthDay ? 'var(--surface)' : 'var(--muted-bg)',
-                opacity: isCurrentMonthDay ? 1 : 0.5,
-                position: 'relative',
-                borderWidth: isTodayDate ? '2px' : '1px',
-                borderColor: isTodayDate ? 'var(--primary)' : 'var(--border)',
-              }}
-            >
-              <div style={{ fontSize: '0.875rem', fontWeight: isTodayDate ? 600 : 400, marginBottom: '0.25rem' }}>
-                {date.getDate()}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                {displayHabits.map(habit => {
-                  const occurrence = habitOccurrence(habit, date);
-                  if (occurrence?.dueOn !== dateKey) return null;
-                  const log = habitOccurrenceLog(habit.calendarDataWithStatus ?? [], occurrence);
-                  const status = log?.status ?? null;
-                  const colors = habitStatusDisplay(status);
-                  const label = entryLabel(habit, date, status);
-                  return (
-                    <button
-                      key={habit.id}
-                      type="button"
-                      className="habit-calendar-entry"
-                      aria-label={label}
-                      aria-haspopup="dialog"
-                      style={{
-                        background: colors.bg,
-                        color: colors.color,
-                      }}
-                      onClick={event => openLog(event, habit, dateKey, log)}
-                      title={label}
-                    >
-                      <span>{habit.name}</span> <strong>{colors.code}</strong>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+        </div>
+        <div className="habit-calendar-help">
+          <ul className="habit-calendar-legend" role="list" aria-label="Calendar status legend">
+            {legendMarks.map(mark => <li key={mark.label}><span aria-hidden="true" className={`habit-mark habit-mark-${mark.tone}`}>{mark.symbol}</span>{mark.label}</li>)}
+          </ul>
+          <ShortHelp term="calendar statuses">{`${activeHabit ? 'Each date shows Yes, No, Part or Skip once checked in; — means not logged yet.' : '✓ done, ✕ missed, ◐ partial, S skipped; an empty square is not logged yet.'} Select a scheduled date to check in. Dashed dates and dots have no scheduled check-in. Saved check-ins below the grid show the original dates.`}</ShortHelp>
+        </div>
       </div>
+
+      <div className="habit-calendar-panel">
+        {totals.due > 0 && <p className="habit-calendar-stats">
+          {!activeHabit && <span>{habits.length} {habits.length === 1 ? 'habit' : 'habits'} · {format(monthStart, 'MMM d')}–{format(lastCounted ?? monthEnd, 'd')}</span>}
+          <span className="habit-mark-yes">{totals.completed} done</span>
+          <span className="habit-mark-part">{totals.partial} partial</span>
+          <span className="habit-mark-no">{totals.not_completed} missed</span>
+          <span className="habit-mark-skip">{totals.not_today} skipped</span>
+          <span>{totals.open} not logged</span>
+        </p>}
+        <div className={activeHabit ? (compact ? 'habit-calendar-compact' : 'habit-calendar-month') : 'habit-calendar-matrix'}
+          role="region" aria-label="Habit calendar dates" tabIndex={activeHabit ? undefined : 0}>
+          {activeHabit ? <div className="calendar-grid">
+            {dayNames.map(day => <div key={day} className="habit-calendar-weekday">{day}</div>)}
+            {days.map(date => {
+              const dateKey = format(date, 'yyyy-MM-dd');
+              if (!isCurrentMonth(date)) return <div key={dateKey} aria-hidden="true" />;
+              const entry = scheduled(activeHabit, date);
+              const current = dateKey === today ? 'date' : undefined;
+              if (!entry) return <div key={dateKey} className="habit-calendar-day habit-calendar-unscheduled" aria-current={current}>
+                <span>{date.getDate()}</span></div>;
+              const colors = habitStatusDisplay(entry.status);
+              const pending = !entry.status && dateKey > today;
+              return <button key={dateKey} type="button" className={`habit-calendar-day${pending ? ' is-future' : ''}`}
+                aria-current={current} aria-haspopup="dialog"
+                aria-label={entryLabel(activeHabit, date, entry.status)}
+                onClick={event => openLog(event, activeHabit, dateKey, entry.log)}>
+                <span>{date.getDate()}</span>
+                {!pending && <strong aria-hidden="true" className={entry.status ? undefined : 'is-open'}
+                  style={entry.status ? { color: colors.color, background: colors.bg } : undefined}>{colors.code}</strong>}
+              </button>;
+            })}
+          </div> : halves.filter(half => half.length).map(half => <table key={half[0].getDate()} className="habit-matrix">
+            <caption className="habit-visually-hidden">{format(half[0], 'MMM d')}–{format(half[half.length - 1], 'd')}</caption>
+            <thead><tr>
+              <th scope="col" className="habit-matrix-name"><span className="habit-visually-hidden">Habit</span></th>
+              {half.map(date => {
+                const dateKey = format(date, 'yyyy-MM-dd');
+                return <th key={dateKey} scope="col" aria-current={dateKey === today ? 'date' : undefined}
+                  className={date.getDay() % 6 === 0 ? 'is-weekend' : undefined}>
+                  <abbr title={format(date, 'EEEE')}>{format(date, 'EEEEE')}</abbr><b>{date.getDate()}</b>
+                </th>;
+              })}
+            </tr></thead>
+            <tbody>{habits.map(habit => {
+              const counts = tally(habit);
+              return <tr key={habit.id}>
+                <th scope="row" className="habit-matrix-name">
+                  <Link to={{ search: habitSearch(habit.id) }}>{habit.name}</Link>
+                  <small>{[frequencyGroups.find(group => group.id === habit.frequency)?.label ?? 'One-time',
+                    counts.due > 0 && `${Math.round(counts.completed / counts.due * 100)}% done`].filter(Boolean).join(' · ')}</small>
+                </th>
+                {half.map(date => {
+                  const dateKey = format(date, 'yyyy-MM-dd');
+                  const entry = scheduled(habit, date);
+                  const todayClass = dateKey === today ? 'is-today' : undefined;
+                  if (!entry) return <td key={dateKey} className={todayClass}><span className="habit-matrix-off" aria-hidden="true" /></td>;
+                  const mark = markOf(entry.status, dateKey);
+                  const label = entryLabel(habit, date, entry.status);
+                  return <td key={dateKey} className={todayClass}>
+                    <button type="button" className={`habit-calendar-entry habit-mark habit-mark-${mark.tone}`}
+                      aria-label={label} aria-haspopup="dialog" title={label}
+                      onClick={event => openLog(event, habit, dateKey, entry.log)}>
+                      <span aria-hidden="true">{mark.symbol}</span>
+                    </button>
+                  </td>;
+                })}
+              </tr>;
+            })}</tbody>
+          </table>)}
+        </div>
+        <p className="habit-calendar-hint">{activeHabit ? 'Select a date to check in.' : 'Select a square to check in, or a habit to see its month.'}</p>
       </div>
 
       {savedCheckIns.length > 0 && <details className="habit-saved-check-ins">
@@ -692,6 +708,17 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
     </div>
   );
 };
+
+const statusMarks = {
+  completed: { tone: 'yes', symbol: '✓', label: 'Done' },
+  not_completed: { tone: 'no', symbol: '✕', label: 'Missed' },
+  partial: { tone: 'part', symbol: '◐', label: 'Partial' },
+  not_today: { tone: 'skip', symbol: 'S', label: 'Skipped' },
+  open: { tone: 'open', symbol: '', label: 'Not logged' },
+  future: { tone: 'future', symbol: '', label: 'Upcoming' },
+} as const;
+const legendMarks = [statusMarks.completed, statusMarks.not_completed, statusMarks.partial, statusMarks.not_today, statusMarks.open,
+  { tone: 'off', symbol: '', label: 'Not scheduled' }];
 
 // Habit Card Component with Status Selection
 const focusHabit = (element: HTMLElement | null) => element?.focus();

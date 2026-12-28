@@ -702,7 +702,7 @@ try {
     const manageHabits = page.getByRole('link', { name: 'Manage habit check-ins' });
     await manageHabits.click();
     await page.waitForURL(url => url.pathname === '/dashboard/habits');
-    assert.equal(await page.getByLabel('Select Habit:').inputValue(), 'weekly');
+    assert.equal(await page.getByLabel('Habit', { exact: true }).inputValue(), 'weekly');
     await page.goBack();
     await manageHabits.and(page.locator(':focus')).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'weekly');

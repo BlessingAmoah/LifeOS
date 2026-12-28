@@ -459,6 +459,11 @@ try {
           if (target === 'habits?view=calendar' && width === 1280) {
             await page.locator('.habit-calendar-entry').first().waitFor();
             selectors.push('.habit-calendar-entry');
+            const matrix = page.getByRole('region', { name: 'Habit calendar dates' });
+            assert.equal(await matrix.evaluate(region => region.scrollWidth <= region.clientWidth), true, 'The habit month fits at 1280px');
+            assert.deepEqual(await matrix.locator('caption').allTextContents(), ['Dec 1–16', 'Dec 17–31']);
+            assert.equal(await matrix.getByRole('link', { name: 'Morning prayer', exact: true }).count(), 2);
+            await matrix.getByRole('button', { name: 'Morning prayer, December 18, 2026: Yes' }).waitFor();
           }
           if (target === 'employment?view=goals') {
             await page.getByRole('heading', { name: 'Build a portfolio case study', exact: true }).waitFor();
