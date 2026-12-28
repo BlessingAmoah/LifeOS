@@ -4,10 +4,13 @@ import { chromium } from 'playwright';
 export async function verifyPlannerShopping(frontend, backend, fixture, request, peer) {
   const endpoint = '/planner-shopping';
   const stock = { kind: 'stock', category: 'groceries', name: 'Test oats', availability: 'no', replacement_on: '2027-03-03' };
+  const fruit = { ...stock, name: 'Test apples', section: 'Fruit', replacement_on: null };
   const plan = { kind: 'purchase', category: 'technology', name: 'Test monitor', ready: false, wait_days: 30, review_on: '2020-01-21' };
   assert.equal((await fetch(`${backend}/api${endpoint}`)).status, 401);
   assert.equal((await request(endpoint, 'POST', { ...plan, availability: 'yes' })).status, 400);
   assert.equal((await request(endpoint, 'POST', { ...stock, wait_days: 30 })).status, 400);
+  assert.equal((await request(endpoint, 'POST', { ...fruit, category: 'health' })).status, 400);
+  assert.equal((await request(endpoint, 'POST', { ...plan, category: 'groceries', section: 'Fruit' })).status, 400);
   assert.equal((await request(`${endpoint}/import`, 'POST', { items: [stock, { ...plan, wait_days: 31 }] })).status, 400);
   assert.deepEqual((await request(endpoint)).data, []);
   const login = await fetch(`${backend}/api/auth/login`, {
@@ -36,24 +39,57 @@ export async function verifyPlannerShopping(frontend, backend, fixture, request,
       await dialog.getByRole('button', { name: 'Import items' }).click();
       await dialog.waitFor({ state: 'hidden' });
     };
-    await importList([stock, plan]);
-    await shell.getByText('2 added; 0 already on your list.').waitFor();
+    await importList([stock, fruit, plan]);
+    await shell.getByText('3 added; 0 already on your list.').waitFor();
     const availability = shell.getByLabel('Availability for Test oats');
     await availability.selectOption('yes');
     await shell.getByText('Test oats updated.').waitFor();
-    await importList([{ ...stock, name: 'test oats' }, plan]);
+    await importList([{ ...stock, name: 'test oats', section: 'Fruit' }, plan]);
     await shell.getByText('0 added; 2 already on your list.').waitFor();
     await page.reload();
     await shell.getByText('Replace on Mar 3, 2027').waitFor();
+    assert.equal(await availability.inputValue(), 'yes');
+    const subgroup = shell.getByLabel('Grocery subgroup', { exact: true });
+    await subgroup.waitFor({ state: 'hidden' });
+    await shell.getByLabel('Group', { exact: true }).selectOption('groceries');
+    await subgroup.selectOption('Uncategorized');
+    await shell.getByRole('heading', { name: 'Uncategorized (1)' }).waitFor();
+    await button('Actions for Test oats').click();
+    await page.getByRole('dialog', { name: 'Actions for Test oats' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    const stockEditor = page.getByRole('dialog', { name: 'Edit stock item' });
+    await stockEditor.getByLabel('Grocery subgroup', { exact: true }).selectOption('Cereals & Breakfast');
+    await stockEditor.getByRole('button', { name: 'Save changes' }).click();
+    await stockEditor.waitFor({ state: 'hidden' });
+    await shell.getByRole('heading', { name: 'No matching items' }).waitFor();
+    await subgroup.selectOption('Cereals & Breakfast');
+    await availability.waitFor();
+    assert.equal(await availability.inputValue(), 'yes');
+    await button('Add stock item').click();
+    const addStock = page.getByRole('dialog', { name: 'Add stock item' });
+    assert.equal(await addStock.getByLabel('Grocery subgroup', { exact: true }).inputValue(), 'Cereals & Breakfast');
+    await addStock.getByRole('button', { name: 'Cancel' }).click();
+    await subgroup.selectOption('Fruit');
+    await shell.getByLabel('Availability', { exact: true }).selectOption('no');
+    await shell.getByRole('heading', { name: 'Fruit (1)' }).waitFor();
+    await shell.getByRole('searchbox', { name: 'Search items' }).fill('apples');
+    await shell.getByRole('heading', { name: 'Test apples' }).waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await shell.evaluate(node => node.scrollWidth <= node.clientWidth + 1), `Grocery filters overflow at ${width}px`);
+    }
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.reload();
+    await shell.getByRole('heading', { name: 'Groceries / Cereals & Breakfast (1)' }).waitFor();
     assert.equal(await availability.inputValue(), 'yes');
     await view('Out of stock').click();
     await availability.waitFor({ state: 'hidden' });
     await button('Purchase plans').click();
     assert.equal(await shell.getByRole('combobox', { name: 'Availability' }).count(), 0);
+    assert.equal(await subgroup.count(), 0);
     await view('Review due').click();
     await shell.getByText('Ready to buy: No').waitFor();
     const { id } = (await request(endpoint)).data.find(item => item.kind === 'purchase');
-    const { id: stockId } = (await request(endpoint)).data.find(item => item.kind === 'stock');
+    const { id: stockId } = (await request(endpoint)).data.find(item => item.name === stock.name);
     assert.deepEqual((await peer(endpoint)).data, []);
     assert.equal((await peer(`${endpoint}/${id}`, 'PUT', plan)).status, 404);
     assert.equal((await peer(`${endpoint}/${id}/purchase`, 'PATCH', { purchased_on: '2027-01-01' })).status, 404);
@@ -90,7 +126,7 @@ export async function verifyPlannerShopping(frontend, backend, fixture, request,
     const remove = page.getByRole('dialog', { name: 'Remove item?' });
     await remove.getByRole('button', { name: 'Remove item', exact: true }).click();
     await remove.waitFor({ state: 'hidden' });
-    assert.deepEqual((await request(endpoint)).data.map(item => item.id), [stockId]);
+    assert.deepEqual((await request(endpoint)).data.map(item => item.name).sort(), [fruit.name, stock.name].sort());
     console.log('Verified Shopping & Supplies import, owner isolation, stock updates, wait dates, purchase history, and responsive layout.');
   } finally { await browser.close(); }
 }

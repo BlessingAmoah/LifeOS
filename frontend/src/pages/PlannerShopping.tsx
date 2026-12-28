@@ -20,6 +20,12 @@ const groups = {
 } as const;
 const stockGroups = ['groceries', 'health', 'household', 'personal'] as const;
 const sections = ['Household products', 'Cleaning supplies', 'Other purchases'];
+const grocerySubgroups = [
+  'Cereals & Breakfast', 'Grains, Bread & Staples', 'Vegetables, Roots & Plantains', 'Fruit', 'Snacks & Sweets',
+  'Dairy & Eggs', 'Meat & Poultry', 'Fish & Seafood', 'Canned Goods & Spreads', 'Oils, Spices & Cooking Ingredients',
+  'Drinks & Drink Ingredients', 'Freezer Items', 'Kitchen Supplies', 'Other Groceries',
+];
+const uncategorized = 'Uncategorized';
 const availability = { yes: 'Yes / In stock', no: 'No / Out of stock', unknown: 'Not checked' } as const;
 type Group = keyof typeof groups;
 type Availability = keyof typeof availability;
@@ -91,6 +97,7 @@ export default function PlannerShopping() {
   const [mode, setMode] = useState<Mode>('stock');
   const [view, setView] = useState<View>('all');
   const [group, setGroup] = useState<Group | ''>('');
+  const [grocerySubgroup, setGrocerySubgroup] = useState('');
   const [search, setSearch] = useState('');
   const [stock, setStock] = useState<Availability | ''>('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -105,7 +112,7 @@ export default function PlannerShopping() {
   const mutation = useMutation({ mutationFn: saveAction, onSuccess: () => queryClient.invalidateQueries({ queryKey: key }) });
 
   const changeMode = (kind: Mode) => {
-    setMode(kind); setView('all'); setSearch(''); setGroup(''); setStock(''); setError(''); setNotice('');
+    setMode(kind); setView('all'); setSearch(''); setGroup(''); setGrocerySubgroup(''); setStock(''); setError(''); setNotice('');
   };
   const open = (next: Dialog, origin: HTMLElement | null) => {
     focusReturn.current = origin;
@@ -126,7 +133,8 @@ export default function PlannerShopping() {
       setNotice(imported ? `${imported.added} added; ${imported.skipped} already on your list.` : message);
       if (fromDialog || action.type === 'purchase') requestAnimationFrame(() => {
         const origin = fromDialog ? focusReturn.current : null;
-        (origin?.isConnected ? origin : resultCount.current)?.focus();
+        const moved = action.type === 'save' && action.id ? document.getElementById(actionId(action.id)) : null;
+        (origin?.isConnected ? origin : moved ?? resultCount.current)?.focus();
       });
     } catch (failure) { setError(requestError(failure)); }
   };
@@ -157,6 +165,10 @@ export default function PlannerShopping() {
   };
 
   const rows = (items.data ?? []).filter(item => item.kind === mode);
+  const groceryOptions = [...new Set([...grocerySubgroups, ...rows.flatMap(item =>
+    item.kind === 'stock' && item.category === 'groceries' && item.section ? [item.section] : []),
+    grocerySubgroup].filter(option => option && option !== uncategorized)), uncategorized];
+  const groceryFilterVisible = mode === 'stock' && group === 'groceries';
   const counts: Record<View, number> = { all: 0, out: 0, waiting: 0, review: 0, purchased: 0 };
   for (const item of rows) {
     if (!item.purchased_on) counts.all++;
@@ -172,11 +184,16 @@ export default function PlannerShopping() {
     const shown = item.kind === 'stock' ? (view === 'all' || item.availability === 'no') && (!stock || item.availability === stock)
       : view === 'all' ? !item.purchased_on : purchaseView(item, today) === view;
     return shown && (!group || item.category === group)
+      && (!groceryFilterVisible || !grocerySubgroup || (item.section ?? uncategorized) === grocerySubgroup)
       && terms.every(term => `${item.name} ${item.notes} ${item.section ?? ''}`.toLowerCase().includes(term));
   });
   if (view === 'purchased') visible.sort((a, b) => (b.purchased_on ?? '').localeCompare(a.purchased_on ?? ''));
+  if (mode === 'stock') visible.sort((a, b) => a.category.localeCompare(b.category)
+    || (a.category === 'groceries'
+      ? groceryOptions.indexOf(a.section ?? uncategorized) - groceryOptions.indexOf(b.section ?? uncategorized) : 0));
   for (const item of visible) {
-    const title = `${groups[item.category]}${item.section ? ` / ${item.section}` : ''}`;
+    const section = item.section ?? (item.kind === 'stock' && item.category === 'groceries' ? uncategorized : null);
+    const title = groceryFilterVisible ? section ?? uncategorized : `${groups[item.category]}${section ? ` / ${section}` : ''}`;
     if (!buckets.has(title)) buckets.set(title, []);
     buckets.get(title)?.push(item);
   }
@@ -202,7 +219,11 @@ export default function PlannerShopping() {
               {option === 'list' ? 'List' : 'Grid'}</button>)}
           </div>
           <button type="button" className="btn-primary" disabled={mutation.isPending}
-            onClick={event => open({ type: 'edit', draft: blank(mode, group || undefined) }, event.currentTarget)}>
+            onClick={event => {
+              const draft = blank(mode, group || undefined);
+              if (groceryFilterVisible && grocerySubgroup !== uncategorized) draft.section = grocerySubgroup || null;
+              open({ type: 'edit', draft }, event.currentTarget);
+            }}>
             {mode === 'stock' ? 'Add stock item' : 'Add planned purchase'}</button>
         </div>
       </div>
@@ -216,9 +237,13 @@ export default function PlannerShopping() {
       <div className="shopping-filters">
         <label>Search items<input value={search} type="search" placeholder="Item or brand" onChange={event => setSearch(event.target.value)} /></label>
         <label><span id="shopping-group-label">Group</span><select aria-labelledby="shopping-group-label" value={group}
-          onChange={event => setGroup(event.target.value as Group | '')}>
+          onChange={event => { setGroup(event.target.value as Group | ''); setGrocerySubgroup(''); }}>
           <option value="">All groups</option>{activeGroups.map(id => <option key={id} value={id}>{groups[id]}</option>)}
         </select></label>
+        {groceryFilterVisible && <label><span id="shopping-grocery-subgroup">Grocery subgroup</span><select
+          aria-labelledby="shopping-grocery-subgroup" value={grocerySubgroup} onChange={event => setGrocerySubgroup(event.target.value)}>
+          <option value="">All grocery subgroups</option>{groceryOptions.map(option => <option key={option}>{option}</option>)}
+        </select></label>}
         {mode === 'stock' && <label><span id="shopping-stock-label">Availability</span><select aria-labelledby="shopping-stock-label" value={stock}
           onChange={event => setStock(event.target.value as Availability | '')}>
           <option value="">All statuses</option>{availabilityKeys.map(id => <option key={id} value={id}>{availability[id]}</option>)}
@@ -292,6 +317,13 @@ export default function PlannerShopping() {
             <option value="">General</option>{sections.filter(section => dialog.draft.kind === 'stock' ? section !== sections[2] : section === sections[2])
               .map(section => <option key={section}>{section}</option>)}
           </select></label>}
+          {dialog.draft.kind === 'stock' && dialog.draft.category === 'groceries' &&
+            <label><span id="shopping-editor-grocery-subgroup">Grocery subgroup</span><select
+              aria-labelledby="shopping-editor-grocery-subgroup" value={dialog.draft.section ?? ''}
+              onChange={event => changeDraft({ ...dialog.draft, section: event.target.value || null })}>
+              <option value="">{uncategorized}</option>
+              {groceryOptions.filter(option => option !== uncategorized).map(option => <option key={option}>{option}</option>)}
+            </select></label>}
           <label>Brand or notes<input maxLength={300} value={dialog.draft.notes}
             onChange={event => changeDraft({ ...dialog.draft, notes: event.target.value })} /></label>
           {dialog.draft.kind === 'stock' ? <>
