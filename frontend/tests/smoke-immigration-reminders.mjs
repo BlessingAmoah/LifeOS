@@ -339,7 +339,10 @@ try {
     ];
     await page.goto(`${origin}/dashboard`);
     await page.getByText('No other items due today.').waitFor();
-    assert.equal(await page.getByRole('region', { name: 'Needs attention' }).getByText(/Send paperwork|Renew paperwork/).count(), 0);
+    const attention = page.getByRole('region', { name: 'Needs attention' });
+    assert.equal(await attention.getByRole('listitem').filter({ hasText: /Send paperwork|Renew paperwork/ }).count(), 0);
+    assert.equal(await attention.getByText(/Send paperwork/).count(), 0);
+    assert.equal((await attention.locator('.dashboard-all-clear > span').innerText()).trim(), 'Next: Renew paperwork · in 3 days');
     await pillar.getByText('Renew paperwork · In 3 days').waitFor();
     assert.doesNotMatch(await page.innerText('main'), /Example status expires|Later active case|Expired case|Example renewal/);
     await pillar.getByRole('link', { name: 'View deadlines' }).click();

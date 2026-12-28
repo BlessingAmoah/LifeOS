@@ -84,7 +84,7 @@ try {
       await page.getByRole('region', { name: 'Quarter theme' }).getByText('Quarter focus on 2026-12-31', { exact: true }).waitFor();
       await page.getByText('Q4 2026 · Last day').waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Quarter progress' }).getAttribute('value'), '100');
-      await page.getByRole('region', { name: 'Themes and quarter progress' }).getByText('100%', { exact: true }).waitFor();
+      await page.getByRole('list', { name: 'At a glance' }).getByText('100%', { exact: true }).waitFor();
       const otherToday = page.getByRole('region', { name: 'Needs attention', exact: true });
       const dueDate = date => otherToday.locator(`time[datetime="${date}"]`);
       await dueDate('2026-12-31').waitFor();
@@ -345,13 +345,16 @@ try {
     for (const width of [320, 390]) {
       await exact.page.setViewportSize({ width, height: 844 });
       assert.ok(await exact.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      const shortcuts = exactToday.locator('.dashboard-today-actions');
+      const shortcuts = exact.page.getByRole('region', { name: 'Themes & shortcuts' }).getByRole('navigation', { name: 'Quick actions' });
+      const addTask = exactToday.getByRole('link', { name: 'Add task', exact: true });
       const completed = exactToday.locator('summary').filter({ hasText: 'Completed (3)' });
       const skipped = exactToday.locator('summary').filter({ hasText: 'Skipped (1)' });
-      const verticalPosition = () => shortcuts.evaluate(element => element.getBoundingClientRect().top + window.scrollY);
+      const verticalPosition = () => addTask.evaluate(element => element.getBoundingClientRect().top + window.scrollY);
       const beforeHistory = await verticalPosition();
-      assert.ok((await shortcuts.boundingBox()).y < (await completed.boundingBox()).y);
-      await shortcuts.getByRole('button', { name: 'Customize shortcuts', exact: true }).focus();
+      assert.equal(await addTask.getAttribute('href'), '/dashboard/planner/tasks?view=daily#add-task');
+      assert.ok((await addTask.boundingBox()).y < (await completed.boundingBox()).y);
+      assert.ok((await exactToday.boundingBox()).y + (await exactToday.boundingBox()).height <= (await shortcuts.boundingBox()).y);
+      await addTask.focus();
       await exact.page.keyboard.press('Tab');
       await completed.and(exact.page.locator(':focus')).waitFor();
       await completed.press('Enter');
@@ -360,14 +363,14 @@ try {
       await skipped.press('Enter');
       await completed.press('Enter');
       for (const [role, name] of [['button', 'Log an expense'], ['button', 'New journal entry'], ['link', 'Health check-in']]) {
-        const shortcut = exactToday.getByRole(role, { name, exact: true });
+        const shortcut = shortcuts.getByRole(role, { name, exact: true });
         await shortcut.scrollIntoViewIfNeeded();
         const bounds = await shortcut.boundingBox();
         assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44, `Shortcut unreachable at ${width}px: ${name}`);
         if (name === 'New journal entry') {
           assert.equal(await shortcut.evaluate(element => {
             const label = document.createRange();
-            label.selectNodeContents(element);
+            label.selectNodeContents(element.querySelector('.home-shortcut-label') ?? element);
             return label.getClientRects().length;
           }), 1, `Journal shortcut label wraps at ${width}px`);
         }
@@ -423,24 +426,26 @@ try {
     const todayActions = home.getByRole('region', { name: 'Today' });
     const task = todayActions.getByRole('link', { name: 'Task for 2027-01-02', exact: true });
     const checkIn = todayActions.getByRole('link', { name: 'Read', exact: true });
-    const expense = todayActions.getByRole('button', { name: 'Log an expense' });
-    const journal = todayActions.getByRole('button', { name: 'New journal entry' });
+    const sideCard = home.getByRole('region', { name: 'Themes & shortcuts' });
+    const expense = sideCard.getByRole('button', { name: 'Log an expense' });
+    const journal = sideCard.getByRole('button', { name: 'New journal entry' });
     await task.waitFor();
     await checkIn.waitFor();
     assert.equal(await home.getByRole('link', { name: 'Deadline 2026-12-31' }).count(), 0);
     assert.equal(await grid.getByRole('link').count(), 7);
     await banner.waitFor();
-    const focus = home.getByRole('region', { name: 'Themes and quarter progress' });
+    const focus = sideCard.getByRole('region', { name: 'Themes', exact: true });
     await focus.getByRole('link', { name: 'Open quarter theme' }).waitFor();
     for (const [label, period] of [['year', 'yearly'], ['quarter', 'quarterly']]) {
       assert.equal(await focus.getByRole('link', { name: `Open ${label} theme` }).getAttribute('href'),
         `/dashboard/identity?period=${period}&date=2027-01-02`);
     }
-    assert.deepEqual(await focus.getByRole('heading', { level: 2 }).allTextContents(), ['Year theme', 'Quarter theme', 'Quarter progress']);
+    assert.deepEqual(await focus.getByRole('heading', { level: 3 }).allTextContents(), ['Year theme', 'Quarter theme']);
+    assert.equal(await home.getByRole('list', { name: 'At a glance' }).getByRole('progressbar', { name: 'Quarter progress' }).count(), 1);
     assert.equal(await focus.getByText(/Make room for steady progress|Edit current/).count(), 0);
     const reminderPanel = home.getByRole('region', { name: 'Needs attention' });
-    const jump = home.getByRole('region', { name: 'Jump back in' });
-    const quickActions = todayActions.getByRole('navigation', { name: 'Quick actions' });
+    const jump = sideCard.getByRole('region', { name: 'Jump back in' });
+    const quickActions = sideCard.getByRole('navigation', { name: 'Quick actions' });
     await grid.getByRole('button', { name: 'Grid', exact: true }).click();
     for (const [width, columns] of [[1280, 3], [768, 2], [390, 1], [320, 1]]) {
       await layout.page.setViewportSize({ width, height: 844 });
@@ -451,17 +456,20 @@ try {
         assert.equal(bounds.filter(card => Math.abs(card.top - bounds[0].top) < 1).length, columns);
         assert.ok(bounds.every(card => card.x >= 0 && card.right <= width));
         assert.ok(await home.evaluate(element => element.scrollWidth <= element.clientWidth));
-        const agenda = await task.boundingBox();
+        const agenda = await todayActions.boundingBox();
         const reminders = await reminderPanel.boundingBox();
-        const currentFocus = await focus.boundingBox();
+        const side = await sideCard.boundingBox();
         const quick = await quickActions.boundingBox();
-        assert.ok(reminders.y + reminders.height <= currentFocus.y && currentFocus.y + currentFocus.height <= agenda.y);
+        assert.ok(reminders.y + reminders.height <= agenda.y && reminders.y + reminders.height <= side.y);
+        if (width === 1280) assert.ok(side.x >= agenda.x + agenda.width && side.y < agenda.y + agenda.height,
+          'Themes & shortcuts sits beside Today on desktop');
+        else assert.ok(side.y >= agenda.y + agenda.height, `Themes & shortcuts follows Today at ${width}px`);
         const shortcuts = await jump.boundingBox();
-        if (width === 1280) assert.ok(shortcuts.x > agenda.x + agenda.width);
-        else assert.ok(shortcuts.y >= quick.y + quick.height);
+        assert.ok(shortcuts.y >= quick.y + quick.height);
         for (const label of ['Year theme', 'Quarter theme']) {
           const theme = await focus.getByRole('region', { name: label }).boundingBox();
-          assert.ok(theme && theme.y >= 0 && theme.y + theme.height < 568, `${label} is visible without scrolling at ${width}px`);
+          assert.ok(theme && theme.y >= side.y && theme.y + theme.height <= quick.y, `${label} leads Themes & shortcuts at ${width}px`);
+          if (width === 1280) assert.ok(theme.y + theme.height < 844, `${label} is visible without scrolling at ${width}px`);
         }
         const customize = await grid.getByRole('button', { name: 'Customize modules', exact: true }).boundingBox();
         for (const link of [task, checkIn, expense, journal]) {
@@ -526,8 +534,8 @@ try {
     await editor.getByRole('button', { name: 'Cancel' }).click();
     await journal.and(layout.page.locator(':focus')).waitFor();
     await layout.page.waitForURL('**/dashboard');
-    const allActions = todayActions.getByRole('button', { name: 'All actions', exact: true });
-    const customizeShortcuts = todayActions.getByRole('button', { name: 'Customize shortcuts', exact: true });
+    const allActions = sideCard.getByRole('button', { name: 'All actions', exact: true });
+    const customizeShortcuts = sideCard.getByRole('button', { name: 'Customize shortcuts', exact: true });
     await customizeShortcuts.press('Enter');
     const actionSettings = layout.page.getByRole('dialog', { name: 'Customize shortcuts' });
     await actionSettings.getByRole('button', { name: 'Pin New task', exact: true }).press('Enter');
@@ -541,7 +549,7 @@ try {
     await favoritesDialog.getByRole('button', { name: 'Unpin Finance' }).click();
     await favoritesDialog.getByRole('button', { name: 'Close details' }).click();
     assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner Calendar']);
-    const pinned = todayActions.getByRole('group', { name: 'Pinned shortcuts' }).locator(':scope > :is(a, button)');
+    const pinned = sideCard.getByRole('group', { name: 'Pinned shortcuts' }).locator(':scope > :is(a, button)');
     assert.deepEqual(await pinned.allTextContents(), ['New journal entry', 'New task', 'Health check-in']);
     await allActions.press('Enter');
     const library = layout.page.getByRole('dialog', { name: 'All actions' });
@@ -1020,6 +1028,8 @@ try {
     const moduleLayout = modules.getByRole('group', { name: 'Module layout' });
     const moduleGrid = moduleLayout.getByRole('button', { name: 'Grid' });
     await page.setViewportSize({ width: 320, height: 844 });
+    await moduleLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await moduleLayout.getByRole('button', { name: 'List', exact: true }).click();
     await moduleGrid.click();
     await customizeModules.press('Enter');
     const pinHealth = moduleSettings.getByRole('button', { name: 'Pin Health', exact: true });
@@ -1030,9 +1040,10 @@ try {
     await moduleSettings.getByRole('button', { name: 'Hide Finance', exact: true }).click();
     await page.keyboard.press('Escape');
     await customizeModules.and(page.locator(':focus')).waitFor();
-    const expenseAction = page.getByRole('region', { name: 'Today' }).getByRole('button', { name: 'Log an expense' });
+    const homeShortcuts = page.getByRole('navigation', { name: 'Quick actions' });
+    const expenseAction = homeShortcuts.getByRole('button', { name: 'Log an expense' });
     await expenseAction.waitFor({ state: 'hidden' });
-    await page.getByRole('region', { name: 'Today' }).getByRole('button', { name: 'New journal entry' }).waitFor();
+    await homeShortcuts.getByRole('button', { name: 'New journal entry' }).waitFor();
     await page.getByRole('button', { name: 'All actions', exact: true }).click();
     const remainingActions = page.getByRole('dialog', { name: 'All actions', exact: true });
     await remainingActions.getByRole('link', { name: /^Open Quarterly Audit/ }).waitFor();
@@ -1081,10 +1092,12 @@ try {
     await page.goBack();
     await page.getByRole('link', { name: 'Open quarter theme' }).waitFor();
     assert.equal(await page.getByText('Make steady progress', { exact: true }).count(), 0);
+    await moduleLayout.getByRole('button', { name: 'List', exact: true }).click();
+    await moduleLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
     await page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
     await page.reload();
     await tiles.first().waitFor();
-    await moduleLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    await moduleLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     assert.equal(await tiles.first().textContent(), 'Identity');
     assert.ok((await tiles.allTextContents()).includes('Finance'));
     await expenseAction.waitFor();

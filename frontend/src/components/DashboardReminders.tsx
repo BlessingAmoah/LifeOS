@@ -11,8 +11,8 @@ export type DashboardReminder = Pick<SnoozedReminder, 'id' | 'date' | 'title'> &
 const snoozeId = (item: Pick<SnoozedReminder, 'id' | 'date'>) => `dashboard-snooze-${reminderKey(item)}`;
 const visibleOtherRows = 3;
 
-export default function DashboardReminders({ items, snoozed, allowSnooze, ready, error, save, restore, children }: {
-  items: DashboardReminder[]; snoozed: SnoozedReminder[]; allowSnooze: boolean; ready: boolean; error: boolean;
+export default function DashboardReminders({ items, snoozed, allowSnooze, ready, error, save, restore, next, children }: {
+  items: DashboardReminder[]; snoozed: SnoozedReminder[]; allowSnooze: boolean; ready: boolean; error: boolean; next?: ReactNode;
   save: (entry: SnoozedReminder) => boolean; restore: (entry: SnoozedReminder) => boolean; children: ReactNode;
 }) {
   const [notice, setNotice] = useState('');
@@ -55,13 +55,15 @@ export default function DashboardReminders({ items, snoozed, allowSnooze, ready,
   </li>;
   const list = (rows: DashboardReminder[]) => <ul className="dashboard-card-list" role="list">{rows.map(renderItem)}</ul>;
 
-  return <section className="dashboard-reminders dashboard-today-reminders" aria-labelledby="dashboard-reminders-title">
+  const clear = ready && !items.length;
+  return <section className="dashboard-reminders dashboard-today-reminders" aria-labelledby="dashboard-reminders-title"
+    data-clear={clear || undefined}>
     <header>
       <div className="dashboard-upcoming-heading">
         <h2 id="dashboard-reminders-title" tabIndex={-1} ref={heading}>Needs attention</h2>
-        {(items.length > 0 || ready) && <span className="dashboard-reminder-count">{items.length} active</span>}
+        {items.length > 0 && <span className="dashboard-reminder-count">{items.length} due today</span>}
       </div>
-      <p>Finance reminders, immigration deadlines, appointments, and expiries due today.</p>
+      {!clear && <p>Finance reminders, immigration deadlines, appointments, and expiries due today.</p>}
     </header>
     {!!critical.length && <div role="group" aria-labelledby="dashboard-reminders-priority">
       <h3 id="dashboard-reminders-priority">Critical reminders</h3>
@@ -75,8 +77,9 @@ export default function DashboardReminders({ items, snoozed, allowSnooze, ready,
         {list(other.slice(visibleOtherRows))}
       </details>}
     </div>}
-    {!items.length && ready && <p>
-      {snoozed.length ? 'No active reminders left today.' : 'No other items due today.'}
+    {clear && <p className="dashboard-all-clear">
+      <strong>{snoozed.length ? 'No active reminders left today.' : 'No other items due today.'}</strong>
+      {next && <span>{next}</span>}
     </p>}
     {!!snoozed.length && <details className="dashboard-reminders-snoozed">
       <summary id="dashboard-snoozed-summary">Snoozed ({snoozed.length})</summary>

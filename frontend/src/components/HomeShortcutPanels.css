@@ -1,0 +1,37 @@
+.home-shortcut-library li > :is(a, button) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: .3rem .6rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  color: var(--link);
+  background: var(--background);
+  font: inherit;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.home-shortcut-library li > :is(a, button):is(:hover, :focus-visible) { background: var(--info-bg); }
+.home-shortcut-settings button { min-width: 44px; min-height: 44px; }
+.home-shortcut-search { display: block; font-weight: 650; }
+.home-shortcut-query { width: 100%; min-height: 44px; margin-block-start: .2rem; }
+.home-shortcut-library h4, .home-shortcut-settings h4 { margin: 0; }
+.home-shortcut-library ul, .home-daily-action-settings { display: grid; gap: .35rem; padding: 0; margin: .25rem 0 0; list-style: none; }
+.home-shortcut-library li span { color: var(--text-light); font-size: .85rem; font-weight: 400; }
+.home-shortcut-settings { display: grid; gap: .4rem; }
+.home-daily-action-settings li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem .4rem;
+  padding: .35rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+}
+.home-shortcut-announcement:empty { position: absolute; }

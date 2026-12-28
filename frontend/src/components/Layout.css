@@ -265,6 +265,7 @@
   }
 
   .layout { padding-bottom: calc(55px + env(safe-area-inset-bottom)); }
+  html:has(.workspace-mobile-bar) { scroll-padding-bottom: calc(55px + env(safe-area-inset-bottom) + .5rem); }
   .workspace-mobile-bar {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));

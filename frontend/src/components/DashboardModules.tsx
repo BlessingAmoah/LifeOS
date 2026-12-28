@@ -17,7 +17,7 @@ function isPreference(value: unknown): value is ModulePreference {
 export function useDashboardModuleSettings(userId: string | undefined) {
   const key = userId ? `lifeos-dashboard-modules:${userId}` : null;
   const layoutKey = userId ? `lifeos-dashboard-module-layout:${userId}` : null;
-  const [layout, setLayout] = useState<Layout>(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
+  const [layout, setLayout] = useState<Layout>(() => readLocalWorkspace<string>(layoutKey, 'grid') === 'list' ? 'list' : 'grid');
   const [layoutError, setLayoutError] = useState(false);
   const [settings, setSettings] = useState<{ preferences: ModulePreference[]; error: string }>(() => {
     try {

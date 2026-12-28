@@ -8,6 +8,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import DashboardModules, { useDashboardModuleSettings } from '../components/DashboardModules';
 import HomeDailyShortcuts from '../components/HomeDailyShortcuts';
 import HomeMergeNotice from '../components/HomeMergeNotice';
+import WorkspaceIcon from '../components/WorkspaceIcon';
 import DashboardReminders, { type DashboardReminder } from '../components/DashboardReminders';
 import type { GraceEntry } from '../components/DashboardGrace';
 import { reminderKey, useReminderSnoozes } from '../components/ReminderSnooze';
@@ -38,7 +39,10 @@ type DashboardDeadline = {
   completed: boolean;
   is_critical: boolean;
 };
-type DashboardProfile = { identityStatement?: string | null; identity_statement?: string | null };
+type DashboardProfile = {
+  identityStatement?: string | null; identity_statement?: string | null;
+  preferredName?: string | null; preferred_name?: string | null; fullName?: string | null; full_name?: string | null;
+};
 type PeriodStatements = { yearly: string | null; quarterly: string | null };
 type DashboardCareerGoal = { title: string };
 type DashboardHealthLog = { logged_on: string };
@@ -168,7 +172,10 @@ function LivePillarSummary({ summary, userId }: { summary: PillarSummary; userId
     enabled: visible,
   });
   return <div ref={ref} className="dashboard-live-summary">
-    <p role="status">{isError ? summary.unavailable : isPending ? summary.loading : data ?? summary.empty}</p>
+    {isPending && !isError ? <p role="status" className="dashboard-skeleton">
+      <span className="dashboard-visually-hidden">{summary.loading}</span>
+      <span aria-hidden="true" /><span aria-hidden="true" />
+    </p> : <p role="status">{isError ? summary.unavailable : data ?? summary.empty}</p>}
     {isError && <button className="btn-secondary" type="button" disabled={isFetching} onClick={event => {
       const link = event.currentTarget.closest('.pillar-tile')?.querySelector('a');
       void refetch().then(result => {
@@ -189,16 +196,16 @@ function useDashboardVisibility<T extends HTMLElement = HTMLDivElement>() {
         setVisible(true);
         observer.disconnect();
       }
-    });
+    }, { rootMargin: '300px 0px' });
     observer.observe(node);
     return () => observer.disconnect();
   }, [node, visible]);
   return { ref, visible };
 }
 
-function TodayActions({ today, userId, showFinance, showHealth, daily, actions }: {
+function TodayActions({ today, userId, planPath, daily, actions }: {
   userId: string | undefined;
-  today: string; showFinance: boolean; showHealth: boolean; daily: ReturnType<typeof useDailyActivity>;
+  today: string; planPath: string; daily: ReturnType<typeof useDailyActivity>;
   actions: ReturnType<typeof useDailyActivityActions>;
 }) {
   const taskDetails = new Map<string, string>();
@@ -261,13 +268,7 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
           <DailyRows rows={openHabits.map(habitRow)} />
         </section>
       </div>}
-      <HomeMergeNotice key={userId} />
-    </div>
-    <div className="dashboard-quick-actions">
-      <nav aria-labelledby="dashboard-actions-title">
-        <h2 id="dashboard-actions-title">Quick actions</h2>
-        <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
-      </nav>
+      <Link className="dashboard-add-task" to={planPath}><span aria-hidden="true">+</span> Add task</Link>
       {(finishedTasks.length > 0 || finishedHabits.length > 0 || skippedHabits.length > 0) && <div className="dashboard-day-history">
         {(finishedTasks.length > 0 || finishedHabits.length > 0) && <details>
           <summary>Completed ({daily.tasksDone + daily.habitsDone})</summary>
@@ -278,6 +279,7 @@ function TodayActions({ today, userId, showFinance, showHealth, daily, actions }
           <ul className="dashboard-day-items" role="list">{skippedHabits.map(habitRow)}</ul>
         </details>}
       </div>}
+      <HomeMergeNotice key={userId} />
     </div>
   </section>;
 }
@@ -479,7 +481,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {
       id: 'identity',
       name: 'Identity',
-      icon: 'ID',
+      icon: 'identity',
       path: '/dashboard/identity',
       action: 'Open Identity',
       summary: <p>{identityStatement ? 'Current identity saved' : 'Set your quarter theme'}</p>,
@@ -487,7 +489,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {
       id: 'employment',
       name: 'Employment',
-      icon: 'EM',
+      icon: 'employment',
       path: '/dashboard/employment?view=goals',
       action: 'View career goals',
       summary: <LivePillarSummary summary={employmentSummary} userId={userId} />,
@@ -495,7 +497,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {
       id: 'finance',
       name: 'Finance',
-      icon: 'FI',
+      icon: 'finance',
       path: financePath,
       action: 'Open Finance',
       summary: <p role="status">{balancesHidden ? 'Financial balances hidden' : savingsInsight}</p>,
@@ -509,7 +511,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {
       id: 'immigration',
       name: 'Immigration',
-      icon: 'IM',
+      icon: 'immigration',
       path: immigrationDeadlinesPath,
       action: 'View deadlines',
       summary: <p role="status">{deadlines.isError ? 'Deadlines unavailable' : deadlines.isPending ? 'Loading deadlines…'
@@ -521,7 +523,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {
       id: 'health',
       name: 'Health',
-      icon: 'HE',
+      icon: 'health',
       path: workspaceShortcuts.health.to,
       action: 'Health check-in',
       summary: <LivePillarSummary summary={healthSummary(today)} userId={userId} />,
@@ -529,7 +531,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {
       id: 'christian_life',
       name: 'Christian Life',
-      icon: 'CL',
+      icon: 'faith',
       path: '/dashboard/christian-life',
       action: 'Open Christian Life',
       summary: <LivePillarSummary summary={christianLifeSummary} userId={userId} />,
@@ -537,14 +539,14 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     {
       id: 'personal_growth',
       name: 'Personal Growth',
-      icon: 'PG',
+      icon: 'growth',
       path: '/dashboard/personal',
       action: 'Open Personal Growth',
       summary: <LivePillarSummary summary={personalGrowthSummary} userId={userId} />,
     },
   ];
 
-  const themes = <section className="dashboard-focus" aria-label="Themes and quarter progress">
+  const themes = <section className="dashboard-focus" aria-label="Themes">
     {periodStatements.isError ? <p className="dashboard-reminder-notice" role="status">Year and quarter themes unavailable.{' '}
       <button type="button" disabled={periodStatements.isFetching} onClick={() => void periodStatements.refetch()}>Retry themes</button>
     </p> : periodStatements.isPending ? <p role="status">Loading year and quarter themes…</p> :
@@ -554,21 +556,17 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           return <section key={period} aria-labelledby={`dashboard-${period}-theme`}>
             <Link to={`/dashboard/identity?period=${period}&date=${today}`}
               aria-label={theme ? `Open ${label.toLowerCase()}` : `Set ${label.toLowerCase()}`}>
-              <h2 id={`dashboard-${period}-theme`}>{label}</h2>
-              <p>{theme || 'Set a theme'}</p>
+              <h3 id={`dashboard-${period}-theme`}>{label}</h3>
+              <p data-empty={!theme || undefined}>{theme || 'Set a theme'}</p>
             </Link>
           </section>;
         })}
       </div>}
-    <div className="dashboard-quarter-progress">
-      <h2 className="dashboard-progress-label">Quarter progress</h2>
-      <div>
-        <span>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</span>
-        <strong>{quarter.progress}%</strong>
-      </div>
-      <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
-    </div>
   </section>;
+  const displayName = (profile?.preferredName || profile?.preferred_name || profile?.fullName || profile?.full_name || '').trim().split(/\s+/)[0];
+  const hour = new Date().getHours();
+  const greeting = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${displayName ? `, ${displayName}` : ''}`;
+  const dailyCount = daily.todayTasks.length + daily.habitsDue;
   const recentDestinations = homeRecents.filter(item => !homeFavorites.some(favorite => favorite.path === item.path));
   const captureReturn = (event: MouseEvent<HTMLDivElement>) => {
     if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -585,12 +583,25 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
   return (
     <div className="stewardship-dashboard" ref={home} onClickCapture={captureReturn}>
       <header className="dashboard-quarter">
-        <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time className="dashboard-eyebrow" dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
-        <p>See what needs attention, finish something, or jump back in.</p>
+        <div className="dashboard-hello">
+          <h1 id="dashboard-quarter-title" tabIndex={-1}>Home <time className="dashboard-eyebrow" dateTime={today}>{format(parseISO(today), 'EEEE, MMMM d')}</time></h1>
+          <p className="dashboard-greeting">{greeting}</p>
+        </div>
+        <ul className="dashboard-status" aria-label="At a glance" role="list">
+          {daily.ready && dailyCount > 0 && <li>Today <strong>{daily.tasksDone + daily.habitsDone}/{dailyCount}</strong></li>}
+          <li className="dashboard-quarter-progress">
+            <span>{formatQuarter(quarter.quarter, quarter.year)} · {quarter.daysUntilEnd === 0 ? 'Last day' : `${quarter.daysUntilEnd} ${quarter.daysUntilEnd === 1 ? 'day' : 'days'} remaining`}</span>
+            <strong>{quarter.progress}%</strong>
+            <progress aria-label="Quarter progress" max={100} value={quarter.progress} />
+          </li>
+          {profile && <li data-alert={dueToday.length > 0 || undefined}>Alerts <strong>{dueToday.length}</strong></li>}
+        </ul>
       </header>
       <div className="dashboard-attention">
         {profile && <DashboardReminders key={today} items={dueToday} snoozed={snoozed} allowSnooze={!!userId}
           error={snoozes.error} ready={reminderSources.every(({ query }) => query.isSuccess && !query.failureCount)}
+          next={nextDeadline && <>Next: <Link to={immigrationDeadlinePath(nextDeadline.id)}>{nextDeadline.title}</Link>
+            {' · '}{daysToDeadline === 0 ? 'due today' : `in ${daysToDeadline} ${daysToDeadline === 1 ? 'day' : 'days'}`}</>}
           save={entry => snoozes.save([...retained, entry])}
           restore={entry => snoozes.save(retained.filter(item => reminderKey(item) !== reminderKey(entry)))}>
           {timelineSources.some(({ query }) => query.isPending) && <p role="status">Checking remaining sources…</p>}
@@ -600,29 +611,35 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           </p> : null)}
         </DashboardReminders>}
       </div>
-      {themes}
       <div className="dashboard-day-layout">
         <div className="dashboard-day-main">
-          <TodayActions today={today} userId={userId} showFinance={showFinance} showHealth={showHealth} daily={daily} actions={actions} />
+          <TodayActions today={today} userId={userId} planPath={planPath} daily={daily} actions={actions} />
         </div>
-        <section className="dashboard-jump" aria-labelledby="dashboard-jump-title">
-          <div className="dashboard-jump-heading">
-            <h2 id="dashboard-jump-title">Jump back in</h2>
-            <div className="dashboard-jump-controls">{navigationControls}</div>
-          </div>
-          {homeFavorites.length > 0 && <>
-            <h3>Favorites</h3>
-            <ul aria-label="Favorites">
-              {homeFavorites.map(({ path, label }) => <li key={path}><Link to={path}>{label}</Link></li>)}
-            </ul>
-          </>}
-          {recentDestinations.length > 0 && <>
-            <h3>Recently opened</h3>
-            <ul aria-label="Recently opened">
-              {recentDestinations.map(({ path, label }) => <li key={path}><Link to={path}>{label}</Link></li>)}
-            </ul>
-          </>}
-          {homeFavorites.length === 0 && recentDestinations.length === 0 && <p>Pin a favorite or find a section to reopen later.</p>}
+        <section className="dashboard-side" aria-labelledby="dashboard-side-title">
+          <h2 id="dashboard-side-title">Themes &amp; shortcuts</h2>
+          {themes}
+          <nav className="dashboard-quick-actions" aria-labelledby="dashboard-actions-title">
+            <h3 id="dashboard-actions-title">Quick actions</h3>
+            <HomeDailyShortcuts userId={userId} showFinance={showFinance} showHealth={showHealth} />
+          </nav>
+          <section className="dashboard-jump" aria-labelledby="dashboard-jump-title">
+            <div className="dashboard-jump-heading">
+              <h3 id="dashboard-jump-title">Jump back in</h3>
+              <div className="dashboard-jump-controls">{navigationControls}</div>
+            </div>
+            {homeFavorites.length > 0 && <>
+              <h4>Favorites</h4>
+              <ul aria-label="Favorites">
+                {homeFavorites.map(({ path, label }) => <li key={path}><Link to={path}>{label}</Link></li>)}
+              </ul>
+            </>}
+            {recentDestinations.length > 0 && <>
+              <h4>Recently opened</h4>
+              <ul aria-label="Recently opened">
+                {recentDestinations.map(({ path, label }) => <li key={path}><Link to={path}>{label}</Link></li>)}
+              </ul>
+            </>}
+          </section>
         </section>
         <div className="dashboard-pinned-slot" ref={setPinnedTarget} />
       </div>
@@ -631,7 +648,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
           <article className="pillar-tile" ref={pillar.id === 'finance' ? financeVisibility.ref : undefined}>
             <div className="pillar-content">
               <div className="pillar-header">
-                <span className="pillar-icon" aria-hidden="true">{pillar.icon}</span>
+                <span className="pillar-icon" data-pillar={pillar.id} aria-hidden="true"><WorkspaceIcon name={pillar.icon} /></span>
                 <h3 className="pillar-name">{pillar.name}</h3>
               </div>
               {pillar.summary}
