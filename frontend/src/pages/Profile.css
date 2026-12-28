@@ -184,6 +184,20 @@
   background: var(--surface);
 }
 .profile-settings-picker { display: none; }
+.profile-settings-search {
+  display: grid;
+  gap: .35rem;
+  margin-block-end: .8rem;
+  padding: .65rem .8rem;
+  border: 1px solid var(--border);
+  border-radius: .85rem;
+  background: var(--surface);
+}
+.profile-settings-search label { font-weight: 650; }
+.profile-settings-search input { width: 100%; min-width: 0; min-height: 44px; }
+.profile-settings-search p { margin: 0; color: var(--text-light); }
+.profile-setting-matches { display: flex; flex-wrap: wrap; gap: .4rem; }
+.profile-setting-matches button { min-height: 44px; }
 .profile-settings-nav > button.btn-secondary { width: 100%; min-height: 44px; text-align: left; }
 .profile-settings-nav > button[aria-current="page"] { color: var(--positive); border-color: var(--positive); background: var(--positive-bg); }
 

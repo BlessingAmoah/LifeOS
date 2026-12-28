@@ -10,6 +10,7 @@ import WorkspaceAdd from './WorkspaceAdd';
 import './Navbar.css';
 
 const GlobalSearch = lazy(() => import('./GlobalSearch'));
+const AppearanceSelect = lazy(() => import('./AppearanceSelect'));
 
 const Navbar = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
@@ -42,7 +43,6 @@ const Navbar = () => {
       setShowSearch(true);
     }
   }, [location.key, location.pathname, location.search, searchOrigin, user?.id]);
-  const [storageError, setStorageError] = useState(false);
   const [accountLocation, setAccountLocation] = useState<string | null>(null);
   const accountOpen = accountLocation === location.key;
   const accountToggle = useRef<HTMLButtonElement>(null);
@@ -140,23 +140,7 @@ const Navbar = () => {
             <div className="navbar-account-options" id="navbar-account-options" hidden={!accountOpen}>
               <p className="navbar-account-greeting">Welcome back, {displayName}</p>
               <Link to="/dashboard/profile" onClick={() => setAccountLocation(null)}>Profile</Link>
-              <label>Appearance
-                <select defaultValue={globalThis.document?.documentElement?.dataset.appearance ?? 'system'}
-                  onChange={({ currentTarget: { value } }) => {
-                    document.documentElement.dataset.appearance = value;
-                    try {
-                      localStorage.setItem('lifeos-appearance', value);
-                      setStorageError(false);
-                    } catch {
-                      setStorageError(true);
-                    }
-                  }}>
-                  <option value="system">Use device setting</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-              {storageError && <small role="alert">Appearance changed for this tab only. Browser storage unavailable.</small>}
+              {accountOpen && <Suspense fallback={null}><AppearanceSelect /></Suspense>}
               <button type="button" onClick={logout}>Logout</button>
             </div>
           </div>

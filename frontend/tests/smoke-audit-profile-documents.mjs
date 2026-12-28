@@ -201,7 +201,7 @@ try {
     await button('Save Changes').click();
     await page.getByText('Profile updated.').waitFor();
     const profilePicker = page.getByRole('combobox', { name: 'Profile settings' });
-    const profileLabels = ['Account', 'Contact', 'Picture', 'Password', 'Data export'];
+    const profileLabels = ['Account', 'Contact', 'Picture', 'Workspace', 'Password', 'Data export'];
     if (await profilePicker.isVisible()) {
       assert.deepEqual(await profilePicker.locator('option').allTextContents(), profileLabels);
       await profilePicker.selectOption({ label: 'Data export' });

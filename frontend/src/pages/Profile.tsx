@@ -34,9 +34,22 @@ const profileViews = [
   { id: 'account', label: 'Account' },
   { id: 'contact', label: 'Contact' },
   { id: 'avatar', label: 'Picture' },
+  { id: 'workspace', label: 'Workspace' },
   { id: 'password', label: 'Password' },
   { id: 'privacy', label: 'Data export' },
 ] as const;
+type ProfileView = typeof profileViews[number]['id'];
+const settingsIndex: { label: string; view: ProfileView; keywords: string; target?: string }[] = [
+  { label: 'Appearance', view: 'workspace', target: 'workspace-appearance', keywords: 'dark mode light theme device color' },
+  { label: 'Workspace spacing', view: 'workspace', target: 'workspace-spacing', keywords: 'density compact comfortable' },
+  { label: 'Hide financial balances on Home', view: 'workspace', target: 'workspace-balances', keywords: 'privacy money' },
+  { label: 'Recover unsaved Journal drafts', view: 'workspace', target: 'workspace-drafts', keywords: 'draft recovery restore' },
+  { label: 'Account', view: 'account', keywords: 'sign in email change time zone location name' },
+  { label: 'Contact', view: 'contact', keywords: 'phone number' },
+  { label: 'Picture', view: 'avatar', keywords: 'profile avatar photo' },
+  { label: 'Password', view: 'password', keywords: 'reset security' },
+  { label: 'Data export', view: 'privacy', keywords: 'download finance zip backup' },
+];
 type ProfileChanges = Partial<Pick<ProfileData, 'fullName' | 'preferredName' | 'location' | 'timezone' | 'phoneNumbers'>>;
 type ProfileUpdate = UseMutationResult<ProfileData, Error, ProfileChanges>;
 const timezones = [
@@ -56,13 +69,18 @@ const Profile = () => {
   const [resetEmail, setResetEmail] = useState('');
   const [editor, setEditor] = useState<'account' | 'contact' | 'avatar' | 'password' | null>(null);
   const [notice, setNotice] = useState('');
+  const [settingsSearch, setSettingsSearch] = useState('');
   const settings = useRef<HTMLDivElement>(null);
-  const focusSection = useRef(false);
+  const pendingFocus = useRef<{ target?: string }>();
   const [activeTab, setActiveTab] = useUrlView(profileViews, 'account');
   useEffect(() => {
     setNotice('');
-    if (focusSection.current) settings.current?.querySelector<HTMLElement>('h2')?.focus();
-    focusSection.current = false;
+    const request = pendingFocus.current;
+    pendingFocus.current = undefined;
+    if (request) {
+      const current = settings.current;
+      (request.target ? current?.querySelector<HTMLElement>(`#${request.target}`) : current?.querySelector<HTMLElement>('h2'))?.focus();
+    }
   }, [activeTab]);
 
   const { data: profile, isLoading, error, refetch } = useQuery<ProfileData>({
@@ -131,10 +149,21 @@ const Profile = () => {
   const account = profileFormValues(profile);
   const phones = profile?.phoneNumbers ?? profile?.phone_numbers ?? noPhones;
   const displayName = account.preferredName || account.fullName || 'Your profile';
-  const goTo = (view: typeof profileViews[number]['id']) => {
-    if (view === activeTab) return;
-    focusSection.current = true;
+  const goTo = (view: ProfileView, target?: string) => {
+    if (view === activeTab) {
+      if (target) settings.current?.querySelector<HTMLElement>(`#${target}`)?.focus();
+      return;
+    }
+    pendingFocus.current = { target };
     setActiveTab(view);
+  };
+  const terms = settingsSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = terms.length ? settingsIndex.filter(({ label, keywords }) =>
+    terms.every(term => `${label} ${keywords}`.toLowerCase().includes(term))) : [];
+  const openSetting = (match: typeof settingsIndex[number]) => {
+    setSettingsSearch('');
+    if (match.view === activeTab && !match.target) settings.current?.querySelector<HTMLElement>('h2')?.focus();
+    else goTo(match.view, match.target);
   };
   const openEditor = (kind: NonNullable<typeof editor>) => {
     updateMutation.reset();
@@ -156,6 +185,21 @@ const Profile = () => {
         </div>
       </header>
 
+      <form className="profile-settings-search" role="search" aria-label="Profile settings search" onSubmit={event => {
+        event.preventDefault();
+        if (!settingsBusy && matches.length === 1) openSetting(matches[0]);
+      }}>
+        <label htmlFor="find-profile-setting">Find a setting</label>
+        <input id="find-profile-setting" type="search" value={settingsSearch} placeholder="Try dark mode, draft recovery, or export"
+          onChange={event => setSettingsSearch(event.currentTarget.value)}
+          onKeyDown={event => { if (event.key === 'Escape') setSettingsSearch(''); }} />
+        {matches.length > 0 && <div className="profile-setting-matches" role="group" aria-label="Matching settings">
+          {matches.map(match => <button key={match.label} type="button" className="btn-secondary"
+            disabled={settingsBusy} onClick={() => openSetting(match)}>{match.label}</button>)}
+        </div>}
+        {terms.length > 0 && matches.length === 0 && <p role="status">No matching setting. Try a different word.</p>}
+      </form>
+
       <div className="profile-settings-layout">
         <nav className="profile-settings-nav" aria-label="Profile settings">
           {profileViews.map(view => <button key={view.id} type="button" className="btn-secondary"
@@ -172,6 +216,7 @@ const Profile = () => {
         <div className="profile-settings-content" ref={settings}>
           <p className="profile-notice" role="status">{notice}</p>
           {activeTab === 'privacy' && <FinanceDataExport />}
+          {activeTab === 'workspace' && <WorkspacePreferences />}
           {activeTab === 'account' && <>
             <section className="profile-panel" aria-labelledby="profile-account">
               <div className="profile-section-heading">
@@ -189,7 +234,6 @@ const Profile = () => {
                 <button className="btn-secondary" type="button" aria-haspopup="dialog" onClick={() => setEmailChangeStep('request')}>Change Email</button>
               </div>
             </section>
-            <WorkspacePreferences />
           </>}
           {activeTab === 'contact' && <section className="profile-panel" aria-labelledby="profile-contact">
             <div className="profile-section-heading">

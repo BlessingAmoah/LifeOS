@@ -255,7 +255,7 @@ try {
     assert.equal(await profilePicker.count(), 0);
     await page.setViewportSize({ width: 320, height: 844 });
     assert.equal(await profileNav.count(), 0);
-    assert.deepEqual(await profilePicker.locator('option').allTextContents(), ['Account', 'Contact', 'Picture', 'Password', 'Data export']);
+    assert.deepEqual(await profilePicker.locator('option').allTextContents(), ['Account', 'Contact', 'Picture', 'Workspace', 'Password', 'Data export']);
     const avatar = await page.locator('.profile-header :is(.profile-picture, .profile-picture-placeholder)').boundingBox();
     assert.equal(avatar.width, 48);
     assert.equal(avatar.height, 48);
