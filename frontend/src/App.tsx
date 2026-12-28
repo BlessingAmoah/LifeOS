@@ -66,6 +66,7 @@ export const appRoutes = createRoutesFromElements(
           <Route path="tasks" element={null} />
           <Route path="habits" element={null} />
           <Route path="calendar" element={null} />
+          <Route path="shopping" element={null} />
         </Route>
         <Route path="health" element={<Health />} />
         <Route path="documents" element={<Documents />} />

@@ -17,11 +17,13 @@ import Tasks from './Tasks';
 import './Planner.css';
 
 const PlannerReview = lazy(() => import('./PlannerReview'));
+const PlannerShopping = lazy(() => import('./PlannerShopping'));
 const tabs = [
   { label: 'Today', path: plannerPaths.today },
   { label: 'Tasks', path: plannerPaths.tasks },
   { label: 'Habits', path: plannerPaths.habits },
   { label: 'Calendar', path: plannerPaths.calendar },
+  { label: 'Shopping', accessibleLabel: 'Shopping & Supplies', path: plannerPaths.shopping },
 ];
 const more = [
   { label: 'Weekly plan', path: plannerPaths.tasks, view: 'weekly' },
@@ -65,7 +67,8 @@ export default function Planner() {
       </div>
     </header>
     <nav className="planner-tabs" aria-label="Planner views">
-      {tabs.map(tab => <Link key={tab.path} to={tab.path} aria-current={path === tab.path && !secondary && !conversions && !overlaps && !goals && !review && !habitHistory ? 'page' : undefined}>
+      {tabs.map(tab => <Link key={tab.path} to={tab.path} aria-label={tab.accessibleLabel}
+        aria-current={path === tab.path && !secondary && !conversions && !overlaps && !goals && !review && !habitHistory ? 'page' : undefined}>
         {tab.label}
       </Link>)}
       <details ref={disclosure} onKeyDown={event => {
@@ -102,8 +105,9 @@ export default function Planner() {
         </div>
       </details>
     </nav>
-    {!overlaps && <PlannerAutoOverlapNotice />}
-    {path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks inPlanner />)
+    {!overlaps && path !== plannerPaths.shopping && <PlannerAutoOverlapNotice />}
+    {path === plannerPaths.shopping ? <PlannerShopping />
+      : path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks inPlanner />)
       : path === plannerPaths.habits ? (currentView === 'calendar' ? <LegacyPlannerHabitHistory /> : <PlannerHabits />)
       : path === plannerPaths.calendar ? <PlannerCalendar /> : conversions ? <PlannerConversions /> : overlaps ? <PlannerOverlaps scan={scan} />
         : goals ? <PlannerGoals /> : review ? <PlannerReview /> : <PlannerToday />}

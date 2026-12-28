@@ -8,6 +8,7 @@ export const plannerPaths = {
   tasks: '/dashboard/planner/tasks',
   habits: '/dashboard/planner/habits',
   calendar: '/dashboard/planner/calendar',
+  shopping: '/dashboard/planner/shopping',
 } as const;
 
 export function dueHabitCheckIns(habits: Habit[] | undefined, date: string) {

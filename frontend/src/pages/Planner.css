@@ -272,8 +272,8 @@
 .planner-rows { grid-template-columns: repeat(auto-fill, min(100%, 15rem)); gap: .5rem; }
 :is(.planner-today, .planner-task-overview) .planner-rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
 @media (max-width: 600px) {
-  .planner-tabs { gap: .35rem; }
-  .planner-tabs > a, .planner-tabs > details > summary { padding-inline: .4rem; }
+  .planner-tabs { gap: .1875rem; }
+  .planner-tabs > a, .planner-tabs > details > summary { padding-inline: .2rem; font-size: .85rem; }
   .planner :is(.planner-rows, .task-list, .habits-list) {
     grid-template-columns: minmax(0, 1fr);
     inline-size: 100%;

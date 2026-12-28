@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 import { verifyJournalCandidate } from './journal-candidate.mjs';
+import { verifyPlannerShopping } from './planner-shopping-candidate.mjs';
 import { verifyBudgetWorkspace } from './budget-workspace-candidate.mjs';
 
 const [socket, pgbin] = process.argv.slice(2);
@@ -560,6 +561,8 @@ try {
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': { target: origin } } },
   });
   const frontend = `http://127.0.0.1:${browserServer.httpServer.address().port}`;
+  releaseStep = 'Shopping & Supplies';
+  await verifyPlannerShopping(frontend, origin, fixture, request, peer);
   releaseStep = 'Budget workspace and combined annual sheet';
   await verifyBudgetWorkspace(frontend, origin, budgetFixture, await signIn(budgetFixture.email), peer);
   releaseStep = 'signed-in browser smoke';
