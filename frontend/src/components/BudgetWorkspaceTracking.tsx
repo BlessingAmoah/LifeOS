@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { financeCents, financeErrorMessage, financeMoneyFromCents, refreshFinance } from '../utils/finance';
-import { categoryKey, groupedContributions, trackerRowKey, workspaceBounds, type Entry, type PlanLine, type Tracker, type TrackerRow, type WorkspacePeriod } from '../utils/budgetWorkspace';
+import { categoryKey, groupedContributions, isLongWorkspacePeriod, trackerRowKey, workspaceBounds, workspaceMonths, type Entry, type PlanLine, type Tracker, type TrackerRow, type WorkspacePeriod } from '../utils/budgetWorkspace';
 import { budgetTrackerCategories } from '../data/budgetCategories';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import { useFinanceCategories } from '../hooks/useFinanceCategories';
@@ -14,6 +14,7 @@ import LoadingSpinner from './LoadingSpinner';
 import ConfirmButton from './ConfirmButton';
 import { columnCells, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
 import { BudgetHiddenRows, BudgetRowActions, useBudgetHiddenRows } from './BudgetRowActions';
+import BudgetMonthTargets, { monthTargetSummary } from './BudgetMonthTargets';
 
 export type WorkspaceSelection = { date: string; currency: string; period: WorkspacePeriod };
 const moneyPattern = '(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?';
@@ -163,7 +164,12 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
     mutationFn: (id: string) => api.delete(`${workspaceApi}/entries/${tracker}/${id}`),
     onSuccess: () => client.invalidateQueries({ queryKey: ['budget-workspace', 'entries', tracker] }),
   });
-  const entries = (Array.isArray(result.data) ? result.data : []).filter(entry => target ? entry.kind === 'target'
+  const loaded = Array.isArray(result.data) ? result.data : [];
+  const longTarget = target && isLongWorkspacePeriod(selection.period);
+  const months = longTarget ? workspaceMonths(selection.date, selection.period) : [];
+  const monthTargets = longTarget ? loaded.filter(entry => entry.kind === 'target' && entry.period === 'monthly' && months.includes(entry.date)) : [];
+  const legacyTargets = longTarget ? loaded.filter(entry => entry.kind === 'target' && entry.period === selection.period && entry.date === bounds.from) : [];
+  const entries = longTarget ? monthTargets : loaded.filter(entry => target ? entry.kind === 'target'
     && entry.period === selection.period && entry.date === bounds.from : entry.kind !== 'target');
   const sum = (predicate: (entry: Entry) => boolean) => entries.reduce((value, entry) =>
     predicate(entry) ? value + financeCents(entry.amount) : value, 0n);
@@ -171,8 +177,28 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
   const withdrawn = sum(entry => entry.kind === 'withdrawal');
   const money = (value: bigint) => financeMoneyFromCents(selection.currency, value);
   const totalLabel = tracker === 'savings' ? 'Total saved' : 'Total invested';
-  const action = target ? 'Add target' : contributions ? 'Add contribution' : 'Add payment';
-  const rows = contributions ? groupedContributions(entries, names) : [];
+  const action = target ? longTarget ? 'Plan months' : 'Add target' : contributions ? 'Add contribution' : 'Add payment';
+  const rows = contributions ? groupedContributions(entries, target
+    ? [...names, ...entries, ...legacyTargets].map(({ category, account }) => ({ category, account })) : names) : [];
+  const refreshEntries = () => client.invalidateQueries({ queryKey: ['budget-workspace', 'entries', tracker] });
+  const saveMonth = async (row: TrackerRow, month: string, planned: string | null) => {
+    const existing = monthTargets.filter(entry => entry.date === month && trackerRowKey(entry) === trackerRowKey(row));
+    const path = `${workspaceApi}/entries/${tracker}`;
+    const data = { date: month, currency: selection.currency, category: row.category, account: row.account,
+      amount: planned, balance: null, paid: true, kind: 'target', period: 'monthly' };
+    if (planned !== null) {
+      if (existing[0]) await api.put(`${path}/${existing[0].id}`, data);
+      else await api.post(path, { ...data, capture_id: crypto.randomUUID() });
+    }
+    for (const entry of planned === null ? existing : existing.slice(1)) await api.delete(`${path}/${entry.id}`);
+  };
+  const monthsForRow = (row: TrackerRow) => <DetailPanel title={`Monthly targets for ${row.category}`} trigger="Edit months"
+    triggerLabel={`Edit monthly targets for ${row.category}${row.account ? ` (${row.account})` : ''}`}>
+    {close => <BudgetMonthTargets months={months} currency={selection.currency} close={close} onSaved={refreshEntries}
+      initial={Object.fromEntries(months.map(month => [month, monthTargets.find(entry => entry.date === month
+        && trackerRowKey(entry) === trackerRowKey(row))?.amount]))}
+      save={(month, planned) => saveMonth(row, month, planned)}><p>{row.category}{row.account ? ` · ${row.account}` : ''}</p></BudgetMonthTargets>}
+  </DetailPanel>;
   const rowSettingsKey = (row: TrackerRow) => `tracker:${trackerRowKey(row)}`;
   const identity = (row: TrackerRow) => tracker === 'debt'
     ? { category: row.account || row.category, account: row.account || row.category } : row;
@@ -203,9 +229,12 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
     {close => <EntryForm tracker={tracker} selection={selection} today={today} target={target} row={row} close={close} />}
   </DetailPanel>;
   const categoryColumns = (row: TrackerRow) => columnCells(columns, rowSettingsKey(row), row.category);
-  const rowButtons = (row: TrackerRow, showAdd = true) => <div className="budget-row-buttons">
+  const rowButtons = (row: TrackerRow, showAdd = true, plan?: Entry) => <div className="budget-row-buttons">
     {showAdd && addForRow(row)}
-    {rowScope && <BudgetRowActions scope={rowScope} row={{ kind: rowScope, category: row.category, account: row.account,
+    {rowScope && <BudgetRowActions scope={rowScope} target={plan && {
+      form: close => <EntryForm tracker={tracker} selection={selection} entry={plan} today={today} target close={close} />,
+      remove: () => remove.mutate(plan.id), removing: remove.isPending,
+    }} row={{ kind: rowScope, category: row.category, account: row.account,
       row_key: rowSettingsKey(row), label: row.account && rowScope !== 'debt' ? `${row.category} (${row.account})` : row.category }} />}
   </div>;
   const entryTable = <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label={`${titles[tracker]} ${target ? 'targets' : 'entries'}`}>
@@ -250,16 +279,18 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
       {tracker !== 'tithe' && <DetailPanel title={`Manage ${titles[tracker]} rows`} trigger="+ Add rows">
         {close => <TrackerRowsForm tracker={tracker} close={close} />}
       </DetailPanel>}
-      <DetailPanel title={action} trigger={`+ ${action}`} triggerClassName="btn-primary">
+      {!longTarget && <DetailPanel title={action} trigger={`+ ${action}`} triggerClassName="btn-primary">
         {close => <EntryForm tracker={tracker} selection={selection} today={today} target={target} close={close} />}
-      </DetailPanel>
+      </DetailPanel>}
       </div>
     </div>
     {contributions && <div className="budget-tracker-switch" role="group" aria-label={`${titles[tracker]} view`}>
       <button type="button" className="btn-secondary" aria-pressed={target} onClick={() => setMode('targets')}>Targets</button>
       <button type="button" className="btn-secondary" aria-pressed={!target} onClick={() => setMode('contributions')}>Contributions</button>
     </div>}
-    <p className="budget-tracker-note">{contributions
+    <p className="budget-tracker-note">{longTarget
+      ? `${selection.period === 'yearly' ? 'Yearly' : 'Quarterly'} planned amounts add up monthly targets. Use Edit months on a row; add a row first if it is missing.`
+      : contributions
       ? 'Track money set aside or invested. These records do not change spending, bank balances, or investment values.'
       : 'This tracker does not post expenses or move money. Record the payment in Transactions only if it belongs in spending.'}</p>
     {result.isLoading && <LoadingSpinner message={`Loading ${titles[tracker].toLowerCase()}…`} />}
@@ -279,7 +310,7 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
           <div><dt>Unpaid</dt><dd>{money(sum(entry => !entry.paid))}</dd></div>
         </> : <div><dt>Total payments</dt><dd>{money(sum(() => true))}</dd></div>}
       </dl>
-      {!entries.length && <p role="status">No {target ? 'targets' : contributions ? 'contributions or withdrawals' : 'payments'} for this period and currency.</p>}
+      {!entries.length && !(longTarget && visibleRows.length) && <p role="status">No {target ? 'targets' : contributions ? 'contributions or withdrawals' : 'payments'} for this period and currency.</p>}
       {!!lenders.size && <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label="Debt by lender">
         <table className="budget-tracker-table">
           <thead><tr><th scope="col">Bank / lender</th><th scope="col">Total paid</th><th scope="col">Latest reported balance in period</th>
@@ -313,14 +344,30 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
             <thead><tr><th scope="col">Category</th><th scope="col">Bank / account</th><th scope="col">{target ? 'Planned' : totalLabel}</th>
               {columnHeads(columns)}<th scope="col">Actions</th></tr></thead>
             <tbody>{visibleRows.map(row => {
+              if (longTarget) {
+                const planned = monthTargets.filter(entry => trackerRowKey(entry) === row.key);
+                const legacy = legacyTargets.filter(entry => trackerRowKey(entry) === row.key);
+                const plannedMonths = new Set(planned.map(entry => entry.date)).size;
+                return <tr key={row.key}><th scope="row">{row.category}</th><td>{row.account || '—'}</td>
+                  <td>{planned.length ? money(planned.reduce((value, entry) => value + financeCents(entry.amount), 0n)) : '—'}
+                    {(planned.length > 0 || legacy.length > 0) && <small className="budget-month-source">{monthTargetSummary(plannedMonths, months.length)}</small>}
+                    {legacy.map(entry => <span key={entry.id} className="budget-legacy-target">
+                      Older {selection.period} target {money(financeCents(entry.amount))} · not added
+                      <ConfirmButton className="btn-secondary" confirmationTitle={`Remove older ${selection.period} target for ${row.category}?`}
+                        consequence="Monthly targets and contributions are unchanged." confirmLabel="Remove older target"
+                        aria-label={`Remove older ${selection.period} target for ${row.category}`}
+                        disabled={remove.isPending} onConfirm={() => remove.mutate(entry.id)}>Remove</ConfirmButton>
+                    </span>)}</td>
+                  {categoryColumns(row)}<td><div className="budget-row-buttons">{monthsForRow(row)}{rowButtons(row, false)}</div></td></tr>;
+              }
               const plan = target ? entries.find(entry => trackerRowKey(entry) === row.key) : undefined;
               return <tr key={row.key}><th scope="row">{row.category}</th><td>{row.account || '—'}</td>
                 <td>{plan ? money(financeCents(plan.amount)) : amountOrBlank(row.total)}</td>
-                {categoryColumns(row)}<td>{rowButtons(row, !plan)}</td></tr>;
+                {categoryColumns(row)}<td>{rowButtons(row, !plan, plan)}</td></tr>;
             })}</tbody>
           </table>
         </div>}
-        {!!visibleEntries.length && entryTable}
+        {!!visibleEntries.length && !target && entryTable}
       </> : tracker === 'debt' && visibleEntries.length ? <details className="budget-tracker-ledger" open>
         <summary>Debt payment records</summary>{entryTable}
       </details> : (visibleEntries.length > 0 || titheMonths.length > 0) && entryTable}

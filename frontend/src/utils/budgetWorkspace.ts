@@ -1,8 +1,9 @@
 import { financeCents } from './finance';
 import type { SpendingGroup } from '../hooks/useBudgetCategoryGroup';
 
-export const workspacePeriods = ['weekly', 'monthly', 'quarterly', 'yearly'] as const;
-export type WorkspacePeriod = typeof workspacePeriods[number];
+export const workspacePeriods = ['monthly', 'quarterly', 'yearly'] as const;
+// Older tracker targets may still be stored as weekly.
+export type WorkspacePeriod = 'weekly' | typeof workspacePeriods[number];
 export const budgetTabs = [
   ['overview', 'Overview'], ['income', 'Income'], ['needs', 'Needs'], ['wants', 'Wants'], ['savings', 'Savings'], ['investments', 'Investments'],
   ['family', 'Family'], ['debt', 'Debt'], ['tithe', 'Tithe'], ['car', 'Car Maintenance'],
@@ -43,6 +44,15 @@ export function workspaceBounds(date: string, period: WorkspacePeriod) {
   if (period === 'weekly') end.setUTCDate(end.getUTCDate() + 6);
   else end.setUTCMonth(end.getUTCMonth() + (period === 'monthly' ? 1 : period === 'quarterly' ? 3 : 12), 0);
   return { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
+}
+
+export const isLongWorkspacePeriod = (period: WorkspacePeriod) => period === 'quarterly' || period === 'yearly';
+export function workspaceMonths(date: string, period: WorkspacePeriod) {
+  const { from } = workspaceBounds(date, period);
+  const year = Number(from.slice(0, 4));
+  const first = Number(from.slice(5, 7));
+  return Array.from({ length: period === 'yearly' ? 12 : period === 'quarterly' ? 3 : 1 },
+    (_, index) => `${year}-${String(first + index).padStart(2, '0')}-01`);
 }
 
 export function groupedContributions(entries: Entry[], names: TrackerRow[] = []) {

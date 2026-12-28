@@ -4,8 +4,10 @@ import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { useBudgetCategoryNames } from '../hooks/useBudgetCategoryNames';
 import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
-import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
-import { categoryKey, needsCategories, rowKey, wantsCategories, type PlanLine, type SavedBudgetView } from '../utils/budgetWorkspace';
+import { financeCents, financeDecimalFromCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
+import { categoryKey, isLongWorkspacePeriod, needsCategories, rowKey, wantsCategories, workspaceMonths,
+  type PlanLine, type SavedBudgetView } from '../utils/budgetWorkspace';
+import BudgetMonthTargets, { monthTargetSummary } from './BudgetMonthTargets';
 import { columnCells, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
 import { BudgetTransactionForm, type WorkspaceSelection } from './BudgetWorkspaceTracking';
 import DetailPanel from './DetailPanel';
@@ -15,6 +17,7 @@ import ConfirmButton from './ConfirmButton';
 import { BudgetHiddenRows, BudgetRowActions, useBudgetHiddenRows } from './BudgetRowActions';
 
 const centsPattern = '(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?';
+type CategoryLine = PlanLine & { period_start?: string; actualCents?: bigint; monthPlans?: Record<string, string>; legacyPlanned?: string | null };
 const fromKey = (key: string, names: ReturnType<typeof useBudgetCategoryNames>): PlanLine => {
   const [type, ...parts] = key.split(':');
   const category_key = parts.join(':');
@@ -28,7 +31,7 @@ const presetRows = (names: ReturnType<typeof useBudgetCategoryNames>): PlanLine[
 function useCategoryLines(selection: WorkspaceSelection, withGroups = false) {
   const actual = useQuery({
     queryKey: ['budget-planner', 'workspace-activity', selection],
-    queryFn: async ({ signal }) => (await api.get<PlanLine[]>('/budgets/planner', { params: selection, signal })).data,
+    queryFn: async ({ signal }) => (await api.get<(PlanLine & { period_start?: string })[]>('/budgets/planner', { params: selection, signal })).data,
   });
   const targets = useQuery({
     queryKey: ['budget-planner', 'workspace-targets', selection],
@@ -41,17 +44,26 @@ function useCategoryLines(selection: WorkspaceSelection, withGroups = false) {
       '/budgets/report/classification', { signal })).data,
   });
   const classifications = new Map((Array.isArray(groups.data) ? groups.data : []).map(row => [row.category_key, row.spending_group]));
-  const rows = new Map<string, PlanLine & { actualCents?: bigint }>();
+  const long = isLongWorkspacePeriod(selection.period);
+  const rows = new Map<string, CategoryLine>();
   for (const row of Array.isArray(actual.data) ? actual.data : []) {
     const key = rowKey(row);
     const previous = rows.get(key);
     const amount = row.actual == null ? previous?.actualCents : (previous?.actualCents ?? 0n) + financeCents(row.actual);
-    rows.set(key, { ...row, planned: null, actualCents: amount });
+    const monthPlans = long && row.planned != null && row.period_start
+      ? { ...previous?.monthPlans, [row.period_start]: row.planned } : previous?.monthPlans;
+    rows.set(key, { ...row, planned: null, actualCents: amount, monthPlans });
+  }
+  if (long) for (const row of rows.values()) {
+    const plans = Object.values(row.monthPlans ?? {});
+    if (plans.length) row.planned = financeDecimalFromCents(plans.reduce((sum, value) => sum + financeCents(value), 0n));
   }
   for (const row of Array.isArray(targets.data) ? targets.data : []) {
     const key = rowKey(row);
     const previous = rows.get(key);
-    rows.set(key, { ...previous, ...row, spending_group: row.spending_group ?? previous?.spending_group });
+    rows.set(key, long
+      ? { ...row, ...previous, planned: previous?.planned ?? null, legacyPlanned: row.planned, spending_group: row.spending_group ?? previous?.spending_group }
+      : { ...previous, ...row, spending_group: row.spending_group ?? previous?.spending_group });
   }
   for (const row of withGroups && Array.isArray(groups.data) ? groups.data : []) {
     const line = { ...row, entry_type: 'expense' as const };
@@ -127,8 +139,8 @@ export function SavedBudgetViewForm({ selection, existing, onSave, onDelete }: {
   </form>;
 }
 
-function PlanForm({ selection, group, choices, initial, knownRows, classifications, close }: {
-  selection: WorkspaceSelection; group?: 'needs' | 'wants'; choices?: PlanLine[]; initial?: PlanLine;
+function PlanForm({ selection, group, choices, initial, knownRows, classifications, classifyOnly = false, close }: {
+  selection: WorkspaceSelection; group?: 'needs' | 'wants'; choices?: PlanLine[]; initial?: PlanLine; classifyOnly?: boolean;
   knownRows: Map<string, PlanLine>; classifications: Map<string, NonNullable<PlanLine['spending_group']>>; close: () => void;
 }) {
   const client = useQueryClient();
@@ -174,14 +186,48 @@ function PlanForm({ selection, group, choices, initial, knownRows, classificatio
       </select></label>
       <AddFinanceCategory kind="expense" onAdded={setLabel} trigger="Create shared category" />
     </>}
-    <label>Planned amount ({selection.currency}){group && !initial ? ' (optional)' : ''}<input value={amount} required={!group || !!initial} inputMode="decimal" pattern={centsPattern}
-      onChange={event => setAmount(event.target.value)} /></label>
+    {classifyOnly ? <p>Add the row here, then use Edit months to plan each month. {selection.period === 'yearly' ? 'Yearly' : 'Quarterly'} totals add up monthly targets.</p>
+      : <label>Planned amount ({selection.currency}){group && !initial ? ' (optional)' : ''}<input value={amount} required={!group || !!initial} inputMode="decimal" pattern={centsPattern}
+      onChange={event => setAmount(event.target.value)} /></label>}
     <button className="btn-primary" disabled={update.isPending}>{group && !initial && !amount ? 'Save category' : 'Save target'}</button>
     {initial?.planned != null && <ConfirmButton className="btn-secondary" confirmationTitle={`Remove target for ${initial.category}?`}
       consequence="Actual amounts and transaction history are unchanged." confirmLabel="Remove target"
       disabled={update.isPending} onConfirm={() => update.mutate(null)}>Remove target</ConfirmButton>}
     {update.error && <ErrorMessage message={financeErrorMessage(update.error)} />}
   </form>;
+}
+
+function CategoryMonthsForm({ selection, initial, choices, close }: {
+  selection: WorkspaceSelection; initial?: CategoryLine; choices?: CategoryLine[]; close: () => void;
+}) {
+  const client = useQueryClient();
+  const [key, setKey] = useState(initial ? rowKey(initial) : choices?.[0] ? rowKey(choices[0]) : '');
+  const row = initial ?? choices?.find(choice => rowKey(choice) === key);
+  if (!row) return <p>No categories are available.</p>;
+  return <BudgetMonthTargets key={key} months={workspaceMonths(selection.date, selection.period)} initial={row.monthPlans ?? {}}
+    currency={selection.currency} close={close}
+    save={(month, planned) => api.put('/budgets/planner', { category: row.category, entry_type: row.entry_type, planned },
+      { params: { period: 'monthly', date: month, currency: selection.currency } })}
+    onSaved={() => Promise.all(['budget-planner', 'budget-activity'].map(item => client.invalidateQueries({ queryKey: [item] })))}>
+    {initial ? <p>{initial.category}</p> : <label>Category<select value={key} onChange={event => setKey(event.target.value)}>
+      {choices!.map(choice => <option key={rowKey(choice)} value={rowKey(choice)}>{choice.category} ({choice.entry_type})</option>)}
+    </select></label>}
+  </BudgetMonthTargets>;
+}
+
+function LegacyTarget({ selection, row, money }: { selection: WorkspaceSelection; row: CategoryLine; money: (amount: bigint) => string }) {
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => api.put('/budgets/planner', { category: row.category, entry_type: row.entry_type, planned: null }, { params: selection }),
+    onSuccess: () => Promise.all(['budget-planner', 'budget-activity'].map(item => client.invalidateQueries({ queryKey: [item] }))),
+  });
+  return <span className="budget-legacy-target">Older {selection.period} target {money(financeCents(row.legacyPlanned!))} · not added
+    <ConfirmButton className="btn-secondary" confirmationTitle={`Remove older ${selection.period} target for ${row.category}?`}
+      consequence="Monthly targets, actual amounts, and transaction history are unchanged." confirmLabel="Remove older target"
+      disabled={remove.isPending} aria-label={`Remove older ${selection.period} target for ${row.category}`}
+      onConfirm={() => remove.mutate()}>Remove</ConfirmButton>
+    {remove.error && <ErrorMessage message={financeErrorMessage(remove.error)} />}
+  </span>;
 }
 
 export function BudgetCategoryView({ selection, group, saved, columns, incomeToday }: {
@@ -207,6 +253,8 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
     : incomeToday ? [...new Map([...presets, ...rows.values()].filter(row => row.entry_type === 'income')
       .map(row => [rowKey(row), row])).values()] : [...rows.values()];
   const filtered = available.filter(row => !hidden.keys.has(rowKey(row)));
+  const long = isLongWorkspacePeriod(selection.period);
+  const monthCount = workspaceMonths(selection.date, selection.period).length;
   const targetChoices = saved || incomeToday ? filtered.filter(row => row.planned == null) : undefined;
   const canEdit = group || saved || incomeToday;
   const incomeRecords = incomeToday && Array.isArray(activity) ? activity.filter(row => row.entry_type === 'income' && !hidden.keys.has(rowKey(row)))
@@ -219,8 +267,9 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
         {scope && <BudgetHiddenRows scope={scope} rows={hidden.rows} />}
         {(group || (!loading && !error && !!targetChoices?.length)) && <DetailPanel title={incomeToday ? 'Add income target' : `Add ${title} row`}
           trigger={incomeToday ? '+ Add target' : '+ Add row'} triggerClassName="btn-primary">
-          {close => <PlanForm close={close} selection={selection} group={group} knownRows={rows} classifications={classifications}
-            choices={targetChoices} />}
+          {close => long && !group ? <CategoryMonthsForm close={close} selection={selection} choices={targetChoices} />
+            : <PlanForm close={close} selection={selection} group={group} knownRows={rows} classifications={classifications}
+              choices={targetChoices} classifyOnly={long} />}
         </DetailPanel>}
         {incomeToday && !loading && !error && <DetailPanel title="Record income" trigger="+ Record income" triggerClassName="btn-primary">
           {close => <BudgetTransactionForm close={close} selection={selection} today={incomeToday}
@@ -229,8 +278,10 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
       </div>
     </div>
     <p className="budget-tracker-note">{saved ? 'This is a saved view of the same Budget data. Targets and actuals are not duplicated.'
-      : incomeToday ? 'Targets apply only to the selected period. Monthly targets and recorded income update Overview automatically.'
-      : group ? 'Targets and actuals come from your existing Budget planner.' : 'Text fields are attached to the categories in your existing Budget.'}</p>
+      : incomeToday ? long ? `${selection.period === 'yearly' ? 'Yearly' : 'Quarterly'} planned amounts add up your monthly targets. Edit months to change them; recorded income updates Overview automatically.`
+        : 'Targets apply only to the selected period. Monthly targets and recorded income update Overview automatically.'
+      : group ? long ? `Targets come from your monthly Budget plans and add up for the ${selection.period === 'yearly' ? 'year' : 'quarter'}.`
+        : 'Targets and actuals come from your existing Budget planner.' : 'Text fields are attached to the categories in your existing Budget.'}</p>
     {loading && <LoadingSpinner message="Loading Budget categories…" />}
     {error && <ErrorMessage message={financeErrorMessage(error)} onRetry={retry} />}
     {hidden.error && <ErrorMessage message={financeErrorMessage(hidden.error)} />}
@@ -241,14 +292,21 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
             {columnHeads(columns)}{canEdit && <th scope="col">Actions</th>}</tr></thead>
           <tbody>{filtered.map(row => {
             const key = rowKey(row);
-            const actual = rows.get(key)?.actualCents;
+            const line = rows.get(key);
+            const actual = line?.actualCents;
+            const planned = line ? Object.keys(line.monthPlans ?? {}).length : 0;
             return <tr key={key}><th scope="row">{row.category}{saved && <small> · {row.entry_type}</small>}</th>
-              <td>{row.planned == null ? '—' : money(financeCents(row.planned))}</td>
+              <td>{row.planned == null ? '—' : money(financeCents(row.planned))}
+                {long && (planned > 0 || line?.legacyPlanned != null) && <small className="budget-month-source">{monthTargetSummary(planned, monthCount)}</small>}
+                {long && line?.legacyPlanned != null && <LegacyTarget selection={selection} row={line} money={money} />}</td>
               <td>{actual === undefined ? '—' : money(actual)}</td>{columnCells(columns, key, row.category)}
               {canEdit && <td><div className="budget-row-buttons">
-                <DetailPanel title={`Target for ${row.category}`} trigger="Edit target" triggerLabel={`Edit target for ${row.category}`}>
+                {long ? <DetailPanel title={`Monthly targets for ${row.category}`} trigger="Edit months"
+                  triggerLabel={`Edit monthly targets for ${row.category}`}>
+                  {close => <CategoryMonthsForm close={close} selection={selection} initial={line ?? row} />}
+                </DetailPanel> : <DetailPanel title={`Target for ${row.category}`} trigger="Edit target" triggerLabel={`Edit target for ${row.category}`}>
                   {close => <PlanForm close={close} selection={selection} group={group} initial={row} knownRows={rows} classifications={classifications} />}
-                </DetailPanel>
+                </DetailPanel>}
                 {scope && <BudgetRowActions scope={scope} originalKey={names.original(row.entry_type, row.category_key)}
                   row={{ kind: row.entry_type, category: row.category, row_key: key, label: row.category }} />}
               </div></td>}

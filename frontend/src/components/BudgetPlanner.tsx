@@ -859,7 +859,7 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport,
   columns?: WorkspaceColumn[]; mobileTabs?: ReactNode;
 }) {
   const [params] = useSearchParams();
-  const restoredPeriod = (Object.keys(periods) as BudgetPeriod[]).find(key => key === params.get('actual_period'));
+  const restoredPeriod = (Object.keys(periods) as BudgetPeriod[]).find(key => key !== 'weekly' && key === params.get('actual_period'));
   const rawDate = params.get('actual_date') ?? '';
   const restoredDate = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(rawDate) && Number.isFinite(Date.parse(rawDate)) ? rawDate : initialDate;
   const restoredCurrency = financialCurrencies.find(code => code === params.get('actual_currency')) ?? 'USD';
@@ -956,10 +956,10 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport,
           {!sheetOpen && period === 'monthly' && <label>Budget month <input type="month" value={month} disabled={busy}
             onChange={event => changePlan(month, event.target.value, setMonth)} /></label>}
           {!sheetOpen && <label>Period <select value={period} disabled={busy} onChange={event => {
-            const next = (Object.keys(periods) as BudgetPeriod[]).find(option => option === event.target.value);
+            const next = (Object.keys(periods) as BudgetPeriod[]).find(option => option !== 'weekly' && option === event.target.value);
             if (next) changePlan(period, next, setPeriod);
           }}>
-            {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            {Object.entries(periods).filter(([key]) => key !== 'weekly').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>}
           <label>Currency <select aria-label="Budget currency" value={currency} disabled={busy} onChange={event => changePlan(currency, event.target.value, setCurrency)}>
             {financialCurrencies.map(code => <option key={code} value={code}>{code}</option>)}

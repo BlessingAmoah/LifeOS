@@ -1,15 +1,17 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { categoryKey, needsCategories, wantsCategories } from '../utils/budgetWorkspace';
 import { budgetCategories, budgetTrackerCategories } from '../data/budgetCategories';
 import { financeErrorMessage, refreshFinance } from '../utils/finance';
 import CardActions from './CardActions';
+import ConfirmButton from './ConfirmButton';
 import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import { workspaceApi } from './BudgetWorkspaceColumns';
 
 type HiddenRow = { row_key: string; label: string };
+export type RowTarget = { form: (close: () => void) => ReactNode; remove: () => void; removing: boolean };
 type Row = HiddenRow & ({ kind: 'income' | 'expense'; category: string }
   | { kind: 'savings' | 'investments' | 'debt'; category: string; account: string });
 
@@ -49,9 +51,9 @@ export function BudgetHiddenRows({ scope, rows }: { scope: string; rows: HiddenR
   </DetailPanel>;
 }
 
-function Actions({ scope, row, reserved, close }: { scope: string; row: Row; reserved: string[]; close: () => void }) {
+function Actions({ scope, row, reserved, target, close }: { scope: string; row: Row; reserved: string[]; target?: RowTarget; close: () => void }) {
   const client = useQueryClient();
-  const [editing, setEditing] = useState<'name' | 'account'>();
+  const [editing, setEditing] = useState<'name' | 'account' | 'target'>();
   const [name, setName] = useState(row.category);
   const originalAccount = 'account' in row ? row.account : '';
   const [account, setAccount] = useState(originalAccount);
@@ -78,6 +80,10 @@ function Actions({ scope, row, reserved, close }: { scope: string; row: Row; res
       close();
     },
   });
+  if (editing === 'target' && target) return <>
+    {target.form(close)}
+    <button type="button" className="btn-secondary" onClick={() => setEditing(undefined)}>Back</button>
+  </>;
   return editing ? <form className="budget-tracker-form" onSubmit={event => {
     event.preventDefault();
     if (changed) rename.mutate();
@@ -94,6 +100,12 @@ function Actions({ scope, row, reserved, close }: { scope: string; row: Row; res
     </div>
     {rename.error && <ErrorMessage message={financeErrorMessage(rename.error)} />}
   </form> : <>
+    {target && <>
+      <button type="button" className="btn-secondary" disabled={target.removing} onClick={() => setEditing('target')}>Edit target</button>
+      <ConfirmButton className="btn-secondary" confirmationTitle={`Delete target for ${row.label}?`}
+        consequence="This removes the target only. Contributions are unchanged." confirmLabel="Delete target"
+        disabled={target.removing} onConfirm={() => { close(); target.remove(); }}>Delete target</ConfirmButton>
+    </>}
     <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('name')}>Rename</button>
     {(row.kind === 'savings' || row.kind === 'investments') &&
       <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('account')}>Edit bank / account</button>}
@@ -107,9 +119,9 @@ const reservedNames = {
   expense: [...budgetCategories.expense, ...needsCategories, ...wantsCategories, ...Object.values(budgetTrackerCategories).flat()],
 };
 
-export function BudgetRowActions({ scope, row, originalKey }: { scope: string; row: Row; originalKey?: string }) {
+export function BudgetRowActions({ scope, row, originalKey, target }: { scope: string; row: Row; originalKey?: string; target?: RowTarget }) {
   return <CardActions name={row.label}>
-    {close => <Actions scope={scope} row={row} reserved={row.kind === 'income' || row.kind === 'expense'
+    {close => <Actions scope={scope} row={row} target={target} reserved={row.kind === 'income' || row.kind === 'expense'
       ? reservedNames[row.kind].filter(label => categoryKey(label) !== originalKey)
       : []} close={close} />}
   </CardActions>;
