@@ -32,6 +32,10 @@
 .shopping-no, .shopping-date { background: var(--caution-bg); color: var(--caution); }
 .shopping-unknown { background: var(--muted-bg); color: var(--text-light); }
 .shopping-card .shopping-actions { align-items: end; }
+.shopping-restock .shopping-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.shopping-restock .shopping-grid .shopping-card { flex-direction: column; align-items: start; }
+.shopping-restock .shopping-grid .shopping-item-info { flex: 0 1 auto; }
+.shopping-restocked { border-block-start: 1px solid var(--border-strong); padding-block-start: .65rem; }
 .shopping-dialog.detail-panel-centered { inset: 0; margin: auto; width: min(33rem, calc(100% - 1.25rem)); }
 .shopping-dialog p { margin-block: .35rem .65rem; }
 .shopping-form fieldset { display: grid; gap: .55rem; min-width: 0; margin: 0; padding: 0; border: 0; }

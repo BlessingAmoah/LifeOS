@@ -34,22 +34,25 @@ type Purchase = { kind: 'purchase'; wait_days: 30 | 60 | 90 | null; review_on: s
 type Draft = (Stock | Purchase) & { category: Group; section: string | null; name: string; notes: string };
 type Item = Draft & { id: string; purchased_on: string | null };
 type Mode = Draft['kind'];
-type View = 'all' | 'out' | 'waiting' | 'review' | 'purchased';
+type View = 'all' | 'out' | 'restock' | 'waiting' | 'review' | 'purchased';
 type Action = { type: 'save'; draft: Draft; id?: string }
   | { type: 'stock'; id: string; availability: Availability }
+  | { type: 'restock'; id: string; availability: 'yes' | 'no' }
   | { type: 'purchase'; id: string; date: string | null }
   | { type: 'delete'; id: string }
   | { type: 'import'; items: unknown[] };
 type ImportResult = { added: number; skipped: number };
-type Dialog = { type: 'edit'; draft: Draft; original?: Item } | { type: 'remove'; item: Item } | { type: 'import'; items?: unknown[] };
+type Dialog = { type: 'edit'; draft: Draft; original?: Item } | { type: 'remove'; item: Item }
+  | { type: 'import'; items?: unknown[] } | { type: 'finish-restock' };
 const groupKeys = Object.keys(groups) as Group[];
 const availabilityKeys = Object.keys(availability) as Availability[];
 const views = {
-  stock: { all: 'All stock items', out: 'Out of stock' },
+  stock: { all: 'All stock items', out: 'Out of stock', restock: 'Restock mode' },
   purchase: { all: 'All purchase plans', waiting: 'Waiting', review: 'Review due', purchased: 'Purchased' },
 } as const;
 const dayLabel = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const actionId = (id: string) => `shopping-actions-${id}`;
+const restockId = (id: string) => `shopping-restock-${id}`;
 const requestError = (error: unknown) =>
   isAxiosError<{ error?: string }>(error) && error.response?.status && error.response.status < 500 && error.response.data?.error
     ? error.response.data.error : 'Could not save your shopping list. Try again.';
@@ -83,7 +86,8 @@ async function saveAction(action: Action): Promise<ImportResult | void> {
     if (action.id) await api.put(`${endpoint}/${action.id}`, action.draft);
     else await api.post(endpoint, action.draft);
   } else if (action.type === 'delete') await api.delete(`${endpoint}/${action.id}`);
-  else if (action.type === 'stock') await api.patch(`${endpoint}/${action.id}/availability`, { availability: action.availability });
+  else if (action.type === 'stock' || action.type === 'restock')
+    await api.patch(`${endpoint}/${action.id}/availability`, { availability: action.availability });
   else await api.patch(`${endpoint}/${action.id}/purchase`, { purchased_on: action.date });
 }
 
@@ -100,6 +104,7 @@ export default function PlannerShopping() {
   const [grocerySubgroup, setGrocerySubgroup] = useState('');
   const [search, setSearch] = useState('');
   const [stock, setStock] = useState<Availability | ''>('');
+  const [restockedIds, setRestockedIds] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -129,6 +134,13 @@ export default function PlannerShopping() {
     setError(''); setNotice('');
     try {
       const imported = await mutation.mutateAsync(action);
+      if (action.type === 'restock' && action.availability === 'yes') {
+        setRestockedIds(ids => ids.includes(action.id) ? ids : [...ids, action.id]);
+      } else if (action.type === 'restock' || action.type === 'delete'
+        || (action.type === 'stock' && action.availability !== 'yes')
+        || (action.type === 'save' && action.id && action.draft.kind === 'stock' && action.draft.availability !== 'yes')) {
+        setRestockedIds(ids => ids.filter(id => id !== action.id));
+      }
       if (fromDialog) setDialog(null);
       setNotice(imported ? `${imported.added} added; ${imported.skipped} already on your list.` : message);
       if (fromDialog || action.type === 'purchase') requestAnimationFrame(() => {
@@ -137,6 +149,10 @@ export default function PlannerShopping() {
         (origin?.isConnected ? origin : moved ?? resultCount.current)?.focus();
       });
     } catch (failure) { setError(requestError(failure)); }
+    finally {
+      if (action.type === 'restock') requestAnimationFrame(() =>
+        (document.getElementById(restockId(action.id)) ?? document.getElementById('shopping-restock-count'))?.focus());
+    }
   };
   const changeDraft = (draft: Draft) => setDialog(current => current?.type === 'edit' ? { ...current, draft } : current);
   const openEdit = (item: Item, dismiss: () => void) => {
@@ -169,7 +185,9 @@ export default function PlannerShopping() {
     item.kind === 'stock' && item.category === 'groceries' && item.section ? [item.section] : []),
     grocerySubgroup].filter(option => option && option !== uncategorized)), uncategorized];
   const groceryFilterVisible = mode === 'stock' && group === 'groceries';
-  const counts: Record<View, number> = { all: 0, out: 0, waiting: 0, review: 0, purchased: 0 };
+  const restockMode = mode === 'stock' && view === 'restock';
+  const restocked = rows.filter(item => item.kind === 'stock' && item.availability === 'yes' && restockedIds.includes(item.id));
+  const counts: Record<View, number> = { all: 0, out: 0, restock: 0, waiting: 0, review: 0, purchased: 0 };
   for (const item of rows) {
     if (!item.purchased_on) counts.all++;
     if (item.kind === 'stock' && item.availability === 'no') counts.out++;
@@ -180,13 +198,16 @@ export default function PlannerShopping() {
   }
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const buckets = new Map<string, Item[]>();
+  const matchesFilters = (item: Item) => (!group || item.category === group)
+    && (!groceryFilterVisible || !grocerySubgroup || (item.section ?? uncategorized) === grocerySubgroup)
+    && terms.every(term => `${item.name} ${item.notes} ${item.section ?? ''}`.toLowerCase().includes(term));
   const visible = rows.filter(item => {
-    const shown = item.kind === 'stock' ? (view === 'all' || item.availability === 'no') && (!stock || item.availability === stock)
+    const shown = item.kind === 'stock' ? (view === 'all' || item.availability === 'no')
+      && (restockMode || !stock || item.availability === stock)
       : view === 'all' ? !item.purchased_on : purchaseView(item, today) === view;
-    return shown && (!group || item.category === group)
-      && (!groceryFilterVisible || !grocerySubgroup || (item.section ?? uncategorized) === grocerySubgroup)
-      && terms.every(term => `${item.name} ${item.notes} ${item.section ?? ''}`.toLowerCase().includes(term));
+    return shown && matchesFilters(item);
   });
+  const visibleRestocked = restockMode ? restocked.filter(matchesFilters) : [];
   if (view === 'purchased') visible.sort((a, b) => (b.purchased_on ?? '').localeCompare(a.purchased_on ?? ''));
   if (mode === 'stock') visible.sort((a, b) => a.category.localeCompare(b.category)
     || (a.category === 'groceries'
@@ -198,6 +219,24 @@ export default function PlannerShopping() {
     buckets.get(title)?.push(item);
   }
   const activeGroups = mode === 'stock' ? stockGroups : groupKeys;
+  const restockItems = (records: Item[], checked = false) => (
+    <ul className={`shopping-items shopping-${layout}`} role="list">
+      {records.map(item => <li className="shopping-card" key={item.id}>
+        <div className="shopping-item-info">
+          <h5>{checked ? <s>{item.name}</s> : item.name}</h5>
+          {item.notes && <p className="shopping-muted">{item.notes}</p>}
+        </div>
+        <div className="shopping-actions">
+          <button type="button" className="btn-secondary" id={restockId(item.id)} disabled={mutation.isPending}
+            aria-label={checked ? `Undo restock for ${item.name}` : `Mark ${item.name} restocked`}
+            onClick={() => void perform({ type: 'restock', id: item.id, availability: checked ? 'no' : 'yes' },
+              checked ? `${item.name} is back on the restock list.` : `${item.name} is now in stock.`)}>
+            {checked ? 'Undo' : 'Mark restocked'}
+          </button>
+        </div>
+      </li>)}
+    </ul>
+  );
 
   return <section className="planner-shopping" aria-labelledby="shopping-title">
     <header className="shopping-heading">
@@ -209,29 +248,29 @@ export default function PlannerShopping() {
       <button type="button" className="btn-secondary" aria-pressed={mode === 'stock'} onClick={() => changeMode('stock')}>Stock list</button>
       <button type="button" className="btn-secondary" aria-pressed={mode === 'purchase'} onClick={() => changeMode('purchase')}>Purchase plans</button>
     </div>
-    <div className="shopping-panel">
+    <div className={`shopping-panel${restockMode ? ' shopping-restock' : ''}`}>
       <div className="shopping-heading">
-        <h3>{mode === 'stock' ? 'My supplies' : 'One-time purchases'}</h3>
+        <h3>{restockMode ? 'To restock' : mode === 'stock' ? 'My supplies' : 'One-time purchases'}</h3>
         <div className="shopping-actions">
           <div className="shopping-actions" role="group" aria-label="Shopping layout">
             {(['list', 'grid'] as const).map(option => <button key={option} type="button" className="btn-secondary"
               aria-pressed={option === layout} onClick={() => { setLayout(option); writeLocalWorkspace(layoutKey, option); }}>
               {option === 'list' ? 'List' : 'Grid'}</button>)}
           </div>
-          <button type="button" className="btn-primary" disabled={mutation.isPending}
+          {!restockMode && <button type="button" className="btn-primary" disabled={mutation.isPending}
             onClick={event => {
               const draft = blank(mode, group || undefined);
               if (groceryFilterVisible && grocerySubgroup !== uncategorized) draft.section = grocerySubgroup || null;
               open({ type: 'edit', draft }, event.currentTarget);
             }}>
-            {mode === 'stock' ? 'Add stock item' : 'Add planned purchase'}</button>
+            {mode === 'stock' ? 'Add stock item' : 'Add planned purchase'}</button>}
         </div>
       </div>
       <div className="shopping-views" role="group" aria-label="Shopping views">
         {(Object.entries(views[mode]) as [View, string][]).map(([key, title]) =>
           <button key={key} type="button" className="btn-secondary" aria-pressed={view === key}
             onClick={() => { setView(key); setError(''); setNotice(''); }}>
-            {items.data && <strong>{counts[key]}</strong>}{title}
+            {items.data && key !== 'restock' && <strong>{counts[key]}</strong>}{title}
           </button>)}
       </div>
       <div className="shopping-filters">
@@ -244,7 +283,7 @@ export default function PlannerShopping() {
           aria-labelledby="shopping-grocery-subgroup" value={grocerySubgroup} onChange={event => setGrocerySubgroup(event.target.value)}>
           <option value="">All grocery subgroups</option>{groceryOptions.map(option => <option key={option}>{option}</option>)}
         </select></label>}
-        {mode === 'stock' && <label><span id="shopping-stock-label">Availability</span><select aria-labelledby="shopping-stock-label" value={stock}
+        {mode === 'stock' && !restockMode && <label><span id="shopping-stock-label">Availability</span><select aria-labelledby="shopping-stock-label" value={stock}
           onChange={event => setStock(event.target.value as Availability | '')}>
           <option value="">All statuses</option>{availabilityKeys.map(id => <option key={id} value={id}>{availability[id]}</option>)}
         </select></label>}
@@ -253,13 +292,17 @@ export default function PlannerShopping() {
       {items.isError && <ErrorMessage message={items.data ? 'Could not refresh the list.' : 'Could not load your shopping list.'}
         onRetry={() => void items.refetch()} />}
       {error && !dialog && <ErrorMessage message={error} />}
-      <p className="shopping-muted" ref={resultCount} tabIndex={-1}>{items.data && `${visible.length} ${visible.length === 1 ? 'item' : 'items'} shown`}</p>
+      <p className="shopping-muted" ref={resultCount} tabIndex={-1} id={restockMode ? 'shopping-restock-count' : undefined}>
+        {items.data && (restockMode ? `${visible.length} to restock · ${visibleRestocked.length} restocked this trip`
+          : `${visible.length} ${visible.length === 1 ? 'item' : 'items'} shown`)}
+      </p>
       <p className="shopping-muted" role="status">{notice}</p>
-      {items.isSuccess && visible.length === 0 && <EmptyState title={rows.length ? 'No matching items' : mode === 'stock' ? 'No stock items yet' : 'No purchase plans yet'}
+      {items.isSuccess && restockMode && visible.length === 0 && <p>Nothing to restock in this view.</p>}
+      {items.isSuccess && !restockMode && visible.length === 0 && <EmptyState title={rows.length ? 'No matching items' : mode === 'stock' ? 'No stock items yet' : 'No purchase plans yet'}
         message={rows.length ? 'Try another view or clear a filter.' : 'Add an item or import your shopping list.'} />}
       {Array.from(buckets, ([title, records]) => <section key={title} className="shopping-group">
         <h4>{title} ({records.length})</h4>
-        <ul className={`shopping-items shopping-${layout}`} role="list">
+        {restockMode ? restockItems(records) : <ul className={`shopping-items shopping-${layout}`} role="list">
           {records.map(item => <li className="shopping-card" key={item.id}>
             <div className="shopping-item-info">
               <h5>{item.name}</h5>{item.notes && <p className="shopping-muted">{item.notes}</p>}
@@ -293,8 +336,16 @@ export default function PlannerShopping() {
               </>}</CardActions>
             </div>
           </li>)}
-        </ul>
+        </ul>}
       </section>)}
+      {visibleRestocked.length > 0 && <section className="shopping-group shopping-restocked">
+        <h4>Restocked this trip</h4>
+        {restockItems(visibleRestocked, true)}
+      </section>}
+      {restockMode && restocked.length > 0 && <div className="shopping-actions">
+        <button type="button" className="btn-primary" disabled={mutation.isPending}
+          onClick={event => open({ type: 'finish-restock' }, event.currentTarget)}>Finish trip</button>
+      </div>}
     </div>
     {dialog?.type === 'edit' && <RecordDialog className="shopping-dialog" title={`${dialog.original ? 'Edit' : 'Add'} ${dialog.draft.kind === 'stock' ? 'stock item' : 'planned purchase'}`} close={close}>
       <form className="shopping-form" onSubmit={(event: FormEvent) => {
@@ -366,6 +417,16 @@ export default function PlannerShopping() {
       <div className="shopping-actions"><button type="button" className="btn-secondary" autoFocus disabled={mutation.isPending} onClick={close}>Keep item</button>
         <button type="button" className="btn-secondary" disabled={mutation.isPending}
           onClick={() => void perform({ type: 'delete', id: dialog.item.id }, `${dialog.item.name} removed.`, true)}>Remove item</button></div>
+    </RecordDialog>}
+    {dialog?.type === 'finish-restock' && <RecordDialog className="shopping-dialog" title="Finish this restock trip?" close={close}>
+      <p>{restocked.length} marked in stock. {counts.out} still out of stock. Finishing clears only this trip’s completed list.</p>
+      <div className="shopping-actions">
+        <button type="button" className="btn-secondary" autoFocus onClick={close}>Keep shopping</button>
+        <button type="button" className="btn-primary" onClick={() => {
+          setRestockedIds([]); setDialog(null); setNotice('Trip finished. Remaining items are still on your list.');
+          requestAnimationFrame(() => resultCount.current?.focus());
+        }}>Finish trip</button>
+      </div>
     </RecordDialog>}
     {dialog?.type === 'import' && <RecordDialog className="shopping-dialog" title="Import Shopping & Supplies" close={close}>
       <form className="shopping-form" onSubmit={event => {
