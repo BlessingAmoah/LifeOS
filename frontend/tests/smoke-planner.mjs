@@ -691,14 +691,15 @@ try {
     assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'weekly');
     const historyRow = page.getByRole('listitem').filter({ hasText: 'Weekly practice' });
     await historyRow.getByText('Weekly practice · Completed').waitFor();
-    assert.equal(await historyRow.locator('time').nth(0).getAttribute('datetime'), '2026-12-22');
-    assert.equal(await historyRow.locator('time').nth(1).getAttribute('datetime'), '2026-12-21');
+    assert.equal(await page.getByRole('region', { name: /^Tue, Dec 22/ }).locator('h5 time').getAttribute('datetime'), '2026-12-22');
+    await historyRow.getByText('Logged late · due Mon, Dec 21').waitFor();
+    assert.equal(await historyRow.locator('time').getAttribute('datetime'), '2026-12-21');
     const habitHistoryLayout = page.getByRole('group', { name: 'Habit history layout' });
     await habitHistoryLayout.getByRole('button', { name: 'List', exact: true, pressed: true }).waitFor();
     await habitHistoryLayout.getByRole('button', { name: 'Grid', exact: true }).click();
     await page.reload();
     await habitHistoryLayout.getByRole('button', { name: 'Grid', exact: true, pressed: true }).waitFor();
-    await page.locator('.planner-calendar-items[data-grid]').getByText('Weekly practice · Completed').waitFor();
+    await page.locator('.planner-history-days[data-grid]').getByText('Weekly practice · Completed').waitFor();
     const manageHabits = page.getByRole('link', { name: 'Manage habit check-ins' });
     await manageHabits.click();
     await page.waitForURL(url => url.pathname === '/dashboard/habits');
@@ -706,6 +707,23 @@ try {
     await page.goBack();
     await manageHabits.and(page.locator(':focus')).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'weekly');
+    const prayerHabit = habits.find(item => item.id === 'prayer');
+    const prayerLogs = prayerHabit.calendarDataWithStatus;
+    prayerHabit.calendarDataWithStatus = [...prayerLogs, ...Array.from({ length: 13 }, (_, index) => ({
+      date: `2026-12-${String(10 + index).padStart(2, '0')}`, status: index % 3 ? 'completed' : 'not_completed' }))];
+    await page.goto(`${origin}/dashboard/planner/calendar?mode=history&date=${today}`);
+    const historyDays = page.locator('.planner-history-days > .planner-history-day');
+    await page.getByRole('table', { name: 'Completion by habit, December 2026' }).getByRole('row').nth(2).waitFor();
+    assert.deepEqual(await page.locator('.planner-history-totals > span').allTextContents(),
+      ['✓11 done', '◐0 partial', '✕6 missed', 'S1 skipped', '65% completion']);
+    assert.equal(await historyDays.count(), 7, 'Habit history opens the latest seven days');
+    await page.getByRole('button', { name: 'Show 7 earlier days', exact: true }).click();
+    assert.equal(await historyDays.count(), 14);
+    await page.getByRole('button', { name: 'Show only Morning prayer', exact: true }).click();
+    assert.equal(await page.getByRole('combobox', { name: 'Habit', exact: true }).inputValue(), 'prayer');
+    assert.equal(await page.getByRole('table', { name: /^Completion by habit/ }).count(), 0, 'One habit needs no per-habit table');
+    assert.equal(await historyDays.count(), 7, 'Changing the habit folds the log again');
+    prayerHabit.calendarDataWithStatus = prayerLogs;
     await page.goto(`${origin}/dashboard/planner/calendar?view=habits&date=2026-12-24`);
     await calendarView.waitFor();
     await views.locator('summary').press('Enter');

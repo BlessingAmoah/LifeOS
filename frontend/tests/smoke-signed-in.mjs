@@ -61,7 +61,8 @@ try {
     await open(`/dashboard/planner/calendar?mode=history&date=${today}`);
     const historyRow = page.getByRole('listitem').filter({ hasText: `${habitName} · Completed` });
     await historyRow.waitFor();
-    assert.deepEqual(await historyRow.locator('time').evaluateAll(times => times.map(time => time.dateTime)), [today, today]);
+    assert.equal(await historyRow.locator('time').count(), 0, 'An on-time check-in has no separate due date');
+    assert.equal(await page.locator('.planner-history-day').filter({ has: historyRow }).locator('h5 time').getAttribute('datetime'), today);
     await page.reload();
     await historyRow.getByRole('button', { name: /^Linked record for Legacy one-time habit/ }).click();
     const savedLink = page.getByRole('dialog', { name: /^Legacy one-time habit/ });

@@ -1,6 +1,6 @@
 import { addDays, addMonths, differenceInCalendarDays, eachDayOfInterval, endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
 import { useQuery } from '@tanstack/react-query';
-import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
@@ -32,6 +32,10 @@ const modes = ['agenda', 'month', 'day', 'history'] as const;
 const modeLabels = { agenda: ['7 days', 'Next 7 days'], month: ['Month'], day: ['Day'], history: ['History', 'Habit history'] };
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const habitStatus = { completed: 'Completed', partial: 'Partial', not_today: 'Skipped', not_completed: 'Not completed' };
+const historyMarks = { completed: ['✓', 'done'], partial: ['◐', 'partial'], not_completed: ['✕', 'missed'], not_today: ['S', 'skipped'] } as const;
+type HistoryStatus = keyof typeof historyMarks;
+const historyStatuses = Object.keys(historyMarks) as HistoryStatus[];
+const historyOpenDays = 7;
 const dateKey = (date: Date) => format(date, 'yyyy-MM-dd');
 const shortDate = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const calendarMax = '9998-12-31';
@@ -213,6 +217,30 @@ export default function PlannerCalendar() {
       const occurrence = habitOccurrence(habit, parseISO(log.date));
       return [{ habit, log, scheduled: occurrence?.dueOn ?? null }];
     })).sort((a, b) => b.log.date.localeCompare(a.log.date) || a.habit.name.localeCompare(b.habit.name)) : [];
+  const historyFold = `${from}|${record}`;
+  const [historyExpanded, setHistoryExpanded] = useState('');
+  const historyDays: { date: string; rows: HistoryItem[] }[] = [];
+  for (const item of historyItems) {
+    const last = historyDays[historyDays.length - 1];
+    if (last?.date === item.log.date) last.rows.push(item);
+    else historyDays.push({ date: item.log.date, rows: [item] });
+  }
+  const shownHistoryDays = historyExpanded === historyFold ? historyDays : historyDays.slice(0, historyOpenDays);
+  const tallyHistory = (rows: HistoryItem[]) => {
+    const counts: Record<HistoryStatus, number> = { completed: 0, partial: 0, not_completed: 0, not_today: 0 };
+    for (const { log } of rows) if (log.status in counts) counts[log.status as HistoryStatus]++;
+    const counted = counts.completed + counts.partial + counts.not_completed;
+    return { counts, rate: counted ? Math.round(counts.completed / counted * 100) : null };
+  };
+  const historyTotal = tallyHistory(historyItems);
+  const historyHabits = record ? [] : (habits.data ?? []).flatMap(habit => {
+    const rows = historyItems.filter(item => item.habit.id === habit.id);
+    return rows.length ? [{ habit, ...tallyHistory(rows) }] : [];
+  });
+  const historyMark = (status: string) => {
+    const mark = historyMarks[status as HistoryStatus];
+    return <span className={`planner-history-mark planner-history-${mark ? status : 'other'}`} aria-hidden="true">{mark?.[0] ?? '•'}</span>;
+  };
   const historyParams = new URLSearchParams({ view: 'calendar', date, ...(record ? { record } : {}) });
   const missingHabit = Boolean(record && habits.isSuccess && !habits.data.some(habit => habit.id === record));
   const itemLink = (item: typeof calendarItems[number]) =>
@@ -337,19 +365,57 @@ export default function PlannerCalendar() {
     {history ? <>
       {missingHabit ? <p>This habit is no longer available.</p>
         : !pending && !failed.length && !historyItems.length ? <p>No check-ins recorded this month.</p> : null}
-      {historyItems.length > 0 && <ul className="planner-calendar-items" role="list" data-grid={historyLayout.layout === 'grid' || undefined}>
-        {historyItems.map(({ habit, log, scheduled }) => <li key={`${habit.id}:${log.date}`} className="planner-calendar-item planner-tone-habits">
-          <strong>{habit.name} · {habitStatus[log.status]}</strong>
-          <div className="planner-calendar-meta">
-            <span>Check-in: <time dateTime={log.date}>{shortDate(log.date)}</time></span>
-            <span>Scheduled: {scheduled ? <time dateTime={scheduled}>{shortDate(scheduled)}</time> : 'Unavailable'}</span>
-          </div>
-          <DetailPanel title={`${habit.name} · ${shortDate(log.date)}`} trigger="Linked record"
-            triggerLabel={`Linked record for ${habit.name} on ${shortDate(log.date)}`} centered>
-            {() => <PlannerCheckInLink habitId={habit.id} day={log.date} />}
-          </DetailPanel>
-        </li>)}
-      </ul>}
+      {historyItems.length > 0 && <>
+        <p className="planner-history-totals">
+          {historyStatuses.map(status => <span key={status}>{historyMark(status)}
+            {historyTotal.counts[status]} {historyMarks[status][1]}</span>)}
+          {historyTotal.rate !== null && <span>{historyTotal.rate}% completion</span>}
+        </p>
+        {historyHabits.length > 1 && <table className="planner-history-habits">
+          <caption className="planner-visually-hidden">Completion by habit, {month}</caption>
+          <thead><tr><th scope="col">Habit</th><th scope="col">Completion</th>
+            {historyStatuses.map(status => <th key={status} scope="col" className="planner-history-count">
+              <span aria-hidden="true">{historyMarks[status][0]}</span>
+              <span className="planner-visually-hidden">{habitStatus[status]}</span></th>)}</tr></thead>
+          <tbody>{historyHabits.map(({ habit, counts, rate }) => <tr key={habit.id}>
+            <th scope="row"><button type="button" className="planner-history-habit" aria-label={`Show only ${habit.name}`}
+              onClick={() => update('record', habit.id)}>{habit.name}</button></th>
+            <td>{rate === null ? '—' : <span className="planner-history-rate">
+              <span className="planner-history-meter" aria-hidden="true"><i style={{ inlineSize: `${rate}%` }} /></span>{rate}%</span>}</td>
+            {historyStatuses.map(status => <td key={status} className="planner-history-count">{counts[status]}</td>)}
+          </tr>)}</tbody>
+        </table>}
+        <h4 className="planner-history-log-title">Check-ins · newest first</h4>
+        <div className="planner-history-days" data-grid={historyLayout.layout === 'grid' || undefined}>
+          {shownHistoryDays.map(group => <section key={group.date} className="planner-history-day" aria-labelledby={`history-${group.date}`}>
+            <h5 id={`history-${group.date}`}><time dateTime={group.date}>{format(parseISO(group.date), 'EEE, MMM d')}</time>
+              {group.date === today && <span className="planner-count">Today</span>}</h5>
+            <ul className="planner-calendar-items planner-history-rows" role="list">
+              {group.rows.map(({ habit, log, scheduled }) => <li key={habit.id} className="planner-calendar-item planner-tone-habits">
+                {historyMark(log.status)}
+                <span className="planner-history-name">
+                  <strong>{habit.name}<span className="planner-history-status"> · {habitStatus[log.status as HistoryStatus] ?? log.status}</span></strong>
+                  {scheduled && scheduled !== log.date && <small>Logged late · due <time dateTime={scheduled}>
+                    {format(parseISO(scheduled), 'EEE, MMM d')}</time></small>}
+                </span>
+                <DetailPanel title={`${habit.name} · ${shortDate(log.date)}`} trigger={<span aria-hidden="true">⋯</span>}
+                  triggerClassName="btn-secondary card-actions-trigger"
+                  triggerLabel={`Linked record for ${habit.name} on ${shortDate(log.date)}`} centered>
+                  {() => <>
+                    <PlannerCheckInLink habitId={habit.id} day={log.date} />
+                    <Link className="habit-list-link" onClick={remember} to={`/dashboard/habits?${new URLSearchParams(
+                      { view: 'calendar', date: log.date, record: habit.id })}`}>Edit in Habits</Link>
+                  </>}
+                </DetailPanel>
+              </li>)}
+            </ul>
+          </section>)}
+        </div>
+        {historyDays.length > shownHistoryDays.length && <button type="button" className="btn-secondary planner-history-more"
+          onClick={() => setHistoryExpanded(historyFold)}>
+          Show {historyDays.length - shownHistoryDays.length} earlier {historyDays.length - shownHistoryDays.length === 1 ? 'day' : 'days'}
+        </button>}
+      </>}
       {habits.data && habits.data.length > 0 && <Link className="habit-list-link"
         id="planner-calendar-manage-habits" onClick={remember} to={`/dashboard/habits?${historyParams}`}>Manage habit check-ins</Link>}
     </> : agenda ?

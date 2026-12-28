@@ -606,3 +606,59 @@
   .planner-month-grid > :is(.planner-month-weekname, .planner-month-blank) { display: none; }
   .planner-month-weekday { display: block; }
 }
+
+/* Habit history: month summary, per-habit table, and a folded day-by-day log */
+.planner-history-totals { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0 .6rem; }
+.planner-history-totals > span {
+  display: inline-flex; align-items: center; gap: .35rem;
+  padding: .2rem .65rem .2rem .25rem; border-radius: 999px;
+  background: var(--muted-bg); font-size: .85rem; font-weight: 650;
+}
+.planner-history-totals > span:last-child:not(:has(.planner-history-mark)) { padding-inline-start: .65rem; }
+.planner-history-mark {
+  display: inline-grid; place-items: center; flex: none;
+  inline-size: 1.4rem; block-size: 1.4rem; border-radius: .4rem;
+  background: var(--text-light); color: #fff; font-size: .78rem; font-weight: 800; line-height: 1;
+}
+.planner-history-completed { background: #15803d; }
+.planner-history-partial { background: #b45309; }
+.planner-history-not_completed { background: #b91c1c; }
+.planner-history-not_today { background: #475569; }
+.planner-history-habits { inline-size: 100%; border-collapse: collapse; margin: 0 0 .75rem; font-size: .9rem; }
+.planner-history-habits thead th { color: var(--text-light); font-size: .78rem; font-weight: 650; text-align: start; padding: .2rem .4rem; }
+.planner-history-habits tbody :is(th, td) { padding: 0 .4rem; border-block-start: 1px solid var(--border); text-align: start; font-weight: 400; }
+.planner-history-habits .planner-history-count { inline-size: 2.6rem; text-align: center; font-variant-numeric: tabular-nums; }
+.main-content button.planner-history-habit {
+  min-block-size: 44px; padding: 0; border: 0; background: none; box-shadow: none;
+  color: var(--primary); font: inherit; font-weight: 650; text-align: start; cursor: pointer; overflow-wrap: anywhere;
+}
+.main-content button.planner-history-habit:hover { text-decoration: underline; background: none; }
+.planner-history-habits :is(th, td):nth-child(2) { inline-size: 14rem; }
+.planner-history-rate { display: inline-flex; align-items: center; gap: .5rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.planner-history-meter { inline-size: 9rem; block-size: .5rem; border-radius: 999px; background: var(--muted-bg); overflow: hidden; }
+.planner-history-meter i { display: block; block-size: 100%; background: #15803d; }
+.planner-history-log-title { margin: .5rem 0 .15rem; font-size: .95rem; }
+.planner-history-days { display: grid; gap: 0 1.5rem; align-items: start; }
+.planner-history-day { min-width: 0; }
+.planner-history-day h5 {
+  display: flex; align-items: center; gap: .45rem; margin: .5rem 0 0; padding-block: .2rem;
+  border-block-end: 1px solid var(--border); color: var(--text-light); font-size: .85rem;
+}
+.planner-calendar .planner-history-rows { margin: 0; }
+.planner-calendar .planner-history-rows > li.planner-calendar-item {
+  grid-template-columns: auto minmax(0, 1fr) auto; padding-block: .1rem; padding-inline-start: 0; box-shadow: none;
+}
+.planner-calendar .planner-history-rows > li > .card-actions-trigger { grid-column: auto; }
+.planner-history-name { display: grid; min-width: 0; }
+.planner-history-name strong { font-weight: 600; }
+.planner-history-status { color: var(--text-light); font-weight: 500; }
+.planner-history-name small { color: #92400e; font-size: .78rem; }
+.main-content button.planner-history-more { display: flex; justify-content: center; inline-size: 100%; margin-block: .5rem; }
+@container (max-width: 34rem) {
+  .planner-history-habits .planner-history-count { display: none; }
+  .planner-history-habits :is(th, td):nth-child(2) { inline-size: 7.5rem; }
+  .planner-history-meter { inline-size: 3.5rem; }
+}
+@container (min-width: 49rem) {
+  .planner-history-days[data-grid] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
