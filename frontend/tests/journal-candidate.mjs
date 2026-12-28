@@ -1101,12 +1101,18 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     });
     const pastedTask = editor.locator('li[data-type=taskItem]').filter({ hasText: 'Checklist pasted complete' });
     assert.equal(await pastedTask.getByRole('checkbox').isChecked(), true);
+    const pendingTask = editor.locator('li[data-type=taskItem]').filter({ hasText: 'Checklist pasted pending' });
+    const marker = await pastedTask.getByRole('checkbox').boundingBox();
+    const pendingBox = await pendingTask.boundingBox();
+    const pendingText = await pendingTask.locator('p').boundingBox();
+    assert.ok(marker.width <= 14 && marker.height <= 14 && pendingBox.height <= pendingText.height + 1,
+      'Journal checklist markers are compact without adding height beyond the item text');
     await page.getByRole('status').getByText('Saved', { exact: true }).waitFor();
     const { entries: [checklistEntry] } = await (await request(auth, '/entries/search', 'POST', { q: 'Checklist pasted complete' })).json();
     await page.goto(`${frontend}/dashboard/journal?entry=${checklistEntry.id}`);
     await pastedTask.getByRole('checkbox').waitFor();
     assert.equal(await pastedTask.getByRole('checkbox').isChecked(), true);
-    assert.equal(await editor.locator('li[data-type=taskItem]').filter({ hasText: 'Checklist pasted pending' }).getByRole('checkbox').isChecked(), false);
+    assert.equal(await pendingTask.getByRole('checkbox').isChecked(), false);
 
     console.log('Planner write-ups verified: separate persisted records for all five cadences, history, scores, and edits shared with Journal.');
     console.log('Journal verified: responsive editor, formatting, long-entry autosave, retry, account isolation, conflicts, search, moves, Trash, and deletion.');

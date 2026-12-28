@@ -123,9 +123,10 @@
 :is(.editor-content, .document-content) ol[start] { list-style-type: revert; }
 :is(.editor-content, .document-content) li[data-type='taskItem'] { list-style: none; }
 :is(.editor-content, .document-content) input[data-document-task] {
-  width: 1rem;
-  height: 1rem;
-  margin: 0 0.45rem 0 -1.45rem;
+  inline-size: .75rem;
+  block-size: .75rem;
+  margin: 0;
+  margin-inline: -1.25rem .5rem;
   vertical-align: middle;
   accent-color: var(--primary);
 }

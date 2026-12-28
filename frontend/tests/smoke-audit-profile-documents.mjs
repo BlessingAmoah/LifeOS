@@ -552,6 +552,11 @@ try {
     await pasteList('Completed task\nPending task', '<ul><li><input type="checkbox" checked><strong>Completed task</strong></li><li><input type="checkbox">Pending task</li></ul>');
     const completedTask = noteBody.locator('li').filter({ hasText: 'Completed task' });
     assert.equal(await completedTask.getByRole('checkbox').isChecked(), true);
+    const marker = await completedTask.getByRole('checkbox').boundingBox();
+    const bullet = await secondBullet.boundingBox();
+    const taskText = await completedTask.locator('[data-document-task-text]').boundingBox();
+    assert.ok(marker.width <= 14 && marker.height <= 14 && Math.abs(taskText.x - bullet.x) <= 1,
+      'Document checklist marker is compact and its text aligns with regular bullets');
     assert.equal(await completedTask.locator('[data-document-task-text]').evaluate(node => getComputedStyle(node).textDecorationLine), 'line-through');
     const pendingTask = noteBody.locator('li').filter({ hasText: 'Pending task' });
     await pendingTask.getByRole('checkbox').press('Space');
