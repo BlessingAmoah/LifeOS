@@ -31,6 +31,7 @@ const entryKey = (pillar: string) => ['evidence-of-grace', pillar];
 const emptyDraft = (pillar: string): EntryDraft => ({ pillar, title: '', description: '', testimony: '' });
 const pillarOptions = pillars.map(({ value, label }) => <option key={value} value={value}>{label}</option>);
 const layouts = ['list', 'grid'] as const;
+const quarterOf = (entry: Entry) => `${entry.year} · ${entry.quarter}`;
 type Layout = typeof layouts[number];
 
 function EntryMetadata({ entry }: { entry: Entry }) {
@@ -58,6 +59,9 @@ function EvidenceOfGrace() {
   const [draft, setDraft] = useState<EntryDraft | null>(null);
   const [reading, setReading] = useState<Entry | null>(null);
   const [search, setSearch] = useState('');
+  const [jumpTarget, setJumpTarget] = useState('');
+  const [quarters, setQuarters] = useState<{ scope: string; open: Map<string, boolean> }>();
+  const [savedQuarter, setSavedQuarter] = useState('');
   const [validation, setValidation] = useState('');
   const [notice, setNotice] = useState('');
   const warning = draft && (draft.title || draft.description || draft.testimony)
@@ -82,6 +86,8 @@ function EvidenceOfGrace() {
       }
       void queryClient.invalidateQueries({ queryKey: ['evidence-of-grace'] });
       setSearch('');
+      setSavedQuarter(quarterOf(saved));
+      setQuarters(undefined);
       setNotice('Entry saved.');
       savedScope.current = saved;
       readerReturn.current = saved.id;
@@ -164,11 +170,27 @@ function EvidenceOfGrace() {
     || Date.parse(b.created_at) - Date.parse(a.created_at));
   const groups = new Map<string, Entry[]>();
   for (const entry of visible) {
-    const key = `${entry.year} · ${entry.quarter}`;
+    const key = quarterOf(entry);
     const group = groups.get(key);
     if (group) group.push(entry);
     else groups.set(key, [entry]);
   }
+  const scope = JSON.stringify([selectedPillar, year, terms]);
+  const quarterOptions = Array.from(groups.keys());
+  const selectedQuarter = groups.has(jumpTarget) ? jumpTarget : quarterOptions[0];
+  const setQuarterOpen = (quarter: string, open: boolean) => {
+    setQuarters(previous => ({
+      scope,
+      open: new Map(previous?.scope === scope ? previous.open : undefined).set(quarter, open),
+    }));
+  };
+  const jumpToQuarter = () => {
+    if (!selectedQuarter) return;
+    setQuarterOpen(selectedQuarter, true);
+    const heading = document.getElementById(`grace-quarter-${quarterOptions.indexOf(selectedQuarter)}`);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'start' });
+  };
 
   return (
     <div className="evidence-of-grace-page">
@@ -252,24 +274,39 @@ function EvidenceOfGrace() {
         {error && <ErrorMessage message={visible.length
           ? 'Could not refresh grace entries. Showing previously loaded entries.'
           : 'Could not load grace entries.'} onRetry={() => void refetch()} />}
-        {Array.from(groups, ([period, records]) => (
-          <section className="grace-quarter" key={period}>
-            <h3>{period} ({records.length})</h3>
-            <ul className={`grace-list grace-list-${layout} dashboard-card-list`} role="list">
-              {records.map(entry => (
-                <li key={entry.id} className="grace-panel grace-card">
-                  <h4>{entry.title}</h4>
-                  <EntryMetadata entry={entry} />
-                  <p className="grace-excerpt">{entry.description?.length > 180
-                    ? `${entry.description.slice(0, 180).trimEnd()}…` : entry.description}</p>
-                  <button type="button" className="btn-secondary" id={`grace-read-${entry.id}`}
-                    aria-label={`Read entry: ${entry.title}`} aria-haspopup="dialog"
-                    onClick={() => { readerReturn.current = entry.id; setReading(entry); }}>Read entry</button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        {groups.size > 1 && <div className="grace-jump">
+          <label htmlFor="grace-jump-quarter">Jump to quarter
+            <select id="grace-jump-quarter" value={selectedQuarter} onChange={event => setJumpTarget(event.target.value)}>
+              {quarterOptions.map(period => <option key={period} value={period}>{period} ({groups.get(period)?.length})</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn-secondary" onClick={jumpToQuarter}>Go to quarter</button>
+        </div>}
+        {Array.from(groups, ([period, records], index) => {
+          const open = (quarters?.scope === scope ? quarters.open.get(period) : undefined)
+            ?? (filtered || index === 0 || period === savedQuarter);
+          const headingId = `grace-quarter-${index}`;
+          const recordsId = `${headingId}-records`;
+          return <section className="grace-quarter" key={period} aria-labelledby={headingId}>
+            <h3><button type="button" id={headingId} aria-expanded={open} aria-controls={recordsId}
+              onClick={() => setQuarterOpen(period, !open)}>{period} ({records.length})</button></h3>
+            <div id={recordsId} hidden={!open}>
+              {open && <ul className={`grace-list grace-list-${layout} dashboard-card-list`} role="list">
+                {records.map(entry => (
+                  <li key={entry.id} className="grace-panel grace-card">
+                    <h4>{entry.title}</h4>
+                    <EntryMetadata entry={entry} />
+                    <p className="grace-excerpt">{entry.description?.length > 180
+                      ? `${entry.description.slice(0, 180).trimEnd()}…` : entry.description}</p>
+                    <button type="button" className="btn-secondary" id={`grace-read-${entry.id}`}
+                      aria-label={`Read entry: ${entry.title}`} aria-haspopup="dialog"
+                      onClick={() => { readerReturn.current = entry.id; setReading(entry); }}>Read entry</button>
+                  </li>
+                ))}
+              </ul>}
+            </div>
+          </section>;
+        })}
         {!visible.length && !isLoading && !error && entries && (
           <EmptyState icon="✨" title={filtered ? 'No matching entries' : 'No grace entries yet'}
             message={filtered ? 'Try another search or clear the filters.' : 'Use New entry to record a moment you want to remember.'} />
