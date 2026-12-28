@@ -174,9 +174,9 @@
 
 .task-check input {
   flex: none;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-inline: calc((44px - 1.15rem) / 2);
+  width: 24px;
+  height: 24px;
+  margin-inline: 10px;
 }
 
 .task-list > li > details {
@@ -202,3 +202,5 @@
   padding: 0;
   font-size: 1.25rem;
 }
+
+.task-list > li > a { display: inline-flex; align-items: center; min-height: 44px; }

@@ -369,7 +369,7 @@
   .planner-overlap-records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .planner-check { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; cursor: pointer; }
-.planner-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+.planner-check input { width: 24px; height: 24px; margin: 0; accent-color: var(--primary); }
 .planner-row-title { flex: 1; min-width: 0; overflow-wrap: anywhere; padding-block: .2rem; }
 .planner-row-title small { display: block; color: var(--text-light); }
 .planner-detail {

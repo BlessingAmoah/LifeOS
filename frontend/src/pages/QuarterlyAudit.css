@@ -173,3 +173,5 @@
   }
   .audit-actions button { padding-inline: .55rem; }
 }
+
+.audit-header > a { display: inline-flex; align-items: center; min-height: 44px; }

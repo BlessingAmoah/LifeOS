@@ -378,6 +378,17 @@ try {
             '.financial label:has(> input[type="checkbox"])',
             '.financial .btn-retry',
           ];
+          const smallTargets = await page.evaluate(() => [
+            ...[...document.querySelectorAll('main input[type="checkbox"]')].filter(box => {
+              const { width, height } = box.getBoundingClientRect();
+              return width && (width < 24 || height < 24);
+            }),
+            ...[...document.querySelectorAll(['.task-list > li > a', '.grace-header > div > a', '.audit-header > a',
+              '.immigration-event-list > li > a', '.immigration-overview-case h3 > a', '.habit-current-status a',
+              '.daily-row strong > a', '.habit-matrix tbody .habit-matrix-name a'].join())]
+              .filter(link => { const { height } = link.getBoundingClientRect(); return height && height < 44; }),
+          ].map(element => element.outerHTML.slice(0, 80)));
+          assert.deepEqual(smallTargets, [], `${target || 'dashboard'} checkboxes need 24px and standalone links 44px at ${width}px`);
           if (target === 'finance?view=reports&report=categories') {
             selectors.push('.finance-categories :is(button, input, select, summary):not(dialog *)');
           }

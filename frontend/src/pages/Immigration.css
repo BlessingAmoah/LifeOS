@@ -398,7 +398,7 @@
   min-width: 0;
 }
 
-.immigration-case-step-fields input[type='checkbox'] { width: auto; }
+.immigration-case-step-fields input[type='checkbox'] { width: 24px; height: 24px; }
 
 .immigration-text-button {
   min-width: 44px;
@@ -633,3 +633,6 @@
   outline-offset: 2px;
   scroll-margin-top: 5rem;
 }
+
+/* 44px tap area without pushing reminders below the fold. */
+.immigration-event-list > li > a, .immigration-overview-case h3 > a { display: inline-block; padding-block: 13px; margin-block: -13px; line-height: 18px; }

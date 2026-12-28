@@ -105,7 +105,8 @@ dialog.insurance-detail::backdrop { background: rgb(0 0 0 / 45%); }
 }
 
 .insurance-policies input[type="checkbox"] {
-  width: auto;
+  width: 24px;
+  height: 24px;
 }
 
 .insurance-filters :is(input[type="search"], select) { display: block; min-height: 44px; }

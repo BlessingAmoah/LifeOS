@@ -259,7 +259,8 @@
 }
 
 .financial-accounts input[type="checkbox"] {
-  width: auto;
+  width: 24px;
+  height: 24px;
 }
 
 .financial-accounts li {

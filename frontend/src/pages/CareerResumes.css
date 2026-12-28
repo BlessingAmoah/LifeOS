@@ -50,7 +50,7 @@
   font: inherit;
 }
 .career .career-resume-fields .career-resume-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
-.career-resume-check input { width: 1.1rem; height: 1.1rem; }
+.career-resume-check input { width: 24px; height: 24px; }
 .career-resume-fields [role='alert'] { color: var(--negative); }
 .career :is(.career-resume-panel, .career-resume-dialog) :is(.btn-primary, .btn-secondary, summary, a) { min-height: 44px; }
 .career-resume-options a { display: inline-flex; align-items: center; }

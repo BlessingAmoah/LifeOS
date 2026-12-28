@@ -22,7 +22,7 @@
   cursor: pointer;
 }
 .workspace-preference-toggle small, .workspace-sample-cards :is(small, strong) { display: block; }
-.workspace-preference-toggle input { inline-size: 1.25rem; block-size: 1.25rem; accent-color: var(--primary); }
+.workspace-preference-toggle input { inline-size: 24px; block-size: 24px; accent-color: var(--primary); }
 .workspace-sample-badge {
   width: fit-content;
   padding: .1rem .5rem;

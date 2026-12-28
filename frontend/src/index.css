@@ -94,6 +94,8 @@ dialog { background: var(--surface); color: var(--text); }
   .finance-metrics > div, .application-card, .trends-view, .weekly-summary-view, .documents-breadcrumb, .financial-form) {
   border: 1px solid var(--border);
 }
+/* Checkboxes in the app are 24px; their labels keep the 44px tap area. */
+:where(.main-content) input[type="checkbox"] { inline-size: 24px; block-size: 24px; flex: none; margin: 0; accent-color: var(--primary); }
 ::placeholder { color: var(--text-light); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
