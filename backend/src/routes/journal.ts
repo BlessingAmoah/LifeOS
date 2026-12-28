@@ -17,7 +17,7 @@ const kinds = ['diary', 'note', 'reflection', 'meditation'];
 const summary = 'id, folder_id, kind, title, subtitle, revision, created_at, updated_at, trashed_at';
 const detail = `${summary}, content`;
 const pageSize = 50;
-const blocks = ['paragraph', 'heading', 'bulletList', 'orderedList', 'table', 'writingImage'];
+const blocks = ['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'table', 'writingImage'];
 const allowedChildren: Record<string, string[]> = {
   doc: blocks,
   paragraph: ['text', 'hardBreak'],
@@ -25,6 +25,8 @@ const allowedChildren: Record<string, string[]> = {
   bulletList: ['listItem'],
   orderedList: ['listItem'],
   listItem: blocks,
+  taskList: ['taskItem'],
+  taskItem: blocks,
   table: ['tableRow'],
   tableRow: ['tableCell', 'tableHeader'],
   tableCell: blocks,
@@ -89,7 +91,7 @@ function extractText(document: unknown) {
     const { type, content, marks, attrs } = node;
     if (marks !== undefined && (!['text', 'hardBreak'].includes(type) || !Array.isArray(marks)
       || marks.length > 8 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
-    if (attrs !== undefined || type === 'heading' || type === 'writingImage') {
+    if (attrs !== undefined || ['heading', 'writingImage', 'taskItem'].includes(type)) {
       if (!isRecord(attrs)) return false;
       if (type === 'heading') {
         if (Object.keys(attrs).length !== 1 || !boundedInteger(attrs.level, 1, 6)) return false;
@@ -98,6 +100,8 @@ function extractText(document: unknown) {
           || typeof attrs.start !== 'number' || !Number.isSafeInteger(attrs.start)
           || attrs.start < 1 || attrs.start > 999999
           || (attrs.type != null && !['1', 'A', 'a', 'I', 'i'].includes(String(attrs.type)))) return false;
+      } else if (type === 'taskItem') {
+        if (Object.keys(attrs).length !== 1 || typeof attrs.checked !== 'boolean') return false;
       } else if (type === 'tableCell' || type === 'tableHeader') {
         if (!validCellAttributes(attrs)) return false;
       } else if (type === 'writingImage') {
@@ -119,7 +123,7 @@ function extractText(document: unknown) {
     const required = !['paragraph', 'heading'].includes(type);
     if (content === undefined) return !required;
     if (!Array.isArray(content) || (required && !content.length)) return false;
-    if (type === 'listItem' && (!isRecord(content[0]) || content[0].type !== 'paragraph')) return false;
+    if (['listItem', 'taskItem'].includes(type) && (!isRecord(content[0]) || content[0].type !== 'paragraph')) return false;
     if (type !== 'doc') text.push(' ');
     return content.every(child => visit(child, children, depth + 1));
   };

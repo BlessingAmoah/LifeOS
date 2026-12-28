@@ -123,12 +123,6 @@
   margin-bottom: 1rem;
 }
 
-.document-content ul,
-.document-content ol {
-  margin-left: 1.5rem;
-  margin-bottom: 1rem;
-}
-
 .documents-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));

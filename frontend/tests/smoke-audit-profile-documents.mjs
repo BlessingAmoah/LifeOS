@@ -169,7 +169,7 @@ try {
           { id: 'records', name: 'Records', parent_folder_id: null },
           { id: 'archive', name: 'Archive', parent_folder_id: 'records' },
         ],
-        '/documents/note': { ...note, content: 'Saved text' },
+        '/documents/note': { ...note, content: `<p>Saved text</p>${documentCreates.find(([path]) => path === '/documents/text')?.[1].content ?? ''}` },
         '/documents/older': { ...older, content: 'Saved content from the second page.' },
         '/documents/remote': file,
         '/documents/remote/access': { previewable: true, access_url: '/fixture.pdf' },
@@ -465,7 +465,7 @@ try {
     await button('New text note').click();
     await page.getByPlaceholder('Document title').fill('Note inside Records');
     const noteToolbar = page.getByRole('group', { name: 'Text formatting' });
-    const noteBody = page.locator('.rich-text-editor [contenteditable]');
+    const noteBody = page.locator('.rich-text-editor [contenteditable=true]');
     await noteBody.fill([...Array.from({ length: 42 }, (_, index) => `Sample line ${index + 1}`), 'Selected passage'].join('\n'));
     const target = noteBody.getByText('Selected passage', { exact: true });
     await target.evaluate(node => {
@@ -525,6 +525,55 @@ try {
     await notePicture.getByLabel('Image description').fill('A trail picture');
     await notePicture.getByRole('button', { name: 'Insert picture' }).click();
     assert.equal(await noteBody.getByRole('img', { name: 'A trail picture' }).getAttribute('data-writing-image'), 'large');
+    const pasteList = (text, html = '') => noteBody.evaluate((editor, [plain, rich]) => {
+      editor.focus();
+      const selection = window.getSelection();
+      selection.selectAllChildren(editor);
+      selection.collapseToEnd();
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', plain);
+      if (rich) clipboardData.setData('text/html', rich);
+      editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, [text, html]);
+    await pasteList('• First bullet\n• Second bullet');
+    const placeCaret = locator => locator.evaluate(node => {
+      node.closest('[contenteditable=true]').focus();
+      const selection = window.getSelection();
+      selection.selectAllChildren(node);
+      selection.collapseToEnd();
+    });
+    const secondBullet = noteBody.locator('li').getByText('Second bullet', { exact: true });
+    await placeCaret(secondBullet);
+    await page.keyboard.press('Tab');
+    assert.equal(await noteBody.locator('ul ul').getByText('Second bullet').count(), 1,
+      'Tab nests a pasted bullet under the preceding item');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await noteBody.locator('ul ul').count(), 0);
+    await pasteList('Completed task\nPending task', '<ul><li><input type="checkbox" checked><strong>Completed task</strong></li><li><input type="checkbox">Pending task</li></ul>');
+    const completedTask = noteBody.locator('li').filter({ hasText: 'Completed task' });
+    assert.equal(await completedTask.getByRole('checkbox').isChecked(), true);
+    assert.equal(await completedTask.locator('[data-document-task-text]').evaluate(node => getComputedStyle(node).textDecorationLine), 'line-through');
+    const pendingTask = noteBody.locator('li').filter({ hasText: 'Pending task' });
+    await pendingTask.getByRole('checkbox').press('Space');
+    assert.equal(await pendingTask.getAttribute('data-checked'), 'true');
+    await pasteList('• Checklist to create');
+    await placeCaret(noteBody.getByText('Checklist to create', { exact: true }));
+    await page.waitForFunction(() => getSelection()?.anchorNode?.textContent === 'Checklist to create'
+      || getSelection()?.anchorNode?.parentElement?.textContent === 'Checklist to create');
+    await noteToolbar.getByRole('button', { name: 'Checklist', exact: true }).click();
+    await noteBody.locator('li').filter({ hasText: 'Checklist to create' }).getByRole('checkbox').waitFor();
+    await page.keyboard.press('Enter');
+    const nextTask = noteBody.locator('li[data-type=taskItem]').last();
+    await page.keyboard.insertText('New checklist line');
+    await nextTask.getByText('New checklist line').waitFor();
+    assert.equal(await nextTask.getByRole('checkbox').isChecked(), false);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('Back to normal text');
+    assert.equal(await noteBody.locator(':scope > p').getByText('Back to normal text', { exact: true }).count(), 1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await noteBody.evaluate(node => node === document.activeElement), false);
     await button('Create Document').click();
     await page.getByPlaceholder('Document title').waitFor({ state: 'hidden' });
     const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), button('Upload file').click()]);
@@ -534,10 +583,15 @@ try {
     assert.equal(documentCreates[0][1].parent_folder_id, 'records');
     assert.equal(documentCreates[1][1].folder_id, 'records');
     assert.match(documentCreates[1][1].content, /<font face="Georgia">Selected passage<\/font>/);
+    assert.match(documentCreates[1][1].content, /data-checked="true"[^>]*><input[^>]*checked[^>]*><span[^>]*>Pending task/);
     assert.match(documentCreates[2][1], /name="folder_id"\r\n\r\nrecords\r\n/);
     assert.equal(await button('Records').getAttribute('aria-current'), 'location');
     await button('Local note').click();
-    await page.getByText('Saved text').waitFor();
+    await page.getByText('Saved text', { exact: true }).waitFor();
+    const savedChecklist = page.locator('.document-content li').filter({ hasText: 'Pending task' });
+    assert.equal(await savedChecklist.getByRole('checkbox').isChecked(), true);
+    assert.equal(await savedChecklist.getByRole('checkbox').isDisabled(), true);
+    assert.equal(await savedChecklist.locator('[data-document-task-text]').evaluate(node => getComputedStyle(node).textDecorationLine), 'line-through');
     await page.locator('.document-viewer').getByRole('button', { name: 'Close' }).click();
     await page.locator('.document-card:focus').waitFor();
     const imageButton = button(image.file_name);

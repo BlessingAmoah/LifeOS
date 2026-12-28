@@ -7,6 +7,7 @@ import WritingInserts from '../components/WritingInserts';
 import { journalWritingTools } from '../components/JournalWritingTools';
 import { isWritingSize, writingSizes } from '../components/writingMedia';
 import StarterKit from '@tiptap/starter-kit';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import { isAxiosError } from 'axios';
 import { Link } from 'react-router-dom';
@@ -22,7 +23,7 @@ import JournalDropdown from './JournalDropdown';
 import JournalMoveDialog from './JournalMoveDialog';
 import WritingFocus from '../components/WritingFocus';
 import { useRecentRecord } from '../hooks/useWorkspacePreferences';
-import { pasteJournalList } from '../utils/journalListPaste';
+import { journalClipboardHTML, pasteJournalList } from '../utils/journalListPaste';
 import { indentJournalText } from '../utils/journalIndent';
 import { reviewWriteupPeriod, separateEarlierScorecardNotes } from '../utils/reviewWriteup';
 import { journalReviewControls } from '../components/JournalReviewControls';
@@ -76,7 +77,8 @@ const extensions = [StarterKit.configure({
   heading: { levels: [1, 2, 3, 4, 5, 6] },
   blockquote: false, code: false, codeBlock: false, horizontalRule: false,
   link: false, underline: false,
-}), TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark'), fontMark, ...journalWritingTools];
+}), TaskList, TaskItem.configure({ nested: true, HTMLAttributes: { 'data-type': 'taskItem' } }),
+TableKit.configure({ table: { renderWrapper: true } }), colorMark('ink', 'span'), colorMark('highlight', 'mark'), fontMark, ...journalWritingTools];
 const symbols = ['%', '$', '¢', '€', '£', '₵', '₦', '¥', '₹', '₩', '₽', '₱', '₫', '₺', '₴', '₿'];
 const prompts = {
   diary: 'What happened today, and how did it feel?',
@@ -172,6 +174,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const tabHelpId = useId();
   const detailsId = useId();
   const allowTabNavigation = useRef(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(asDraft(record));
   const readOnly = Boolean(record.trashed_at);
   useRecentRecord(record.revision > 0 && !readOnly ? `/dashboard/journal?entry=${encodeURIComponent(record.id)}` : undefined,
@@ -186,12 +189,21 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true',
         ...(readOnly ? {} : { 'aria-describedby': tabHelpId }) },
       handlePaste: pasteJournalList,
+      transformPastedHTML: journalClipboardHTML,
       handleKeyDown: indentJournalText,
       handleDOMEvents: {
         keydown: (_view, event) => {
           if (event.key === 'Shift') return false;
           const navigate = allowTabNavigation.current && event.key === 'Tab';
           allowTabNavigation.current = event.key === 'Escape';
+          if (navigate && event.shiftKey) {
+            const controls = toolbarRef.current?.querySelectorAll<HTMLElement>('button:enabled, select:enabled, summary');
+            const previous = controls && Array.from(controls).reverse().find(control => control.getClientRects().length > 0);
+            if (previous) {
+              event.preventDefault();
+              previous.focus();
+            }
+          }
           return navigate;
         },
         blur: () => { allowTabNavigation.current = false; return false; },
@@ -308,7 +320,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       </DetailPanel>}
     </div>
     {!readOnly && <span className="visually-hidden" id={tabHelpId}>Press Escape, then Tab or Shift+Tab, to leave the editor.</span>}
-    {!readOnly && editor && formatting && <div className="journal-toolbar" role="group" aria-label="Text formatting">
+    {!readOnly && editor && formatting && <div ref={toolbarRef} className="journal-toolbar" role="group" aria-label="Text formatting">
       <select aria-label="Heading style" value={headingStyles.find(([level]) => level !== 0 && editor.isActive('heading', { level }))?.[0] ?? 0}
         disabled={changingTrash || (!editor.can().setHeading({ level: 1 }) && !editor.isActive('heading'))} onChange={event => {
           const style = headingStyles.find(([level]) => String(level) === event.target.value);
@@ -345,8 +357,11 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
           apply: () => formatting().toggleStrike().run() },
         { label: 'Bullets', icon: '•≡', active: editor.isActive('bulletList'), apply: () => formatting().toggleBulletList().run() },
         { label: 'Numbering', icon: '1≡', active: editor.isActive('orderedList'), apply: () => formatting().toggleOrderedList().run() },
-        { label: 'Indent list item', icon: '⇥', disabled: !editor.can().sinkListItem('listItem'), apply: () => formatting().sinkListItem('listItem').run() },
-        { label: 'Outdent list item', icon: '⇤', disabled: !editor.can().liftListItem('listItem'), apply: () => formatting().liftListItem('listItem').run() },
+        { label: 'Checklist', icon: '☑', active: editor.isActive('taskList'), apply: () => formatting().toggleTaskList().run() },
+        { label: 'Indent list item', icon: '⇥', disabled: !editor.can().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
+          apply: () => formatting().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+        { label: 'Outdent list item', icon: '⇤', disabled: !editor.can().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
+          apply: () => formatting().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
         { label: 'Undo', icon: '↶', disabled: !editor.can().undo(), apply: () => formatting().undo().run() },
         { label: 'Redo', icon: '↷', disabled: !editor.can().redo(), apply: () => formatting().redo().run() },
       ].map(({ label, icon, active, apply, disabled }) => <button key={label} type="button" className="btn-secondary journal-format-icon"

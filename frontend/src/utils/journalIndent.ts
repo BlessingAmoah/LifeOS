@@ -5,14 +5,15 @@ export function indentJournalText(view: EditorView, event: KeyboardEvent) {
   if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || !view.editable) return false;
   const { state, dispatch } = view;
   const { $from } = state.selection;
-  let inList = false;
+  let listItem: 'listItem' | 'taskItem' | undefined;
   for (let depth = $from.depth; depth > 0; depth--) {
-    if ($from.node(depth).type.name === 'table') return false;
-    if ($from.node(depth).type.name === 'listItem') inList = true;
+    const type = $from.node(depth).type.name;
+    if (type === 'table') return false;
+    if (!listItem && (type === 'listItem' || type === 'taskItem')) listItem = type;
   }
-  if (inList) {
+  if (listItem) {
     const command = event.shiftKey ? liftListItem : sinkListItem;
-    command(state.schema.nodes.listItem)(state, dispatch);
+    command(state.schema.nodes[listItem])(state, dispatch);
     return true;
   }
   if (!['paragraph', 'heading'].includes($from.parent.type.name)) return false;

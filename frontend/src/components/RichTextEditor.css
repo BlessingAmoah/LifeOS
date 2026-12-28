@@ -113,11 +113,24 @@
   font-size: 1.25rem;
 }
 
-.editor-content ul,
-.editor-content ol {
-  margin-left: 1.5rem;
+:is(.editor-content, .document-content) :is(ul, ol) {
+  padding-inline-start: 1.5rem;
   margin-bottom: 0.5rem;
 }
+:is(.editor-content, .document-content) ul { list-style-type: disc; }
+:is(.editor-content, .document-content) ul ul { list-style-type: circle; }
+:is(.editor-content, .document-content) ol { list-style-type: decimal; }
+:is(.editor-content, .document-content) ol[start] { list-style-type: revert; }
+:is(.editor-content, .document-content) li[data-type='taskItem'] { list-style: none; }
+:is(.editor-content, .document-content) input[data-document-task] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0 0.45rem 0 -1.45rem;
+  vertical-align: middle;
+  accent-color: var(--primary);
+}
+.editor-content input[data-document-task] { cursor: pointer; }
+:is(.editor-content, .document-content) li[data-checked='true'] > [data-document-task-text] { text-decoration: line-through; }
 
 .editor-content p {
   margin-bottom: 0.5rem;

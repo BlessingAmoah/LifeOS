@@ -422,7 +422,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const editor = page.getByRole('textbox', { name: 'Entry body' });
     const toolbar = page.getByRole('group', { name: 'Text formatting' });
     const writing = page.getByRole('region', { name: 'Writing canvas', exact: true });
-    const formatButtons = ['Bold', 'Italic', 'Strikethrough', 'Bullets', 'Numbering', 'Indent list item',
+    const formatButtons = ['Bold', 'Italic', 'Strikethrough', 'Bullets', 'Numbering', 'Checklist', 'Indent list item',
       'Outdent list item', 'Undo', 'Redo', 'Insert table'];
     for (const [width, height] of [[320, 667], [390, 844], [1280, 720]]) {
       await page.setViewportSize({ width, height });
@@ -1081,6 +1081,32 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     });
     assert.equal(imagePixels.width, imagePixels.height);
     assert.equal(imagePixels.corner, 0);
+
+    await page.goto(`${frontend}/dashboard/journal`);
+    await page.getByRole('button', { name: /^Blank file/ }).click();
+    await editor.fill('Checklist toolbar task');
+    await toolbar.getByRole('button', { name: 'Checklist', exact: true }).click();
+    const toolbarTask = editor.locator('li[data-type=taskItem]').filter({ hasText: 'Checklist toolbar task' });
+    await toolbarTask.getByRole('checkbox').check();
+    assert.equal(await toolbarTask.locator('p').evaluate(node => getComputedStyle(node).textDecorationLine), 'line-through');
+    await page.keyboard.press('End');
+    await editor.evaluate(node => {
+      node.focus();
+      const selection = getSelection();
+      selection.selectAllChildren(node);
+      selection.collapseToEnd();
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', '- [x] Checklist pasted complete\n- [ ] Checklist pasted pending');
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    const pastedTask = editor.locator('li[data-type=taskItem]').filter({ hasText: 'Checklist pasted complete' });
+    assert.equal(await pastedTask.getByRole('checkbox').isChecked(), true);
+    await page.getByRole('status').getByText('Saved', { exact: true }).waitFor();
+    const { entries: [checklistEntry] } = await (await request(auth, '/entries/search', 'POST', { q: 'Checklist pasted complete' })).json();
+    await page.goto(`${frontend}/dashboard/journal?entry=${checklistEntry.id}`);
+    await pastedTask.getByRole('checkbox').waitFor();
+    assert.equal(await pastedTask.getByRole('checkbox').isChecked(), true);
+    assert.equal(await editor.locator('li[data-type=taskItem]').filter({ hasText: 'Checklist pasted pending' }).getByRole('checkbox').isChecked(), false);
 
     console.log('Planner write-ups verified: separate persisted records for all five cadences, history, scores, and edits shared with Journal.');
     console.log('Journal verified: responsive editor, formatting, long-entry autosave, retry, account isolation, conflicts, search, moves, Trash, and deletion.');

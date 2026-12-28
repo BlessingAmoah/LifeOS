@@ -9,6 +9,7 @@ import api from '../services/api';
 import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
 import RichTextEditor from '../components/RichTextEditor';
+import { documentCheckbox } from '../utils/documentLists';
 import { saveWriting } from '../api/writingUpload';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
@@ -698,6 +699,7 @@ const Documents = () => {
           <div
             className="document-content"
             dangerouslySetInnerHTML={{ __html: selectedDocument.content || '' }}
+            ref={element => element?.querySelectorAll<HTMLInputElement>(documentCheckbox).forEach(input => { input.disabled = true; })}
           />
         </div>
       )}

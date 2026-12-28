@@ -1,7 +1,9 @@
-import { useRef, useState, useEffect } from 'react';
+import { useId, useRef, useState, useEffect } from 'react';
 import WritingPages from './WritingPages';
 import { writingFonts } from './writingFonts';
 import WritingInserts from './WritingInserts';
+import { documentCheckbox, documentListClipboard, exitEmptyDocumentTask, formatDocumentChecklist, indentDocumentList,
+  repairDocumentTasks } from '../utils/documentLists';
 import './RichTextEditor.css';
 
 interface RichTextEditorProps {
@@ -13,6 +15,8 @@ interface RichTextEditorProps {
 const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: RichTextEditorProps) => {
   const editorRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef<Range | null>(null);
+  const allowTabNavigation = useRef(false);
+  const shortcutsId = useId();
   const [isFocused, setIsFocused] = useState(false);
 
   useEffect(() => {
@@ -37,13 +41,14 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
 
   const handleInput = () => {
     if (editorRef.current) {
+      repairDocumentTasks(editorRef.current);
       onChange(editorRef.current.innerHTML);
     }
   };
 
-  const execCommand = (command: string, value?: string) => {
+  const restoreSelection = () => {
     const editor = editorRef.current;
-    if (!editor) return;
+    if (!editor) return null;
     editor.focus({ preventScroll: true });
     const selection = window.getSelection();
     const range = selectionRef.current;
@@ -51,10 +56,25 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
       selection.removeAllRanges();
       selection.addRange(range);
     }
+    return selection;
+  };
+
+  const execCommand = (command: string, value?: string) => {
+    if (!restoreSelection()) return;
     document.execCommand(command, false, value);
     handleInput();
   };
 
+  const insertChecklist = () => {
+    const editor = editorRef.current;
+    const selection = restoreSelection();
+    if (!editor || !selection?.rangeCount) return;
+    const anchor = selection.anchorNode;
+    const element = anchor instanceof Element ? anchor : anchor?.parentElement;
+    if (!element?.closest('li')) document.execCommand('insertUnorderedList');
+    if (selection.rangeCount) formatDocumentChecklist(editor, selection.getRangeAt(0));
+    handleInput();
+  };
 
   const insertBulletList = () => {
     execCommand('insertUnorderedList');
@@ -224,6 +244,9 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
           >
             1.
           </button>
+          <button type="button" className="toolbar-btn" title="Checklist" aria-label="Checklist" onClick={insertChecklist}>
+            ☑
+          </button>
         </div>
 
         <div className="toolbar-group">
@@ -278,13 +301,52 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
         </div>
       </div>
 
+      <span className="visually-hidden" id={shortcutsId}>
+        Use Tab to indent or Shift+Tab to outdent. Press Escape, then Tab or Shift+Tab, to leave the editor.
+      </span>
       <WritingPages selector=".editor-content"><div
         ref={editorRef}
         contentEditable
         className={`editor-content ${isFocused ? 'focused' : ''}`}
-        onInput={handleInput}
+        aria-describedby={shortcutsId}
+        onInput={event => {
+          const target = event.target;
+          if (target instanceof HTMLInputElement && target.matches(documentCheckbox)) {
+            target.toggleAttribute('checked', target.checked);
+            target.parentElement?.setAttribute('data-checked', String(target.checked));
+          }
+          handleInput();
+        }}
+        onPaste={event => {
+          const html = documentListClipboard(event.clipboardData);
+          if (!html) return;
+          event.preventDefault();
+          document.execCommand('insertHTML', false, html);
+          handleInput();
+        }}
+        onKeyDown={event => {
+          if (event.target !== event.currentTarget || event.key === 'Shift') return;
+          const navigate = allowTabNavigation.current;
+          allowTabNavigation.current = event.key === 'Escape';
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            return;
+          }
+          if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+            && exitEmptyDocumentTask(event.currentTarget)) {
+            event.preventDefault();
+            handleInput();
+            return;
+          }
+          if (event.key !== 'Tab' || navigate || event.altKey || event.ctrlKey || event.metaKey) return;
+          event.preventDefault();
+          if (!indentDocumentList(event.currentTarget, event.shiftKey)) {
+            document.execCommand(event.shiftKey ? 'outdent' : 'indent');
+          }
+          handleInput();
+        }}
         onFocus={() => setIsFocused(true)}
-        onBlur={() => setIsFocused(false)}
+        onBlur={() => { setIsFocused(false); allowTabNavigation.current = false; }}
         data-placeholder={placeholder}
         suppressContentEditableWarning
       /></WritingPages>
