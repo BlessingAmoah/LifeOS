@@ -571,7 +571,7 @@ const Financial = () => {
     /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(statementAccount) && statementCurrency &&
     calendarDate(statementFrom) && calendarDate(statementTo) && statementFrom <= statementTo
     ? { account_id: statementAccount, currency: statementCurrency, start_date: statementFrom, end_date: statementTo } : null;
-  const selectFinanceView = (view: FinanceView, panel?: RoutedPanel) => {
+  const selectFinanceView = (view: FinanceView, panel?: RoutedPanel, keepStatementScope = false) => {
     if (view === activeFinanceView && (panel ?? null) === routedPanel && !searchParams.has('reminder') && !searchParams.has('schedule')) return;
     const next = new URLSearchParams(searchParams);
     next.set('view', view);
@@ -589,7 +589,7 @@ const Financial = () => {
     if (view !== 'investments') {
       ['holdings_currency', 'investment_tab', 'activity_from', 'activity_to'].forEach(key => next.delete(key));
     }
-    if (view !== 'transactions' || panel) {
+    if (!keepStatementScope && (view !== 'transactions' || panel)) {
       ['statement_account', 'statement_currency', 'statement_from', 'statement_to'].forEach(key => next.delete(key));
     }
     if (panel) next.set('panel', panel);
@@ -725,16 +725,19 @@ const Financial = () => {
   const receiptMatchVersion = receiptDecisionRequired ? JSON.stringify(receiptMatches.data) : '';
   const keepReceiptSeparate = !!receiptMatchVersion && receiptAcknowledgment === receiptMatchVersion;
   const importStatementRef = useRef<HTMLButtonElement>(null);
-  const moreTransactionActionsRef = useRef<HTMLElement>(null);
+  const reviewTransactionsRef = useRef<HTMLElement>(null);
   const transactionListHeading = useRef<HTMLHeadingElement>(null);
-  const previousPanel = useRef(routedPanel);
+  const previousTransactionView = useRef({ panel: transactionPanel, view: activeFinanceView });
   useEffect(() => {
-    if (!routedPanel && activeFinanceView === 'transactions') {
-      if (previousPanel.current === 'history') moreTransactionActionsRef.current?.focus();
-      if (previousPanel.current === 'import') importStatementRef.current?.focus();
+    const previous = previousTransactionView.current;
+    if (!transactionPanel && activeFinanceView === 'transactions') {
+      if (previous.panel === 'history' || previous.panel === 'category-review' || previous.view === 'expense-receipts') {
+        reviewTransactionsRef.current?.focus();
+      }
+      if (previous.panel === 'import') importStatementRef.current?.focus();
     }
-    previousPanel.current = routedPanel;
-  }, [activeFinanceView, routedPanel]);
+    previousTransactionView.current = { panel: transactionPanel, view: activeFinanceView };
+  }, [activeFinanceView, transactionPanel]);
   const closeStatementImport = () => {
     selectFinanceView('transactions');
   };
@@ -1705,10 +1708,8 @@ const Financial = () => {
       {budgetWorkspaceVisible && budgetView !== 'planner' && budgetView !== 'overview' &&
         <div className="finance-budget-display">{budgetDisplaySettings}</div>}
       <div className={`grouped-view-actions${viewMode === 'transactions' && !transactionPanel ? ' transaction-page-heading' : ''}`}>
-          {viewMode === 'transactions' && !transactionPanel && <div>
-            <h2 id="transaction-list-title" tabIndex={-1} ref={transactionListHeading}>Transactions</h2>
-            <p className="finance-muted">Review and manage your recorded activity.</p>
-          </div>}
+          {viewMode === 'transactions' && !transactionPanel &&
+            <h2 id="transaction-list-title" tabIndex={-1} ref={transactionListHeading}>Transactions</h2>}
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
@@ -1716,19 +1717,13 @@ const Financial = () => {
               </button>
               <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy}
                 onClick={() => selectFinanceView('transactions', 'import')}>Import statement</button>
-              <details className="transaction-more-actions">
-                <summary ref={moreTransactionActionsRef} className="btn-secondary" aria-label="More actions">
+              {!transactionPanel && <details className="transaction-more-actions">
+                <summary className="btn-secondary" aria-label="More actions">
                   <span className="transaction-more-label">More actions</span>
                   <span className="transaction-more-icon" aria-hidden="true">⋯</span>
                 </summary>
                 <div className="finance-actions">
-                  <button type="button" className="btn-secondary" disabled={refundBusy} aria-expanded={transactionPanel === 'history'}
-                    onClick={event => {
-                      const details = event.currentTarget.closest('details');
-                      if (details) details.open = false;
-                      selectFinanceView('transactions', routedPanel === 'history' ? undefined : 'history');
-                    }}>Import history</button>
-                  {!transactionPanel && reviewCategories.length > 0 && <DetailPanel title="Saved categories to review" trigger="Review saved categories">
+                  {reviewCategories.length > 0 && <DetailPanel title="Saved categories to review" trigger="Review saved categories">
                     {close => <>
                       <p>These names are not in the catalog for the recorded type. Open a category to review its transactions across all dates. Nothing changes until you save an edit.</p>
                       <ul className="saved-category-review-list">{reviewCategories.map(({ kind, label }) =>
@@ -1745,22 +1740,41 @@ const Financial = () => {
                         </li>)}</ul>
                     </>}
                   </DetailPanel>}
-                  {!transactionPanel && <button type="button" className="btn-secondary"
-                    onClick={() => selectFinanceView('categories')}>Category Catalog</button>}
-                  {!transactionPanel && <button type="button" className="btn-secondary"
-                    onClick={event => {
-                      const details = event.currentTarget.closest('details');
-                      if (details) details.open = false;
-                      setTransactionPanel('category-review');
-                    }}>Review uncategorized</button>}
-                  {!transactionPanel && !invalidDateRange && !transactionQuery.isError && !!transactionTotal &&
+                  <button type="button" className="btn-secondary"
+                    onClick={() => selectFinanceView('categories')}>Category Catalog</button>
+                  {!invalidDateRange && !transactionQuery.isError && !!transactionTotal &&
                     (['csv', 'pdf'] as const).map(format =>
                       <button key={format} type="button" className="btn-secondary" disabled={transactionExport.isPending}
                         onClick={() => transactionExport.mutate({ format, filters: transactionFilters })}>
                         Export {format.toUpperCase()}
                       </button>)}
                 </div>
-              </details>
+              </details>}
+              {!transactionPanel && <details className="transaction-review-actions" onKeyDown={event => {
+                if (event.key !== 'Escape' || !event.currentTarget.open) return;
+                event.stopPropagation();
+                event.currentTarget.open = false;
+                reviewTransactionsRef.current?.focus();
+              }}>
+                <summary ref={reviewTransactionsRef} className="btn-secondary">Review transactions</summary>
+                <div className="transaction-review-shortcuts" role="group" aria-label="Transaction review shortcuts">
+                  <button type="button" className="btn-secondary" aria-labelledby="review-transaction-categories"
+                    aria-describedby="review-transaction-categories-help" onClick={() => setTransactionPanel('category-review')}>
+                    <strong id="review-transaction-categories">Review categories</strong>
+                    <small id="review-transaction-categories-help">Check suggestions and fill in missing categories.</small>
+                  </button>
+                  <button type="button" className="btn-secondary" aria-labelledby="review-transaction-expenses"
+                    aria-describedby="review-transaction-expenses-help" onClick={() => selectFinanceView('expense-receipts', undefined, true)}>
+                    <strong id="review-transaction-expenses">Expense Drafts</strong>
+                    <small id="review-transaction-expenses-help">Compare receipts with saved transactions before adding anything.</small>
+                  </button>
+                  <button type="button" className="btn-secondary" aria-labelledby="review-transaction-imports"
+                    aria-describedby="review-transaction-imports-help" onClick={() => selectFinanceView('transactions', 'history', true)}>
+                    <strong id="review-transaction-imports">Import history</strong>
+                    <small id="review-transaction-imports-help">See which statements were imported and what they added.</small>
+                  </button>
+                </div>
+              </details>}
             </div>
           )}
       </div>
@@ -1988,11 +2002,11 @@ const Financial = () => {
             onClose={closeStatementImport} onImported={onStatementChanged} />}
           {transactionPanel === 'history' && <StatementImportHistory onClose={closeStatementImport} onUndone={onStatementChanged} />}
           {transactionPanel === 'category-review' && ownerId && <FinanceCategoryReview key={ownerId} owner={ownerId}
-            onClose={() => { setTransactionPanel(null); moreTransactionActionsRef.current?.focus(); }}
+            onClose={() => setTransactionPanel(null)}
             onChange={invalidateTransactionReports} />}
           {transactionPanel === 'receipts' && <ReceiptDrafts connectionResult={gmailResult} connectionError={gmailError}
             view={receiptView ?? 'receipts'} onView={selectFinanceView} today={reportingDate} scheduleId={searchParams.get('schedule')}
-            onReviewExpense={handleReviewExpense} onClose={() => {
+            focusHeading={activeFinanceView === 'expense-receipts'} onReviewExpense={handleReviewExpense} onClose={() => {
             setGmailResult(undefined);
             selectFinanceView('transactions');
           }} />}

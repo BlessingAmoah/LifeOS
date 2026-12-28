@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
@@ -354,10 +354,15 @@ function DraftReview({ draft, onBack, onReviewExpense, onClassified, onKept, onR
   </>;
 }
 
-export default function ReceiptDrafts({ onClose, connectionResult, connectionError, onReviewExpense, view = 'receipts', onView, today, scheduleId }: {
+export default function ReceiptDrafts({ onClose, connectionResult, connectionError, onReviewExpense, view = 'receipts', onView, today, scheduleId, focusHeading }: {
   onClose: () => void; connectionResult?: 'connected' | 'error' | 'finish'; connectionError?: string;
-  onReviewExpense: (draft: ExpenseDraft) => void; view?: ReceiptView; onView?: (view: ReceiptView) => void; today?: string; scheduleId?: string | null;
+  onReviewExpense: (draft: ExpenseDraft) => void; view?: ReceiptView; onView?: (view: ReceiptView) => void; today?: string;
+  scheduleId?: string | null; focusHeading?: boolean;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
   const client = useQueryClient();
   const key = useDraftsKey();
   const ownerId = useAuthStore(state => state.user?.id);
@@ -502,7 +507,9 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
     <div className="finance-panel-heading finance-intake-heading">
       <div>
         <p className="finance-intake-kicker">Finance / Imports &amp; Receipts</p>
-        <h2 id="receipt-drafts-title">{view === 'receipts' ? 'Receipt drafts' : views[view]}</h2>
+        <h2 id="receipt-drafts-title" ref={heading} tabIndex={focusHeading ? -1 : undefined}>
+          {view === 'receipts' ? 'Receipt drafts' : views[view]}
+        </h2>
         <p className="finance-muted">{view === 'receipts' ? 'Classify drafts and send them to the right review queue.'
           : view === 'expense-receipts' ? 'Review purchase receipts before adding an expense or linking an existing transaction.'
           : 'Review imported notices and manage confirmed reminders. Nothing here automatically posts to Transactions.'}</p>

@@ -207,6 +207,7 @@ try {
         classifyExpense(request.postDataJSON());
         return route.fulfill({ status: 204 });
       }
+      if (path === '/transactions-import/batches') return route.fulfill({ json: { batches: [], hasMore: false } });
       if (path === '/transactions/category-review') {
         assert.deepEqual(options, {});
         const rows = Array.from({ length: 26 }, (_, index) => ({
@@ -691,9 +692,28 @@ try {
     await page.keyboard.press('Escape');
     await filterTransactions.and(page.locator(':focus')).waitFor();
     {
-      const moreTransactions = page.locator('.transaction-more-actions > summary');
-      await moreTransactions.click();
-      await page.getByRole('button', { name: 'Review uncategorized', exact: true }).click();
+      const reviewTransactions = page.getByText('Review transactions', { exact: true });
+      const reviewShortcuts = page.getByRole('group', { name: 'Transaction review shortcuts' });
+      const reviewCategories = reviewShortcuts.getByRole('button', { name: 'Review categories', exact: true });
+      await reviewTransactions.press('Enter');
+      await page.keyboard.press('Tab');
+      await reviewCategories.and(page.locator(':focus')).waitFor();
+      await page.keyboard.press('Escape');
+      await reviewShortcuts.waitFor({ state: 'hidden' });
+      await reviewTransactions.and(page.locator(':focus')).waitFor();
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await reviewTransactions.click();
+        await reviewShortcuts.waitFor();
+        for (const button of await reviewShortcuts.getByRole('button').all()) {
+          const box = await button.boundingBox();
+          assert.ok(box.width >= 44 && box.height >= 44);
+        }
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await reviewTransactions.press('Escape');
+      }
+      await reviewTransactions.click();
+      await reviewCategories.click();
       const categoryReview = page.getByRole('region', { name: 'Review uncategorized transactions' });
       const readyCategories = categoryReview.getByRole('region', { name: 'Ready to categorize' });
       await categoryReview.getByRole('heading', { level: 2 }).and(page.locator(':focus')).waitFor();
@@ -716,7 +736,26 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await categoryReview.getByRole('button', { name: 'Back to transactions' }).click();
-      await moreTransactions.and(page.locator(':focus')).waitFor();
+      await reviewTransactions.and(page.locator(':focus')).waitFor();
+      const search = page.getByRole('searchbox', { name: 'Search transaction descriptions' });
+      await search.fill('Market');
+      for (const [shortcut, heading, close] of [
+        ['Expense Drafts', 'Expenses', 'Close receipt drafts'],
+        ['Import history', 'Import history', 'Close import history'],
+      ]) {
+        await reviewTransactions.click();
+        await reviewShortcuts.getByRole('button', { name: shortcut, exact: true }).click();
+        await page.getByRole('heading', { name: heading, exact: true }).and(page.locator(':focus')).waitFor();
+        await page.getByRole('button', { name: close, exact: true }).click();
+        await reviewTransactions.and(page.locator(':focus')).waitFor();
+        await reviewShortcuts.waitFor({ state: 'hidden' });
+        assert.equal(await search.inputValue(), 'Market');
+        assert.equal(new URL(page.url()).searchParams.get('year'), '2025');
+      }
+      await search.fill('');
+      await filterTransactions.click();
+      assert.equal(await transactionFiltersPanel.getByLabel('Filter by transaction type').inputValue(), 'expense');
+      await page.keyboard.press('Escape');
     }
     const allFinance = finance.getByText('More', { exact: true });
     const moreTarget = await inFirstScreen(allFinance);

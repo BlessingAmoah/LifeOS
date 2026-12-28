@@ -533,11 +533,31 @@
   align-items: flex-start;
 }
 
-.transaction-more-actions > summary {
+.transaction-more-actions > summary,
+.transaction-review-actions > summary {
   width: fit-content;
   padding: 0.4rem 0.75rem;
   font-size: 0.9rem;
 }
+
+.transaction-review-actions > summary { min-height: 44px; }
+.transaction-review-actions[open],
+.transaction-toolbar:has(.transaction-review-actions[open]) { flex-basis: 100%; }
+.transaction-review-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .5rem;
+  margin-top: .5rem;
+}
+.transaction-review-shortcuts > button {
+  display: grid;
+  align-content: start;
+  min-height: 44px;
+  gap: .15rem;
+  text-align: start;
+  white-space: normal;
+}
+.transaction-review-shortcuts small { color: var(--text-light); font-weight: normal; }
 
 .transaction-more-icon { display: none; }
 
@@ -1514,7 +1534,7 @@
   padding-block: .4rem;
 }
 
-.transaction-page-heading :is(h2, p),
+.transaction-page-heading h2,
 .finance-goals-heading :is(h2, p) { margin: 0; }
 
 .transaction-page-heading h2,
