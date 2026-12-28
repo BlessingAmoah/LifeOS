@@ -2746,8 +2746,22 @@ try {
             label.selectNodeContents(pill);
             return label.getClientRects().length;
           });
-          assert.equal(await lineCount(), 1, `Expense must stay on one line at ${width}px`);
           const actions = ledger.getByRole('button', { name: 'Actions for Example grocery payment', exact: true });
+          if (width <= 600) {
+            assert.equal(await expensePill.isVisible(), false, `Phone rows rely on the minus sign instead of an Expense pill at ${width}px`);
+            const row = ledger.getByRole('row').filter({ has: page.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }) });
+            const usd = row.locator('.transaction-ledger-amount small');
+            assert.equal(await usd.isVisible(), false, `USD amounts drop the currency code at ${width}px`);
+            const rowBox = await row.boundingBox();
+            assert.ok(rowBox.height <= 80, `Phone rows should take two lines; got ${rowBox.height}px at ${width}px`);
+            const toolbar = await page.locator('.transaction-toolbar').evaluate(bar =>
+              [...bar.children].map(child => Math.round(child.getBoundingClientRect().top)));
+            assert.equal(new Set(toolbar).size, 1, `Transaction toolbar should share one row at ${width}px`);
+            const [search, filter] = await Promise.all([
+              page.locator('.transaction-search').getByRole('button', { name: 'Search', exact: true }).boundingBox(),
+              page.getByRole('button', { name: /^Filter transactions/ }).boundingBox()]);
+            assert.ok(Math.abs(search.y - filter.y) < 1 && search.width >= 44, `Search and Filter should share one row at ${width}px`);
+          } else assert.equal(await lineCount(), 1, `Expense must stay on one line at ${width}px`);
           const actionBounds = await actions.boundingBox();
           assert.ok(actionBounds.width >= 44 && actionBounds.height >= 44);
           if (width === 1280) {
@@ -2828,7 +2842,9 @@ try {
         return [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth, style.columnGap]
           .reduce((total, value) => total + parseFloat(value), 0);
       });
-      assert.ok(bar.width <= count.width + toggle.width + spacing + 1,
+      if (width <= 600) assert.ok(Math.abs(count.x - bar.x) <= 1 && Math.abs(toggle.x + toggle.width - (bar.x + bar.width)) <= 1,
+        `${width}px: count sits left and the layout toggle right`);
+      else assert.ok(bar.width <= count.width + toggle.width + spacing + 1,
         `${width}px: results toolbar fits its controls (width ${bar.width}, controls ${count.width + toggle.width}, spacing ${spacing})`);
       const gap = card.y - (bar.y + bar.height);
       assert.ok(gap > 0 && gap <= 8, `${width}px: grid starts just below the toolbar`);

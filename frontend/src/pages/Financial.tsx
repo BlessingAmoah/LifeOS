@@ -1713,10 +1713,10 @@ const Financial = () => {
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
-                + New Transaction
+                + New<span className="transaction-label-extra"> Transaction</span>
               </button>
               <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy}
-                onClick={() => selectFinanceView('transactions', 'import')}>Import statement</button>
+                onClick={() => selectFinanceView('transactions', 'import')}>Import<span className="transaction-label-extra"> statement</span></button>
               {!transactionPanel && <details className="transaction-more-actions">
                 <summary className="btn-secondary" aria-label="More actions">
                   <span className="transaction-more-label">More actions</span>
@@ -1756,7 +1756,7 @@ const Financial = () => {
                 event.currentTarget.open = false;
                 reviewTransactionsRef.current?.focus();
               }}>
-                <summary ref={reviewTransactionsRef} className="btn-secondary">Review transactions</summary>
+                <summary ref={reviewTransactionsRef} className="btn-secondary">Review<span className="transaction-label-extra"> transactions</span></summary>
                 <div className="transaction-review-shortcuts" role="group" aria-label="Transaction review shortcuts">
                   <button type="button" className="btn-secondary" aria-labelledby="review-transaction-categories"
                     aria-describedby="review-transaction-categories-help" onClick={() => setTransactionPanel('category-review')}>
@@ -2261,10 +2261,12 @@ const Financial = () => {
             }}>
               <input type="search" aria-label="Search transaction descriptions" placeholder="Search descriptions"
                 maxLength={200} value={descriptionInput} onChange={event => setDescriptionInput(event.target.value)} />
-              <button type="submit" className="btn-secondary">Search</button>
+              <button type="submit" className="btn-secondary" aria-label="Search">
+                <span className="transaction-search-text">Search</span><span className="transaction-search-icon" aria-hidden="true">🔍</span>
+              </button>
             </form>
             <div className="transaction-quick-filters">{transactionQuickFilters}</div>
-            <DetailPanel title="Transaction filters" trigger={`Filter transactions${hasTransactionFilters ? ' · Active' : ''}`}>
+            <DetailPanel title="Transaction filters" trigger={<>Filter<span className="transaction-label-extra"> transactions</span>{hasTransactionFilters && ' · Active'}</>}>
               {() => <>
                 <div className="finance-actions transaction-filters">
                   <div className="transaction-dialog-filters">{transactionQuickFilters}</div>
@@ -2378,7 +2380,7 @@ const Financial = () => {
                     {transaction.report_duplicate_of_id && <small>Excluded from reports</small>}</td>
                   <td role="cell" className="transaction-ledger-amount">
                     <strong style={{ color: transactionColor(transaction) }}>{transactionAmount(transaction)}</strong>
-                    <small>{currency}</small>
+                    <small className={currency === 'USD' ? 'transaction-usd' : undefined}>{currency}</small>
                   </td>
                   <td role="cell" className="transaction-ledger-actions"><CardActions name={title}>{close => <>
                     {!transaction.has_refunds && <>
@@ -2392,7 +2394,7 @@ const Financial = () => {
               })}
                 </tbody>
               </table>
-              {lastTransactionPage > 0 && <nav className="finance-actions" aria-label="Transaction pages">
+              {lastTransactionPage > 0 && <nav className="finance-actions transaction-pages" aria-label="Transaction pages">
                 <button type="button" className="btn-secondary" disabled={transactionPage === 0}
                   onClick={() => setTransactionPage(page => page - 1)}>Previous</button>
                 <span>Page {transactionPage + 1} of {lastTransactionPage + 1}</span>

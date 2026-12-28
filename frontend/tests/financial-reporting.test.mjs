@@ -31,7 +31,7 @@ test('The transaction ledger groups exact amounts and preserves currency and tra
     ['income', '\\+\\$3,200\\.00', 'USD'], ['expense', '-GHS 4,250\\.51', 'GHS'],
     ['transfer', '\\$1,100\\.07', 'USD'], ['refund', '\\+\\$1,200\\.01', 'USD'],
   ]) {
-    assert.match(html, new RegExp(`data-kind="${kind}">${kind}</span></td><td[^>]*><strong[^>]*>${amount}</strong><small>${currency}</small>`));
+    assert.match(html, new RegExp(`data-kind="${kind}">${kind}</span></td><td[^>]*><strong[^>]*>${amount}</strong><small[^>]*>${currency}</small>`));
   }
 });
 

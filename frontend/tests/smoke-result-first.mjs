@@ -689,7 +689,7 @@ try {
       await page.getByText('Expense saved and receipt linked.', { exact: true }).waitFor();
       const expenseRow = page.getByRole('table', { name: 'Transaction ledger' }).getByRole('row').filter({ hasText: 'North Market' });
       await expenseRow.getByRole('button', { name: 'North Market', exact: true }).waitFor();
-      await expenseRow.getByText('expense', { exact: true }).waitFor();
+      await expenseRow.locator('.finance-pill[data-kind="expense"]').waitFor({ state: 'attached' });
       assert.equal(saveAttempts, 2);
       await open('finance?view=receipts');
       await groups.getByRole('button', { name: 'High priority (2)' }).click();
