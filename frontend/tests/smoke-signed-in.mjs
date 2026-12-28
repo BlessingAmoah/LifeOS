@@ -211,8 +211,8 @@ try {
     await page.getByText('Task completed on', { exact: false }).waitFor();
     await page.getByRole('link', { name: 'Open habit', exact: true }).click();
     const newHabit = page.getByRole('article').filter({ has: page.getByRole('button', { name: targetHabit, exact: true }) });
-    await newHabit.getByText('Streak: 0', { exact: true }).waitFor();
     await newHabit.getByRole('checkbox', { name: `Complete ${targetHabit}`, exact: true }).waitFor();
+    assert.equal(await newHabit.getByText(/^Streak:/).count(), 0);
     await page.setViewportSize({ width: 1280, height: 844 });
     console.log('Converted a legacy habit into a completed task and then a new habit without losing history or inventing a streak.');
 

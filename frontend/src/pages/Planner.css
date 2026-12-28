@@ -305,7 +305,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: .45rem;
 }
-.planner [data-activity-layout='grid'] :is(.planner-rows > li, .planner-habit-card .habit-header) {
+.planner [data-activity-layout='grid'] .planner-rows > li {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
   grid-template-rows: 1fr auto;
@@ -318,10 +318,7 @@
   border-radius: .55rem;
 }
 .planner [data-activity-layout='grid'] .planner-habit-cards { margin-block-start: .4rem; }
-.planner [data-activity-layout='grid'] .planner-habit-card .habit-header:not(:has(> .planner-check)) {
-  grid-template-columns: minmax(0, 1fr);
-}
-.planner [data-activity-layout='grid'] :is(.planner-rows, .planner-habit-card) .card-actions-trigger {
+.planner [data-activity-layout='grid'] .planner-rows .card-actions-trigger {
   grid-column: -2;
   justify-self: end;
 }

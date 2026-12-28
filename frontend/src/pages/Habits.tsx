@@ -225,11 +225,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
   );
 
   const renderHabitCard = (habit: Habit, status = periodStatus(habit)) => {
-    const nextDate = !status && inPlanner
-      ? habitOccurrence(habit, habit.scheduled_on && habit.scheduled_on > today ? parseISO(habit.scheduled_on) : localToday)?.dueOn
-      : undefined;
-    const description = status ? statusText(status)
-      : nextDate && nextDate > today ? `${habit.recurring === false ? 'Scheduled' : 'Next check-in'} ${shortDate(nextDate)}` : null;
+    const description = status ? statusText(status) : null;
     return <HabitCard
       key={habit.id}
       habit={habit}
@@ -259,6 +255,20 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
   const earlier = plannerHabits.filter(({ status }) => status && status.dueOn < today && !status.done && !status.skipped);
   const checkedIn = plannerHabits.filter(({ status }) => status?.done || status?.skipped);
   const notDue = plannerHabits.filter(({ status }) => !status);
+  const nextCheckIn = (habit: Habit) => {
+    const dueOn = habitOccurrence(habit, habit.scheduled_on && habit.scheduled_on > today
+      ? parseISO(habit.scheduled_on) : localToday)?.dueOn;
+    return dueOn && dueOn > today ? dueOn : undefined;
+  };
+  const notDueGroups = [...notDue.reduce((groups, row) => {
+    const date = nextCheckIn(row.habit) ?? '';
+    groups.set(date, [...(groups.get(date) ?? []), row]);
+    return groups;
+  }, new Map<string, typeof plannerHabits>())].sort(([a], [b]) => !a ? 1 : !b ? -1 : a.localeCompare(b));
+  const tomorrow = format(addDays(localToday, 1), 'yyyy-MM-dd');
+  const nextLabel = (date: string) => format(parseISO(date),
+    date.slice(0, 4) === today.slice(0, 4) || date < format(addDays(localToday, 180), 'yyyy-MM-dd') ? 'EEE, MMM d' : 'EEE, MMM d, yyyy');
+  const firstNext = notDueGroups[0]?.[0];
   const checkedInLabel = checkedIn.some(({ status }) => status?.skipped) ? 'Checked in or skipped'
     : checkedIn.some(({ status }) => status?.log && status.log.date < today) ? 'Checked in this period' : 'Checked in today';
   const renderPlannerCards = (rows: typeof plannerHabits) => <div className="planner-habit-cards">
@@ -271,6 +281,17 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
       </div>
       {rows.length ? renderPlannerCards(rows) : <p>{empty}</p>}
     </section>;
+  const notDueGroup = notDue.length > 0 && <section className="planner-habits-panel" aria-labelledby="planner-habits-not-due"
+    data-habit-group="not-due">
+    <div className="planner-habits-group-heading">
+      <h3 id="planner-habits-not-due">Not due today</h3><span className="planner-habits-count">{notDue.length}</span>
+    </div>
+    {notDueGroups.map(([date, rows]) => <div key={date || 'none'} className="planner-habits-date">
+      <h4>{date ? <time dateTime={date}>
+        {date === tomorrow ? `Tomorrow · ${nextLabel(date)}` : nextLabel(date)}</time> : 'No upcoming check-in'}</h4>
+      {renderPlannerCards(rows)}
+    </div>)}
+  </section>;
 
   return (
     <div className={inPlanner ? 'habits planner-habits' : 'habits'} data-activity-layout={activityLayout.layout}>
@@ -278,16 +299,15 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
       <div className="page-header history-heading">
         {inPlanner ? <h2 ref={plannerHeading} tabIndex={-1} id="planner-habits-heading">Habits</h2> : <h1>Habits</h1>}
         {inPlanner && <time dateTime={today}>{format(localToday, 'EEEE, MMM d')}</time>}
-        {(viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
+        {!inPlanner && (viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
       </div>
       <PlannerReturnLink />
-      {inPlanner && <p>Check in on what is due and review your routines in one place.</p>}
       {!inPlanner && <nav className="daily-views" aria-label="Habit views">
         {habitViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>}
       <div className="daily-actions" hidden={viewMode === 'today' && showForm}>
-        {inPlanner && <label className="habit-frequency-filter">Frequency <select value={frequencyFilter}
+        {inPlanner && <label className="habit-frequency-filter"><span>Frequency</span> <select value={frequencyFilter}
             onChange={event => selectFrequency(event.currentTarget.value)}>
             <option value="all">All habits</option>
             {frequencyGroups.slice(0, 3).map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
@@ -296,6 +316,9 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
                 <option key={group.id} value={group.id}>{group.label}</option>)}
             </optgroup>
           </select></label>}
+        {inPlanner && (viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
+        {inPlanner && viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
+          <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} today={today} inPlanner={inPlanner} />}
         {!inPlanner && (viewMode === 'today' ? <DetailPanel title="Choose a habit schedule" trigger="Add habit" triggerClassName="btn-primary"
           triggerRef={addHabitTrigger}>
           {close => <div className="habit-schedule-options">
@@ -330,10 +353,17 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
             </div>
           </form>}
         </DetailPanel>}
-        {viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
+        {!inPlanner && viewMode === 'list' && visibleHabits && visibleHabits.length > 0 &&
           <HabitExport key={`${activeFilter}:${frequencyFilter}`} habits={visibleHabits} today={today} inPlanner={inPlanner} />}
       </div>
       {viewMode !== 'calendar' && <PlannerLayoutOptions label={inPlanner ? 'Habits layout' : 'Standalone habits layout'} {...activityLayout} />}
+      {inPlanner && viewMode === 'list' && plannerHabits.length > 0 && <p className="planner-habits-chips">
+        <span data-tone="due">{due.length} due today</span>
+        {earlier.length > 0 && <span data-tone="earlier">{earlier.length} earlier</span>}
+        <span data-tone="done"><span aria-hidden="true">✓ </span>{checkedIn.length} checked in</span>
+        <span>{notDue.length} not due</span>
+        {firstNext && <span>Next: <time dateTime={firstNext}>{nextLabel(firstNext)}</time></span>}
+      </p>}
       </div>
       {plannerActions && <DailyUndo actions={plannerActions} />}
 
@@ -417,14 +447,14 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
             <p className="habit-list-message" role="status">The habit isn’t available in this list.</p>}
           {visibleHabits && visibleHabits.length > 0 ? (
             inPlanner ? <>
-              {plannerGroup('due', 'Due today', due, 'No outstanding check-ins due today in this view.')}
+              {plannerGroup('due', 'Due today', due, 'Nothing due today in this view. 🎉')}
               {plannerGroup('earlier', 'Earlier check-ins', earlier)}
               {checkedIn.length > 0 && <details className="planner-habits-panel" data-habit-group="checked-in"
                 open={checkedIn.some(({ habit }) => habit.id === resultId) || undefined}>
                 <summary>{checkedInLabel} ({checkedIn.length})</summary>
                 {renderPlannerCards(checkedIn)}
               </details>}
-              {plannerGroup('not-due', 'Not due today', notDue)}
+              {notDueGroup}
             </> : visibleHabits.map(habit => renderHabitCard(habit))
           ) : (
             <EmptyState
@@ -858,6 +888,12 @@ const HabitCard = ({
             year !== null && !today.startsWith(`${year}-`) ? `${year}-01-01` : today)} onClick={close}>Open habit history</Link>
         </>}
       </DetailPanel>
+      <span className="planner-habit-meta">
+        <span className="planner-habit-tag">{habitGroup(habit).label}</span>
+        {streak !== null && streak > 0 && <span className="planner-habit-streak">
+          <span aria-hidden="true">🔥 {streak}</span><span className="habit-visually-hidden">Streak: {streak}</span>
+        </span>}
+      </span>
       <HabitActions name={habit.name} onEdit={onEdit} onMove={onMove} onDelete={onDelete} isDeleting={isDeleting}
         conversionId={habit.id}
         checkInActions={checkIn && !checkIn.done ? close => <>
@@ -871,10 +907,7 @@ const HabitCard = ({
           }}>{checkIn.skipped ? 'Undo skip' : 'Skip check-in'}</button>
         </> : undefined} />
     </div>
-    <div className="habit-current-status">
-      <span>{habitGroup(habit).label} · {currentStatus ?? 'No check-in due today.'}</span>
-      {streak !== null && <span>Streak: {streak}</span>}
-    </div>
+    {currentStatus && <p className="habit-current-status">{currentStatus}</p>}
     {checkIn && <HabitQuickCheckIn name={habit.name} date={checkIn.log?.date ?? today} status={checkIn.log?.status}
       disabled={isLogging} onSave={status => onLog(status, checkIn.log?.date ?? today, true)} />}
   </article>;

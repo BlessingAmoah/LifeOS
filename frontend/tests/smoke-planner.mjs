@@ -235,8 +235,20 @@ try {
     const laterHabits = page.getByRole('region', { name: 'Not due today', exact: true });
     await dueHabits.getByRole('checkbox', { name: 'Complete Monthly check-in' }).waitFor();
     await earlierHabits.getByRole('checkbox', { name: 'Complete Review earlier notes' }).waitFor();
-    await laterHabits.getByText(/Next check-in Dec 24/).waitFor();
+    assert.deepEqual(await laterHabits.getByRole('heading', { level: 4 }).allTextContents(),
+      ['Tomorrow · Thu, Dec 24', 'Mon, Dec 28']);
+    assert.deepEqual(await laterHabits.locator('.planner-habits-date').evaluateAll(groups => groups.map(group =>
+      [...group.querySelectorAll('.planner-detail')].map(button => button.textContent))),
+      [['Starts tomorrow'], ['Weekday practice', 'One-time reminder']]);
     assert.equal(await laterHabits.getByRole('checkbox').count(), 0);
+    assert.deepEqual(await page.locator('.planner-habits-chips > span').allTextContents(),
+      ['3 due today', '1 earlier', '✓ 3 checked in', '3 not due', 'Next: Thu, Dec 24']);
+    const tagRow = laterHabits.getByRole('article').filter({ has: page.getByRole('button', { name: 'Weekday practice', exact: true }) });
+    assert.equal(await tagRow.locator('.planner-habit-tag').textContent(), 'Weekdays');
+    assert.equal(await tagRow.locator('.planner-habit-streak').count(), 0, 'a zero streak is hidden');
+    const [rowName, rowActions] = await Promise.all([tagRow.locator('.planner-detail').boundingBox(),
+      tagRow.getByRole('button', { name: 'Actions for Weekday practice' }).boundingBox()]);
+    assert.ok(Math.abs(rowName.y + rowName.height / 2 - (rowActions.y + rowActions.height / 2)) < 2, 'List row actions share the name line');
     assert.equal(await habitCard('Morning prayer').count(), 0);
     const habitLayout = page.getByRole('group', { name: 'Habits layout' });
     const taskLayout = page.getByRole('group', { name: 'Tasks layout' });
@@ -259,6 +271,14 @@ try {
     await habitLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
     await habitLayout.getByRole('button', { name: 'Grid', exact: true }).press('Enter');
     await checkTabGrid(dueHabits.getByRole('article'));
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const card = dueHabits.getByRole('article').first();
+      const [name, actions, cardBox] = await Promise.all([card.locator('.planner-detail').boundingBox(),
+        card.locator('.card-actions-trigger').boundingBox(), card.boundingBox()]);
+      assert.ok(actions.y < name.y + name.height && actions.x + actions.width <= cardBox.x + cardBox.width + 1,
+        `${width}px: grid card actions sit beside the name`);
+    }
     await page.reload();
     await habitLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await page.setViewportSize({ width: 1280, height: 844 });
@@ -306,7 +326,8 @@ try {
     await checkedHabits.click();
     await monthly.getByText('Streak: 1', { exact: true }).waitFor();
     await monthly.getByRole('checkbox', { name: 'Reopen Monthly check-in' }).click();
-    await monthly.getByText('Streak: 0', { exact: true }).waitFor();
+    await monthly.getByRole('checkbox', { name: 'Complete Monthly check-in' }).waitFor();
+    assert.equal(await monthly.getByText(/^Streak:/).count(), 0);
     await monthly.getByRole('button', { name: 'Monthly check-in', exact: true }).click();
     const habitDetails = page.getByRole('dialog', { name: 'Monthly check-in', exact: true });
     await habitDetails.getByRole('list', { name: 'Seven-day check-ins for Monthly check-in' }).waitFor();
