@@ -410,17 +410,31 @@ try {
             const [a, b, c] = await Promise.all([entries.first().boundingBox(), entries.nth(1).boundingBox(), entries.nth(2).boundingBox()]);
             const beside = (left, right) => right.x >= left.x + left.width && right.y === left.y;
             const below = (upper, lower) => lower.x === upper.x && lower.y >= upper.y + upper.height;
-            assert.ok(width === 1280 ? beside(a, b) && beside(b, c) :
-              width === 390 ? beside(a, b) && below(a, c) : below(a, b) && below(b, c),
-            `${target} grid should adapt at ${width}px`);
-            const rows = await entries.evaluateAll(cards => cards.map(card => [...card.querySelectorAll('.health-icon-action')]
-              .map(control => control.getBoundingClientRect().toJSON())));
-            for (const row of rows) {
-              assert.equal(row.length, 3);
-              assert.ok(row.every(({ y, width, height }) => y === row[0].y && width >= 44 && height >= 44),
-                `${target} actions should fit on one row at ${width}px`);
+            if (history) {
+              // History's grid is a month calendar: days sit side by side at every width, seven per week down to a four-column phone fallback.
+              // The calendar's second row is always a full week (or four days in the phone fallback).
+              const week = await entries.evaluateAll(days => days.map(day => day.getBoundingClientRect().toJSON())
+                .filter((day, _, all) => day.y === all[7].y));
+              assert.equal(week.length, width === 320 ? 4 : 7, `${target} calendar columns at ${width}px`);
+              assert.ok(week.every((day, index) => index === 0 || beside(week[index - 1], day)),
+                `${target} calendar should keep days side by side at ${width}px`);
+              await views.getByRole('button', { name: 'List', exact: true }).click();
+              const menus = await entries.evaluateAll(rows => rows.map(row => row.querySelector('.health-history-menu')?.getBoundingClientRect().toJSON()));
+              assert.ok(menus.length >= 3 && menus.every(menu => menu && menu.width >= 44 && menu.height >= 44),
+                `${target} rows should each have a 44px actions menu at ${width}px`);
+              selectors.push('.health-history button', '.health-history input', '.health-history select');
+            } else {
+              assert.ok(width === 1280 ? beside(a, b) && beside(b, c) :
+                width === 390 ? beside(a, b) && below(a, c) : below(a, b) && below(b, c),
+              `${target} grid should adapt at ${width}px`);
+              const rows = await entries.evaluateAll(cards => cards.map(card => [...card.querySelectorAll('.health-icon-action')]
+                .map(control => control.getBoundingClientRect().toJSON())));
+              for (const row of rows) {
+                assert.equal(row.length, 3);
+                assert.ok(row.every(({ y, width, height }) => y === row[0].y && width >= 44 && height >= 44),
+                  `${target} actions should fit on one row at ${width}px`);
+              }
             }
-            if (history) selectors.push('.health-history button', '.health-history input', '.health-history select');
           }
           if (target === 'habits?view=calendar' && width === 1280) {
             await page.locator('.habit-calendar-entry').first().waitFor();

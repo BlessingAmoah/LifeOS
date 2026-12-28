@@ -143,7 +143,8 @@ const Health = () => {
     if (showForm) formTitle.current?.focus();
     else if (isToday && previousFormView.current === 'today') todayAction.current?.focus();
     else if (isHistory && previousFormView.current === 'logs') {
-      const logLink = editingLog ? document.getElementById(historyAction.current ?? healthHistoryTriggerId(editingLog)) : null;
+      const actionId = historyAction.current ?? (editingLog && healthHistoryTriggerId(editingLog));
+      const logLink = actionId ? document.getElementById(actionId) : null;
       (logLink ?? document.getElementById(healthHistoryAddId))?.focus();
     }
     previousFormView.current = showForm ? formView : null;
@@ -204,7 +205,7 @@ const Health = () => {
     }
     saveMutation.mutate({ date: conflict.request.date, log_id: conflict.log_id, changes });
   };
-  const openLog = (view: 'today' | 'logs', log?: HealthLog, triggerId?: string) => {
+  const openLog = (view: 'today' | 'logs', log?: HealthLog, triggerId?: string, date?: string) => {
     saveMutation.reset();
     setSavedLog(false);
     setEmptyCheckIn(false);
@@ -212,7 +213,7 @@ const Health = () => {
     setEditingLog(log?.id);
     historyAction.current = triggerId;
     initialLog.current = {
-      logged_on: log?.logged_on.slice(0, 10) ?? (view === 'today' ? today : ''),
+      logged_on: log?.logged_on.slice(0, 10) ?? date ?? (view === 'today' ? today : ''),
       exercise: log?.exercise ?? '', sleep_hours: logNumber(log?.sleep_hours),
       water_liters: logNumber(log?.water_liters), steps: logNumber(log?.steps),
       active_energy_kcal: logNumber(log?.active_energy_kcal), exercise_minutes: logNumber(log?.exercise_minutes),
@@ -261,7 +262,7 @@ const Health = () => {
       </nav>
       {logView && <div className="daily-actions" />}
       {isHistory && <HealthHistory logs={healthLogs ?? []} year={year} ready={!isLoading && !error}
-        editing={showForm} saved={savedLog} onOpen={(log, triggerId) => openLog('logs', log, triggerId)} />}
+        editing={showForm} saved={savedLog} onOpen={(log, triggerId, date) => openLog('logs', log, triggerId, date)} />}
       {logView && isLoading && <LoadingSpinner message="Loading health logs..." />}
       {logView && error && <ErrorMessage message="Could not load health logs." onRetry={() => queryClient.invalidateQueries({ queryKey: ['health'] })} />}
       {viewMode === 'insights' && <HealthInsights today={today} />}
