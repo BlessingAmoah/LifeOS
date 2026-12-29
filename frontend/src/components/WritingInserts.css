@@ -28,6 +28,44 @@
 .writing-media-preview[data-size=large] { width: 9rem; }
 
 img[data-writing-image] { display: block; max-width: 100%; height: auto; margin-block: .65rem; }
-img[data-writing-image=small] { width: min(100%, 12rem); }
-img[data-writing-image=medium] { width: min(100%, 22rem); }
-img[data-writing-image=large] { width: 100%; }
+/* Sizes are limits, so a small crop keeps its own size; a chosen width (inline style) still respects them. */
+img[data-writing-image=small] { max-width: min(100%, 12rem); }
+img[data-writing-image=medium] { max-width: min(100%, 22rem); }
+img[data-writing-image=large] { max-width: 100%; }
+img[data-writing-image]:not([data-writing-width]) { width: auto; }
+
+.picture-tools-outline { position: fixed; z-index: 30; pointer-events: none; border: 3px solid var(--primary); border-radius: .4rem; }
+.picture-tools {
+  position: fixed; z-index: 31; display: flex; align-items: center; gap: .25rem; padding: .3rem; white-space: nowrap;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: .65rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.picture-tools :is(button, input) { min-height: 44px; min-width: 44px; }
+.picture-tools > button:not(.btn-primary) {
+  padding: 0 .7rem; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: .5rem; cursor: pointer;
+}
+.picture-tools > button[aria-pressed=true], .picture-tools-dialog [aria-pressed=true] {
+  color: var(--link); border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.picture-tools label { display: flex; align-items: center; gap: .35rem; padding-inline: .35rem; font-size: .85rem; color: var(--text); }
+.picture-tools input[type=range] { width: 7rem; accent-color: var(--primary); }
+.picture-tools output { min-width: 3.2rem; }
+@media (max-width: 480px) {
+  .picture-tools {
+    inset-inline: .75rem; bottom: calc(55px + env(safe-area-inset-bottom) + .5rem); overflow-x: auto; scrollbar-width: none;
+  }
+  .picture-tools > * { flex: none; }
+}
+.picture-crop-stage { position: relative; margin: 14px auto; line-height: 0; user-select: none; touch-action: none; background: #111; }
+.picture-crop-stage > img { display: block; width: 100%; height: 100%; opacity: .45; }
+.picture-tools-dialog { width: min(40rem, calc(100% - 1.5rem)); margin: auto; }
+.picture-crop-box {
+  position: absolute; border: 2px solid white; cursor: move; outline-offset: 3px;
+  background-repeat: no-repeat; box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
+}
+.picture-crop-handle { position: absolute; width: 22px; height: 22px; margin: -11px; background: white; border: 2px solid var(--primary); border-radius: 50%; }
+.picture-crop-handle.nw { left: 0; top: 0; cursor: nwse-resize; }
+.picture-crop-handle.ne { right: 0; top: 0; cursor: nesw-resize; }
+.picture-crop-handle.sw { left: 0; bottom: 0; cursor: nesw-resize; }
+.picture-crop-handle.se { right: 0; bottom: 0; cursor: nwse-resize; }
+.picture-crop-result { margin: .25rem 0; color: var(--text); }

@@ -1094,6 +1094,30 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     });
     assert.equal(imagePixels.width, imagePixels.height);
     assert.equal(imagePixels.corner, 0);
+    await insertedImage.click();
+    const pictureTools = page.getByRole('toolbar', { name: 'Picture tools' });
+    await pictureTools.getByRole('button', { name: 'Crop', exact: true }).click();
+    const cropDialog = page.getByRole('dialog', { name: 'Crop picture' });
+    const cropArea = cropDialog.getByRole('group', { name: /^Crop area/ });
+    await cropArea.focus();
+    for (let step = 0; step < 10; step++) await page.keyboard.press('Shift+ArrowUp');
+    await cropDialog.getByText(`Result: ${imagePixels.width} × ${Math.round(imagePixels.height * .8)} px`).waitFor();
+    await cropDialog.getByRole('button', { name: 'Apply crop' }).click();
+    await page.waitForFunction(height => document.querySelector('[aria-label="Entry body"] img[data-writing-image]')?.naturalHeight === height,
+      Math.round(imagePixels.height * .8));
+    await insertedImage.click();
+    await pictureTools.getByRole('slider', { name: 'Picture width' }).fill('100');
+    assert.equal((await insertedImage.boundingBox()).width, 100, 'A cropped drawing can be made smaller than its size limit');
+    await page.getByRole('status').getByText('Saved', { exact: true }).waitFor();
+    const croppedEntry = await (await request(auth, `/entries/${writingToolsEntry.id}`)).json();
+    const croppedPicture = croppedEntry.content.content.find(node => node.type === 'writingImage').attrs;
+    assert.deepEqual({ ...croppedPicture, src: undefined }, { src: undefined, alt: 'A transparent sketch', size: 'small', width: 100 });
+    assert.equal((await request(auth, `/entries/${writingToolsEntry.id}`, 'PUT', { ...croppedEntry,
+      content: { ...croppedEntry.content, content: croppedEntry.content.content.map(node => node.type === 'writingImage'
+        ? { ...node, attrs: { ...node.attrs, width: 8 } } : node) } })).status, 400, 'Picture widths stay within 16–1200px');
+    await page.reload();
+    assert.equal(await insertedImage.evaluate(image => [image.naturalHeight, image.style.width]).then(String),
+      `${Math.round(imagePixels.height * .8)},100px`);
 
     await page.goto(`${frontend}/dashboard/journal`);
     await page.getByRole('button', { name: /^Blank file/ }).click();

@@ -3,6 +3,7 @@ import WritingPages from './WritingPages';
 import { writingFonts } from './writingFonts';
 import WritingInserts, { clipboardPicture, pastedPicture } from './WritingInserts';
 import WritingAlignIcon from './WritingAlignIcon';
+import PictureTools, { type PicturePatch } from './PictureTools';
 import { documentCheckbox, documentListClipboard, exitEmptyDocumentTask, formatDocumentChecklist, indentDocumentList,
   repairDocumentTasks } from '../utils/documentLists';
 import './RichTextEditor.css';
@@ -19,6 +20,8 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
   const allowTabNavigation = useRef(false);
   const shortcutsId = useId();
   const [isFocused, setIsFocused] = useState(false);
+  const [picture, setPicture] = useState<HTMLImageElement | null>(null);
+  const [, setPictureVersion] = useState(0);
 
   useEffect(() => {
     if (editorRef.current && editorRef.current.innerHTML !== value) {
@@ -64,6 +67,45 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
     if (!restoreSelection()) return;
     document.execCommand(command, false, value);
     handleInput();
+  };
+
+  // Crop and remove go through execCommand so Undo can bring the picture back.
+  const replacePicture = (image: HTMLImageElement, html: string) => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || !editor.contains(image)) return;
+    editor.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNode(image);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.execCommand(html ? 'insertHTML' : 'delete', false, html);
+    setPicture(null);
+    handleInput();
+  };
+
+  const changePicture = (patch: PicturePatch) => {
+    const image = picture;
+    if (!image?.isConnected) return;
+    if (patch.src) {
+      const next = image.cloneNode() as HTMLImageElement;
+      next.src = patch.src;
+      next.removeAttribute('style');
+      delete next.dataset.writingWidth;
+      replacePicture(image, next.outerHTML);
+      return;
+    }
+    if (patch.size) image.dataset.writingImage = patch.size;
+    if (patch.alt !== undefined) image.alt = patch.alt;
+    if (patch.width === null) {
+      image.removeAttribute('style');
+      delete image.dataset.writingWidth;
+    } else if (patch.width) {
+      image.style.width = `${patch.width}px`;
+      image.dataset.writingWidth = String(patch.width);
+    }
+    handleInput();
+    setPictureVersion(version => version + 1);
   };
 
   const insertChecklist = () => {
@@ -337,6 +379,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
           handleInput();
         }}
         onKeyDown={event => {
+          if (event.key !== 'Shift') setPicture(null);
           if (event.target !== event.currentTarget || event.key === 'Shift') return;
           const navigate = allowTabNavigation.current;
           allowTabNavigation.current = event.key === 'Escape';
@@ -357,11 +400,17 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
           }
           handleInput();
         }}
+        onClick={event => {
+          const target = event.target;
+          setPicture(target instanceof HTMLImageElement && target.matches('img[data-writing-image]') ? target : null);
+        }}
         onFocus={() => setIsFocused(true)}
         onBlur={() => { setIsFocused(false); allowTabNavigation.current = false; }}
         data-placeholder={placeholder}
         suppressContentEditableWarning
       /></WritingPages>
+      <PictureTools image={picture} onChange={changePicture} onClose={() => setPicture(null)}
+        onRemove={() => { if (picture) replacePicture(picture, ''); }} />
     </div>
   );
 };

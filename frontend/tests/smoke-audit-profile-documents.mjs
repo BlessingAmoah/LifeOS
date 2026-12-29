@@ -533,6 +533,36 @@ try {
     }, png.toString('base64'));
     assert.equal(await noteBody.getByRole('img', { name: 'Pasted picture' }).getAttribute('data-writing-image'), 'medium',
       'A copied picture pastes straight into a text note');
+    await noteBody.evaluate(editor => {
+      editor.focus();
+      const canvas = document.createElement('canvas');
+      canvas.width = 200;
+      canvas.height = 100;
+      canvas.getContext('2d').fillRect(0, 0, 200, 100);
+      const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), char => char.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([bytes], 'wide.png', { type: 'image/png' }));
+      editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    const widePicture = noteBody.getByRole('img', { name: 'Pasted picture' }).last();
+    await page.waitForFunction(() => document.querySelectorAll('.editor-content img[alt="Pasted picture"]').length === 2);
+    await widePicture.click();
+    const pictureTools = page.getByRole('toolbar', { name: 'Picture tools' });
+    const toolsBox = await pictureTools.boundingBox();
+    assert.ok(toolsBox.x >= 0 && toolsBox.x + toolsBox.width <= width + 1 || width <= 480, `Picture tools fit at ${width}px`);
+    await pictureTools.getByRole('button', { name: 'Crop', exact: true }).click();
+    const cropDialog = page.getByRole('dialog', { name: 'Crop picture' });
+    await cropDialog.getByRole('button', { name: 'Square', exact: true }).click();
+    await cropDialog.getByText('Result: 100 × 100 px').waitFor();
+    await cropDialog.getByRole('button', { name: 'Apply crop' }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.editor-content img[alt="Pasted picture"]')]
+      .some(image => image.naturalWidth === 100 && image.naturalHeight === 100));
+    await widePicture.click();
+    await pictureTools.getByRole('slider', { name: 'Picture width' }).fill('40');
+    assert.equal(await widePicture.getAttribute('data-writing-width'), '40', 'A cropped picture can be made smaller');
+    assert.equal((await widePicture.boundingBox()).width, 40);
+    await pictureTools.getByRole('button', { name: 'Remove' }).click();
+    assert.equal(await noteBody.getByRole('img', { name: 'Pasted picture' }).count(), 1);
     const toolbarBox = await noteToolbar.boundingBox();
     assert.ok(width > 480 || toolbarBox.height <= 64, `The note toolbar stays one row at ${width}px`);
     assert.deepEqual(await noteToolbar.locator('button, select, input').evaluateAll(controls => controls

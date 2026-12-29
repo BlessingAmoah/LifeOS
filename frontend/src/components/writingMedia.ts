@@ -4,6 +4,9 @@ export type MediaSize = typeof mediaSizes[number];
 export type WritingMedia = { src: string; alt: string; size: MediaSize };
 export type WritingLink = { href: string; label: string };
 export const isMediaSize = (value: unknown): value is MediaSize => mediaSizes.some(size => size === value);
+export const minPictureSide = 16;
+export const isPictureWidth = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) >= minPictureSide && Number(value) <= 1200;
 export const isWritingSize = (value: unknown): boolean => writingSizes.some(size => size === value);
 
 export function writingLink(value: unknown) {

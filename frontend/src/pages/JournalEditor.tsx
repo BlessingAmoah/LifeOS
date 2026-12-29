@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react';
-import { Selection } from '@tiptap/pm/state';
+import { NodeSelection, Selection } from '@tiptap/pm/state';
 import WritingPages from '../components/WritingPages';
 import { isWritingFont, writingFonts } from '../components/writingFonts';
 import WritingInserts, { clipboardPicture, pastedPicture } from '../components/WritingInserts';
 import WritingAlignIcon from '../components/WritingAlignIcon';
+import PictureTools, { type PicturePatch } from '../components/PictureTools';
 import { isWritingAlignment, journalWritingTools } from '../components/JournalWritingTools';
 import { isWritingSize, writingSizes } from '../components/writingMedia';
 import StarterKit from '@tiptap/starter-kit';
@@ -90,7 +91,8 @@ const draftWarning = 'Leave this entry without saving the latest changes?';
 const asDraft = ({ folder_id, kind, title, subtitle, content }: JournalEntry): JournalDraft =>
   ({ folder_id, kind, title, subtitle, content });
 const withoutDefaultAlignment = ({ attrs, content, ...node }: JSONContent): JSONContent => {
-  const kept = attrs && Object.fromEntries(Object.entries(attrs).filter(([key, value]) => key !== 'textAlign' || isWritingAlignment(value)));
+  const kept = attrs && Object.fromEntries(Object.entries(attrs).filter(([key, value]) =>
+    key === 'textAlign' ? isWritingAlignment(value) : key !== 'width' || value !== null));
   return { ...node, ...(kept && Object.keys(kept).length && { attrs: kept }), ...(content && { content: content.map(withoutDefaultAlignment) }) };
 };
 const relatedModules = {
@@ -187,6 +189,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const warning = dirty || saving ? draftWarning : null;
   const confirmDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning, undefined, undefined, undefined, undefined, saving);
+  const [hiddenPicture, setHiddenPicture] = useState<number>();
   const editor = useEditor({
     extensions: editorExtensions, content: withMetadata(draft.content), editable: !readOnly,
     shouldRerenderOnTransaction: true,
@@ -227,7 +230,18 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     onUpdate: ({ editor: current }) => setDraft(value => ({
       ...value, content: withMetadata(withoutDefaultAlignment(current.getJSON()), value.content.attrs),
     })),
+    onSelectionUpdate: () => setHiddenPicture(undefined),
   });
+  const pictureAt = editor && !readOnly && editor.state.selection instanceof NodeSelection
+    && editor.state.selection.node.type.name === 'writingImage' && editor.state.selection.from !== hiddenPicture
+    ? editor.state.selection.from : undefined;
+  const pictureNode = pictureAt === undefined ? null : editor?.view.nodeDOM(pictureAt);
+  const changePicture = (patch: PicturePatch) => {
+    const node = pictureAt === undefined ? null : editor?.state.doc.nodeAt(pictureAt);
+    if (!editor || pictureAt === undefined || node?.type.name !== 'writingImage') return;
+    const tr = editor.state.tr.setNodeMarkup(pictureAt, undefined, { ...node.attrs, ...patch });
+    editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pictureAt)));
+  };
   useEffect(() => {
     editor?.setEditable(!readOnly && !changingTrash, false);
   }, [editor, readOnly, changingTrash]);
@@ -451,6 +465,10 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       editor.view.focus();
     }}>
       <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
+      <PictureTools image={pictureNode instanceof HTMLImageElement ? pictureNode : null} onChange={changePicture}
+        onClose={() => setHiddenPicture(pictureAt)} onRemove={() => {
+          if (editor && pictureAt !== undefined) editor.chain().focus().deleteRange({ from: pictureAt, to: pictureAt + 1 }).run();
+        }} />
     </WritingPages>
     <div className="journal-editor-footer">
       <span role="status">{status}</span>

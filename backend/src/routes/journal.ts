@@ -58,8 +58,9 @@ function validWritingLink(value: unknown) {
 }
 
 function validWritingImage(attrs: Record<string, unknown>) {
-  const { src, alt, size } = attrs;
-  return Object.keys(attrs).length === 3 && ['small', 'medium', 'large'].some(value => value === size)
+  const { src, alt, size, width } = attrs;
+  const sized = width === undefined || (Number.isInteger(width) && Number(width) >= 16 && Number(width) <= 1200);
+  return Object.keys(attrs).length === (width === undefined ? 3 : 4) && sized && ['small', 'medium', 'large'].some(value => value === size)
     && typeof alt === 'string' && alt.length <= 500 && !alt.includes('\0')
     && typeof src === 'string' && src.length <= 8_000_000 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(src);
 }
