@@ -13,13 +13,13 @@ import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePr
 import { useAuthStore } from '../context/AuthContext';
 import './Identity.css';
 
-const statementSection = { field: 'statement', label: 'Identity Statement', singular: 'statement' } as const;
+const statementSection = { field: 'statement', label: 'Identity statement', singular: 'statement' } as const;
 const detailSections = [
-  { field: 'core_values', alias: 'coreValues', label: 'Core Values', singular: 'value' },
-  { field: 'life_pillars', alias: 'lifePillars', label: 'Life Pillars', singular: 'pillar' },
-  { field: 'personal_rules', alias: 'personalRules', label: 'Rules & Principles', singular: 'rule' },
+  { field: 'core_values', alias: 'coreValues', label: 'Core values', singular: 'value' },
+  { field: 'life_pillars', alias: 'lifePillars', label: 'Life pillars', singular: 'pillar' },
+  { field: 'personal_rules', alias: 'personalRules', label: 'Rules & principles', singular: 'rule' },
   { field: 'strengths', alias: 'strengths', label: 'Strengths', singular: 'strength' },
-  { field: 'growth_areas', alias: 'growthAreas', label: 'Growth Areas', singular: 'growth area' },
+  { field: 'growth_areas', alias: 'growthAreas', label: 'Growth areas', singular: 'growth area' },
 ] as const;
 const sections = [statementSection, ...detailSections];
 type DetailSection = typeof detailSections[number];
@@ -310,7 +310,7 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
     count + (statementMode ? 1 : itemsOf(section, record.snapshot).length), 0);
   return <div className="identity-workspace">
     <header className="identity-header identity-panel">
-      {embedded ? <h2>Core Identity</h2> : <h1>Core Identity</h1>}
+      {embedded ? <h2>Core identity</h2> : <h1>Core identity</h1>}
       <p>Keep what guides you today separate from what you recorded for a particular season.</p>
       <nav className="identity-actions" aria-label="Identity workspace">
         <button type="button" className="btn-secondary" aria-current={view === 'current' ? 'page' : undefined}
@@ -319,7 +319,7 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
           disabled={disabled} onClick={() => { if (view === 'current') changeView(datedPeriod); }}>Dated records</button>
       </nav>
     </header>
-    <IdentityTabs id="identity-sections" label="Core Identity sections" options={sections} value={sectionKey} disabled={disabled}
+    <IdentityTabs id="identity-sections" label="Core identity sections" options={sections} value={sectionKey} disabled={disabled}
       onSelect={key => { if (key !== sectionKey) { reset(); setSection(key); } }} />
     <div className="identity-view-panel" id="identity-sections-panel" role="tabpanel" aria-labelledby={`identity-sections-${sectionKey}`}>
         <section className="identity-panel identity-records" aria-labelledby={`identity-${sectionKey}`}>
@@ -366,7 +366,7 @@ export default function Identity({ embedded = false }: { embedded?: boolean } = 
           {view === 'current' ? currentEntries.length
             ? <RecordCards className={`identity-cards identity-cards-${layout}`} role={statementMode ? undefined : 'list'}>{currentEntries}</RecordCards>
             : <p>No {name} saved yet.</p>
-            : records.isError ? <ErrorMessage message="Could not load Core Identity records." onRetry={() => void records.refetch()} />
+            : records.isError ? <ErrorMessage message="Could not load core identity records." onRetry={() => void records.refetch()} />
               : records.isLoading ? <p>Loading saved entries…</p>
                 : dates.size ? <div className="identity-date-groups">
                   {[...dates].sort(([a], [b]) => b.localeCompare(a)).map(([start, entries]) =>

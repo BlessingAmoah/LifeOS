@@ -257,7 +257,7 @@ export default function PaystubImport({ onBack, onClose, reportingDate, focusUpl
   return <section className="finance-panel payroll-workspace" aria-label="Paystub import">
     <div className="finance-panel-heading finance-intake-heading">
       <div>
-        {reportingDate && <p className="finance-intake-kicker">Finance / Imports &amp; Receipts</p>}
+        {reportingDate && <p className="finance-intake-kicker">Finance / Imports &amp; receipts</p>}
         <h2>{reportingDate ? 'Payroll' : 'Import paystub'}</h2>
         {reportingDate && <p className="finance-muted payroll-heading-copy">Review current pay and reported year-to-date amounts from saved paystubs.</p>}
       </div>

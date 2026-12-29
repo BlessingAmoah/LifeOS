@@ -51,7 +51,7 @@ try {
       assert.match(await contact.getByRole('link', { name: 'Report a security concern' }).getAttribute('href'), /\?subject=SECURITY$/);
       await contact.getByRole('link', { name: 'Account and data requests' }).press('Enter');
       await page.waitForURL('**/contact#account-support');
-      await page.getByRole('heading', { name: /Account Support/ }).and(page.locator(':focus')).waitFor();
+      await page.getByRole('heading', { name: /Account support/ }).and(page.locator(':focus')).waitFor();
       await noOverflow();
       if (width === 320) {
         await page.addStyleTag({ content: '.contact-email a { letter-spacing: 1px; }' });

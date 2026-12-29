@@ -94,7 +94,7 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
       </select>
     </div>
     <div className="form-group">
-      <label htmlFor={`${id}-identity`}>Identity Link (optional)</label>
+      <label htmlFor={`${id}-identity`}>Identity link (optional)</label>
       <textarea id={`${id}-identity`} rows={3} placeholder="How does this habit connect to your identity?"
         {...register('identity_link')} />
     </div>

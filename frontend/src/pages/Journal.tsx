@@ -320,7 +320,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
   const unfiledActions = (onFolderPage: boolean) =>
     <JournalDropdown icon={!onFolderPage} label={onFolderPage ? 'Folder options' : 'Options for Unfiled'}>{close =>
       <button type="button" disabled={busy} onClick={() => { close(); setUnfiledVisibility(!unfiledHidden); }}>
-        {unfiledHidden ? 'Show Unfiled' : 'Hide Unfiled'}
+        {unfiledHidden ? 'Show unfiled' : 'Hide unfiled'}
       </button>
     }</JournalDropdown>;
 
@@ -371,7 +371,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
       </div>
     </li>;
   };
-  const searchLabel = inTrash ? 'Search Trash' : isFolderView ? 'Search this folder' : 'Search entries';
+  const searchLabel = inTrash ? 'Search trash' : isFolderView ? 'Search this folder' : 'Search entries';
   const renderFolderLink = (item: JournalFolder) => <li key={`folder-${item.id}`} className="journal-folder-card">
     <Link id={collectionLinkId(item.id)} className="btn-secondary journal-pick journal-folder-tile"
       to={collectionPath(item.id)} aria-disabled={busy || undefined} onClick={followCollection}>
@@ -410,7 +410,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
       <Link className="btn-secondary" to={collectionPath('trash')} id={collectionLinkId('trash')}
         aria-disabled={busy || undefined} onClick={followCollection}>Trash</Link>
       {unfiledHidden && <button type="button" className="btn-secondary" disabled={busy}
-        onClick={() => setUnfiledVisibility(false)}>Show Unfiled</button>}
+        onClick={() => setUnfiledVisibility(false)}>Show unfiled</button>}
     </div>
   </section>;
 
@@ -592,9 +592,9 @@ function JournalWorkspace({ userId }: { userId: string }) {
                   <button type="button" disabled={busy || !folders.isSuccess} onClick={() => openEntry(item, close())}>Edit entry</button>
                   <button type="button" disabled={busy || !folders.isSuccess} onClick={() => { close(); setMoving(item); }}>Move to folder</button>
                   <button type="button" disabled={busy} onClick={() => { close(); setConfirm({
-                    title: 'Send entry to Trash?', consequence: 'You can restore this entry from Trash.', label: 'Send to Trash',
+                    title: 'Send entry to trash?', consequence: 'You can restore this entry from Trash.', label: 'Send to trash',
                     run: () => sendToTrash(item),
-                  }); }}>Send to Trash</button>
+                  }); }}>Send to trash</button>
                 </>}</JournalDropdown>
               </li>)}
             </ul>}

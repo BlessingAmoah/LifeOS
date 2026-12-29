@@ -25,13 +25,13 @@ export async function verifyPlannerShopping(frontend, backend, fixture, request,
       state: { isAuthenticated: true, user, token, lastActivityAt: Date.now() }, version: 0,
     })), await login.json());
     await page.goto(`${frontend}/dashboard/planner`);
-    await page.getByRole('link', { name: 'Shopping & Supplies' }).click();
-    const shell = page.getByRole('region', { name: 'Shopping & Supplies' });
+    await page.getByRole('link', { name: 'Shopping & supplies' }).click();
+    const shell = page.getByRole('region', { name: 'Shopping & supplies' });
     const button = name => shell.getByRole('button', { name, exact: true });
     const view = name => shell.getByRole('group', { name: 'Shopping views' }).getByRole('button', { name });
     const importList = async items => {
       await button('Import list').click();
-      const dialog = page.getByRole('dialog', { name: 'Import Shopping & Supplies' });
+      const dialog = page.getByRole('dialog', { name: 'Import shopping & supplies' });
       await dialog.getByLabel('Shopping-list file').setInputFiles({
         name: 'candidate.json', mimeType: 'application/json',
         buffer: Buffer.from(JSON.stringify({ format: 'lifeos-shopping-v1', items })),

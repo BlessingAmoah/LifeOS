@@ -483,7 +483,7 @@ try {
     const noteHeader = await page.locator('.layout-header').boundingBox();
     assert.ok(Math.abs((await noteToolbar.boundingBox()).y - noteHeader.y - noteHeader.height) < 2);
     const noteScroll = await page.evaluate(() => window.scrollY);
-    const font = noteToolbar.getByTitle('Font Family', { exact: true });
+    const font = noteToolbar.getByTitle('Font family', { exact: true });
     await font.focus();
     await font.selectOption('Georgia');
     await noteBody.locator('font[face="Georgia"]').getByText('Selected passage', { exact: true }).waitFor();

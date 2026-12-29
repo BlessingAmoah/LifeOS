@@ -224,7 +224,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
               }
             }}
             className="toolbar-select"
-            title="Font Size"
+            title="Font size"
           >
             <option value="">Size</option>
             <option value="1">8px</option>
@@ -246,7 +246,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
               }
             }}
             className="toolbar-select"
-            title="Font Family"
+            title="Font family"
           >
             <option value="">Font</option>
             {Object.values(writingFonts).map(font => <option key={font} value={font}>{font}</option>)}
@@ -258,14 +258,14 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
             type="color"
             onChange={(e) => setFontColor(e.target.value)}
             className="toolbar-color"
-            title="Text Color"
+            title="Text color"
             defaultValue="#000000"
           />
           <input
             type="color"
             onChange={(e) => execCommand('backColor', e.target.value)}
             className="toolbar-color"
-            title="Background Color"
+            title="Background color"
             defaultValue="#ffffff"
           />
         </div>

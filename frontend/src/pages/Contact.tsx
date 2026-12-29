@@ -12,7 +12,7 @@ const Contact = () => {
         <button onClick={() => navigate(-1)} className="back-button">
           ← Back
         </button>
-        <h1>Contact Us</h1>
+        <h1>Contact us</h1>
         <nav className="contact-actions" aria-label="Contact options">
           <a className="btn-primary" href="mailto:blessingamoah2@gmail.com">Email support</a>
           <a className="btn-secondary" href="mailto:blessingamoah2@gmail.com?subject=SECURITY">Report a security concern</a>
@@ -33,7 +33,7 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2>Privacy &amp; Security</h2>
+            <h2>Privacy &amp; security</h2>
             <p>
               If you have concerns about privacy or security, or need to report a security issue, 
               please contact us immediately at the email above with "SECURITY" in the subject line.
@@ -41,7 +41,7 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2 id="account-support" tabIndex={-1}>Account Support</h2>
+            <h2 id="account-support" tabIndex={-1}>Account support</h2>
             <p>
               For a copy of selected Finance records, sign in and go to <Link to="/dashboard/profile?view=privacy">Settings → Data export</Link>.
               The ZIP is not a
@@ -62,7 +62,7 @@ const Contact = () => {
           </section>
 
           <section className="contact-section">
-            <h2>Feature Requests</h2>
+            <h2>Feature requests</h2>
             <p>
               We're always looking to improve LifeOS. If you have ideas for new features or 
               enhancements, we'd love to hear them!

@@ -103,7 +103,7 @@ export default function BudgetBulkTools({ selection, current, editing, onDirty, 
   return <details className="budget-bulk-tools">
     <summary className="btn-secondary">Tools</summary>
     <div className="budget-tool-options">{displayOptions}</div>
-    <h4>Copy / Paste targets</h4>
+    <h4>Copy / paste targets</h4>
     <p>Update planned amounts for the {period} budget starting {date} ({currency}). Existing targets can be replaced;
       actuals and transactions stay unchanged.</p>
     <button type="button" className="btn-secondary" disabled={editing || busy} onClick={() => {

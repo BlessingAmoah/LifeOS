@@ -9,7 +9,7 @@ const FAQ = () => {
   const [query, setQuery] = useState('');
   const faqs = [
     {
-      category: 'Getting Started',
+      category: 'Getting started',
       questions: [
         {
           q: 'How do I create an account?',
@@ -30,7 +30,7 @@ const FAQ = () => {
       ]
     },
     {
-      category: 'Features & Usage',
+      category: 'Features & usage',
       questions: [
         {
           q: 'What can I track in LifeOS?',
@@ -55,7 +55,7 @@ const FAQ = () => {
       ]
     },
     {
-      category: 'Privacy & Security',
+      category: 'Privacy & security',
       questions: [
         {
           q: 'Is my data secure?',
@@ -80,7 +80,7 @@ const FAQ = () => {
       questions: [
         {
           q: 'What if I forget my password?',
-          a: 'Use the "Forgot Password" link on the login page. You\'ll receive a verification code via email to reset your password securely.'
+          a: 'Use the "Forgot password?" link on the login page. You\'ll receive a verification code via email to reset your password securely.'
         },
         {
           q: 'Can I use LifeOS on mobile devices?',
@@ -131,7 +131,7 @@ const FAQ = () => {
         <button onClick={() => navigate(-1)} className="back-button">
           ← Back
         </button>
-        <h1>Frequently Asked Questions</h1>
+        <h1>Frequently asked questions</h1>
         <p className="faq-intro">
           Find answers to common questions about LifeOS. Can't find what you're looking for? 
           <Link to="/contact"> Contact us</Link> and we'll be happy to help!
@@ -166,7 +166,7 @@ const FAQ = () => {
         <div className="faq-footer">
           <p>Still have questions?</p>
           <Link to="/contact" className="btn btn-primary">
-            Contact Us
+            Contact us
           </Link>
         </div>
       </div>

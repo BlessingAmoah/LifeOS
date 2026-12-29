@@ -919,7 +919,7 @@ try {
     await open('personal?section=learning');
     const writeAnother = page.getByRole('button', { name: 'Write another', exact: true });
     await writeAnother.press('Enter');
-    const reflection = page.getByRole('textbox', { name: 'Learning Themes', exact: true });
+    const reflection = page.getByRole('textbox', { name: 'Learning themes', exact: true });
     await reflection.and(page.locator(':focus')).waitFor();
     assert.equal(await reflection.inputValue(), '');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -951,8 +951,8 @@ try {
       assert.equal(await page.getByText('Keep this book', { exact: true }).count(), 0);
     }
     await reflectionPeriod.selectOption('current');
-    const learningReader = page.getByRole('dialog', { name: 'Learning Themes reflection' });
-    await page.getByRole('button', { name: 'Read reflection: Learning Themes' }).click();
+    const learningReader = page.getByRole('dialog', { name: 'Learning themes reflection' });
+    await page.getByRole('button', { name: 'Read reflection: Learning themes' }).click();
     await learningReader.getByRole('button', { name: 'Edit reflection' }).click();
     assert.equal(await reflection.inputValue(), 'Remember this reflection');
     await reflection.fill('Updated reflection');
@@ -997,8 +997,8 @@ try {
     await page.setViewportSize({ width: 1280, height: 844 });
     await open('christian-life');
     await page.getByRole('link', { name: 'Personal growth', exact: true }).click();
-    await page.getByRole('button', { name: 'Write new: Character Formation Notes' }).click();
-    await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A draft for Personal Growth only');
+    await page.getByRole('button', { name: 'Write new: Character formation notes' }).click();
+    await page.getByRole('textbox', { name: 'Character formation notes' }).fill('A draft for Personal Growth only');
     await confirm(() => page.evaluate(() => history.back()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Christian life', exact: true }).waitFor();
     const writeUpward = page.getByRole('button', { name: 'Write new: Upward' });
@@ -1025,14 +1025,14 @@ try {
     await confirm(() => page.evaluate(() => history.forward()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Personal growth', exact: true }).waitFor();
     await page.getByRole('combobox', { name: 'Growth section' }).selectOption('reflections');
-    await page.getByRole('button', { name: 'Write new: Character Formation Notes' }).click();
-    assert.equal(await page.getByRole('textbox', { name: 'Character Formation Notes' }).inputValue(), '');
-    await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A saved note for this section');
+    await page.getByRole('button', { name: 'Write new: Character formation notes' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Character formation notes' }).inputValue(), '');
+    await page.getByRole('textbox', { name: 'Character formation notes' }).fill('A saved note for this section');
     await saveReflection.click();
-    const characterReader = page.getByRole('dialog', { name: 'Character Formation Notes reflection' });
+    const characterReader = page.getByRole('dialog', { name: 'Character formation notes reflection' });
     await characterReader.getByText('A saved note for this section').waitFor();
     await characterReader.getByRole('button', { name: 'Close reflection' }).click();
-    await page.getByRole('button', { name: 'Read reflection: Character Formation Notes' }).and(page.locator(':focus')).waitFor();
+    await page.getByRole('button', { name: 'Read reflection: Character formation notes' }).and(page.locator(':focus')).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('section'), 'reflections');
     await page.setViewportSize({ width: 390, height: 844 });
 
@@ -1147,8 +1147,8 @@ try {
     await open('identity');
     profile = { ...profile, coreValues: [{ value: 'Patience', description: 'Listen first' }, { value: 'Courage' }] };
     await page.reload();
-    const identity = page.getByRole('region', { name: 'Identity Statement' });
-    const tabs = page.getByRole('tablist', { name: 'Core Identity sections' });
+    const identity = page.getByRole('region', { name: 'Identity statement' });
+    const tabs = page.getByRole('tablist', { name: 'Core identity sections' });
     const period = page.getByRole('combobox', { name: 'Period', exact: true });
     const identityButton = name => page.getByRole('button', { name, exact: true });
     const currentIdentity = identityButton('Current identity');
@@ -1156,7 +1156,7 @@ try {
     await currentIdentity.and(page.locator('[aria-current=page]')).waitFor();
     assert.equal(await period.count(), 0);
     assert.deepEqual(await tabs.getByRole('tab').allTextContents(),
-      ['Identity Statement', 'Core Values', 'Life Pillars', 'Rules & Principles', 'Strengths', 'Growth Areas']);
+      ['Identity statement', 'Core values', 'Life pillars', 'Rules & principles', 'Strengths', 'Growth areas']);
     for (const [width, columns] of [[320, 2], [390, 2], [700, 3], [1280, 6]]) {
       await page.setViewportSize({ width, height: 844 });
       const boxes = await tabs.getByRole('tab').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
@@ -1187,14 +1187,14 @@ try {
       }
     };
     const selectSection = name => tabs.getByRole('tab', { name, exact: true }).click();
-    const values = page.getByRole('region', { name: 'Core Values' });
-    await selectSection('Core Values');
+    const values = page.getByRole('region', { name: 'Core values' });
+    await selectSection('Core values');
     const valueCards = values.getByRole('listitem').filter({ hasText: /Patience|Courage/ });
     const identityGrid = page.getByRole('group', { name: 'Record layout' }).getByRole('button', { name: 'Grid' });
     await identityGrid.click();
     await page.reload();
     await identityGrid.and(page.locator('[aria-pressed=true]')).waitFor();
-    await selectSection('Core Values');
+    await selectSection('Core values');
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await valueCards.last().waitFor();
@@ -1208,7 +1208,7 @@ try {
       await noOverflow();
     }
     const valueCardWidth = (await valueCards.first().boundingBox()).width;
-    await selectSection('Identity Statement');
+    await selectSection('Identity statement');
     const statementReader = page.getByRole('dialog', { name: 'Identity statement', exact: true });
     const statementEditor = page.getByRole('dialog', { name: /^(Edit|Add) statement$/ });
     const saveStatement = statementEditor.getByRole('button', { name: 'Save statement' });
@@ -1235,7 +1235,7 @@ try {
     await identity.getByRole('button', { name: 'Edit statement' }).waitFor();
     const statementBox = await identity.getByRole('article').boundingBox();
     assert.ok(statementBox && Math.abs(statementBox.width - valueCardWidth) < 1,
-      'A single Current statement should use the same grid width as a Core Values card');
+      'A single Current statement should use the same grid width as a Core values card');
     await page.setViewportSize({ width: 320, height: 844 });
     await selectView('Weekly');
     assert.equal(await identity.getByText('Be present', { exact: true }).count(), 0);
@@ -1256,7 +1256,7 @@ try {
     await statementReader.getByText('An example dated note').waitFor();
     await closeReader(statementReader);
     assert.equal(identityRecords[0].starts_on, '2026-12-28');
-    await selectSection('Core Values');
+    await selectSection('Core values');
     assert.equal(await page.getByText('Show up for others', { exact: true }).count(), 0);
     await values.getByRole('button', { name: 'Add value' }).click();
     const valueEditor = page.getByRole('dialog', { name: /^(Edit|Add) value$/ });
@@ -1272,7 +1272,7 @@ try {
     await valueEditor.getByRole('button', { name: 'Save value' }).click();
     await closeReader(page.getByRole('dialog', { name: 'Generosity', exact: true }));
     await values.getByText('Generosity', { exact: true }).waitFor();
-    await selectSection('Identity Statement');
+    await selectSection('Identity statement');
     await selectView('Monthly');
     await identity.getByLabel('Month', { exact: true }).selectOption('2');
     await identity.getByLabel('Year', { exact: true }).fill('2025');
@@ -1340,12 +1340,12 @@ try {
     await statementReader.getByRole('button', { name: 'Delete statement' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete statement' }).click();
     await identity.getByText('No saved entries for any date.').waitFor();
-    await selectSection('Core Values');
+    await selectSection('Core values');
     await values.getByRole('button', { name: 'Read details: Generosity', exact: true }).click();
     await page.getByRole('dialog', { name: 'Generosity', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete entry' }).click();
     await values.getByText('No saved entries for any date.').waitFor();
-    await selectSection('Identity Statement');
+    await selectSection('Identity statement');
     await noOverflow();
     await selectView('Current');
     assert.equal(await identityButton('All dates').count(), 0);

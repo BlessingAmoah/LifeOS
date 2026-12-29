@@ -448,7 +448,7 @@ const Health = () => {
                 />
               </div>
               <div className="form-group">
-                <label htmlFor="health-log-heart-rate">Heart Rate (bpm)</label>
+                <label htmlFor="health-log-heart-rate">Heart rate (bpm)</label>
                 <input
                   id="health-log-heart-rate"
                   type="number"
@@ -463,10 +463,10 @@ const Health = () => {
 
           {/* Mental Health */}
           <div style={{ borderTop: '2px solid var(--border)', paddingTop: '1rem', marginTop: '1rem' }}>
-            <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Mental Health Check-in</h4>
+            <h4 style={{ marginBottom: '1rem', color: 'var(--link)' }}>Mental health check-in</h4>
             <div className="form-row">
               <div className="form-group">
-                <label htmlFor="health-log-mental-score">Mental Health Score (1-10)</label>
+                <label htmlFor="health-log-mental-score">Mental health score (1-10)</label>
                 <input
                   id="health-log-mental-score"
                   type="number"
@@ -477,7 +477,7 @@ const Health = () => {
                 />
               </div>
               <div className="form-group">
-                <label htmlFor="health-log-stress">Stress Level (1-10)</label>
+                <label htmlFor="health-log-stress">Stress level (1-10)</label>
                 <input
                   id="health-log-stress"
                   type="number"
@@ -489,7 +489,7 @@ const Health = () => {
               </div>
             </div>
             <div className="form-group">
-              <label htmlFor="health-log-mental-notes">Mental Health Notes</label>
+              <label htmlFor="health-log-mental-notes">Mental health notes</label>
               <textarea
                 id="health-log-mental-notes"
                 rows={3}

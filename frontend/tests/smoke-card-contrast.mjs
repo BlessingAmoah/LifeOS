@@ -558,11 +558,11 @@ try {
             await retryLiveSnapshots.waitFor();
           }
           if (target === 'finance?view=summary') {
-            const amounts = page.getByRole('region', { name: 'Income & Spending' }).locator('dd > strong');
+            const amounts = page.getByRole('region', { name: 'Income & spending' }).locator('dd > strong');
             await amounts.first().waitFor();
             assert.deepEqual(await amounts.allTextContents(), ['+$3,115.88', '$3,200.00', '$84.12']);
             for (const amount of await amounts.all()) {
-              await firstViewport(amount, 'Income & Spending amount', width);
+              await firstViewport(amount, 'Income & spending amount', width);
             }
           }
           if (target === 'employment?view=skills') {

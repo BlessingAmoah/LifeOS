@@ -265,8 +265,8 @@ test('the navbar profile destination renders the profile without ending the sess
   assert.equal(useAuthStore.getState().isAuthenticated, true);
   assert.equal(useAuthStore.getState().token, 'test-token');
   for (const [path, pillar, heading] of [
-    ['/dashboard/christian-life', 'christian_life', 'Rule of Life'],
-    ['/dashboard/personal', 'personal_growth', 'Learning Themes'],
+    ['/dashboard/christian-life', 'christian_life', 'Rule of life'],
+    ['/dashboard/personal', 'personal_growth', 'Learning themes'],
   ]) {
     const record = (field, body, hour) => ({ id: field, field, body, created_at: `2026-01-01T${hour}:00:00Z` });
     client.setQueryData(['growth-reflections', pillar, 'test-user'], [
@@ -278,20 +278,20 @@ test('the navbar profile destination renders the profile without ending the sess
     assert.ok(page.includes(heading), `${path} must render the intended page`);
     assert.match(page, /Saved reflection/);
     assert.doesNotMatch(page, /<textarea\b|History year/);
-    const reflection = pillar === 'christian_life' ? 'Upward' : 'Learning Themes';
+    const reflection = pillar === 'christian_life' ? 'Upward' : 'Learning themes';
     assert.ok(!page.includes(`aria-label="Edit ${reflection}"`));
     assert.ok(!page.includes(`aria-label="Delete ${reflection}"`));
     assert.ok(page.includes(`quarterly-audit?pillar=${pillar}`));
     if (pillar === 'christian_life') {
       const clean = page.replace(/<!--.*?-->/g, '');
       assert.match(clean, /Isaiah 43:19 \(WEB\)<\/h2><blockquote>Behold, I will do a new thing\. It springs out now\. Don&#x27;t you know it\? I will even make a way in the wilderness, and rivers in the desert\.<\/blockquote>/);
-      assert.match(clean, /Last reflection.*Faith Notes · Scripture Anchors.*Read latest reflection.*Reflection archive/);
+      assert.match(clean, /Last reflection.*Faith notes · Scripture anchors.*Read latest reflection.*Reflection archive/);
       assert.ok(page.includes('aria-label="Read reflection: Upward,'));
       assert.ok(page.includes('aria-label="Write new: Inward"'));
     } else {
-      assert.match(page.replace(/<!--.*?-->/g, ''), /Last reflection.*Reflections · Character Formation Notes.*Open Core Identity.*Reflection archive/);
-      assert.ok(page.includes('aria-label="Read reflection: Learning Themes,'));
-      assert.ok(page.includes('aria-label="Write new: Book Archive"'));
+      assert.match(page.replace(/<!--.*?-->/g, ''), /Last reflection.*Reflections · Character formation notes.*Open core identity.*Reflection archive/);
+      assert.ok(page.includes('aria-label="Read reflection: Learning themes,'));
+      assert.ok(page.includes('aria-label="Write new: Book archive"'));
       assert.doesNotMatch(page, /Isaiah 43:19/);
       client.setQueryData(['growth-reflections', pillar, 'test-user'], [
         record('learning_themes', 'Recent lesson', '11'),
@@ -299,9 +299,9 @@ test('the navbar profile destination renders the profile without ending the sess
         record('character_notes', 'Most recent reflection here', '10'),
       ]);
       const scoped = (await renderApp(`${path}?section=reflections`)).replace(/<!--.*?-->/g, '');
-      assert.match(scoped, /Last reflection.*Reflections · Character Formation Notes.*Read latest reflection/);
+      assert.match(scoped, /Last reflection.*Reflections · Character formation notes.*Read latest reflection/);
       assert.match(scoped, /Older note.*Most recent reflection here/);
-      assert.doesNotMatch(scoped, /Recent lesson|Featured reflection|Book Archive|Open Core Identity/);
+      assert.doesNotMatch(scoped, /Recent lesson|Featured reflection|Book archive|Open core identity/);
     }
     assert.equal(useAuthStore.getState().isAuthenticated, true);
   }

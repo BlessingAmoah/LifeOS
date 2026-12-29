@@ -302,7 +302,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const related = relatedModule(draft.content.attrs?.related);
   const folderName = folders.find(folder => folder.id === draft.folder_id)?.name ??
     (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled');
-  const status = readOnly ? 'In Trash' : failure ? 'Not saved' : saving ? 'Saving…'
+  const status = readOnly ? 'In trash' : failure ? 'Not saved' : saving ? 'Saving…'
     : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry';
   const words = editor?.getText({ blockSeparator: '\n' }).match(/\S+/g)?.length ?? 0;
   const formatting = editor && (() => editor.chain().focus(undefined, { scrollIntoView: false }));
@@ -323,7 +323,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       {!readOnly && onTrash && <JournalDropdown icon label="Entry options">{close => <>
         <button type="button" disabled={changingTrash} onClick={() => { close(); setMoving(true); }}>Move to folder</button>
         {record.revision > 0 && <button type="button" disabled={dirty || saving || changingTrash}
-          onClick={() => { close(); setConfirmTrash(true); }}>Send to Trash</button>}
+          onClick={() => { close(); setConfirmTrash(true); }}>Send to trash</button>}
       </>}</JournalDropdown>}
     </div>
   </header>}>
@@ -501,8 +501,8 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     </div>
     {moving && <JournalMoveDialog currentFolder={draft.folder_id} folders={folders} onClose={() => setMoving(false)}
       onMove={target => field('folder_id', target)} />}
-    {confirmTrash && <ConfirmationDialog title="Send entry to Trash?"
-      consequence="You can restore this entry from Trash." confirmLabel="Send to Trash"
+    {confirmTrash && <ConfirmationDialog title="Send entry to trash?"
+      consequence="You can restore this entry from Trash." confirmLabel="Send to trash"
       onCancel={() => setConfirmTrash(false)} onConfirm={() => { void trash(); }} />}
   </WritingFocus>;
 }

@@ -229,7 +229,7 @@ export default function MonthlyBudgetSheet(props: { year: string; currency: stri
   const columnAmount = (planned: bigint | undefined, actual: bigint | undefined) =>
     reviewField ? format(reviewField === 'planned' ? planned : actual) : amountPair(planned, actual);
 
-  return <section aria-label={`Monthly Sheet · ${year} · ${currency}`} className={editor ? 'budget-sheet-editing' : undefined}>
+  return <section aria-label={`Monthly sheet · ${year} · ${currency}`} className={editor ? 'budget-sheet-editing' : undefined}>
     {!reviewField && <p className="budget-sheet-notice" role="status">{notice}</p>}
     {sheet.isLoading && <LoadingSpinner message="Loading monthly sheet..." />}
     {sheet.error && <ErrorMessage message={financeErrorMessage(sheet.error)} onRetry={() => void sheet.refetch()} />}

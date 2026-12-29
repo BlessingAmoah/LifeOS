@@ -1955,7 +1955,7 @@ const Financial = () => {
       {viewMode === 'summary' && <>
         <section className="financial-summary" aria-labelledby="finance-summary-title">
           <div className="finance-summary-heading">
-            <h2 id="finance-summary-title">Income &amp; Spending</h2>
+            <h2 id="finance-summary-title">Income &amp; spending</h2>
             <HistoryYearPicker />
           </div>
           <FinancialReportScope year={historyYear} report="summary" />

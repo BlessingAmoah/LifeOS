@@ -216,7 +216,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const daily = folders.getByRole('link', { name: 'Daily notes', exact: true });
     const title = name => page.getByRole('heading', { name, level: 1, exact: true });
     const search = page.getByLabel('Search entries', { exact: true });
-    const trashSearch = page.getByRole('searchbox', { name: 'Search Trash', exact: true });
+    const trashSearch = page.getByRole('searchbox', { name: 'Search trash', exact: true });
     const backToFolders = page.getByRole('link', { name: 'Back to folders', exact: true });
     const newMenu = page.locator('.journal-browser > .journal-heading summary').getByText(/^New(?: entry(?: here)?)?$/);
     const openTrash = async () => {
@@ -337,9 +337,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.goto(`${frontend}/dashboard/journal?view=all`);
     await page.waitForURL(`${frontend}/dashboard/journal`);
     const unfiledLink = folders.getByRole('link', { name: 'Unfiled', exact: true });
-    const showUnfiled = page.getByRole('button', { name: 'Show Unfiled', exact: true });
+    const showUnfiled = page.getByRole('button', { name: 'Show unfiled', exact: true });
     await folders.getByLabel('Options for Unfiled', { exact: true }).press('Enter');
-    await page.getByRole('button', { name: 'Hide Unfiled', exact: true }).click();
+    await page.getByRole('button', { name: 'Hide unfiled', exact: true }).click();
     await page.getByRole('heading', { name: 'Folders', exact: true }).and(page.locator(':focus')).waitFor();
     await page.reload();
     await archive.waitFor();
@@ -350,7 +350,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await title('Unfiled').waitFor();
     await page.getByRole('button', { name: /^Morning check-in/ }).waitFor();
     await page.locator('summary').getByText('Folder options', { exact: true }).click();
-    await page.getByRole('button', { name: 'Hide Unfiled', exact: true }).click();
+    await page.getByRole('button', { name: 'Hide unfiled', exact: true }).click();
     await title('Journal').and(page.locator(':focus')).waitFor();
     assert.equal(await unfiledLink.count(), 0);
     await showUnfiled.click();
@@ -781,8 +781,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('button', { name: 'Edit entry', exact: true }).click();
     await waitForTitle('Edited on another device');
     await editorOptions.click();
-    await page.getByRole('button', { name: 'Send to Trash' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Send to Trash' }).click();
+    await page.getByRole('button', { name: 'Send to trash' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Send to trash' }).click();
     await page.getByText('Entry moved to Trash.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Undo move to Trash' }).click();
     await page.getByText('Entry restored.', { exact: true }).waitFor();

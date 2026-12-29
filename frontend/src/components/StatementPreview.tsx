@@ -547,7 +547,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
   return <section className="finance-panel statement-import" aria-label="Bank statement import">
     <div className="finance-panel-heading statement-workspace-heading">
       <div>
-        <p className="statement-kicker">Finance / Imports &amp; Receipts</p>
+        <p className="statement-kicker">Finance / Imports &amp; receipts</p>
         <h2 ref={stepHeadingRef} tabIndex={-1}>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Import statement'}</h2>
         {!result && <p className="finance-muted statement-heading-copy">Choose an account and statement, then review the rows before importing.</p>}
       </div>

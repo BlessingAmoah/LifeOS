@@ -24,7 +24,7 @@ const tabs = [
   { label: 'Tasks', path: plannerPaths.tasks },
   { label: 'Habits', path: plannerPaths.habits },
   { label: 'Calendar', path: plannerPaths.calendar },
-  { label: 'Shopping', accessibleLabel: 'Shopping & Supplies', path: plannerPaths.shopping },
+  { label: 'Shopping', accessibleLabel: 'Shopping & supplies', path: plannerPaths.shopping },
 ];
 const more = [
   { label: 'Weekly plan', path: plannerPaths.tasks, view: 'weekly' },

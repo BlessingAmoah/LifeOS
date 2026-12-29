@@ -174,10 +174,10 @@ export default function PlannerShopping() {
     }
     setReadingImport(true);
     try {
-      if (file.size > 90_000) throw new Error('Choose a Shopping & Supplies JSON file under 90 KB.');
+      if (file.size > 90_000) throw new Error('Choose a shopping & supplies JSON file under 90 KB.');
       const parsed = JSON.parse(await file.text()) as { items?: unknown; format?: unknown } | null;
       if (parsed?.format !== 'lifeos-shopping-v1' || !Array.isArray(parsed.items) || parsed.items.length < 1 || parsed.items.length > 200) {
-        throw new Error('Choose a LifeOS Shopping & Supplies file with 1 to 200 items.');
+        throw new Error('Choose a LifeOS shopping & supplies file with 1 to 200 items.');
       }
       if (attempt === importAttempt.current) setDialog({ type: 'import', items: parsed.items });
     } catch (failure) {
@@ -246,7 +246,7 @@ export default function PlannerShopping() {
 
   return <section className="planner-shopping" aria-labelledby="shopping-title">
     <header className="shopping-heading">
-      <div><h2 id="shopping-title">Shopping &amp; Supplies</h2><p>Restock everyday supplies. Plan one-time purchases separately.</p></div>
+      <div><h2 id="shopping-title">Shopping &amp; supplies</h2><p>Restock everyday supplies. Plan one-time purchases separately.</p></div>
       <button type="button" className="btn-secondary" disabled={mutation.isPending}
         onClick={event => open({ type: 'import' }, event.currentTarget)}>Import list</button>
     </header>
@@ -434,7 +434,7 @@ export default function PlannerShopping() {
         }}>Finish trip</button>
       </div>
     </RecordDialog>}
-    {dialog?.type === 'import' && <RecordDialog className="shopping-dialog" title="Import Shopping & Supplies" close={close}>
+    {dialog?.type === 'import' && <RecordDialog className="shopping-dialog" title="Import shopping & supplies" close={close}>
       <form className="shopping-form" onSubmit={event => {
         event.preventDefault();
         if (dialog.items) void perform({ type: 'import', items: dialog.items }, '', true);

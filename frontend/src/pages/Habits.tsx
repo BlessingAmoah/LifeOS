@@ -233,7 +233,7 @@ export function PlannerHabits() {
             if (typeof value === 'string') setFilterIdentity(value.trim());
             close();
           }}>
-            <label>Filter by Identity Link <input type="text" name="identity" defaultValue={filterIdentity} /></label>
+            <label>Filter by identity link <input type="text" name="identity" defaultValue={filterIdentity} /></label>
             <div className="daily-actions">
               <button type="submit" className="btn-primary">Apply filter</button>
               {filterIdentity && <button type="button" className="btn-secondary" onClick={() => {

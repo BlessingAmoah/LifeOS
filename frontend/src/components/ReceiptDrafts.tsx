@@ -506,7 +506,7 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
   return <section className="finance-panel finance-panel-compact receipt-workspace" aria-labelledby="receipt-drafts-title">
     <div className="finance-panel-heading finance-intake-heading">
       <div>
-        <p className="finance-intake-kicker">Finance / Imports &amp; Receipts</p>
+        <p className="finance-intake-kicker">Finance / Imports &amp; receipts</p>
         <h2 id="receipt-drafts-title" ref={heading} tabIndex={focusHeading ? -1 : undefined}>
           {view === 'receipts' ? 'Receipt drafts' : views[view]}
         </h2>

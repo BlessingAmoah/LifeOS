@@ -1240,7 +1240,7 @@ try {
     assert.ok(plannerBox.height >= 44 && sheetBox.height >= 44 && plannerBox.y === sheetBox.y && plannerBox.x < sheetBox.x);
     monthlySheetActive = true;
     await openSheet.click();
-    const sheet = page.getByRole('region', { name: 'Monthly Sheet · 2026 · USD', exact: true });
+    const sheet = page.getByRole('region', { name: 'Monthly sheet · 2026 · USD', exact: true });
     const sheetTable = page.getByRole('table', { name: '2026 monthly budget amounts in USD' });
     await sheetTable.waitFor();
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -1752,7 +1752,7 @@ try {
     await page.getByRole('dialog', { name: 'Tax Payments transactions' }).getByText('Tax refund', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await open('finance?view=summary');
-    const incomeAndSpending = page.getByRole('region', { name: 'Income & Spending' });
+    const incomeAndSpending = page.getByRole('region', { name: 'Income & spending' });
     const summaryAmounts = incomeAndSpending.locator('dd > strong');
     await incomeAndSpending.getByText('Deficit', { exact: true }).waitFor();
     assert.deepEqual(await summaryAmounts.allTextContents(), ['-$1,234,567.89', '$1,000,000,000.12', '$1,001,234,568.01']);
@@ -1822,9 +1822,9 @@ try {
           await page.getByRole('textbox', { name: 'Current theme' }).and(page.locator(':focus')).waitFor();
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         } else {
-          await inFirstScreen(page.getByRole('region', { name: 'Identity Statement' })
+          await inFirstScreen(page.getByRole('region', { name: 'Identity statement' })
             .getByRole('button', { name: 'Add statement', exact: true }));
-          await page.getByRole('tab', { name: 'Core Values', exact: true }).click();
+          await page.getByRole('tab', { name: 'Core values', exact: true }).click();
           await page.getByRole('button', { name: 'Add value' }).click();
           await inFirstScreen(page.getByRole('textbox', { name: 'Name', exact: true }));
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -3102,7 +3102,7 @@ try {
     await page.getByRole('form', { name: 'Edit Walk outside' }).waitFor();
     await page.getByRole('form', { name: 'Edit Walk outside' }).getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
-    await page.getByLabel('Filter by Identity Link').fill('Health');
+    await page.getByLabel('Filter by identity link').fill('Health');
     await page.getByRole('button', { name: 'Apply filter' }).click();
     const activeHabitFilter = page.getByRole('button', { name: 'Filter · Active' });
     await plannerHabit('Weekly review').waitFor({ state: 'detached' });

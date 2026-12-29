@@ -426,7 +426,7 @@ try {
         await emptyCard.getByText('No entries in this view.').waitFor();
       }
       await collection.selectOption('notes');
-      await faithWorkspace.getByRole('heading', { name: 'Scripture Anchors' }).waitFor();
+      await faithWorkspace.getByRole('heading', { name: 'Scripture anchors' }).waitFor();
       assert.equal(await faithWorkspace.getByRole('heading', { name: 'Upward' }).count(), 0);
       assert.equal(new URL(page.url()).searchParams.get('section'), 'notes');
       await page.reload();
@@ -443,9 +443,9 @@ try {
         ['Inward', /what I am grateful for/],
         ['Withward', /meet with my small group/],
         ['Outward', /volunteer at the food pantry/],
-        ['Scripture Anchors', /James 1:19/],
-        ['Intercession & Legacy Log', /Legacy: I want to be someone who follows through/],
-        ['Work-Altar Note (Avodah)', /wrote a checklist/],
+        ['Scripture anchors', /James 1:19/],
+        ['Intercession & legacy log', /Legacy: I want to be someone who follows through/],
+        ['Work-altar note (Avodah)', /wrote a checklist/],
       ];
       for (const [title, example] of faithExamples) {
         await page.getByRole('button', { name: `Write new: ${title}`, exact: true }).click();
@@ -480,8 +480,8 @@ try {
       await appearance.selectOption('dark');
       await appearance.press('Escape');
       for (const [title, example] of [
-        ['Learning Themes', /ask clearer questions/], ['Book Archive', /The Quiet Morning/],
-        ['Relational Pattern Reflections', /before I commit/], ['Character Formation Notes', /practicing patience/],
+        ['Learning themes', /ask clearer questions/], ['Book archive', /The Quiet Morning/],
+        ['Relational pattern reflections', /before I commit/], ['Character formation notes', /practicing patience/],
       ]) {
         await page.getByRole('button', { name: `Write new: ${title}`, exact: true }).click();
         const reflection = page.getByRole('textbox', { name: title, exact: true });

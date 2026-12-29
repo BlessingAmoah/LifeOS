@@ -18,35 +18,35 @@ import './GrowthPillar.css';
 type Pillar = 'christian_life' | 'personal_growth';
 type Section = { key: string; title: string; group: string; prompt: string; example: string };
 const faith: Section[] = [
-  { group: 'Rule of Life', key: 'upward', title: 'Upward', prompt: 'Prayer, worship, and your relationship with God.',
+  { group: 'Rule of life', key: 'upward', title: 'Upward', prompt: 'Prayer, worship, and your relationship with God.',
     example: 'After breakfast on weekdays, I will read one Psalm and spend five minutes praying before opening my messages.' },
-  { group: 'Rule of Life', key: 'inward', title: 'Inward', prompt: 'Rest, examination, and inner formation.',
+  { group: 'Rule of life', key: 'inward', title: 'Inward', prompt: 'Rest, examination, and inner formation.',
     example: 'On Sunday evening, I will put my phone away and ask where I felt hurried, what I am grateful for, and what I need to let go.' },
-  { group: 'Rule of Life', key: 'withward', title: 'Withward', prompt: 'Community, fellowship, and shared spiritual rhythms.',
+  { group: 'Rule of life', key: 'withward', title: 'Withward', prompt: 'Community, fellowship, and shared spiritual rhythms.',
     example: 'I will meet with my small group twice this month. After each meeting, I will check in with someone who asked for prayer.' },
-  { group: 'Rule of Life', key: 'outward', title: 'Outward', prompt: 'Service, generosity, and love of neighbor.',
+  { group: 'Rule of life', key: 'outward', title: 'Outward', prompt: 'Service, generosity, and love of neighbor.',
     example: 'On the first Saturday of the month, I will volunteer at the food pantry and ask what supplies are most useful before donating.' },
-  { group: 'Faith Notes', key: 'scripture_anchors', title: 'Scripture Anchors', prompt: 'Scripture references and reflections for this season.',
+  { group: 'Faith notes', key: 'scripture_anchors', title: 'Scripture anchors', prompt: 'Scripture references and reflections for this season.',
     example: 'James 1:19 reminds me to listen before replying. This week, I will ask one clarifying question before offering advice in a difficult conversation.' },
-  { group: 'Faith Notes', key: 'intercession_legacy', title: 'Intercession & Legacy Log', prompt: 'People you are praying for and the legacy you hope to leave.',
+  { group: 'Faith notes', key: 'intercession_legacy', title: 'Intercession & legacy log', prompt: 'People you are praying for and the legacy you hope to leave.',
     example: 'Prayer: A friend is caring for a parent. I will pray for rest and practical support, then check in on Friday. Legacy: I want to be someone who follows through when I offer help.' },
-  { group: 'Faith Notes', key: 'work_altar', title: 'Work-Altar Note (Avodah)', prompt: 'Reflect on work as service and worship.',
+  { group: 'Faith notes', key: 'work_altar', title: 'Work-altar note (Avodah)', prompt: 'Reflect on work as service and worship.',
     example: 'I noticed a teammate struggling with our handoff, so I wrote a checklist and walked through it with them. Next week I will ask what still feels unclear.' },
 ];
 const growth: Section[] = [
-  { group: 'Learning', key: 'learning_themes', title: 'Learning Themes', prompt: 'What theme has your attention, and what is one way you can apply what you learn?',
+  { group: 'Learning', key: 'learning_themes', title: 'Learning themes', prompt: 'What theme has your attention, and what is one way you can apply what you learn?',
     example: 'I’m learning how to ask clearer questions. This week I’ll write down what I need to know before each planning conversation.' },
-  { group: 'Books', key: 'book_archive', title: 'Book Archive', prompt: 'Record a book, its author, and an idea you want to keep. No reading targets required.',
+  { group: 'Books', key: 'book_archive', title: 'Book archive', prompt: 'Record a book, its author, and an idea you want to keep. No reading targets required.',
     example: 'A sample book: The Quiet Morning, by Avery Morgan. My takeaway: choose tomorrow’s first task before ending the day.' },
-  { group: 'Reflections', key: 'relational_reflections', title: 'Relational Pattern Reflections',
+  { group: 'Reflections', key: 'relational_reflections', title: 'Relational pattern reflections',
     prompt: 'What pattern did you notice in a conversation, and how would you like to respond next time?',
     example: 'I agreed to help before checking my time. Next time I’ll ask when the help is needed before I commit.' },
-  { group: 'Reflections', key: 'character_notes', title: 'Character Formation Notes',
+  { group: 'Reflections', key: 'character_notes', title: 'Character formation notes',
     prompt: 'What quality are you practicing, and where did you notice progress or room to grow?',
     example: 'I’m practicing patience. When our plans changed, I asked what would make the new plan easier instead of rushing to fix it.' },
 ];
 const growthSections = [['identity', 'Identity'], ['learning', 'Learning'], ['books', 'Books'], ['reflections', 'Reflections']] as const;
-const faithSections = [['rule', 'Rule of Life'], ['notes', 'Faith Notes']] as const;
+const faithSections = [['rule', 'Rule of life'], ['notes', 'Faith notes']] as const;
 type SectionKey = typeof growthSections[number][0] | typeof faithSections[number][0];
 const periods = {
   current: 'Current · Latest per card', all: 'All dates', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly',
@@ -264,11 +264,11 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
       </div>
     </section>}
     {!christian && !section && <section className="reflection-panel reflection-toolbar" aria-labelledby="growth-identity">
-      <div><h2 id="growth-identity">Core Identity</h2><p className="reflection-hint">Your statement, values, pillars, principles, strengths, and growth areas.</p></div>
+      <div><h2 id="growth-identity">Core identity</h2><p className="reflection-hint">Your statement, values, pillars, principles, strengths, and growth areas.</p></div>
       <button type="button" className="btn-secondary" onClick={() => {
         selectSection('identity');
         requestAnimationFrame(() => document.getElementById('growth-section')?.focus());
-      }}>Open Core Identity</button>
+      }}>Open core identity</button>
     </section>}
     {identityOnly && <Identity embedded />}
     {!identityOnly && <section className="reflection-panel reflection-workspace" aria-labelledby="growth-workspace">

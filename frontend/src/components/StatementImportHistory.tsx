@@ -104,7 +104,7 @@ export default function StatementImportHistory({ onClose, onUndone }: { onClose:
   return <section className="finance-panel statement-history" aria-label="Statement import history">
     <div className="finance-panel-heading statement-workspace-heading">
       <div>
-        <p className="statement-kicker">Finance / Imports &amp; Receipts</p>
+        <p className="statement-kicker">Finance / Imports &amp; receipts</p>
         <h2 ref={heading} tabIndex={-1}>Import history</h2>
         <p className="finance-muted">See what each statement import added, skipped, or rejected.</p>
       </div>
