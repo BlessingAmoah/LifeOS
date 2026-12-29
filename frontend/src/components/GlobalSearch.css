@@ -5,8 +5,11 @@
 .global-search-modal {
   background: var(--surface);
   border-radius: 12px;
-  width: min(800px, calc(100% - 2rem));
-  max-height: 90vh;
+  /* The global `* { margin: 0 }` reset removes the UA `margin: auto` that centres modal dialogs. */
+  margin: min(10vh, 5rem) auto auto;
+  width: min(720px, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - min(10vh, 5rem) - 1rem);
   border: none;
   padding: 0;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
@@ -80,6 +83,9 @@
 }
 
 .module-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   padding: 0.5rem 1rem;
   background: var(--border);
   border: 1px solid var(--border);
@@ -118,6 +124,9 @@
 }
 
 .search-results-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0 0 0.75rem 0;
   font-size: 1rem;
   color: var(--text);
@@ -148,8 +157,33 @@
   box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15);
 }
 
+.global-search-modal .nav-icon {
+  margin: 0;
+  flex: none;
+}
+
 .result-icon {
-  font-size: 1.5rem;
+  display: inline-flex;
+  flex: none;
+  color: var(--primary);
+  padding-top: 0.1rem;
+}
+
+@media (max-width: 480px) {
+  .global-search-modal {
+    margin-top: 1rem;
+    max-height: calc(100dvh - 2rem);
+  }
+
+  .global-search-header,
+  .global-search-input-container {
+    padding: 1rem;
+  }
+
+  .global-search-filters,
+  .global-search-results {
+    padding-inline: 1rem;
+  }
 }
 
 .result-snippet,

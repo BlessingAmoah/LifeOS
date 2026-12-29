@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
+import WorkspaceIcon from './WorkspaceIcon';
 import { useAuthStore } from '../context/AuthContext';
 import { useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
 import './GlobalSearch.css';
@@ -26,11 +27,11 @@ type SearchResults = Record<string, SearchResult[]>;
 export type SearchReturn = { query: string; modules: string[]; result: string; path: string };
 
 const modules = [
-  { id: 'planner', sources: ['tasks', 'habits'], label: 'Planner', icon: '📅' },
-  { id: 'journal', sources: ['journals'], label: 'Journal', icon: '📝' },
-  { id: 'documents', sources: ['documents'], label: 'Documents', icon: '📁' },
-  { id: 'financial', sources: ['financial'], label: 'Finance', icon: '💰' },
-  { id: 'career', sources: ['career'], label: 'Employment', icon: '💼' },
+  { id: 'planner', sources: ['tasks', 'habits'], label: 'Planner', icon: 'calendar' },
+  { id: 'journal', sources: ['journals'], label: 'Journal', icon: 'journal' },
+  { id: 'documents', sources: ['documents'], label: 'Documents', icon: 'folder' },
+  { id: 'financial', sources: ['financial'], label: 'Finance', icon: 'finance' },
+  { id: 'career', sources: ['career'], label: 'Employment', icon: 'employment' },
 ];
 
 const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenResult }: {
@@ -113,19 +114,19 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
 
   const getTypeIcon = (type: string) => {
     const icons: { [key: string]: string } = {
-      journal: '📝',
-      task: '✅',
-      habit: '✅',
-      review: '🔍',
-      document: '📁',
-      project: '🚀',
-      transaction: '💰',
-      career_goal: '🎯',
-      skill: '🛠️',
-      practice: '🧠',
-      book: '📚',
+      journal: 'journal',
+      task: 'check',
+      habit: 'check',
+      review: 'search',
+      document: 'folder',
+      project: 'goal',
+      transaction: 'finance',
+      career_goal: 'goal',
+      skill: 'growth',
+      practice: 'growth',
+      book: 'journal',
     };
-    return icons[type] || '📄';
+    return icons[type] || 'folder';
   };
 
   const resultPath = (module: string, result: SearchResult) => {
@@ -201,7 +202,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
             type="text"
             className="global-search-input"
             aria-label={onDocumentSelect ? 'Search all documents' : 'Search LifeOS'}
-            placeholder={onDocumentSelect ? 'Document name or text' : 'Search tasks, documents, and more...'}
+            placeholder={onDocumentSelect ? 'Document name or text' : 'Search everything'}
             value={searchQuery}
             onChange={e => { clearReturn(); setSearchQuery(e.target.value); }}
           />
@@ -219,7 +220,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
                 className={`module-filter-btn ${selectedModules.includes(module.id) ? 'active' : ''}`}
                 onClick={() => toggleModule(module.id)}
               >
-                {module.icon} {module.label}
+                <WorkspaceIcon name={module.icon} /> {module.label}
               </button>
             ))}
           </div>
@@ -243,12 +244,12 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
                     if (results.length === 0) return null;
                     return (
                       <div key={module.id} className="search-results-group">
-                        <h3><span aria-hidden="true">{module.icon}</span> {module.label}</h3>
+                        <h3><WorkspaceIcon name={module.icon} /> {module.label}</h3>
                         {results.map(({ source, result }) => {
                           const path = resultPath(source, result);
                           const title = result.title || result.name || 'Untitled';
                           const content = <>
-                            <span className="result-icon">{getTypeIcon(result.type)}</span>
+                            <span className="result-icon"><WorkspaceIcon name={getTypeIcon(result.type)} /></span>
                             <span className="result-content">
                               <strong>{title}</strong>
                               {(result.content || result.description) && (
