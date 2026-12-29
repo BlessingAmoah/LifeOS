@@ -1,8 +1,6 @@
 .evidence-of-grace-page {
   display: grid;
   gap: 1rem;
-  max-width: 65rem;
-  margin: 0 auto;
   overflow-wrap: anywhere;
 }
 

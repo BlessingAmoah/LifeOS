@@ -1,7 +1,5 @@
 .growth-pillar {
   --growth-accent: var(--positive);
-  max-width: 68rem;
-  margin-inline: auto;
   overflow-wrap: anywhere;
 }
 .growth-pillar-personal { --growth-accent: light-dark(#43388b, #cfc2ff); }

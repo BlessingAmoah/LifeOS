@@ -1,8 +1,6 @@
 .quarterly-audit-page {
   display: grid;
   gap: .75rem;
-  max-width: 66rem;
-  margin: 0 auto;
   overflow-wrap: anywhere;
 }
 

@@ -1664,8 +1664,8 @@ const Financial = () => {
     <div className={`financial${viewMode === 'transactions' && !transactionPanel ? ' financial-transaction-list' : ''}`}>
       <div className="page-header history-heading">
         <h1>Finance</h1>
-        {((activeFinanceView === 'transactions' && !transactionPanel)
-          || activeFinanceView === 'cashflow') && <HistoryYearPicker />}
+        {(activeFinanceView === 'transactions' ? !transactionPanel
+          : activeFinanceView === 'cashflow' || activeFinanceView === 'networth') && <HistoryYearPicker />}
       </div>
       {linkedTransactionId && <section className="dashboard-card" aria-label="Transaction from search">
         {searchParams.has('budget_actual') && <button type="button" className="btn-primary" onClick={() => {

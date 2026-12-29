@@ -1,9 +1,6 @@
 /* Stewardship Dashboard Styles */
 
 .stewardship-dashboard {
-  padding: 1.5rem;
-  max-width: 1120px;
-  margin: 0 auto;
   background: var(--background);
   min-height: calc(100vh - 80px);
 }
@@ -558,17 +555,8 @@
 .dashboard-grace-panel :is(h2, h3, p) { margin: 0; overflow-wrap: anywhere; }
 
 /* Responsive Design */
-@media (max-width: 768px) {
-  .stewardship-dashboard {
-    padding: 0;
-  }
-
-}
-
 @media (max-width: 640px) {
   .dashboard-quarter { margin-bottom: .5rem; }
-  .dashboard-quarter h1 { flex-direction: row; align-items: baseline; justify-content: space-between; }
-  .dashboard-quarter time { order: 0; }
   .dashboard-today-reminders > header > p { display: none; }
   .dashboard-attention, .dashboard-day-layout { margin-bottom: .5rem; }
   .dashboard-today, .dashboard-day-layout, .dashboard-today-reminders { gap: .45rem; }

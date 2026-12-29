@@ -1,4 +1,4 @@
-.journal { max-width: 90rem; margin-inline: auto; overflow-wrap: anywhere; }
+.journal { overflow-wrap: anywhere; }
 .main-content:has(> .journal > .journal-browser:not([hidden])) {
   display: flex;
   flex-direction: column;
@@ -91,7 +91,7 @@
 :is(.journal-home, .journal-folder-view, .journal-trash-view):not([hidden]) {
   display: grid;
   gap: .75rem;
-  inline-size: min(100%, 70rem);
+  inline-size: 100%;
   padding: 0;
   container-type: inline-size;
 }

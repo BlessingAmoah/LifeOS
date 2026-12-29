@@ -1,9 +1,3 @@
-.career {
-  padding: 2rem;
-  max-width: 1200px;
-  margin: 0 auto;
-}
-
 .career :is(h2, h3, h4, p, small, time) { overflow-wrap: anywhere; }
 
 .career .career-delete {
@@ -11,10 +5,6 @@
   padding: 0.25rem 0.75rem;
   background: var(--negative-bg);
   color: var(--negative);
-}
-
-@media (max-width: 768px) {
-  .career { padding: 0; }
 }
 
 .career-form {
