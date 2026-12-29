@@ -101,7 +101,7 @@
 
 .financial-accounts .account-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, .65fr);
+  grid-template-columns: minmax(0, 1fr) minmax(min-content, .65fr);
   align-items: center;
   gap: .35rem;
   border: 1px solid transparent;
@@ -129,6 +129,7 @@
 .account-row-name > *, .account-row-amount > * { display: block; }
 .account-row-name small, .account-row-amount small { color: var(--text-light); }
 .account-row-amount { text-align: end; font-variant-numeric: tabular-nums; }
+.account-list .account-row-amount > strong { white-space: nowrap; }
 .account-row-amount .account-history-link { color: var(--link); text-decoration: underline; }
 .account-row-name .account-review-label {
   width: fit-content;

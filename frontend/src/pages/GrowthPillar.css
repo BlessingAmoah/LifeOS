@@ -50,9 +50,15 @@
 .reflection-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem .65rem; }
 .reflection-grid .reflection-toolbar { align-items: flex-start; }
 .reflection-grid :is(h3, h4) { flex: 1; min-width: 0; }
-.growth-card > .reflection-toolbar { flex-wrap: nowrap; align-items: flex-start; }
-.growth-card > .reflection-toolbar > div:first-child { flex: 1 1 auto; min-width: 0; }
+.growth-card > .reflection-toolbar { flex-wrap: wrap; align-items: flex-start; }
+/* Titles wrap between words only; the buttons drop below just when the longest word cannot fit beside them. */
+.growth-card > .reflection-toolbar > div:first-child { flex: 1 1 0; overflow-wrap: break-word; }
 .growth-card > .reflection-toolbar > .growth-actions { flex: none; flex-wrap: nowrap; margin-top: 0; }
+@media (max-width: 360px) {
+  .growth-card > .reflection-toolbar { column-gap: .4rem; }
+  .growth-card > .reflection-toolbar > .growth-actions { gap: .3rem; }
+  .main-content .growth-card > .reflection-toolbar .btn-primary { padding-inline: .55rem; }
+}
 .reflection-hint { color: var(--text-light); font-size: .9rem; }
 .reflection-category { color: var(--growth-accent); font-weight: 650; }
 .reflection-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

@@ -107,10 +107,10 @@ test('Spending groups distinguish zero, no target, and incomplete activity', asy
   const html = renderToString(React.createElement(QueryClientProvider, { client },
     React.createElement(StaticRouter, { location: '/dashboard/finance?view=budgets' }, React.createElement(Planner, { initialDate: '2026-11-05' }))))
     .replace(/<!--.*?-->/g, '');
-  assert.match(html, /<th scope="row">Needs<\/th><td>\$25\.00<\/td><td>\$3\.50<small>Recorded so far<\/small><\/td><td>—<\/td>/);
-  assert.match(html, /<th scope="row">Wants<\/th><td>\$0\.00<\/td><td>\$0\.00<\/td><td><strong>\$0\.00 remaining/);
-  assert.match(html, /<th scope="row">Debt<\/th><td>\$15\.00<\/td><td>No activity<\/td><td>—<\/td>/);
-  assert.match(html, /<th scope="row">Unclassified<\/th><td>Not planned<\/td><td>\$7\.00<\/td><td>—<\/td>/);
+  assert.match(html, /<th scope="row" role="rowheader">Needs<\/th><td role="cell">\$25\.00<\/td><td role="cell">\$3\.50<small>Recorded so far<\/small><\/td><td role="cell">—<\/td>/);
+  assert.match(html, /<th scope="row" role="rowheader">Wants<\/th><td role="cell">\$0\.00<\/td><td role="cell">\$0\.00<\/td><td role="cell"><strong>\$0\.00 remaining/);
+  assert.match(html, /<th scope="row" role="rowheader">Debt<\/th><td role="cell">\$15\.00<\/td><td role="cell">No activity<\/td><td role="cell">—<\/td>/);
+  assert.match(html, /<th scope="row" role="rowheader">Unclassified<\/th><td role="cell">Not planned<\/td><td role="cell">\$7\.00<\/td><td role="cell">—<\/td>/);
 });
 
 test('Budget rollups skip blanks, count recorded zeros, and round signed averages to cents', async (t) => {

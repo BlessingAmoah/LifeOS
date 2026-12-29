@@ -200,12 +200,13 @@
 .immigration .deadline-card.overdue { border-inline-start: 4px solid var(--negative); }
 
 .immigration-deadline-workspace { display: grid; gap: .75rem; }
-.deadline-shortcuts { display: grid; gap: .5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.deadline-shortcuts { display: flex; flex-wrap: wrap; gap: .5rem; }
+/* Equal tiles that never shrink below their longest word; a tile that cannot fit moves to the next row. */
 .deadline-shortcuts button {
   display: grid;
+  flex: 1 1 0;
   gap: .15rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
   text-align: start;
   padding: .5rem;
 }
@@ -260,6 +261,8 @@
 
 @media (max-width: 620px) {
   .deadline-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .deadline-shortcuts span { font-size: .85rem; }
+  .main-content .deadline-shortcuts > .btn-secondary { padding-inline: .5rem; }
   .deadline-filters label:first-child { grid-column: 1 / -1; }
 }
 

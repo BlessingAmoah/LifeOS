@@ -374,3 +374,14 @@
   .budget-plan-totals:has(.budget-group-toggle) > small { align-self: start; }
   .budget-plan-totals:has(.budget-group-toggle) > :is(span, small) { text-align: end; font-size: .75rem; }
 }
+/* Phones: the group name gets its own line so the three amount columns have room and words never split. */
+@media (max-width: 480px) {
+  .budget-expense-groups :is(table, thead, tbody) { display: block; }
+  .budget-expense-groups tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .budget-expense-groups thead th:first-child {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .budget-expense-groups tbody tr { border-bottom: 1px solid var(--border); }
+  .budget-expense-groups tbody th:first-child { grid-column: 1 / -1; width: auto; border-bottom: 0; padding-block-end: 0; }
+  .budget-expense-groups tbody td { border-bottom: 0; }
+}

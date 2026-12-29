@@ -18,10 +18,11 @@
 .career-feedback-bar, .career-feedback-options { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .55rem; }
 .career-feedback-bar { justify-content: space-between; }
 .career-feedback-summary, .career-feedback-metadata, .career-feedback-filters { display: grid; gap: .65rem; }
-.career-feedback-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.career-feedback-summary { display: flex; flex-wrap: wrap; }
 .career-feedback-summary button { display: grid; justify-items: start; text-align: start; }
 .career-feedback-summary strong { font-size: 1.2rem; }
-.main-content .career-feedback-summary > .btn-secondary { width: auto; justify-content: start; overflow-wrap: anywhere; }
+/* Tiles share the row equally but never shrink below their longest word; a tile that cannot fit moves to the next row. */
+.main-content .career-feedback-summary > .btn-secondary { flex: 1 1 0; width: auto; justify-content: start; overflow-wrap: normal; }
 .career-feedback-panel button[aria-pressed='true'], .career-feedback-badge {
   color: var(--positive);
   border-color: var(--positive);
@@ -64,5 +65,7 @@
 .career .career-feedback-dialog { width: min(calc(100% - 1.5rem), 42rem); }
 @media (max-width: 760px) {
   .career-feedback-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .career-feedback-summary { gap: .4rem; }
+  .main-content .career-feedback-summary > .btn-secondary { padding: .45rem .5rem; font-size: .8rem; }
   .career-feedback-filters label:has(input[type='search']) { grid-column: 1 / -1; }
 }

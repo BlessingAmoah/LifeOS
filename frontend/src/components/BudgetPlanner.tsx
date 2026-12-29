@@ -254,20 +254,21 @@ function ExpenseGroupSummary({ data, currency }: { data: BudgetLine[]; currency:
       <h4 id="budget-expense-groups-title">Spending by group</h4>
       <ShortHelp term="spending remaining">Remaining is the group’s period target minus recorded spending, not your account balance or net cash flow. Unplanned expenses count toward group spending. A comparison needs a target and activity for the planned categories.</ShortHelp>
     </div>
-    <table aria-label="Planned and actual spending by group">
-      <thead><tr><th scope="col">Group</th><th scope="col">Planned</th><th scope="col">Actual</th><th scope="col">Remaining</th></tr></thead>
-      <tbody>{expenseGroups.map(group => {
+    <table aria-label="Planned and actual spending by group" role="table">
+      <thead role="rowgroup"><tr role="row">{['Group', 'Planned', 'Actual', 'Remaining'].map(column =>
+        <th key={column} scope="col" role="columnheader">{column}</th>)}</tr></thead>
+      <tbody role="rowgroup">{expenseGroups.map(group => {
         const lines = expenses.filter(line => (line.spending_group ?? null) === group.key);
         if (!lines.length) return null;
         const planned = hasPlan(lines) ? sumBudgetLines(lines, 'planned') : null;
         const actual = hasActivity(lines) ? sumBudgetLines(lines, 'actual') : null;
         const partial = actual !== null && incomplete(lines);
         const remaining = planned === null || actual === null || partial ? null : planned - actual;
-        return <tr key={group.key ?? 'unclassified'}>
-          <th scope="row">{group.label}</th>
-          <td>{planned === null ? 'Not planned' : money(currency, planned)}</td>
-          <td>{actual === null ? 'No activity' : money(currency, actual)}{partial && <small>Recorded so far</small>}</td>
-          <td>{remaining === null ? '—' : remaining < 0n
+        return <tr key={group.key ?? 'unclassified'} role="row">
+          <th scope="row" role="rowheader">{group.label}</th>
+          <td role="cell">{planned === null ? 'Not planned' : money(currency, planned)}</td>
+          <td role="cell">{actual === null ? 'No activity' : money(currency, actual)}{partial && <small>Recorded so far</small>}</td>
+          <td role="cell">{remaining === null ? '—' : remaining < 0n
             ? <strong className="budget-planner-negative">{money(currency, -remaining)} over plan</strong>
             : <strong>{money(currency, remaining)} remaining</strong>}</td>
         </tr>;

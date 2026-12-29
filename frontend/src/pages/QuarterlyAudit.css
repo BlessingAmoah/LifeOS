@@ -160,10 +160,10 @@
   .audit-progress progress { width: 3rem; }
   .audit-views {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
     gap: .3rem;
   }
-  .audit-views button.btn-secondary { min-width: 0; padding-inline: .2rem; font-size: .78rem; }
+  .audit-views button.btn-secondary { min-width: 0; padding-inline: .2rem; font-size: .78rem; overflow-wrap: normal; }
   .audit-editor > .audit-editor-heading { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
   .audit-editor-heading h2 { font-size: 1.15rem; line-height: 1.25; }
   .audit-picker { font-size: .85rem; }
