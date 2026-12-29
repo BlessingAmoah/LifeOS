@@ -4,6 +4,7 @@ import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePr
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import type { ReportFilters } from './BudgetWorkspace';
 import type { CategoryActivity, CategoryChoice } from './FinanceCategories';
+import { formatDateRange } from '../utils/dateRange';
 import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
@@ -90,7 +91,7 @@ export default function FinanceSummary({ activity, filters, pending, error, retr
                 <span><strong>{row.category}</strong>{context && <small className="finance-muted">{context}</small>}</span>
                 <strong className="finance-summary-amount">{money(row.total)} <span aria-hidden="true">›</span></strong>
               </>}>{() => <>
-                <p className="finance-muted">{start_date} – {end_date} · {currency}</p>
+                <p className="finance-muted">{formatDateRange(start_date, end_date)} · {currency}</p>
                 <p><strong>{totalLabel}: {money(row.total)}</strong></p>
                 {renderTransactions(row)}
               </>}</DetailPanel>

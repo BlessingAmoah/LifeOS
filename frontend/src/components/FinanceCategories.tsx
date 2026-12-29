@@ -3,6 +3,7 @@ import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import type { ReportFilters } from './BudgetWorkspace';
+import { formatDateRange } from '../utils/dateRange';
 import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
@@ -98,7 +99,7 @@ export default function FinanceCategories({ activity, filters, pending, error, r
           <DetailPanel centered title={`${row.category} transactions`} trigger="View transactions"
             triggerLabel={`View transactions for ${row.category}`}>
             {() => <>
-              <p className="finance-muted">{start_date} – {end_date} · {currency}</p>
+              <p className="finance-muted">{formatDateRange(start_date, end_date)} · {currency}</p>
               <p><strong>{totalLabel}: {money(row.total)}</strong></p>
               {renderTransactions(row)}
             </>}

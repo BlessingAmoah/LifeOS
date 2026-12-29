@@ -940,12 +940,12 @@ try {
     await aliasPanel.getByText('estimated taxes', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await aliases.and(page.locator(':focus')).waitFor();
-    await page.getByRole('button', { name: /2026-01-01.*USD/ }).click();
+    await page.getByRole('button', { name: /^Jan 1 – .+, 2026 · USD$/ }).click();
     const reportScope = page.getByRole('dialog', { name: 'Report scope' });
     await reportScope.getByLabel('Report currency').selectOption('CAD');
     await reportScope.getByRole('button', { name: 'Close details' }).click();
     await tax.getByText('Total: CAD 0.00', { exact: true }).waitFor();
-    await page.getByRole('button', { name: /2026-01-01.*CAD/ }).click();
+    await page.getByRole('button', { name: /^Jan 1 – .+, 2026 · CAD$/ }).click();
     await reportScope.getByLabel('Report currency').selectOption('EUR');
     await reportScope.getByRole('button', { name: 'Close details' }).click();
     await inFirstScreen(tax.getByText('No matching activity in this range and currency.'));

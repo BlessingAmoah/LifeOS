@@ -179,6 +179,19 @@ test('Budget cash flow totals monthly activity and averages only the observed co
   });
 });
 
+test('Report date ranges read as dates, months, or years instead of ISO strings', async (t) => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { formatDateRange } = await server.ssrLoadModule('/src/utils/dateRange.ts');
+  for (const [start, end, label] of [
+    ['2026-01-01', '2026-12-22', 'Jan 1 – Dec 22, 2026'], ['2026-01-01', '2026-12-31', '2026'],
+    ['2026-12-01', '2026-12-31', 'December 2026'], ['2024-02-01', '2024-02-29', 'February 2024'],
+    ['2026-10-01', '2026-12-31', 'Oct – Dec 2026'], ['2025-11-01', '2026-02-28', 'Nov 2025 – Feb 2026'],
+    ['2026-12-01', '2026-12-22', 'Dec 1 – 22, 2026'], ['2026-12-22', '2026-12-22', 'Dec 22, 2026'],
+    ['2025-12-15', '2026-01-10', 'Dec 15, 2025 – Jan 10, 2026'], ['2026-02-30', '2026-03-01', '2026-02-30 – 2026-03-01'],
+  ]) assert.equal(formatDateRange(start, end), label);
+});
+
 test('Statement imports show automatic matching without a toggle', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());

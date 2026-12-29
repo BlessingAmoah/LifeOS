@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { historyDateRange } from '../utils/history';
@@ -16,6 +16,7 @@ import FinanceCategories, { type CategoryActivity, type CategoryChoice } from '.
 import BudgetPlanner from './BudgetPlanner';
 import MonthlyBudgetSheet, { type BudgetSheetField } from './MonthlyBudgetSheet';
 import ErrorMessage from './ErrorMessage';
+import { formatDateRange } from '../utils/dateRange';
 import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
@@ -310,6 +311,26 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
   const savedViews = Array.isArray(views.data) ? views.data : [];
   const activeSaved = view === 'custom' ? savedViews.find(item => item.id === params.get('budget_tab')) : undefined;
   const mobileTabs = useRef<HTMLDetailsElement>(null);
+  const workspace = useRef<HTMLElement>(null);
+  const tabKey = `${view}:${activeSaved?.id ?? ''}:${savedViews.length}`;
+  useEffect(() => {
+    const reveal = () => workspace.current?.querySelectorAll<HTMLElement>('.budget-workspace-tabs').forEach(tabs => {
+      const current = tabs.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!current || tabs.scrollWidth <= tabs.clientWidth) return;
+      const start = current.getBoundingClientRect().left - tabs.getBoundingClientRect().left + tabs.scrollLeft;
+      if (start < tabs.scrollLeft || start + current.offsetWidth > tabs.scrollLeft + tabs.clientWidth) {
+        tabs.scrollLeft = start - (tabs.clientWidth - current.offsetWidth) / 2;
+      }
+    });
+    reveal();
+    let width = window.innerWidth;
+    const resize = () => {
+      if (window.innerWidth !== width) reveal();
+      width = window.innerWidth;
+    };
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [tabKey]);
   const recordedTracker = sharedBudgetRoutes.some(id => id === view) && params.get('budget_mode') !== 'workspace';
   const overview = view === 'overview';
   const workspaceTab = !recordedTracker && !overview && (view === 'custom' || budgetTabs.some(([id]) => id === view));
@@ -319,9 +340,14 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
     if (mobileTabs.current) mobileTabs.current.open = false;
     setView(id, savedId);
   };
+  const builtInTab = view !== 'custom' && budgetTabs.some(([id]) => id === view);
+  const contextLabel = builtInTab || view === 'custom' || view === 'planner' ? undefined
+    : budgetGroups.flatMap<{ id: string; label: string }>(group => group.items).find(item => item.id === view)?.label
+      ?? (view in trackers ? trackers[view as TrackerView].title : undefined);
   const tabNavigation = <nav className="budget-workspace-tabs" aria-label="Budget tabs">
-      {budgetTabs.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id && !recordedTracker}
+      {budgetTabs.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id}
         onClick={() => chooseTab(id)}>{label}</button>)}
+      {contextLabel && <button type="button" aria-pressed="true" onClick={() => chooseTab(view)}>{contextLabel}</button>}
       {savedViews.map(item => <button key={item.id} type="button" aria-pressed={activeSaved?.id === item.id}
         onClick={() => chooseTab('custom', item.id)}>{item.name}</button>)}
       {!overview && <DetailPanel title="New Budget tab" trigger="+ New tab">
@@ -339,7 +365,7 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
     <summary>Budget tabs</summary>{tabNavigation}
   </details>;
 
-  return <section className="budget-workspace" aria-label="Budget workspace">
+  return <section ref={workspace} className="budget-workspace" aria-label="Budget workspace">
     <div className={overview || view === 'planner' ? 'budget-overview-desktop-tabs' : undefined}>{tabNavigation}</div>
     {views.error && <ErrorMessage message={financeErrorMessage(views.error)} onRetry={() => void views.refetch()} />}
     {overview && <>
@@ -420,7 +446,7 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
     </section>}
     {report && <div className="budget-planner budget-workspace-report">
       <DetailPanel title="Report scope" trigger={validRange
-        ? `${range.start_date} – ${range.end_date} · ${range.currency}`
+        ? `${formatDateRange(range.start_date, range.end_date)} · ${range.currency}`
         : `Set report dates · ${range.currency}`}>
         {() => <ReportScope range={range} setRange={setRange} />}
       </DetailPanel>

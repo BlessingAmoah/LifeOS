@@ -22,11 +22,13 @@
   cursor: pointer;
 }
 
-.budget-workspace-tabs > button[aria-pressed='true'] {
-  font-weight: 700;
-  border-bottom-color: var(--primary);
-}
 .budget-workspace-tabs > button:hover { background: var(--muted-bg); }
+.budget-workspace-tabs > button[aria-pressed='true'] {
+  color: var(--link);
+  font-weight: 700;
+  background: var(--info-bg);
+  border-bottom-color: var(--link);
+}
 .budget-workspace-tabs > button:focus-visible { outline-offset: -3px; }
 .budget-workspace-tabs > .btn-secondary { padding-inline: .65rem; }
 

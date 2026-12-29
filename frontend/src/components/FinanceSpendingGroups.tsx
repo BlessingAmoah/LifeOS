@@ -5,6 +5,7 @@ import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePr
 import { financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import type { ReportFilters } from './BudgetWorkspace';
 import type { CategoryChoice } from './FinanceCategories';
+import { formatDateRange } from '../utils/dateRange';
 import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import RecordDialog from './RecordDialog';
@@ -133,7 +134,7 @@ export default function FinanceSpendingGroups({ entries, filters, renderTransact
               }}>Change group</button>}
             <DetailPanel centered title={`${label} transactions`} trigger="View transactions" triggerLabel={`View transactions for ${label}`}>
               {() => <>
-                <p className="finance-muted">{start_date} – {end_date} · {currency}</p>
+                <p className="finance-muted">{formatDateRange(start_date, end_date)} · {currency}</p>
                 <p><strong>Net spending: {money(row.total)}</strong></p>
                 {renderTransactions({ ...row, category: label })}
               </>}

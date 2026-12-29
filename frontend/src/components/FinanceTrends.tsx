@@ -5,6 +5,7 @@ import { financeCents, financeMoneyFromCents } from '../utils/finance';
 import type { ReportFilters } from './BudgetWorkspace';
 import type { CategoryActivity } from './FinanceCategories';
 import { MonthTransactions, monthIndex, monthKey, monthLabel, reportMonthFilters } from './FinanceCashFlow';
+import { formatDateRange } from '../utils/dateRange';
 import DetailPanel from './DetailPanel';
 
 const pageSize = 12;
@@ -97,7 +98,7 @@ export default function FinanceTrends({ activity, filters, categoryKey, onCatego
           {value !== undefined && <DetailPanel centered title={label} trigger="Review transactions"
             triggerLabel={`Review ${label} transactions`}>
             {() => <div className="finance-cash-dialog">
-              <p className="finance-muted">{categoryLabel} · {filters.currency} · {scope.start_date} – {scope.end_date}</p>
+              <p className="finance-muted">{categoryLabel} · {filters.currency} · {formatDateRange(scope.start_date, scope.end_date)}</p>
               <p><strong>Net spending: {money(value)}</strong></p>
               <MonthTransactions type="expense" categoryKey={selected ?? undefined} filters={scope} />
             </div>}
