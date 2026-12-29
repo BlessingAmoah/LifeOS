@@ -9,6 +9,18 @@
       } catch {
         console.warn('Appearance preference unavailable. Using device setting.');
       }
+      // After a deploy, an open tab can request page files that no longer exist. Reload once if a newer build is live.
+      addEventListener('vite:preloadError', () => {
+        const entry = document.querySelector('script[type="module"][src]')?.getAttribute('src');
+        if (!entry) return;
+        fetch('/', { cache: 'no-store' }).then(response => response.text()).then(html => {
+          if (html.includes(entry)) return;
+          const last = Number(sessionStorage.getItem('lifeos-stale-reload'));
+          if (Date.now() - last < 10000) return;
+          sessionStorage.setItem('lifeos-stale-reload', String(Date.now()));
+          location.reload();
+        }).catch(() => {});
+      });
     </script>
     <style>
       html { color-scheme: light dark; background: Canvas; }
