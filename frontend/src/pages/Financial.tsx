@@ -12,7 +12,7 @@ import DetailPanel from '../components/DetailPanel';
 import ConfirmButton from '../components/ConfirmButton';
 import CardActions from '../components/CardActions';
 import ShortHelp from '../components/ShortHelp';
-import '../components/GroupedViews.css';
+import MoreMenu, { MoreMenuGroup } from '../components/MoreMenu';
 import FinancialReview from '../components/FinancialReview';
 import FinancialAccounts from '../components/FinancialAccounts';
 import FinanceLayoutToggle from '../components/FinanceLayoutToggle';
@@ -100,49 +100,33 @@ function FinanceNavigation({ active, routedPanel, disabled, onSelect, budget }: 
   active: FinanceView; routedPanel: RoutedPanel | null; disabled: boolean; onSelect: (view: FinanceView, panel?: RoutedPanel) => void;
   budget?: { view: BudgetView; onSelect: (view: BudgetView) => void };
 }) {
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  const summary = useRef<HTMLElement>(null);
   const moreActive = Boolean(routedPanel) || !financePrimary.some(item => item.id === active);
-  const dismiss = () => {
-    if (disclosure.current) disclosure.current.open = false;
-    summary.current?.focus();
-  };
+  const isCurrent = (item: { id: FinanceView; panel?: RoutedPanel }) => active === item.id && routedPanel === (item.panel ?? null);
+  const current = moreActive ? financeMore.flatMap<{ id: FinanceView; label: string; panel?: RoutedPanel }>(group => group.items).find(isCurrent)?.label : undefined;
   return <nav className="finance-main-nav grouped-views" aria-label="Finance views" data-budget={budget ? '' : undefined}>
-    <div className="finance-main-tabs">
+    <div className="finance-main-tabs grouped-views-tabs">
       {financePrimary.map(item => <button key={item.id} type="button"
         aria-pressed={!routedPanel && active === item.id} disabled={disabled} onClick={() => onSelect(item.id)}>{item.label}</button>)}
-      <details ref={disclosure} onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
-      }} onBlur={event => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-      }}>
-        <summary ref={summary} data-current={moreActive ? '' : undefined}>More</summary>
-        <div className="grouped-views-all">
+      <MoreMenu active={moreActive} current={current}>
+        {close => <>
           {budget && <details className="finance-budget-tools" aria-label="Budget tools">
             <summary>Budget tools</summary>
             <ShortHelp term="budget targets and recurring limits">Planner targets apply only to the selected period and currency. Recurring limits track USD spending against a cap that resets each period. A target does not create or change a cap.</ShortHelp>
-            {budgetGroups.map(group => <div key={group.label} className="grouped-views-category" role="group" aria-label={group.label}>
-              <span className="grouped-views-category-label" aria-hidden="true">{group.label}</span>
-              <div className="grouped-views-secondary">
+            <div className="more-menu-panel">
+              {budgetGroups.map(group => <MoreMenuGroup key={group.label} label={group.label}>
                 {group.items.map(item => <button key={item.id} type="button" disabled={disabled}
                   aria-pressed={budget.view === item.id}
-                  onClick={() => { dismiss(); budget.onSelect(item.id); }}>{item.label}</button>)}
-              </div>
-            </div>)}
-          </details>}
-          {financeMore.map(group => <div key={group.label} className="grouped-views-category" role="group" aria-label={group.label}>
-            <span className="grouped-views-category-label" aria-hidden="true">{group.label}</span>
-            <div className="grouped-views-secondary">
-              {group.items.map(item => {
-                const panel = 'panel' in item ? item.panel : undefined;
-                return <button key={item.label} type="button" disabled={disabled}
-                  aria-pressed={active === item.id && routedPanel === (panel ?? null)}
-                  onClick={() => { dismiss(); onSelect(item.id, panel); }}>{item.label}</button>;
-              })}
+                  onClick={() => { close(); budget.onSelect(item.id); }}>{item.label}</button>)}
+              </MoreMenuGroup>)}
             </div>
-          </div>)}
-        </div>
-      </details>
+          </details>}
+          {financeMore.map(group => <MoreMenuGroup key={group.label} label={group.label}>
+            {group.items.map(item => <button key={item.label} type="button" disabled={disabled}
+              aria-pressed={isCurrent(item)}
+              onClick={() => { close(); onSelect(item.id, 'panel' in item ? item.panel : undefined); }}>{item.label}</button>)}
+          </MoreMenuGroup>)}
+        </>}
+      </MoreMenu>
     </div>
   </nav>;
 }

@@ -115,7 +115,7 @@
 .planner-review-list li + li { margin-top: .4rem; }
 .planner-heading .btn-primary { min-height: 44px; }
 .planner-tabs { margin-bottom: .8rem; }
-.planner-tabs > a, .planner-tabs summary, .planner-more a {
+.planner-tabs > a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -128,30 +128,12 @@
   text-decoration: none;
   cursor: pointer;
 }
-.planner-tabs :is([aria-current="page"], summary[data-current]) {
+.planner-tabs > [aria-current="page"] {
   background: var(--info-bg);
   border-color: var(--link);
   box-shadow: inset 0 -2px var(--link);
   font-weight: 600;
 }
-.planner-tabs summary { gap: .25rem; }
-.planner-more {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: .5rem;
-  padding-block: .4rem 0;
-}
-.planner-tabs details[open] { flex-basis: 100%; }
-.planner-more-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: start;
-  gap: .35rem;
-  padding: .5rem;
-  border: 1px solid var(--border);
-  border-radius: .55rem;
-}
-.planner-more-group strong { flex-basis: 100%; }
 .planner-add-status { flex-basis: 100%; margin: 0; }
 .planner-add-status:empty { display: none; }
 .planner-add-dialog .detail-panel-heading h2 { margin: 0; }

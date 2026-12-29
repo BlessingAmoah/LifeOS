@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
-import GroupedViews from '../components/GroupedViews';
+import { GroupedViews } from '../components/MoreMenu';
 import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';

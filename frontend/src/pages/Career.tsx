@@ -10,7 +10,7 @@ import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
-import GroupedViews from '../components/GroupedViews';
+import { GroupedViews } from '../components/MoreMenu';
 import CareerGoals, { careerGoalsQuery } from './CareerGoals';
 import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './CareerSkills';
 import CareerApplications, { careerApplicationsQuery, pipelineStages } from './CareerApplications';

@@ -310,8 +310,6 @@
   @media (max-width: 360px) {
     .navbar-dashboard .navbar-container { padding-inline: .375rem; }
     .navbar-dashboard .navbar-brand { font-size: 1.125rem; }
-    .navbar-dashboard .mobile-section-toggle { padding-inline: .25rem; font-size: .875rem; }
-    .navbar-dashboard .mobile-section-toggle > span { display: none; }
   }
 
   .navbar-dashboard :is(.navbar-avatar-link, .navbar-link-logout) {

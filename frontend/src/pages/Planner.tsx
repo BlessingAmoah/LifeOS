@@ -1,9 +1,10 @@
-import { lazy, useRef } from 'react';
+import { lazy } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { isPlannerCalendarDate, plannerConversionHistoryLink, plannerHabitHistoryLink, plannerOverlapsLink, plannerPaths } from '../utils/planner';
 import { reviewLink, reviewPeriod } from '../utils/plannerReview';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import MoreMenu, { MoreMenuGroup } from '../components/MoreMenu';
 import { PlannerAutoOverlapNotice, useAutoOverlapScan } from '../components/PlannerAutoOverlaps';
 import { PlannerHabits } from './Habits';
 import PlannerAdd from './PlannerAdd';
@@ -51,13 +52,7 @@ export default function Planner() {
   const reviewScope = path === plannerPaths.calendar ? 'monthly' : reviewPeriod(currentView);
   const reviewDate = isPlannerCalendarDate(date) ? date
     : year && !today.startsWith(String(year)) ? `${year}-01-01` : reviewScope === 'daily' ? undefined : today;
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  const summary = useRef<HTMLElement>(null);
   const scan = useAutoOverlapScan();
-  const dismiss = () => {
-    if (disclosure.current) disclosure.current.open = false;
-    summary.current?.focus();
-  };
   return <div className="planner">
     <header className="planner-heading">
       <h1>Planner</h1>
@@ -71,39 +66,25 @@ export default function Planner() {
         aria-current={path === tab.path && !secondary && !conversions && !overlaps && !goals && !review && !habitHistory ? 'page' : undefined}>
         {tab.label}
       </Link>)}
-      <details ref={disclosure} onKeyDown={event => {
-        if (event.key === 'Escape' && event.currentTarget.open) {
-          event.preventDefault();
-          dismiss();
-        }
-      }} onBlur={event => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-      }}>
-        <summary ref={summary} data-current={secondary || conversions || overlaps || goals || habitHistory ? '' : undefined}>
-          More{secondary ? `: ${secondary.label}` : conversions ? ': Conversion history' : overlaps ? ': Review overlaps' : goals ? ': My Goals' : habitHistory ? ': Habit history' : ''} <span aria-hidden="true">▾</span>
-        </summary>
-        <div className="planner-more">
-          <div className="planner-more-group" role="group" aria-label="Plans">
-            <strong>Plans</strong>
+      <MoreMenu current={secondary?.label ?? (conversions ? 'Conversion history' : overlaps ? 'Review overlaps' : goals ? 'My Goals' : habitHistory ? 'Habit history' : undefined)}>
+        {close => <>
+          <MoreMenuGroup label="Plans">
             {more.map(item =>
               <Link key={item.label} aria-current={item === secondary ? 'page' : undefined}
-                to={{ pathname: item.path, search: new URLSearchParams({ view: item.view }).toString() }} onClick={dismiss}>{item.label}</Link>)}
-          </div>
-          <div className="planner-more-group" role="group" aria-label="Goals">
-            <strong>Goals</strong>
-            <Link to={`${plannerPaths.today}?view=goals`} aria-current={goals ? 'page' : undefined} onClick={dismiss}>My Goals</Link>
-          </div>
-          <div className="planner-more-group" role="group" aria-label="History">
-            <strong>History</strong>
-            <Link to={plannerHabitHistoryLink()} aria-current={habitHistory ? 'page' : undefined} onClick={dismiss}>Habit history</Link>
-            <Link to={plannerConversionHistoryLink()} aria-current={conversions ? 'page' : undefined} onClick={dismiss}>Conversion history</Link>
-          </div>
-          <div className="planner-more-group" role="group" aria-label="Cleanup">
-            <strong>Cleanup</strong>
-            <Link to={plannerOverlapsLink()} aria-current={overlaps ? 'page' : undefined} onClick={dismiss}>Review overlaps</Link>
-          </div>
-        </div>
-      </details>
+                to={{ pathname: item.path, search: new URLSearchParams({ view: item.view }).toString() }} onClick={close}>{item.label}</Link>)}
+          </MoreMenuGroup>
+          <MoreMenuGroup label="Goals">
+            <Link to={`${plannerPaths.today}?view=goals`} aria-current={goals ? 'page' : undefined} onClick={close}>My Goals</Link>
+          </MoreMenuGroup>
+          <MoreMenuGroup label="History">
+            <Link to={plannerHabitHistoryLink()} aria-current={habitHistory ? 'page' : undefined} onClick={close}>Habit history</Link>
+            <Link to={plannerConversionHistoryLink()} aria-current={conversions ? 'page' : undefined} onClick={close}>Conversion history</Link>
+          </MoreMenuGroup>
+          <MoreMenuGroup label="Cleanup">
+            <Link to={plannerOverlapsLink()} aria-current={overlaps ? 'page' : undefined} onClick={close}>Review overlaps</Link>
+          </MoreMenuGroup>
+        </>}
+      </MoreMenu>
     </nav>
     {!overlaps && path !== plannerPaths.shopping && <PlannerAutoOverlapNotice />}
     {path === plannerPaths.shopping ? <PlannerShopping />
