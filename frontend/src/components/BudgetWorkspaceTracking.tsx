@@ -377,7 +377,7 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
 
 const expenseViews = {
   family: { title: 'Family', name: 'Family payment', plural: 'Family payments', category: 'Family', action: '+ Add payment', purpose: 'Purpose' },
-  car: { title: 'Car Maintenance', name: 'Car maintenance expense', plural: 'Car maintenance expenses', category: 'Car Maintainance',
+  car: { title: 'Car maintenance', name: 'Car maintenance expense', plural: 'Car maintenance expenses', category: 'Car Maintainance',
     action: '+ Add expense', purpose: 'Reason / purpose' },
 };
 

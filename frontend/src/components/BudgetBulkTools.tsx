@@ -108,7 +108,7 @@ export default function BudgetBulkTools({ selection, current, editing, onDirty, 
       actuals and transactions stay unchanged.</p>
     <button type="button" className="btn-secondary" disabled={editing || busy} onClick={() => {
       prepare(); copy.mutate();
-    }}>Copy Previous Period</button>
+    }}>Copy previous period</button>
     {copy.isPending && <p role="status">Loading previous targets...</p>}
     <div className="form-group">
       <label htmlFor="budget-paste-targets">Paste spreadsheet rows</label>

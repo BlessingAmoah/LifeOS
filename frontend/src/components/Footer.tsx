@@ -37,8 +37,8 @@ const Footer = ({ compact = false }: { compact?: boolean }) => {
           <h4>Quick Links</h4>
           <ul>
             <li><Link to="/">Home</Link></li>
-            <li><Link to="/login">Sign In</Link></li>
-            <li><Link to="/register">Get Started</Link></li>
+            <li><Link to="/login">Sign in</Link></li>
+            <li><Link to="/register">Get started</Link></li>
           </ul>
         </div>
 

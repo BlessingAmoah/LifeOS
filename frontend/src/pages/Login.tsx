@@ -49,7 +49,7 @@ const Login = () => {
     <main className="auth-container">
       <div className="auth-card">
         <Link to="/" className="auth-brand">LifeOS</Link>
-        <h1>Sign In</h1>
+        <h1>Sign in</h1>
         {error && <p className="auth-error" role="alert">{error}</p>}
         {notice && <p className="auth-notice" role="status">{notice}</p>}
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -68,7 +68,7 @@ const Login = () => {
               {...register('password', { required: 'Enter your password.' })} />
             {errors.password && <span id="signin-password-error" className="auth-field-error">{errors.password.message}</span>}
           </div>
-          <button type="submit" className="auth-submit" disabled={isSubmitting}>{isSubmitting ? 'Signing in…' : 'Sign In'}</button>
+          <button type="submit" className="auth-submit" disabled={isSubmitting}>{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
           <div className="auth-options">
             <button type="button" className="auth-link-button" disabled={isSubmitting}
               onClick={() => setShowPasswordReset(true)}>Forgot password?</button>

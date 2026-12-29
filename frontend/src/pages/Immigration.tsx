@@ -1251,7 +1251,7 @@ const Immigration = () => {
         <>
           {showDocumentForm && <ImmigrationDocumentEditor title={isEditing ? 'Edit document' : 'Add checklist item'} close={closeChecklistEditor}>
             <form onSubmit={handleDocumentSubmit(onDocumentSubmit)} className="immigration-form" aria-busy={savingChecklist}>
-              <h3>{isEditing ? 'Edit Document' : 'Add Document to Checklist'}</h3>
+              <h3>{isEditing ? 'Edit document' : 'Add document to checklist'}</h3>
               {notice?.error && <ErrorMessage message={notice.message} onDismiss={() => setNotice('documents')} />}
               <div className="form-group">
                 <label htmlFor="immigration-document-name">Document Name *</label>
@@ -1282,7 +1282,7 @@ const Immigration = () => {
               </div>
               <div className="daily-actions">
                 <button type="submit" className="btn-primary" disabled={savingChecklist}>
-                  {isEditing ? 'Update' : 'Add'} Document
+                  {isEditing ? 'Update' : 'Add'} document
                 </button>
                 <button type="button" disabled={savingChecklist} onClick={closeChecklistEditor} className="btn-secondary">Cancel</button>
               </div>
@@ -1391,7 +1391,7 @@ const Immigration = () => {
         <>
           {showDeadlineForm && (
             <form onSubmit={handleDeadlineSubmit(onDeadlineSubmit)} className="immigration-form">
-              <h3>{selectedDeadline ? 'Edit Deadline' : 'Add Deadline'}</h3>
+              <h3>{selectedDeadline ? 'Edit deadline' : 'Add deadline'}</h3>
               <div className="deadline-form-grid">
                 <div className="form-group">
                   <label htmlFor="deadline-type">Deadline type *</label>
@@ -1420,7 +1420,7 @@ const Immigration = () => {
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createDeadlineMutation.isPending || updateDeadlineMutation.isPending}>
-                  {selectedDeadline ? 'Update' : 'Add'} Deadline
+                  {selectedDeadline ? 'Update' : 'Add'} deadline
                 </button>
                 <button type="button" onClick={() => { setShowDeadlineForm(false); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); }} className="btn-secondary">Cancel</button>
               </div>
@@ -1447,7 +1447,7 @@ const Immigration = () => {
         <section aria-label="Unlinked private case files">
           {showUploadForm && <ImmigrationDocumentEditor title="Upload private file" close={closePrivateUpload}>
             <form ref={uploadFormRef} onSubmit={onUploadSubmit} className="immigration-form" aria-busy={uploadDocumentMutation.isPending}>
-              <h3>Upload Document</h3>
+              <h3>Upload document</h3>
               {notice?.error && <ErrorMessage message={notice.message} onDismiss={() => setNotice('documents')} />}
               <div className="form-group">
                 <label htmlFor="immigration-private-file">File *</label>
@@ -1477,7 +1477,7 @@ const Immigration = () => {
               </div>
               <div className="daily-actions">
                 <button type="submit" className="btn-primary" disabled={uploadDocumentMutation.isPending}>
-                  Upload Document
+                  Upload document
                 </button>
                 <button type="button" disabled={uploadDocumentMutation.isPending} onClick={closePrivateUpload} className="btn-secondary">Cancel</button>
               </div>

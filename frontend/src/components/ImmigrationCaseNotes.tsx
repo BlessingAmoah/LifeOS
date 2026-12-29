@@ -158,7 +158,7 @@ export default function ImmigrationCaseNotes({ notes, loading, readError, today,
     <div className="immigration-note-toolbar">
       <div><h2 id={`${filterId}-heading`}>Case Notes</h2><p className="deadline-meta">Find advice, calls, and case updates.</p></div>
       <button ref={addButton} type="button" className="btn-primary" aria-haspopup="dialog" disabled={loading || !!readError}
-        onClick={() => { readerTrigger.current = null; startEditor(); }}>Add Note</button>
+        onClick={() => { readerTrigger.current = null; startEditor(); }}>Add note</button>
     </div>
     {readError}
     {notice && <p role="status">{notice}</p>}
@@ -213,7 +213,7 @@ export default function ImmigrationCaseNotes({ notes, loading, readError, today,
         </div>
       </div>
     </ImmigrationRecordDialog>}
-    {editor && <ImmigrationRecordDialog title={editor.id ? 'Edit Case Note' : 'Add Case Note'} close={askToClose}>
+    {editor && <ImmigrationRecordDialog title={editor.id ? 'Edit case note' : 'Add case note'} close={askToClose}>
       <form className="immigration-form" onSubmit={handleSubmit(fields => save.mutate(fields))} aria-busy={save.isPending}>
         {save.isError && <ErrorMessage message={errorMessage(save.error, 'Failed to save case note')} />}
         <fieldset disabled={save.isPending}>

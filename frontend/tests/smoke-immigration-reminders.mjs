@@ -394,7 +394,7 @@ try {
     await sharedDeadline.getByRole('button', { name: `Actions for ${upcoming.title}` }).click();
     await page.getByRole('dialog', { name: `Actions for ${upcoming.title}` }).getByRole('button', { name: 'Edit' }).click();
     await sharedWarning.getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('heading', { name: 'Edit Deadline' }).waitFor();
+    await page.getByRole('heading', { name: 'Edit deadline' }).waitFor();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     await manageActive.click();
@@ -575,7 +575,7 @@ try {
     await form.getByLabel('Deadline type *', { exact: true }).fill('Filing');
     await form.getByLabel('Deadline date *', { exact: true }).fill('2026-12-21');
     await form.getByLabel('Title *', { exact: true }).fill('File evidence packet');
-    await form.getByRole('button', { name: 'Add Deadline', exact: true }).click();
+    await form.getByRole('button', { name: 'Add deadline', exact: true }).click();
     const manual = queue.locator('.deadline-card').filter({ hasText: 'File evidence packet' });
     await manual.getByRole('button', { name: 'Mark complete' }).click();
     await page.getByText('Deadline completed. Find it under Completed.', { exact: true }).waitFor();
@@ -843,7 +843,7 @@ try {
     await renewal.click();
     await page.getByRole('button', { name: 'Edit or renew' }).click();
     await page.getByLabel('Expiry date', { exact: true }).fill('2026-12-30');
-    await page.getByRole('button', { name: 'Update Document', exact: true }).click();
+    await page.getByRole('button', { name: 'Update document', exact: true }).click();
     await page.getByText('Expires: Dec 30, 2026', { exact: true }).waitFor();
     await page.goBack();
     await page.getByText('No other items due today.').waitFor();
@@ -1079,16 +1079,16 @@ try {
     await callDialog.getByText('Follow up next week.', { exact: false }).waitFor();
     assert.equal(await callDialog.locator('time').getAttribute('datetime'), '2026-12-18');
     await callDialog.getByRole('button', { name: 'Edit note' }).click();
-    await page.getByRole('dialog', { name: 'Edit Case Note' }).getByLabel('Title', { exact: true }).fill('Discard this title');
-    await page.getByRole('dialog', { name: 'Edit Case Note' }).getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('dialog', { name: 'Edit case note' }).getByLabel('Title', { exact: true }).fill('Discard this title');
+    await page.getByRole('dialog', { name: 'Edit case note' }).getByRole('button', { name: 'Cancel' }).click();
     await unsaved.getByRole('button', { name: 'Discard changes' }).click();
     await callDialog.getByRole('button', { name: 'Edit note' }).and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await readCall.and(page.locator(':focus')).waitFor();
     await archive.getByRole('button', { name: 'Clear filters' }).click();
-    const addNote = page.getByRole('button', { name: 'Add Note', exact: true });
+    const addNote = page.getByRole('button', { name: 'Add note', exact: true });
     await addNote.click();
-    const newNote = page.getByRole('dialog', { name: 'Add Case Note' });
+    const newNote = page.getByRole('dialog', { name: 'Add case note' });
     await newNote.getByLabel('Title', { exact: true }).fill('Case follow-up');
     await page.keyboard.press('Escape');
     await unsaved.getByRole('button', { name: 'Keep editing' }).click();
@@ -1111,7 +1111,7 @@ try {
     await newNote.getByRole('button', { name: 'Save note' }).click();
     const savedNote = page.getByRole('dialog', { name: 'Case follow-up' });
     await savedNote.getByRole('button', { name: 'Edit note' }).click();
-    const editNote = page.getByRole('dialog', { name: 'Edit Case Note' });
+    const editNote = page.getByRole('dialog', { name: 'Edit case note' });
     await editNote.getByLabel('Tags (comma-separated)').clear();
     await editNote.getByRole('button', { name: 'Save note' }).click();
     await editNote.waitFor({ state: 'hidden' });

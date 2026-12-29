@@ -433,7 +433,7 @@ const Career = () => {
                     }}
                     className="btn-secondary"
                   >
-                    {currentRole ? 'Update Current Role' : 'Set Current Role'}
+                    {currentRole ? 'Update current role' : 'Set current role'}
                   </button>}
                 </div>
 

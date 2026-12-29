@@ -41,7 +41,7 @@ try {
       const sectionToggle = bottom.getByRole('button', { name: 'More', exact: true });
       const account = page.getByRole('button', { name: 'Account options' });
       const search = page.getByRole('button', { name: 'Global Search' });
-      const profile = page.getByRole('link', { name: 'Profile', exact: true });
+      const profile = page.locator('#navbar-account-options').getByRole('link', { name: 'Settings', exact: true });
       await search.click();
       await page.getByRole('dialog', { name: /Global Search/ }).waitFor();
       await page.keyboard.press('Escape');
@@ -205,7 +205,7 @@ try {
       await page.waitForURL('**/dashboard/profile');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await account.click();
-      await page.getByRole('button', { name: 'Logout', exact: true }).click();
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await page.waitForURL(url => url.pathname === '/login');
       await page.close();
     }
@@ -515,7 +515,7 @@ try {
     assert.equal(journalWrites, 1);
     await page.getByRole('button', { name: 'Account options' }).click();
     await page.evaluate(() => localStorage.setItem('fixture-user', 'signed-out'));
-    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.waitForURL('**/login*');
     assert.equal(await sidebar.count(), 0);
     await page.evaluate(() => localStorage.setItem('fixture-user', 'second'));
@@ -615,7 +615,7 @@ try {
     await highlighted.getByRole('button', { name: 'Actions for Emergency reserve' }).click();
     await page.getByRole('dialog', { name: 'Actions for Emergency reserve' }).getByRole('button', { name: 'Edit', exact: true }).click();
     await page.locator('input[name="current_amount"]').fill('40');
-    await page.getByRole('button', { name: 'Update Goal', exact: true }).click();
+    await page.getByRole('button', { name: 'Update goal', exact: true }).click();
     await highlighted.getByText(/^Manual savings: \$40\.00/).waitFor();
     await page.goBack();
     await goals.getByText(/Saved: \$40\.00 of \$100\.00/).waitFor();

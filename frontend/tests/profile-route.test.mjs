@@ -229,7 +229,7 @@ test('the navbar profile destination renders the profile without ending the sess
   const navbar = renderToString(wrap(
     React.createElement(MemoryRouter, { initialEntries: ['/dashboard'] }, React.createElement(Navbar))
   ));
-  const profileLink = navbar.match(/<a\b[^>]*>Profile<\/a>/)?.[0];
+  const profileLink = navbar.match(/<a\b[^>]*>Settings<\/a>/)?.[0];
   const destination = profileLink?.match(/href="([^"]+)"/)?.[1];
   assert.equal(destination, '/dashboard/profile', navbar);
 
@@ -256,7 +256,7 @@ test('the navbar profile destination renders the profile without ending the sess
   });
   const html = await renderApp(destination);
   assert.match(html, /aria-current="page"[^>]*>Account<\/button>/);
-  assert.match(html, /aria-label="Profile settings"/);
+  assert.match(html, /aria-label="Settings sections"/);
   assert.match(html, /Test User/);
   assert.match(html, /Sign-in email/);
   assert.doesNotMatch(html, /id="profile-full-name"/);

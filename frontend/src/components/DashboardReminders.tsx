@@ -95,6 +95,6 @@ export default function DashboardReminders({ items, snoozed, allowSnooze, ready,
     <p className="dashboard-reminder-feedback" role="status">{notice}</p>
     {error && <p role="alert">Could not save reminder snoozes in this browser.</p>}
     {children}
-    <div><Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View Calendar</Link></div>
+    <div><Link className="dashboard-calendar-link" to={plannerPaths.calendar}>View calendar</Link></div>
   </section>;
 }

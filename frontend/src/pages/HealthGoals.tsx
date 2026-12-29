@@ -139,7 +139,7 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
     },
     onSuccess: onSaved,
   });
-  const title = quick ? `Update progress: ${goal?.title}` : editor.mode === 'create' ? 'Create Health Goal' : 'Edit health goal';
+  const title = quick ? `Update progress: ${goal?.title}` : editor.mode === 'create' ? 'Create health goal' : 'Edit health goal';
   const currentLabel = quick && goal?.unit ? `Current value (${goal.unit})` : 'Current value';
   return <form className="health-form health-goal-editor" aria-labelledby="health-goal-editor-title"
     onSubmit={handleSubmit(data => { if (!save.isPending) save.mutate(data); })}>
@@ -252,7 +252,7 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
       ? 'A goal already tracks this metric for this period.' : 'Could not save your health goal. Your changes are still here.'} />}
     <div className="daily-actions">
       <HealthAction type="submit" className="btn-primary" icon="save"
-        label={save.isPending ? 'Saving…' : quick ? 'Save progress' : editor.mode === 'create' ? 'Create Goal' : 'Save goal'}
+        label={save.isPending ? 'Saving…' : quick ? 'Save progress' : editor.mode === 'create' ? 'Create goal' : 'Save goal'}
         disabled={save.isPending || waterDuplicate || (water && !waterAvailable)} />
       <button type="button" className="btn-secondary" disabled={save.isPending}
         onClick={() => confirmDiscard(warning, onCancel)}>Cancel</button>

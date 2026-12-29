@@ -61,7 +61,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     const tabs = page.getByRole('navigation', { name: 'Budget tabs' });
     await tabs.waitFor();
     assert.deepEqual(await tabs.getByRole('button').allTextContents(),
-      ['Overview', 'Income', 'Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car Maintenance']);
+      ['Overview', 'Income', 'Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car maintenance']);
     await page.getByRole('heading', { name: 'Annual budget', exact: true }).waitFor();
     const openTab = name => tabs.getByRole('button', { name, exact: true }).click();
     const year = () => page.getByLabel('Year', { exact: true }).selectOption('2026');
@@ -368,7 +368,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     assert.deepEqual((await request(`${workspace}/columns/${customId}`)).data, []);
     assert.deepEqual((await request(`/budgets/planner${scope}&view=sheet`)).data.filter(row => row.category === 'Family').map(row => row.actual), ['50.00']);
     await page.getByText('Budget tabs', { selector: 'summary', exact: true }).click();
-    await openTab('Car Maintenance');
+    await openTab('Car maintenance');
     await year();
     await page.getByRole('button', { name: '+ Add expense' }).click();
     const car = page.getByRole('dialog', { name: 'Add car maintenance expense' });
@@ -500,7 +500,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
       kind: 'expense', category: 'Car Maintainance', name: 'Vehicle upkeep',
     })).status, 204);
     await page.reload();
-    await openTab('Car Maintenance');
+    await openTab('Car maintenance');
     await year();
     await page.getByRole('row', { name: /2026-05-22.*\$24\.00.*Fixture tire rotation/ }).waitFor();
     assert.deepEqual((await request(`/budgets/planner${scope}&view=sheet`)).data

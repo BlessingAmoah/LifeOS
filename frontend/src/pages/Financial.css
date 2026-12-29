@@ -1885,7 +1885,7 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
   .transaction-pages { display: grid; grid-template-columns: auto 1fr auto; align-items: center; text-align: center; }
 }
 .transaction-search-icon { display: none; }
-/* Flex buttons drop a span's leading space; keep it so desktop reads "+ New Transaction". */
+/* Flex buttons drop a span's leading space; keep it so desktop reads "+ New transaction". */
 .transaction-label-extra { white-space: pre; }
 @media (max-width: 600px) { .transaction-search-icon { display: inline; } }
 

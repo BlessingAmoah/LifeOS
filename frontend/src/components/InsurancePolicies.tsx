@@ -180,7 +180,7 @@ export default function InsurancePolicies() {
     <section className="insurance-policies" aria-label="Manual insurance policies">
       <div className="budget-workspace-heading">
         <div className="finance-overview-title"><h2>Insurance</h2><p className="finance-muted">Track recorded coverage, premiums, and renewal dates.</p></div>
-        <button type="button" className="btn-primary" disabled={save.isPending || archive.isPending} onClick={() => openForm(null)}>Add Policy</button>
+        <button type="button" className="btn-primary" disabled={save.isPending || archive.isPending} onClick={() => openForm(null)}>Add policy</button>
       </div>
       <div className="section-help">
         <p>Manual tracking · Coverage not verified · Renewal dates in UTC, no automatic alerts</p>
@@ -191,7 +191,7 @@ export default function InsurancePolicies() {
       {showForm && (
         <form className="financial-form" onSubmit={submit}>
           <fieldset className="insurance-fieldset" disabled={save.isPending || archive.isPending}>
-            <h3>{editing ? 'Edit Policy' : 'New Policy'}</h3>
+            <h3>{editing ? 'Edit policy' : 'New policy'}</h3>
             <div className="insurance-fields">
               <div className="form-group"><label htmlFor="policy-name">Policy nickname</label><input id="policy-name" ref={policyName} required maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></div>
               <div className="form-group"><label htmlFor="policy-type">Policy type</label><select id="policy-type" value={form.policy_type} onChange={event => setForm({ ...form, policy_type: event.target.value as PolicyType })}>{policyTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
@@ -222,7 +222,7 @@ export default function InsurancePolicies() {
             </div>
             <div className="form-group"><label htmlFor="policy-notes">Notes (optional)</label><textarea id="policy-notes" rows={3} maxLength={2000} value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} /><p>Do not enter medical information or beneficiary details.</p></div>
             {save.error && <ErrorMessage message={financeErrorMessage(save.error)} />}
-            <div className="insurance-actions"><button className="btn-primary">{save.isPending ? 'Saving...' : 'Save Policy'}</button><button type="button" className="btn-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
+            <div className="insurance-actions"><button className="btn-primary">{save.isPending ? 'Saving...' : 'Save policy'}</button><button type="button" className="btn-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
           </fieldset>
         </form>
       )}

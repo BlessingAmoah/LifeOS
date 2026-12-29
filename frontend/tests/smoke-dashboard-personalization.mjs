@@ -792,12 +792,12 @@ try {
       json: { token: 'fixture', user: { id: 'first', email: 'fixture@example.test', is_verified: true } },
     }));
     await privacy.page.getByRole('button', { name: 'Account options' }).click();
-    await privacy.page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await privacy.page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await privacy.page.waitForURL(url => url.pathname === '/login');
     assert.doesNotMatch(await privacy.page.locator('body').ariaSnapshot(), amounts);
     await privacy.page.getByLabel('Email', { exact: true }).fill('fixture@example.test');
     await privacy.page.getByLabel('Password', { exact: true }).fill('fixture-password');
-    await privacy.page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await privacy.page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await privacy.page.waitForURL(url => url.pathname === '/dashboard');
     await assertMasked();
     await privacy.page.evaluate(() => localStorage.removeItem('fixture-manual-sign-in'));

@@ -66,7 +66,7 @@ function GoalEditor({ editor, busy, error, onSubmit, onCancel }: {
   return <dialog ref={dialog} className="detail-panel detail-panel-centered career-goal-dialog" aria-labelledby="career-goal-editor-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
     <header className="detail-panel-heading">
-      <h2 id="career-goal-editor-title">{goal ? 'Edit career goal' : 'New Career Goal'}</h2>
+      <h2 id="career-goal-editor-title">{goal ? 'Edit career goal' : 'New career goal'}</h2>
     </header>
     <form className="detail-panel-content" onSubmit={handleSubmit(data => {
       const { target_date, ...rest } = data;
@@ -213,7 +213,7 @@ export default function CareerGoals({ linkedId }: { linkedId: string | null }) {
     {linkedId && goals.isSuccess && !goals.data.some(goal => goal.id === linkedId) &&
       <p role="status">The goal isn’t available in this list.</p>}
     {goals.data?.length === 0 && !editor && <EmptyState compact title="No career goals yet"
-      message="Add a goal to track what you want to achieve next." actionLabel="Create Goal" onAction={openNew} actionRef={addButton} />}
+      message="Add a goal to track what you want to achieve next." actionLabel="Create goal" onAction={openNew} actionRef={addButton} />}
     {!!goals.data?.length && (filtered.length ? <ul role="list" className={`career-goals-list${layout === 'grid' ? ' career-goals-grid' : ''}`}>
       {filtered.map(goal => {
         const target = dateOnly(goal.target_date);

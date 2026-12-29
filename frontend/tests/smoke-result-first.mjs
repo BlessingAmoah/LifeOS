@@ -369,7 +369,7 @@ try {
       const insuranceHelp = page.getByRole('button', { name: 'About what insurance counts toward net worth' });
       await insuranceHelp.click();
       await page.getByRole('tooltip').getByText(/adds \$2,000, not \$50,000/).waitFor();
-      await page.getByRole('button', { name: 'Add Policy' }).click();
+      await page.getByRole('button', { name: 'Add policy' }).click();
       await page.getByRole('combobox', { name: 'Policy type', exact: true }).selectOption('life');
       const cashValueWarning = page.getByText('Leave blank if already counted in Accounts.', { exact: true });
       await cashValueWarning.waitFor();

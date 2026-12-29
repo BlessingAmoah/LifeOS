@@ -180,13 +180,13 @@ const Profile = () => {
         <div className="profile-picture-section">
           <ProfilePicture profile={profile} />
           <div className="profile-name-section">
-            <h1>Profile settings</h1>
+            <h1>Settings</h1>
             <p><strong>{displayName}</strong> <span>· Personal account</span></p>
           </div>
         </div>
       </header>
 
-      <form className="profile-settings-search" role="search" aria-label="Profile settings search" onSubmit={event => {
+      <form className="profile-settings-search" role="search" aria-label="Settings search" onSubmit={event => {
         event.preventDefault();
         if (!settingsBusy && matches.length === 1) openSetting(matches[0]);
       }}>
@@ -202,11 +202,11 @@ const Profile = () => {
       </form>
 
       <div className="profile-settings-layout">
-        <nav className="profile-settings-nav" aria-label="Profile settings">
+        <nav className="profile-settings-nav" aria-label="Settings sections">
           {profileViews.map(view => <button key={view.id} type="button" className="btn-secondary"
             disabled={settingsBusy} aria-current={activeTab === view.id ? 'page' : undefined} onClick={() => goTo(view.id)}>{view.label}</button>)}
         </nav>
-        <label className="profile-settings-picker">Profile settings
+        <label className="profile-settings-picker">Settings section
           <select value={activeTab} disabled={settingsBusy} onChange={event => {
             const view = profileViews.find(item => item.id === event.target.value);
             if (view) goTo(view.id);
@@ -232,7 +232,7 @@ const Profile = () => {
               </dl>
               <div className="profile-inset profile-row">
                 <div><h3>Sign-in email</h3><p>{profile?.email || 'Not available'}</p><small>A new address takes effect after verification.</small></div>
-                <button className="btn-secondary" type="button" aria-haspopup="dialog" onClick={() => setEmailChangeStep('request')}>Change Email</button>
+                <button className="btn-secondary" type="button" aria-haspopup="dialog" onClick={() => setEmailChangeStep('request')}>Change email</button>
               </div>
             </section>
           </>}
@@ -258,7 +258,7 @@ const Profile = () => {
             <div className="profile-inset"><h3>Reset destination</h3><p>{profile?.email || 'Not available'}</p>
               <small>Your current password stays unchanged until you verify a code and choose a new one.</small>
             </div>
-            <div><button className="btn-primary" type="button" aria-haspopup="dialog" disabled={!profile?.email} onClick={() => openEditor('password')}>Reset Password</button></div>
+            <div><button className="btn-primary" type="button" aria-haspopup="dialog" disabled={!profile?.email} onClick={() => openEditor('password')}>Reset password</button></div>
           </section>}
         </div>
       </div>
@@ -291,7 +291,7 @@ const Profile = () => {
         onResendCode={() => api.post('/auth/email-change/request', { newEmail })}
         onSubmitCode={async code => { await api.post('/auth/email-change/confirm', { code }); }}
         onSuccess={() => finishSecurityChange('email')}
-        title="Verify Email Change" message="Enter the 6-digit code sent to your new email address:" />
+        title="Verify email change" message="Enter the 6-digit code sent to your new email address:" />
     </div>
   );
 };
@@ -326,7 +326,7 @@ function ProfileSave({ mutation, dirty, cancel }: { mutation: ProfileUpdate; dir
   return <>
     {mutation.isError && <ErrorMessage message="Could not save your profile. Your changes are still here; try again." />}
     <div className="profile-edit-actions">
-      <button type="submit" className="btn-primary" disabled={!dirty || mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save Changes'}</button>
+      <button type="submit" className="btn-primary" disabled={!dirty || mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save changes'}</button>
       <button type="button" className="btn-secondary" disabled={mutation.isPending} onClick={cancel}>Cancel</button>
     </div>
   </>;
@@ -344,8 +344,8 @@ function AccountEditor({ values, mutation, close }: {
       mutation.mutate(Object.fromEntries(changed.map(key => [key, data[key].trim()])));
     })}>
       <fieldset disabled={mutation.isPending} className="profile-edit-fields">
-        <label htmlFor="profile-full-name">Full Name<input id="profile-full-name" autoComplete="name" {...register('fullName')} /></label>
-        <label htmlFor="profile-preferred-name">Preferred Name<input id="profile-preferred-name" autoComplete="nickname" {...register('preferredName')} /></label>
+        <label htmlFor="profile-full-name">Full name<input id="profile-full-name" autoComplete="name" {...register('fullName')} /></label>
+        <label htmlFor="profile-preferred-name">Preferred name<input id="profile-preferred-name" autoComplete="nickname" {...register('preferredName')} /></label>
         <label htmlFor="profile-location">Location<input id="profile-location" placeholder="City, Country" {...register('location')} /></label>
         <label htmlFor="profile-timezone">Time zone<select id="profile-timezone" {...register('timezone')}>
           <option value="">Not set</option>
@@ -384,7 +384,7 @@ function ContactEditor({ phones, mutation, close }: { phones: string[]; mutation
             onClick={() => { setDraft(draft.filter((_, i) => i !== index)); focusPhone(Math.min(index, draft.length - 2)); }}>Remove</button>
         </div>)}
         <div><button id="profile-add-phone" type="button" className="btn-secondary"
-          onClick={() => { setDraft([...draft, '']); focusPhone(draft.length); }}>Add Phone Number</button></div>
+          onClick={() => { setDraft([...draft, '']); focusPhone(draft.length); }}>Add phone number</button></div>
       </fieldset>
       <ProfileSave mutation={mutation} dirty={dirty} cancel={cancel} />
     </form>
@@ -475,10 +475,10 @@ const EmailChangeModal = ({
 }) => {
   const cancel = useProfileEditorClose(newEmail.trim() ? 'Discard the new email address?' : null, pending, onClose);
   return (
-    <AuthDialog title="Change Email" onClose={cancel}>
+    <AuthDialog title="Change email" onClose={cancel}>
           <form onSubmit={onSubmit}>
             <div className="form-group">
-              <label htmlFor="profile-new-email">New Email Address</label>
+              <label htmlFor="profile-new-email">New email address</label>
               <input
                 id="profile-new-email"
                 type="email"
@@ -493,7 +493,7 @@ const EmailChangeModal = ({
             </p>
             {failed && <ErrorMessage message="Could not send the verification code. Check the email address and try again." />}
             <button type="submit" className="btn-primary" disabled={pending}>
-              {pending ? 'Sending…' : 'Send Verification Code'}
+              {pending ? 'Sending…' : 'Send verification code'}
             </button>
           </form>
     </AuthDialog>

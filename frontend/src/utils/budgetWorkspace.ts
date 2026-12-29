@@ -6,7 +6,7 @@ export const workspacePeriods = ['monthly', 'quarterly', 'yearly'] as const;
 export type WorkspacePeriod = 'weekly' | typeof workspacePeriods[number];
 export const budgetTabs = [
   ['overview', 'Overview'], ['income', 'Income'], ['needs', 'Needs'], ['wants', 'Wants'], ['savings', 'Savings'], ['investments', 'Investments'],
-  ['family', 'Family'], ['debt', 'Debt'], ['tithe', 'Tithe'], ['car', 'Car Maintenance'],
+  ['family', 'Family'], ['debt', 'Debt'], ['tithe', 'Tithe'], ['car', 'Car maintenance'],
 ] as const;
 export const needsCategories = [
   'Housing & Utilities', 'Insurance', 'Transportation', 'Groceries & Food Essentials', 'Grooming & Hygiene Essentials',

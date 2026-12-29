@@ -133,7 +133,7 @@ try {
     await editor.getByRole('button', { name: 'Actions for saved transaction', exact: true }).click({ timeout: 5000 });
     await editor.getByRole('dialog', { name: 'Actions for saved transaction', exact: true })
       .getByRole('button', { name: 'Edit saved transaction' }).click({ timeout: 5000 });
-    await editor.getByRole('heading', { name: 'Edit Transaction' }).waitFor({ timeout: 5000 });
+    await editor.getByRole('heading', { name: 'Edit transaction' }).waitFor({ timeout: 5000 });
     await editor.close();
     await button('Possible duplicates (2)').click();
     assert.equal(await page.getByLabel('Include line 3').isChecked(), false);

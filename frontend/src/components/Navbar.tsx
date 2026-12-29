@@ -79,9 +79,9 @@ const Navbar = () => {
           </Link>
           <div className="navbar-links">
             <Link to="/faq" className="navbar-link">FAQ</Link>
-            <Link to="/login" className="navbar-link">Sign In</Link>
+            <Link to="/login" className="navbar-link">Sign in</Link>
             <Link to="/register" className="navbar-cta-btn">
-              Get Started
+              Get started
             </Link>
           </div>
         </div>
@@ -140,9 +140,9 @@ const Navbar = () => {
             </button>
             <div className="navbar-account-options" id="navbar-account-options" hidden={!accountOpen}>
               <p className="navbar-account-greeting">Welcome back, {displayName}</p>
-              <Link to="/dashboard/profile" onClick={() => setAccountLocation(null)}>Profile</Link>
+              <Link to="/dashboard/profile" onClick={() => setAccountLocation(null)}>Settings</Link>
               {accountOpen && <Suspense fallback={null}><AppearanceSelect /></Suspense>}
-              <button type="button" onClick={logout}>Logout</button>
+              <button type="button" onClick={logout}>Sign out</button>
             </div>
           </div>
         </div>

@@ -94,7 +94,7 @@ const Register = () => {
               <span id="signup-confirm-error" className="auth-field-error">{errors.confirmPassword.message}</span>}
           </div>
           <button type="submit" className="auth-submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Creating account…' : 'Sign Up'}
+            {isSubmitting ? 'Creating account…' : 'Sign up'}
           </button>
         </form>}
         <p className="auth-link">Already have an account? <Link to="/login">Sign in</Link></p>

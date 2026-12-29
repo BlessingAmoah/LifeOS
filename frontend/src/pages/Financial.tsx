@@ -1697,7 +1697,7 @@ const Financial = () => {
           {activeFinanceView === 'transactions' && transactionPanel !== 'import' && (
             <div className="finance-actions transaction-toolbar">
               <button onClick={handleCreateTransaction} className="btn-primary" disabled={refundBusy || !!routedPanel} aria-expanded={transactionPanel === 'editor'}>
-                + New<span className="transaction-label-extra"> Transaction</span>
+                + New<span className="transaction-label-extra"> transaction</span>
               </button>
               <button ref={importStatementRef} type="button" className="btn-secondary" disabled={refundBusy}
                 onClick={() => selectFinanceView('transactions', 'import')}>Import<span className="transaction-label-extra"> statement</span></button>
@@ -1826,7 +1826,7 @@ const Financial = () => {
             <FinanceOverviewMetrics overview={overview} currency={currencyOverview?.currency ?? 'USD'} />
           ) : <EmptyState icon="💰" title="No financial data yet"
             message="Start tracking your finances to see your dashboard."
-            actionLabel="Add Transaction" onAction={() => selectFinanceView('transactions')} />}
+            actionLabel="Add transaction" onAction={() => selectFinanceView('transactions')} />}
           {showUsd && dashboardData && <>
             <UsdReport scope="month" reportingDate={overviewDate} range={{
               start_date: dashboardData.period.start_date, end_date: dashboardData.period.end_date,
@@ -1944,7 +1944,7 @@ const Financial = () => {
               icon="📊"
               title="No cash flow data yet"
               message="Add transactions to see your cash flow over time."
-              actionLabel="Add Transaction"
+              actionLabel="Add transaction"
               onAction={() => selectFinanceView('transactions')}
             />
           )}
@@ -2053,7 +2053,7 @@ const Financial = () => {
             <form onSubmit={handleTransactionSubmit(onTransactionSubmit)} className="financial-form">
               <h3 ref={expenseHeading} tabIndex={quickExpense ? -1 : undefined}
                 className={quickExpense ? 'finance-expense-heading' : undefined}>
-                {receiptExpense ? 'Review new expense' : isEditing ? 'Edit Transaction' : 'New Transaction'}
+                {receiptExpense ? 'Review new expense' : isEditing ? 'Edit transaction' : 'New transaction'}
               </h3>
               {receiptExpense && <>
                 <p>Verify this purchase and choose a category before creating the expense. The draft will be linked after you save.</p>
@@ -2216,7 +2216,7 @@ const Financial = () => {
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={receiptBlocked || createTransactionMutation.isPending || updateTransactionMutation.isPending
                   || ((isTransfer || Boolean(selectedTransaction?.financial_account_id)) && !accountQuery.isSuccess)}>
-                  {receiptExpense ? 'Save expense to Transactions' : isEditing ? 'Update Transaction' : 'Create Transaction'}
+                  {receiptExpense ? 'Save expense to Transactions' : isEditing ? 'Update transaction' : 'Create transaction'}
                 </button>
                 <button
                   type="button"
@@ -2580,7 +2580,7 @@ const Financial = () => {
           {historyYear !== null && <p className="finance-muted">Goals show your current progress in every year view.</p>}
           {showGoalForm && (
             <form onSubmit={handleGoalSubmit(onGoalSubmit)} className="financial-form">
-              <h3>{isEditing ? 'Edit Savings Goal' : 'New Savings Goal'}</h3>
+              <h3>{isEditing ? 'Edit savings goal' : 'New savings goal'}</h3>
               {goalDuplicates(watchGoal('name') ?? '', watchGoal('currency'), selectedGoal?.id)}
               <div className="form-group">
                 <label>Goal Name *</label>
@@ -2641,7 +2641,7 @@ const Financial = () => {
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createGoalMutation.isPending || updateGoalMutation.isPending}>
-                  {isEditing ? 'Update' : 'Create'} Goal
+                  {isEditing ? 'Update' : 'Create'} goal
                 </button>
                 <button
                   type="button"
@@ -2738,7 +2738,7 @@ const Financial = () => {
                         : <p>No scheduled price check has been recorded yet.</p>}
                 </>}
               </DetailPanel>
-              <button type="button" className="btn-primary" onClick={handleCreateInvestment}>+ Add Investment</button>
+              <button type="button" className="btn-primary" onClick={handleCreateInvestment}>+ Add investment</button>
             </div>}
           </div>
           {historyYear !== null && <p className="finance-muted">Holdings and prices are current, not a {historyYear} portfolio snapshot.</p>}
@@ -2762,7 +2762,7 @@ const Financial = () => {
           </div>}
           {showInvestmentForm && (
             <form onSubmit={handleInvestmentSubmit(onInvestmentSubmit)} className="financial-form">
-              <h3>{isEditing ? 'Edit Investment' : 'Add Investment'}</h3>
+              <h3>{isEditing ? 'Edit investment' : 'Add investment'}</h3>
               <div className="form-group">
                 <label htmlFor="holding-name">Name *</label>
                 <input id="holding-name" type="text" autoFocus {...registerInvestment('name', { required: true })} placeholder="e.g., Apple Inc., Bitcoin" />
@@ -2830,7 +2830,7 @@ const Financial = () => {
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createInvestmentMutation.isPending || updateInvestmentMutation.isPending}>
-                  {isEditing ? 'Update' : 'Add'} Investment
+                  {isEditing ? 'Update' : 'Add'} investment
                 </button>
                 <button type="button" onClick={() => { setShowInvestmentForm(false); setIsEditing(false); setSelectedInvestment(null); resetInvestment(); }} className="btn-secondary">
                   Cancel
@@ -2877,11 +2877,11 @@ const Financial = () => {
               </DetailPanel>
             </div>
             <p className="finance-muted">Manual snapshots record the totals you entered. They do not change your live balances.</p>
-            {!showNetWorthForm && <button type="button" className="btn-primary" onClick={handleCreateNetWorth}>+ New Manual Snapshot</button>}
+            {!showNetWorthForm && <button type="button" className="btn-primary" onClick={handleCreateNetWorth}>+ New manual snapshot</button>}
           </div>
           {showNetWorthForm && (
             <form onSubmit={handleNetWorthSubmit(onNetWorthSubmit)} className="financial-form">
-              <h4>{isEditing ? 'Edit Net Worth Snapshot' : 'New Net Worth Snapshot'}</h4>
+              <h4>{isEditing ? 'Edit net worth snapshot' : 'New net worth snapshot'}</h4>
               <div className="form-group">
                 <label htmlFor="snapshot-date">Snapshot Date *</label>
                 <input id="snapshot-date" type="date" autoFocus {...registerNetWorth('snapshot_date', { required: true })} />
@@ -2900,7 +2900,7 @@ const Financial = () => {
               </div>
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <button type="submit" className="btn-primary" disabled={createNetWorthMutation.isPending || updateNetWorthMutation.isPending}>
-                  {isEditing ? 'Update' : 'Create'} Snapshot
+                  {isEditing ? 'Update' : 'Create'} snapshot
                 </button>
                 <button type="button" onClick={() => { setShowNetWorthForm(false); setIsEditing(false); setSelectedNetWorth(null); resetNetWorth(); }} className="btn-secondary">
                   Cancel
@@ -2958,7 +2958,7 @@ const Financial = () => {
 
           {showPlanForm && (
             <div className="financial-form financial-plan-editor">
-              <h3>{isEditing ? 'Edit Financial Plan' : 'Create Financial Plan'}</h3>
+              <h3>{isEditing ? 'Edit financial plan' : 'Create financial plan'}</h3>
               <p>Financial plans record amounts in USD.</p>
               {goalDuplicates(planName, 'USD', selectedPlan?.id)}
               <form onSubmit={(e) => {
@@ -3049,7 +3049,7 @@ const Financial = () => {
                 </div>
                 <div style={{ display: 'flex', gap: '1rem' }}>
                   <button type="submit" className="btn-primary" disabled={createPlanMutation.isPending || updatePlanMutation.isPending}>
-                    {isEditing ? 'Update' : 'Create'} Plan
+                    {isEditing ? 'Update' : 'Create'} plan
                   </button>
                   <button type="button" onClick={() => { setShowPlanForm(false); setIsEditing(false); setSelectedPlan(null); }} className="btn-secondary">
                     Cancel

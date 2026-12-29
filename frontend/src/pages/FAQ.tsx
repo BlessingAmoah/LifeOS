@@ -13,7 +13,7 @@ const FAQ = () => {
       questions: [
         {
           q: 'How do I create an account?',
-          a: 'Click the "Get Started" or "Sign Up" button on the landing page. You\'ll need to provide your email address and create a password. After registration, you\'ll receive a verification code via email to complete the signup process.'
+          a: 'Click the "Get started" or "Sign up" button on the landing page. You\'ll need to provide your email address and create a password. After registration, you\'ll receive a verification code via email to complete the signup process.'
         },
         {
           q: 'Is LifeOS free to use?',
@@ -42,7 +42,7 @@ const FAQ = () => {
         },
         {
           q: 'Can I export my data?',
-          a: 'Sign in and go to Profile → Data export → Download Finance data. The ZIP contains selected Finance records, not a full LifeOS backup or your original uploaded files. Some reports also offer CSV or PDF exports. For other data requests, use the Contact page.'
+          a: 'Sign in and go to Settings → Data export → Download Finance data. The ZIP contains selected Finance records, not a full LifeOS backup or your original uploaded files. Some reports also offer CSV or PDF exports. For other data requests, use the Contact page.'
         },
         {
           q: 'How does habit tracking work?',

@@ -642,12 +642,12 @@ try {
           openForm: 'Add feedback', field: 'Source *' },
         { path: 'employment?view=impact', title: 'No impact notes yet', action: /^Add impact note$/,
           openForm: 'Add impact note', field: 'Title *' },
-        { path: 'employment?view=goals', title: 'No career goals yet', action: /^(?:\+ New|Create) Goal$/,
-          openForm: 'New Career Goal', field: 'Title *' },
-        { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add Note$/,
-          openForm: 'Add Case Note', field: 'Title' },
+        { path: 'employment?view=goals', title: 'No career goals yet', action: /^(?:\+ New|Create) goal$/,
+          openForm: 'New career goal', field: 'Title *' },
+        { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add note$/,
+          openForm: 'Add case note', field: 'Title' },
         { path: 'finance?view=planning', title: 'No financial goals yet', action: /^\+ Add goal$/,
-          openForm: 'Create Financial Plan', field: 'Plan Type *', choice: 'Financial plan' },
+          openForm: 'Create financial plan', field: 'Plan Type *', choice: 'Financial plan' },
       ]) {
         await open(path);
         const emptyHeading = page.getByRole('heading', { name: title, exact: true });
@@ -672,7 +672,7 @@ try {
 
     reads.clear();
     await open('finance?view=transactions');
-    await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
+    await inFirstScreen(page.getByRole('button', { name: /New transaction/ }));
     await inFirstScreen(page.getByRole('heading', { name: 'No transactions yet' }));
     const finance = page.getByRole('navigation', { name: 'Finance views' });
     await Promise.all([
@@ -1187,7 +1187,7 @@ try {
     await plannerTools.click();
     const preview = page.getByRole('region', { name: 'Budget changes preview' });
     const saveTargets = page.getByRole('button', { name: 'Save previewed targets' });
-    await page.getByRole('button', { name: 'Copy Previous Period' }).click();
+    await page.getByRole('button', { name: 'Copy previous period' }).click();
     await preview.getByText('Replace target: $101.00 → $83.00').waitFor();
     assert.deepEqual(bulkWrites, []);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -1710,7 +1710,7 @@ try {
     await editRentGroup.press('Enter');
     await rentGroup.and(page.locator(':focus')).waitFor();
     assert.deepEqual(await rentGroup.locator('option').allTextContents(),
-      ['Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car Maintenance', 'Unclassified', '+ Add new group']);
+      ['Needs', 'Wants', 'Savings', 'Investments', 'Family', 'Debt', 'Tithe', 'Car maintenance', 'Unclassified', '+ Add new group']);
     await rentGroup.selectOption('family');
     await saveGroup.click();
     await unifiedReports.getByText('Category group saved.', { exact: true }).waitFor();
@@ -1911,11 +1911,11 @@ try {
     const employmentMenu = await checkViewDisclosure('Employment views', 'Applications');
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Skills Roadmap', exact: true }).click();
-    await page.getByRole('button', { name: /Add Skill/ }).first().waitFor();
+    await page.getByRole('button', { name: /Add skill/ }).first().waitFor();
     assert.equal(await historyYear.count(), 0);
     assert.match(await employmentMenu.innerText(), /Skills Roadmap/);
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
-    await page.getByRole('button', { name: 'Create Goal', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Create goal', exact: true }).waitFor();
     assert.equal(await historyYear.count(), 0);
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     assert.equal(await historyYear.count(), 0);
@@ -1952,7 +1952,7 @@ try {
       await focus.getByRole('button', { name: 'Edit career focus' }).click();
       assert.equal(await focus.getByLabel('Current Focus', { exact: true }).inputValue(), 'Practice examples');
       await focus.getByRole('button', { name: 'Cancel' }).click();
-      await focus.getByRole('button', { name: 'Update Current Role' }).click();
+      await focus.getByRole('button', { name: 'Update current role' }).click();
       const currentStatus = focus.getByRole('combobox', { name: 'Status', exact: true });
       assert.equal(await currentStatus.inputValue(), 'Contracting');
       await currentStatus.selectOption({ label: 'Interviewing' });
@@ -1975,7 +1975,7 @@ try {
       skillsGate = undefined;
     }
     const roleFocus = page.getByRole('region', { name: 'Current role & focus' });
-    await roleFocus.getByRole('button', { name: 'Update Current Role' }).click();
+    await roleFocus.getByRole('button', { name: 'Update current role' }).click();
     await roleFocus.getByLabel('Company', { exact: true }).fill('Draft company');
     await roleFocus.getByRole('button', { name: 'More Options' }).click();
     const roleDraft = page.getByRole('dialog', { name: 'Edit role', exact: true });
@@ -2545,7 +2545,7 @@ try {
     await skillActions.and(page.locator(':focus')).waitFor();
     await skillActions.click();
     await skillMenu.getByRole('button', { name: 'Edit skill' }).click();
-    const editSkill = page.getByRole('dialog', { name: 'Edit Skill' });
+    const editSkill = page.getByRole('dialog', { name: 'Edit skill' });
     await editSkill.getByLabel('Target level').selectOption('');
     await editSkill.getByRole('button', { name: 'Save skill' }).click();
     await designSkill.getByText('No target', { exact: true }).waitFor();
@@ -2556,8 +2556,8 @@ try {
     await deleteSkill.getByRole('button', { name: 'Cancel' }).click();
     await skillActions.and(page.locator(':focus')).waitFor();
     assert.equal(skillWrites.length, 2);
-    await roadmap.getByRole('button', { name: 'Add Skill', exact: true }).click();
-    const addSkill = page.getByRole('dialog', { name: 'Add Skill' });
+    await roadmap.getByRole('button', { name: 'Add skill', exact: true }).click();
+    const addSkill = page.getByRole('dialog', { name: 'Add skill' });
     await addSkill.getByLabel('Skill name *').fill('Learning maps');
     await addSkill.getByLabel('Resources').fill('Guide, revised\nhttps://example.com/map');
     await addSkill.getByRole('button', { name: 'Save skill' }).click();
@@ -2642,7 +2642,7 @@ try {
 
     await page.setViewportSize({ width: 320, height: 844 });
     await open('finance?view=transactions');
-    await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
+    await inFirstScreen(page.getByRole('button', { name: /New transaction/ }));
     await inFirstScreen(finance.getByText('More', { exact: true }));
 
     await page.setViewportSize({ width: 1280, height: 844 });
@@ -2703,7 +2703,7 @@ try {
         if (view === 'transactions') {
           if (width === 390) {
             assert.ok(first.y >= 0 && first.y <= 545, `First transaction should start by y=545; got y=${first.y}`);
-            await inFirstScreen(page.getByRole('button', { name: /New Transaction/ }));
+            await inFirstScreen(page.getByRole('button', { name: /New transaction/ }));
             await inFirstScreen(page.getByRole('button', { name: 'Import statement', exact: true }));
             console.log(`Transactions at 390px: first record starts at y=${Math.round(first.y)}`);
           }
@@ -2732,9 +2732,9 @@ try {
           } else {
             assert.equal(await lineCount(), 1, `Expense must stay on one line at ${width}px`);
             // Flex buttons put a newline between items in innerText; the space must survive inside the label.
-            assert.deepEqual(await Promise.all([page.getByRole('button', { name: /New Transaction/ }),
+            assert.deepEqual(await Promise.all([page.getByRole('button', { name: /New transaction/ }),
               page.getByRole('button', { name: /^Filter transactions/ })].map(async button => (await button.innerText()).replace(/\n/g, ''))),
-            ['+ New Transaction', 'Filter transactions'],
+            ['+ New transaction', 'Filter transactions'],
             `Toolbar labels keep their spaces at ${width}px`);
           }
           const actionBounds = await actions.boundingBox();
@@ -2786,7 +2786,7 @@ try {
     await page.getByRole('button', { name: 'Actions for Example grocery payment', exact: true }).press('Enter');
     await page.getByRole('dialog', { name: 'Actions for Example grocery payment' }).getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Category *', { exact: true }).selectOption('Household groceries');
-    await page.getByRole('button', { name: 'Update Transaction', exact: true }).click();
+    await page.getByRole('button', { name: 'Update transaction', exact: true }).click();
     const ledger = page.getByRole('table', { name: 'Transaction ledger' });
     await ledger.getByRole('cell', { name: 'Household groceries', exact: true }).waitFor();
     transactionRows[1].has_refunds = true;

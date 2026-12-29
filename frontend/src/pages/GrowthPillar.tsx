@@ -337,8 +337,8 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     <nav className="growth-related reflection-panel" aria-labelledby="growth-related-title">
       <h2 id="growth-related-title">Keep reflecting</h2>
       <div>
-        <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}><strong>{christian ? 'Quarterly Spiritual Audit' : 'Quarterly Growth Audit'}</strong></Link>
-        <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}><strong>{christian ? 'Grace Log' : 'Evidence of Grace'}</strong></Link>
+        <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}><strong>Quarterly Audit</strong></Link>
+        <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}><strong>Grace Log</strong></Link>
       </div>
     </nav>
     {reading && readingCard && <RecordDialog key={reading.id} title={`${readingCard.title} reflection`} className="reflection-dialog"

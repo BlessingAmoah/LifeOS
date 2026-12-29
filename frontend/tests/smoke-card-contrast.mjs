@@ -319,7 +319,7 @@ try {
     });
     for (const [path, heading, focus] of [
       ['/', 'See what needs your attention today', page.getByRole('link', { name: 'Get started' })],
-      ['/login', 'Sign In', page.getByLabel('Email', { exact: true })],
+      ['/login', 'Sign in', page.getByLabel('Email', { exact: true })],
     ]) {
       await page.goto(`${origin}${path}`);
       await page.getByRole('heading', { name: heading, exact: true }).waitFor();

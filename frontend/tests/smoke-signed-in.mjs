@@ -30,7 +30,7 @@ try {
   await open('/login');
   await page.getByLabel('Email', { exact: true }).fill(LIFEOS_SMOKE_EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(LIFEOS_SMOKE_PASSWORD);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/dashboard');
 
   if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
@@ -305,7 +305,7 @@ try {
     await page.locator('label').filter({ hasText: /^Manual Current Amount$/ }).locator('+ input').fill('35.00');
     const savedGoal = page.waitForResponse(response => response.request().method() === 'PUT' &&
       /\/api\/savings-goals\/[^/]+$/.test(response.url()) && response.ok());
-    await page.getByRole('button', { name: 'Update Goal', exact: true }).click();
+    await page.getByRole('button', { name: 'Update goal', exact: true }).click();
     await savedGoal;
     await open('/dashboard/planner?view=goals');
     await page.reload();
@@ -322,7 +322,7 @@ try {
     await page.getByLabel('Expiry date', { exact: true }).fill(today);
     const savedExpiry = page.waitForResponse(response => response.request().method() === 'PUT' &&
       response.url().endsWith(`/api/document-checklist/${LIFEOS_SMOKE_LINKED_CHECKLIST}`) && response.ok());
-    await page.getByRole('button', { name: 'Update Document', exact: true }).click();
+    await page.getByRole('button', { name: 'Update document', exact: true }).click();
     await savedExpiry;
     await page.goBack();
     await viewer.locator(`time[datetime="${today}"]`).waitFor();

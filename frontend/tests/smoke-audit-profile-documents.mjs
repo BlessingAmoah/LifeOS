@@ -188,25 +188,25 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     };
     await open('profile');
-    const name = page.getByLabel('Full Name', { exact: true });
+    const name = page.getByLabel('Full name', { exact: true });
     await button('Edit account').waitFor();
     assert.equal(await name.count(), 0);
-    assert.equal(await button('Save Changes').count(), 0);
+    assert.equal(await button('Save changes').count(), 0);
     await button('Edit account').click();
     await name.fill('Edited');
-    await fits(button('Save Changes'));
-    await button('Save Changes').click();
+    await fits(button('Save changes'));
+    await button('Save changes').click();
     await page.getByText(/Could not save your profile/).waitFor();
     assert.equal(await name.inputValue(), 'Edited');
-    await button('Save Changes').click();
+    await button('Save changes').click();
     await page.getByText('Profile updated.').waitFor();
-    const profilePicker = page.getByRole('combobox', { name: 'Profile settings' });
+    const profilePicker = page.getByRole('combobox', { name: 'Settings section' });
     const profileLabels = ['Account', 'Contact', 'Picture', 'Workspace', 'Password', 'Data export'];
     if (await profilePicker.isVisible()) {
       assert.deepEqual(await profilePicker.locator('option').allTextContents(), profileLabels);
       await profilePicker.selectOption({ label: 'Data export' });
     } else {
-      const settingsNav = page.getByRole('navigation', { name: 'Profile settings' });
+      const settingsNav = page.getByRole('navigation', { name: 'Settings sections' });
       assert.deepEqual(await settingsNav.getByRole('button').allTextContents(), profileLabels);
       await settingsNav.getByRole('button', { name: 'Data export', exact: true }).click();
     }
@@ -459,7 +459,7 @@ try {
     await newMenu.press('Enter');
     await button('New folder').click();
     await page.getByPlaceholder('Folder name').fill('Inside Records');
-    await button('Create Folder').click();
+    await button('Create folder').click();
     await page.getByPlaceholder('Folder name').waitFor({ state: 'hidden' });
     await newMenu.click();
     await button('New text note').click();
@@ -622,7 +622,7 @@ try {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+Tab');
     assert.equal(await noteBody.evaluate(node => node === document.activeElement), false);
-    await button('Create Document').click();
+    await button('Create document').click();
     await page.getByPlaceholder('Document title').waitFor({ state: 'hidden' });
     const [fileChooser] = await Promise.all([page.waitForEvent('filechooser'), button('Upload file').click()]);
     await fileChooser.setFiles({ name: 'Selected.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture') });

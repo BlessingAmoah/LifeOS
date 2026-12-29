@@ -57,7 +57,7 @@ try {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('link', { name: 'Get started', exact: true }).click();
-    const signUp = page.getByRole('button', { name: 'Sign Up', exact: true });
+    const signUp = page.getByRole('button', { name: 'Sign up', exact: true });
     await signUp.click();
     await page.getByText('Enter your email address.').waitFor();
     await page.getByLabel('Email', { exact: true }).fill(typo);
@@ -111,9 +111,9 @@ try {
     await page.getByRole('checkbox', { name: 'Complete My first task' }).waitFor();
 
     await page.getByRole('button', { name: 'Account options' }).click();
-    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.waitForURL(url => url.pathname === '/login');
-    const signIn = page.getByRole('button', { name: 'Sign In', exact: true });
+    const signIn = page.getByRole('button', { name: 'Sign in', exact: true });
     assert.ok((await signIn.boundingBox()).height >= 44);
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Password', { exact: true }).fill(password);

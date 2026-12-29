@@ -369,7 +369,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     enabled: !!profile,
   });
 
-  // Evidence of Grace (recent)
+  // Grace Log (recent)
   const historyYear = useHistoryYear()?.year ?? null;
   const graceSearch = new URLSearchParams(search);
   for (const key of [...graceSearch.keys()]) if (key !== 'year' && key !== 'previous') graceSearch.delete(key);

@@ -117,7 +117,7 @@ const PrivacyPolicy = () => {
             <li><strong>Access:</strong> Request access to your personal data</li>
             <li><strong>Correction:</strong> Update or correct your personal information through your account settings</li>
             <li><strong>Deletion:</strong> Request deletion of your account and associated data</li>
-            <li><strong>Export:</strong> Use <Link to="/dashboard/profile?view=privacy">Profile → Data export</Link> to download a ZIP of selected Finance records. It is not a full LifeOS backup and does not include original uploads. Some reports also offer CSV or PDF export.</li>
+            <li><strong>Export:</strong> Use <Link to="/dashboard/profile?view=privacy">Settings → Data export</Link> to download a ZIP of selected Finance records. It is not a full LifeOS backup and does not include original uploads. Some reports also offer CSV or PDF export.</li>
             <li><strong>Opt-out:</strong> Unsubscribe from non-essential communications</li>
           </ul>
           <p>For other data access or export requests, or to request account deletion, use the <Link to="/contact">Contact page</Link>.</p>

@@ -554,7 +554,7 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
         <dialog ref={dialog} className={`status-modal${compact ? ' status-modal-sheet' : ''}`} aria-labelledby="habit-status-title"
           onClose={() => setCheckIn(null)}>
             <div className="status-modal-header">
-              <h3 id="habit-status-title">Log Habit Status</h3>
+              <h3 id="habit-status-title">Log habit status</h3>
               <button type="button" onClick={() => dialog.current?.close()} className="btn-secondary">Close</button>
             </div>
             <p>{checkIn.habit.name} · {format(parseISO(checkIn.dueOn), 'MMM d, yyyy')}</p>

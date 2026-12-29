@@ -599,7 +599,7 @@ const Documents = () => {
             autoFocus
           />
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button type="submit" className="btn-primary" disabled={createFolderMutation.isPending}>Create Folder</button>
+            <button type="submit" className="btn-primary" disabled={createFolderMutation.isPending}>Create folder</button>
             <button type="button" onClick={() => { setShowFolderForm(false); resetFolder(); }} className="btn-secondary">
               Cancel
             </button>
@@ -639,7 +639,7 @@ const Documents = () => {
           onSubmit={editingDocument ? handleDocSubmit(handleUpdateTextDoc) : handleDocSubmit(handleCreateTextDoc)}
           className="text-doc-form"
         >
-          <h3>{editingDocument ? 'Edit Document' : 'Create New Document'}</h3>
+          <h3>{editingDocument ? 'Edit document' : 'Create new document'}</h3>
           <input
             type="text"
             autoFocus
@@ -656,7 +656,7 @@ const Documents = () => {
             editingDocument ? 'Failed to update document' : 'Failed to create document')} />}
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
             <button type="submit" className="btn-primary" disabled={createTextDocMutation.isPending || updateTextDocMutation.isPending}>
-              {editingDocument ? 'Update' : 'Create'} Document
+              {editingDocument ? 'Update' : 'Create'} document
             </button>
             <button
               type="button"
@@ -762,7 +762,7 @@ const Documents = () => {
           icon="📁"
           title="No folders or documents"
           message="Upload a file or create a folder or text note to get started."
-          actionLabel="Create Folder"
+          actionLabel="Create folder"
           onAction={() => setShowFolderForm(true)}
         />
       )}

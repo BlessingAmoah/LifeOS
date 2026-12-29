@@ -244,10 +244,10 @@ try {
     };
 
     await open('profile');
-    const fullName = page.getByLabel('Full Name', { exact: true });
+    const fullName = page.getByLabel('Full name', { exact: true });
     await page.setViewportSize({ width: 1280, height: 844 });
-    const profileNav = page.getByRole('navigation', { name: 'Profile settings' });
-    const profilePicker = page.getByRole('combobox', { name: 'Profile settings', exact: true });
+    const profileNav = page.getByRole('navigation', { name: 'Settings sections' });
+    const profilePicker = page.getByRole('combobox', { name: 'Settings section', exact: true });
     const desktopSettings = await profileNav.boundingBox();
     const accountHeading = page.getByRole('heading', { name: 'Account', exact: true });
     assert.ok(desktopSettings.x + desktopSettings.width <= (await accountHeading.boundingBox()).x);
@@ -266,7 +266,7 @@ try {
     await confirm(() => page.keyboard.press('Escape'), false, /unsaved account/);
     assert.equal(await profilePicker.inputValue(), 'account');
     assert.equal(await fullName.inputValue(), 'Draft profile');
-    const profileSave = page.getByRole('button', { name: 'Save Changes' });
+    const profileSave = page.getByRole('button', { name: 'Save changes' });
     await profileSave.click();
     await page.getByRole('alert').getByText(/Could not save your profile/).waitFor();
     assert.equal(await fullName.inputValue(), 'Draft profile');
@@ -279,7 +279,7 @@ try {
     await page.getByRole('list', { name: 'Saved phone numbers' }).getByText('+1 202 555 0142').waitFor();
     const editPhones = page.getByRole('button', { name: 'Edit phone numbers' });
     await editPhones.click();
-    await page.getByRole('button', { name: 'Add Phone Number' }).click();
+    await page.getByRole('button', { name: 'Add phone number' }).click();
     const newPhone = page.getByRole('textbox', { name: 'Phone number 2', exact: true });
     await newPhone.and(page.locator(':focus')).fill('+1 202 555 0184');
     await page.getByRole('button', { name: 'Remove phone number 1' }).click();
@@ -305,17 +305,17 @@ try {
     await changePicture.and(page.locator(':focus')).waitFor();
     await page.locator('.profile-header img').waitFor();
     await profilePicker.selectOption('account');
-    const changeEmail = page.getByRole('button', { name: 'Change Email' });
+    const changeEmail = page.getByRole('button', { name: 'Change email' });
     assert.ok((await changeEmail.boundingBox()).height >= 44);
     await page.setViewportSize({ width: 390, height: 844 });
     await changeEmail.focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('dialog', { name: 'Change Email' }).getByLabel('New Email Address').waitFor();
+    await page.getByRole('dialog', { name: 'Change email' }).getByLabel('New email address').waitFor();
     await page.keyboard.press('Escape');
     assert.ok(await changeEmail.evaluate(element => element === document.activeElement));
     await changeEmail.click();
-    const emailEditor = page.getByRole('dialog', { name: 'Change Email' });
-    await emailEditor.getByLabel('New Email Address').fill('changed@example.test');
+    const emailEditor = page.getByRole('dialog', { name: 'Change email' });
+    await emailEditor.getByLabel('New email address').fill('changed@example.test');
     const closeEmail = emailEditor.getByRole('button', { name: 'Close', exact: true });
     await closeEmail.click();
     await draftDialog.getByText('Discard the new email address?').waitFor();
@@ -323,9 +323,9 @@ try {
     await page.keyboard.press('Escape');
     await draftDialog.waitFor({ state: 'hidden' });
     assert.ok(await closeEmail.evaluate(el => el === document.activeElement));
-    assert.equal(await emailEditor.getByLabel('New Email Address').inputValue(), 'changed@example.test');
-    await emailEditor.getByRole('button', { name: 'Send Verification Code' }).click();
-    const emailVerification = page.getByRole('dialog', { name: 'Verify Email Change' });
+    assert.equal(await emailEditor.getByLabel('New email address').inputValue(), 'changed@example.test');
+    await emailEditor.getByRole('button', { name: 'Send verification code' }).click();
+    const emailVerification = page.getByRole('dialog', { name: 'Verify email change' });
     await emailVerification.getByLabel('Verification code').fill('123455');
     await emailVerification.getByRole('button', { name: 'Verify', exact: true }).click();
     await emailVerification.getByRole('alert').getByText('Invalid or expired verification code.').waitFor();
@@ -338,7 +338,7 @@ try {
     assert.equal(emailConfirmations, 2);
 
     await open('profile?view=password');
-    const resetButton = page.getByRole('button', { name: 'Reset Password', exact: true });
+    const resetButton = page.getByRole('button', { name: 'Reset password', exact: true });
     await resetButton.click();
     const sendReset = page.getByRole('dialog', { name: 'Send a reset code' }).getByRole('button', { name: 'Send reset code' });
     assert.equal(resetRequests, 0);
@@ -619,7 +619,7 @@ try {
     await goals.getByText('No completed goals.', { exact: true }).waitFor();
     await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
     await goals.getByLabel('Title *').fill('Evening walk');
-    await goals.getByRole('button', { name: 'Create Goal', exact: true }).click();
+    await goals.getByRole('button', { name: 'Create goal', exact: true }).click();
     await goals.getByRole('heading', { name: 'Evening walk', exact: true }).waitFor();
     await goals.getByRole('listitem').filter({ hasText: 'Evening walk' }).getByText('No numeric target set', { exact: true }).waitFor();
     for (const key of ['current_value', 'target_value', 'target_date']) assert.ok(!(key in goalWrites.at(-1)));
@@ -635,7 +635,7 @@ try {
     await goals.getByLabel('Target value').fill('3');
     await goals.getByLabel('Unit', { exact: true }).fill('sessions');
     assert.equal(await goals.getByLabel('Target date').count(), 0);
-    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goals.getByRole('button', { name: 'Create goal' }).click();
     const recurringGoal = goals.getByRole('listitem').filter({ hasText: 'Strength sessions' });
     await recurringGoal.getByText('Weekly · Manual progress', { exact: true }).waitFor();
     await recurringGoal.getByRole('button', { name: 'Update progress for Strength sessions' }).click();
@@ -717,7 +717,7 @@ try {
       assert.deepEqual(await goalPeriod.locator('option').allTextContents(), ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly']);
       await goalPeriod.selectOption(period);
       await goals.getByLabel('Target (L)').fill(target);
-      await goals.getByRole('button', { name: 'Create Goal' }).click();
+      await goals.getByRole('button', { name: 'Create goal' }).click();
       await goals.getByText('Health goal saved.').waitFor();
     };
     await addWater('daily', '2');
@@ -731,7 +731,7 @@ try {
     await gymTarget.selectOption('4');
     await goals.getByLabel('Minimum minutes per gym day').selectOption('45');
     await goals.getByLabel('Title *').fill('Gym routine');
-    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goals.getByRole('button', { name: 'Create goal' }).click();
     await goalItem('Gym routine').getByText('0 / 4 days').waitFor();
     assert.deepEqual(goalWrites.at(-1), { title: 'Gym routine', description: '', unit: '', status: 'active', period: 'weekly', target_value: 4, metric: 'gym', minimum_minutes: 45 });
     await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
@@ -739,7 +739,7 @@ try {
     await goals.getByLabel('Title *').fill('Daily walk');
     assert.equal(await goals.getByLabel('Minimum minutes per walking day').inputValue(), '30');
     assert.equal(await goals.getByLabel('Walking days in this period').inputValue(), '1');
-    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goals.getByRole('button', { name: 'Create goal' }).click();
     await goalItem('Daily walk').getByText('At least 30 minutes per day').waitFor();
     await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
     await goalSource.selectOption('healthy_meals_rating');
@@ -747,14 +747,14 @@ try {
     assert.equal(await goalPeriod.inputValue(), 'weekly');
     assert.equal(await goals.getByLabel('Minimum daily meals rating').inputValue(), '4');
     await goals.getByLabel('Days at or above the rating each week').fill('3');
-    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goals.getByRole('button', { name: 'Create goal' }).click();
     await goalItem('Meals on plan').getByText('At least 4/5 per day').waitFor();
     assert.equal(goalWrites.at(-1).minimum_meals_rating, 4);
     await goals.getByRole('button', { name: 'Add goal', exact: true }).click();
     await goalSource.selectOption('steps');
     await goals.getByLabel('Title *').fill('Daily steps');
     await goals.getByLabel('Target value').fill('8000');
-    await goals.getByRole('button', { name: 'Create Goal' }).click();
+    await goals.getByRole('button', { name: 'Create goal' }).click();
     await goalItem('Daily steps').getByText('Not logged / 8000 steps').waitFor();
     await goalItem('Meals on plan').getByRole('link', { name: 'Update Meals on plan from daily log' }).click();
     await page.getByText('Meals and notes', { exact: true }).click();
@@ -1093,7 +1093,7 @@ try {
     const habit = page.getByRole('button', { name: 'Walk outside, December 21, 2026: Not logged' });
     await habit.focus();
     await page.keyboard.press('Enter');
-    const habitDialog = page.getByRole('dialog', { name: 'Log Habit Status' });
+    const habitDialog = page.getByRole('dialog', { name: 'Log habit status' });
     await habitDialog.waitFor();
     const sheet = await habitDialog.boundingBox();
     assert.ok(sheet && sheet.y + sheet.height >= 843 && sheet.width === 390, JSON.stringify(sheet));

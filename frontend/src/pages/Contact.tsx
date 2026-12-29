@@ -43,7 +43,7 @@ const Contact = () => {
           <section className="contact-section">
             <h2 id="account-support" tabIndex={-1}>Account Support</h2>
             <p>
-              For a copy of selected Finance records, sign in and go to <Link to="/dashboard/profile?view=privacy">Profile → Data export</Link>.
+              For a copy of selected Finance records, sign in and go to <Link to="/dashboard/profile?view=privacy">Settings → Data export</Link>.
               The ZIP is not a
               full LifeOS backup and does not include original uploads.
             </p>

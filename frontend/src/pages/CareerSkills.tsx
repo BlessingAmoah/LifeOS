@@ -73,7 +73,7 @@ function SkillEditor({ editor, busy, error, onSubmit, onCancel }: {
   return <dialog ref={dialog} className="detail-panel detail-panel-centered career-skill-dialog" aria-labelledby="career-skill-editor-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
     <header className="detail-panel-heading">
-      <h2 id="career-skill-editor-title">{quick ? `Update proficiency: ${skill?.name}` : skill ? 'Edit Skill' : 'Add Skill'}</h2>
+      <h2 id="career-skill-editor-title">{quick ? `Update proficiency: ${skill?.name}` : skill ? 'Edit skill' : 'Add skill'}</h2>
     </header>
     <form className="detail-panel-content" onSubmit={handleSubmit(data => {
       if (quick) {
@@ -207,7 +207,7 @@ export default function CareerSkills({ linkedId }: { linkedId: string | null }) 
           onClick={() => { setLayout(mode); writeLocalWorkspace(layoutKey, mode); }}>{mode === 'list' ? 'List' : 'Grid'}</button>)}
       </div>}
       {!skills.isPending && skills.data?.length !== 0 &&
-        <button ref={addButton} type="button" className="btn-primary" disabled={busy} onClick={openNew}>Add Skill</button>}
+        <button ref={addButton} type="button" className="btn-primary" disabled={busy} onClick={openNew}>Add skill</button>}
     </div>
     {!!skills.data?.length && <>
       <div className="career-skill-controls">
@@ -233,7 +233,7 @@ export default function CareerSkills({ linkedId }: { linkedId: string | null }) 
     {linkedId && skills.isSuccess && !skills.data.some(skill => skill.id === linkedId) &&
       <p role="status">The skill isn’t available in this list.</p>}
     {skills.data?.length === 0 && !editor && <EmptyState compact title="No skills yet"
-      message="Add a skill you want to develop or track." actionLabel="Add Skill" onAction={openNew} actionRef={addButton} />}
+      message="Add a skill you want to develop or track." actionLabel="Add skill" onAction={openNew} actionRef={addButton} />}
     {!!skills.data?.length && (filtered.length ? <ul role="list" className={`career-skills-list${layout === 'grid' ? ' career-skills-grid' : ''}`}>
       {filtered.map(skill => {
         const status = targetStatus(skill);

@@ -371,7 +371,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         <div className="account-heading-tools">
           {!isFirstAccount && <button type="button" className="btn-secondary" disabled={showForm}
             onClick={() => setBalancesHidden(value => !value)}>{balancesHidden ? 'Show balances' : 'Hide balances'}</button>}
-          {!isFirstAccount && <button ref={addAccountRef} type="button" className="btn-primary" disabled={editingBlocked} onClick={() => openForm(null)}>Add Account</button>}
+          {!isFirstAccount && <button ref={addAccountRef} type="button" className="btn-primary" disabled={editingBlocked} onClick={() => openForm(null)}>Add account</button>}
         </div>
       </div>
       <p>Recorded balance · Not updated by transactions
@@ -381,7 +381,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
       {showForm && (
         <form className="financial-form" onSubmit={submit}>
           <fieldset disabled={save.isPending} className="account-fieldset">
-          <h3>{editing ? 'Edit Account' : 'New Account'}</h3>
+          <h3>{editing ? 'Edit account' : 'New account'}</h3>
           <div className="account-fields">
             <div className="form-group"><label htmlFor="account-name">Account name</label><input ref={accountNameRef} id="account-name" required maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></div>
             <div className="form-group"><label htmlFor="account-type">Account type</label><select id="account-type" value={form.account_type} onChange={event => setForm({ ...form, account_type: event.target.value as AccountGroup })}>{accountTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><p>Create a separate entry for each account, even at the same institution.</p></div>
@@ -445,7 +445,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
           </div>}
           <label><input type="checkbox" checked={form.is_stale} onChange={event => setForm({ ...form, is_stale: event.target.checked })} /> Mark balance outdated</label>
           <div role="alert">{save.error && <ErrorMessage message={message(save.error)} />}</div>
-          <div className="account-actions"><button className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save Account'}</button><button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => {
+          <div className="account-actions"><button className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save account'}</button><button type="button" className="btn-secondary" disabled={save.isPending} onClick={() => {
             focusAfterForm.current = editing?.id ?? null;
             setShowForm(false);
           }}>Cancel</button></div>
