@@ -29,7 +29,10 @@
   --border-strong: #889abc;
   --link: #c7d7ff;
   flex: 0 0 12rem;
-  background: var(--surface);
+  /* Scroll shadow above the pinned Settings link; the local layer hides it once the list end is reached. */
+  background: linear-gradient(var(--surface) 0 0) bottom / 100% 4.5rem no-repeat local,
+    linear-gradient(transparent, rgb(0 0 0 / 55%)) 0 calc(100% - 2.8rem) / 100% 1.5rem no-repeat, var(--surface);
+  scroll-padding-block-end: 3rem;
   color: var(--text);
   border-right: 1px solid var(--border);
   display: flex;
@@ -42,22 +45,33 @@
 
 .sidebar-nav {
   flex: 1;
-  padding: 0 .45rem .65rem;
+  padding: 0 .45rem;
 }
+.sidebar-review + .nav-item {
+  position: sticky;
+  bottom: 0;
+  margin: .3rem -.45rem 0;
+  padding-inline: 1rem;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+}
+.sidebar-collapsed .sidebar-review + .nav-item { margin-inline: -.35rem; }
 .sidebar-toggle.btn-secondary {
   display: grid;
   place-items: center;
   width: 44px;
   min-height: 44px;
   padding: 0;
-  margin: .4rem .45rem;
+  margin: .25rem .45rem;
   align-self: end;
 }
-.sidebar-group { margin-top: .45rem; border-top: 1px solid var(--border); }
+.sidebar-group { margin-top: .3rem; border-top: 1px solid var(--border); }
 .sidebar-group-label {
-  margin: .5rem .55rem .15rem;
+  margin: .3rem .55rem .1rem;
   color: var(--text-light);
   font-size: .75rem;
+  line-height: 1.2;
   font-weight: 700;
   letter-spacing: .065em;
   text-transform: uppercase;
