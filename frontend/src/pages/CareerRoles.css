@@ -17,6 +17,7 @@
 .career-role-panel h2 { font-size: 1.25rem; }
 .career-role-bar, .career-role-options { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .55rem; }
 .career-role-bar { justify-content: space-between; }
+.career-role-options button { column-gap: .4rem; }
 .career-role-options button[aria-pressed='true'], .career-role-badge {
   color: var(--positive);
   border-color: var(--positive);

@@ -26,6 +26,7 @@
   gap: .4rem .55rem;
 }
 .career-interview-bar { justify-content: space-between; }
+.career-interview-options button { column-gap: .4rem; }
 .career-interview-options button[aria-pressed='true'], .career-interview-badge {
   color: var(--positive);
   border-color: var(--positive);

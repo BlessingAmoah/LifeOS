@@ -538,6 +538,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: .45rem;
 }
+.immigration-document-shortcuts button { column-gap: .4rem; }
 .immigration-document-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
