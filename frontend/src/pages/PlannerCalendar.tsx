@@ -17,7 +17,7 @@ import { useCalendarTasks } from '../hooks/usePlannerTasks';
 import api from '../services/api';
 import { habitOccurrence, habitOccurrenceLog, type HabitLog } from '../utils/habitSchedule';
 import { financeMoney } from '../utils/finance';
-import { isPlannerCalendarDate, plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
+import { isPlannerCalendarDate, plannerHabitCheckInsLink, plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
 
 const categories = [
   { id: 'tasks', label: 'Tasks', single: 'Task' }, { id: 'habits', label: 'Habits', single: 'Habit' },
@@ -241,7 +241,7 @@ export default function PlannerCalendar() {
     const mark = historyMarks[status as HistoryStatus];
     return <span className={`planner-history-mark planner-history-${mark ? status : 'other'}`} aria-hidden="true">{mark?.[0] ?? '•'}</span>;
   };
-  const historyParams = new URLSearchParams({ view: 'calendar', date, ...(record ? { record } : {}) });
+  const checkInsLink = plannerHabitCheckInsLink({ date, ...(record ? { record } : {}) });
   const missingHabit = Boolean(record && habits.isSuccess && !habits.data.some(habit => habit.id === record));
   const itemLink = (item: typeof calendarItems[number]) =>
     <Link id={`planner-calendar-link-${item.categoryId}-${item.id}-${item.date}`} to={item.to} onClick={remember}>{item.title}</Link>;
@@ -403,8 +403,7 @@ export default function PlannerCalendar() {
                   triggerLabel={`Linked record for ${habit.name} on ${shortDate(log.date)}`} centered>
                   {() => <>
                     <PlannerCheckInLink habitId={habit.id} day={log.date} />
-                    <Link className="habit-list-link" onClick={remember} to={`/dashboard/habits?${new URLSearchParams(
-                      { view: 'calendar', date: log.date, record: habit.id })}`}>Edit in Habits</Link>
+                    <Link className="habit-list-link" onClick={remember} to={plannerHabitCheckInsLink({ date: log.date, record: habit.id })}>Edit in Habits</Link>
                   </>}
                 </DetailPanel>
               </li>)}
@@ -417,7 +416,7 @@ export default function PlannerCalendar() {
         </button>}
       </>}
       {habits.data && habits.data.length > 0 && <Link className="habit-list-link"
-        id="planner-calendar-manage-habits" onClick={remember} to={`/dashboard/habits?${historyParams}`}>Manage habit check-ins</Link>}
+        id="planner-calendar-manage-habits" onClick={remember} to={checkInsLink}>Manage habit check-ins</Link>}
     </> : agenda ?
       <>
         {!pending && !failed.length && !agendaDays.length && <p>No matching activities in this range.</p>}

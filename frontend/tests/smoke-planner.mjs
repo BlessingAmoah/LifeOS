@@ -723,7 +723,7 @@ try {
     await page.locator('.planner-history-days[data-grid]').getByText('Weekly practice · Completed').waitFor();
     const manageHabits = page.getByRole('link', { name: 'Manage habit check-ins' });
     await manageHabits.click();
-    await page.waitForURL(url => url.pathname === '/dashboard/habits');
+    await page.waitForURL(url => url.pathname === '/dashboard/planner/habits' && url.searchParams.get('view') === 'check-ins');
     assert.equal(await page.getByLabel('Habit', { exact: true }).inputValue(), 'weekly');
     await page.goBack();
     await manageHabits.and(page.locator(':focus')).waitFor();
@@ -806,9 +806,11 @@ try {
     await page.goto(`${origin}${historyAfterMidnight}`);
     await completedTask('Finished before midnight', today, `${today}T20:00:00Z`)();
     await page.goto(`${origin}/dashboard/tasks?view=weekly&date=2026-12-23&task=legacy`);
+    await page.waitForURL(url => url.pathname === '/dashboard/planner/tasks' && url.search === '?view=weekly&date=2026-12-23&task=legacy');
     await page.getByRole('listitem').filter({ hasText: 'Saved weekly task' }).and(page.locator(':focus')).waitFor();
     await page.goto(`${origin}/dashboard/habits?view=list&record=monthly`);
-    await page.getByText('Monthly check-in', { exact: true }).waitFor();
+    await page.waitForURL(url => url.pathname === '/dashboard/planner/habits' && url.search === '?record=monthly');
+    await page.locator('.habit-header:focus').getByRole('button', { name: 'Monthly check-in', exact: true }).waitFor();
 
     const endOfWeek = Date.parse('2026-12-28T07:59:00Z');
     await page.evaluate(time => sessionStorage.setItem('fixture-activity', String(time)), endOfWeek);
@@ -1183,14 +1185,17 @@ try {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Reopen Read for ten minutes' }).waitFor();
 
-    for (const [path, kind] of [['/tasks', 'tasks'], ['/habits', 'habits']]) {
-      await page.goto(`${origin}/dashboard${path}`);
-      const display = page.getByRole('group', { name: `Standalone ${kind} layout` });
-      await display.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
-      await display.getByRole('button', { name: 'List', exact: true }).click();
-      await page.reload();
-      await display.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    for (const [legacy, planner] of [
+      ['/dashboard/tasks#add-task', '/dashboard/planner/tasks'],
+      ['/dashboard/habits', '/dashboard/planner?filter=habits'],
+      ['/dashboard/habits?view=weekly', '/dashboard/planner/habits?frequency=weekly'],
+      ['/dashboard/habits?view=calendar&date=2026-12-21&record=quick-reading', '/dashboard/planner/habits?view=check-ins&date=2026-12-21&record=quick-reading'],
+    ]) {
+      await page.goto(`${origin}${legacy}`);
+      await page.waitForURL(url => `${url.pathname}${url.search}` === planner);
     }
+    await page.getByRole('heading', { name: 'Habit check-ins', exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Habit', { exact: true }).inputValue(), 'quick-reading');
 
     dataAvailable = false;
     await page.goto(`${origin}/dashboard/planner`);

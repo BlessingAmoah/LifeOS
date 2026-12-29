@@ -361,22 +361,22 @@ try {
       { isAuthenticated: false, token: null, user: null, lastActivityAt: null });
     assert.equal(resetConfirmations, 2);
 
-    await open('tasks?view=daily');
-    const taskTitle = page.getByLabel('New task', { exact: true });
+    await open('planner/tasks?view=daily');
+    const addActivity = page.getByRole('dialog', { name: 'Add an activity' });
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const taskTitle = addActivity.getByLabel('Task name');
     await taskTitle.fill('Keep this task draft');
-    const nextDay = page.getByRole('button', { name: 'Next day' });
-    await confirm(() => nextDay.click(), false, /unsaved task/);
-    assert.equal(await taskTitle.inputValue(), 'Keep this task draft');
     const unload = page.waitForEvent('dialog').then(async dialog => {
       assert.equal(dialog.type(), 'beforeunload');
       await dialog.dismiss();
     });
     await Promise.all([unload, page.evaluate(() => { location.reload(); })]);
     assert.equal(await taskTitle.inputValue(), 'Keep this task draft');
-    await confirm(() => nextDay.click(), true, /unsaved task/);
+    await addActivity.getByRole('button', { name: 'Close', exact: true }).click();
+    await addActivity.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Next day' }).click();
     await page.waitForURL(url => url.searchParams.get('date') === '2026-12-22');
     await page.getByRole('heading', { name: 'Tuesday, December 22, 2026' }).waitFor();
-    assert.equal(await taskTitle.inputValue(), '');
     const savedActions = page.getByRole('button', { name: 'Actions for Saved task' });
     await savedActions.press('Enter');
     await page.getByRole('dialog', { name: 'Actions for Saved task' }).press('Escape');
@@ -386,8 +386,8 @@ try {
     await page.getByLabel('Task name').fill('Edited task');
     await confirm(() => page.evaluate(() => history.back()), false, /unsaved task/);
     await page.waitForURL(url => url.searchParams.get('date') === '2026-12-22');
-    await page.getByRole('navigation', { name: 'Task views' }).getByText('Plans', { exact: false }).filter({ visible: true }).click();
-    await confirm(() => page.getByRole('button', { name: 'Weekly', exact: true }).click(), false, /unsaved task/);
+    await page.getByRole('navigation', { name: 'Planner views' }).getByText('More', { exact: false }).click();
+    await confirm(() => page.getByRole('link', { name: 'Weekly plan', exact: true }).click(), false, /unsaved task/);
     assert.equal(await page.getByLabel('Task name').inputValue(), 'Edited task');
     await confirm(() => page.getByRole('button', { name: 'Cancel' }).click(), true, /unsaved task/);
 
@@ -1049,16 +1049,16 @@ try {
     await page.getByLabel('Audit year').selectOption('2025');
     await page.waitForURL(url => url.searchParams.get('year') === '2025');
 
-    await open('habits');
-    await page.getByRole('heading', { name: 'Today’s habits' }).waitFor();
-    assert.equal(await historyYear.count(), 0);
-    await page.getByRole('button', { name: 'All habits', exact: true }).click();
+    await open('planner/habits');
+    await page.getByRole('heading', { name: 'Habits', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Export habits', exact: true }).click();
     const [habitsPdf] = await Promise.all([
       page.waitForEvent('download'), page.getByTitle('Export to PDF').click(),
     ]);
     assert.equal(habitsPdf.suggestedFilename(), 'habits-export.pdf');
     assert.equal((await readFile(await habitsPdf.path())).subarray(0, 5).toString(), '%PDF-');
-    await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+    await open('planner/habits?view=check-ins');
+    await page.getByRole('heading', { name: 'Habit check-ins', exact: true }).waitFor();
     await historyYear.waitFor();
     const calendar = page.getByRole('region', { name: 'Habit calendar dates' });
     const picker = page.getByLabel('Habit', { exact: true });

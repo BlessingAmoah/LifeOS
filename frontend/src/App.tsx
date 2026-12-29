@@ -15,12 +15,11 @@ import IdleSessionWarning from './components/IdleSessionWarning';
 import DraftNavigationGuard from './components/DraftNavigationGuard';
 import ErrorMessage from './components/ErrorMessage';
 import { signInUrl } from './utils/signInDestination';
+import { legacyHabitsLink, plannerPaths } from './utils/planner';
 
 const Identity = lazy(() => import('./pages/Identity'));
 const Profile = lazy(() => import('./pages/Profile'));
 const GrowthPillar = lazy(() => import('./pages/GrowthPillar'));
-const Habits = lazy(() => import('./pages/Habits'));
-const Tasks = lazy(() => import('./pages/Tasks'));
 const Planner = lazy(() => import('./pages/Planner'));
 const Health = lazy(() => import('./pages/Health'));
 const Documents = lazy(() => import('./pages/Documents'));
@@ -35,6 +34,12 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
   const { pathname, search } = useLocation();
   return isAuthenticated ? <>{children}</> : <Navigate to={signInUrl(pathname, search)} replace />;
+}
+
+function LegacyPlannerRedirect({ habits = false }: { habits?: boolean }) {
+  const { search, hash } = useLocation();
+  return <Navigate replace to={habits ? { ...legacyHabitsLink(new URLSearchParams(search)), hash }
+    : { pathname: plannerPaths.tasks, search, hash }} />;
 }
 
 export const appRoutes = createRoutesFromElements(
@@ -59,8 +64,8 @@ export const appRoutes = createRoutesFromElements(
         <Route path="personal" element={<GrowthPillar key="personal_growth" pillar="personal_growth" />} />
         <Route path="employment" element={<Career />} />
         <Route path="finance" element={<Financial />} />
-        <Route path="habits" element={<Habits />} />
-        <Route path="tasks" element={<Tasks />} />
+        <Route path="habits" element={<LegacyPlannerRedirect habits />} />
+        <Route path="tasks" element={<LegacyPlannerRedirect />} />
         <Route path="planner" element={<Planner />}>
           <Route index element={null} />
           <Route path="tasks" element={null} />

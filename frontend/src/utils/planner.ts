@@ -29,6 +29,26 @@ export function plannerTaskLink(task: Task, period: 'daily' | 'todo', date: stri
   };
 }
 
+const habitFrequencies = ['weekly', 'monthly', 'quarterly', 'yearly'];
+
+export function legacyHabitsLink(params: URLSearchParams) {
+  const view = params.get('view');
+  if (view === 'calendar') {
+    const next = new URLSearchParams(params);
+    next.set('view', 'check-ins');
+    return { pathname: plannerPaths.habits, search: next.toString() };
+  }
+  if (view === 'today' || view === null) return { pathname: plannerPaths.today, search: 'filter=habits' };
+  const next = new URLSearchParams(params);
+  next.delete('view');
+  if (view && habitFrequencies.includes(view)) next.set('frequency', view);
+  return { pathname: plannerPaths.habits, search: next.toString() };
+}
+
+export function plannerHabitCheckInsLink(params: Record<string, string>) {
+  return { pathname: plannerPaths.habits, search: new URLSearchParams({ view: 'check-ins', ...params }).toString() };
+}
+
 export function plannerHabitHistoryLink(record?: string, date?: string) {
   return {
     pathname: plannerPaths.calendar,

@@ -89,8 +89,11 @@ try {
     await page.getByRole('button', { name: 'Save check-in', exact: true }).click();
     await todayHealth.getByText('7.5 h', { exact: true }).waitFor();
     assert.equal(await todayHealth.getByText('8/10', { exact: true }).count(), 0);
-    await open('/dashboard/habits');
-    const once = page.getByRole('region', { name: 'One-time', exact: true });
+    await open('/dashboard/planner/habits?frequency=once');
+    const checkedIn = page.locator('details[data-habit-group="checked-in"]');
+    const checkedInHabit = () => checkedIn.locator('.planner-habit-card').filter({ hasText: habitName });
+    await checkedIn.locator('summary').click();
+    const once = checkedInHabit();
     await once.getByText(/Done today$/).waitFor();
     await once.getByRole('button', { name: `Actions for ${habitName}` }).click();
     await page.getByRole('dialog', { name: `Actions for ${habitName}` }).getByRole('button', { name: 'Edit', exact: true }).click();
@@ -100,9 +103,10 @@ try {
     await editHabit.getByLabel('Frequency *').selectOption('quarterly');
     await editHabit.getByRole('button', { name: 'Save changes' }).click();
     await page.getByText('Habit saved.', { exact: true }).waitFor();
-    await page.reload();
-    const quarterly = page.getByRole('region', { name: 'Quarterly habits', exact: true });
-    await quarterly.getByText(habitName, { exact: true }).waitFor();
+    await open('/dashboard/planner/habits?frequency=quarterly');
+    await checkedIn.locator('summary').click();
+    const quarterly = checkedInHabit();
+    await quarterly.getByRole('button', { name: habitName, exact: true }).waitFor();
     await quarterly.getByText(/Done this quarter/).waitFor();
     console.log('Scheduled habit and its existing check-in persisted through a schedule change.');
 
@@ -333,8 +337,8 @@ try {
   }
 
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  const pastPlan = `/dashboard/tasks?view=daily&date=${yesterday}`;
-  const currentPlan = '/dashboard/tasks?view=daily';
+  const pastPlan = `/dashboard/planner/tasks?view=daily&date=${yesterday}`;
+  const currentPlan = '/dashboard/planner/tasks?view=daily';
   const taskActions = page.getByRole('button', { name: `Actions for ${title}`, exact: true });
   const removeTask = async () => {
     await taskActions.click();
@@ -346,22 +350,12 @@ try {
   };
   let mayHaveCreated = false;
   try {
-    if (LIFEOS_SMOKE_RESTORED_DOCUMENT) {
-      await open(`/dashboard/planner/tasks?view=daily&date=${yesterday}#add-task`);
-      const addTask = page.getByRole('dialog', { name: 'Add an activity' });
-      assert.equal(await addTask.getByLabel('Date (optional)').inputValue(), yesterday);
-      await addTask.getByLabel('Task name').fill(title);
-      mayHaveCreated = true;
-      await addTask.getByRole('button', { name: 'Add task', exact: true }).click();
-      await task.waitFor();
-      await open(pastPlan);
-    } else {
-      await open(pastPlan);
-      await page.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
-      await page.getByLabel('New task', { exact: true }).fill(title);
-      mayHaveCreated = true;
-      await page.getByRole('button', { name: 'Add task', exact: true }).click();
-    }
+    await open(`${pastPlan}#add-task`);
+    const addTask = page.getByRole('dialog', { name: 'Add an activity' });
+    assert.equal(await addTask.getByLabel('Date (optional)').inputValue(), yesterday);
+    await addTask.getByLabel('Task name').fill(title);
+    mayHaveCreated = true;
+    await addTask.getByRole('button', { name: 'Add task', exact: true }).click();
     await task.waitFor();
     await taskActions.click();
     await page.getByRole('button', { name: `Move ${title} to today`, exact: true }).click();

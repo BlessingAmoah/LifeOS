@@ -31,7 +31,7 @@ try {
           version: 0,
         }));
       }, email);
-      await page.goto(`${origin}/dashboard/tasks`);
+      await page.goto(`${origin}/dashboard/planner/tasks`);
       const sections = page.getByRole('navigation', { name: 'Dashboard sections' });
       const bottom = page.getByRole('navigation', { name: 'Mobile navigation' });
       const sheet = page.getByRole('dialog', { name: 'More sections' });
@@ -173,7 +173,7 @@ try {
         await favorites.getByRole('link', { name: 'Finance', exact: true }).click();
         await page.waitForURL('**/dashboard/finance');
         await page.evaluate(() => localStorage.setItem('fixture-user', 'another-account'));
-        await page.goto(`${origin}/dashboard/tasks`);
+        await page.goto(`${origin}/dashboard/planner/tasks`);
         await collapse.waitFor();
         assert.equal(await favorites.getByRole('link').count(), 0);
         await page.evaluate(() => localStorage.removeItem('fixture-user'));
@@ -224,11 +224,11 @@ try {
         json: new URL(route.request().url()).pathname.endsWith('/journal/entries/search')
           ? { entries: [], hasMore: false } : [],
       }));
-      await page.goto(`${origin}/dashboard/tasks`);
+      await page.goto(`${origin}/dashboard/planner/tasks`);
       const history = page.getByRole('group', { name: 'Dashboard history' });
       const back = history.getByRole('button', { name: 'Go back', exact: true });
       const forward = history.getByRole('button', { name: 'Go forward', exact: true });
-      await page.getByRole('button', { name: 'To-do', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Unscheduled', exact: true }).waitFor();
       assert.equal(await history.count(), 0);
 
       const checkArrow = async button => {
@@ -236,21 +236,21 @@ try {
         assert.ok(size.width >= 44 && size.height >= 44);
         assert.equal(await button.innerText(), '');
       };
-      await page.getByRole('button', { name: 'To-do', exact: true }).click();
-      await page.waitForURL('**/dashboard/tasks?view=todo');
+      await page.getByRole('button', { name: 'Unscheduled', exact: true }).click();
+      await page.waitForURL('**/dashboard/planner/tasks?view=unscheduled');
       await checkArrow(back);
       assert.equal(await forward.count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await back.press('Enter');
-      await page.waitForURL('**/dashboard/tasks');
+      await page.waitForURL('**/dashboard/planner/tasks');
       await checkArrow(forward);
       assert.equal(await back.count(), 0);
       await forward.click();
-      await page.waitForURL('**/dashboard/tasks?view=todo');
+      await page.waitForURL('**/dashboard/planner/tasks?view=unscheduled');
       await page.goBack();
-      await page.waitForURL('**/dashboard/tasks');
+      await page.waitForURL('**/dashboard/planner/tasks');
       await page.getByRole('button', { name: 'Overdue', exact: true }).click();
-      await page.waitForURL('**/dashboard/tasks?view=overdue');
+      await page.waitForURL('**/dashboard/planner/tasks?view=overdue');
       await checkArrow(back);
       assert.equal(await forward.count(), 0);
 

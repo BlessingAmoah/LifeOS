@@ -75,7 +75,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
   const addHabitTrigger = useRef<HTMLButtonElement>(null);
   const formTrigger = useRef<HTMLElement | null>(null);
   const [urlView, setViewMode] = useUrlView(habitViews, inPlanner ? 'list' : 'today');
-  const viewMode = inPlanner ? 'list' : urlView;
+  const viewMode = inPlanner ? params.get('view') === 'check-ins' ? 'calendar' : 'list' : urlView;
   const requestedFrequency = params.get('frequency') ?? urlView;
   const frequencyFilter: HabitFrequencyFilter = inPlanner
     ? habitGroups.find(group => group.id === requestedFrequency)?.id ?? 'all'
@@ -297,7 +297,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
     <div className={inPlanner ? 'habits planner-habits' : 'habits'} data-activity-layout={activityLayout.layout}>
       <div className={inPlanner ? 'planner-habits-panel planner-habits-intro' : undefined}>
       <div className="page-header history-heading">
-        {inPlanner ? <h2 ref={plannerHeading} tabIndex={-1} id="planner-habits-heading">Habits</h2> : <h1>Habits</h1>}
+        {inPlanner ? <h2 ref={plannerHeading} tabIndex={-1} id="planner-habits-heading">{viewMode === 'calendar' ? 'Habit check-ins' : 'Habits'}</h2> : <h1>Habits</h1>}
         {inPlanner && <time dateTime={today}>{format(localToday, 'EEEE, MMM d')}</time>}
         {!inPlanner && (viewMode === 'list' || viewMode === 'calendar') && <HistoryYearPicker />}
       </div>
@@ -307,7 +307,7 @@ const Habits = ({ plannerActions }: { plannerActions?: ReturnType<typeof useDail
           onClick={() => setViewMode(view.id)}>{view.label}</button>)}
       </nav>}
       <div className="daily-actions" hidden={viewMode === 'today' && showForm}>
-        {inPlanner && <label className="habit-frequency-filter"><span>Frequency</span> <select value={frequencyFilter}
+        {inPlanner && viewMode === 'list' && <label className="habit-frequency-filter"><span>Frequency</span> <select value={frequencyFilter}
             onChange={event => selectFrequency(event.currentTarget.value)}>
             <option value="all">All habits</option>
             {frequencyGroups.slice(0, 3).map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
