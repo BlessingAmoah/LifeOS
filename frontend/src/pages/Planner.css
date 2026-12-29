@@ -275,12 +275,12 @@
 @media (max-width: 600px) {
   .planner-tabs { gap: .1875rem; }
   .planner-tabs > a, .planner-tabs > details > summary { padding-inline: .2rem; font-size: .85rem; }
-  .planner :is(.planner-rows, .task-list, .habits-list) {
+  .planner :is(.planner-rows, .task-list) {
     grid-template-columns: minmax(0, 1fr);
     inline-size: 100%;
     justify-items: stretch;
   }
-  .planner :is(.planner-rows, .task-list, .habits-list) > :is(li, .habit-card) { min-inline-size: 0; }
+  .planner :is(.planner-rows, .task-list) > :is(li, .habit-card) { min-inline-size: 0; }
 }
 .planner-rows li {
   display: flex;

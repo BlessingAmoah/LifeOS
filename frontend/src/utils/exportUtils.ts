@@ -20,7 +20,7 @@ export const downloadBlob = (blob: Blob, filename: string) => {
 /**
  * Export data to CSV
  */
-export const exportToCSV = (data: any[], filename: string, headers?: string[]) => {
+const exportToCSV = (data: any[], filename: string, headers?: string[]) => {
   if (!data.length) throw new Error('No data to export.');
 
   // Get headers from first object if not provided
@@ -120,40 +120,11 @@ export const exportToPDF = async (
 };
 
 /**
- * Export journals to CSV
- */
-export const exportJournalsToCSV = (journals: any[]) => {
-  const data = journals.map(j => ({
-    'Date': j.created_at?.split('T')[0] || '',
-    'Title': j.title || '',
-    'Category': j.category || '',
-    'Mood': j.mood || '',
-    'Tags': j.tags?.join('; ') || '',
-    'Content': j.content?.substring(0, 200) || '',
-  }));
-  exportToCSV(data, 'journals-export');
-};
-
-/**
- * Export tasks to CSV
- */
-export const exportTasksToCSV = (tasks: any[]) => {
-  const data = tasks.map(t => ({
-    'Title': t.title || '',
-    'Status': t.status || '',
-    'Priority': t.priority || '',
-    'Due Date': t.due_date || '',
-    'Description': t.description?.substring(0, 200) || '',
-  }));
-  exportToCSV(data, 'tasks-export');
-};
-
-/**
  * Export habits to CSV
  */
 const habitExportColumns = ['Name', 'Category', 'Frequency', 'Scheduled Date', 'Weekly Success Rate', 'Total Completions'];
 
-export function habitExportRows(habits: Habit[], today: string) {
+function habitExportRows(habits: Habit[], today: string) {
   return habits.map(habit => {
     const frequency = habit.frequency ?? 'daily';
     const { weeklySuccessRate, totalCompletions } = habitExportStats(habit, habit.calendarDataWithStatus, today);

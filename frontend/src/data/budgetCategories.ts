@@ -1,4 +1,4 @@
-export const householdExpenseCategories = [
+const householdExpenseCategories = [
   'Housing & Utilities', 'Insurance', 'Transportation', 'Groceries & Food Essentials',
   'Grooming & Hygiene Essentials', 'Cleaning Supplies', 'Household Essentials', 'Faith-Based Giving',
   'Debt payments', 'Family', 'Fees & Charges', 'Health & Medication', 'Dining & Entertainment',

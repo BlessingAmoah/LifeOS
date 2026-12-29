@@ -19,7 +19,7 @@ export interface QuarterInfo {
 /**
  * Get the current quarter and year
  */
-export function getCurrentQuarter(now = new Date()): QuarterInfo {
+function getCurrentQuarter(now = new Date()): QuarterInfo {
   const month = now.getMonth() + 1; // 1-12
   const year = now.getFullYear();
 

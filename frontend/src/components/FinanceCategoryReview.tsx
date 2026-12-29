@@ -9,7 +9,7 @@ import ErrorMessage from './ErrorMessage';
 import { FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import { StatementRowPagination as Pagination, statementRowPageSize as pageSize } from './StatementImportReport';
 
-export type FinanceCategorySuggestion = {
+type FinanceCategorySuggestion = {
   category: string;
   title: string;
   reason: 'same_title' | 'title_variant' | 'reference_changed' | 'opposite_direction';

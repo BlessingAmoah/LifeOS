@@ -7,8 +7,7 @@
   margin-bottom: 1rem;
 }
 
-.daily-views button,
-.daily-view-disclosure > summary {
+.daily-views button {
   min-block-size: 44px;
   min-inline-size: 44px;
   padding: 0.35rem 0.65rem;
@@ -20,157 +19,17 @@
   cursor: pointer;
 }
 
-.daily-views button[aria-pressed='true'],
-.daily-view-disclosure > summary[data-active] {
+.daily-views button[aria-pressed='true'] {
   background: var(--info-bg);
   border-color: var(--link);
   color: var(--text);
   box-shadow: inset 0 -2px var(--link);
 }
 
-.daily-view-disclosure {
-  position: relative;
-}
-
-.daily-view-disclosure > summary {
-  display: flex;
-  align-items: center;
-  gap: .25rem;
-}
-
-.daily-view-menu {
-  position: absolute;
-  z-index: 2;
-  inset-inline-end: 0;
-  display: grid;
-  gap: 8px;
-  padding: .35rem;
-  border: 1px solid var(--border);
-  border-radius: .55rem;
-  background: var(--surface);
-  white-space: nowrap;
-}
-
-.daily-panel {
-  margin-bottom: 1rem;
-  padding: clamp(0.9rem, 3vw, 1.5rem);
-  border: 1px solid var(--border);
-  border-radius: 0.85rem;
-  background: var(--surface);
-}
-
-.daily-panel h2 {
-  font-size: 1.15rem;
-  margin-bottom: 0.45rem;
-}
-
-.daily-panel p,
-.daily-row small {
-  color: var(--text-light);
-}
-
-.daily-panel .daily-actions {
-  margin: 0.75rem 0 0;
-}
-
-.daily-row {
-  display: grid;
-  align-content: space-between;
-  gap: 0.5rem;
-  overflow-wrap: anywhere;
-}
-
-.habit-check-in-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.habit-check-in-actions > .btn-primary {
-  margin-top: 0;
-  min-height: 44px;
-  padding-inline: .5rem;
-}
-
-.daily-row small {
-  display: block;
-}
-
-.daily-row.is-done {
-  background: var(--positive-bg);
-}
-
-.daily-row.is-skipped small {
-  font-style: italic;
-}
-
-.daily-row.is-done small {
-  color: var(--positive);
-  font-weight: 600;
-}
-
-.habit-frequency-sections {
-  display: grid;
-  gap: 0.85rem;
-}
-
-.habit-frequency-section {
-  padding: 0.75rem 0.85rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  background: var(--surface);
-}
-
-.habit-frequency-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.25rem 0.75rem;
-}
-
-.habit-frequency-heading h3 {
-  margin: 0;
-  font-size: 1.05rem;
-}
-
-.habit-frequency-heading span {
-  color: var(--text-light);
-  font-size: 0.875rem;
-}
-
-.habit-frequency-section .dashboard-card-list {
-  margin-bottom: 0;
-}
-
-.habit-frequency-section .daily-row {
-  background: var(--background);
-}
-
-.habit-frequency-section .daily-row.is-done {
-  background: var(--positive-bg);
-}
-
 .habit-status-message:empty {
   display: none;
 }
 
-@media (max-width: 600px) {
-  .daily-panel:has(.habit-frequency-sections) {
-    padding: 0.75rem 0.6rem;
-  }
-
-  .habit-frequency-section {
-    padding: 0.6rem;
-  }
-}
-
-.daily-panel details {
-  margin-top: 1rem;
-}
-
-.daily-panel summary,
 .daily-health-details summary {
   padding-block: 0.45rem;
   color: var(--link);

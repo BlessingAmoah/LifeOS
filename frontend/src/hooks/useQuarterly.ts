@@ -25,18 +25,3 @@ export function useCurrentQuarter() {
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
 }
-
-/**
- * Hook to check if a quarter is read-only
- */
-export function useReadOnly(quarter: Quarter, year: number) {
-  return useQuery<{ isReadOnly: boolean }>({
-    queryKey: ['read-only', quarter, year],
-    queryFn: async () => {
-      const response = await api.get(`/stewardship/read-only/${quarter}/${year}`);
-      return response.data;
-    },
-    enabled: !!quarter && !!year,
-    staleTime: 5 * 60 * 1000, // 5 minutes
-  });
-}

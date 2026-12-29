@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 
-export type AppointmentStatus = 'scheduled' | 'completed' | 'cancelled';
+type AppointmentStatus = 'scheduled' | 'completed' | 'cancelled';
 export type Appointment = {
   id: string;
   title: string;

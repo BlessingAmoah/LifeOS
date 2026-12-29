@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { addDays, format, subDays } from 'date-fns';
+import { format, subDays } from 'date-fns';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -23,15 +23,16 @@ test('Tasks place completed records below open tasks and show resolutions separa
     .replace(/<!--.*?-->/g, '');
   assert.match(render('/dashboard/tasks'), /Open \(1\).*Complete Review notes.*Completed \(1\).*Reopen Send report/);
   const resolutions = render('/dashboard/tasks?view=resolution');
-  assert.match(resolutions, /New resolution.*Complete Read more/);
+  assert.match(resolutions, /<h2>Resolutions<\/h2>.*Long-term commitments without a daily due date.*Complete Read more/);
   assert.doesNotMatch(resolutions, /Go to date|Send report/);
 });
 
-test('Habits separates long-period check-ins from Today while preserving statuses and actions', async (t) => {
+test('Planner habits group check-ins by due state and keep legacy period links filtered', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 12) });
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
-  const { default: Habits } = await server.ssrLoadModule('/src/pages/Habits.tsx');
+  const { PlannerHabits } = await server.ssrLoadModule('/src/pages/Habits.tsx');
+  const { DailyActivityProvider } = await server.ssrLoadModule('/src/components/DailyActivityFeedback.tsx');
   const client = new QueryClient();
   t.after(() => client.clear());
   const now = new Date();
@@ -40,38 +41,28 @@ test('Habits separates long-period check-ins from Today while preserving statuse
     { id: 'walk', name: 'Walk', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'partial' }] },
     { id: 'read', name: 'Read', frequency: 'weekly', calendarDataWithStatus: [] },
     { id: 'future', name: 'Call on Friday', frequency: 'weekly', scheduled_on: '2026-12-25', calendarDataWithStatus: [] },
-    { id: 'once', name: 'One-time appointment', frequency: 'daily', recurring: false, scheduled_on: today, calendarDataWithStatus: [] },
-    { id: 'past', name: 'Past one-time appointment', frequency: 'daily', recurring: false, scheduled_on: '2026-12-21', calendarDataWithStatus: [] },
     { id: 'rest', name: 'Rest', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'not_today' }] },
     { id: 'write', name: 'Write', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'completed' }] },
     { id: 'review', name: 'Review goals', frequency: 'quarterly', calendarDataWithStatus: [
       { date: today, status: 'completed' },
-      { date: format(addDays(now, 1), 'yyyy-MM-dd'), status: 'completed' },
       { date: format(subDays(now, 1), 'yyyy-MM-dd'), status: 'completed' },
     ] },
   ]);
   const render = location => renderToString(React.createElement(QueryClientProvider, { client },
-    React.createElement(StaticRouter, { location }, React.createElement(Habits))))
-    .replace(/<!--.*?-->/g, '');
-  const html = render('/dashboard/habits');
-  const section = name => html.match(new RegExp(`<section[^>]*habits-${name}-title[^>]*>.*?</section>`))?.[0] ?? '';
-  assert.match(html, /3 habits still to check in/);
-  assert.match(section('daily'), /1 of 2 done today · 1 skipped.*Walk.*Partially complete today.*Mark Walk done.*Rest.*Skipped today.*Write.*Done today/);
-  assert.match(section('weekly'), /0 of 1 done this week.*Read.*Overdue · Dec 21.*Mark Read done/);
-  assert.match(section('once'), /Mark One-time appointment done/);
-  assert.doesNotMatch(html, /Call on Friday|Past one-time appointment|Review goals/);
-  const quarterly = render('/dashboard/habits?view=quarterly');
-  assert.match(quarterly, /aria-pressed="true"[^>]*>Quarterly<\/button>/);
-  assert.ok(quarterly.includes(`Done this quarter · ${format(now, 'MMM d')}`));
-  assert.doesNotMatch(quarterly, /Mark Review goals done|Mark Walk done/);
-  for (const [view, period] of [['monthly', 'month'], ['yearly', 'year']]) {
-    assert.ok(render(`/dashboard/habits?view=${view}`).includes(`No ${view} habits are scheduled this ${period}.`));
-  }
-  assert.match(html, /aria-haspopup="dialog">Add habit<\/button>/);
-  assert.match(section('daily'), /aria-label="Actions for Write"/);
-  assert.doesNotMatch(section('daily'), /aria-label="(?:Edit|Delete) Write"/);
-  assert.doesNotMatch(html, /Mark Write done/);
-  assert.match(render('/dashboard/habits?view=list'), /aria-pressed="true"[^>]*>All habits<\/button>/);
+    React.createElement(StaticRouter, { location }, React.createElement(DailyActivityProvider, null,
+      React.createElement(PlannerHabits))))).replace(/<!--.*?-->/g, '');
+  const html = render('/dashboard/planner/habits');
+  const group = id => html.match(new RegExp(`<(section|details)[^>]*data-habit-group="${id}"[^>]*>.*?</\\1>`))?.[0] ?? '';
+  assert.match(html, /<h2[^>]*id="planner-habits-heading"[^>]*>Habits<\/h2>/);
+  assert.match(html, /aria-label="Habits layout"/);
+  assert.match(group('due'), /Walk.*Partially complete today/);
+  assert.match(group('earlier'), /Read.*Overdue · Dec 21/);
+  assert.match(group('checked-in'), /Checked in or skipped \(3\).*Rest.*Write.*Review goals/);
+  assert.match(group('not-due'), /Call on Friday/);
+  const quarterly = render('/dashboard/planner/habits?view=quarterly');
+  assert.match(quarterly, /<option value="quarterly" selected="">/);
+  assert.match(quarterly, /Review goals/);
+  assert.doesNotMatch(quarterly, /Walk|Call on Friday/);
 });
 
 test('Habit dates follow calendar periods, custom anchors, and short-month boundaries', async (t) => {

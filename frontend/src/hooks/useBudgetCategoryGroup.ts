@@ -9,7 +9,6 @@ const isExpenseGroup = (tab: typeof budgetTabs[number]): tab is Extract<typeof b
   tab[0] !== 'overview' && tab[0] !== 'income';
 const spendingGroups: NamedGroup[] = budgetTabs.filter(isExpenseGroup).map(([key, label]) => ({ key, label }));
 export const unclassifiedGroup = { key: null, label: 'Unclassified' } as const;
-export const debtCategories = ['debt', 'debt payment', 'loan payment', 'interest'] as const;
 
 const catalogKey = ['budget-spending-groups'];
 

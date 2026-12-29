@@ -9,19 +9,11 @@
 .habit-repeat-toggle { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
 .habit-repeat-toggle input { width: 24px; height: 24px; }
 
-.habits-list > :is(.habit-list-message, .empty-state) { grid-column: 1 / -1; }
-
 .habit-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: .5rem;
-}
-
-.habit-header h3 {
-  font-size: 1.25rem;
-  font-weight: 600;
-  margin: 0;
 }
 
 .habit-frequency {
@@ -49,16 +41,8 @@
   font-size: 1.25rem;
 }
 
-.habits .daily-actions[hidden] { display: none; }
-.habit-schedule-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
-  gap: 8px;
-}
 
-.habits .daily-actions .habit-filter-toggle,
-.habits .habit-card .habit-log-button { min-height: 44px; }
-.habits .habit-card .habit-log-button { width: 100%; }
+.habits .daily-actions .habit-filter-toggle { min-height: 44px; }
 .habit-filter-form label { display: grid; gap: .35rem; margin-bottom: .75rem; }
 .habit-filter-form input { width: 100%; min-height: 44px; }
 .habit-frequency-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
@@ -214,10 +198,6 @@
   font-weight: 500;
 }
 
-.habit-log-section {
-  margin-top: 1rem;
-}
-
 .habit-current-status {
   display: flex;
   flex-wrap: wrap;
@@ -227,50 +207,9 @@
   font-size: .875rem;
 }
 
-.habit-current-status a, .daily-row strong > a { display: inline-flex; align-items: center; min-height: 44px; }
-
 .habit-saved-check-ins { margin-top: .5rem; }
 .habit-saved-check-ins summary { min-height: 44px; padding-block: .6rem; cursor: pointer; }
 .habit-saved-check-ins p { margin: 0; }
-
-.status-menu {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 1rem;
-  box-shadow: var(--shadow-lg);
-}
-
-.status-menu-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.75rem;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.close-status-menu {
-  background: none;
-  border: none;
-  font-size: 1.5rem;
-  color: var(--text-light);
-  cursor: pointer;
-  line-height: 1;
-  padding: 0;
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  transition: all 0.2s;
-}
-
-.close-status-menu:hover {
-  background: var(--background);
-  color: var(--text);
-}
 
 .status-options {
   display: grid;
@@ -537,8 +476,5 @@
 .status-modal-header h3 {
   margin: 0;
   color: var(--text);
-}
-.habits:not(.planner-habits)[data-activity-layout='list'] :is(.habits-list, .daily-panel .dashboard-compact-grid) {
-  grid-template-columns: minmax(0, 1fr);
 }
 .planner-habit-card > .planner-quick-button { justify-self: start; width: fit-content; }

@@ -4,7 +4,7 @@ import { readLocalWorkspace, writeLocalWorkspace } from './useWorkspacePreferenc
 
 export type PlannerLayout = 'list' | 'grid';
 
-export function usePlannerLayout(view: 'today' | 'tasks' | 'task-plan' | 'habits' | 'standalone-tasks' | 'standalone-habits' | 'calendar-agenda' | 'calendar-day' | 'calendar-history',
+export function usePlannerLayout(view: 'today' | 'tasks' | 'task-plan' | 'habits' | 'calendar-agenda' | 'calendar-day' | 'calendar-history',
   fallback: PlannerLayout = 'list') {
   const userId = useAuthStore(auth => auth.user?.id);
   const key = userId ? `lifeos-planner-${view}-layout:${userId}` : null;

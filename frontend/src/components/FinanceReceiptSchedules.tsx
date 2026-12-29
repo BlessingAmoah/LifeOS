@@ -12,7 +12,7 @@ import ErrorMessage from './ErrorMessage';
 export const receiptTypes = {
   bill: 'Bill', expense: 'Expense', scheduled_payment: 'Scheduled payment', scheduled_transfer: 'Scheduled transfer',
 } as const;
-export const frequencies = {
+const frequencies = {
   once: 'One-time', weekly: 'Recurring · Weekly', biweekly: 'Recurring · Every two weeks',
   monthly: 'Recurring · Monthly', quarterly: 'Recurring · Quarterly', yearly: 'Recurring · Yearly',
 } as const;
@@ -22,7 +22,7 @@ export type Frequency = keyof typeof frequencies;
 type CategoryKind = Exclude<FinanceCategoryKind, 'income'>;
 export type ReceiptCategory = { category_kind: CategoryKind | null; category: string | null };
 const noCategory: ReceiptCategory = { category_kind: null, category: null };
-export type ReceiptClassification = ReceiptCategory & { kind: ReceiptKind; frequency: Frequency };
+type ReceiptClassification = ReceiptCategory & { kind: ReceiptKind; frequency: Frequency };
 type ScheduleFormFields = ReceiptCategory & { kind: ScheduleKind; label: string; due_on: string; frequency: Frequency;
   amount: string | null; currency: string | null };
 type ReceiptRule = ReceiptClassification & { id: string; label: string };

@@ -107,7 +107,7 @@ export default function Planner() {
     </nav>
     {!overlaps && path !== plannerPaths.shopping && <PlannerAutoOverlapNotice />}
     {path === plannerPaths.shopping ? <PlannerShopping />
-      : path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks inPlanner />)
+      : path === plannerPaths.tasks ? (isTaskOverview(currentView) && !legacyDate ? <PlannerTaskOverview /> : <Tasks />)
       : path === plannerPaths.habits ? (currentView === 'calendar' ? <LegacyPlannerHabitHistory /> : <PlannerHabits />)
       : path === plannerPaths.calendar ? <PlannerCalendar /> : conversions ? <PlannerConversions /> : overlaps ? <PlannerOverlaps scan={scan} />
         : goals ? <PlannerGoals /> : review ? <PlannerReview /> : <PlannerToday />}
