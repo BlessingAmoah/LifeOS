@@ -90,6 +90,30 @@
     scrollbar-width: none;
   }
   .editor-toolbar::-webkit-scrollbar { display: none; }
+  /* Edge fades show there is more of the toolbar to swipe to. */
+  .editor-toolbar::before, .editor-toolbar::after {
+    content: '';
+    position: sticky;
+    z-index: 1;
+    flex: none;
+    align-self: stretch;
+    width: 2.5rem;
+    pointer-events: none;
+  }
+  .editor-toolbar::before { display: none; }
+  .editor-toolbar::after { inset-inline-end: 0; background: linear-gradient(to left, var(--background) 30%, transparent); }
+  @supports (animation-timeline: scroll()) {
+    .editor-toolbar::before {
+      display: block;
+      inset-inline-start: 0;
+      margin-inline-end: calc(-2.5rem - .5rem);
+      background: linear-gradient(to right, var(--background) 30%, transparent);
+    }
+    .editor-toolbar::after { margin-inline-start: calc(-2.5rem - .5rem); }
+    .editor-toolbar::before, .editor-toolbar::after { opacity: 0; }
+    .editor-toolbar::before { animation: editor-toolbar-edge-start linear both; animation-timeline: scroll(nearest inline); }
+    .editor-toolbar::after { animation: editor-toolbar-edge-end linear both; animation-timeline: scroll(nearest inline); }
+  }
   .editor-toolbar > .toolbar-group { flex: none; }
   .editor-toolbar .writing-insert-button { white-space: nowrap; }
 }
@@ -164,3 +188,5 @@
   border-color: var(--primary);
   box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
 }
+@keyframes editor-toolbar-edge-start { from { opacity: 0; } 12%, to { opacity: 1; } }
+@keyframes editor-toolbar-edge-end { from, 88% { opacity: 1; } to { opacity: 0; } }

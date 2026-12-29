@@ -23,7 +23,10 @@
 .budget-tool-options { display: flex; gap: .35rem; flex-wrap: wrap; margin-top: .5rem; }
 .budget-plan-notice { margin-block: .25rem; }
 .budget-plan-notice:empty:not(:focus) { position: absolute; }
-.budget-paste-example { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 3; }
+.budget-paste-example { max-width: 100%; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 3; }
+.budget-bulk-tools :is(.form-group, textarea, small) { min-width: 0; max-width: 100%; }
+/* Keep the closed panel's contents out of layout so they cannot stick out past the Tools button. */
+.budget-bulk-tools:not([open]) > :not(summary) { display: none; }
 .budget-scope-toolbar, .budget-category-row, .budget-plan-toolbar {
   display: flex;
   align-items: end;

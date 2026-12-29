@@ -327,6 +327,30 @@
     padding-inline: .5rem;
   }
   .journal-editor-writing .journal-toolbar::-webkit-scrollbar { display: none; }
+  /* Edge fades show there is more of the toolbar to swipe to. */
+  .journal-editor-writing .journal-toolbar::before, .journal-editor-writing .journal-toolbar::after {
+    content: '';
+    position: sticky;
+    z-index: 1;
+    flex: none;
+    align-self: stretch;
+    width: 2.5rem;
+    pointer-events: none;
+  }
+  .journal-editor-writing .journal-toolbar::before { display: none; }
+  .journal-editor-writing .journal-toolbar::after { inset-inline-end: 0; background: linear-gradient(to left, var(--muted-bg) 30%, transparent); }
+  @supports (animation-timeline: scroll()) {
+    .journal-editor-writing .journal-toolbar::before {
+      display: block;
+      inset-inline-start: 0;
+      margin-inline-end: calc(-2.5rem - .25rem);
+      background: linear-gradient(to right, var(--muted-bg) 30%, transparent);
+    }
+    .journal-editor-writing .journal-toolbar::after { margin-inline-start: calc(-2.5rem - .25rem); }
+    .journal-editor-writing .journal-toolbar::before, .journal-editor-writing .journal-toolbar::after { opacity: 0; }
+    .journal-editor-writing .journal-toolbar::before { animation: journal-toolbar-edge-start linear both; animation-timeline: scroll(nearest inline); }
+    .journal-editor-writing .journal-toolbar::after { animation: journal-toolbar-edge-end linear both; animation-timeline: scroll(nearest inline); }
+  }
   .journal-toolbar > * { flex: none; }
   .journal .journal-toolbar > select { max-width: none; font-size: .9rem; }
   .journal-toolbar > .journal-dropdown { margin-inline-start: 0; }
@@ -519,3 +543,5 @@
   font-size: 1rem;
 }
 .journal button { white-space: normal; max-width: 100%; }
+@keyframes journal-toolbar-edge-start { from { opacity: 0; } 12%, to { opacity: 1; } }
+@keyframes journal-toolbar-edge-end { from, 88% { opacity: 1; } to { opacity: 0; } }

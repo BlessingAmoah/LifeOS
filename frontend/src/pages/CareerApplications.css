@@ -108,3 +108,16 @@
   .career-application-buckets, .career-application-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .career-application-buckets button { padding: .3rem .45rem; font-size: .85rem; }
 }
+
+@media (max-width: 768px) {
+  /* The fields scroll under a pinned Save / Cancel row so the actions stay reachable on short screens. */
+  .career-application-dialog .career-application-options {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-inline: -1rem;
+    padding: .65rem 1rem;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+}

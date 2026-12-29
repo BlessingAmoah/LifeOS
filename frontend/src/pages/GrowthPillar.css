@@ -117,7 +117,7 @@
   .reflection-card-grid[data-layout='list'] > .growth-card > .reflection-toolbar > .growth-actions {
     grid-column: 2; grid-row: 1 / span 2; align-self: center; flex-wrap: nowrap; margin-top: 0;
   }
-  .reflection-card-grid[data-layout='list'] > .growth-card :is(h3, h4) { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .reflection-card-grid[data-layout='list'] > .growth-card :is(h3, h4) { margin: 0; }
   .reflection-card-grid[data-layout='list'] > .growth-card > .reflection-count { grid-column: 1; grid-row: 2; align-self: start; margin: 0; font-size: .78rem; }
   .reflection-card-grid[data-layout='list'] > .growth-card > .reflection-history { grid-column: 1 / -1; grid-row: 3; margin-top: .45rem; }
   .reflection-count:has(.reflection-count-short) .reflection-count-full { display: none; }
