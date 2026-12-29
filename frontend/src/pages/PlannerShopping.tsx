@@ -276,7 +276,7 @@ export default function PlannerShopping() {
         {(Object.entries(views[mode]) as [View, string][]).map(([key, title]) =>
           <button key={key} type="button" className="btn-secondary" aria-pressed={view === key}
             onClick={() => { setView(key); setError(''); setNotice(''); }}>
-            {items.data && key !== 'restock' && <strong>{counts[key]}</strong>}{title}
+            {items.data && key !== 'restock' && <><strong>{counts[key]}</strong>{' '}</>}{title}
           </button>)}
       </div>
       <div className="shopping-filters">

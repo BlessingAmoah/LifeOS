@@ -5,9 +5,9 @@
 .planner-shopping :is(h2, h3, h4, h5, p) { margin: 0; }
 .shopping-muted, .shopping-heading p { color: var(--text-light); }
 .shopping-views, .shopping-filters, .shopping-items, .shopping-form { display: grid; gap: .55rem; min-width: 0; }
-.shopping-views { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr)); }
-.shopping-views button { text-align: start; white-space: normal; }
-.shopping-views strong { display: block; font-size: 1.15rem; }
+.shopping-views { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .55rem; }
+.shopping-views button { column-gap: .4rem; max-width: 100%; text-align: start; white-space: normal; }
+.shopping-views strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .planner-shopping button[aria-pressed='true'] { border-color: var(--primary); background: var(--info-bg); color: var(--text); }
 .planner-shopping .shopping-actions button, .shopping-views button, .shopping-dialog button { min-height: 44px; }
 .shopping-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
